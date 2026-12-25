@@ -18,6 +18,21 @@
 
 #include <string.h>
 
+/* Whether row INDEX may name type ID. A row names earlier rows. One that points
+ * at its contents may also name a later row of its own group. */
+static inline bool xrt_value_image_dependency(const XrtValueImage *image, uint32_t index, uint32_t id) {
+    const XrtValueImageType *row = &image->types[index];
+    return id <= index || (xrt_value_kind_defers_contents(row->kind) && id <= row->group_last);
+}
+/* The rows of a group are adjacent and all name the last one. */
+static inline bool xrt_value_image_group_valid(const XrtValueImage *image, uint32_t index) {
+    const uint32_t last = image->types[index].group_last;
+    if (!last) return true;
+    return last > index && last <= image->type_count && image->types[last - 1].group_last == last &&
+        (index + 1 == last ? index && image->types[index - 1].group_last == last :
+            image->types[index + 1].group_last == last);
+}
+
 /* The Context class row: one immutable i64 named _chain, no parent, no storage. */
 static inline bool xrt_value_image_context_shape(const XrtValueImage *image,uint32_t type) {
     if (!image || !image->types || !image->slots || !image->names || !type || type>image->type_count) return false;
@@ -144,7 +159,7 @@ static inline bool xrt_value_image_nullable_array_element(const XrtValueImage *i
 }
 
 /* Only finite Array chains ending in scalar or nullable scalar rows admit
- * element equality. Decreasing image indices rule out recursive sum layouts. */
+ * element equality. No such chain passes through a group, so indices decrease. */
 static inline uint32_t xrt_array_equal_depth(const XrtValueImage *image, uint32_t type) {
     if (!image || !image->types || !type || type > image->type_count) return 0;
     for (uint32_t depth = 1; ; ++depth) {
@@ -195,7 +210,7 @@ static inline bool xrt_value_image_collection_union(const XrtValueImage *image, 
         return !collection->element;
     if (collection->kind == XRT_VALUE_MAP) return collection->key != 0;
     return collection->kind == XRT_VALUE_ARRAY_INLINE &&
-        collection->element && collection->element <= (size_t)(collection - image->types) &&
+        collection->element && collection->element <= image->type_count &&
         (xrt_value_image_json_scalar_shape(image, collection->element - 1) ||
             xrt_value_image_nested_array_element(image, collection->element - 1));
 }
@@ -222,21 +237,6 @@ static inline bool xrt_value_image_record_union(const XrtValueImage *image, uint
         else if (!xrt_value_json_scalar_array_kind(child->kind) || child->element) return false;
     }
     return scalar && record;
-}
-
-/* The only forward value dependency is the Array in this adjacent pair.
- * The sum must contain a reciprocal field through that same handle. */
-static inline bool xrt_value_image_recursive_array_pair(const XrtValueImage *image, uint32_t index) {
-    if (!image || !image->types || index >= image->type_count || image->type_count - index < 2) return false;
-    const XrtValueImageType *array = &image->types[index];
-    if (array->kind != XRT_VALUE_ARRAY_INLINE || array->element != index + 2 || array->flags ||
-        array->field_count || array->capture_count || array->parameter_count || array->variant_count) return false;
-    const XrtValueImageType *sum = &image->types[index + 1];
-    if (sum->kind != XRT_VALUE_SUM || sum->flags || !sum->dynamic_owners || !image->slots ||
-        sum->first_field > image->slot_count || sum->field_count > image->slot_count - sum->first_field) return false;
-    for (uint32_t f = 0; f < sum->field_count; ++f)
-        if (image->slots[sum->first_field + f].type == index + 1) return true;
-    return false;
 }
 
 static inline bool xrt_value_image_ordinary_class(const XrtValueImage *image, uint32_t id) {

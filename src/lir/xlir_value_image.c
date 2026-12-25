@@ -30,6 +30,7 @@ typedef struct ImageBuilder {
     size_t *owned; char *names;
     const ImageIndex *index; size_t capacity;
     ImageCounts used;
+    uint32_t group_last; /* Of the row that is being written. */
 } ImageBuilder;
 _Static_assert(sizeof(XrLirValueImage) % alignof(XrtValueImageType) == 0 &&
     sizeof(XrtValueImageType) % alignof(XrtValueImageSlot) == 0 &&
@@ -70,12 +71,15 @@ static bool image_insert(ImageIndex *index, size_t capacity, const XrtValuePlan 
     }
     index[slot] = (ImageIndex){plan, id}; return true;
 }
+/* A child precedes its parent. One that a row only points at may also follow
+ * in the row's own group. */
 static bool image_child(const ImageBuilder *builder, const XrtValuePlan *plan, uint32_t parent, uint32_t *id) {
     if (!plan) { *id = 0; return true; }
     size_t slot = image_hash(plan) & (builder->capacity - 1);
     while (builder->index[slot].plan && builder->index[slot].plan != plan) slot = (slot + 1) & (builder->capacity - 1);
     *id = builder->index[slot].id;
-    return *id && *id < parent;
+    return *id && (*id < parent ||
+        (*id <= builder->group_last && xrt_value_kind_defers_contents(builder->types[parent - 1].kind)));
 }
 static XrLirValueLayoutStatus image_inventory(const XrLirValueLayouts *set, ImageRow *rows,
     ImageIndex *index, size_t capacity, ImageCounts *counts) {
@@ -125,7 +129,7 @@ static bool image_type(ImageBuilder *builder, const XrtValuePlanSpec *spec, uint
         .sum_tag=spec->sum.tag_offset, .sum_tag_size=spec->sum.tag_size, .sum_payload=spec->sum.payload_offset,
         .first_variant=spec->sum.variant_count ? builder->used.variants : 0,
         .variant_count=(uint32_t)spec->sum.variant_count,
-        .entry_ordinal=spec->entry.ordinal};
+        .entry_ordinal=spec->entry.ordinal, .group_last=builder->group_last};
     for (size_t i = 0; i < spec->sum.variant_count; ++i)
         builder->variants[builder->used.variants++] = (XrtValueImageVariant){(uint32_t)spec->sum.variants[i].field_begin,
             (uint32_t)spec->sum.variants[i].field_count};
@@ -143,10 +147,8 @@ static bool image_type(ImageBuilder *builder, const XrtValuePlanSpec *spec, uint
             image_name(builder, source.name, source.name_length), source.name_length};
     }
     row->class_storage = spec->class_storage;
-    bool element = image_child(builder, spec->element, id, &row->element);
-    if (!element && spec->kind == XRT_VALUE_ARRAY_INLINE && row->element > id && row->element - id == 1 &&
-        xrt_value_plan_is_recursive_array_sum(spec->element)) element = true;
-    bool complete = element && image_child(builder, spec->key, id, &row->key) &&
+    bool complete = image_child(builder, spec->element, id, &row->element) &&
+        image_child(builder, spec->key, id, &row->key) &&
         image_child(builder, spec->nullable.element, id, &row->nullable_element) &&
         image_child(builder, spec->signature.result, id, &row->result) &&
         image_child(builder, spec->entry.signature, id, &row->entry_signature) &&
@@ -171,6 +173,14 @@ static bool image_type(ImageBuilder *builder, const XrtValuePlanSpec *spec, uint
         row->flags |= XRT_VALUE_INLINE_DISPLAY;
     return true;
 }
+/* The layouts keep the rows of a group together. */
+static uint32_t image_group_last(const ImageRow *rows, uint32_t count, uint32_t first) {
+    const XrtValuePlan *group = xrt_value_plan_group(rows[first].plan);
+    if (!group) return 0;
+    uint32_t last = first + 1;
+    while (last < count && xrt_value_plan_group(rows[last].plan) == group) ++last;
+    return last;
+}
 static XrLirValueLayoutStatus image_build(XrtBillingOwner *billing, ImageInventory inventory, XrLirValueImage **output) {
     uint32_t count = inventory.count; ImageCounts counts = inventory.counts;
     size_t bytes = sizeof(XrLirValueImage);
@@ -193,6 +203,7 @@ static XrLirValueLayoutStatus image_build(XrtBillingOwner *billing, ImageInvento
         counts.owned, counts.names ? builder.names : NULL, counts.names,
         counts.variants ? builder.variants : NULL, counts.variants};
     for (uint32_t i = 0; i < count; ++i) {
+        if (i >= builder.group_last) builder.group_last = image_group_last(inventory.rows, count, i);
         if (!image_type(&builder, &inventory.rows[i].spec, i + 1)) {
             xrt_managed_metadata_free(billing, owner, bytes); return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         }

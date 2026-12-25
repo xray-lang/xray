@@ -30,6 +30,7 @@ static void c_value_image(LirC *c, const XrtValueImage *image) {
         if (row->key) C_IMAGE_U32(key);
         if (row->class_parent) C_IMAGE_U32(class_parent);
         if (row->class_storage) C_IMAGE_U32(class_storage);
+        if (row->group_last) C_IMAGE_U32(group_last);
 #undef C_IMAGE_U32
 #undef C_IMAGE_SIZE
         c_text(c, "    },\n");

@@ -1,0 +1,161 @@
+// A struct may contain itself through an Array, a Map or the result of a
+// function. Every copy is a tree of its own, and an edit reaches any level.
+struct Node {
+    name: string
+    size: i64
+    children: Array<Node>
+}
+fn leaf(name: string, size: i64) -> Node { return Node{ name: name, size: size, children: [] } }
+fn total(node: Node) -> i64 {
+    var sum = node.size
+    for (child in node.children) { sum += total(child) }
+    return sum
+}
+fn show(node: Node) -> string {
+    var text = node.name
+    if (len(node.children) == 0) { return text }
+    text = text + "("
+    for (i, child in node.children) { text = text + (i > 0 ? " " : "") + show(child) }
+    return text + ")"
+}
+fn grow(root: ref Node, depth: i64) {
+    if (depth == 0) { return }
+    root.children.push(leaf("n${depth}", depth))
+    grow(ref root.children[len(root.children) - 1], depth - 1)
+}
+fn edits() {
+    var root = Node{ name: "root", size: 1, children: [leaf("a", 2), leaf("b", 3)] }
+    const before = copy root
+    root.children[1].children.push(leaf("c", 4))
+    root.children[1].children[0].size = 40
+    root.children[0] = leaf("d", 5)
+    print(show(root), total(root))
+    print(show(before), total(before))
+    grow(ref root, 3)
+    print(show(root), total(root))
+    const last = root.children.pop()
+    print(show(last!), total(root))
+}
+
+// Two types that contain each other, one of them through a Map.
+struct Folder {
+    name: string
+    entries: Map<string, Entry>
+}
+enum Entry { File { size: i64 }, Link { to: Array<string> }, Sub { folder: Folder } }
+fn weigh(folder: Folder) -> i64 {
+    var sum = 0
+    for (name, entry in folder.entries) {
+        sum += match (entry) {
+            Entry.File { size } => size,
+            Entry.Link { to } => len(to),
+            Entry.Sub { folder: inner } => weigh(inner),
+        }
+    }
+    return sum
+}
+fn folders() {
+    var sub = Folder{ name: "sub", entries: { "b": Entry.File{ size: 5 } } }
+    var top = Folder{ name: "/", entries: { "a": Entry.File{ size: 10 }, "l": Entry.Link{ to: ["x", "y"] } } }
+    top.entries["sub"] = Entry.Sub{ folder: copy sub }
+    sub.entries["b"] = Entry.File{ size: 600 }
+    print(weigh(top), weigh(sub))
+    top.entries.delete("a")
+    print(weigh(top))
+}
+
+struct Tree<K: Copyable> {
+    key: K
+    left: Array<Tree<K>>
+    right: Array<Tree<K>>
+}
+fn insert(tree: ref Tree<i64>, key: i64) {
+    if (key < tree.key) {
+        if (len(tree.left) == 0) { tree.left.push(Tree<i64>{ key: key, left: [], right: [] }) } else { insert(ref tree.left[0], key) }
+    } else {
+        if (len(tree.right) == 0) { tree.right.push(Tree<i64>{ key: key, left: [], right: [] }) } else { insert(ref tree.right[0], key) }
+    }
+}
+fn walk(tree: Tree<i64>, out: ref Array<i64>) {
+    if (len(tree.left) > 0) { walk(tree.left[0], ref out) }
+    out.push(tree.key)
+    if (len(tree.right) > 0) { walk(tree.right[0], ref out) }
+}
+fn sorted() {
+    var tree = Tree<i64>{ key: 50, left: [], right: [] }
+    for (key in [20, 80, 10, 30, 70, 90, 60]) { insert(ref tree, key) }
+    var keys: Array<i64> = []
+    walk(tree, ref keys)
+    print(keys)
+}
+
+// A step names the function that makes the steps after it.
+struct Step {
+    name: string
+    next: fn(i64) -> Array<Step>
+}
+fn stop(n: i64) -> Array<Step> { return [] }
+fn second(n: i64) -> Array<Step> { return [Step{ name: "third ${n}", next: stop }] }
+fn first(n: i64) -> Array<Step> { return [Step{ name: "second ${n}", next: second }] }
+fn steps() {
+    var step = Step{ name: "first", next: first }
+    for (i in 0..5) {
+        print(step.name)
+        const run = step.next
+        var after = run(i)
+        const taken = after.pop()
+        if (taken == null) { break }
+        step = taken
+    }
+}
+
+// An item is text or another block.
+struct Block {
+    level: i64
+    items: Array<Block | string>
+}
+fn block(level: i64) -> Block | string { return Block{ level: level, items: [] } }
+fn text(value: string) -> Block | string { return value }
+fn render(block: Block) -> string {
+    var out = "${block.level}["
+    for (item in block.items) { out = out + match (item) { is Block => render(item), is string => item } + "," }
+    return out + "]"
+}
+
+class Document {
+    root: Node
+    init(root: move Node) { this.root = root }
+    add(name: string) { this.root.children.push(leaf(name, 1)) }
+}
+
+var kept: Node? = null
+const named: Map<string, Node> = { "x": Node{ name: "x", size: 1, children: [leaf("xx", 7)] } }
+fn chain(count: i64) -> Node {
+    var at = leaf("end", 1)
+    for (i in 0..count) { at = Node{ name: "link", size: 1, children: [at] } }
+    return at
+}
+
+edits()
+folders()
+sorted()
+steps()
+print(render(Block{ level: 1, items: [text("a"), block(2), text("b")] }))
+const document = Document(leaf("doc", 0))
+document.add("one")
+document.add("two")
+document.root.children[1].children.push(leaf("deep", 9))
+print(show(document.root), total(document.root))
+print(kept == null, named["x"]!.children[0].size)
+kept = Node{ name: "kept", size: 3, children: [leaf("under", 4)] }
+print(total(kept!))
+var nodes = [leaf("c", 3), Node{ name: "a", size: 1, children: [leaf("x", 5)] }, leaf("b", 2)]
+nodes.sort((a: Node, b: Node) => a.name < b.name ? -1 : 1)
+print(nodes.map((node: Node) => total(node)))
+print(len(nodes.filter((node: Node) => total(node) > 2)))
+print(JSON.stringify(nodes[0]))
+const parsed = try! JSON.parse<Node>("{\"name\":\"p\",\"size\":2,\"children\":[{\"name\":\"q\",\"size\":8,\"children\":[]}]}")
+print(show(parsed), total(parsed))
+// A long chain is released without a frame per link.
+const long = chain(100000)
+print(long.children[0].name)

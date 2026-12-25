@@ -696,7 +696,7 @@ static bool error_array(XrtErrorCursor *cursor,const XrtErrorWalk *walk,uint32_t
     XrtValueImageType leaf={.kind=xrt_backing_array_element_kind(packed)};
     XrPodLayout layout={.size=sizeof(XrtStringBacking *)};
     if (row->kind==XRT_VALUE_ARRAY_INLINE) {
-        if (!row->element || row->element>=id) return false;
+        if (!row->element) return false;
     } else if (leaf.kind!=XRT_VALUE_STRING && !xr_pod_scalar_layout(error_image_scalar(leaf.kind),&layout)) return false;
     leaf.size=layout.size;
     const XrtArrayBacking *array=NULL;
@@ -727,7 +727,7 @@ static bool error_entries(XrtErrorCursor *cursor,const XrtErrorWalk *walk,uint32
     const XrtValueImageType *row=&walk->image->types[id-1];
     const bool plain=row->kind==XRT_VALUE_MAP_STRING_I64, set=row->kind==XRT_VALUE_SET;
     const uint32_t key=set ? row->element : row->key;
-    if (!plain && (!key || key>=id || !row->element || row->element>=id)) return false;
+    if (!plain && (!key || !row->element)) return false;
     const XrtManagedHeader *owner=NULL;
     if (value) memcpy(&owner,value,sizeof(owner));
     if (value && !owner) return false;

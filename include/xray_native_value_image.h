@@ -162,14 +162,20 @@ enum {
     XRT_VALUE_RECORD_ENUM_FIELDS = 2048u
 };
 
+/* A value of the kind points at its contents, so its layout needs nothing of
+ * them. Types that contain each other do so through one of these. */
+static inline int xrt_value_kind_defers_contents(XrtValueKind kind) {
+    return kind == XRT_VALUE_ARRAY_INLINE || xrt_value_kind_is_hash(kind) || kind == XRT_VALUE_FUNCTION ||
+        kind == XRT_VALUE_SENDER || kind == XRT_VALUE_RECEIVER;
+}
+
 static inline int xrt_value_kind_is_display_leaf(XrtValueKind kind) {
     return xrt_value_kind_is_scalar(kind) || kind == XRT_VALUE_STRING;
 }
 
 /* Type references are one-based; zero means absent. Dependencies name earlier
- * rows except for the pointer-sized Array in a recursive Array/sum pair.
- * That Array names the immediately following sum, which uses the Array in
- * its own payload. Vector spans are zero-based. Empty spans start at zero.
+ * rows. Types that contain each other form a group of adjacent rows, in which
+ * a row that points at its contents may name a later one. Vector spans are zero-based. Empty spans start at zero.
  * Names are byte spans, without an implied trailing NUL. These native C
  * descriptors are not a wire format or permission to invoke an entry ordinal. */
 typedef struct XrtValueImageSlot {
@@ -199,6 +205,7 @@ typedef struct XrtValueImageType {
      * rows index the same flattened field span as records and tuples. */
     size_t sum_tag, sum_tag_size, sum_payload;
     uint32_t first_variant, variant_count;
+    uint32_t group_last; /* The last row of the group, zero outside one. */
 } XrtValueImageType;
 typedef struct XrtValueImageVariant {
     uint32_t first_field, field_count;

@@ -12,6 +12,7 @@
 #include "../native_runtime/class_field_support.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_internal.h"
+#include "lir_recursive_type_fixture.h"
 #include "lir/xlir_value_image.h"
 #include "runtime/native/xnative_value_image.h"
 #include "runtime/native/xnative_array_backing.h"
@@ -1352,7 +1353,7 @@ static void recursive_sum_import_rebinds_its_array_keys(void) {
     const XrLirSumVariant variants[] = {{.name="Leaf",.name_length=4,.field_count=1},
         {.name="Branch",.name_length=6,.field_begin=1,.field_count=1}};
     XrLirType original = XR_LIR_TYPE_INVALID, shift = XR_LIR_TYPE_INVALID;
-    LIR(xr_lir_internal_recursive_array_sum(source, &identity, fields, 2, variants, 2, &original));
+    LIR(recursive_array_type(source, &identity, fields, 2, variants, 2, &original));
     LIR(xr_lir_array_catalog_install(source));
     LIR(xr_lir_module_finish(source, NULL));
     LIR(xr_lir_tuple_i64_type(target, 2, &shift));
@@ -1386,7 +1387,7 @@ static void recursive_sum_import_rebinds_its_array_keys(void) {
     LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){received_attribute,0,0}, &plan, &class_id));
     const XrtValueImage *raw = xr_lir_value_image_view(image);
     CHECK(class_id < class_array_id && class_array_id < array_id && array_id + 1 == sum_id &&
-        xrt_value_image_recursive_array_pair(raw, array_id - 1));
+        raw->types[array_id - 1].group_last == sum_id && raw->types[sum_id - 1].group_last == sum_id);
     XrtValueImagePlans *plans = NULL, *foreign = NULL;
     MANAGED(xrt_value_image_bind(owner.billing, raw, (XrtManagedLease){0}, &plans));
     MANAGED(xrt_value_image_bind(owner.billing, raw, (XrtManagedLease){0}, &foreign));
@@ -1396,7 +1397,7 @@ static void recursive_sum_import_rebinds_its_array_keys(void) {
     MANAGED(xrt_value_image_inline_array(plans, class_array_id, &local_classes));
     MANAGED(xrt_value_image_inline_array(foreign, class_array_id, &foreign_classes));
     MANAGED(xrt_value_image_class(plans, class_id, &local_class));
-    CHECK(xrt_value_plan_is_recursive_array_sum(array.element));
+    CHECK(xrt_value_plan_group(array.element));
     XrtManagedRoot *root = NULL;
     XrtManagedFrame *frame = NULL;
     MANAGED(xrt_managed_root_new(owner.billing, &root));
@@ -1453,9 +1454,9 @@ static void recursive_array_sum_keeps_its_finite_backing_groups(void) {
     XrtValueImageType types[] = {
         {.kind=XRT_VALUE_I64,.size=sizeof(int64_t),.alignment=_Alignof(int64_t)},
         {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(XrtManagedHeader *),.alignment=_Alignof(XrtManagedHeader *),
-            .owned_count=1,.element=3},
+            .owned_count=1,.element=3,.group_last=3},
         {.kind=XRT_VALUE_SUM,.size=sizeof(Node),.alignment=_Alignof(Node),.dynamic_owners=1,
-            .field_count=2,.sum_tag_size=1,.sum_payload=offsetof(Node,value),.variant_count=2},
+            .field_count=2,.sum_tag_size=1,.sum_payload=offsetof(Node,value),.variant_count=2,.group_last=3},
     };
     const XrtValueImage image = {.types=types,.type_count=3,.slots=slots,.slot_count=2,
         .owned_offsets=&owner_offset,.owned_count=1,.variants=arms,.variant_count=2};
@@ -1520,7 +1521,7 @@ static void recursive_array_sum_keeps_its_finite_backing_groups(void) {
     XrtValuePlanSpec sum_view, array_view;
     MANAGED(xrt_value_plan_view(retained, &sum_view));
     MANAGED(xrt_value_plan_view(sum_view.fields[1].type, &array_view));
-    CHECK(array_view.element == retained && xrt_value_plan_is_recursive_array_sum(retained));
+    CHECK(array_view.element == retained && xrt_value_plan_group(retained) == sum_view.fields[1].type);
     const void *row = NULL, *nested_leaf = NULL;
     MANAGED(xrt_array_backing_inline_at((XrtArrayBacking *)kept, retained, 1, &row));
     const Node *branch = row;
@@ -1553,12 +1554,14 @@ static void array_sum_keeps_exact_class_leaves(bool recursive) {
         {.kind=XRT_VALUE_CLASS,.size=sizeof(XrtManagedHeader *),.alignment=_Alignof(XrtManagedHeader *),
             .owned_count=1,.element=2},
         {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(XrtManagedHeader *),.alignment=_Alignof(XrtManagedHeader *),
-            .owned_count=1,.element=5},
+            .owned_count=1,.element=5,.group_last=5},
         {.kind=XRT_VALUE_SUM,.size=sizeof(Node),.alignment=_Alignof(Node),.dynamic_owners=1,
-            .first_field=1,.field_count=2,.sum_tag_size=1,.sum_payload=offsetof(Node,payload),.variant_count=2},
+            .first_field=1,.field_count=2,.sum_tag_size=1,.sum_payload=offsetof(Node,payload),.variant_count=2,
+            .group_last=5},
     };
     uint32_t array_id = 4;
     if (!recursive) {
+        types[3].group_last = types[4].group_last = 0;
         XrtValueImageType sum_type = types[4];
         types[4] = types[3];
         types[4].element = 4;
@@ -1670,7 +1673,7 @@ static void class_recursive_nullable_replaces_the_exact_owned_arm(void) {
     XrLirModule *module = NULL;
     XrLirType node, nullable, holder;
     LIR(xr_lir_module_create(NULL, &module));
-    LIR(xr_lir_internal_recursive_array_sum(module, &node_key, fields, 2, arms, 3, &node));
+    LIR(recursive_array_type(module, &node_key, fields, 2, arms, 3, &node));
     LIR(xr_lir_nullable_type(module, node, &nullable));
     const XrLirRecordField item = {.name="item",.name_length=4,.type=nullable,.flags=XR_LIR_RECORD_MUTABLE};
     LIR(xr_lir_internal_named_class_type(module, &holder_key, &item, 1, XR_LIR_TYPE_INVALID, &holder));
@@ -1689,7 +1692,7 @@ static void class_recursive_nullable_replaces_the_exact_owned_arm(void) {
     LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){XR_LIR_ARRAY,node,0}, &plan, &array_id));
     LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){nullable,0,0}, &plan, &optional_id));
     const XrtValueImage *raw = xr_lir_value_image_view(image);
-    CHECK(xrt_value_image_recursive_array_pair(raw, array_id - 1));
+    CHECK(raw->types[array_id - 1].group_last == array_id + 1 && raw->types[array_id].kind == XRT_VALUE_SUM);
     CHECK(raw->types[optional_id - 1].kind == XRT_VALUE_NULLABLE);
     XrtValueImagePlans *bound = NULL, *foreign = NULL;
     MANAGED(xrt_value_image_bind(owner.billing, raw, (XrtManagedLease){0}, &bound));
@@ -1770,7 +1773,7 @@ static void class_recursive_array_construction_keeps_exact_owners(void) {
     XrLirModule *module = NULL;
     XrLirType tree, holder, tuple;
     LIR(xr_lir_module_create(NULL, &module));
-    LIR(xr_lir_internal_recursive_array_sum(module, &tree_key, &edge, 1, arms, 2, &tree));
+    LIR(recursive_array_type(module, &tree_key, &edge, 1, arms, 2, &tree));
     const XrLirRecordField field = {.name="children",.name_length=8,.type=XR_LIR_ARRAY,.array_element=tree};
     LIR(xr_lir_internal_named_class_type(module, &holder_key, &field, 1, XR_LIR_TYPE_INVALID, &holder));
     const XrLirRecordField operand = {.type=XR_LIR_ARRAY,.array_element=tree};
@@ -2746,11 +2749,11 @@ static void class_optional_i64_fields_keep_their_inline_layout(void) {
     XrtValuePlanSpec class_spec, row_spec;
     MANAGED(xrt_value_plan_view(type.plan, &class_spec));
     MANAGED(xrt_value_plan_view(class_spec.element, &row_spec));
-    CHECK(xrt_value_plan_admits(&row_spec, NULL));
+    CHECK(xrt_value_plan_admits(&row_spec));
     const XrtValueSlotSpec nested = {.type=class_spec.element,.name="nested",.name_length=6};
     const XrtValuePlanSpec nested_row = {.kind=XRT_VALUE_RECORD,.size=sizeof(Row),.alignment=_Alignof(Row),
         .fields=&nested,.field_count=1};
-    CHECK(!xrt_value_plan_admits(&nested_row, NULL));
+    CHECK(!xrt_value_plan_admits(&nested_row));
     Row invalid = row;
     invalid.uid.tag = 2;
     reject_class_row(type.ops, &invalid);

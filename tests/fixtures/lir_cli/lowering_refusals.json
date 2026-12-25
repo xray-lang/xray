@@ -39,11 +39,6 @@
     "entry": "tests/fixtures/lir_cli/array_lower/reject_function_ref.xr",
     "origin": "entry"
   },
-  "test_lir_cli_array_native/reject_mutual_array_sum": {
-    "diagnostic": ":5:11: recursive enum payload requires an indirect value plan is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/array_lower/reject_mutual_array_sum.xr",
-    "origin": "entry"
-  },
   "test_lir_cli_array_native/reject_nullable_array_cfn": {
     "diagnostic": ":6:11: nullable Array callable requires the Xray ABI is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_nullable_array_cfn.xr",
