@@ -705,7 +705,8 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_SCOPE_BEGIN: case XR_RBC_SCOPE_WAIT: case XR_RBC_SCOPE_JOIN: case XR_RBC_SCOPE_MEMBER:
         if (a >= registers || rbc_register_kind(function, a) != XR_RBC_TASK_GROUP ||
             (c && op != XR_RBC_SCOPE_MEMBER)) return false;
-        if (op == XR_RBC_SCOPE_BEGIN || op == XR_RBC_SCOPE_WAIT) return !b;
+        if (op == XR_RBC_SCOPE_BEGIN) return b <= 1;
+        if (op == XR_RBC_SCOPE_WAIT) return !b;
         if (op == XR_RBC_SCOPE_JOIN) return b <= (function->may_cancel ? XR_RBC_EXIT_CANCELLED : XR_RBC_EXIT_EARLY);
         /* A scope member is never spelled background. */
         return b < registers && xr_rbc_task_kind(rbc_register_kind(function, b)) &&

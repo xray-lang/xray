@@ -65,7 +65,6 @@ tests/diff/cases/semantics/coro/cycle_leak_bounded_by_coroutine_heap.xr  # class
 tests/diff/cases/semantics/coro/defer_runs_on_cancel.xr  # error: E0368: Tuple fields require a compile-time integer subscript
 tests/diff/cases/semantics/coro/inline_match_try_recv_heap.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/lazy_string_boundary.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
-tests/diff/cases/semantics/coro/scope_child_failure_isolation.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/select_send_transfer.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/suspended_frame_release.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/task_transfer_return_map_set.xr  # module slot payload type is not supported by LIR lowering yet
@@ -247,8 +246,6 @@ tests/regression/11_coroutine/1124_coro_stats.xr  # error: E0351: there is no va
 tests/regression/11_coroutine/1125_coro_local.xr  # error: E0351: there is no value with this name here: `Coro`
 tests/regression/11_coroutine/1128_yield.xr  # error: E0364: `await` takes one Task
 tests/regression/11_coroutine/1129_coro_dump.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
-tests/regression/11_coroutine/1130_linked_scope.xr  # error: a task that can throw cannot start in an isolated scope yet
-tests/regression/11_coroutine/1135_scope_child_errors.xr  # error: a task that can throw cannot start in an isolated scope yet
 tests/regression/11_coroutine/1137_await_any_success.xr  # error: E0351: there is no type with this name here
 tests/regression/11_coroutine/1138_get_result.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/regression/11_coroutine/1139_error_isolation.xr  # error: E0352: `==` and `!=` need two values of one type

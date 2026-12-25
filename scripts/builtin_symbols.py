@@ -2,7 +2,7 @@
 """Parser for ``stdlib/prelude/builtin_symbols.def``.
 
 The API inventory, specification generator and registry gate share the full
-prelude registry. It also includes the source-defined TestFailure enum.
+prelude registry. It also includes the source-defined TestFailure and TaskFailures.
 """
 
 from __future__ import annotations
@@ -70,15 +70,16 @@ class Symbol:
     def spelling(self) -> str:
         """How the symbol is written in the specification registry table.
 
-        One parameter is always written T. A symbol with more parameters must
-        name them in _PARAMETER_NAMES, because no single convention fits both
-        keyed containers (K, V) and results with an error channel (T, E).
+        One parameter is written T, unless it is an error. A symbol with more
+        parameters must name them in _PARAMETER_NAMES, because no single
+        convention fits both keyed containers (K, V) and results with an error
+        channel (T, E).
         """
         if self.arity == 0:
             return self.name
-        if self.arity == 1:
-            return f"{self.name}<T>"
         names = _PARAMETER_NAMES.get(self.name)
+        if self.arity == 1 and names is None:
+            return f"{self.name}<T>"
         if names is None or len(names) != self.arity:
             raise ValueError(
                 f"{DEF_RELPATH}: {self.name} takes {self.arity} type parameters; "
@@ -87,14 +88,16 @@ class Symbol:
         return f"{self.name}<{', '.join(names)}>"
 
 
-# Parameter names for symbols with more than one type parameter, as the
-# specification spells them. Iterator and Task carry an error channel after
-# their value type; Map and Indexable are keyed.
+# Parameter names for symbols with more than one type parameter or with one
+# that is not a value, as the specification spells them. Iterator and Task
+# carry an error channel after their value type; Map and Indexable are keyed.
 _PARAMETER_NAMES: dict[str, tuple[str, ...]] = {
     "Indexable": ("K", "V"),
     "Iterator": ("T", "E"),
     "Map": ("K", "V"),
     "Task": ("T", "E"),
+    "TaskFailure": ("E",),
+    "TaskFailures": ("E",),
     "TaskResult": ("T", "E"),
 }
 
@@ -217,6 +220,13 @@ def load_prelude(root: Path) -> Registry:
         raise ValueError(f"{name} must have a single source declaration")
     registry.symbols.append(Symbol(name=name, category="enum", arity=arity, variants=tuple(variants),
                                    line=line, source=native.TEST_FAILURE_SOURCE))
+    _, entry, line = native.task_failures_declaration(root)
+    if registry.names() & {"TaskFailure", "TaskFailures"}:
+        raise ValueError("TaskFailures must have a single source declaration")
+    registry.symbols.append(Symbol(name="TaskFailure", category="prelude_type", arity=1, line=entry,
+                                   source=native.TASK_FAILURES_SOURCE))
+    registry.symbols.append(Symbol(name="TaskFailures", category="enum", arity=1, variants=(("Failed", "ERRORS"),),
+                                   line=line, source=native.TASK_FAILURES_SOURCE))
     return registry
 
 

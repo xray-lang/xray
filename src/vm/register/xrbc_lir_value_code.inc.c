@@ -343,7 +343,11 @@ static bool rbc_lir_thread(RbcLirCompiler *c, const XrLirInstructionView *i, uin
 static bool rbc_lir_error_probe(RbcLirCompiler *c, const XrLirInstructionView *i, XrRbcValueAccess *probe) {
     const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
     uint32_t literal = xr_lir_received_error_literal(c->input, f, i);
-    if (literal) probe->other = rbc_lir_value_type(c, probe->result);
+    if (literal) {
+        /* An isolated group describes the error of a member, not its own. */
+        const XrLirType received = rbc_lir_value_type(c, probe->result);
+        probe->other = i->op == XR_LIR_SCOPE_JOIN ? xr_lir_scope_thrown(c->input, f, i->operands[0], received) : received;
+    }
     return !literal || rbc_lir_error_literal(c, literal, &probe->index);
 }
 static bool rbc_lir_task_error_edge(RbcLirCompiler *c, const XrLirInstructionView *i) {

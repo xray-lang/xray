@@ -2,7 +2,7 @@
 """Built-in symbol registry gate.
 
 The registry combines builtin_symbols.def and the source-defined TestFailure
-declaration. All three checks are mandatory.
+and TaskFailures. All three checks are mandatory.
 
 R1  The specification's built-in symbol registry (§2.2.1, both languages) is
     generated from the registry. ``--write`` regenerates it. The default mode
@@ -44,7 +44,7 @@ HEADINGS = {
     "cn": {
         "title": "#### 2.2.1 内置符号登记表",
         "lead": (
-            "下表根据 `stdlib/prelude/builtin_symbols.def` 和 `stdlib/prelude/test_failure.xr` 生成，列出无需 import 即可命名的符号。"
+            "下表根据 `stdlib/prelude/builtin_symbols.def`、`stdlib/prelude/test_failure.xr` 和 `stdlib/prelude/task_failures.xr` 生成，列出无需 import 即可命名的符号。"
             "表外的大写名字必须来自 import 或用户声明。"
         ),
         "types": "**内置类型**",
@@ -63,7 +63,7 @@ HEADINGS = {
         "title": "#### 2.2.1 Built-in symbol registry",
         "lead": (
             "This table lists names available without an import. It is generated from "
-            "`stdlib/prelude/builtin_symbols.def` and `stdlib/prelude/test_failure.xr`. "
+            "`stdlib/prelude/builtin_symbols.def`, `stdlib/prelude/test_failure.xr` and `stdlib/prelude/task_failures.xr`. "
             "Any other capitalized name comes from an import or a user declaration."
         ),
         "types": "**Built-in types**",

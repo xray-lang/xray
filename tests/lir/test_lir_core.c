@@ -2512,9 +2512,9 @@ static void task_groups_are_joined_once(void) {
  * meanwhile stays pending. So a join has no landing: one edge for its result,
  * and a second one only for the error of a member. An abandoning join takes
  * the same edges, a join for a cancellation set aside has no other option, and
- * SCOPE_BEGIN takes none at all. */
+ * the one option of SCOPE_BEGIN opens an isolated group. */
 static void task_group_instruction_shapes(void) {
-    enum { PLAIN, ABANDONED, MEMBER_ERROR, MEMBER_ERROR_ABANDONED, ACCEPTED,
+    enum { PLAIN, ISOLATED, ABANDONED, MEMBER_ERROR, MEMBER_ERROR_ABANDONED, ACCEPTED,
         UNKNOWN_OPTION = ACCEPTED, LANDED, LANDED_ABANDONED, LANDED_MEMBER_ERROR, LANDED_WITHOUT_EDGE,
         CANCELLED_LANDED, CANCELLED_ABANDONED, UNDECLARED_LANDING, NO_ERROR_EDGE, ANOTHER_ERROR,
         BEGIN_OPTION, BACKGROUND_MEMBER, GROUP_PARAMETER, VARIANTS };
@@ -2540,11 +2540,11 @@ static void task_group_instruction_shapes(void) {
         OK(xr_lir_define_function(m, root));
         XrLirBlock entry = test_block(m, root, NULL, 0), done = test_block(m, root, NULL, 0);
         OK(xr_lir_set_entry(m, root, entry));
-        XrLirInstruction begin = {.op=XR_LIR_SCOPE_BEGIN, .type=group_type, .bits=1};
+        XrLirInstruction begin = {.op=XR_LIR_SCOPE_BEGIN, .type=group_type, .bits=variant == ISOLATED ? 1 : 2};
         XrLirValue group = {0}, task = {0}, received = {0};
         XrLirBlock failed = {0};
         XrLirStatus built = XR_LIR_OK;
-        if (variant == BEGIN_OPTION) built = xr_lir_emit_value(m, entry, &begin, &group);
+        if (variant == BEGIN_OPTION || variant == ISOLATED) built = xr_lir_emit_value(m, entry, &begin, &group);
         else if (variant == GROUP_PARAMETER) built = xr_lir_add_block(m, root, &group_type, 1, &failed);
         else group = group_open(m, entry);
         if (variant == BACKGROUND_MEMBER) built = xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_SCOPED_GO,
@@ -2554,6 +2554,7 @@ static void task_group_instruction_shapes(void) {
             xr_lir_module_destroy(m);
             continue;
         }
+        OK(built);
         task_release(m, entry, group_spawn(m, entry, group, member));
         XrLirInstruction join = {.op=XR_LIR_SCOPE_JOIN, .type=XR_LIR_UNIT, .operands=&group, .operand_count=1,
             .bits=options[variant], .edges={{.target=done}}, .edge_count=1};

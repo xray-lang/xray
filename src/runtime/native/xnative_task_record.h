@@ -100,6 +100,8 @@ typedef struct XrtTaskCold {
      * scope's members. */
     XrtTaskScope *scope;
     XrtTask *member_next, **member_link;
+    /* How many members the scope had when this one joined it. */
+    uint64_t member_position;
     /* Where the enum that the member can throw stands in the scope's union. */
     uint32_t member_error;
     /* The provides in force, innermost first, for the running task alone. */

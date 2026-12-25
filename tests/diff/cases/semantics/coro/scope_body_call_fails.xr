@@ -1,0 +1,60 @@
+// A call that fails in the body of a scope leaves it as a throw does.
+import time
+enum A { One { n: i64 } }
+enum B { Late }
+fn check(n: i64) throws(A) -> i64 {
+    if (n > 5) { throw A.One { n: n } }
+    return n
+}
+fn slow(ready: Sender<i64>) {
+    defer { print("cleanup") }
+    _ = ready.send(1)
+    time.sleep(100000)
+}
+fn quick(n: i64) -> i64 { return n }
+fn late() throws(B) { throw B.Late }
+fn value(n: i64) throws(A | B) -> i64 {
+    var sum = 0
+    scope {
+        var t = go quick(n)
+        defer { print("defer", n) }
+        sum += check(await t)
+        sum += check(n + 1)
+    }
+    return sum
+}
+fn stops(n: i64) throws(A) {
+    scope {
+        const (tx, rx) = Channel<i64>(1)
+        go slow(tx)
+        _ = rx.recv()
+        print("got", check(n))
+    }
+}
+fn isolated_body(n: i64) throws(A | TaskFailures<B>) {
+    scope(isolated) {
+        go late()
+        print("got", check(n))
+    }
+}
+fn both(n: i64) throws(A | B) {
+    scope {
+        if (n < 5) { go late() }
+        scope {
+            go quick(1)
+            _ = check(n)
+        }
+    }
+}
+fn run() {
+    for (n in 4..7) {
+        try { print(value(n)) } catch (e) { print("failed", n) }
+    }
+    try { stops(9) } catch (e) { match (e) { A.One { n } => print("one", n) } }
+    for (n in 5..7) {
+        try { isolated_body(n) } catch (e: A) { print("body") } catch (e: TaskFailures<B>) { print("members", len(e.errors)) }
+    }
+    try { both(1) } catch (e: A) { print("a") } catch (e: B) { print("b") }
+    try { both(8) } catch (e: A) { print("a") } catch (e: B) { print("b") }
+}
+run()

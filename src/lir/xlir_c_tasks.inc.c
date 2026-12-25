@@ -2208,6 +2208,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
          * any children, so waiting for them never needs an allocation. */
         if (c->homes && c->homes->owned_frame_needed) c_values_ensure(c,site);
         c_format(c,"    v%u = xrt_native_scope_open_reserved(frame ? 0 : sizeof(*frame), %u);\n",v->result,site);
+        if (v->bits) c_format(c, "    xrt_native_scope_isolate(v%" PRIu32 ");\n", v->result);
         return;
     }
     uint32_t group = v->operands[0];
@@ -2327,6 +2328,14 @@ static void c_task_error_edge(LirC *c, const XrLirEdgeView *edge, const char *re
     c_text(c, "    }\n");
 }
 
+/* The row of the value image that describes a type. */
+static uint32_t c_value_image_type(LirC *c, XrLirType type) {
+    const XrtValuePlan *plan = NULL;
+    uint32_t id = 0;
+    if (xr_lir_value_layouts_lookup(c->value_layouts, (XrLirValueLayoutKey){type, 0, 0}, &plan, &id) !=
+        XR_LIR_VALUE_LAYOUT_OK) c_error(c, XR_LIR_C_INVALID_LIR, "a received error has no row in the value image");
+    return id;
+}
 static void c_scope_finish(LirC *c, uint32_t group, const char *result, uint32_t site) {
     c_format(c, "    (void)xrt_native_scope_finish_status(v%" PRIu32 ", %s, %" PRIu32 ");\n", group, result, site);
 }
@@ -2360,8 +2369,12 @@ static void c_task_payload_edge(LirC *c, const XrLirInstructionView *v, uint32_t
     const bool home = pending && c->homes && c->homes->values[formal].value_home;
     c_format(c, "    { %s error%s;\n    bool received = ", c_type(c, c_value_type(c, formal)), pending ? " = {0}" : "");
     if (pending) c_format(c, "%s->status == XRT_STATUS_OK && ", c_exec(c));
-    c_format(c, "xrt_native_task_error_receive(dependency, &xrl_value_image, xrl_error_metadata%" PRIu32 ", "
-        "sizeof(xrl_error_metadata%" PRIu32 "), &error, sizeof(error), %" PRIu32 ");\n    if (", literal, literal, site);
+    if (v->op == XR_LIR_SCOPE_JOIN)
+        c_format(c, "xrt_native_scope_error_receive(v%" PRIu32 ", dependency, &xrl_value_image, %" PRIu32 ", ",
+            v->operands[0], c_value_image_type(c, c_value_type(c, formal)));
+    else c_text(c, "xrt_native_task_error_receive(dependency, &xrl_value_image, ");
+    c_format(c, "xrl_error_metadata%" PRIu32 ", sizeof(xrl_error_metadata%" PRIu32 "), &error, sizeof(error), %" PRIu32
+        ");\n    if (", literal, literal, site);
     if (pending) c_format(c, "%s->status != XRT_STATUS_OK || ", c_exec(c));
     c_text(c, "received) {\n");
     if (home) {

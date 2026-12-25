@@ -201,8 +201,6 @@ static bool source_go_call(SourceContext *ctx, SourceNode *node, SourceValue *va
         if (background)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,
                 "go(background) has no effect in a task scope, which waits for every member");
-        if(error!=XR_XIR_NEVER&&scope->mode==XR_SOURCE_SCOPE_ISOLATED)
-            return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"a task that can throw cannot start in an isolated scope yet");
         XrXirCallableParameter errors[2]={{scope->child_error,XR_PARAM_READ,0},{error,XR_PARAM_READ,0}};
         if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_UNION,
             .parameters=errors,.parameter_count=2},&scope->child_error))return false;

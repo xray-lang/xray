@@ -362,6 +362,12 @@ static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName
         return source_query_target_token_reference(ctx,node, member, XR_XIR_SOURCE_READ) &&
             source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ENUM_TAG, XR_XIR_I64, {receiver.id,0}, {0}, 0, {0}}, value);
     }
+    if (xir_task_failures_error(&ctx->types, receiver.type) != XR_XIR_UNIT &&
+        source_text_same(ctx, NULL, source_member_access_form(ctx, node).name, "errors")) {
+        uint32_t declaration = xr_xir_type_node(&ctx->types, receiver.type)->nominal.declaration;
+        return source_query_target_token_reference(ctx, node, ctx->nominal_members[declaration][0], XR_XIR_SOURCE_READ) &&
+            source_hir_nominal_get(ctx, node, receiver, 0, 0, value);
+    }
     SourceName *method = source_method_find(ctx, receiver.type, source_member_access_form(ctx, node).name);
     if (!method) {
         if (type_arguments->count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "field value has no method type parameters");

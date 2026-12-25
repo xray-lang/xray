@@ -131,6 +131,15 @@ static HirBinder member_binder(HirTyper *t, XrHirDefId member, XrHirTypeId recei
     return binder;
 }
 
+/* What `TaskFailures<E>` lists, which is the only thing it can hold. Zero for
+ * every other declaration and name. */
+static XrHirDefId listed_failures(HirTyper *t, XrHirDefId owner, XrHirTextId name) {
+    if (!names(t, name, "errors") || !names(t, def_at(t, owner)->name, "TaskFailures") ||
+        library_definition(t, "TaskFailures") != owner)
+        return 0;
+    return def_at(t, def_at(t, owner)->first)->first;
+}
+
 /* The type written before the dot of a member that belongs to the type. */
 static XrHirTypeId qualifier_type(HirTyper *t, XrHirId node) {
     const XrHirNode qualifier = *node_at(t, child_of(t, node, 0));
@@ -214,6 +223,12 @@ static XrHirTypeId infer_field(HirTyper *t, XrHirId node) {
     if (!found && def_at(t, owner)->kind == XR_HIR_DEF_ENUM) {
         if (names(t, member->name, "ordinal"))
             return scalar(XR_XIR_I64);
+        XrHirDefId listed = listed_failures(t, owner, member->name);
+        if (listed) {
+            HirBinder binder = declaration_binder(t, owner, object);
+            member->target = listed;
+            return substitute_with(t, value_type(t, listed), &binder);
+        }
         if (!names(t, member->name, "name"))
             return 0;
         uses_library(t, XR_HIR_LIBRARY_NAME, object);

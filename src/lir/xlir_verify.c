@@ -1349,7 +1349,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_SCOPE_BEGIN) {
-        if (v->type != XR_LIR_TASK_GROUP || v->bits) goto invalid;
+        if (v->type != XR_LIR_TASK_GROUP || v->bits > 1) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_SCOPE_WAIT) {

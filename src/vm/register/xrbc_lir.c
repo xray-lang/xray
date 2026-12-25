@@ -1663,7 +1663,7 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     uint32_t result = i->result ? c->slots[i->result] : 0;
     switch (i->op) {
     case XR_LIR_SCOPE_BEGIN:
-        return rbc_lir_emit(c, XR_RBC_SCOPE_BEGIN, result, 0, 0, 0);
+        return rbc_lir_emit(c, XR_RBC_SCOPE_BEGIN, result, (uint32_t)i->bits, 0, 0);
     case XR_LIR_SCOPE_WAIT:
         return rbc_lir_emit(c, XR_RBC_SCOPE_WAIT, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_SCOPE_JOIN:

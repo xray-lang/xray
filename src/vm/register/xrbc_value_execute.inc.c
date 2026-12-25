@@ -1691,18 +1691,39 @@ static void rbc_task_error_tag(uint8_t *address,size_t width,uint32_t ordinal) {
         memcpy(address,&tag,sizeof(tag));
     } else if (width==4) memcpy(address,&ordinal,sizeof(ordinal));
 }
-/* Puts the business error in RESULT into the error edge's home. False when
- * RESULT is no business error. The access names what describes an error that
- * is more than the ordinal of a variant. */
+static XrtManagedStatus rbc_value_inline_array_plan(XrRbcStack *stack, uint32_t type, XrtBoundInlineArray *array) {
+    return stack->layout ? xrt_module_layout_inline_array(stack->layout, type, array) :
+        xrt_value_image_inline_array(rbc_value_plan_owner(stack)->plans, type, array);
+}
+/* The rows of a group's failures become an Array under the plans of the
+ * executing program. */
+typedef struct RbcScopeRows { const XrRbcModule *module; XrRbcStack *stack; } RbcScopeRows;
+static XrtManagedStatus rbc_scope_rows(void *context, uint32_t type, const void *rows, size_t count,
+    XrtManagedHeader **empty) {
+    const RbcScopeRows *owner = context;
+    XrtBoundInlineArray binding = {0};
+    XrtManagedStatus status = rbc_value_plan_set(owner->module, owner->stack);
+    if (status == XRT_MANAGED_OK) status = rbc_value_inline_array_plan(owner->stack, type, &binding);
+    return status == XRT_MANAGED_OK ? xrt_array_backing_inline_create(binding.ops, rows, count, count, empty) : status;
+}
+/* Puts the business error in RESULT, that of a task or of what GROUP passes
+ * on, into the error edge's home. False when RESULT is no business error. The
+ * access names what describes an error that is more than the ordinal of a
+ * variant. */
 static bool rbc_value_received_error(const XrRbcModule *module, XrRbcStack *stack, RbcValueActivation *activation,
-    XrRbcValueAccess access, XrtTaskResult result, uint32_t source, XrtManagedStatus *status) {
+    XrRbcValueAccess access, XrtTaskScope *group, XrtTaskResult result, uint32_t source, XrtManagedStatus *status) {
     const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
     const XrtValueImageType *error = &activation->image->types[home->type - 1];
     if (access.other) {
         const XrRbcLiteral *metadata = &module->literals[access.index];
         XR_DCHECK(error->size <= activation->snapshot_capacity, "the snapshot region holds every home");
-        if (!xrt_native_task_error_receive(result, activation->image, (const uint8_t *)metadata->bytes,
-                metadata->length, activation->snapshots, error->size, source)) return false;
+        RbcScopeRows rows = {module, stack};
+        const XrtScopeErrorHome receiver = {.image=activation->image, .type=home->type,
+            .metadata=(const uint8_t *)metadata->bytes, .metadata_size=metadata->length,
+            .error=activation->snapshots, .size=error->size, .rows=rbc_scope_rows, .context=&rows};
+        if (!(group ? xrt_scope_error_receive(group, result, &receiver, source) :
+                xrt_native_task_error_receive(result, receiver.image, receiver.metadata, receiver.metadata_size,
+                    receiver.error, receiver.size, source))) return false;
         *status = rbc_value_inline_replace(module, stack, rbc_value_origin(activation, access.result),
             activation->snapshots);
         return true;
@@ -1730,7 +1751,7 @@ static XrtManagedStatus rbc_value_task_error(const XrRbcModule *module,XrRbcStac
     bool ready=false;
     XrtManagedStatus status=xrt_sched_poll(stack->scheduler,xr_rbc_task(handle->bits),&ready,&result);
     if (status!=XRT_MANAGED_OK || !ready) return status!=XRT_MANAGED_OK ? status : XRT_MANAGED_ARGUMENT;
-    bool failed=rbc_value_received_error(module,stack,activation,access,result,source,&status);
+    bool failed=rbc_value_received_error(module,stack,activation,access,NULL,result,source,&status);
     stack->slots[stack->frames[activation->depth-1].base+access.window].bits=failed;
     /* The business arm completes the await here. Only the other arm will
      * execute a second TASK_AWAIT to fetch the value. */
@@ -1749,7 +1770,7 @@ static XrtManagedStatus rbc_value_scope_error(const XrRbcModule *module,XrRbcSta
     stack->failed_group=NULL;
     rbc_check_task(xrt_sched_poll(stack->scheduler,
         xrt_native_scope_join_handle(group,XRT_SCOPE_TRANSFER,source),&ready,&result),source);
-    XR_CHECK(ready && rbc_value_received_error(module,stack,activation,access,result,source,&status),
+    XR_CHECK(ready && rbc_value_received_error(module,stack,activation,access,group,result,source,&status),
         "a failed group holds the error of a member");
     (void)xrt_native_scope_finish_status(group,xrt_native_task_error_taken(result),source);
     return status;

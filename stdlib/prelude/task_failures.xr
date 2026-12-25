@@ -1,0 +1,9 @@
+// What scope(isolated) throws when members of it failed. It has one entry for
+// each of them, in the order in which the scope started them. The position
+// counts every member of the scope from zero.
+export struct TaskFailure<E: Error> {
+    name: string
+    position: i64
+    error: E
+}
+export enum TaskFailures<E: Error> { Failed { errors: Array<TaskFailure<E>> } }

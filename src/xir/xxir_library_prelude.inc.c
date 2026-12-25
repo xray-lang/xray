@@ -14,6 +14,7 @@
 #include "xxir_implementation.h"
 #include "xxir_stringable_internal.h"
 #include "xxir_task_local_type.h"
+#include "xxir_task_failures.h"
 #include "xxir_test_failure.h"
 static XrXirStatus library_prelude_literal(
     XrXirLiteral actual,const char *expected,bool *equal) {
@@ -557,7 +558,7 @@ static XrXirStatus library_prelude_module(
         return XR_XIR_BAD_STRUCTURE;
     const XrXirNominalTable *table=module->types->nominals; uint32_t owned=0;
     uint32_t seen[sizeof(xir_prelude_enums)/sizeof(*xir_prelude_enums)]={0},range=UINT32_MAX;
-    uint32_t task_local=UINT32_MAX,context=UINT32_MAX;
+    uint32_t task_local=UINT32_MAX,context=UINT32_MAX,failures=0;
     if (xir_prelude_source.enum_count!=sizeof(seen)/sizeof(*seen)) return XR_XIR_BAD_STRUCTURE;
     for (uint32_t i=0;i<table->count;++i) {
 
@@ -586,6 +587,14 @@ static XrXirStatus library_prelude_module(
             if(task_local!=UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
             status=library_task_local_record(record);if(status!=XR_XIR_OK) return status;
             task_local=i;continue;
+        }
+        if(xir_task_failures_text(record->name,XIR_TASK_FAILURE_NAME)) {
+            if((failures&1u) || !xir_task_failure_declaration(record)) return XR_XIR_BAD_STRUCTURE;
+            failures|=1u;continue;
+        }
+        if(xir_task_failures_text(record->name,XIR_TASK_FAILURES_NAME)) {
+            if((failures&2u) || !xir_task_failures_declaration(module->types,record)) return XR_XIR_BAD_STRUCTURE;
+            failures|=2u;continue;
         }
         for (uint32_t e=0;e<xir_prelude_source.enum_count;++e) {
             bool equal=false; status=library_prelude_literal(record->name,xir_prelude_source.enums[e].name,&equal);
@@ -633,7 +642,8 @@ static XrXirStatus library_prelude_module(
             begin+=count;
         }
     }
-    if (owned!=xir_prelude_source.enum_count+3 || range==UINT32_MAX || task_local==UINT32_MAX || context==UINT32_MAX)
+    if (owned!=xir_prelude_source.enum_count+5 || range==UINT32_MAX || task_local==UINT32_MAX || context==UINT32_MAX ||
+        failures!=3u)
         return XR_XIR_BAD_STRUCTURE;
     for (uint32_t e=0;e<xir_prelude_source.enum_count;++e) if (!seen[e]) return XR_XIR_BAD_STRUCTURE;
     const XrXirImplementationTable *implementations=d->implementations;

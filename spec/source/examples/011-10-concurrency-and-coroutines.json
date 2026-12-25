@@ -79,6 +79,14 @@
     "fence": "xray @id=coro-scope @check",
     "code": "fn worker(n: i64) -> i64 { return n + 1 }\nfn main() {\n    var x = 1\n    { var x = 10; print(x) }\n    print(x)\n    scope {\n        go worker(1)\n        go worker(2)\n    }\n}\nmain()"
   },
+  "coro-task-failures": {
+    "fence": "xray @id=coro-task-failures @fragment",
+    "code": "export struct TaskFailure<E: Error> {\n    name: string\n    position: i64\n    error: E\n}\nexport enum TaskFailures<E: Error> { Failed { errors: Array<TaskFailure<E>> } }"
+  },
+  "coro-scope-isolated": {
+    "fence": "xray @id=coro-scope-isolated @check",
+    "code": "enum Refused { Missing, Limit { most: i64 } }\nfn load(part: i64) throws(Refused) {\n    if (part == 1) { throw Refused.Missing }\n    if (part == 2) { throw Refused.Limit { most: 8 } }\n}\nfn loadAll() throws(TaskFailures<Refused>) {\n    scope(isolated) {\n        go load(0)\n        go(name: \"second\") load(1)\n        go load(2)\n    }\n}\nfn main() {\n    try { loadAll() } catch (e) {\n        for (failure in e.errors) {\n            print(failure.position, failure.name)   // 1 second，然后 2 load\n        }\n    }\n}\nmain()"
+  },
   "011-10-concurrency-and-coroutines-example-010": {
     "fence": "xray",
     "code": "const counter = Atomic(0)         // Atomic<i64>\nconst flag = Atomic(false)        // Atomic<bool>\nconst rate = Atomic(3.14)         // Atomic<f64>"
