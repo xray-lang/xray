@@ -449,6 +449,7 @@
   "tests/diff/cases/semantics/coro/suspending_calls_that_may_fail.xr": {"input": "56d3dfee65cefb09f5647597fff6fe2161551084f8a3a778c7a7ad9ba6a2f088"},
   "tests/diff/cases/semantics/coro/suspending_function_value_owners.xr": {"input": "448ac081a386156192dc6a4aac7de4d640bcb1ba61cd37d3d27c86a773079706"},
   "tests/diff/cases/semantics/coro/suspending_scalars.xr": {"input": "4624bc5959bdee59160dde3fa859f335570a85c41ac801afad454248c51da340"},
+  "tests/diff/cases/semantics/coro/task_argument_nullable_fields.xr": {"input": "a313f105816c3798a33a62f27b0ba22b4ce92227ba98fec0bdc40c72302d8436"},
   "tests/diff/cases/semantics/coro/task_error_field_kinds.xr": {"input": "7f0f067bdf9d92f7fd8fc54b0041b7fc904ec102e35f0912de3c182103d25bd5"},
   "tests/diff/cases/semantics/coro/task_name_option.xr": {"input": "08f2fe782f5236d3de373e585f794d483bb1c6ef17c37c417a61a12102b3d825"},
   "tests/diff/cases/semantics/coro/task_result_kinds.xr": {"input": "fa1f52bf8d4e4b489e978a606eae95a913ebdfba8c2532a763e9de243ce8ba42"},
