@@ -1,5 +1,5 @@
 fn stash(data: Array<i64>, out: ref Map<string, Array<i64>>) {
-    out.set("x", data)
+    out.set("x", copy data)
 }
 
 var values: Array<i64> = [1, 2, 3]

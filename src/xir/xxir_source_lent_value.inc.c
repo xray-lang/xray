@@ -14,7 +14,8 @@
  *   that has a container, so its values are not.
  */
 typedef enum SourceKeeper {
-    SOURCE_KEEPER_NAME, SOURCE_KEEPER_NAMES, SOURCE_KEEPER_RESULT, SOURCE_KEEPER_PLACE, SOURCE_KEEPER_PART, SOURCE_KEEPER_TASK
+    SOURCE_KEEPER_NAME, SOURCE_KEEPER_NAMES, SOURCE_KEEPER_RESULT, SOURCE_KEEPER_PLACE, SOURCE_KEEPER_PART, SOURCE_KEEPER_TASK,
+    SOURCE_KEEPER_TAKER
 } SourceKeeper;
 
 /* Whether values of a type have a container in them, or could have one. */
@@ -74,6 +75,9 @@ static const char *source_lent_reason(SourceKeeper keeper, bool own) {
             "it cannot be put into a new value; put a `copy` there";
     case SOURCE_KEEPER_TASK:
         return "a task cannot have it, because it may run after the call; give the task a `copy`";
+    case SOURCE_KEEPER_TAKER:
+        return own ? "it cannot be handed over; hand over a `copy`, or take the parameter over with `move`" :
+            "it cannot be handed over; hand over a `copy`";
     }
     return "";
 }
@@ -93,6 +97,39 @@ static bool source_lent_refused(SourceContext *ctx, const XrHirLent *lent, Sourc
         root->kind == XR_HIR_NODE_THIS ? "this" : name ? source_tree_text(ctx, name->name) : "this view",
         named ? "`" : "", source_lent_reason(keeper, own));
     return source_fail_at(ctx, (int)at.line, (int)at.column, XR_XIR_BAD_TYPE, text);
+}
+
+/* An argument that its parameter takes over. A container that has a place already
+ * would then have two owners, so the caller says which one it means. */
+static bool source_handed_over(SourceContext *ctx, const SourceNode *argument, XrXirType type) {
+    const XrHirTreeView *view = &ctx->tree->view;
+    XrHirId value = source_row_ordinal(ctx, argument) + 1;
+    if (view->nodes[value - 1].kind == XR_HIR_NODE_SPREAD) value = view->links[view->nodes[value - 1].first];
+    XrHirLent place, lent;
+    SourceExpectedType known;
+    if (!source_type_has_container(&ctx->types, type, 0) || !xr_hir_tree_placed(view, value, &place)) return true;
+    /* A number that becomes a JSON value on the way holds no container. */
+    if (!source_known_type(ctx, (const SourceNode *)&view->nodes[place.value - 1], &known)) return false;
+    if (known.present && !source_type_has_container(&ctx->types, known.type, 0)) return true;
+    if (xr_hir_tree_lent(view, place.value, &lent)) return source_lent_refused(ctx, &lent, SOURCE_KEEPER_TAKER);
+    const XrHirNode *read = &view->nodes[place.value - 1];
+    const bool forced = read->kind == XR_HIR_NODE_OPTIONAL_FORCE;
+    if (forced) read = &view->nodes[view->links[read->first] - 1];
+    const bool whole = read->kind == XR_HIR_NODE_REFERENCE;
+    const char *text = whole ? source_variable_form(ctx, (const SourceNode *)read).name : "";
+    const SourceName *name = whole ? visible_name(ctx, text) : NULL;
+    const bool own = name && source_local_name(name) && name->binding_function == ctx->function && !name->captured &&
+        !xr_xir_type_is_cell(&ctx->types, name->type);
+    const XrHirSpan at = source_value_start(ctx, place.value);
+    char message[256];
+    if (!whole) snprintf(message, sizeof(message), "E0397: this value stays where it is, so it cannot be handed over; "
+        "hand over a `copy`, or use `exchange` to leave another value there");
+    else if (own && forced) snprintf(message, sizeof(message), "E0397: `%.60s` still has this value after the call; "
+        "write `(move %.60s)!` to give it away, or `copy` to keep it", text, text);
+    else snprintf(message, sizeof(message), own ?
+        "E0397: `%.60s` still has this value after the call; write `move` to give it away, or `copy` to keep it" :
+        "E0397: `%.60s` does not belong to this function, so it cannot be handed over; hand over a `copy`", text);
+    return source_fail_at(ctx, (int)at.line, (int)at.column, XR_XIR_BAD_TYPE, message);
 }
 
 /* `elements` asks for what a spread takes out of the value. */

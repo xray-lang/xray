@@ -303,11 +303,11 @@ export class WorkQueue<T> {
     shardCount() -> i64 { return this._shards }
     isClosed() -> bool { return this._closed.load(Ordering.Acquire) }
 
-    push(value: T, shard: i64 = -1) -> bool {
+    push(value: move T, shard: i64 = -1) -> bool {
         this._lock.lock()
         defer { this._lock.unlock() }
         if (this.isClosed()) { return false }
-        this._items.push(value)
+        this._items.push(move value)
         this._filled.release()
         return true
     }

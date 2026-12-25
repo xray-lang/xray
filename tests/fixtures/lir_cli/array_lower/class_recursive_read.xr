@@ -12,7 +12,7 @@ fn snapshot(value: i64) -> Node {
     const leaf = Node.Leaf { label: "held ${value}" }
     var children = [leaf]
     const tree = Tree(Node.Group { children: children })
-    children.push(leaf)
+    children.push(move leaf)
     return tree.root
 }
 

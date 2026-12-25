@@ -140,7 +140,7 @@ fn _entries(block: Array<u8>) -> Array<Array<u8>> {
         if (block[i] != 0) { continue }
         var entry: Array<u8> = []
         entry.appendFrom(block[start:i])
-        out.push(entry)
+        out.push(move entry)
         start = i + 1
     }
     return out
@@ -560,7 +560,7 @@ fn _collect(id: i64, output: i64, errors: i64, limit: i64) -> Output? {
     const errLonger = len(err) > limit
     if (outLonger) { out.pop() }
     if (errLonger) { err.pop() }
-    return Output(outcome, out, err, outLonger, errLonger)
+    return Output(outcome, move out, move err, outLonger, errLonger)
 }
 
 fn _closePair(reader: i64) {

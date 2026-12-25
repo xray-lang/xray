@@ -84,7 +84,7 @@ export fn capturedDefault(mode:i64)->string?{
     return d()
 }
 
-fn twice<T>(value:T)->T??{return layer<T?>(layer<T>(value))}
+fn twice<T>(value:move T)->T??{return layer<T?>(layer<T>(move value))}
 struct Record{value:i64
     init(value:i64){this.value=value} }
 enum Flag{V}

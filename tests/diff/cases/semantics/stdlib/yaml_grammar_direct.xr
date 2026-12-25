@@ -185,7 +185,7 @@ fn write(value: YamlValue) {
         }
     }
 }
-fn tagged(value: YamlValue) -> YamlValue { return yaml.taggedValue(YamlTag("!", "custom"), value) }
+fn tagged(value: YamlValue) -> YamlValue { return yaml.taggedValue(YamlTag("!", "custom"), copy value) }
 const pair = yaml.sequenceValue([yaml.intValue(1), yaml.intValue(2)])
 write(tagged(pair))
 write(tagged(yaml.intValue(1)))
@@ -194,7 +194,7 @@ write(tagged(tagged(pair)))
 const names = ["true", "null", "-", "-a", "123", "a b", "", "No", "y", "k-1", "é"]
 var numbers: Array<YamlValue> = []
 for (var i = 0; i < len(names); i++) { numbers.push(yaml.intValue(i)) }
-const keyed = yaml.mappingValue(names, numbers)!
+const keyed = yaml.mappingValue(copy names, copy numbers)!
 write(keyed)
 print(yaml.keys(try! yaml.parse(try! yaml.stringify(keyed))) == names)
 const special = "\u{0}\u{1}\t\n\r\u{1B}\"\\\u{7F}\u{80}\u{85}\u{A0}é\u{2028}\u{FEFF}😀"

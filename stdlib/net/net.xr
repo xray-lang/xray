@@ -482,7 +482,7 @@ export fn readInto(conn: NetConn, buffer: ref Array<u8>, maxlen: i64 = 1048576) 
     const room = buffer.capacity
     const bytes = conn._read(maxlen < room ? maxlen : room)
     if (bytes == null) { return -1 }
-    return _fill(ref buffer, bytes!)
+    return _fill(ref buffer, move bytes)
 }
 
 // Convenience allocation form of readInto. Null covers both EOF and I/O error:
@@ -689,5 +689,5 @@ export fn sendTo(handle: NetConn, data: Array<u8>, host: string, port: i64,
 export fn recvFrom(handle: NetConn, buffer: ref Array<u8>, timeoutMs: i64 = -1) -> UdpFrom? {
     const datagram = handle._receive(buffer.capacity, _deadlineFromTimeout(timeoutMs))
     if (datagram == null) { return null }
-    return UdpFrom(_fill(ref buffer, datagram!), handle._senderHost(), handle._senderPort())
+    return UdpFrom(_fill(ref buffer, move datagram), handle._senderHost(), handle._senderPort())
 }

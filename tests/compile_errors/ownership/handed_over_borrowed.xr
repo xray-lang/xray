@@ -1,0 +1,17 @@
+// What a function only borrows cannot be handed over. A value of a type
+// parameter may hold a container.
+fn consume(xs: move Array<i64>) -> i64 { return len(xs) }
+fn keep<T>(value: move T) -> T { return value }
+
+fn parameter(xs: Array<i64>) { consume(xs) }
+fn element(rows: Array<Array<i64>>) {
+    for (row in rows) { consume(row) }
+}
+fn place(xs: ref Array<i64>) { consume(xs) }
+fn name() {
+    var rows = [[1]]
+    const row = ref rows[0]
+    consume(row)
+}
+fn forwarded<T>(value: T) -> T { return keep(value) }
+fn put<T>(rows: ref Array<T>, value: T) { rows.push(value) }

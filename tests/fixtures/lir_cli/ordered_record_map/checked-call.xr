@@ -18,7 +18,7 @@ fn run(text: string) {
     }
     const result = try! echo(rows, false)
     print(result["first"].title)
-    var updated = same<Map<string, Entry>>(result)
+    var updated = same<Map<string, Entry>>(move result)
     updated.set("first", Entry{title: "新" + "苗", count: 27})
     updated.set("last", Entry{title: "尾", count: 5})
     print(rows["first"].title)

@@ -120,9 +120,9 @@ fn separateFields() {
     print(row.cells, row.tag)
 }
 
-fn generic<T>(xs: ref Array<T>, value: T) -> i64 {
+fn generic<T>(xs: ref Array<T>, value: move T) -> i64 {
     var target = ref xs
-    target.push(value)
+    target.push(move value)
     const all = ref xs
     return len(all)
 }
