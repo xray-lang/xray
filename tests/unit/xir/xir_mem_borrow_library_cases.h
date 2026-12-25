@@ -54,53 +54,60 @@ static void mem_library_graph_rejections(const XrXirCompileContext *context,
         NULL,&authority,&output,NULL)!=XR_MODULE_OK && !output.resource && !output.canonical);
     xr_compile_module_resolver_free(resolver);
 }
+/* The library itself, or one with an expectation, which carries internal modules. */
 static void mem_library_case(const XrXirCompileContext *context,const char *stdlib,bool assertions) {
     uint64_t baseline=held(context->resources);XrOsIoPolicy policy=xr_compile_io_policy(context->resources);char *root=NULL;
     CHECK(xr_realpath_owned(&policy,XR_MEM_COLD_ROOT,&root)==XR_OS_IO_OK);
     XrCompilerSession *session=NULL;CHECK(xr_compile_session_new(context->resources,&session)==XR_COMPILE_RESOURCE_OK);
     char path[2048];CHECK(snprintf(path,sizeof(path),"%s/mem/mem.xr",stdlib)>0);
-    XrModuleIdentityAuthority authority=assertions?(XrModuleIdentityAuthority){XR_MODULE_IDENTITY_SCRIPT,NULL,root}:
-        (XrModuleIdentityAuthority){XR_MODULE_IDENTITY_STDLIB,"mem",stdlib};
-    char entry[2048];CHECK(snprintf(entry,sizeof(entry),"%s/assertions.xr",root)>0);
-    XrXirSourceRequest request={session,assertions?entry:path,&authority,context,stdlib,NULL,XR_XIR_LIBRARY,NULL, XR_XIR_HOST_TARGET};
+    XrModuleIdentityAuthority authority={XR_MODULE_IDENTITY_STDLIB,"mem",stdlib};
+    XrXirSourceRequest request={session,path,&authority,context,stdlib,NULL,XR_XIR_LIBRARY,NULL, XR_XIR_HOST_TARGET};
     XrXirSourceResult producer={0};XrXirSourceDiagnostic diagnostic={0};
-    static const char assertion[]="export fn run()->i64{assert(true);return 42}\n";
+    static const char assertion[]="export fn run() throws(TestFailure)->i64{expect(true);return 42}\n";
     XrXirStatus status=assertions?xr_xir_compile_source_check_text(&request,
-        &(XrXirSourceText){"assertions.xr",assertion,sizeof(assertion)-1},&producer,&diagnostic,NULL):
+        &(XrXirSourceText){"mem/mem.xr",assertion,sizeof(assertion)-1},&producer,&diagnostic,NULL):
         xr_xir_compile_source_check(&request,&producer,&diagnostic,NULL);
     CHECK(status==XR_XIR_OK);const XrXirModule *module=xr_xir_compile_artifact_module(producer.checked);
-    CHECK(module->declarations->module_count==3);
-    XrXirLibraryModuleInput bindings[3]={{.authority={assertions?XR_MODULE_IDENTITY_SCRIPT:XR_MODULE_IDENTITY_STDLIB,
-        assertions?NULL:"mem",root},.logical_path=assertions?"assertions.xr":"mem/mem.xr"},
+    /* An expectation brings the prelude and its own declarations into the packet. */
+    const uint32_t modules=assertions?3:1;
+    CHECK(module->declarations->module_count==modules);
+    XrXirLibraryModuleInput bindings[3]={{{XR_MODULE_IDENTITY_STDLIB,"mem",root},"mem/mem.xr"},
         {{XR_MODULE_IDENTITY_STDLIB,"prelude",root},"prelude/builtin_symbols.def"}};
-    const XrXirSourceModule *internal=&module->declarations->modules[2];
-    static const char prefix[]="memory-module-v1:id=";size_t at=sizeof(prefix)-1,length=0;
-    CHECK(internal->name_length>at&&!memcmp(internal->name,prefix,at));
-    while (at<internal->name_length && internal->name[at]>='0' && internal->name[at]<='9')
-        length=length*10u+(unsigned)(internal->name[at++]-'0');
-    CHECK(at<internal->name_length && internal->name[at++]==':' && length==internal->name_length-at);
-    char *name=NULL;CHECK(xr_compile_resources_alloc(context->resources,length+1,(void **)&name)==XR_COMPILE_RESOURCE_OK);
-    memcpy(name,internal->name+at,length);name[length]=0;
-    bindings[2]=(XrXirLibraryModuleInput){{XR_MODULE_IDENTITY_MEMORY,name,NULL},NULL};
+    size_t length=0;char *name=NULL;
+    if (assertions) {
+        const XrXirSourceModule *internal=&module->declarations->modules[2];
+        static const char prefix[]="memory-module-v1:id=";size_t at=sizeof(prefix)-1;
+        CHECK(internal->name_length>at&&!memcmp(internal->name,prefix,at));
+        while (at<internal->name_length && internal->name[at]>='0' && internal->name[at]<='9')
+            length=length*10u+(unsigned)(internal->name[at++]-'0');
+        CHECK(at<internal->name_length && internal->name[at++]==':' && length==internal->name_length-at);
+        CHECK(xr_compile_resources_alloc(context->resources,length+1,(void **)&name)==XR_COMPILE_RESOURCE_OK);
+        memcpy(name,internal->name+at,length);name[length]=0;
+        bindings[2]=(XrXirLibraryModuleInput){{XR_MODULE_IDENTITY_MEMORY,name,NULL},NULL};
+    }
     XrXirCheckedPacket packet={0};CHECK(xr_xir_compile_checked_write(producer.checked,&packet,NULL)==XR_XIR_OK);
     xr_xir_compile_source_result_free(&producer);xr_compile_session_free(session);session=NULL;
-    XrXirLibraryInput input={.packet=packet.bytes,.length=packet.length,.modules=bindings,.module_count=3};
+    XrXirLibraryInput input={.packet=packet.bytes,.length=packet.length,.modules=bindings,.module_count=modules};
     xr_sha256(packet.bytes,packet.length,input.sha256);XrXirLibraryCatalog *catalog=NULL,*bad=NULL;
     XrXirLibraryModuleInput wrong[3]={bindings[0],bindings[1],bindings[2]};XrXirLibraryInput rejected=input;rejected.modules=wrong;
-    wrong[2].authority.namespace_id="wrong-identity";
+    wrong[modules-1].authority.namespace_id="wrong-identity";
     CHECK(xr_xir_compile_library_catalog_new_v2(context,&rejected,1,&bad)!=XR_XIR_OK&&!bad);
-    wrong[0]=bindings[2];wrong[2]=bindings[0];
+    if (assertions) {
+        wrong[0]=bindings[2];wrong[2]=bindings[0];
+        CHECK(xr_xir_compile_library_catalog_new_v2(context,&rejected,1,&bad)!=XR_XIR_OK&&!bad);
+        wrong[0]=bindings[0];
+    }
+    wrong[modules-1]=bindings[modules-1];wrong[modules-1].logical_path="forged.xr";
     CHECK(xr_xir_compile_library_catalog_new_v2(context,&rejected,1,&bad)!=XR_XIR_OK&&!bad);
-    wrong[0]=bindings[0];wrong[2]=bindings[2];wrong[2].logical_path="forged.xr";
-    CHECK(xr_xir_compile_library_catalog_new_v2(context,&rejected,1,&bad)!=XR_XIR_OK&&!bad);
-    rejected=input;rejected.module_count=2;
+    rejected=input;rejected.module_count=modules-1;
     CHECK(xr_xir_compile_library_catalog_new_v2(context,&rejected,1,&bad)!=XR_XIR_OK&&!bad);
     CHECK(xr_xir_compile_library_catalog_new_v2(context,&input,1,&catalog)==XR_XIR_OK&&catalog);
     XrXirArtifact *foreign=NULL;CHECK(xr_xir_compile_checked_read(context,packet.bytes,packet.length,&foreign,NULL)==XR_XIR_OK);
     memset(packet.bytes,0xa5,packet.length);xr_xir_compile_checked_packet_free(&packet);
-    memset(name,0xa5,length);xr_compile_resources_free(name);
+    if (name) memset(name,0xa5,length);
+    xr_compile_resources_free(name);
     CHECK(xr_compile_session_new(context->resources,&session)==XR_COMPILE_RESOURCE_OK);
-    if (!assertions) mem_library_graph_rejections(context,session,root,catalog,foreign);
+    if (assertions) mem_library_graph_rejections(context,session,root,catalog,foreign);
     xr_xir_compile_artifact_free(foreign);
     XrModuleIdentityAuthority consumer={XR_MODULE_IDENTITY_MEMORY,"library-consumer",NULL};
     request=(XrXirSourceRequest){session,NULL,&consumer,context,root,NULL,XR_XIR_PROGRAM,catalog, .target = XR_XIR_HOST_TARGET};
