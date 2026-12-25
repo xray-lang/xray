@@ -1,0 +1,10 @@
+// A constructor may write an element of a fixed array only after the field that
+// holds the array has a value.
+struct Row {
+    cells: [i64; 2]
+    init() {
+        this.cells[0] = 7
+        this.cells = [1, 2]
+    }
+}
+print(Row().cells[0])

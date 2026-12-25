@@ -288,12 +288,14 @@ static inline bool xrt_value_plan_json_capture(const XrtValuePlanSpec *shape) {
         shape->sum.variant_count == XR_XIR_JSON_ARM_COUNT;
 }
 /* What an environment can keep: a scalar, one counted reference, a function
- * value, a JSON value, or a struct, tuple, enum or nullable value. */
+ * value, a JSON value, a fixed array, or a struct, tuple, enum or nullable
+ * value. */
 static inline bool xrt_value_plan_capture(const XrtValuePlanSpec *shape) {
     switch (shape->kind) {
     case XRT_VALUE_BOOL: case XRT_VALUE_RUNE: case XRT_VALUE_I8: case XRT_VALUE_I16: case XRT_VALUE_I32: case XRT_VALUE_I64:
     case XRT_VALUE_U8: case XRT_VALUE_U16: case XRT_VALUE_U32: case XRT_VALUE_U64: case XRT_VALUE_F32: case XRT_VALUE_F64:
-    case XRT_VALUE_FUNCTION: case XRT_VALUE_RECORD: case XRT_VALUE_TUPLE: case XRT_VALUE_SUM: case XRT_VALUE_NULLABLE: return true;
+    case XRT_VALUE_FUNCTION: case XRT_VALUE_RECORD: case XRT_VALUE_TUPLE: case XRT_VALUE_SUM: case XRT_VALUE_NULLABLE:
+    case XRT_VALUE_FIXED_INT: return true;
     case XRT_VALUE_ERASED_ERROR: return false;
     default: break;
     }

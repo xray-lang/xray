@@ -46,14 +46,16 @@ static XrXirStatus nominal_storage_walk(const XrXirTypes *types,
         if (types->nodes[index].parameter_span) return XR_XIR_BAD_LAYOUT;
         const XrXirTypeNode *type_node = &types->nodes[index];
         bool nullable = type_node->kind == XR_XIR_TYPE_NULLABLE;
+        /* A union is laid out as an enum with one variant for each member. */
+        bool united = type_node->kind == XR_XIR_TYPE_DATA_UNION;
         const XrXirNominalType *nominal = &type_node->nominal;
-        uint32_t field_count = nullable ? 1 : nominal->field_count;
-        uint32_t declared = nullable ? 0 : types->nominals->declarations ?
+        uint32_t field_count = nullable ? 1 : united ? type_node->parameter_count : nominal->field_count;
+        uint32_t declared = nullable || united ? 0 : types->nominals->declarations ?
             types->nominals->declarations[nominal->declaration].field_count :
             types->nominals->identities[nominal->declaration].field_count;
         if (nominal->field_count != declared) { status = XR_XIR_BAD_LAYOUT; break; }
         bool is_enum = xr_xir_type_is_enum(types, (XrXirType) (XR_XIR_CONSTRUCTED_TYPE_BASE + index));
-        const XrXirNominalVariant *variants = NULL; uint32_t variant_count = 0;
+        const XrXirNominalVariant *variants = NULL; uint32_t variant_count = united ? field_count : 0;
         if (is_enum) {
             if (types->nominals->declarations) {
                 const XrXirNominalDeclaration *d = &types->nominals->declarations[nominal->declaration];
@@ -65,7 +67,7 @@ static XrXirStatus nominal_storage_walk(const XrXirTypes *types,
         }
         if (current->next == field_count) {
             if (nullable) current->tag_bytes = 1;
-            if (is_enum) {
+            if (is_enum || united) {
                 uint32_t tag = variant_count == 1 ? 0 : variant_count <= 256 ? 1 : variant_count <= 65536 ? 2 : 4;
                 current->tag_bytes = tag;
                 uint32_t base = 0;
@@ -83,7 +85,7 @@ static XrXirStatus nominal_storage_walk(const XrXirTypes *types,
             if (!nominal_storage_align(current->layout.size, current->layout.alignment, &current->layout.size)) {
                 status = XR_XIR_BAD_LAYOUT; break;
             }
-            if (!nullable) {
+            if (!nullable && !united) {
                 uint32_t explicit_alignment = nominal_storage_declared_alignment(types, nominal->declaration);
                 if (explicit_alignment && explicit_alignment < current->layout.alignment) {
                     if (too_small) *too_small = nominal->declaration;
@@ -107,12 +109,12 @@ static XrXirStatus nominal_storage_walk(const XrXirTypes *types,
             if (status != XR_XIR_OK) break;
             if (current->variant >= variant_count) { status = XR_XIR_BAD_LAYOUT; break; }
             if (current->next == variants[current->variant].field_begin) current->layout.size = 0;
-        }
-        XrXirType field = nullable ? type_node->element : nominal->fields[current->next];
+        } else if (united) current->layout.size = 0;
+        XrXirType field = nullable ? type_node->element : united ? type_node->parameters[current->next].type :
+            nominal->fields[current->next];
         const XrXirTypeNode *child = xr_xir_type_node(types, field);
         XrXirLayout physical = {0};
-        if (child && ((child->kind == XR_XIR_TYPE_NOMINAL && !xr_xir_type_is_class(types, field)) ||
-                      child->kind == XR_XIR_TYPE_NULLABLE)) {
+        if (child && nominal_storage_nested(types, field)) {
             uint32_t child_index = (uint32_t) field - XR_XIR_CONSTRUCTED_TYPE_BASE;
             if (nodes[child_index].state == 1) { status = XR_XIR_BAD_LAYOUT; break; }
             if (!nodes[child_index].state) {
@@ -160,8 +162,7 @@ static XrXirStatus inline_layout_query(const XrXirTypes *types, XrXirType type,
     XrXirStatus status = xr_xir_compile_types_structure_verify(&budget, types);
     if (status != XR_XIR_OK) return status;
     const XrXirTypeNode *root = xr_xir_type_node(types, type);
-    if (!root || (root->kind != XR_XIR_TYPE_NOMINAL && root->kind != XR_XIR_TYPE_NULLABLE) ||
-        xr_xir_type_is_class(types,type) || root->parameter_span ||
+    if (!nominal_storage_nested(types, type) || root->parameter_span ||
         root->nominal.field_count != field_count) return XR_XIR_BAD_LAYOUT;
     uint64_t bytes = (uint64_t) types->count * (sizeof(NominalStorageNode) + sizeof(uint32_t)) +
         (uint64_t) field_count * sizeof(uint32_t);
@@ -192,7 +193,7 @@ XR_FUNC XrXirStatus xr_xir_compile_nominal_layout(const XrXirCompileContext *com
     return inline_layout_query(types, type, remaining,
         (InlineLayoutOutput){layout,field_offsets,field_count});
 }
-static XrXirStatus nullable_storage_layout(const XrXirCompileContext *compile_context,
+static XrXirStatus nested_storage_layout(const XrXirCompileContext *compile_context,
     const XrXirTypes *types, XrXirType type, XrXirLayout *layout) {
     XrXirCompileContext context = *compile_context;
     return inline_layout_query(types, type, &context, (InlineLayoutOutput){layout,NULL,0});

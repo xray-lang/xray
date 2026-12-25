@@ -436,7 +436,7 @@ XR_FUNC XrLirStatus xr_lir_internal_json_scalar_type(XrLirModule *, XrLirType *)
  * what the field owns. */
 static inline bool xr_lir_enum_field(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    if (data && data->shape.kind == XR_LIR_TYPE_NULLABLE) {
+    while (data && data->shape.kind == XR_LIR_TYPE_NULLABLE && data->shape.element < type) {
         type = data->shape.element;
         data = xr_lir_internal_constructed_data(m, type);
     }
@@ -527,7 +527,6 @@ static inline bool xr_lir_array_of_rows(const XrLirModule *m, XrLirType element)
 }
 /* The one answer to what a payload of an enum, a field of a struct or a
  * field of a class keeps. */
-XR_FUNC bool xr_lir_sum_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
 XR_FUNC bool xr_lir_record_field_type(const XrLirModule *, const XrLirRecordField *, bool class_payload);
 /* The caller consumes Checked's allocation-cycle result before admitting this shape. */
 XR_FUNC bool xr_lir_scoped_class_ref_target(const XrLirModule *, const XrLirFunctionData *);
