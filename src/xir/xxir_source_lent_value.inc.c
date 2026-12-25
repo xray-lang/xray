@@ -161,6 +161,7 @@ static bool source_handed_over(SourceContext *ctx, const SourceNode *argument, X
     if (view->nodes[value - 1].kind == XR_HIR_NODE_SPREAD) value = view->links[view->nodes[value - 1].first];
     XrHirLent place, lent;
     SourceExpectedType known;
+    if (!source_applied_fields(ctx)) return false;
     if (!source_type_has_container(&ctx->types, type, 0) || !xr_hir_tree_placed(view, value, &place)) return true;
     /* A number that becomes a JSON value on the way holds no container. */
     if (!source_known_type(ctx, (const SourceNode *)&view->nodes[place.value - 1], &known)) return false;
@@ -266,6 +267,7 @@ static bool source_lent_node(SourceContext *ctx, const XrHirNode *node) {
 
 /* Every module that has a program. The nodes of a module stand in one row. */
 static bool source_lent_values(SourceContext *ctx) {
+    if (!source_applied_fields(ctx)) return false;
     for (uint32_t m = 0; ctx->tree && m < ctx->tree->view.module_count; ++m) {
         const XrHirModule *module = &ctx->tree->view.modules[m];
         for (uint32_t n = 0; module->root && n < module->node_count; ++n) {

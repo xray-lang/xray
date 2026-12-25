@@ -27,7 +27,7 @@ static bool source_applied_depths(SourceContext *ctx) {
 static bool source_applied_needs_fields(SourceContext *ctx, const XrXirTypeNode *node) {
     if (node->kind != XR_XIR_TYPE_NOMINAL || !node->nominal.argument_count || node->nominal.field_count) return false;
     const XrXirNominalDeclaration *d = &ctx->nominals.declarations[node->nominal.declaration];
-    return d->field_count && d->fields && d->native.native_id != XR_NATIVE_DECLARATION_TASK_RESULT &&
+    return d->field_count && d->fields &&
         (d->kind != XR_XIR_NOMINAL_CLASS || (d->flags & XR_XIR_NOMINAL_SENDABLE));
 }
 /* Gives every type that joined the pool since the last call its fields. */
@@ -53,8 +53,8 @@ static bool source_applied_fields(SourceContext *ctx) {
     }
     return true;
 }
-/* Every type of the finished program, those of declarations included. */
-static bool source_applied_fields_finish(SourceContext *ctx) {
+/* Every type there is, those included that joined before their declaration had fields. */
+static bool source_applied_fields_all(SourceContext *ctx) {
     ctx->applied_next = 0;
     return source_applied_fields(ctx);
 }

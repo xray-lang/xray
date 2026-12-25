@@ -893,6 +893,7 @@ static bool source_hir_tuple_type(SourceContext *ctx,const XrXirCallableParamete
     return status==XR_XIR_OK||source_fail(ctx,NULL,status,reason?reason:"Tuple receiving type is invalid");
 }
 static bool source_applied_fields(SourceContext *ctx);
+static bool source_applied_fields_all(SourceContext *ctx);
 #include "xxir_source_native.inc.c"
 #include "xxir_source_json.inc.c"
 #include "xxir_source_hash_type.inc.c"
@@ -4199,6 +4200,7 @@ static bool source_function_body(SourceContext *ctx, uint32_t f) {
 #include "xxir_source_lent_value.inc.c"
 static bool build_bodies(SourceContext *ctx) {
     uint32_t count = (uint32_t) ctx->graph->spec_count;
+    if (!source_applied_fields_all(ctx)) return false;
     for (int t = 0; t < ctx->graph->topo_count; ++t) {
         if (!source_request_poll(ctx, NULL)) return false;
         ctx->module = ctx->function = (uint32_t) ctx->graph->topo_order[t];
