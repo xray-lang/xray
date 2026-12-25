@@ -210,9 +210,9 @@ XRAY_API XrtManagedHeader *xrt_native_atomic_f64_new(uint64_t bits, uint32_t sou
 XRAY_API uint64_t xrt_native_atomic_f64_load(XrtManagedHeader *, uint32_t ordering, uint32_t source_id);
 XRAY_API void xrt_native_atomic_f64_store(XrtManagedHeader *, uint64_t, uint32_t ordering, uint32_t source_id);
 XRAY_API uint64_t xrt_native_atomic_f64_swap(XrtManagedHeader *, uint64_t, uint32_t ordering, uint32_t source_id);
-/* Try one add/sub CAS against *observed. A mismatch updates it to the next input
+/* Try one add CAS against *observed. A mismatch updates it to the next input
  * and checks pending cancellation. Only a successful attempt modifies the cell. */
-XRAY_API bool xrt_native_atomic_f64_attempt(XrtManagedHeader *, uint64_t *observed, uint64_t operand, bool subtract,
+XRAY_API bool xrt_native_atomic_f64_attempt(XrtManagedHeader *, uint64_t *observed, uint64_t operand,
     uint32_t ordering, uint32_t source_id);
 
 XRAY_API XrtManagedHeader *xrt_native_atomic_bool_new(bool value, uint32_t source_id);
@@ -226,7 +226,7 @@ XRAY_API bool xrt_native_atomic_compare_exchange(XrtManagedHeader *, XrtValueKin
     uint64_t desired, uint32_t ordering, uint32_t source_id);
 
 typedef enum XrtAtomicI64Rmw {
-    XRT_ATOMIC_I64_ADD, XRT_ATOMIC_I64_SUB, XRT_ATOMIC_I64_EXCHANGE
+    XRT_ATOMIC_I64_ADD, XRT_ATOMIC_I64_EXCHANGE
 } XrtAtomicI64Rmw;
 XRAY_API int64_t xrt_native_atomic_i64_rmw(XrtManagedHeader *, int64_t operand, XrtAtomicI64Rmw,
     uint32_t ordering, uint32_t source_id);

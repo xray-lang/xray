@@ -2485,13 +2485,12 @@ static XrtManagedStatus rbc_value_atomic(const XrRbcModule *module, XrRbcStack *
             if (access.operation == XR_RBC_VALUE_ATOMIC_SWAP) previous = xrt_native_atomic_f64_swap(cell,bits,access.index,source);
             else {
                 previous = xrt_native_atomic_f64_load(cell,XR_ORDER_RELAXED,source);
-                while (!xrt_native_atomic_f64_attempt(cell,&previous,bits,
-                    access.operation == XR_RBC_VALUE_ATOMIC_FETCH_SUB,access.index,source)) {}
+                while (!xrt_native_atomic_f64_attempt(cell,&previous,bits,access.index,source)) {}
             }
         } else if (flag) previous = xrt_native_atomic_bool_swap(cell,bits != 0,access.index,source);
         else {
-            XrtAtomicI64Rmw op = access.operation == XR_RBC_VALUE_ATOMIC_FETCH_ADD ? XRT_ATOMIC_I64_ADD :
-                access.operation == XR_RBC_VALUE_ATOMIC_FETCH_SUB ? XRT_ATOMIC_I64_SUB : XRT_ATOMIC_I64_EXCHANGE;
+            const XrtAtomicI64Rmw op = access.operation == XR_RBC_VALUE_ATOMIC_FETCH_ADD ? XRT_ATOMIC_I64_ADD :
+                XRT_ATOMIC_I64_EXCHANGE;
             previous = (uint64_t)xrt_native_atomic_i64_rmw(cell,value,op,access.index,source);
         }
     }

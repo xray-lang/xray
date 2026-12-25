@@ -43,26 +43,26 @@ static void atomic_cases(void *context) {
      * returns its actual bits, and the next attempt computes from that observation. */
     uint64_t observed = one;
     xrt_native_atomic_f64_store(cell,two,2,0);
-    CHECK(!xrt_native_atomic_f64_attempt(cell,&observed,one,false,3,0));
+    CHECK(!xrt_native_atomic_f64_attempt(cell,&observed,one,3,0));
     CHECK(observed == two && xrt_native_atomic_f64_load(cell,1,0) == two);
-    CHECK(xrt_native_atomic_f64_attempt(cell,&observed,one,false,3,0));
+    CHECK(xrt_native_atomic_f64_attempt(cell,&observed,one,3,0));
     CHECK(observed == two && xrt_native_atomic_f64_load(cell,4,0) == UINT64_C(0x4008000000000000));
 
-    static const struct { uint64_t first, operand, result; bool subtract; } rows[] = {
-        {UINT64_C(0x3ff0000000000000),UINT64_C(0x3ca0000000000000),UINT64_C(0x3ff0000000000000),false},
-        {UINT64_C(0x3ff0000000000001),UINT64_C(0x3ca0000000000000),UINT64_C(0x3ff0000000000002),false},
-        {UINT64_C(0x8000000000000000),0,UINT64_C(0x8000000000000000),true},
-        {1,1,2,false},
-        {UINT64_C(0x0010000000000000),1,UINT64_C(0x000fffffffffffff),true},
-        {UINT64_C(0x7ff0000000000000),UINT64_C(0x7ff0000000000000),UINT64_C(0x7ff8000000000000),true},
-        {UINT64_C(0xfff0000000000321),1,UINT64_C(0x7ff8000000000000),false}
+    static const struct { uint64_t first, operand, result; } rows[] = {
+        {UINT64_C(0x3ff0000000000000),UINT64_C(0x3ca0000000000000),UINT64_C(0x3ff0000000000000)},
+        {UINT64_C(0x3ff0000000000001),UINT64_C(0x3ca0000000000000),UINT64_C(0x3ff0000000000002)},
+        {UINT64_C(0x8000000000000000),UINT64_C(0x8000000000000000),UINT64_C(0x8000000000000000)},
+        {1,1,2},
+        {UINT64_C(0x0010000000000000),UINT64_C(0x8000000000000001),UINT64_C(0x000fffffffffffff)},
+        {UINT64_C(0x7ff0000000000000),UINT64_C(0xfff0000000000000),UINT64_C(0x7ff8000000000000)},
+        {UINT64_C(0xfff0000000000321),1,UINT64_C(0x7ff8000000000000)}
     };
     int rounding = fegetround();
     CHECK(rounding != -1 && fesetround(FE_UPWARD) == 0);
     for (size_t i = 0; i < sizeof(rows)/sizeof(rows[0]); ++i) {
         observed = rows[i].first;
         xrt_native_atomic_f64_store(cell,observed,4,0);
-        CHECK(xrt_native_atomic_f64_attempt(cell,&observed,rows[i].operand,rows[i].subtract,0,0));
+        CHECK(xrt_native_atomic_f64_attempt(cell,&observed,rows[i].operand,0,0));
         CHECK(observed == rows[i].first && xrt_native_atomic_f64_load(cell,0,0) == rows[i].result);
     }
     CHECK(fegetround() == FE_UPWARD && fesetround(rounding) == 0);

@@ -1052,7 +1052,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_ATOMIC_NEW: case XR_LIR_ATOMIC_LOAD: case XR_LIR_ATOMIC_STORE:
         case XR_LIR_ATOMIC_TOGGLE: case XR_LIR_ATOMIC_COMPARE_EXCHANGE:
-        case XR_LIR_ATOMIC_FETCH_ADD: case XR_LIR_ATOMIC_FETCH_SUB: case XR_LIR_ATOMIC_SWAP:
+        case XR_LIR_ATOMIC_FETCH_ADD: case XR_LIR_ATOMIC_SWAP:
             c->runtime = c->atomics = true;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "atomic source map overflow");
@@ -2292,13 +2292,12 @@ static void c_atomic_f64_instruction(LirC *c, const XrLirInstructionView *v, uin
         c_format(c,"memcpy(&v%u.f0, &input, sizeof(input)); v%u.f1 = ok; }\n",v->result,v->result);
         return;
     }
-    if (v->op == XR_LIR_ATOMIC_FETCH_ADD || v->op == XR_LIR_ATOMIC_FETCH_SUB) {
+    if (v->op == XR_LIR_ATOMIC_FETCH_ADD) {
         c_text(c,"uint64_t observed = xrt_native_atomic_f64_load(");
         c_value(c,v->operands[0]);
         c_format(c,", 0, %u); while (!xrt_native_atomic_f64_attempt(",source);
         c_value(c,v->operands[0]);
-        c_format(c,", &observed, input, %s, %u, %u)) {\n",v->op == XR_LIR_ATOMIC_FETCH_SUB ? "true" : "false",
-            (uint32_t)v->bits,source);
+        c_format(c,", &observed, input, %u, %u)) {\n",(uint32_t)v->bits,source);
         c_text(c, "    } ");
         if (v->result) c_format(c,"memcpy(&v%u, &observed, sizeof(observed)); ",v->result);
         c_text(c,"}\n");
@@ -2352,8 +2351,7 @@ static void c_atomic_instruction(LirC *c, const XrLirInstructionView *v) {
         c_value(c, v->operands[1]);
     }
     if (!flag && v->op >= XR_LIR_ATOMIC_FETCH_ADD)
-        c_text(c, v->op == XR_LIR_ATOMIC_FETCH_ADD ? ", XRT_ATOMIC_I64_ADD" :
-            v->op == XR_LIR_ATOMIC_FETCH_SUB ? ", XRT_ATOMIC_I64_SUB" : ", XRT_ATOMIC_I64_EXCHANGE");
+        c_text(c, v->op == XR_LIR_ATOMIC_FETCH_ADD ? ", XRT_ATOMIC_I64_ADD" : ", XRT_ATOMIC_I64_EXCHANGE");
     if (v->op != XR_LIR_ATOMIC_NEW) c_format(c, ", %u", (uint32_t)v->bits);
     c_format(c, ", %u);\n", source);
     if (v->op == XR_LIR_ATOMIC_NEW) {
