@@ -152,34 +152,30 @@ static bool source_counter_break(SourceContext *ctx) {
     ctx->returned = true;
     return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {0}, 0, {0}}, NULL);
 }
-static bool source_map_iteration_types(SourceContext *ctx, SourceNode *node,
-    SourceValue receiver, XrXirType *key, XrXirType *element) {
-    const XrXirTypeNode *map=xr_xir_type_node(&ctx->types,receiver.type);
-    if(!map || map->kind!=XR_XIR_TYPE_MAP || !source_for_in_stmt_form(ctx, node).is_keyvalue)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Map for-in requires a direct key/value binding");
-    XrXirType first=map->element,second=map->result;
-    const XrNativeTypeDeclaration *native=source_hash_native(ctx,receiver.type);
-    uint32_t declaration=0;
-    if(!native || native->id!=XR_NATIVE_DECLARATION_MAP)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Map iteration requires its governed declaration");
-    if(!source_native_hash_declaration(ctx,native,&declaration)) return false;
-    *key=first;*element=second;return true;
-}
-static bool source_map_iteration(SourceContext *ctx, SourceNode *node, SourceValue receiver) {
-    XrXirType key_type,element_type;
-    SourceValue length,zero,key,element;
-    if(!source_map_iteration_types(ctx,node,receiver,&key_type,&element_type) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_HASH_LEN,XR_XIR_I64,{receiver.id},{0},0,{0}},&length) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},&zero)) return false;
+/* A Map gives its keys, or its keys and values to a pair. A Set gives its
+ * elements. The loop reads one snapshot in the order of insertion. */
+static bool source_hash_iteration(SourceContext *ctx, SourceNode *node, SourceValue receiver) {
+    const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, receiver.type);
+    const XrXirType key_type = type->element, element_type = type->result;
+    const bool pair = source_for_in_stmt_form(ctx, node).is_keyvalue;
+    if (pair && type->kind != XR_XIR_TYPE_MAP)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a Set for-in binds one name");
+    const XrNativeTypeDeclaration *native = source_hash_native(ctx, receiver.type);
+    uint32_t declaration = 0;
+    if (!native || !source_native_hash_declaration(ctx, native, &declaration)) return false;
+    SourceValue length, zero, key, element;
+    if (!source_recipe_record(ctx, (XrXirInstruction){XR_XIR_HASH_LEN, XR_XIR_I64, {receiver.id}, {0}, 0, {0}}, &length) ||
+        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}}, &zero)) return false;
     SourceCounter counter;
-    if(!source_counter_open(ctx,zero,length,false,&counter)) return false;
+    if (!source_counter_open(ctx, zero, length, false, &counter)) return false;
     counter.loop.label = source_loop_label(ctx, node);
-    bool ok=source_recipe_record(ctx,(XrXirInstruction){XR_XIR_HASH_KEY_AT,key_type,
-        {receiver.id,counter.index.id},{0},0,{0}},&key) &&
-        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_MAP_VALUE_AT,element_type,
-        {receiver.id,counter.index.id},{0},0,{0}},&element) && source_for_in_body(ctx,node,key,element);
-    ctx->loop=counter.loop.parent;
-    return ok && source_counter_close(ctx,&counter);
+    bool ok = source_recipe_record(ctx, (XrXirInstruction){XR_XIR_HASH_KEY_AT, key_type,
+        {receiver.id, counter.index.id}, {0}, 0, {0}}, &key);
+    if (ok && pair) ok = source_recipe_record(ctx, (XrXirInstruction){XR_XIR_MAP_VALUE_AT, element_type,
+        {receiver.id, counter.index.id}, {0}, 0, {0}}, &element);
+    ok = ok && source_for_in_body(ctx, node, key, pair ? element : key);
+    ctx->loop = counter.loop.parent;
+    return ok && source_counter_close(ctx, &counter);
 }
 /* `a..b` and `a..=b` count an i64 cursor; both endpoints are evaluated once, start first. */
 static bool source_range_bounds(SourceContext *ctx, SourceNode *node, SourceValue *start, SourceValue *end) {
@@ -262,8 +258,8 @@ static bool source_for_in(SourceContext *ctx, SourceNode *node) {
         const XrXirTypeNode *iter=xr_xir_type_node(&ctx->types,array.type);
         if(iter && iter->kind==XR_XIR_TYPE_ITERATOR) return source_iterator_loop(ctx,node,array,false);
         if(iter && iter->kind==XR_XIR_TYPE_RECEIVER) return source_receiver_loop(ctx,node,array);
-        if(iter && iter->kind==XR_XIR_TYPE_MAP && syntax.is_keyvalue)
-            return source_map_iteration(ctx,node,array);
+        if (iter && (iter->kind == XR_XIR_TYPE_MAP || iter->kind == XR_XIR_TYPE_SET))
+            return source_hash_iteration(ctx, node, array);
         if (iter && iter->kind==XR_XIR_TYPE_NOMINAL && source_range_is(ctx,array.type))
             return source_stored_range_loop(ctx,node,array);
         if (!xr_xir_type_is_array(&ctx->types,array.type)) {
