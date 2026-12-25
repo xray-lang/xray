@@ -257,6 +257,7 @@ static bool source_local_named_error(const XrXirTypes *types,XrXirType error) {
  * the same type, a larger error union holding every member, or `Error`. */
 static bool source_local_forwards(const XrXirTypes *types,XrXirType error,XrXirType bound) {
     const XrXirTypeNode *target=xr_xir_type_node(types,bound);
+    if (error==bound && error>=XR_XIR_TYPE_PARAMETER_BASE) return true;
     return source_local_named_error(types,error) && (error==bound || bound==XR_XIR_ERROR ||
         (target && target->kind==XR_XIR_TYPE_UNION && xr_xir_error_bound_accepts(types,error,bound)));
 }

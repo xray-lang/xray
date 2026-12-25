@@ -1,0 +1,37 @@
+/* A function throws an error that it received, and the caller keeps its own. */
+enum Bad { No, Text { t: string } }
+enum Other { Late { at: Array<i64> } }
+
+fn text(e: Bad) -> string { return match (e) { Bad.No => "no", Bad.Text { t } => t } }
+fn same(e: Bad) throws(Bad) { throw e }
+fn either(e: Bad) throws(Bad | Other) { throw e }
+fn other(e: Other) throws(Bad | Other) { throw e }
+fn any(e: Bad) throws(Error) { throw e }
+fn first(all: Array<Bad>) throws(Bad) { throw all[0] }
+fn guarded(e: Bad) throws(Bad) {
+    defer { print("left ${text(e)}") }
+    throw e
+}
+
+class Keeper {
+    last: Bad
+    init(e: Bad) { this.last = e }
+    raise() throws(Bad) { throw this.last }
+}
+
+const kept = Bad.Text { t: "k" + "ept" }
+for (n in 0..2) {
+    try { same(kept) } catch (e: Bad) { print(text(e)) }
+    try { either(kept) } catch (e: Bad) { print(text(e)) } catch (e: Other) { print("other") }
+    try { any(kept) } catch (e) { print("any") }
+    try { first([kept, Bad.No]) } catch (e: Bad) { print(text(e)) }
+    try { guarded(kept) } catch (e: Bad) { print(text(e)) }
+}
+const late = Other.Late { at: [1, 2] }
+try { other(late) } catch (e: Bad) { print(text(e)) } catch (e: Other) {
+    print(match (e) { Other.Late { at } => len(at) })
+}
+const keeper = Keeper(kept)
+try { keeper.raise() } catch (e: Bad) { print(text(e)) }
+try { keeper.raise() } catch (e: Bad) { print(text(e)) }
+print(text(kept))

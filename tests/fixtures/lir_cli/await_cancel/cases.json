@@ -71,8 +71,8 @@
     "stdout": "propagated\ntrue\n",
     "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
   },
-  "a11_generic_business": {"exit": 0, "stdout": "42\n", "stderr": "", "lowering_error": ":6:1: throwing callable parameter or success carrier is not supported by LIR lowering yet"},
-  "a12_declared_indirect": {"exit": 0, "stdout": "42\n", "stderr": "", "lowering_error": ":3:5: throwing callable parameter or success carrier is not supported by LIR lowering yet"},
+  "a11_generic_business": {"exit": 0, "stdout": "42\n", "stderr": ""},
+  "a12_declared_indirect": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "a15_separate_channels": {
     "exit": 1,
     "stdout": "business\n",

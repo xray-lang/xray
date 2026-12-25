@@ -354,7 +354,7 @@ static void check_source_indirect_bounds(const XrXirModule *module,const XrXirFu
     for (uint32_t i=0;i<function->instruction_count;++i) {
         const XrXirInstruction *op=&function->instructions[i];
         CHECK(op->op!=XR_XIR_PLACE_BORROW);
-        if (op->op!=XR_XIR_CALL_INDIRECT) continue;
+        if (op->op!=XR_XIR_CALL_INDIRECT && op->op!=XR_XIR_INVOKE_INDIRECT) continue;
         CHECK(op->immediate>=0 && (uint64_t)op->immediate<=UINT32_MAX);
         uint32_t value=(uint32_t)op->immediate;
         XrXirType type;
@@ -367,6 +367,8 @@ static void check_source_indirect_bounds(const XrXirModule *module,const XrXirFu
         const XrXirTypeNode *signature=xr_xir_callable_signature(module->types,type);
         CHECK(signature && signature->result==op->type);
         CHECK(signature->element==XR_XIR_NEVER || signature->element==XR_XIR_ERROR);
+        /* Only a call that can throw has an edge for its error. */
+        CHECK((op->op==XR_XIR_INVOKE_INDIRECT)==(signature->element==XR_XIR_ERROR));
         errors|=signature->element==XR_XIR_NEVER?1u:2u;
         if (signature->element==XR_XIR_ERROR) CHECK(value!=op->args[0]);
     }

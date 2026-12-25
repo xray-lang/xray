@@ -3287,6 +3287,7 @@ int main(void) {
     range_catalog_receivers();
     callable_type_owners();
     throwing_callable_type_identity();
+    throwing_callable_type_errors();
     throwing_callable_type_rejections();
     callable_type_rejections();
     nullable_array_callable_shapes();
