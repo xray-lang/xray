@@ -1,0 +1,78 @@
+// `super.m()` runs the method of the base class, whatever class the object is
+// of, with everything that a method call can have.
+import time
+
+enum Bad { Zero }
+
+class Base {
+    n: i64
+    init(n: i64) { this.n = n }
+    show() -> string { return "base${this.n}" }
+    add(k: i64, scale: i64 = 1) -> i64 {
+        this.n += k * scale
+        return this.n
+    }
+    share(k: i64) throws(Bad) -> i64 {
+        if (k == 0) { throw Bad.Zero }
+        return this.n / k
+    }
+    slow(k: i64) -> string {
+        time.sleep(1)
+        return "s${k}"
+    }
+    each(f: fn(i64)) { for (i in 0..this.n) { f(i) } }
+    put(rows: ref Array<i64>) { rows.push(this.n) }
+    done() { print("base done") }
+}
+// Between the two classes, so the base method comes from further up.
+class Middle extends Base {
+    init(n: i64) { super(n) }
+    override show() -> string { return "middle<" + super.show() + ">" }
+}
+class Top extends Middle {
+    tag: string
+    init(n: i64) {
+        super(n)
+        this.tag = "t${n}"
+    }
+    override show() -> string { return this.tag + super.show() }
+    override add(k: i64, scale: i64 = 1) -> i64 { return super.add(k, scale: scale * 10) }
+    override share(k: i64) throws(Bad) -> i64 { return super.share(k) * 100 }
+    override slow(k: i64) -> string {
+        const first = super.slow(k)
+        return first + super.slow(k + 1)
+    }
+    override each(f: fn(i64)) { super.each(fn(i: i64) { f(i * 10) }) }
+    override put(rows: ref Array<i64>) {
+        super.put(ref rows)
+        super.put(ref rows)
+    }
+    override done() {
+        super.done()
+        print("top done")
+    }
+    // Another method can call it too, and so can a closure.
+    guarded(k: i64) -> i64 {
+        try { return super.share(k) } catch (e) { return -1 }
+    }
+    later() -> fn() -> string { return fn() -> string { return super.show() } }
+}
+
+const top = Top(4)
+print(top.show(), top.later()())
+print(top.slow(1))
+try {
+    print(top.share(2))
+    print(top.share(0))
+} catch (e) {
+    print("zero")
+}
+print(top.guarded(2), top.guarded(0))
+top.each(fn(i: i64) { print(i) })
+var rows = [1]
+top.put(ref rows)
+print(rows)
+top.done()
+
+const base: Base = top
+print(base.add(1, scale: 2), base.show())

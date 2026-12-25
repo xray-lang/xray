@@ -132,6 +132,10 @@ static bool source_is_super_call(const SourceContext *ctx, const SourceNode *nod
     const SourceNode *callee = source_child(ctx, node, 0);
     return source_is(node, XR_HIR_NODE_CALL) && callee && callee->row.kind == XR_HIR_NODE_SUPER;
 }
+/* `super.m()`, as opposed to the constructor call `super()`. */
+static bool source_is_super_method_call(const SourceContext *ctx, const SourceNode *node) {
+    return source_is_super_call(ctx, node) && source_child(ctx, node, 0)->row.member;
+}
 /* A type with type arguments, called or in front of a static member. */
 static bool source_is_construction(const SourceContext *ctx, const SourceNode *node) {
     if (!source_is(node, XR_HIR_NODE_CALL)) return source_is(node, XR_HIR_NODE_TYPE_NAME);
@@ -140,6 +144,10 @@ static bool source_is_construction(const SourceContext *ctx, const SourceNode *n
 }
 static bool source_is_call(const SourceContext *ctx, const SourceNode *node) {
     return source_is(node, XR_HIR_NODE_CALL) && !source_is_super_call(ctx, node) && !source_is_construction(ctx, node);
+}
+/* A call of a function or a method, not of a constructor. */
+static bool source_runs_callable(const SourceContext *ctx, const SourceNode *node) {
+    return source_is_call(ctx, node) || source_is_super_method_call(ctx, node);
 }
 /* What an assignment stores to: a name, a member or an element. */
 static bool source_is_name_assignment(const SourceContext *ctx, const SourceNode *node) {

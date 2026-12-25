@@ -1,0 +1,8 @@
+class Base {
+    init() {}
+}
+class Derived extends Base {
+    init() { super() }
+    name() -> string { return super.name() }
+}
+print(Derived().name())

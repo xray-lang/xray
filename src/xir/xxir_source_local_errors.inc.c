@@ -355,7 +355,7 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
         return true;
     }
     if ((op->op!=XR_XIR_CALL && op->op!=XR_XIR_CALL_INDIRECT && op->op!=XR_XIR_CALL_REQUIREMENT) || !ctx->active_expression ||
-        ctx->active_expression->owner!=ctx->function || !source_is_call(ctx, ctx->active_expression->syntax))
+        ctx->active_expression->owner!=ctx->function || !source_runs_callable(ctx, ctx->active_expression->syntax))
         return true;
     const SourceFunction *caller=&ctx->bodies[ctx->function];
     if (caller->error_context || caller->local_handler || caller->infer_errors ||
