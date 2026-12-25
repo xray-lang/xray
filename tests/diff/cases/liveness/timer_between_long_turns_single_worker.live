@@ -1,0 +1,3 @@
+timeout=15
+contains=true
+env=XRAY_WORKERS=1
