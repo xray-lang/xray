@@ -80,11 +80,28 @@ static uint32_t source_obligation_children(const XrXirTypeNode *node, XrXirType 
         return count;
     }
 }
-static bool source_sendable_culprit(SourceContext *ctx, const XrXirProofContext *proof, XrValueFormatSink sink,
-    XrXirType type, uint32_t depth);
+/* One search for the part that is not Sendable on its own. A type that contains
+ * itself comes up again on the way, so each type is looked at once. */
+typedef struct SourceSendableSearch {
+    SourceContext *ctx;
+    const XrXirProofContext *proof;
+    XrValueFormatSink sink;
+    XrXirType seen[SOURCE_OBLIGATION_DEPTH];
+    uint32_t count;
+} SourceSendableSearch;
+static bool source_sendable_part(SourceSendableSearch *search, XrXirType type);
+/* Says that TYPE has the reason that PART names. Without one, takes back what
+ * was written since USED. */
+static bool source_sendable_through(SourceSendableSearch *search, XrXirType part, size_t used) {
+    if (source_sendable_part(search, part)) return true;
+    ((SourceObligationText *) search->sink.context)->used = used;
+    return false;
+}
 /* A nominal value is Sendable through its fields; a class only by its explicit promise. */
-static bool source_sendable_nominal(SourceContext *ctx, const XrXirProofContext *proof, XrValueFormatSink sink,
-    XrXirType type, const XrXirTypeNode *node, uint32_t depth) {
+static bool source_sendable_nominal(SourceSendableSearch *search, XrXirType type, const XrXirTypeNode *node, bool *back) {
+    SourceContext *ctx = search->ctx;
+    const XrValueFormatSink sink = search->sink;
+    const size_t used = ((SourceObligationText *) sink.context)->used;
     if (node->nominal.declaration >= ctx->nominals.count) return false;
     const XrXirNominalDeclaration *d = &ctx->nominals.declarations[node->nominal.declaration];
     /* No program wrote what is inside the outcome of a task. */
@@ -99,7 +116,7 @@ static bool source_sendable_nominal(SourceContext *ctx, const XrXirProofContext 
     for (uint32_t f = 0; f < count && d->fields && f < d->field_count; ++f) {
         XrXirType field = node->nominal.field_count ? node->nominal.fields[f] : d->fields[f].type;
         bool mutable_field = d->kind == XR_XIR_NOMINAL_CLASS && (d->fields[f].flags & XR_XIR_FIELD_MUTABLE);
-        if (!mutable_field && source_obligation_holds(ctx, proof, field, XR_XIR_CONSTRAINT_SENDABLE)) continue;
+        if (!mutable_field && source_obligation_holds(ctx, search->proof, field, XR_XIR_CONSTRAINT_SENDABLE)) continue;
         if (mutable_field) {
             source_obligation_text(sink, "class ");
             source_obligation_type(ctx, sink, type);
@@ -113,14 +130,19 @@ static bool source_sendable_nominal(SourceContext *ctx, const XrXirProofContext 
         source_obligation_text(sink, "` of ");
         source_obligation_type(ctx, sink, type);
         source_obligation_text(sink, ", ");
-        return source_sendable_culprit(ctx, proof, sink, field, depth + 1);
+        if (source_sendable_through(search, field, used)) return true;
+        *back = true;
     }
     return false;
 }
-/* Writes why type is not Sendable: the innermost part that fails on its own. */
-static bool source_sendable_culprit(SourceContext *ctx, const XrXirProofContext *proof, XrValueFormatSink sink,
-    XrXirType type, uint32_t depth) {
-    if (depth > SOURCE_OBLIGATION_DEPTH) return false;
+/* Writes why TYPE is not Sendable: the innermost part that fails on its own.
+ * A type that only leads back to types already seen writes nothing. */
+static bool source_sendable_part(SourceSendableSearch *search, XrXirType type) {
+    SourceContext *ctx = search->ctx;
+    const XrValueFormatSink sink = search->sink;
+    for (uint32_t s = 0; s < search->count; ++s) if (search->seen[s] == type) return false;
+    if (search->count == SOURCE_OBLIGATION_DEPTH) return false;
+    search->seen[search->count++] = type;
     uint32_t id = (uint32_t) type;
     if (id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT) {
         source_obligation_text(sink, "type parameter ");
@@ -130,6 +152,7 @@ static bool source_sendable_culprit(SourceContext *ctx, const XrXirProofContext 
     }
     const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, type);
     const char *reason = NULL;
+    bool back = false;
     if (node) switch (node->kind) {
     case XR_XIR_TYPE_CALLABLE: reason = " is a function value, which is not Sendable"; break;
     case XR_XIR_TYPE_CELL: reason = " is a variable captured by reference, which is not Sendable"; break;
@@ -138,19 +161,27 @@ static bool source_sendable_culprit(SourceContext *ctx, const XrXirProofContext 
     case XR_XIR_TYPE_ITERATOR: reason = " is an Iterator, which is not Sendable"; break;
     case XR_XIR_TYPE_ATOMIC: reason = " holds a value other than i64, f64 or bool"; break;
     case XR_XIR_TYPE_NOMINAL:
-        if (source_sendable_nominal(ctx, proof, sink, type, node, depth)) return true;
+        if (source_sendable_nominal(search, type, node, &back)) return true;
         break;
     default: {
         XrXirType children[8];
+        const size_t used = ((SourceObligationText *) sink.context)->used;
         uint32_t count = source_obligation_children(node, children, 8);
-        for (uint32_t c = 0; c < count; ++c)
-            if (!source_obligation_holds(ctx, proof, children[c], XR_XIR_CONSTRAINT_SENDABLE))
-                return source_sendable_culprit(ctx, proof, sink, children[c], depth + 1);
+        for (uint32_t c = 0; c < count; ++c) {
+            if (source_obligation_holds(ctx, search->proof, children[c], XR_XIR_CONSTRAINT_SENDABLE)) continue;
+            if (source_sendable_through(search, children[c], used)) return true;
+            back = true;
+        }
     }
     }
+    if (back) return false;
     source_obligation_type(ctx, sink, type);
     source_obligation_text(sink, reason ? reason : " is not Sendable");
     return true;
+}
+static bool source_sendable_culprit(SourceContext *ctx, const XrXirProofContext *proof, XrValueFormatSink sink,
+    XrXirType type) {
+    return source_sendable_part(&(SourceSendableSearch){.ctx=ctx, .proof=proof, .sink=sink}, type);
 }
 /* Why a key of a Map or a Set is not Hashable. The key type decides, not a part of it. */
 static void source_hashable_culprit(SourceContext *ctx, XrValueFormatSink sink, XrXirType key) {
@@ -247,7 +278,7 @@ static bool source_type_use_culprit(SourceContext *ctx, const XrXirProofContext 
     source_obligation_text(sink, "E0358: ");
     source_obligation_type(ctx, sink, type);
     source_obligation_text(sink, need);
-    return source_sendable_culprit(ctx, proof, sink, subject, 0);
+    return source_sendable_culprit(ctx, proof, sink, subject);
 }
 /* Renders "<lead>: <explanation>", or the explanation alone without a lead,
  * into message and reports whether the type could be taken apart. markers
@@ -262,7 +293,7 @@ static bool source_obligation_message(SourceContext *ctx, const XrXirProofContex
         source_obligation_text(sink, ": ");
     }
     size_t prefix = text.used;
-    bool explained = markers == XR_XIR_CONSTRAINT_SENDABLE ? source_sendable_culprit(ctx, proof, sink, type, 0) :
+    bool explained = markers == XR_XIR_CONSTRAINT_SENDABLE ? source_sendable_culprit(ctx, proof, sink, type) :
         markers == XR_XIR_CONSTRAINT_COPYABLE ? source_copyable_culprit(ctx, proof, sink, type, 0) :
         markers == XR_XIR_CONSTRAINT_ERROR ? source_copyable_culprit(ctx, proof, sink, type, 0) :
         !markers && source_type_use_culprit(ctx, proof, sink, type, 0);
