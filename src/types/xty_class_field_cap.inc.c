@@ -25,7 +25,10 @@ static XrXirStatus class_field_leaf(XrXirCompileContext *budget,const XrXirTypes
     }
     /* Class fields retain the Atomic cell or directional endpoint identity. */
     if (node->kind==XR_XIR_TYPE_ATOMIC || xr_xir_type_kind_is_channel_endpoint(node->kind)) return XR_XIR_OK;
-    if (node->kind==XR_XIR_TYPE_NULLABLE || node->kind==XR_XIR_TYPE_TUPLE) { *leaf=false; return XR_XIR_OK; }
+    if (node->kind==XR_XIR_TYPE_NULLABLE || node->kind==XR_XIR_TYPE_TUPLE || node->kind==XR_XIR_TYPE_DATA_UNION) {
+        *leaf=false;return XR_XIR_OK;
+    }
+    if (node->kind==XR_XIR_TYPE_FIXED_ARRAY) return XR_XIR_OK;
     /* Hash containers own separately admitted dense storage. A class field
      * retains only that handle, so recursive identities stop at this edge. */
     if (node->kind==XR_XIR_TYPE_MAP || node->kind==XR_XIR_TYPE_SET) return XR_XIR_OK;
@@ -36,7 +39,8 @@ static XrXirStatus class_field_leaf(XrXirCompileContext *budget,const XrXirTypes
         const XrXirTypeNode *element=xr_xir_type_node(types,node->element);
         return element && !element->parameter_span && (element->kind==XR_XIR_TYPE_NOMINAL ||
             element->kind==XR_XIR_TYPE_NULLABLE || element->kind==XR_XIR_TYPE_ARRAY ||
-            element->kind==XR_XIR_TYPE_TUPLE || element->kind==XR_XIR_TYPE_FIXED_ARRAY || element->kind==XR_XIR_TYPE_MAP ||
+            element->kind==XR_XIR_TYPE_TUPLE || element->kind==XR_XIR_TYPE_DATA_UNION ||
+            element->kind==XR_XIR_TYPE_FIXED_ARRAY || element->kind==XR_XIR_TYPE_MAP ||
             element->kind==XR_XIR_TYPE_SET || element->kind==XR_XIR_TYPE_CALLABLE ||
             element->kind==XR_XIR_TYPE_ATOMIC || xr_xir_type_kind_is_channel_endpoint(element->kind)) ?
             XR_XIR_OK : XR_XIR_BAD_TYPE;
@@ -51,12 +55,16 @@ static XrXirStatus class_field_leaf(XrXirCompileContext *budget,const XrXirTypes
     if (kind!=XR_XIR_NOMINAL_STRUCT && kind!=XR_XIR_NOMINAL_ENUM) return XR_XIR_BAD_TYPE;
     *leaf=false;return XR_XIR_OK;
 }
+/* A tuple keeps every part, and a union keeps one of them. */
+static bool class_field_parts(const XrXirTypeNode *node) {
+    return node->kind==XR_XIR_TYPE_TUPLE || node->kind==XR_XIR_TYPE_DATA_UNION;
+}
 static XrXirStatus class_field_frame(const XrXirTypes *types, uint32_t index, ClassFieldFrame *frame) {
     const XrXirTypeNode *node=&types->nodes[index];
     if (node->kind==XR_XIR_TYPE_NULLABLE) {
         *frame=(ClassFieldFrame){index,0,1,false}; return XR_XIR_OK;
     }
-    if (node->kind==XR_XIR_TYPE_TUPLE) {
+    if (class_field_parts(node)) {
         if (!node->parameter_count || !node->parameters) return XR_XIR_BAD_STRUCTURE;
         *frame=(ClassFieldFrame){index,0,node->parameter_count,false};return XR_XIR_OK;
     }
@@ -96,8 +104,8 @@ XR_FUNC XrXirStatus xr_xir_compile_class_field_verify(const XrXirCompileContext 
         ClassFieldFrame *frame=&frames[depth-1];
         if (frame->next==frame->count) {states[frame->index]=2;--depth;continue;}
         const XrXirTypeNode *node=&types->nodes[frame->index];uint32_t field=frame->next++;
-        if (node->kind==XR_XIR_TYPE_TUPLE && node->parameters[field].mode) {status=XR_XIR_BAD_TYPE;break;}
-        XrXirType child=node->kind==XR_XIR_TYPE_TUPLE ? node->parameters[field].type :
+        if (class_field_parts(node) && node->parameters[field].mode) {status=XR_XIR_BAD_TYPE;break;}
+        XrXirType child=class_field_parts(node) ? node->parameters[field].type :
             node->kind==XR_XIR_TYPE_NULLABLE ? node->element : frame->declaration ?
             types->nominals->declarations[node->nominal.declaration].fields[field].type : node->nominal.fields[field];
         if (node->kind==XR_XIR_TYPE_TUPLE && child==XR_XIR_UNIT) continue;

@@ -1,0 +1,16 @@
+// A task takes a union when it may take each member. It may not take an object
+// of an ordinary class, however deep the union stands in the argument.
+class Named {
+    name: string
+    init(name: string) { this.name = name }
+}
+struct Row { value: i64 | Named }
+
+fn count(rows: Array<Row>) -> i64 { return len(rows) }
+
+fn run() {
+    const rows = [Row{ value: 1 }]
+    go count(rows)
+}
+
+run()

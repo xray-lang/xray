@@ -14,7 +14,6 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.lir_refusal import lowering_exit, require_refusal
 from xraytest.artifacts import complete_native_artifacts
 from xraytest.proc import scaled_timeout
 from xraytest.toolchain import install_native_runtime
@@ -373,7 +372,7 @@ def main() -> None:
                      "invoke_owned_record", "invoke_dynamic_result", "decode_exact", "null_comparison", "enum_decode",
                      "enum_array_decode", "enum_encode", "invoke_owned_input",
                      "borrow_register_pressure", "optional_business_error", "invoke_borrowed_array", "invoke_move_array",
-                     "json_path_carrier", "public_record_parse", "invoke_live_record", "public_nested_record_parse",
+                     "json_path_carrier", "array_of_other_union", "public_record_parse", "invoke_live_record", "public_nested_record_parse",
                      "invoke_live_json_object", "public_loop_path_edit",
                      "loop_path_edit_active_cleanup"):
             source = json_fixtures / (name + ".xr")
@@ -452,7 +451,6 @@ def main() -> None:
             (json_fixtures / "invoke_record_type_reject.xr", b"E0352: this value has another type than this place needs: `A` instead of `B`"),
             (json_fixtures / "encode_unmarked_class_reject.xr", b"JSON encoding of a class requires @derive(JSON)"),
             (json_fixtures / "encode_derived_private_read_reject.xr", b"E0377: field access is not permitted"),
-            (json_fixtures / "json_path_other_union_reject.xr", b"ARRAY_NEW is not supported by LIR lowering yet"),
             (json_fixtures / "contains_path_wrong_root.xr", b"a JSON path starts at a JSON.Value or a JSON.Object"),
             (json_fixtures / "get_path_type_reject.xr",
              b"E0358: this type argument does not satisfy the constraint of its parameter: a rune is written as a string and is read as one"),
@@ -460,14 +458,8 @@ def main() -> None:
         ):
             name = "json-" + source.stem
             executable = work / (name + (".exe" if os.name == "nt" else ""))
-            lowering = source.stem == "json_path_other_union_reject"
-            status = lowering_exit(binary) if lowering else 1
-            vm = run(name + "-vm", [binary, "run", source], status)
-            refused = run(name + "-build", [binary, "build", "--native", source, "-o", executable], status)
-            if lowering:
-                require_refusal(binary, "test_lir_cli_json_scalar/" + source.stem, source, diagnostic,
-                                (vm, refused), (executable,))
-                continue
+            vm = run(name + "-vm", [binary, "run", source], 1)
+            refused = run(name + "-build", [binary, "build", "--native", source, "-o", executable], 1)
             assert vm.stdout == refused.stdout == b"", (name, vm.stdout, refused.stdout)
             assert vm.stderr == refused.stderr, (name, vm.stderr, refused.stderr)
             diagnostics = vm.stderr.splitlines()

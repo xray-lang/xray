@@ -1,5 +1,12 @@
+// A union that is not a JSON.Value keeps its own element layout.
 fn show() {
     const data: Array<string | f64> = ["a", 1.5]
     print(len(data))
+    for (item in data) {
+        match (item) {
+            is string => print("text", item),
+            is f64 => print("number", item),
+        }
+    }
 }
 show()

@@ -2805,7 +2805,7 @@ static void payloadless_enums_keep_their_tuple_field_identity(void) {
     const XrLirSumVariant payload_variant = {.name="Present",.name_length=7,.field_count=1};
     LIR(xr_lir_error_sum_type(module, &payload_type, &payload_field, 1, &payload_variant, 1, &with_payload));
     /* A tuple keeps an enum by its layout, whatever its variants carry. */
-    CHECK(xr_lir_tuple_field_type(module, anonymous, 0) && xr_lir_tuple_field_type(module, with_payload, 0));
+    CHECK(xr_lir_member_type(module, anonymous, 0) && xr_lir_member_type(module, with_payload, 0));
     const XrLirRecordField fields[] = {{.type=first},{.type=XR_LIR_I1},{.type=XR_LIR_STRING},
         {.type=second},{.type=XR_LIR_I64}};
     LIR(xr_lir_tuple_type(module, fields, 5, &tuple));

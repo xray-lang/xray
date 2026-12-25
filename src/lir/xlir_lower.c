@@ -798,14 +798,13 @@ static bool lower_sum_payload_carrier(Lower *c, XrXirType type, XrLirType *outpu
     XrLirType carrier = lower_type(c, type);
     *element = carrier == XR_LIR_ARRAY ? lower_array_element(c, type) : XR_LIR_TYPE_INVALID;
     *output = carrier;
-    return xr_lir_sum_field_type(c->module, carrier, *element) || lower_unsupported(c, "enum payload field type");
+    return xr_lir_member_type(c->module, carrier, *element) || lower_unsupported(c, "enum payload field type");
 }
 static bool lower_managed_copy(LowerFunction *, uint32_t, XrLirValue, XrLirValue *);
 /* A data union is a compiler-synthesized enum: its canonical member ordinals are
  * the variant ordinals, and each variant carries exactly its member value. The
  * tag separates members that share a numeric family, so `A | B` and `B | A`
- * receive one physical type and `is A` is one tag comparison. Class-only unions
- * keep the class-handle layout (no stored tag), see lower_receive_type. */
+ * receive one physical type and `is A` is one tag comparison. */
 static bool lower_receive_data_union_sum(Lower *c, XrXirType type) {
     if (!c->constructed_types) c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
     if (!c->constructed_types) return false;
@@ -1079,27 +1078,7 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
         return lower_receive_buffer_carrier(c, XR_NATIVE_DECLARATION_BUFFER_PTR,
             "Ptr", &c->readonly_pointer);
     if (node && node->kind == XR_XIR_TYPE_UNION) return lower_receive_error_union(c, type, node);
-    if (node && node->kind == XR_XIR_TYPE_DATA_UNION) {
-        /* A Class-identity data union is physically one nominal class handle.
-         * It therefore reuses the first admitted member's Class physical type;
-         * every member is materialized so an `is` target always has a class
-         * identity row in the receiving value image. */
-        if (xr_xir_data_union_all_classes(c->source->types, type)) {
-            if (node->parameter_count < 2 || !node->parameters) return lower_unsupported(c, "empty data union");
-            if (!c->constructed_types)
-                c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
-            if (!c->constructed_types) return false;
-            uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
-            if (c->constructed_types[index]) return true;
-            for (uint32_t p = 0; p < node->parameter_count; ++p)
-                if (!lower_receive_type(c, node->parameters[p].type)) return false;
-            XrLirType physical = lower_type(c, node->parameters[0].type);
-            if (!physical) return lower_unsupported(c, "data union member has no physical class identity");
-            c->constructed_types[index] = physical;
-            return true;
-        }
-        return lower_receive_data_union_sum(c, type);
-    }
+    if (node && node->kind == XR_XIR_TYPE_DATA_UNION) return lower_receive_data_union_sum(c, type);
     if (node && node->kind == XR_XIR_TYPE_NOMINAL && xr_xir_type_is_enum(c->source->types, type))
         return lower_receive_enum_sum(c, type);
     if (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) {
@@ -4022,11 +4001,6 @@ static bool lower_data_union_test(LowerFunction *f, uint32_t block, XrXirType ty
     Lower *c = f->owner;
     if (!lower_type(c, type)) return lower_unsupported(c, "data-union test has no physical carrier");
     XrLirSource source = lower_source(c);
-    if (xr_xir_data_union_all_classes(c->source->types, type)) {
-        const XrLirInstruction test = {.op=XR_LIR_CLASS_IS, .type=XR_LIR_I1, .bits=lower_type(c, member),
-            .operands=&input, .operand_count=1, .source=source};
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &test, output));
-    }
     uint32_t variant = 0;
     if (!xr_xir_data_union_member_index(c->source->types, type, member, &variant))
         return lower_unsupported(c, "data-union test target is not a member");
@@ -4039,21 +4013,15 @@ static bool lower_data_union_test(LowerFunction *f, uint32_t block, XrXirType ty
         lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &test, output));
 }
 
-/* Read the member a proven `is T` selected. A Class-only union is one handle
- * whose runtime class is already the member, so the read is a retaining retag.
- * A synthesized enum keeps the member in its variant's single field: the field
- * is borrowed for this block, and a managed member takes its own owner because
- * the Checked value can outlive the block and the union. */
+/* Read the member a proven `is T` selected. The union keeps the member in its
+ * variant's single field: the field is borrowed for this block, and a managed
+ * member takes its own owner because the Checked value can outlive the block
+ * and the union. */
 static bool lower_data_union_project(LowerFunction *f, uint32_t b, XrXirType union_type,
     XrXirType member_type, XrLirValue input, XrLirValue *output) {
     Lower *c = f->owner;
     XrLirType carrier = lower_type(c, union_type), member = lower_type(c, member_type);
     if (!carrier || !member) return lower_unsupported(c, "data-union read has no physical carrier");
-    if (xr_xir_data_union_all_classes(c->source->types, union_type)) {
-        const XrLirInstruction project = {.op=XR_LIR_CLASS_ADOPT, .type=member,
-            .operands=&input, .operand_count=1, .source=lower_source(c)};
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &project, output));
-    }
     uint32_t variant = 0;
     const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
     const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
@@ -4356,12 +4324,6 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         if (!lower_value(f, op->args[0], &input)) return false;
         XrLirType carrier = lower_type(c, union_type);
         if (!carrier) return lower_unsupported(c, "data-union injection has no physical carrier");
-        if (xr_xir_data_union_all_classes(c->source->types, union_type)) {
-            /* Retaining retag: the member handle keeps its runtime class identity. */
-            XrLirInstruction adopt = {.op=XR_LIR_CLASS_ADOPT, .type=carrier,
-                .operands=&input, .operand_count=1, .source=lower_source(c)};
-            return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &adopt, &f->values[result]));
-        }
         uint32_t variant = 0;
         if (!xr_xir_data_union_member_index(c->source->types, union_type, actual, &variant))
             return lower_unsupported(c, "data-union injection lost its exact member");
