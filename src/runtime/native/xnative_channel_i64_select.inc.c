@@ -134,8 +134,8 @@ XRAY_API void xrt_native_channel_i64_select_arms_drop(XrtChannelI64SelectArm *ar
     if (arms) xrt_managed_metadata_free(xrt_execution_tasks()->billing, arms, count * sizeof(*arms));
 }
 
-static const XrtValuePlan *select_arm_plan(const XrtManagedHeader *endpoint, bool text, bool sending) {
-    return text ? xrt_channel_endpoint_owner_plan(endpoint, sending) :
+static const XrtValuePlan *select_arm_plan(const XrtManagedHeader *endpoint, bool owner, bool sending) {
+    return owner ? xrt_channel_endpoint_owner_plan(endpoint, sending) :
         xrt_channel_endpoint_i64_plan(endpoint, sending ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64);
 }
 static XrtChannelI64SelectResult channel_i64_select_begin(XrtExec *exec, const XrtChannelI64SelectArm *arms,
@@ -156,19 +156,19 @@ static XrtChannelI64SelectResult channel_i64_select_begin(XrtExec *exec, const X
     for (uint32_t i = 0; status == XRT_MANAGED_OK && i < count; ++i) {
         XrtChannelArmKind kind;
         switch (arms[i].kind) {
-        case XRT_SELECT_I64_RECEIVE: case XRT_SELECT_STRING_RECEIVE: kind = XRT_CHANNEL_ARM_RECEIVE; break;
-        case XRT_SELECT_I64_SEND: case XRT_SELECT_STRING_SEND: kind = XRT_CHANNEL_ARM_SEND; break;
-        case XRT_SELECT_I64_CLOSED: case XRT_SELECT_STRING_CLOSED: kind = XRT_CHANNEL_ARM_CLOSED; break;
+        case XRT_SELECT_I64_RECEIVE: case XRT_SELECT_OWNER_RECEIVE: kind = XRT_CHANNEL_ARM_RECEIVE; break;
+        case XRT_SELECT_I64_SEND: case XRT_SELECT_OWNER_SEND: kind = XRT_CHANNEL_ARM_SEND; break;
+        case XRT_SELECT_I64_CLOSED: case XRT_SELECT_OWNER_CLOSED: kind = XRT_CHANNEL_ARM_CLOSED; break;
         default: XRT_PROVEN(false, "select arms come from a closed kind set"); XR_UNREACHABLE();
         }
         bool send = kind == XRT_CHANNEL_ARM_SEND;
-        bool text = arms[i].kind >= XRT_SELECT_STRING_RECEIVE;
-        XRT_PROVEN(!send || !text || xrt_backing_string_matches(arms[i].text), "a String send arm carries a String");
-        const XrtValuePlan *plan = select_arm_plan(arms[i].endpoint, text, send);
+        bool owner = arms[i].kind >= XRT_SELECT_OWNER_RECEIVE;
+        XRT_PROVEN(!send || !owner || arms[i].owner, "a send arm of a channel of references carries one");
+        const XrtValuePlan *plan = select_arm_plan(arms[i].endpoint, owner, send);
         /* Either end of a channel says that it closed. */
-        if (!plan && kind == XRT_CHANNEL_ARM_CLOSED) plan = select_arm_plan(arms[i].endpoint, text, true);
+        if (!plan && kind == XRT_CHANNEL_ARM_CLOSED) plan = select_arm_plan(arms[i].endpoint, owner, true);
         inputs[i] = (XrtChannelArm){.kind=kind, .endpoint=arms[i].endpoint, .element=plan,
-            .message=send ? (text ? (const void *)&arms[i].text : (const void *)&arms[i].value) : NULL};
+            .message=send ? (owner ? (const void *)&arms[i].owner : (const void *)&arms[i].value) : NULL};
     }
     if (status == XRT_MANAGED_OK) {
         XrtChannelFallback mode = fallback == XRT_SELECT_I64_WAIT ? XRT_CHANNEL_WAIT :

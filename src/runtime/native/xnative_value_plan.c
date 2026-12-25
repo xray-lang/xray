@@ -213,7 +213,7 @@ static bool scalar_optional(const XrtValuePlan *plan) {
 
 /* An enum or an optional enum. Its active arm says what it owns. */
 static bool enum_field(const XrtValuePlanSpec *spec) {
-    if (spec->kind == XRT_VALUE_NULLABLE && spec->nullable.element) spec = &spec->nullable.element->view;
+    while (spec->kind == XRT_VALUE_NULLABLE && spec->nullable.element) spec = &spec->nullable.element->view;
     return spec->kind == XRT_VALUE_SUM && !spec->json_scalar;
 }
 /* The plan of a struct announces these fields with a flag. A row that has one

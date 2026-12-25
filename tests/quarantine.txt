@@ -17,7 +17,6 @@ bigint_literal_build_form_parity | all | defect | A | 2026-12-22 | bigint-litera
 builtin_symbol_registry | all | defect | A | 2026-12-22 | builtin-registry-20261222 | the registry and the compiler disagree
 byte_receiver_effect_audit | all | defect | A | 2026-12-22 | param-contract-20261222 | a parameter contract is refused in this position
 bytecode_build_multimodule | all | defect | B | 2026-12-22 | star-reexport-20261222 | a star re-export loses its names
-bytecode_build_scheduler | all | defect | A | 2026-12-22 | class-storage-20261222 | a class in this storage position is refused
 ffi_asan_smoke | asan | unimplemented | A | 2026-12-22 | foreign-declarations-20261222 | foreign declarations admit scalar contracts only
 ffi_c_export_smoke | all | unimplemented | A | 2026-12-22 | unwired-commands-20261222 | the command is not connected to the compiler
 ffi_diagnostics | all | unimplemented | A | 2026-12-22 | foreign-declarations-20261222 | foreign declarations admit scalar contracts only

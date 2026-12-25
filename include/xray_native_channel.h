@@ -107,12 +107,14 @@ XRAY_API XrtManagedHeader *xrt_native_channel_merge_i64(XrtManagedHeader *const 
  * into it. On failure the registration is revoked before unwinding. */
 XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *, uint32_t source_id);
 
-/* Arms and their original indices stay in source order. A fallback wins at
+/* An I64 arm belongs to a channel of scalar words and an OWNER arm to one of
+ * counted references. A send borrows its reference and shares it.
+ * Arms and their original indices stay in source order. A fallback wins at
  * index count. A received value is present only on a successful receive.
  * A parked token owns its selection and the original absolute deadline. */
 typedef enum XrtChannelI64ArmKind {
     XRT_SELECT_I64_RECEIVE, XRT_SELECT_I64_SEND, XRT_SELECT_I64_CLOSED,
-    XRT_SELECT_STRING_RECEIVE, XRT_SELECT_STRING_SEND, XRT_SELECT_STRING_CLOSED
+    XRT_SELECT_OWNER_RECEIVE, XRT_SELECT_OWNER_SEND, XRT_SELECT_OWNER_CLOSED
 } XrtChannelI64ArmKind;
 typedef enum XrtChannelI64Fallback {
     XRT_SELECT_I64_WAIT, XRT_SELECT_I64_DEFAULT, XRT_SELECT_I64_AFTER
@@ -120,13 +122,13 @@ typedef enum XrtChannelI64Fallback {
 typedef struct XrtChannelI64SelectArm {
     XrtChannelI64ArmKind kind;
     XrtManagedHeader *endpoint;
-    union { int64_t value; XrtManagedHeader *text; };
+    union { int64_t value; XrtManagedHeader *owner; };
 } XrtChannelI64SelectArm;
-/* The winning arm determines the payload. A received text is an owned reference. */
+/* The winning arm determines the payload. A received reference is owned. */
 typedef struct XrtChannelI64SelectResult {
     uint32_t arm;
     bool received;
-    union { int64_t value; XrtManagedHeader *text; };
+    union { int64_t value; XrtManagedHeader *owner; };
 } XrtChannelI64SelectResult;
 typedef struct XrtChannelI64Select {
     struct XrtChannelSelection *selection;
