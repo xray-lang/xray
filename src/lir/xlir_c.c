@@ -871,8 +871,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (c_callable_type(c,v->type,NULL) && v->op != XR_LIR_CALL && v->op != XR_LIR_STATE_READ &&
         v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE && v->op != XR_LIR_VALUE_RETAIN && v->op != XR_LIR_OWNER_EMPTY &&
-        v->op != XR_LIR_PARAMETER_ADOPT && v->op != XR_LIR_CLASS_FIELD && v->op != XR_LIR_RECORD_FIELD &&
-        v->op != XR_LIR_NULLABLE_UNWRAP && !c_array_point(c, v)) {
+        v->op != XR_LIR_PARAMETER_ADOPT && v->op != XR_LIR_CLASS_FIELD && v->op != XR_LIR_CLASS_TAKE &&
+        v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_NULLABLE_UNWRAP && !c_array_point(c, v) && !xr_lir_cell_load(v->op)) {
         c_error(c,XR_LIR_C_UNSUPPORTED,"callable result requires owned environment transport"); return;
     }
     uint32_t string_role = xr_lir_string_role(c->request->module, v);

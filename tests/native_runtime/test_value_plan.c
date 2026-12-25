@@ -330,10 +330,10 @@ static void typed_metadata_and_code(void) {
     XrtValuePlan *cell = new_plan(&f,(XrtValuePlanSpec){.kind=XRT_VALUE_CELL,.size=8,.alignment=8,
         .owned_offsets=&pointer_offset,.owned_count=1,.element=map});
     char argument[]="value", capture[]="cache";
-    XrtValueParameterSpec parameter={integer,XR_PARAM_READ,false,argument,5};
+    XrtValueParameterSpec parameter={integer,XR_PARAM_READ,false,argument,5,false};
     size_t function_owner=offsetof(XrtFunction,owner);
     XrtValuePlan *signature = new_plan(&f,(XrtValuePlanSpec){.kind=XRT_VALUE_FUNCTION,.size=sizeof(XrtFunction),.alignment=alignof(XrtFunction),
-        .owned_offsets=&function_owner,.owned_count=1,.signature={&parameter,1,integer,XRT_VALUE_NO_SUSPEND,false}});
+        .owned_offsets=&function_owner,.owned_count=1,.signature={&parameter,1,integer,XRT_VALUE_NO_SUSPEND,false,false}});
     CodeAudit audit={0}; CodeOwner *code=code_new(&audit);
     XrtValueSlotSpec captures[]={{.type = integer},{cell,8,capture,5,0},{.type = signature, .offset = 16}};
     size_t owned[]={8,32};

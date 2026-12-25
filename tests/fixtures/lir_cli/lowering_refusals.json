@@ -30,28 +30,53 @@
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_callable_local_array_transport": {
-    "diagnostic": ":11:11: nested or reference callable parameter transport is not supported by LIR lowering yet",
+    "diagnostic": ":7:11: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_callable_local_array_transport.xr",
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_callable_local_byte_transport": {
-    "diagnostic": ":11:11: nested or reference callable parameter transport is not supported by LIR lowering yet",
+    "diagnostic": ":7:11: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_callable_local_byte_transport.xr",
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_function_alias": {
-    "diagnostic": ":3:19: function parameter type is not supported by LIR lowering yet",
+    "diagnostic": ":3:19: captured binding without a reference carrier is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_function_alias.xr",
     "origin": "entry"
   },
-  "test_lir_cli_array_native/reject_function_ref": {
-    "diagnostic": ":1:4: function parameter type is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/array_lower/reject_function_ref.xr",
+  "test_lir_cli_array_native/reject_function_names_holder": {
+    "diagnostic": ":5:7: function signature with the type that holds it, other than a plain class, is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_function_names_holder.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_function_names_struct": {
+    "diagnostic": ":5:7: function signature with the type that holds it, other than a plain class, is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_function_names_struct.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_function_owns_its_class": {
+    "diagnostic": ":7:11: class without a proven acyclic allocation layout is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_function_owns_its_class.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_function_written_by_forwarded_closure": {
+    "diagnostic": ":15:19: captured binding without a reference carrier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_function_written_by_forwarded_closure.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_lent_captured_function": {
+    "diagnostic": ":5:18: captured binding without a reference carrier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_lent_captured_function.xr",
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_mutual_array_sum": {
     "diagnostic": ":5:11: recursive enum payload requires an indirect value plan is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_mutual_array_sum.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_nosuspend_function_written_by_forwarded_closure": {
+    "diagnostic": ":14:19: captured binding without a reference carrier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_nosuspend_function_written_by_forwarded_closure.xr",
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_nullable_array_cfn": {
@@ -62,6 +87,11 @@
   "test_lir_cli_array_native/reject_nullable_class_union": {
     "diagnostic": ":19:7: Nullable payload has no inline POD layout is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_nullable_class_union.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_returned_function_owns_its_class": {
+    "diagnostic": ":9:11: class without a proven acyclic allocation layout is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_returned_function_owns_its_class.xr",
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_scalar_ref_indirect_capture": {

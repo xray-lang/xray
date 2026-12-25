@@ -100,7 +100,8 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
             !image_span(type->first_capture, type->capture_count, image->slot_count) ||
             !image_span(type->first_parameter, type->parameter_count, image->parameter_count) ||
             !image_span(type->first_variant, type->variant_count, image->variant_count) ||
-            type->nullable_element > i || type->result > i || type->entry_signature > i ||
+            type->nullable_element > i || !xrt_value_image_signature_type(image, i, type->result) ||
+            type->entry_signature > i ||
             (type->element > i && !xrt_value_image_recursive_array_pair(image, i)) ||
             type->class_parent > i || (type->class_parent && (type->kind != XRT_VALUE_CLASS ||
                 image->types[type->class_parent - 1].kind != XRT_VALUE_CLASS)))
@@ -125,7 +126,7 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
         for (uint32_t n = 0; n < type->capture_count; ++n)
             if (image->slots[type->first_capture + n].type > i || image->slots[type->first_capture + n].flags) return false;
         for (uint32_t n = 0; n < type->parameter_count; ++n)
-            if (image->parameters[type->first_parameter + n].type > i) return false;
+            if (!xrt_value_image_signature_type(image, i, image->parameters[type->first_parameter + n].type)) return false;
         if ((type->flags & XRT_VALUE_NET_HANDLE) && !xrt_value_image_net_storage(image, i + 1))
             return false;
         if ((type->flags & XRT_VALUE_TASK_LOCAL_KEY) && !xrt_value_image_task_key_shape(image, i+1))
@@ -183,14 +184,16 @@ static XrtValuePlanSpec image_plan(XrtValueImagePlans *set, const XrtValueImage 
     image_slots(set, image, type->first_capture, type->capture_count, scratch->captures);
     for (uint32_t i = 0; i < type->parameter_count; ++i) {
         const XrtValueImageParameter *parameter = &image->parameters[type->first_parameter + i];
-        scratch->parameters[i] = (XrtValueParameterSpec){image_dependency(set, parameter->type),
+        bool object = xrt_value_image_signature_forward(image, index, parameter->type);
+        scratch->parameters[i] = (XrtValueParameterSpec){object ? NULL : image_dependency(set, parameter->type),
             (XrParamMode)parameter->mode, parameter->escaping != 0,
-            image_name_bytes(image, parameter->name_offset, parameter->name_length), parameter->name_length};
+            image_name_bytes(image, parameter->name_offset, parameter->name_length), parameter->name_length, object};
     }
     for (uint32_t i = 0; i < type->variant_count; ++i) {
         XrtValueImageVariant variant = image->variants[type->first_variant + i];
         scratch->variants[i] = (XrtValueSumVariantSpec){variant.first_field, variant.field_count};
     }
+    bool object_result = xrt_value_image_signature_forward(image, index, type->result);
     XrtValuePlanSpec spec = {.kind=type->kind, .size=type->size, .alignment=type->alignment, .count=type->count,
         .owned_offsets=type->owned_count ? image->owned_offsets + type->first_owned : NULL,
         .owned_count=type->owned_count, .dynamic_owners=type->dynamic_owners != 0,
@@ -201,11 +204,11 @@ static XrtValuePlanSpec image_plan(XrtValueImagePlans *set, const XrtValueImage 
         .sum={type->sum_tag, type->sum_tag_size, type->sum_payload,
             type->variant_count ? scratch->variants : NULL, type->variant_count},
         .signature={type->parameter_count ? scratch->parameters : NULL, type->parameter_count,
-            image_dependency(set, type->result), type->flags & ~(uint32_t)(XRT_VALUE_INLINE_DISPLAY |
+            object_result ? NULL : image_dependency(set, type->result), type->flags & ~(uint32_t)(XRT_VALUE_INLINE_DISPLAY |
                 XRT_VALUE_NET_HANDLE | XRT_VALUE_TASK_LOCAL_KEY | XRT_VALUE_RECORD_SCALAR_OPTIONALS | XRT_VALUE_RECORD_JSON_FIELDS |
                 XRT_VALUE_RECORD_ARRAY_ROWS | XRT_VALUE_RECORD_ENUM_FIELDS |
                 XRT_VALUE_CONTEXT_SNAPSHOT),
-            type->throws != 0},
+            type->throws != 0, object_result},
         .entry={type->entry_ordinal, image_dependency(set, type->entry_signature)},
         .element=image_dependency(set, type->element), .class_parent=image_dependency(set, type->class_parent),
         .class_storage=type->class_storage, .task_local_key=(type->flags & XRT_VALUE_TASK_LOCAL_KEY)!=0,

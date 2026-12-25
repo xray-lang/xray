@@ -1,0 +1,6 @@
+// The parameter of a closure is borrowed too when only its type names it.
+var kept = fn(x: i64) -> i64 { return x }
+fn run(use: fn(fn(i64) -> i64)) {
+    use(fn(x: i64) -> i64 { return x * 2 })
+}
+run(fn(f: fn(i64) -> i64) { kept = f })

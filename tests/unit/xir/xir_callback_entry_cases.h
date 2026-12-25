@@ -6,22 +6,22 @@
  *
  * xir_callback_entry_cases.h - Opaque callback guards and numeric ownership
  */
-typedef struct CallbackEntryOracle { const XirExecutionOwner *owner; uint32_t count; bool unbound; } CallbackEntryOracle;
+/* An unknown caller passes the declared parameter of the second closure. The
+ * third one captures a Cell that holds a function of its own. */
+typedef enum CallbackEntryCase { CALLBACK_ENTRY_PLAIN, CALLBACK_ENTRY_PARAMETER, CALLBACK_ENTRY_CALLABLE_CELL } CallbackEntryCase;
+typedef struct CallbackEntryOracle { const XirExecutionOwner *owner; uint32_t count; CallbackEntryCase kind; } CallbackEntryOracle;
 
 static XrXirStatus callback_entry_oracle(void *context, const XirExecutionSite *site) {
     CallbackEntryOracle *oracle = context;
     CHECK(site->kind == XIR_EXECUTION_CALLBACK_ENTRY && site->parent_kind == XIR_EXECUTION_PENDING);
     CHECK(site->function == 1 && site->instruction == 4 && !site->callback_parameter);
-    CHECK(!site->unresolved && site->declaration == 2 && site->argument_count == (oracle->unbound ? 2u : 1u) && site->capture_count == 1);
-    CHECK(site->remainder == (XIR_EXECUTION_REMAINDER_OPAQUE |
-        (oracle->unbound ? XIR_EXECUTION_REMAINDER_PARAMETER : 0u)));
+    CHECK(!site->unresolved && site->declaration == 2 && site->argument_count == 1 && site->capture_count == 1);
+    CHECK(site->remainder == (oracle->kind == CALLBACK_ENTRY_CALLABLE_CELL ? XIR_EXECUTION_REMAINDER_OPAQUE : 0u));
     XirExecutionArgument actual = {0};
     CHECK(xir_execution_argument(oracle->owner, site, 0, &actual) == XR_XIR_OK);
     CHECK(actual.function == 1 && actual.value == 2 && actual.cell);
     actual.value = 91;
-    CHECK(xir_execution_argument(oracle->owner, site, 1, &actual) ==
-        (oracle->unbound ? XR_XIR_UNRESOLVED : XR_XIR_BAD_STRUCTURE) && actual.value == 91);
-    CHECK(xir_execution_argument(oracle->owner, site, 2, &actual) == XR_XIR_BAD_STRUCTURE && actual.value == 91);
+    CHECK(xir_execution_argument(oracle->owner, site, 1, &actual) == XR_XIR_BAD_STRUCTURE && actual.value == 91);
     ++oracle->count;
     return XR_XIR_OK;
 }
@@ -50,7 +50,34 @@ static uint32_t callback_entry_application(const XirStorageFlowView *view, uint3
     return found;
 }
 
-static XrXirStatus callback_entry_owner_case(bool unbound) {
+/* A closure that captured a function's place may leave another one there while
+ * the call runs. What it leaves reaches the place through its own application. */
+static void callback_run_application(const XirStorageFlowView *view, CallbackEntryCase kind, uint32_t instruction) {
+    uint32_t found = 0, left = 0;
+    for (uint32_t a = 0; a < view->application_count; ++a) {
+        XirStorageApplication app = view->applications[a];
+        if (app.kind != XIR_EXECUTION_PASSED_RUN) continue;
+        ++found;
+        CHECK(app.function == 1 && app.declaration == 2 && app.instruction == instruction);
+        CHECK(app.parent_kind == XIR_EXECUTION_PENDING && app.outcome == XIR_EXECUTION_NORMAL);
+        bool identity = false;
+        for (uint32_t b = 0; b < app.count; ++b) {
+            XirStorageBinding binding = view->bindings[app.first + b];
+            CHECK(binding.formal_function == 2 && binding.actual_function == 1);
+            identity |= !binding.formal_value && binding.actual_value == instruction - 2;
+        }
+        CHECK(identity && app.count > 1);
+        for (uint32_t e = 0; e < view->crossflow_count; ++e) {
+            XirStorageCrossFlow edge = view->crossflows[e];
+            if (edge.application != a) continue;
+            CHECK(edge.source_function == 2 && edge.target_function == 1);
+            ++left;
+        }
+    }
+    CHECK(found == (kind == CALLBACK_ENTRY_CALLABLE_CELL ? 1u : 0u) && !left == !found);
+}
+
+static XrXirStatus callback_entry_owner_case(CallbackEntryCase kind) {
     XrXirType callable = XR_XIR_CONSTRUCTED_TYPE_BASE, executor = callable + 1, cell = callable + 2;
     XrXirCallableParameter callback = {.type = callable};
     XrXirCallableParameter argument = {.type = XR_XIR_I64};
@@ -62,16 +89,19 @@ static XrXirStatus callback_entry_owner_case(bool unbound) {
         {.kind = XR_XIR_TYPE_CELL, .element = XR_XIR_I64}
     };
     XrXirTypes types = {.nodes = nodes, .count = 3};
-    if (!unbound) { nodes[0].parameters = NULL; nodes[0].parameter_count = 0; }
+    bool parameter = kind == CALLBACK_ENTRY_PARAMETER, contents = kind == CALLBACK_ENTRY_CALLABLE_CELL;
+    if (!parameter) { nodes[0].parameters = NULL; nodes[0].parameter_count = 0; }
+    if (contents) nodes[2].element = callable;
     XrXirInstruction done = {.op = XR_XIR_RETURN};
     XrXirInstruction caller[] = {
         {.op = XR_XIR_CONST_INT, .type = XR_XIR_I64},
-        {.op = XR_XIR_LOCAL_NEW, .type = XR_XIR_I64, .args = {1}},
+        {.op = XR_XIR_LOCAL_NEW, .type = nodes[2].element, .args = {1}},
         {.op = XR_XIR_PLACE_BORROW, .type = cell, .args = {2}},
         {.op = XR_XIR_FUNCTION_REF, .type = callable, .immediate = 2, .args = {0, 1}},
         {.op = XR_XIR_CALL_INDIRECT, .immediate = 0, .args = {1, 1}},
         {.op = XR_XIR_RETURN}
     };
+    if (contents) caller[0] = (XrXirInstruction){.op = XR_XIR_FUNCTION_REF, .type = callable, .immediate = 0};
     XrXirInstruction entry[] = {{.op = XR_XIR_CONST_INT, .type = XR_XIR_I64}, {.op = XR_XIR_RETURN}};
     uint32_t operands[] = {3, 4};
     XrXirType captured_parameters[] = {cell, XR_XIR_I64};
@@ -85,7 +115,7 @@ static XrXirStatus callback_entry_owner_case(bool unbound) {
         {.result = XR_XIR_I64, .instructions = entry, .instruction_count = 2,
             .blocks = blocks + 3, .block_count = 1, .error_type = XR_XIR_NEVER}
     };
-    if (!unbound) functions[2].parameter_count = 1;
+    if (!parameter) functions[2].parameter_count = 1;
     XrXirFunctionIdentity identities[] = {{0}, {0}, {.capture_owner = 2, .capture_count = 1}, {0}};
     XrXirSourceModule source = {.initializer = 0};
     XrXirDeclarations declarations = {.modules = &source, .module_count = 1, .functions = identities, .entry_function = 3};
@@ -93,13 +123,13 @@ static XrXirStatus callback_entry_owner_case(bool unbound) {
         .function_count = 4, .declarations = &declarations};
     EffectCheckedRoots *roots = NULL;
     XrXirStatus status = effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, NULL, &roots, false, NULL);
-    CallbackEntryOracle oracle = {.owner = roots, .unbound = unbound};
+    CallbackEntryOracle oracle = {.owner = roots, .kind = kind};
     if (status == XR_XIR_OK) status = xir_execution_visit_callback_entries(roots, callback_entry_oracle, &oracle);
     if (status == XR_XIR_OK) CHECK(oracle.count == 1);
     XirStorageFlowView view = {0};
     if (status == XR_XIR_OK) status = xir_storage_flow_seal(roots->storage, &view);
-    if (unbound && status == XR_XIR_UNRESOLVED) CHECK(!view.functions && !view.applications);
     uint32_t application = status == XR_XIR_OK ? callback_entry_application(&view, 4) : UINT32_MAX;
+    if (status == XR_XIR_OK) callback_run_application(&view, kind, 4);
     uint32_t values[] = {0, 2, 3, 4, 5, 6, 7}, instructions[] = {1, 2, 3, 4, 5, 6};
     XirStorageRelocation relocation = {1, 8, 7, values, instructions};
     if (status == XR_XIR_OK) {
@@ -107,37 +137,32 @@ static XrXirStatus callback_entry_owner_case(bool unbound) {
         status = xir_storage_flow_relocate(roots->storage, &relocation, 1, NULL);
         CHECK(xir_storage_flow_view(roots->storage, &view) == XR_XIR_OK);
         if (status != XR_XIR_OK) CHECK(view.applications == previous && view.applications[application].instruction == 4);
-        else CHECK(callback_entry_application(&view, 5) == application);
+        else {
+            CHECK(callback_entry_application(&view, 5) == application);
+            callback_run_application(&view, kind, 5);
+        }
     }
     effect_checked_roots_free(roots);
-    if (status != (unbound ? XR_XIR_UNRESOLVED : XR_XIR_OK) && fail_at == SIZE_MAX)
+    if (status != XR_XIR_OK && fail_at == SIZE_MAX)
         fprintf(stderr, "callback entry owner status %u\n", status);
     return status;
 }
 
 static void callback_entry_owner_cases(void) {
     EffectMark baseline = effect_mark();
-    attempts = 0;
-    CHECK(callback_entry_owner_case(false) == XR_XIR_OK);
-    size_t sites = attempts;
-    effect_mark_check(baseline);
-    for (size_t site = 0; site < sites; ++site) {
-        attempts = 0; injected = false; fail_at = site;
-        CHECK(callback_entry_owner_case(false) == XR_XIR_OUT_OF_MEMORY && injected);
-        fail_at = SIZE_MAX;
+    for (CallbackEntryCase kind = CALLBACK_ENTRY_PLAIN; kind <= CALLBACK_ENTRY_CALLABLE_CELL; ++kind) {
+        attempts = 0;
+        CHECK(callback_entry_owner_case(kind) == XR_XIR_OK);
+        size_t sites = attempts;
         effect_mark_check(baseline);
+        for (size_t site = 0; site < sites; ++site) {
+            attempts = 0; injected = false; fail_at = site;
+            CHECK(callback_entry_owner_case(kind) == XR_XIR_OUT_OF_MEMORY && injected);
+            fail_at = SIZE_MAX;
+            effect_mark_check(baseline);
+        }
+        printf("callback entries: case %u, guards, relocation and %zu allocation failures PASS\n", (unsigned)kind, sites);
     }
-    attempts = 0;
-    CHECK(callback_entry_owner_case(true) == XR_XIR_UNRESOLVED);
-    size_t pending_sites = attempts;
-    effect_mark_check(baseline);
-    for (size_t site = 0; site < pending_sites; ++site) {
-        attempts = 0; injected = false; fail_at = site;
-        CHECK(callback_entry_owner_case(true) == XR_XIR_OUT_OF_MEMORY && injected);
-        fail_at = SIZE_MAX;
-        effect_mark_check(baseline);
-    }
-    printf("callback entries: opaque guards, relocation %zu and pending %zu allocation failures PASS\n", sites, pending_sites);
 }
 
 typedef struct CallbackReceiverOracle { uint32_t count; bool opaque; } CallbackReceiverOracle;
@@ -200,7 +225,7 @@ static XrXirStatus callback_origin_rebind(EffectCheckedRoots *roots) {
     if (status == XR_XIR_OK) CHECK(application != UINT32_MAX);
     /* A grounded numeric cycle retains an application edge on the constructor
      * value while its target visitor extends the application bank. */
-    XirStorageCrossFlow edge = {2, 0, 0, 3, application, XIR_STORAGE_CONTENTS};
+    XirStorageCrossFlow edge = {2, 0, 0, 3, application, XIR_STORAGE_CONTENTS, false};
     view.crossflows = &edge; view.crossflow_count = 1;
     if (status == XR_XIR_OK) status = execution_origins_receive(&effect_context, roots, &view);
     CallbackGrowOracle oracle = {roots, pending, 0};

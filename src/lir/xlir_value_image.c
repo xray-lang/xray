@@ -17,14 +17,16 @@
 #include <string.h>
 
 struct XrLirValueImage { XrtBillingOwner *billing; size_t bytes; XrtValueImage view; };
-typedef struct ImageRow { const XrtValuePlan *plan; XrtValuePlanSpec spec; } ImageRow;
+typedef struct ImageRow { const XrtValuePlan *plan; XrtValuePlanSpec spec; XrLirType type; } ImageRow;
 typedef struct ImageIndex { const XrtValuePlan *plan; uint32_t id; } ImageIndex;
 typedef struct ImageCounts { uint32_t owned, slots, parameters, variants; size_t names; } ImageCounts;
 typedef struct ImageInventory {
+    const XrLirValueLayouts *layouts;
     const ImageRow *rows; uint32_t count;
     const ImageIndex *index; size_t capacity; ImageCounts counts;
 } ImageInventory;
 typedef struct ImageBuilder {
+    const XrLirValueLayouts *layouts;
     XrtValueImageType *types; XrtValueImageSlot *slots; XrtValueImageParameter *parameters;
     XrtValueImageVariant *variants;
     size_t *owned; char *names;
@@ -85,6 +87,7 @@ static XrLirValueLayoutStatus image_inventory(const XrLirValueLayouts *set, Imag
         if (xr_lir_value_layouts_at(set, i, &key, &rows[i].plan) != XR_LIR_VALUE_LAYOUT_OK ||
             xrt_value_plan_view(rows[i].plan, &rows[i].spec) != XRT_MANAGED_OK ||
             !image_insert(index, capacity, rows[i].plan, (uint32_t)i + 1)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+        rows[i].type = key.type;
         const XrtValuePlanSpec *spec = &rows[i].spec;
         if (!image_count(&counts->owned, spec->owned_count) || !image_count(&counts->slots, spec->field_count) ||
             !image_count(&counts->slots, spec->capture_count) || !image_count(&counts->parameters, spec->signature.parameter_count) ||
@@ -114,7 +117,14 @@ static bool image_slots(ImageBuilder *builder, const XrtValueSlotSpec *slots, si
     }
     return true;
 }
-static bool image_type(ImageBuilder *builder, const XrtValuePlanSpec *spec, uint32_t id) {
+/* A class that holds a function of the signature TYPE has its row after it. */
+static bool image_signature_type(const ImageBuilder *builder, const XrtValuePlan *plan, bool object, XrLirType type,
+    uint32_t position, uint32_t parent, uint32_t *id) {
+    return object ? xr_lir_value_layouts_object(builder->layouts, type, position, id) == XR_LIR_VALUE_LAYOUT_OK &&
+            *id > parent : image_child(builder, plan, parent, id);
+}
+static bool image_type(ImageBuilder *builder, const ImageRow *source_row, uint32_t id) {
+    const XrtValuePlanSpec *spec = &source_row->spec;
     XrtValueImageType *row = &builder->types[id - 1];
     *row = (XrtValueImageType){.kind=spec->kind, .size=spec->size, .alignment=spec->alignment, .count=spec->count,
         .first_owned=spec->owned_count ? builder->used.owned : 0, .owned_count=(uint32_t)spec->owned_count,
@@ -138,7 +148,8 @@ static bool image_type(ImageBuilder *builder, const XrtValuePlanSpec *spec, uint
     row->parameter_count = (uint32_t)spec->signature.parameter_count;
     for (size_t i = 0; i < spec->signature.parameter_count; ++i) {
         XrtValueParameterSpec source = spec->signature.parameters[i]; uint32_t child;
-        if (!image_child(builder, source.type, id, &child)) return false;
+        if (!image_signature_type(builder, source.type, source.object, source_row->type, (uint32_t)i + 1, id, &child))
+            return false;
         builder->parameters[builder->used.parameters++] = (XrtValueImageParameter){child, (uint32_t)source.mode, source.escaping,
             image_name(builder, source.name, source.name_length), source.name_length};
     }
@@ -147,7 +158,8 @@ static bool image_type(ImageBuilder *builder, const XrtValuePlanSpec *spec, uint
     if (!element && spec->kind == XRT_VALUE_ARRAY_INLINE && row->element > id && row->element - id == 1 &&
         xrt_value_plan_is_recursive_array_sum(spec->element)) element = true;
     bool complete = element && image_child(builder, spec->nullable.element, id, &row->nullable_element) &&
-        image_child(builder, spec->signature.result, id, &row->result) &&
+        image_signature_type(builder, spec->signature.result, spec->signature.object_result, source_row->type, 0, id,
+            &row->result) &&
         image_child(builder, spec->entry.signature, id, &row->entry_signature) &&
         image_child(builder, spec->class_parent, id, &row->class_parent);
     if (!complete) return false;
@@ -182,7 +194,7 @@ static XrLirValueLayoutStatus image_build(XrtBillingOwner *billing, ImageInvento
     if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
     XrLirValueImage *owner = memory;
     *owner = (XrLirValueImage){.billing=billing, .bytes=bytes};
-    ImageBuilder builder = {.types=(XrtValueImageType *)(owner + 1), .index=inventory.index, .capacity=inventory.capacity};
+    ImageBuilder builder = {.layouts=inventory.layouts, .types=(XrtValueImageType *)(owner + 1), .index=inventory.index, .capacity=inventory.capacity};
     builder.slots = (XrtValueImageSlot *)(builder.types + count);
     builder.variants = (XrtValueImageVariant *)(builder.slots + counts.slots);
     builder.parameters = (XrtValueImageParameter *)(builder.variants + counts.variants);
@@ -192,7 +204,7 @@ static XrLirValueLayoutStatus image_build(XrtBillingOwner *billing, ImageInvento
         counts.owned, counts.names ? builder.names : NULL, counts.names,
         counts.variants ? builder.variants : NULL, counts.variants};
     for (uint32_t i = 0; i < count; ++i) {
-        if (!image_type(&builder, &inventory.rows[i].spec, i + 1)) {
+        if (!image_type(&builder, &inventory.rows[i], i + 1)) {
             xrt_managed_metadata_free(billing, owner, bytes); return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         }
     }
@@ -222,7 +234,7 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_image_create(const XrLirValueLayo
         memset(index, 0, capacity * sizeof(*index));
         status = image_inventory(set, rows, index, capacity, &counts);
         if (status == XR_LIR_VALUE_LAYOUT_OK)
-            status = image_build(billing, (ImageInventory){rows, (uint32_t)count, index, capacity, counts}, &pending);
+            status = image_build(billing, (ImageInventory){set, rows, (uint32_t)count, index, capacity, counts}, &pending);
         xrt_managed_metadata_free(billing, memory, bytes);
     }
     if (status == XR_LIR_VALUE_LAYOUT_OK) *output = pending;

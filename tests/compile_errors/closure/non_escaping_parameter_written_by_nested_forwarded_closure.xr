@@ -1,0 +1,14 @@
+// The forwarded closure does not name the variable. It calls the closure that
+// writes it.
+fn leaf(x: i64) {}
+fn forward(exec: fn(fn(i64)), run: fn(i64)) {
+    exec(run)
+}
+fn retain(f: escaping fn(i64)) {}
+fn bad(exec: fn(fn(i64)), callback: fn(i64)) {
+    var slot = leaf
+    const write = fn(x: i64) { slot = callback }
+    forward(exec, fn(x) { write(x) })
+    retain(slot)
+}
+bad(fn(run) { run(1) }, leaf)

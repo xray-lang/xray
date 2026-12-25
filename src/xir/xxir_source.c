@@ -1284,8 +1284,12 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
     if (op.op == XR_XIR_PHI || op.op == XR_XIR_ARRAY_NEW) {
         for (uint32_t a = op.op == XR_XIR_PHI ? 1 : 0; a < op.args[1]; a += op.op == XR_XIR_PHI ? 2 : 1) {
             uint32_t input = body->operands[op.args[0] + a], parameters = ctx->functions[ctx->function].parameter_count;
-            if (input >= parameters && input - parameters < body->count && body->recipes[input - parameters].root.kind == 2)
-                body->recipes[input - parameters].root.peer = own;
+            if (input < parameters || input - parameters >= body->count) continue;
+            SourceInstructionRecipe *copy = &body->recipes[input - parameters];
+            /* A branch of a conditional argument meets the other one first and
+             * is no argument itself. */
+            if (copy->root.kind == 5) copy->root = (SourceRootValue){2, copy->instruction.type, UINT32_MAX};
+            if (copy->root.kind == 2) copy->root.peer = own;
         }
     } else if (xr_xir_op_starts_binding(op.op) || (op.op == XR_XIR_PLACE_WRITE && source_recipe_is_binding(ctx, op.args[0]))) {
         bool construct=op.op == XR_XIR_LOCAL_NEW;

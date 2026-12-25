@@ -1,0 +1,14 @@
+// The forwarded closure keeps another closure that reads the variable later.
+fn leaf(x: i64) {}
+fn forward(exec: fn(fn(i64)), run: fn(i64)) {
+    exec(run)
+}
+fn retain(f: escaping fn(i64)) {}
+fn bad(exec: fn(fn(i64)), callback: fn(i64)) {
+    var slot = leaf
+    forward(exec, fn(x) {
+        retain(fn(y: i64) { slot(y) })
+    })
+    slot = callback
+}
+bad(fn(run) { run(1) }, leaf)

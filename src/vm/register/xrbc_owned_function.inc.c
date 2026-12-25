@@ -35,6 +35,12 @@ static bool rbc_owned_part(const XrtValueImage *image, const XrtValuePlan **plan
     const XrtValuePlan *plan, uint32_t before) {
     return id ? rbc_owned_dependency(image,plans,id,plan,before) : !plan;
 }
+/* A signature names a class that holds such a function by its later row only. */
+static bool rbc_owned_signature_type(const XrtValueImage *image, const XrtValuePlan **plans, uint32_t id,
+    const XrtValuePlan *plan, bool object, uint32_t current) {
+    return object ? !plan && xrt_value_image_signature_forward(image,current-1,id) :
+        rbc_owned_dependency(image,plans,id,plan,current);
+}
 static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
     const XrtValuePlan *plan, uint32_t id) {
     const XrtValueImage *image=code->values;
@@ -62,13 +68,14 @@ static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
         if (row->kind==XRT_VALUE_FUNCTION) {
             valid=view.signature.parameter_count==row->parameter_count && view.signature.flags==row->flags &&
                 view.signature.throws==(row->throws!=0) &&
-                rbc_owned_dependency(image,plans,row->result,view.signature.result,current) &&
+                rbc_owned_signature_type(image,plans,row->result,view.signature.result,
+                    view.signature.object_result,current) &&
                 rbc_owned_part(image,plans,row->element,view.element,current);
             for (uint32_t n=0;valid && n<row->parameter_count;++n) {
                 XrtValueImageParameter parameter=image->parameters[row->first_parameter+n];
                 XrtValueParameterSpec actual=view.signature.parameters[n];
                 valid=(uint32_t)actual.mode==parameter.mode && actual.escaping==(parameter.escaping!=0) &&
-                    rbc_owned_dependency(image,plans,parameter.type,actual.type,current);
+                    rbc_owned_signature_type(image,plans,parameter.type,actual.type,actual.object,current);
             }
         } else if (row->kind==XRT_VALUE_ENVIRONMENT) {
             valid=view.entry.ordinal==row->entry_ordinal && view.capture_count==row->capture_count &&

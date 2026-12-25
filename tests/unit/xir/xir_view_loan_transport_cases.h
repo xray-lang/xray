@@ -55,13 +55,13 @@ static void view_loan_transport_fixture(ViewLoanTransportFixture *f) {
     f->storage[0]=(XirStorageFlowFunction){.physical_values=3,.value_count=7,.parameter_count=2};
     f->storage[1]=(XirStorageFlowFunction){.physical_values=2,.value_count=4,.parameter_count=1};
     for (uint32_t n=0;n<2;++n) {
-        f->crossflows[n]=(XirStorageCrossFlow){1,3,0,5+n,n,XIR_STORAGE_FOOTPRINT};
+        f->crossflows[n]=(XirStorageCrossFlow){1,3,0,5+n,n,XIR_STORAGE_FOOTPRINT,false};
         f->applications[n]=(XirStorageApplication){.kind=XIR_EXECUTION_CALL,.function=0,.declaration=1,
             .environment=XIR_EXECUTION_CURRENT_ENVIRONMENT,.first=n,.count=1,.protocol=2};
         f->bindings[n]=(XirStorageBinding){1,2,0,n?3:4,XIR_EXECUTION_CURRENT_ENVIRONMENT};
     }
     f->input=(XirStorageInput){.function=1,.value=2,.handle=0,.bank=XIR_STORAGE_FOOTPRINT};
-    f->unknown=(XirStorageUnknown){0,4,callable,UINT32_MAX,XIR_STORAGE_CONTENTS};
+    f->unknown=(XirStorageUnknown){0,4,callable,UINT32_MAX,XIR_STORAGE_CONTENTS,false};
     f->facts=(XirViewLoanFacts){
         .restrictions={.functions=f->restrictions, .function_count=2, .formulas=f->formulas, .formula_count=11},
         .storage={.functions=f->storage,.function_count=2,.crossflows=f->crossflows,.crossflow_count=2,
