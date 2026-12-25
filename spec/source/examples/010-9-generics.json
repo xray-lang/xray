@@ -25,12 +25,13 @@
   },
   "generics-copyable": {
     "fence": "xray @id=generics-copyable @run",
-    "code": "struct Slot<T> {\n    value: T\n    // 只移动，不需要约束\n    replace(next: move T) -> T { return exchange(ref this.value, move next) }\n    // 这个方法要第二份，约束写在方法上\n    peek() -> T where T: Copyable { return copy this.value }\n}\n\n// 签名里的 Array<T> 已经承诺 T 可复制\nfn doubled<T>(xs: Array<T>) -> Array<T> {\n    var all: Array<T> = []\n    for (x in xs) {\n        all.push(copy x)\n        all.push(copy x)\n    }\n    return all\n}\n\nfn twice<T: Copyable>(x: T) -> (T, T) { return (copy x, copy x) }\n\nvar slot = Slot<string>{value: \"a\"}\nprint(slot.replace(\"b\"), slot.peek())\nprint(doubled([1, 2]), twice(3))",
+    "code": "struct Slot<T> {\n    value: T\n    // 只移动，不需要约束\n    ref replace(next: move T) -> T { return exchange(ref this.value, move next) }\n    // 这个方法要第二份，约束写在方法上\n    peek() -> T where T: Copyable { return copy this.value }\n}\n\n// 签名里的 Array<T> 已经承诺 T 可复制\nfn doubled<T>(xs: Array<T>) -> Array<T> {\n    var all: Array<T> = []\n    for (x in xs) {\n        all.push(copy x)\n        all.push(copy x)\n    }\n    return all\n}\n\nfn twice<T: Copyable>(x: T) -> (T, T) { return (copy x, copy x) }\n\nvar slot = Slot<string>{value: \"a\"}\nprint(slot.replace(\"b\"))\nprint(slot.peek())\nprint(doubled([1, 2]), twice(3))",
+    "output": "a\nb\n[1, 1, 2, 2] (3, 3)\n",
     "trivia": {
       "en": {
         "9": "\n    // only moves, so no constraint\n    ",
-        "31": "\n    // this method takes a second value and asks for it here\n    ",
-        "48": "\n\n// Array<T> in the signature promises that T is copyable\n"
+        "32": "\n    // this method takes a second value and asks for it here\n    ",
+        "49": "\n\n// Array<T> in the signature promises that T is copyable\n"
       }
     }
   },

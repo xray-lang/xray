@@ -3,23 +3,28 @@
 static bool source_escape_prepare(SourceContext *ctx) {
     XrXirEscapeDeclaration *declarations = source_alloc(ctx, ctx->function_count, sizeof(*declarations));
     if (ctx->function_count && !declarations) return false;
+    const uint32_t current = ctx->function;
     for (uint32_t f = 0; f < ctx->function_count; ++f) {
         if (!source_request_poll(ctx, NULL)) return false;
         const SourceFunction *body = &ctx->bodies[f];
         const uint32_t physical = ctx->functions[f].parameter_count;
         const char **names = physical ? source_alloc(ctx, physical, sizeof(*names)) : NULL;
-        bool *lent = body->root_capture_lent && physical ? source_alloc(ctx, physical, sizeof(*lent)) : NULL;
+        uint8_t *captures = body->root_capture_lent && physical ? source_alloc(ctx, physical, sizeof(*captures)) : NULL;
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
         for (uint32_t p = 0; p < physical; ++p) names[p] = source_physical_name(ctx, f, p);
-        for (uint32_t c = 0; lent && c < body->root_capture_count && c < physical; ++c) {
+        for (uint32_t c = 0; captures && c < body->root_capture_count && c < physical; ++c) {
             const XrXirType type = ctx->functions[f].parameters[c];
             const XrXirType held = xr_xir_type_is_cell(&ctx->types, type) ? xr_xir_cell_element(&ctx->types, type) : type;
             const SourceLent part = body->root_capture_lent[c];
-            lent[c] = source_lent_type(&ctx->types, held, part) || (part == SOURCE_LENT_WHOLE &&
-                xr_xir_type_inline_bytes(&ctx->types, held) > XR_XIR_COPY_BYTES);
+            ctx->function = f;
+            captures[c] = source_type_once(ctx, held) ? XR_XIR_ESCAPE_CAPTURE_ONCE :
+                source_lent_type(&ctx->types, held, part) || (part == SOURCE_LENT_WHOLE &&
+                xr_xir_type_inline_bytes(&ctx->types, held) > XR_XIR_COPY_BYTES) ? XR_XIR_ESCAPE_CAPTURE_LENT :
+                XR_XIR_ESCAPE_CAPTURE_FREE;
         }
-        declarations[f] = (XrXirEscapeDeclaration){names, lent};
+        declarations[f] = (XrXirEscapeDeclaration){names, captures};
     }
+    ctx->function = current;
     XrXirDeclarations identities;
     XrXirModule module = source_module_view(ctx, &identities);
     XrXirStatus status = xr_xir_escape_builder_new(&ctx->compile, &module, declarations, ctx->request, &ctx->escape_builder);

@@ -1,0 +1,3 @@
+export move final class Handle {
+    id: i64 = 1
+}

@@ -1,0 +1,17 @@
+// What gives out second values cannot hold a value that exists once, and a type
+// with such a value in it says so in its own declaration.
+move struct Handle { id: i64 }
+struct Holder {
+    id: i64
+    handle: Handle
+}
+struct Perhaps { handle: Handle? }
+enum Case {
+    Full { id: i64, handle: Handle },
+    Empty
+}
+struct Generic<T> {
+    value: T
+    handle: Handle
+}
+print(1)

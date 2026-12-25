@@ -12,10 +12,11 @@
  */
 struct LowerRecordFrame { XrXirType type; uint32_t next; };
 
-/* JSON qualification belongs to the Checked declaration, not its ABI. */
+/* What JSON may do with a type, and that no value of it is copied, belongs to
+ * the Checked declaration and not to its ABI. */
 static uint32_t lower_record_flags(const XrXirTypeDescription *description) {
     uint32_t flags = description->definition ? description->definition->flags : description->identity->flags;
-    return flags & ~(XR_XIR_NOMINAL_DERIVE_JSON | XR_XIR_NOMINAL_JSON_DECODABLE);
+    return flags & ~(XR_XIR_NOMINAL_DERIVE_JSON | XR_XIR_NOMINAL_JSON_DECODABLE | XR_XIR_NOMINAL_MOVE_ONLY);
 }
 static bool lower_record_description(Lower *c, XrXirType type, XrXirTypeDescription *description) {
     if (xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),

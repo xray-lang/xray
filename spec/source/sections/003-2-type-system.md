@@ -1058,7 +1058,7 @@ class 实例和同步对象具有身份。复制其引用仍指向同一个对�
 
 #### 2.14.3 普通复制与存储共享
 
-拥有一个值的绑定不写任何词就可以给出逻辑副本（超过 128 字节的值除外，见下文）：`var b = a`、返回本函数自己的 Array、把它存入另一个合法容器或聚合，均不建立对源数组可变存储的语言级别名。它们不会把源绑定标为永久 `ESCAPED`，也不要求其他副本先结束存活期才能修改源值。底层存储的唯一性只可用于省略分离或复制的优化。
+拥有一个值的绑定不写任何词就可以给出逻辑副本（超过 128 字节的值除外，见下文；声明为 `move` 的类型没有副本，见 §5.4.3）：`var b = a`、返回本函数自己的 Array、把它存入另一个合法容器或聚合，均不建立对源数组可变存储的语言级别名。它们不会把源绑定标为永久 `ESCAPED`，也不要求其他副本先结束存活期才能修改源值。底层存储的唯一性只可用于省略分离或复制的优化。
 
 <!-- xr-source:example 003-2-type-system-example-033 -->
 ```xray
@@ -2380,7 +2380,7 @@ Initialization and consumption are control-flow facts, permissions come from bin
 
 #### 2.14.3 Ordinary copies and storage sharing
 
-A binding that owns a value gives logical copies without a word: `var b = a`, returning an Array of the function itself, and storing it in another permitted container or aggregate. They do not create a language-level alias to the source array's mutable storage, do not permanently mark its binding `ESCAPED`, and do not require other copies to die before the source can be mutated. Backing-store uniqueness may only optimize away detachment or copying.
+A binding that owns a value gives logical copies without a word, except that a type declared `move` has no copies at all (§5.4.3): `var b = a`, returning an Array of the function itself, and storing it in another permitted container or aggregate. They do not create a language-level alias to the source array's mutable storage, do not permanently mark its binding `ESCAPED`, and do not require other copies to die before the source can be mutated. Backing-store uniqueness may only optimize away detachment or copying.
 
 <!-- xr-source:example 003-2-type-system-example-033 -->
 ```xray

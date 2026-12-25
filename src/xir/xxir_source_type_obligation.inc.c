@@ -163,7 +163,7 @@ static void source_hashable_culprit(SourceContext *ctx, XrValueFormatSink sink, 
         " does not have both methods `equals(other: Self) -> bool` and `hash() -> i64`" : " is not Hashable");
 }
 /* Why a value of this type cannot be given out twice: the parameter in it that
- * does not promise that. */
+ * does not promise that, or the type in it that exists once. */
 static bool source_copyable_culprit(SourceContext *ctx, const XrXirProofContext *proof, XrValueFormatSink sink,
     XrXirType type, uint32_t depth) {
     const uint32_t id = (uint32_t) type;
@@ -171,6 +171,12 @@ static bool source_copyable_culprit(SourceContext *ctx, const XrXirProofContext 
         source_obligation_text(sink, "nothing says that ");
         source_obligation_type(ctx, sink, type);
         source_obligation_text(sink, " can be copied; add `Copyable` to its constraints");
+        return true;
+    }
+    const XrXirType once = xr_xir_type_move_only(&ctx->types, type);
+    if (once != XR_XIR_UNIT) {
+        source_obligation_type(ctx, sink, once);
+        source_obligation_text(sink, " is declared `move`, so it cannot be copied");
         return true;
     }
     const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, type);
@@ -293,6 +299,16 @@ static SourceNode *source_obligation_field(const SourceContext *ctx, SourceName 
     }
     return NULL;
 }
+/* The variant that is written with a payload. */
+static SourceNode *source_obligation_variant(const SourceContext *ctx, SourceName *owner,
+    const XrXirNominalDeclaration *declared, uint32_t payload) {
+    if (!owner || !owner->node || source_item(ctx, owner->node) != XR_HIR_DEF_ENUM) return NULL;
+    SourceEnumDeclForm syntax = source_enum_decl_form(ctx, owner->node);
+    for (uint32_t v = 0; v < declared->variant_count && v < (uint32_t)syntax.member_count; ++v)
+        if (payload >= declared->variants[v].field_begin &&
+            payload - declared->variants[v].field_begin < declared->variants[v].field_count) return syntax.members[v];
+    return NULL;
+}
 /* A message about a declaration names the parameters that it declares. */
 static bool source_declaration_scope(SourceContext *ctx, const XrXirDeclarationContext *owner) {
     if (owner->kind == XR_XIR_CONTEXT_INTERFACE_METHOD)
@@ -303,6 +319,22 @@ static bool source_declaration_scope(SourceContext *ctx, const XrXirDeclarationC
     if (!source_nominal_declaration(ctx, name->node, &declared)) return false;
     const uint32_t count = (uint32_t)declared.parameter_count;
     ctx->type_scope = (SourceTypeScope){true, name->node, declared.parameters, count, count ? name->declaration : 0, 0};
+    return true;
+}
+/* A field that cannot be copied in a type that does not say so of itself. */
+static bool source_move_only_field(SourceContext *ctx, uint32_t declaration, XrXirType type, char *message, size_t capacity) {
+    const XrXirNominalDeclaration *owner = &ctx->nominals.declarations[declaration];
+    SourceObligationText text = {message, 0, capacity - 1};
+    XrValueFormatSink sink = {&text, source_obligation_write};
+    source_obligation_text(sink, "E0358: a ");
+    source_obligation_type(ctx, sink, xr_xir_type_move_only(&ctx->types, type));
+    source_obligation_text(sink, " in it means that `");
+    (void) xr_value_format_write(sink, owner->name.bytes, owner->name.length);
+    source_obligation_text(sink, "` cannot be copied either; declare it as `move ");
+    source_obligation_text(sink, owner->kind == XR_XIR_NOMINAL_ENUM ? "enum " : "struct ");
+    (void) xr_value_format_write(sink, owner->name.bytes, owner->name.length);
+    source_obligation_text(sink, "`");
+    message[text.used] = 0;
     return true;
 }
 /* Reports a failed declaration pass at the declaration and part it stopped at. */
@@ -332,7 +364,8 @@ static bool source_declaration_failure(SourceContext *ctx, const XrXirModule *mo
         const XrXirNominalDeclaration *d = &ctx->nominals.declarations[site->owner.declaration];
         node = owner->node; ctx->module = owner->module;
         if (site->part == XR_XIR_SITE_FIELD && site->member < d->field_count) {
-            SourceNode *field = source_obligation_field(ctx, owner, d->fields[site->member].name);
+            SourceNode *field = d->kind == XR_XIR_NOMINAL_ENUM ? source_obligation_variant(ctx, owner, d, site->member) :
+                source_obligation_field(ctx, owner, d->fields[site->member].name);
             if (field) node = field;
         }
     } else if ((site->owner.kind == XR_XIR_CONTEXT_INTERFACE || site->owner.kind == XR_XIR_CONTEXT_INTERFACE_METHOD) &&
@@ -349,7 +382,9 @@ static bool source_declaration_failure(SourceContext *ctx, const XrXirModule *mo
     if (site->owner.kind == XR_XIR_CONTEXT_FUNCTION && site->owner.declaration < ctx->function_count)
         ctx->function = site->owner.declaration;
     else if (node && !source_declaration_scope(ctx, &site->owner)) return false;
-    bool explained = source_obligation_message(ctx, &proof, site->type, site->markers, lead, message, sizeof(message));
+    bool explained = site->part == XR_XIR_SITE_FIELD && site->markers == XR_XIR_CONSTRAINT_COPYABLE ?
+        source_move_only_field(ctx, site->owner.declaration, site->type, message, sizeof(message)) :
+        source_obligation_message(ctx, &proof, site->type, site->markers, lead, message, sizeof(message));
     ctx->function = saved; ctx->type_scope = scope;
     return source_fail_position(ctx, node, line, column, status, explained ? message : fallback);
 }

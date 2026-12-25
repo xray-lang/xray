@@ -1,0 +1,4 @@
+// Only a value can be copied, so only the types of values can refuse it.
+move class Handle {
+    id: i64 = 1
+}

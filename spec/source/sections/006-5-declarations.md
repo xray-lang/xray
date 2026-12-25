@@ -945,7 +945,7 @@ struct / enum 修改自身值语义部分的方法显式使用 `ref` receiver；
 
 <!-- xr-source:grammar 006-5-declarations-grammar-04 -->
 ```ebnf
-StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
+StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
@@ -1051,6 +1051,57 @@ main()
 - 类型大小补齐到 `N` 的整数倍。数组元素间距等于补齐后的大小，因此每个元素都满足 `N` 对齐。
 - 该类型的每个存储位置都满足 `N` 对齐：struct 字段、模块变量、栈上值、堆上值以及数组元素。安全代码观察不到地址，`unsafe` 与 FFI 可以观察到，因此这条约束按可观察行为保证，不能只在声明处记录。
 - 没有 `align(N)` 时类型按字段的自然对齐布局。
+
+#### 5.4.3 不可复制的值：`move struct` 与 `move enum`
+
+`move struct` 与 `move enum` 声明的类型，每个值只有一份。它可以被读取、就地修改和借出，也可以用 `move` 整个交出，但没有任何写法能得到第二份；即使类型只含一个整数也是如此。连接、句柄、许可证这类代表唯一事物的值适合这样声明。
+
+<!-- xr-source:example decl-move-struct -->
+```xray @id=decl-move-struct @run
+move struct Connection {
+    host: string
+    sent: i64
+}
+
+class Pool {
+    private spare: Connection
+    init(first: move Connection) { this.spare = move first }
+    replace(next: move Connection) -> Connection {
+        return exchange(ref this.spare, move next)
+    }
+}
+
+fn send(connection: ref Connection) { connection.sent += 1 }
+fn close(connection: move Connection) -> string {
+    return "${connection.host}: ${connection.sent}"
+}
+
+fn main() {
+    var a = Connection{host: "a", sent: 0}
+    send(ref a)
+    const pool = Pool(move a)
+    const old = pool.replace(Connection{host: "b", sent: 0})
+    print(close(move old))
+
+    const maybe: Connection? = Connection{host: "c", sent: 7}
+    if (maybe != null) { print(maybe.sent) }
+}
+
+main()
+```
+```output
+a: 1
+7
+```
+<!-- /xr-source -->
+
+- **交出一律写 `move`。** 已有名字的值要放进新名字、字段、参数或另一个值时写 `move x`，原名字从此不能再用；不写是 `E0397`。`return x` 返回函数自己的变量时不必写。只是借来的值不能交出，报 `E0383`，此时把形参声明为 `move`，或用 `ref` 就地使用。
+- **要让位置继续有值，用 `exchange(ref place, next)`。** 它放入新值并交回旧值。字段、模块变量和仍要使用的变量都靠它取出。
+- **`copy x` 不成立**，报 `E0358`；要求 `Copyable` 的类型参数也不接受它（§9.2）。因此它不能作为 `Array`、`Set`、`Map` 的元素，不能作为通道消息、任务结果或错误，也不能进入 `...` 参数。
+- **含有它的类型同样不可复制。** `T?`、元组和泛型类型按成分判断，不必另写。`struct` 或 `enum` 的字段或载荷含有它时，声明自己也必须写 `move`，否则在该字段处报 `E0358`。class 可以直接持有：复制对象引用不会复制对象里的值。
+- **按模式取出。** `match (x)` 与解构只为各部分命名，值仍留在 `x` 里；写 `match (move x)` 才把它拆开，之后各部分可以分别交出。
+- **函数值。** 不逃逸的函数值可以使用它；会被保存或返回的函数值不能，报 `E0383`。需要长期使用时，把值放进 class，让函数值使用那个对象。
+- `move` 写在可见性之后、`packed` 之前。class 与接口不接受它。
 
 ### 5.5 `interface` 与 `implements`
 
@@ -1162,7 +1213,7 @@ xray 的 `enum` 是**安全 tagged aggregate**：每个值包含编译器分配�
 
 <!-- xr-source:grammar 006-5-declarations-grammar-06 -->
 ```ebnf
-EnumDecl       ::= AttrList? Visibility? 'enum' Identifier TypeParams?
+EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
                    '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
 EnumVariant    ::= Identifier
@@ -2436,7 +2487,7 @@ A struct / enum method that mutates its own value-semantic components explicitly
 
 <!-- xr-source:grammar 006-5-declarations-grammar-04 -->
 ```ebnf
-StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
+StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
@@ -2542,6 +2593,57 @@ A `struct` declaration may write `align(N)` after its type parameters and before
 - The type size is padded to a multiple of `N`. Array stride equals the padded size, so every element satisfies `N` alignment.
 - Every storage position of the type satisfies `N` alignment: struct fields, module variables, stack values, heap values, and array elements. Safe code cannot observe addresses; `unsafe` and FFI can, so the constraint is guaranteed as observable behaviour rather than only recorded at the declaration.
 - Without `align(N)` the type lays out at its fields' natural alignment.
+
+#### 5.4.3 Values that cannot be copied: `move struct` and `move enum`
+
+A type declared with `move struct` or `move enum` has values that exist once. Such a value can be read, changed in place, lent, and given away whole with `move`, but nothing makes a second one, even when the type holds a single integer. It suits values that stand for one thing in the world: a connection, a handle, a permit.
+
+<!-- xr-source:example decl-move-struct -->
+```xray @id=decl-move-struct @run
+move struct Connection {
+    host: string
+    sent: i64
+}
+
+class Pool {
+    private spare: Connection
+    init(first: move Connection) { this.spare = move first }
+    replace(next: move Connection) -> Connection {
+        return exchange(ref this.spare, move next)
+    }
+}
+
+fn send(connection: ref Connection) { connection.sent += 1 }
+fn close(connection: move Connection) -> string {
+    return "${connection.host}: ${connection.sent}"
+}
+
+fn main() {
+    var a = Connection{host: "a", sent: 0}
+    send(ref a)
+    const pool = Pool(move a)
+    const old = pool.replace(Connection{host: "b", sent: 0})
+    print(close(move old))
+
+    const maybe: Connection? = Connection{host: "c", sent: 7}
+    if (maybe != null) { print(maybe.sent) }
+}
+
+main()
+```
+```output
+a: 1
+7
+```
+<!-- /xr-source -->
+
+- **Giving it away always takes the word `move`.** A value that has a name already goes to a new name, a field, a parameter or another value as `move x`, and the old name cannot be used after that. Leaving the word out is `E0397`. `return x` needs none for a variable of the function itself. A value that is only borrowed cannot be given away, which is `E0383`; declare the parameter `move`, or use the value in place through `ref`.
+- **`exchange(ref place, next)` keeps a place filled.** It puts the new value in and gives the old one back. That is how a value leaves a field, a module variable, or a variable that stays in use.
+- **`copy x` does not work** and is `E0358`. A type parameter that asks for `Copyable` does not take the type either (§9.2). So it cannot be the element of an `Array`, a `Set` or a `Map`, a channel message, the result of a task or an error, and it cannot be passed to a `...` parameter.
+- **What contains it cannot be copied either.** `T?`, tuples and generic types follow from what they contain and say nothing. A `struct` or an `enum` with such a field or payload has to be declared `move` itself, otherwise the field is `E0358`. A class may hold one directly, because copying a reference to an object does not copy what is in the object.
+- **Taking it apart.** `match (x)` and destructuring only name the parts, and the value stays in `x`. `match (move x)` takes it apart, and each part can then be given away.
+- **Function values.** A function value that does not escape may use it. One that is stored or returned may not, which is `E0383`. For long use, put the value into a class and let the function value use that object.
+- `move` stands behind the visibility and in front of `packed`. Classes and interfaces do not take it.
 
 ### 5.5 `interface` and `implements`
 
@@ -2653,7 +2755,7 @@ xray's `enum` is a **safe tagged aggregate**: each value contains a compiler-ass
 
 <!-- xr-source:grammar 006-5-declarations-grammar-06 -->
 ```ebnf
-EnumDecl       ::= AttrList? Visibility? 'enum' Identifier TypeParams?
+EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
                    '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
 EnumVariant    ::= Identifier

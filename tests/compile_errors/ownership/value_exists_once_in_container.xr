@@ -1,0 +1,20 @@
+// What gives out second values cannot hold a value that exists once.
+move struct Handle { id: i64 }
+fn start() -> Handle { return Handle{id: 1} }
+
+fn list() {
+    const list = [Handle{id: 3}]
+    print(1)
+}
+fn map() {
+    const named: Map<string, Handle> = {}
+    print(1)
+}
+fn channel() {
+    const pipe = Channel<Handle>(1)
+    print(1)
+}
+fn task() {
+    const task = go start()
+    print(1)
+}

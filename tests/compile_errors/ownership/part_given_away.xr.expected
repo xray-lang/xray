@@ -1,0 +1,4 @@
+--> 14:35 E0383
+`lines` is a part of a value that is only borrowed here, so it cannot be given away; use `copy`
+--> 26:34 E0397
+`value` is a part of a value that stays where it is; write `move` in front of that value to take it apart

@@ -67,6 +67,7 @@ static bool source_move(SourceContext *ctx,SourceNode *node,SourceValue *output)
         return source_fail(ctx,node,status!=XR_XIR_OK?status:XR_XIR_BAD_TYPE,"move cannot consume a borrowed value");
     if(binding->type==XR_XIR_UNIT)
         return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"Unit move has no executable local value yet");
+    if(!source_move_part(ctx,position,binding->type))return false;
     /* A name that is known not to be null, or to hold one member of its union,
      * gives that away as it is read. */
     const SourceNarrowing known=source_narrowing(ctx,position,binding);
