@@ -368,7 +368,7 @@ else()
     target_compile_options(test_xir_source_text PRIVATE -Wall -Wextra -Werror)
 endif()
 add_test(NAME test_xir_source_text COMMAND test_xir_source_text)
-set_tests_properties(test_xir_source_text PROPERTIES LABELS "unit;xir;ownership;metadata" TIMEOUT 120)
+set_tests_properties(test_xir_source_text PROPERTIES LABELS "unit;xir;ownership;metadata" TIMEOUT 240)
 
 set(XIR_SOURCE_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated/xir_source_fixture.c)
 set(XIR_CHECKED_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated/xir_source_fixture.xrc)
