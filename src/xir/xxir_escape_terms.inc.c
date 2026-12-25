@@ -570,9 +570,7 @@ static bool restriction_seed(XirRestrictionSolver *solver) {
         uint32_t index = restriction_node(solver, input.function, input.value, input.bank == XIR_STORAGE_EXPOSURE);
         if (owner->status != XR_XIR_OK) return false;
         bool hidden = input.handle < owner->functions[input.function].captures;
-        if (input.entry_environment && (input.bank != XIR_STORAGE_FOOTPRINT || !hidden ||
-            !xr_xir_type_is_cell(owner->module->types,
-                owner->nodes[owner->offsets[input.function] + input.handle].type))) {
+        if (input.entry_environment && (input.bank != XIR_STORAGE_FOOTPRINT || !hidden)) {
             owner->status = XR_XIR_BAD_STRUCTURE; return false;
         }
         if (input.bank == XIR_STORAGE_FOOTPRINT) {

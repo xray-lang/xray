@@ -221,14 +221,6 @@ static XrXirStatus storage_formal_footprint(XirStorageFlow *flow, const XirStora
     return XR_XIR_OK;
 }
 
-static bool storage_entry_environment(const XirStorageFlow *flow, const XirStorageValuePoint *point) {
-    const StorageFunction *row = &flow->rows[point->function];
-    if (row->blocks[point->instruction] || row->body->blocks[0].first ||
-        row->predecessors[0] != UINT32_MAX) return false;
-    if (point->point == XIR_STORAGE_BEFORE) return point->instruction <= row->first_environment_effect;
-    return point->point == XIR_STORAGE_NORMAL && point->instruction < row->first_environment_effect;
-}
-
 /* A stored value keeps an external environment loan independently of its
  * restriction bound. Callable ROOT and suspension uppers stay on the value. */
 static XrXirStatus storage_storable_footprint(XirStorageFlow *flow,

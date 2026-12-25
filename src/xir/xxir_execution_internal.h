@@ -199,6 +199,10 @@ XR_FUNC XrXirStatus xir_execution_visit_value_environment_inputs_in(const XirExe
  * the independent footprint property. Other unresolved branches stay pending. */
 XR_FUNC XrXirStatus xir_execution_visit_value_footprint_in(const XirExecutionOwner *,
     const XirExecutionValue *, XirExecutionVisitor, void *, bool *complete, uint32_t *remainder);
+/* The same terminals for a value that is run. A callee that is not known stays
+ * unresolved, also if nothing that it can be captured anything. */
+XR_FUNC XrXirStatus xir_execution_visit_value_callees_in(const XirExecutionOwner *,
+    const XirExecutionValue *, XirExecutionVisitor, void *, bool *complete, uint32_t *remainder);
 /* Construction rebinds this receiving index once after each storage round. */
 XR_FUNC XrXirStatus xir_execution_refresh_storage(XirExecutionOwner *);
 /* Looks up the owner's existing qualified environment without constructing it. */

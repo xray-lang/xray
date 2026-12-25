@@ -179,12 +179,14 @@ static void storage_environment_guard_case(const char *name, XrXirType captured,
 
 static void storage_environment_guard_cases(void) {
     const XrXirType captures[] = {XR_XIR_UNIT, XR_XIR_BOOL, XR_XIR_RUNE, XR_XIR_I64, XR_XIR_F64, XR_XIR_STRING,
-        XR_XIR_CONSTRUCTED_TYPE_BASE + 6, XR_XIR_CONSTRUCTED_TYPE_BASE + 4 /* Cell<i64> */};
+        XR_XIR_CONSTRUCTED_TYPE_BASE + 6, XR_XIR_CONSTRUCTED_TYPE_BASE + 4 /* Cell<i64> */,
+        /* The query is at the entry, where the caller names what a Cell of a
+         * callable holds. */
+        XR_XIR_CONSTRUCTED_TYPE_BASE + 7};
     for (uint32_t n = 0; n < sizeof(captures) / sizeof(captures[0]); ++n)
         storage_environment_guard_case("closed", captures[n], STORAGE_ENVIRONMENT_CAPTURE, 0);
     const XrXirType rejected[] = {XR_XIR_CONSTRUCTED_TYPE_BASE + 1, XR_XIR_CONSTRUCTED_TYPE_BASE + 2,
-        XR_XIR_CONSTRUCTED_TYPE_BASE + 3, XR_XIR_TYPE_PARAMETER_BASE,
-        XR_XIR_CONSTRUCTED_TYPE_BASE + 7 /* A Cell of a callable. */};
+        XR_XIR_CONSTRUCTED_TYPE_BASE + 3, XR_XIR_TYPE_PARAMETER_BASE};
     for (uint32_t n = 0; n < sizeof(rejected) / sizeof(rejected[0]); ++n)
         storage_environment_guard_case("borrowed-or-generic", rejected[n], STORAGE_ENVIRONMENT_CAPTURE,
             XIR_EXECUTION_REMAINDER_OPAQUE);

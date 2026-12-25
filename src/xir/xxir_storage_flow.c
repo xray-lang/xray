@@ -126,7 +126,9 @@ typedef struct StorageFunction {
     uint8_t *handles;
     StorageOperation *operations;
     StorageRead *reads;
-    uint32_t read_count, read_capacity, observed, current_block, first_environment_effect;
+    uint32_t read_count, read_capacity, observed, current_block;
+    uint8_t *environment_points; /* Valid for the calls of one linking round. */
+    uint32_t environment_round;
     StorageWrite *writes;
     uint32_t write_count, write_capacity;
     uint32_t *write_offsets, *write_points, *calls, *content_inputs;
@@ -193,9 +195,13 @@ struct XirStorageFlow {
     uint32_t *context_index, context_index_capacity, contexts;
     StorageIdentitySupportCache closed_cell_environments;
     StorageCellEnvironmentIndex cell_environments;
+    uint8_t *run_effects; /* Valid for the calls of one linking round. */
+    uint32_t run_effects_round, link_round;
     uint32_t bottom_capacity;
     XrXirStatus status;
     bool sealed, sealing, local_finished, exposure_started;
+    /* Some call may run more than linking has found, and no round finds more. */
+    bool calls_waiting, calls_settled;
 };
 static bool storage_close_applications(XirStorageFlow *flow);
 static void storage_context_refresh(XirStorageFlow *flow);
@@ -209,6 +215,8 @@ static bool storage_call_no_panic(XirStorageFlow *, const XirExecutionSite *, ui
 static void storage_panic_cache_clear(StoragePanicCache *);
 static XrXirStatus storage_import_passed_run(void *, const XirExecutionSite *);
 static bool storage_bind_passed_run(XirStorageFlow *, uint32_t);
+static bool storage_function_type(const XirStorageFlow *, XrXirType);
+static bool storage_call_writes_functions(XirStorageFlow *, uint32_t);
 static bool storage_bind_entry_footprint(XirStorageFlow *, const XirExecutionSite *, uint32_t,
     XirExecutionArgument, uint32_t);
 static bool storage_apply_passed_runs(XirStorageFlow *, uint32_t, StorageState);
@@ -1237,6 +1245,7 @@ static bool storage_reindex_sites(XirStorageFlow *flow) {
         uint32_t point = site.instruction;
         flow->sites[s].next = row->site_heads[point]; row->site_heads[point] = s;
     }
+    ++flow->link_round;
     /* Equal site counts can still describe a different active binding set. */
     flow->identity_support.sites = UINT32_MAX;
     flow->panic_cache.ready = false;
@@ -1409,8 +1418,9 @@ static bool storage_opaque_environment(XirStorageFlow *flow, const XirExecutionS
     return flow->status == XR_XIR_OK;
 }
 
-static bool storage_apply_opaque(XirStorageFlow *flow, const XirExecutionSite *site,
+static bool storage_apply_opaque(XirStorageFlow *flow, uint32_t site_index,
     uint32_t function, StorageState state, uint32_t input) {
+    const XirExecutionSite call = flow->sites[site_index].site, *site = &call;
     bool terminal = site->native_callable ||
         (site->remainder & (XIR_EXECUTION_REMAINDER_PARAMETER | XIR_EXECUTION_REMAINDER_OPAQUE));
     if (storage_bank(state) == XIR_STORAGE_EXPOSURE) {
@@ -1437,6 +1447,9 @@ static bool storage_apply_opaque(XirStorageFlow *flow, const XirExecutionSite *s
             state.handle - body->parameter_count].op);
     StorageOpaqueCapture query = {.flow=flow, .use=*site, .target=state.value, .handle=state.handle};
     if (!storage_opaque_environment(flow, site, &query, &affected)) return false;
+    if (affected && !xir_type_written_storable(flow->module->types, storage_payload(flow, function, state.handle)))
+        affected = storage_call_writes_functions(flow, site_index);
+    if (flow->status != XR_XIR_OK) return false;
     if (affected) {
         query.publish = true;
         if (!storage_opaque_environment(flow, site, &query, &affected)) return false;
@@ -1505,7 +1518,7 @@ static bool storage_process_stage(XirStorageFlow *flow, uint32_t function, uint3
             if (record.site.order != state.order - 1) continue;
             if (record.applications[0] == UINT32_MAX) {
                 flow->rows[function].states[state_index].observes_origins = true;
-                if (!storage_apply_opaque(flow, &record.site, function, state, input)) return false;
+                if (!storage_apply_opaque(flow, s, function, state, input)) return false;
             } else {
                 XirExecutionPort outcome = kind == 4 ? XIR_EXECUTION_PANIC :
                     kind == 2 ? XIR_EXECUTION_ERROR : XIR_EXECUTION_NORMAL;
@@ -1597,7 +1610,6 @@ static bool storage_prepare_function(XirStorageFlow *flow, uint32_t function) {
             !(id->promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_PACKAGE_C)) &&
             (id->method_kind == XR_XIR_NON_MEMBER || id->method_kind == XR_XIR_CONSTRUCTOR);
     }
-    row->first_environment_effect = body->instruction_count;
     row->kept = UINT32_MAX;
     row->header.name = NULL; row->header.name_length = 0; row->header.instructions = NULL;
     row->header.blocks = NULL;
@@ -1634,6 +1646,7 @@ static void storage_retire_construction(XirStorageFlow *flow) {
         StorageFunction *row = &flow->rows[f];
         xr_compile_resources_free(row->reads);
         xr_compile_resources_free(row->allocation_cycles);
+        xr_compile_resources_free(row->environment_points);
         xr_compile_resources_free(row->writes); xr_compile_resources_free(row->write_offsets);
         xr_compile_resources_free(row->write_points); xr_compile_resources_free(row->calls);
         xr_compile_resources_free(row->footprint_inputs);
@@ -1674,6 +1687,8 @@ static void storage_retire_construction(XirStorageFlow *flow) {
     xr_compile_resources_free(flow->cell_environments.unresolved);
     xr_compile_resources_free(flow->cell_environments.uses);
     flow->cell_environments = (StorageCellEnvironmentIndex){0};
+    xr_compile_resources_free(flow->run_effects);
+    flow->run_effects = NULL;
     flow->site_count = 0; flow->work_count = 0; flow->work_first = 0;
     flow->stage_count = 0; flow->stage_first = 0;
     flow->module = NULL; flow->execution = NULL; flow->control = NULL;
@@ -1710,7 +1725,7 @@ XR_FUNC XrXirStatus xir_storage_flow_new(const XrXirCompileContext *memory, cons
     XirStorageFlow *flow = xir_compile_calloc(memory, 1, sizeof(*flow), &status);
     if (!flow) return status;
     flow->memory = *memory; flow->module = module; flow->execution = execution; flow->control = control;
-    flow->generation = 1;
+    flow->generation = flow->link_round = 1;
     flow->passed_runs = UINT32_MAX;
     flow->view.functions = xir_compile_calloc(memory, module->function_count, sizeof(*flow->view.functions), &flow->status);
     flow->rows = xir_compile_calloc(memory, module->function_count, sizeof(*flow->rows), &flow->status);
@@ -1771,20 +1786,6 @@ static uint32_t storage_direct_candidate(XirStorageFlow *flow, const StorageFunc
     return target;
 }
 
-/* An entry footprint is valid only before any operation that can mutate an
- * existing environment. The observer records this bound without another walk. */
-static bool storage_preserves_entry_environment(XrXirOp op) {
-    switch (op) {
-    case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
-    case XR_XIR_FUNCTION_WEAKEN: case XR_XIR_FUNCTION_REF:
-    case XR_XIR_PLACE_READ:
-    case XR_XIR_RETURN:
-        return true;
-    default:
-        return false;
-    }
-}
-
 XR_FUNC XrXirStatus xir_storage_flow_observe(XirStorageFlow *flow, uint32_t function,
     uint32_t instruction, const XrXirInstruction *op) {
     if (!flow || flow->sealed || flow->local_finished || !op || function >= flow->view.function_count)
@@ -1819,8 +1820,6 @@ XR_FUNC XrXirStatus xir_storage_flow_observe(XirStorageFlow *flow, uint32_t func
     if (xr_xir_instruction_has_panic_port(op->op) && !storage_write(op->op) &&
         !storage_execution(op->op))
         row->panic_independent = true;
-    if (row->first_environment_effect == body->instruction_count && !storage_preserves_entry_environment(op->op))
-        row->first_environment_effect = instruction;
     if (record.destination != UINT32_MAX && !storage_record_write(flow, function, instruction, record.destination))
         return flow->status;
     if (storage_execution(op->op) && !storage_record_call(flow, function, instruction)) return flow->status;
@@ -1983,6 +1982,7 @@ XR_FUNC XrXirStatus xir_storage_flow_exposure_at(XirStorageFlow *flow, uint32_t 
 #include "xxir_storage_point.inc.c"
 #include "xxir_storage_occurrence.inc.c"
 #include "xxir_storage_environment.inc.c"
+#include "xxir_storage_environment_changes.inc.c"
 #include "xxir_storage_identity_inputs.inc.c"
 #include "xxir_storage_call_panic.inc.c"
 #include "xxir_storage_cell_environments.inc.c"
@@ -2018,7 +2018,9 @@ XR_FUNC XrXirStatus xir_storage_flow_link(XirStorageFlow *flow, const XirExecuti
     uint32_t generation = flow->generation, work = flow->work_count;
     uint64_t revision = flow->revision;
     uint64_t origins = xir_execution_storage_revision(execution);
-    if (origins != flow->origins_revision) {
+    bool repeated = origins == flow->origins_revision;
+    if (!repeated || flow->calls_waiting) {
+        flow->calls_waiting = false;
         flow->origins_revision = origins;
         /* Known applications consume numeric bindings, and joins retain their
          * existing source edges. Only opaque applications query ROOT origins. */
@@ -2044,6 +2046,10 @@ XR_FUNC XrXirStatus xir_storage_flow_link(XirStorageFlow *flow, const XirExecuti
     storage_context_refresh(flow);
     if (!storage_close_applications(flow)) return flow->status;
     *changed = generation != flow->generation || work != flow->work_count || revision != flow->revision;
+    if (!*changed && flow->calls_waiting) {
+        flow->calls_settled = repeated;
+        *changed = true;
+    }
     return XR_XIR_OK;
 }
 

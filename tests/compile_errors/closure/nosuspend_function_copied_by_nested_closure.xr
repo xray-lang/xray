@@ -1,0 +1,16 @@
+// The nested closure captures a copy of what the variable held, and that may
+// suspend.
+import time
+fn quiet() {}
+fn pausing() { time.sleep(1) }
+nosuspend fn outer() {
+    var slot = quiet
+    slot = pausing
+    const call = fn() {
+        const copy = slot
+        const nested = fn() { copy() }
+        nested()
+    }
+    call()
+}
+outer()

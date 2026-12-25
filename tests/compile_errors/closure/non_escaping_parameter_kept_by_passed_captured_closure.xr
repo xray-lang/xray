@@ -1,0 +1,15 @@
+// The borrowed callback replaces a function that may be kept. A closure that a
+// callback captures by value then keeps the variable, and with it the callback.
+var kept: Array<fn()> = []
+fn quiet() {}
+fn keep(f: escaping fn()) { kept.push(f) }
+fn run(f: fn()) { f() }
+fn outer(callback: fn()) {
+    var slot = quiet
+    slot = callback
+    const ring = fn() { slot() }
+    run(fn() { keep(ring) })
+}
+fn lent() { print("lent") }
+outer(lent)
+kept[0]()

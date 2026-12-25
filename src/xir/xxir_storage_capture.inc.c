@@ -235,7 +235,9 @@ static XrXirStatus storage_capture_arguments(void *opaque, const XirExecutionSit
             .proxy=proxy.value}) ? XR_XIR_OK : flow->status;
     }
     if (capture->kind == XIR_EXECUTION_CAPTURE_INPUT) {
-        XrXirStatus status = storage_hidden_restriction(flow, capture);
+        bool entry = storage_entry_environment(flow, &walk->point);
+        XrXirStatus status = flow->status;
+        if (status == XR_XIR_OK) status = storage_hidden_restriction(flow, capture, entry);
         if (status != XR_XIR_OK) return status;
         XirExecutionArgument formal = {0};
         status = xir_execution_argument(flow->execution, capture, 0, &formal);
@@ -243,7 +245,7 @@ static XrXirStatus storage_capture_arguments(void *opaque, const XirExecutionSit
         XirStorageReference local, proxy = {0};
         status = storage_local_reference(flow, walk->point.function,
             (XirStorageReference){formal.function, formal.value, formal.environment}, false, &local);
-        if (status == XR_XIR_OK) status = storage_formal_footprint(flow, &walk->point, local.value, local.value, false, &proxy);
+        if (status == XR_XIR_OK) status = storage_formal_footprint(flow, &walk->point, local.value, local.value, true, &proxy);
         if (status != XR_XIR_OK) return status;
         return storage_capture_push(walk, (StorageCaptureItem){
             .reference={formal.function, formal.value, formal.environment}, .kind=STORAGE_CARRIER_HIDDEN,

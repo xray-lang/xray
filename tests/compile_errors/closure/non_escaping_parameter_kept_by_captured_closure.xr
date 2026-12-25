@@ -1,0 +1,13 @@
+// `ring` holds the variable with the borrowed callback. The closure that keeps
+// `ring` captures only `ring`, so what `ring` brings along decides.
+var kept: Array<fn()> = []
+fn keep(f: escaping fn()) { kept.push(f) }
+fn outer(callback: fn()) {
+    var slot = callback
+    const ring = fn() { slot() }
+    const store = fn() { keep(ring) }
+    store()
+}
+fn lent() { print("lent") }
+outer(lent)
+kept[0]()

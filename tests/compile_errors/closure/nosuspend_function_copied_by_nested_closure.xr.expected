@@ -1,0 +1,2 @@
+--> 14:5
+a nosuspend function must not suspend: `outer` -> parameter `slot` of the closure at line 9 -> `pausing` -> `sleep` -> `__sleep`, which may suspend

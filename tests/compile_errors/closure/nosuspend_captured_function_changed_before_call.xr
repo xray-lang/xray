@@ -1,0 +1,15 @@
+// The closure first runs another captured closure, which puts a function that
+// may suspend into the variable that the closure runs next.
+import time
+fn quiet() {}
+fn pausing() { time.sleep(1) }
+nosuspend fn outer() {
+    var slot = quiet
+    const change = fn() { slot = pausing }
+    const call = fn() {
+        change()
+        slot()
+    }
+    call()
+}
+outer()

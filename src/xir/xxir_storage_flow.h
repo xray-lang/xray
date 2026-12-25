@@ -83,9 +83,10 @@ typedef struct XirStorageAllocation { uint32_t function, value; } XirStorageAllo
  * records the use point, while handle is the physical parameter ordinal.
  * The leaf denotes a caller-held loan for this invocation. Ordinary formals
  * retain that loan independently of their escape permission. Hidden callable
- * values require bounded transport. A hidden Cell contents environment can be
- * substituted before any mutation in its entry prefix. Neither denotes an
- * empty environment. Applications must substitute their actual footprint. */
+ * values and the contents of a hidden Cell bring along what they held at the
+ * entry, so their leaf is valid only at points that no change of a captured
+ * function reaches. Neither denotes an empty environment. Applications must
+ * substitute their actual footprint. */
 typedef struct XirStorageInput {
     uint32_t function, value, handle;
     XirStorageFlowBank bank;
