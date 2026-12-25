@@ -1,0 +1,10 @@
+fn work() {
+    const row = [1]
+    const f = () => {
+        const mine = move row
+        print(mine)
+    }
+    f()
+    f()
+}
+work()

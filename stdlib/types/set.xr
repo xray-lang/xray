@@ -1,7 +1,7 @@
 // @native-type id=11 library=prelude/set.xr
 struct Set<T: Hashable> {
     @native("set_add", builtin)
-    ref add(value: T)
+    ref add(value: move T)
     @native("hash_contains", builtin)
     contains(value: T) -> bool
     @native("hash_delete", builtin)

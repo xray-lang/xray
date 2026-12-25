@@ -1,0 +1,7 @@
+fn work() {
+    var rows: Array<Array<i64>> = []
+    var row = [1, 2]
+    rows.push(move row)
+    print(row)
+}
+work()

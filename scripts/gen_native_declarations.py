@@ -79,7 +79,7 @@ class TypeParser:
             term = ('tuple', tuple(children))
         elif self.peek() == 'fn':
             self.take('fn')
-            params = self.parameters(depth + 1, modes=True)
+            params = self.parameters(depth + 1)
             result = ('tuple', ())
             if self.peek() == '->':
                 self.take('->')
@@ -105,8 +105,8 @@ class TypeParser:
             term = ('union', (term,) + (right[1] if right[0] == 'union' else (right,)))
         return term
 
-    def parameters(self, depth=0, modes=False):
-        """Only a function type may say that its function takes an argument over."""
+    def parameters(self, depth=0):
+        """A `move` parameter takes its argument over. A library function writes `ref` for its receiver alone."""
         self.take('(')
         params = []
         while self.peek() != ')':
@@ -118,7 +118,7 @@ class TypeParser:
             if optional:
                 self.take('?')
             self.take(':')
-            taken = modes and self.peek() == 'move'
+            taken = self.peek() == 'move'
             if taken:
                 self.take('move')
             term = self.type(depth + 1)
@@ -239,8 +239,11 @@ def member_rows(stem, members, binder, types):
     for index, (member, own) in enumerate(zip(members, letters)):
         if member.parameters:
             lines.append(f'static const XrNativeParameter native_{stem}_parameters_{index}[] = {{')
-            lines += [f'    {{{c_string(name)}, {types.number(term, binder, own)}, {str(optional).lower()}, '
-                      f'{str(variadic).lower()}}},' for name, term, optional, variadic in member.parameters]
+            for name, term, optional, variadic in member.parameters:
+                taken = term[0] == 'move'
+                number = types.number(term[1] if taken else term, binder, own)
+                flags = ', '.join(str(flag).lower() for flag in (optional, variadic, taken))
+                lines.append(f'    {{{c_string(name)}, {number}, {flags}}},')
             lines.append('};')
     lines.append(f'static const XrNativeMemberDeclaration native_{stem}_members[] = {{')
     for index, (member, own) in enumerate(zip(members, letters)):

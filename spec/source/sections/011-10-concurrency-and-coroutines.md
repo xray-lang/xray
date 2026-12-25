@@ -227,12 +227,12 @@ const pair: (Sender<i64>, Receiver<i64>) = Channel(3)   // 元素类型由类型
 
 | 方法 | 签名 | 行为 |
 |--|--|--|
-| `send(v)` | `(T) -> SendResult<T>` | 阻塞发送；满则等待消费者；送出返回 `Sent`，通道已关闭返回 `Closed`，其中带回消息 |
+| `send(v)` | `(move T) -> SendResult<T>` | 阻塞发送；满则等待消费者；送出返回 `Sent`，通道已关闭返回 `Closed`，其中带回消息 |
 | `recv()` | `() -> Recv<T>` | 阻塞接收；关闭且缓冲为空时返回 `Recv.Closed` |
 | `recvOr(default)` | `(T) -> T` | 阻塞接收；收到值时直接返回 `T`，关闭且缓冲为空时返回 `default`，不分配 `Recv<T>` 包装 |
-| `trySend(v)` | `(T) -> TrySendResult<T>` | 非阻塞发送；返回 `Sent` / `Closed` / `Full`，后两者带回消息 |
+| `trySend(v)` | `(move T) -> TrySendResult<T>` | 非阻塞发送；返回 `Sent` / `Closed` / `Full`，后两者带回消息 |
 | `tryRecv()` | `() -> Recv<T>` | 非阻塞接收；空时返回 `Recv.Empty` |
-| `sendTimeout(v, ms)` | `(T, i64) -> TrySendResult<T>` | 带超时发送；到期仍没有空位时返回 `TrySendResult.Full`，带回消息 |
+| `sendTimeout(v, ms)` | `(move T, i64) -> TrySendResult<T>` | 带超时发送；到期仍没有空位时返回 `TrySendResult.Full`，带回消息 |
 | `recvTimeout(ms)` | `(i64) -> Recv<T>` | 带超时接收；超时返回 `Recv.Timeout` |
 | `close()` | `() -> ()` | 关闭本端；同一端的别名可见；幂等 |
 | `isClosed()` | `() -> bool` | 两端均支持；结果只作提示 |
@@ -915,12 +915,12 @@ Capacity defaults to zero. The element type must be known at construction: write
 
 | Method | Signature | Behaviour |
 |--|--|--|
-| `send(v)` | `(T) -> SendResult<T>` | Blocking send; waits for a consumer when full; returns `Sent` once handed over, or `Closed` with the message when the channel is closed |
+| `send(v)` | `(move T) -> SendResult<T>` | Blocking send; waits for a consumer when full; returns `Sent` once handed over, or `Closed` with the message when the channel is closed |
 | `recv()` | `() -> Recv<T>` | Blocking receive; returns `Recv.Closed` when closed and drained |
 | `recvOr(default)` | `(T) -> T` | Blocking receive; returns the payload directly, or `default` when closed and drained, without allocating a `Recv<T>` wrapper |
-| `trySend(v)` | `(T) -> TrySendResult<T>` | Non-blocking send; returns `Sent` / `Closed` / `Full`, the last two with the message |
+| `trySend(v)` | `(move T) -> TrySendResult<T>` | Non-blocking send; returns `Sent` / `Closed` / `Full`, the last two with the message |
 | `tryRecv()` | `() -> Recv<T>` | Non-blocking receive; returns `Recv.Empty` when empty |
-| `sendTimeout(v, ms)` | `(T, i64) -> TrySendResult<T>` | Send with timeout; returns `TrySendResult.Full` with the message when no room appeared in time |
+| `sendTimeout(v, ms)` | `(move T, i64) -> TrySendResult<T>` | Send with timeout; returns `TrySendResult.Full` with the message when no room appeared in time |
 | `recvTimeout(ms)` | `(i64) -> Recv<T>` | Receive with timeout; timeout returns `Recv.Timeout` |
 | `close()` | `() -> ()` | Close this endpoint for all aliases; idempotent |
 | `isClosed()` | `() -> bool` | Available on both endpoints; advisory only |

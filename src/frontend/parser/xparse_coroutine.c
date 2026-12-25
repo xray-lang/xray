@@ -15,6 +15,7 @@
 #include "xparse_internal.h"
 #include "../../base/xchecks.h"
 #include "../../base/xutf8.h"
+#include "../../shared/xerror_codes.h"
 #include "../lexer/xquoted_literal.h"
 
 /*
@@ -772,6 +773,7 @@ AstNode *xr_parse_move_expr(Parser *parser) {
     XR_DCHECK(parser != NULL, "parse_move_expr: NULL parser");
     int line = parser->previous.line;
     int column = parser->previous.column;
+    Token moved = parser->current;
 
     // Parse the expression after 'move' (must be a variable)
     AstNode *expr = xr_parse_precedence(parser, PREC_UNARY);
@@ -786,7 +788,8 @@ AstNode *xr_parse_move_expr(Parser *parser) {
 
     if (expr->type != AST_VARIABLE) {
         do {
-            xr_parser_error(parser, "move requires a variable name");
+            xr_parser_error_coded_note(parser, &moved, XR_ERR_ANALYZE_MOVE_CAPABILITY,
+                "`move` takes a whole variable; use `copy` for a part of a value", NULL);
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
         return NULL;

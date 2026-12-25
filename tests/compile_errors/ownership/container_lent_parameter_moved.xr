@@ -1,0 +1,5 @@
+fn keep(rows: ref Array<Array<i64>>, row: Array<i64>) {
+    rows.push(move row)
+}
+var rows: Array<Array<i64>> = []
+keep(ref rows, [1])

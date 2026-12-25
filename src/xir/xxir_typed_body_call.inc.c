@@ -90,7 +90,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_signature(XrXirTypedBody *body,const XrXir
              * ABI. Actual argument Cells never create this authority. */
             XrParamMode mode=input->family==XR_XIR_TYPED_CALL_FUNCTION||input->family==XR_XIR_TYPED_CALL_CONSTRUCTOR?
                 (XrParamMode)xr_xir_declared_parameter_mode(body->types,type,function_declaration.consume_parameters,
-                    function_declaration.consume_parameter_count,p):XR_PARAM_READ;
+                    function_declaration.consume_parameter_count,p):native&&native->parameters[p].taken?XR_PARAM_MOVE:XR_PARAM_READ;
             parameters[p]=(XrXirCallableParameter){type,mode,
                 (input->family==XR_XIR_TYPED_CALL_FUNCTION||input->family==XR_XIR_TYPED_CALL_CONSTRUCTOR) &&
                 xr_xir_function_parameter_escaping(&function_declaration,p)};

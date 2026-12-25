@@ -5,11 +5,11 @@ struct Array<T> {
     @native("array_capacity", builtin)
     capacity: i64
     @native("array_push", builtin)
-    ref push(value: T) -> ()
+    ref push(value: move T) -> ()
     @native("array_get", builtin)
     get(index: i64) -> T
     @native("array_set", builtin)
-    ref set(index: i64, value: T) -> ()
+    ref set(index: i64, value: move T) -> ()
     @native("array_ptr", unimplemented)
     ptr() -> Ptr<T>
     @native("array_mut_ptr", unimplemented)

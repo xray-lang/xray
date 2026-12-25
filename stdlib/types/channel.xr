@@ -29,11 +29,11 @@ class Sender<T> {
     @native("channel_is_closed", builtin)
     isClosed() -> bool
     @native("channel_send", builtin)
-    send(value: T) -> SendResult<T>
+    send(value: move T) -> SendResult<T>
     @native("channel_try_send", builtin)
-    trySend(value: T) -> TrySendResult<T>
+    trySend(value: move T) -> TrySendResult<T>
     @native("channel_send_timeout", builtin)
-    sendTimeout(value: T, timeout: i64) -> TrySendResult<T>
+    sendTimeout(value: move T, timeout: i64) -> TrySendResult<T>
     @native("channel_close", builtin)
     close()
 }

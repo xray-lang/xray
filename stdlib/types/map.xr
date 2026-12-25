@@ -3,7 +3,7 @@ struct Map<K: Hashable, V> {
     @native("map_get", builtin)
     get(key: K) -> V?
     @native("map_set", builtin)
-    ref set(key: K, value: V)
+    ref set(key: move K, value: move V)
     @native("hash_contains", builtin)
     containsKey(key: K) -> bool
     @native("hash_delete", builtin)

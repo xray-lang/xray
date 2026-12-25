@@ -140,7 +140,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                 self.assertEqual("stdlib/" + (member.library or "types/array.xr"),
                                  entry["source"])
                 self.assertEqual(None if member.static else member.receiver.lower(), entry.get("receiver"))
-        self.assertEqual("(index: i64, value: T): ()", actual["set"]["signature"])
+        self.assertEqual("(index: i64, value: move T): ()", actual["set"]["signature"])
         self.assertEqual("(callback: fn(item: T, index: i64) -> U): Array<U>", actual["map"]["signature"])
         self.assertEqual("(value: T, start?: i64, end?: i64?): Array<T>", actual["fill"]["signature"])
         self.assertEqual("(): Array<(i64, T)>", actual["entries"]["signature"])
