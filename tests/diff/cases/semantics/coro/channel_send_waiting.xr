@@ -20,10 +20,16 @@ var a = go parked(tx, "one${1}")
 time.sleep(3)
 var b = go parked(tx, "two${2}")
 time.sleep(3)
-match (rx.recv()) { Recv.Value { value } => print("got", value), _ => print("none") }
+var got = ""
+match (rx.recv()) { Recv.Value { value } => { got = value }, _ => { got = "none" } }
 rx.close()
-print(await a)
-print(await b)
+// Either sender may have come first. One is served, the other has its message back.
+const first = await a
+const second = await b
+const one = got == "one1"
+print("got one of them", one || got == "two2")
+print(one ? first : second)
+print("other has its own", one ? second == "back two2" : first == "back one1")
 const (atx, arx) = Channel<Array<i64>>()
 var c = go timed(atx, 5)
 print(await c)

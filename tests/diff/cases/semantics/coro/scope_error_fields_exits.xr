@@ -81,8 +81,9 @@ fn first() throws(Rejected | Busy) {
     }
 }
 // The parent is stopped while members with errors of their own still run.
-fn stopped() throws(Rejected | Busy) {
+fn stopped(started: Sender<i64>) throws(Rejected | Busy) {
     defer { print("stopped cleans up") }
+    _ = started.send(1)
     scope {
         go busy(5000)
         go idle()
@@ -107,8 +108,9 @@ fn exits() {
     try { first() }
     catch (e: Rejected) { show("first", e) }
     catch (e: Busy) { print("first busy") }
-    var task = go stopped()
-    time.sleep(5)
+    const (ready, started) = Channel<i64>(1)
+    var task = go stopped(ready)
+    started.recv()
     task.cancel()
     print(match (task.awaitResult()) {
         TaskResult.Success { value } => "success",

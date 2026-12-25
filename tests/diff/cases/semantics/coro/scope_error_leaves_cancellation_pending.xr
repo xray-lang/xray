@@ -3,30 +3,40 @@ import time
 
 enum Broken { Now }
 
-fn failing(tell: Sender<i64>) throws(Broken) {
-    defer { _ = tell.trySend(1) }
+fn failing(ready: Receiver<i64>) throws(Broken) {
+    _ = ready.recv()
     throw Broken.Now
 }
-fn slow() {
-    defer { time.sleep(30) }
+// Its cleanup begins when the scope has the error, and holds the scope open
+// until the task is cancelled.
+fn slow(started: Sender<i64>, stopping: Sender<i64>, cancelled: Receiver<i64>) {
+    defer {
+        _ = stopping.trySend(2)
+        _ = cancelled.recv()
+    }
+    _ = started.trySend(1)
     time.sleep(5000)
 }
+fn endless() { time.sleep(5000) }
 
-fn owner(tell: Sender<i64>) {
+fn owner(started: Sender<i64>, ready: Receiver<i64>, stopping: Sender<i64>,
+         cancelled: Receiver<i64>) {
     defer { print("owner cleaned") }
     try {
-        scope { go slow(); go failing(tell) }
+        scope { go slow(started, stopping, cancelled); go failing(ready) }
     } catch (e) { print("caught", e) }
-    scope { go slow() }
+    scope { go endless() }
     print("not reached")
 }
 
 fn example() {
-    const (tell, told) = Channel<i64>(1)
-    var job = go owner(tell)
-    _ = told.recv()
-    time.sleep(10)
+    const (started, ready) = Channel<i64>(1)
+    const (stopping, stopped) = Channel<i64>(1)
+    const (tell, cancelled) = Channel<i64>(1)
+    var job = go owner(started, ready, stopping, cancelled)
+    _ = stopped.recv()
     job.cancel()
+    _ = tell.trySend(3)
     match (job.awaitResult()) {
         TaskResult.Cancelled => { print("cancelled") },
         _ => { print("finished") },

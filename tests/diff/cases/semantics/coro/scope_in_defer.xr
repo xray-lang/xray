@@ -4,7 +4,7 @@ import time
 enum Broken { Now }
 fn step(name: string) { time.sleep(5); print(name) }
 fn failing() throws(Broken) { throw Broken.Now }
-fn endless() { time.sleep(5000) }
+fn endless() { time.sleep(5000); print("not reached") }
 
 fn plain() {
     defer {
@@ -15,7 +15,7 @@ fn plain() {
 }
 fn fails() {
     defer {
-        try { scope { go step("x"); go failing() } } catch (e) { print("caught", e) }
+        try { scope { go endless(); go failing() } } catch (e) { print("caught", e) }
         print("cleaned too")
     }
     print("second body")
