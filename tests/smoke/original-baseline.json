@@ -332,13 +332,6 @@
       "group": "other"
     },
     {
-      "id": "stdlib/regex/regex.xr",
-      "path": "stdlib/regex/regex.xr",
-      "mode": "run",
-      "expect": "gap",
-      "group": "other"
-    },
-    {
       "id": "stdlib/runtime/runtime.xr",
       "path": "stdlib/runtime/runtime.xr",
       "mode": "run",
@@ -355,13 +348,6 @@
     {
       "id": "stdlib/sys/sys.xr",
       "path": "stdlib/sys/sys.xr",
-      "mode": "run",
-      "expect": "gap",
-      "group": "other"
-    },
-    {
-      "id": "stdlib/text/text.xr",
-      "path": "stdlib/text/text.xr",
       "mode": "run",
       "expect": "gap",
       "group": "other"

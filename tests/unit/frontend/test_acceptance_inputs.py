@@ -174,8 +174,8 @@ class CheckoutCatalog(unittest.TestCase):
             wanted = json.loads((ROOT / "tests/smoke" / filename).read_bytes())["cases"]
             actual = Counter(k for p in self.rows for k in p[key])
             self.assertEqual(actual, Counter(case["id"] for case in wanted))
-        self.assertEqual(sum(len(p["fixed_ids"]) for p in self.rows), 59)
-        self.assertEqual(sum(bool(p["fixed_ids"]) for p in self.rows), 56)
+        self.assertEqual(sum(len(p["fixed_ids"]) for p in self.rows), 57)
+        self.assertEqual(sum(bool(p["fixed_ids"]) for p in self.rows), 54)
         self.assertEqual(self.by_id["import:math"]["text"], "import math\nprint(1)\n")
         self.assertIsNone(self.by_id["import:math"]["path"])
         self.assertTrue(self.by_id["README.md#xray-1"]["text"])

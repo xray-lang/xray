@@ -1,5 +1,4 @@
 import os
 import path
 import sys
-import regex
-print(1)
+print(len("a".findAll(re"[a-z]")))

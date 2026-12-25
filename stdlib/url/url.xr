@@ -564,7 +564,7 @@ export fn parseQuery(qs: string) throws(UrlError) -> QueryParams {
 // remove_dot_segments of RFC 3986 section 5.2.4. Empty segments stay, and
 // a trailing "." or ".." leaves the "/" before it.
 fn removeDotSegments(path: string) -> string {
-    const segments = try! path.split("/")
+    const segments = path.split("/")
     var rooted = path.startsWith("/")
     var next = rooted ? 1 : 0
     if (!rooted) {

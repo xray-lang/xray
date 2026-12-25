@@ -120,9 +120,14 @@ static bool dump_modules(DumpProgram *program) {
     return true;
 }
 
-/* The file that declares members of the JSON namespace. */
-static uint32_t dump_json_file(DumpProgram *program, const char *logical) {
-    const XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "json", NULL};
+/* A file of the library that no import brings in. */
+static uint32_t dump_library_file(DumpProgram *program, const char *logical) {
+    char space[16] = {0};
+    const char *end = strchr(logical, '/');
+    if (!end || (size_t)(end - logical) >= sizeof(space))
+        return 0;
+    memcpy(space, logical, (size_t)(end - logical));
+    const XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, space, NULL};
     char *canonical = NULL, *error = NULL;
     int index = -1;
     const bool found =
@@ -135,15 +140,15 @@ static uint32_t dump_json_file(DumpProgram *program, const char *logical) {
     return found && dump_modules(program) ? (uint32_t)index + 1 : 0;
 }
 
-/* The declarations that a program names are part of every program here. What
- * the compiler calls by itself is left out. */
+/* The declarations that every program can name are part of each program here. */
 static uint32_t dump_library(void *owner, uint32_t module, const char *space, const char *name,
     const XrHirTreeModule **modules, uint32_t *count) {
     DumpProgram *program = owner;
     const char *library = space ? NULL : xir_prelude_declaration_module(name);
     (void)module;
-    if (space && strchr(space, '/')) {
-        const uint32_t found = strncmp(space, "json/", 5) ? 0 : dump_json_file(program, space);
+    const char *logical = xir_regex_declares(space, name) ? XIR_REGEX_LOGICAL : space && strchr(space, '/') ? space : NULL;
+    if (logical) {
+        const uint32_t found = dump_library_file(program, logical);
         *modules = program->modules;
         *count = program->module_count;
         return found;

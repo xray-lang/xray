@@ -591,6 +591,7 @@ static XrHirTypeId infer_kind(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
     case XR_HIR_NODE_ARRAY_REPEAT: return infer_repeat(t, node, wanted);
     case XR_HIR_NODE_SPREAD: return infer_child(t, node, 0, wanted);
     case XR_HIR_NODE_COMPTIME: return infer_comptime(t, node, wanted);
+    case XR_HIR_NODE_REGEX: return infer_regex(t, node);
     case XR_HIR_NODE_BYTES: {
         const XrHirLiteralValue bytes = HIR_ROWS(LITERALS, XrHirLiteralValue)[row.data - 1];
         int64_t length = bytes.text ? HIR_ROWS(TEXTS, XrHirText)[bytes.text - 1].length : 0;

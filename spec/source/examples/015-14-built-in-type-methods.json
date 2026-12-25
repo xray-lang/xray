@@ -26,5 +26,13 @@
   "range-members": {
     "fence": "xray @id=range-members",
     "code": "var pages = 1..=3\nprint(pages.start)          // 1\nprint(pages.end)            // 3\nprint(pages.contains(3))    // true\nprint(len(pages))           // 3\nprint(pages.toArray())      // [1, 2, 3]\n\nvar empty = 5..5\nprint(len(empty))           // 0"
+  },
+  "string-search-by-regex": {
+    "fence": "xray @id=string-search-by-regex",
+    "code": "print(\"a,b;c\".split(\",\"))                        // [\"a\", \"b;c\"]\nprint(\"a,b;c\".split(re\"[,;]\", limit: 2))         // [\"a\", \"b;c\"]\nprint(\"3 + 4\".replaceAll(re\"\\d\", (m) => \"<\" + m.text() + \">\"))  // <3> + <4>"
+  },
+  "regex-replace-groups": {
+    "fence": "xray @id=regex-replace-groups",
+    "code": "const day = re\"(\\d+)-(\\d+)\"\nprint(\"12-25\".replace(day, (m) => m.group(2)! + \"/\" + m.group(1)!))  // 25/12"
   }
 }

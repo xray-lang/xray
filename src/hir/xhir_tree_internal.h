@@ -110,7 +110,7 @@ XR_FUNC XrHirDefId xr_hir_tree_library(XrHirTree *tree, uint32_t module, XrHirDe
 /* What a file of the library exports, for the module that needs it. */
 XR_FUNC XrHirDefId xr_hir_tree_library_file(XrHirTree *tree, uint32_t module, const char *file, const char *name);
 /* Add a module that the tree has written. */
-XR_FUNC void xr_hir_tree_write(XrHirTree *tree, const char *text, const uint32_t *targets, uint32_t target_count);
+XR_FUNC XrHirDefId xr_hir_tree_write(XrHirTree *tree, uint32_t reader, const char *name, const char *text, const uint32_t *targets, uint32_t target_count);
 /* Build the bodies of the modules that came in since the last call. */
 XR_FUNC void xr_hir_tree_build_bodies(XrHirTree *tree);
 

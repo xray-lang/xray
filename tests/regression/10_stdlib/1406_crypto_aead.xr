@@ -11,7 +11,7 @@ import crypto
 
 fn flipHexDigit(wire: string, at: i64) -> string {
     var digits = "0123456789abcdef"
-    var c = digits.indexOf(wire.slice(at, at + 1))
+    var c = digits.indexOf(wire.slice(at, at + 1))!
     var next = (c + 1) % 16
     return wire.slice(0, at) + digits.slice(next, next + 1) + wire.slice(at + 1, len(wire))
 }

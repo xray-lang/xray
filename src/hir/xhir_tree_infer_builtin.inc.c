@@ -52,7 +52,7 @@ static XrHirTypeId call_builtin(HirTyper *t, XrHirId node, XrHirDefId target) {
     case XR_CORE_BUILTIN_ASSERT: case XR_CORE_BUILTIN_EXPECT: {
         const HirListed listed = {{"cond", "msg"}, {scalar(XR_XIR_BOOL), string}, 2, 1, false};
         (void)read_listed(t, node, &listed, 0);
-        return gives(t, unit, known->id == XR_CORE_BUILTIN_ASSERT ? scalar(XR_XIR_NEVER) : failure);
+        return gives(t, unit, failure);
     }
     case XR_CORE_BUILTIN_EXPECT_EQUAL: { /* `expectEqual<T>(a: T, b: T, msg: string)` */
         XrHirTypeId same = scalar((XrXirType)XR_XIR_TYPE_PARAMETER_BASE);
@@ -270,12 +270,91 @@ static XrHirTypeId native_error(HirTyper *t, XrHirTypeId self, const XrNativeMem
     return member->error ? declared_type(t, self, 0, member->error) : scalar(XR_XIR_NEVER);
 }
 
+/* Whether the type is the one that a library declares for every program. */
+static bool is_named(HirTyper *t, XrHirTypeId type, const char *name) {
+    const XrHirDefId definition = xr_hir_pool_definition(t->tree, type);
+    return definition && names(t, def_at(t, definition)->name, name) && library_definition(t, name) == definition;
+}
+
+static const XrNativeParameter *form_parameters(const XrNativeMemberDeclaration *member, uint32_t form) {
+    return form ? member->forms[form - 1].parameters : member->parameters;
+}
+
+/* Whether the forms of a member declare different types for a parameter. */
+static bool forms_differ(const XrNativeMemberDeclaration *member, uint32_t parameter) {
+    for (uint32_t form = 1; form <= member->form_count; ++form)
+        if (member->forms[form - 1].parameters[parameter].type != member->parameters[parameter].type)
+            return true;
+    return false;
+}
+
+/* Whether an argument has the type that a form declares for it. A function that
+ * the call writes learns its types from the form, so it fits any function. */
+static bool fits_form(HirTyper *t, XrHirId argument, XrHirTypeId given, uint32_t type) {
+    const XrNativeShape *shape = xr_native_shape(type);
+    if (shape->kind == XR_NATIVE_SHAPE_FUNCTION)
+        return node_at(t, argument)->kind == XR_HIR_NODE_CLOSURE || xr_hir_pool_is(t->tree, given, XR_XIR_TYPE_CALLABLE);
+    return shape->kind == XR_NATIVE_SHAPE_NAMED ? is_named(t, given, shape->name) :
+        given && given == declared_type(t, 0, 0, type);
+}
+
+/* A member whose function follows the types of the arguments. One that has the
+ * type of no form keeps none, and the member then runs nothing. */
+static XrHirTypeId call_with_forms(HirTyper *t, XrHirId node, XrHirTypeId self, const XrNativeMemberDeclaration *member) {
+    HirListed listed = listed_native(member);
+    for (uint32_t i = 0; i < listed.count; ++i)
+        listed.types[i] = forms_differ(member, i) ? HIR_FREE : declared_type(t, self, 0, member->parameters[i].type);
+    HirPieces pieces = open_listed(t, node, &listed);
+    const uint32_t end = pieces.first + pieces.count;
+    uint32_t left = (2u << member->form_count) - 1, written = 0; /* bit 0 of `left` is the member itself */
+    for (uint32_t i = pieces.first; i < end && healthy(t); ++i) {
+        if (piece_at(t, i)->formal == HIR_FREE && node_at(t, piece_node(t, i))->kind == XR_HIR_NODE_CLOSURE)
+            written = i + 1;
+        else
+            (void)place_piece(t, &pieces, i, piece_at(t, i)->formal);
+    }
+    for (uint32_t p = 1; p <= listed.count && left; ++p) {
+        for (uint32_t i = pieces.first; i < end && healthy(t); ++i) {
+            const HirPiece piece = *piece_at(t, i);
+            if (piece.parameter != p || piece.formal != HIR_FREE)
+                continue;
+            for (uint32_t form = 0; form <= member->form_count; ++form)
+                if (!fits_form(t, piece_node(t, i), piece.actual, form_parameters(member, form)[p - 1].type))
+                    left &= ~(1u << form);
+            if (!left)
+                (void)set_type(t, piece_node(t, i), 0);
+        }
+    }
+    uint32_t form = 0;
+    while (left && !(left & 1u << form))
+        ++form;
+    XrHirDefId found = 0;
+    if (form)
+        found = library_file(t, member->forms[form - 1].library, member->forms[form - 1].function);
+    else if (left && member->function)
+        found = library_file(t, member->library, member->function);
+    if (written) {
+        const uint32_t parameter = piece_at(t, written - 1)->parameter;
+        const HirParameters takes = parameters_of(t, found);
+        (void)place_piece(t, &pieces, written - 1, parameter < takes.count ?
+            value_type(t, node_at(t, takes.nodes[parameter])->data) : HIR_FREE);
+        if (!left)
+            (void)set_type(t, piece_node(t, written - 1), 0);
+    }
+    close_pieces(t, &pieces);
+    if (left)
+        member_row(t, child_of(t, node, 0))->target = found;
+    return gives(t, declared_type(t, self, 0, member->result), native_error(t, self, member));
+}
+
 static XrHirTypeId call_native(HirTyper *t, XrHirId node, XrHirTypeId self, const XrNativeMemberDeclaration *member) {
     HirCallback shape = {0};
     const bool calls_back = !member->is_static && callback_of(t, self, member, &shape);
     const bool brief = calls_back && member->parameters[0].optional && !argument_count(t, node);
     if (calls_back && !brief)
         return call_with_callback(t, node, self, member, shape);
+    if (member->form_count)
+        return call_with_forms(t, node, self, member);
     HirListed listed = listed_native(member);
     for (uint32_t i = 0; i < listed.count; ++i) {
         const XrNativeParameter *parameter = &member->parameters[i];

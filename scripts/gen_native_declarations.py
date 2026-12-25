@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Project governed native value declarations into shared compiler metadata."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import argparse
 import hashlib
 import json
@@ -17,10 +17,12 @@ NATIVE_MEMBER = re.compile(r'@native\("([a-z][a-z0-9_]*)", (builtin|unimplemente
 LIBRARY_FUNCTION = re.compile(r'export (?:nosuspend )?fn (\w+)(?:<([^()]+)>)?\((\w+): (.*) \{')
 # The function below runs when the callback of this member leaves out its last parameter.
 BRIEF_MARKER = re.compile(r'// @brief (\w+)')
+# The function below is a form of this member for other types of its arguments.
+FORM_MARKER = re.compile(r'// @form (\w+)')
 # The function below is a member of the type itself, so it has no receiver.
 STATIC_MARKER = '// @static'
 IDENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
-TOKENS = re.compile(r'\s*(\.\.\.|->|[A-Za-z_][A-Za-z0-9_]*|[<>()?,:|])')
+TOKENS = re.compile(r'\s*(\.\.\.|->|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?|[<>()?,:|])')
 
 
 def c_string(value):
@@ -62,6 +64,13 @@ class TypeParser:
             raise ValueError('expected identifier')
         return name
 
+    def type_name(self):
+        """A name, or two with a dot between them for a type that belongs to another."""
+        name = self.take()
+        if not all(IDENT.fullmatch(part) for part in name.split('.')):
+            raise ValueError('expected a type')
+        return name
+
     def type(self, depth=0):
         if depth >= 64:
             raise ValueError('native signature nesting exceeds its format limit')
@@ -84,7 +93,7 @@ class TypeParser:
                 result = self.type(depth + 1)
             term = ('function', tuple(params), result)
         else:
-            name = self.ident()
+            name = self.type_name()
             children = []
             if self.peek() == '<':
                 self.take('<')
@@ -149,6 +158,7 @@ class Member:
     function: str = None  # of a library file, for a member that is written in the language
     brief: str = None     # the function for a callback without its last parameter
     library: str = None   # the file with the function
+    forms: list = field(default_factory=list)  # the same member for other types of its arguments
 
 
 @dataclass
@@ -230,15 +240,25 @@ class TypeRows:
         return lines + ['};']
 
 
+def parameter_rows(name, parameters, binder, own, types):
+    return [f'static const XrNativeParameter {name}[] = {{',
+            *(f'    {{{c_string(name)}, {types.number(term, binder, own)}, {str(optional).lower()}, '
+              f'{str(variadic).lower()}}},' for name, term, optional, variadic in parameters), '};']
+
+
 def member_rows(stem, members, binder, types):
     """The parameters and the members of one declared type."""
     lines = []
     letters = [[] for _ in members]
     for index, (member, own) in enumerate(zip(members, letters)):
         if member.parameters:
-            lines.append(f'static const XrNativeParameter native_{stem}_parameters_{index}[] = {{')
-            lines += [f'    {{{c_string(name)}, {types.number(term, binder, own)}, {str(optional).lower()}, '
-                      f'{str(variadic).lower()}}},' for name, term, optional, variadic in member.parameters]
+            lines += parameter_rows(f'native_{stem}_parameters_{index}', member.parameters, binder, own, types)
+        for at, form in enumerate(member.forms):
+            lines += parameter_rows(f'native_{stem}_parameters_{index}_{at}', form.parameters, binder, own, types)
+        if member.forms:
+            lines.append(f'static const XrNativeForm native_{stem}_forms_{index}[] = {{')
+            lines += [f'    {{{c_string(form.function)}, {c_string(form.library)}, native_{stem}_parameters_{index}_{at}}},'
+                      for at, form in enumerate(member.forms)]
             lines.append('};')
     lines.append(f'static const XrNativeMemberDeclaration native_{stem}_members[] = {{')
     for index, (member, own) in enumerate(zip(members, letters)):
@@ -249,7 +269,8 @@ def member_rows(stem, members, binder, types):
             str(member.public).lower(), 'XR_NATIVE_OPERATION_' + member.operation,
             f'native_{stem}_parameters_{index}' if member.parameters else 'NULL', str(len(member.parameters)),
             str(types.number(member.result, binder, own) if member.result else 0), str(error),
-            *(c_string(name) if name else 'NULL' for name in (member.function, member.brief, member.library))]) + '},')
+            *(c_string(name) if name else 'NULL' for name in (member.function, member.brief, member.library)),
+            f'native_{stem}_forms_{index}' if member.forms else 'NULL', str(len(member.forms))]) + '},')
     return lines + ['};']
 
 
@@ -341,20 +362,20 @@ def optional_defaults(parameters):
 def library_members(source, native):
     """The members of a type that the functions of a library file make: `xs.map(f)` runs `map(xs, f)`."""
     receiver, found = native.name + (f'<{", ".join(native.binder)}>' if native.binder else ''), []
-    brief, static = None, False
+    brief, form, static = None, None, False
     for row, raw in enumerate(source.splitlines(), 1):
-        mark = BRIEF_MARKER.fullmatch(raw)
-        if mark or not raw.startswith('export '):
-            if (brief or static) and raw[:1] not in ('', '/'):
+        mark, other = BRIEF_MARKER.fullmatch(raw), FORM_MARKER.fullmatch(raw)
+        if mark or other or not raw.startswith('export '):
+            if (brief or form or static) and raw[:1] not in ('', '/'):
                 raise ValueError('a marker without a function: ' + raw)
-            brief, static = mark[1] if mark else brief, static or raw == STATIC_MARKER
+            brief, form, static = mark[1] if mark else brief, other[1] if other else form, static or raw == STATIC_MARKER
             continue
         match = LIBRARY_FUNCTION.fullmatch(raw)
         if not match:
             raise ValueError('a library file of a type exports one-line functions: ' + raw)
         if static:
-            if brief or native.binder or match[2]:
-                raise ValueError('a static function of a library is not generic and has no brief form: ' + raw)
+            if brief or form or native.binder or match[2]:
+                raise ValueError('a static function of a library is not generic and has no other form: ' + raw)
             member = member_of(row, f'static {match[1]}(' + optional_defaults(f'{match[3]}: {match[4]}'))
             member.column, member.function, static = match.start(1) + 1, match[1], False
             found.append(member)
@@ -372,8 +393,9 @@ def library_members(source, native):
                 raise ValueError(f'{match[1]} is not {brief} with a shorter callback or none')
             whole.brief, brief = match[1], None
             continue
+        member.name, form = form or member.name, None
         found.append(member)
-    if brief or static:
+    if brief or form or static:
         raise ValueError('a marker without a function')
     return found
 
@@ -392,6 +414,35 @@ def brief_form(whole, brief):
         [(name, ('function', term[1][:-1], term[2]), *rest)] + whole.parameters[1:]
 
 
+def type_text(term):
+    """A type as a signature spells it."""
+    kind = term[0]
+    if kind == 'name':
+        return term[1] + (f'<{", ".join(map(type_text, term[2]))}>' if term[2] else '')
+    if kind == 'nullable':
+        return type_text(term[1]) + '?'
+    if kind == 'function' and term[2] != ('tuple', ()):
+        return f'fn({", ".join(type_text(parameter[1]) for parameter in term[1])}) -> {type_text(term[2])}'
+    raise ValueError(f'a form of a member cannot take a {kind} type')
+
+
+def another_form(known, member):
+    """Make a function the form of a member for other types of its arguments. The first argument has a type of its
+    own, or the same one as in the form before while a later argument differs."""
+    def rest(form):
+        return ([(name, *flags) for name, _, *flags in form.parameters], form.result, form.error, form.receiver,
+                form.static)
+    earlier = [known, *known.forms]
+    kinds = [tuple(term for _, term, *_ in form.parameters) for form in (*earlier, member)]
+    if rest(known) != rest(member) or known.brief or known.error or kinds[-1] in kinds[:-1] or not kinds[-1]:
+        raise ValueError(f'two forms of {known.name} differ in more than the types of the arguments')
+    known.forms.append(member)
+    parts = []
+    for (name, _, optional, _), *terms in zip(known.parameters, *kinds):
+        parts.append(f'{name}{"?" if optional else ""}: {" | ".join(dict.fromkeys(map(type_text, terms)))}')
+    known.signature = f'({", ".join(parts)}) -> {type_text(known.result)}'
+
+
 def read_types(root, path):
     """The types that a file declares, with the members that the language writes behind the native ones."""
     source = path.read_text(encoding='utf-8').replace('\r\n', '\n')
@@ -403,7 +454,11 @@ def read_types(root, path):
             members = library_members((root / 'stdlib' / library).read_text(encoding='utf-8').replace('\r\n', '\n'), native)
             for member in members:
                 member.library = library
-            native.members += members
+                known = next((other for other in native.members if other.name == member.name), None)
+                if known:
+                    another_form(known, member)
+                else:
+                    native.members.append(member)
         if len({member.name for member in native.members}) != len(native.members):
             raise ValueError('duplicate member of ' + native.name)
     return types
@@ -470,7 +525,6 @@ def channel_result_rows(root):
     rows = [('Utf8Error', 'UTF8_ERROR', [('InvalidUtf8','NONE')], 17, 0),
             ('Ordering', 'ORDERING', [('Relaxed','NONE'),('Acquire','NONE'),('Release','NONE'),('AcquireRelease','NONE'),('SeqCst','NONE')], 4, 0),
             ('CryptoError', 'CRYPTO_ERROR', [('InvalidLength','NONE')], 0, 0),
-            ('StringPatternError', 'STRING_PATTERN_ERROR', [('EmptyPattern','NONE')], 0, 0),
             ('Recv', 'RECV', [('Value','TYPE_PARAM_0'),('Empty','NONE'),('Timeout','NONE'),('Closed','NONE')], 7, 1),
             ('SendResult', 'SEND_RESULT', [('Sent','NONE'),('Closed','TYPE_PARAM_0')], 8, 1),
             ('TrySendResult', 'TRY_SEND_RESULT', [('Sent','NONE'),('Closed','TYPE_PARAM_0'),('Full','TYPE_PARAM_0')], 32, 1),

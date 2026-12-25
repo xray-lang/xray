@@ -177,7 +177,7 @@ fn _validHost(host: string) -> bool {
 }
 
 fn _validPath(path: string) -> bool {
-    return path.startsWith("/") && _visible(path) && path.indexOf("#") < 0
+    return path.startsWith("/") && _visible(path) && !path.contains("#")
 }
 
 // RFC 9110 section 5.6.2, the grammar of a subprotocol name.
@@ -227,8 +227,8 @@ fn _asciiLower(s: string) -> string {
 }
 
 fn _headerValue(line: string, lowerName: string) -> string? {
-    var colon = line.indexOf(":")
-    if (colon <= 0 || _asciiLower(line.slice(0, colon)) != lowerName) { return null }
+    const colon = line.indexOf(":") ?? 0
+    if (colon == 0 || _asciiLower(line.slice(0, colon)) != lowerName) { return null }
     return _trim(line.slice(colon + 1))
 }
 
@@ -239,8 +239,7 @@ fn _header(headers: string, name: string) -> string? {
     var found: string? = null
     var start = 0
     while (start < len(headers)) {
-        var end = headers.indexOf("\r\n", start)
-        if (end < 0) { end = len(headers) }
+        const end = headers.indexOf("\r\n", start) ?? len(headers)
         if (end == start) { break }
         var value = _headerValue(headers.slice(start, end), headerName)
         if (value != null) { found = found == null ? value : found! + ", " + value! }
@@ -252,11 +251,9 @@ fn _header(headers: string, name: string) -> string? {
 fn _offersProtocol(value: string, protocol: string) -> bool {
     var start = 0
     while (start <= len(value)) {
-        var comma = value.indexOf(",", start)
-        var end = comma >= 0 ? comma : len(value)
+        const end = value.indexOf(",", start) ?? len(value)
         if (_trim(value.slice(start, end)) == protocol) { return true }
-        if (comma < 0) { break }
-        start = comma + 1
+        start = end + 1
     }
     return false
 }
@@ -265,14 +262,11 @@ fn _headerHasElementToken(value: string, token: string) -> bool {
     var needle = _asciiLower(token)
     var start = 0
     while (start <= len(value)) {
-        var comma = value.indexOf(",", start)
-        var end = comma >= 0 ? comma : len(value)
-        var item = _trim(value.slice(start, end))
-        var semi = item.indexOf(";")
-        if (semi >= 0) { item = _trim(item.slice(0, semi)) }
+        const end = value.indexOf(",", start) ?? len(value)
+        const element = value.slice(start, end)
+        const item = _trim(element.slice(0, element.indexOf(";") ?? len(element)))
         if (_asciiLower(item) == needle) { return true }
-        if (comma < 0) { break }
-        start = comma + 1
+        start = end + 1
     }
     return false
 }
@@ -291,8 +285,7 @@ fn _parseStatusCode(line: string) -> i64 {
 }
 
 fn _firstLine(s: string) -> string {
-    const end = s.indexOf("\r\n")
-    return end < 0 ? s : s.slice(0, end)
+    return s.slice(0, s.indexOf("\r\n") ?? len(s))
 }
 
 fn _containsString(values: Array<string>, value: string) -> bool {
@@ -319,7 +312,7 @@ fn _validSecKey(secKey: string) -> bool {
 
 fn _hostHeader(url: WsUrl) -> string {
     var host = url.host
-    if (host.indexOf(":") >= 0 && !host.startsWith("[")) {
+    if (host.contains(":") && !host.startsWith("[")) {
         host = "[" + host + "]"
     }
     if ((url.secure && url.port != 443) || (!url.secure && url.port != 80)) {
@@ -357,8 +350,8 @@ export fn parseUpgradeRequest(
 ) -> ParsedUpgradeRequest? {
     var line = _firstLine(request)
     if (!line.startsWith("GET ")) { return null }
-    var versionStart = line.indexOf(" ", 4)
-    if (versionStart <= 4) { return null }
+    const versionStart = line.indexOf(" ", 4) ?? 4
+    if (versionStart == 4) { return null }
     var requestTarget = line.slice(4, versionStart)
     if (!_validPath(requestTarget)) { return null }
     if (line.slice(versionStart + 1, len(line)) != "HTTP/1.1") { return null }
@@ -499,7 +492,7 @@ export fn parseUpgradeResponse(
 // The endpoint of a ws or wss URL, or null for any other text. A fragment has
 // no meaning in one, and userinfo is refused rather than dropped.
 export fn parseUrl(url: string) -> WsUrl? {
-    if (!_visible(url) || url.indexOf("#") >= 0) { return null }
+    if (!_visible(url) || url.contains("#")) { return null }
     const parsed = try? parseLocator(url)
     if (parsed == null) { return null }
     const parts = parsed!
@@ -512,7 +505,7 @@ export fn parseUrl(url: string) -> WsUrl? {
     var host = parts.hostname
     const literal = host.startsWith("[")
     if (literal) { host = host.slice(1, len(host) - 1) }
-    if (!_validHost(host) || (!literal && host.indexOf(":") >= 0)) { return null }
+    if (!_validHost(host) || (!literal && host.contains(":"))) { return null }
 
     var port = secure ? 443 : 80
     if (len(parts.port) > 0) {

@@ -1,5 +1,2 @@
-import regex
-import { Regex } from regex
-
-var re: Regex = /a+/
-print(re.test("aaa"))
+var re: Regex = re"a+"
+print("aaa".contains(re))

@@ -95,7 +95,7 @@ import time
 EXE = ".exe" if os.name == "nt" else ""
 BENCH_LABELS = {"fib": "fib(32)", "loop10m": "loop 10M", "loop100m": "loop 100M",
                 "mandelbrot": "mandelbrot", "hello": "print(1)",
-                "regex": "import regex; print(1)"}
+                "regex": "regex literal; print(1)"}
 DEFAULT_BENCHES = tuple(BENCH_LABELS.values())
 BENCH_LABELS["string-append"] = "String append"
 STRING_SIZES = (4_000_000, 8_000_000, 16_000_000)
@@ -823,7 +823,7 @@ def bench_programs(args, root):
                                check=True, env=env, capture_output=True, timeout=args.timeout)
                 row["current native"] = [str(current)]
         engines[label] = row
-    for label, text in (("print(1)", "print(1)\n"), ("import regex; print(1)", "import regex\nprint(1)\n")):
+    for label, text in (("print(1)", "print(1)\n"), ("regex literal; print(1)", 'print(len("1".findAll(re"[0-9]")))\n')):
         if label not in selected:
             continue
         stem = re.sub(r"\W", "_", label)
@@ -1284,7 +1284,7 @@ def regex_compile_scale(args, root):
     """Compile independent, full regex source copies as ordinary user modules."""
     work = args.work / "compile-scale"
     work.mkdir()
-    source = root / "stdlib/regex/regex.xr"
+    source = root / "stdlib/prelude/regex.xr"
     original = source.read_bytes()
     text = original.decode("utf-8")
     if "__unicodePropId" not in text or "__unicodeHasProp" not in text:

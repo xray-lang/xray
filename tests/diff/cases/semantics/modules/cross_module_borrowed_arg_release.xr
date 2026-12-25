@@ -31,4 +31,4 @@ fn decode(vals: Array<u8>) -> string {
 }
 print(decode(Array<u8>([72, 105])))
 
-print(string.join(["a", "b", "c"], "-"))
+print(["a", "b", "c"].join("-"))

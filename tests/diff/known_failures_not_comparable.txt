@@ -218,7 +218,6 @@ tests/diff/cases/semantics/stdlib/sys_threadlocal_basic.xr  # error: `go` cannot
 tests/diff/cases/semantics/stdlib/sys_threadlocal_init_throw_retry.xr  # throwing callable parameter or success carrier is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/sys_threadlocal_nullable.xr  # record field has no canonical physical carrier is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/sys_threadlocal_recursive_init.xr  # error: E0372: this name is used before its declaration
-tests/diff/cases/semantics/string/builtin_runtime_string_split.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `StringPatternError`)
 tests/diff/cases/semantics/string/multiconcat.xr  # error: E0352: `null` needs a place whose type can be null
 tests/diff/cases/semantics/string/string_surface_declared_methods.xr  # error: this member of string cannot be used here
 tests/diff/cases/semantics/type/is_generic_instance_target.xr  # error: `is` needs a value whose type is a union

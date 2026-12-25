@@ -1,0 +1,54 @@
+// The members of string that take a Regex. One with the name of a member that
+// takes a string is the same member for the other type of its argument, and the
+// compiler picks the function when it knows the type. A program that gives no
+// Regex to a string does not load this file.
+
+import {regexContains, regexCount, regexFind, regexFindAll, regexReplace, regexReplaceEach, regexSplit} from "./regex"
+
+export fn contains(text: string, by: Regex) -> bool {
+    return regexContains(by, text)
+}
+
+// The number of matches that findAll gives.
+export fn count(text: string, by: Regex) -> i64 {
+    return regexCount(by, text)
+}
+
+// The parts between the matches. The last of `limit` parts holds the rest of
+// the text. An empty match does not split.
+export fn split(text: string, by: Regex, limit: i64? = null) -> Array<string> {
+    return regexSplit(by, text, limit)
+}
+
+export fn replace(text: string, by: Regex, with: string) -> string {
+    return regexReplace(by, text, with, false)
+}
+
+// @form replace
+export fn replaceMatch(text: string, by: Regex, with: fn(found: Regex.Match) -> string) -> string {
+    return regexReplaceEach(by, text, with, false)
+}
+
+export fn replaceAll(text: string, by: Regex, with: string) -> string {
+    return regexReplace(by, text, with, true)
+}
+
+// @form replaceAll
+export fn replaceMatches(text: string, by: Regex, with: fn(found: Regex.Match) -> string) -> string {
+    return regexReplaceEach(by, text, with, true)
+}
+
+// The first match at or after the byte position `offset`.
+export fn find(text: string, by: Regex, offset: i64 = 0) -> Regex.Match? {
+    return regexFind(by, text, offset, false)
+}
+
+// The matches from left to right, none overlapping another.
+export fn findAll(text: string, by: Regex, limit: i64? = null) -> Array<Regex.Match> {
+    return regexFindAll(by, text, limit)
+}
+
+// A match that covers all of the text.
+export fn matchWhole(text: string, by: Regex) -> Regex.Match? {
+    return regexFind(by, text, 0, true)
+}

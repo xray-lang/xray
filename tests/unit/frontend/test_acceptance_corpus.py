@@ -261,7 +261,7 @@ class GateTests(unittest.TestCase):
     def test_replay_uses_original_reports_and_separate_ports(self):
         with patch.object(gate.runner, "run_programs", side_effect=AssertionError("unexpected execution")):
             self.assertEqual(self.compare(), [])
-        self.assertEqual(self.report["smoke"]["metrics"]["original_total"], 59)
+        self.assertEqual(self.report["smoke"]["metrics"]["original_total"], 57)
         self.assertTrue(self.report["smoke"]["source_hashes_recorded"])
         self.assertEqual(self.report["scopes"]["ports"]["summary"]["equal"], 1)
         self.assertEqual(self.report["regression"]["gate"], 0)

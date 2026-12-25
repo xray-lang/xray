@@ -60,6 +60,8 @@ typedef struct HirForm {
     XrHirDefId named[HIR_FORM_TARGETS]; /* declarations that the text calls N0, N1 and so on */
     uint32_t name_count;
     uint32_t host;    /* one-based module that the text is for, or zero for that of N0 */
+    uint32_t reader;  /* one-based module that reads a declaration of the text, or zero */
+    const char *read; /* that declaration */
     uint32_t strings; /* the type parameters that stand for string */
     bool decoded;     /* it reads JSON instead of writing it */
     bool refused;     /* the text cannot say what it should */
@@ -234,8 +236,9 @@ static void put_parameters(HirTyper *t, HirForm *form, XrHirDefId definition, ui
     put(t, form, any ? ">" : "");
 }
 
-/* Say where the names come from, and hand the text over. */
-static void close_form(HirTyper *t, HirForm *form) {
+/* Say where the names come from, and hand the text over. Gives the declaration
+ * that the form is written to read. */
+static XrHirDefId close_form(HirTyper *t, HirForm *form) {
     uint32_t targets[HIR_FORM_TARGETS + 1], count = 0;
     targets[count++] = form->host ? form->host - 1 : def_at(t, form->named[0])->module;
     for (uint32_t i = 0; i < form->name_count && healthy(t); ++i) {
@@ -253,10 +256,52 @@ static void close_form(HirTyper *t, HirForm *form) {
         put_number(t, form, at);
         put(t, form, "\"\n");
     }
-    if (healthy(t) && !form->refused)
-        xr_hir_tree_write(t->tree, form->bytes, targets, count);
+    const XrHirDefId written = healthy(t) && !form->refused ?
+        xr_hir_tree_write(t->tree, form->reader, form->read, form->bytes, targets, count) : 0;
     xr_compile_resources_free(form->bytes);
     receive_modules(t);
+    return written;
+}
+
+/* ---- Regular expressions ---- */
+
+/* A literal of the language that stands for these bytes of UTF-8. */
+static void put_text(HirTyper *t, HirForm *form, XrHirTextId text) {
+    static const char digits[] = "0123456789abcdef";
+    const uint32_t length = text ? HIR_ROWS(TEXTS, XrHirText)[text - 1].length : 0;
+    put(t, form, "\"");
+    for (uint32_t i = 0; i < length && healthy(t); ++i) {
+        const unsigned char byte = (unsigned char)text_at(t, text)[i];
+        const char escaped[] = {'\\', (char)byte}, code[] = {'\\', 'x', digits[byte >> 4], digits[byte & 15]};
+        if (byte == '"' || byte == '\\' || byte == '$')
+            put_bytes(t, form, escaped, sizeof(escaped));
+        else if (byte < ' ')
+            put_bytes(t, form, code, sizeof(code));
+        else
+            put_bytes(t, form, (const char *)&byte, 1);
+    }
+    put(t, form, "\"");
+}
+
+/* `re"..."`. The program has one constant for each pattern, however often it is
+ * written. The compiler makes what the constant holds, so no pattern is read
+ * while the program runs. */
+static XrHirTypeId infer_regex(HirTyper *t, XrHirId node) {
+    static const char file[] = "prelude/regex.xr";
+    const XrHirTextId pattern = HIR_ROWS(LITERALS, XrHirLiteralValue)[node_at(t, node)->data - 1].text;
+    const XrHirDefId compile = library_file(t, file, "regexProgram"), make = library_file(t, file, "regexLiteral");
+    const XrHirDefId type = library_definition(t, "Regex");
+    if (!compile || !make || !type)
+        return 0;
+    HirForm form = {.named = {compile, make}, .name_count = 2, .reader = t->here.module + 1, .read = "literal"};
+    put(t, &form, "export const literal = N1(");
+    put_text(t, &form, pattern);
+    put(t, &form, ", comptime N0(");
+    put_text(t, &form, pattern);
+    put(t, &form, "))\n");
+    const XrHirDefId literal = close_form(t, &form);
+    HIR_ROWS(LITERALS, XrHirLiteralValue)[node_at(t, node)->data - 1].made = literal;
+    return applied_type(t, type, NULL, 0);
 }
 
 /* ---- Enums ---- */

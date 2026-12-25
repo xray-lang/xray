@@ -1,0 +1,2 @@
+fn cut(text: string, by: string | Regex) -> i64 { return len(text.split(by)) }
+print(cut("a,b", ","))

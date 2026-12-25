@@ -201,18 +201,6 @@
       }
     }
   },
-  "006-5-declarations-example-026": {
-    "fence": "xray",
-    "code": "class Rect {\n    _w: i64\n    _h: i64\n    init(w: i64, h: i64) { this._w = w; this._h = h }\n\n    // 只读：只有 getter\n    area: i64 { fn() { return this._w * this._h } }\n\n    // 可读可写：getter + setter\n    width: i64 {\n        fn() { return this._w }\n        fn(v: i64) { this._w = v }\n    }\n}\n\nfn main() {\n    var r = Rect(3, 4)\n    print(r.area)       // 输出：12\n    r.width = 10\n    print(r.area)       // 输出：40\n}",
-    "trivia": {
-      "en": {
-        "32": "\n\n    // Read-only: getter alone\n    ",
-        "50": "\n\n    // Readable and writable: getter + setter\n    ",
-        "98": "       // prints 12\n    ",
-        "109": "       // prints 40\n"
-      }
-    }
-  },
   "006-5-declarations-example-027": {
     "fence": "xray",
     "code": "class Animal {\n    name: string\n    init(name: string) { this.name = name }\n    speak() -> string { return \"...\" }\n}\n\nclass Dog extends Animal {\n    init(name: string) { super(name) }\n    override speak() -> string { return \"woof\" }\n}\n\nfn main() {\n    var d = Dog(\"Rex\")\n    print(d.name)      // 输出：Rex\n    print(d.speak())   // 输出：woof\n}\n\nmain()",

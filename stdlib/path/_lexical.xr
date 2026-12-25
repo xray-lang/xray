@@ -33,7 +33,7 @@ export fn separator(c: string, windows: bool, verbatim: bool) -> bool {
 
 fn _drive(raw: string, at: i64) -> bool {
     if (len(raw) < at+2 || raw.slice(at+1,at+2) != ":") { return false }
-    return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".indexOf(raw.slice(at,at+1)) >= 0
+    return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".contains(raw.slice(at,at+1))
 }
 
 export fn asciiLower(raw: string) -> string {
@@ -42,8 +42,8 @@ export fn asciiLower(raw: string) -> string {
     var out=""
     for (var i=0; i<len(raw); i++) {
         var c=raw.slice(i,i+1)
-        var at=upper.indexOf(c)
-        if (at>=0) { c=lower.slice(at,at+1) }
+        const at=upper.indexOf(c)
+        if (at!=null) { c=lower.slice(at,at+1) }
         out=out+c
     }
     return out
@@ -57,7 +57,7 @@ fn _unc(raw: string, start: i64, verbatim: bool) -> Root {
     var share=i+1
     i=share
     while (i<len(raw) && !separator(raw.slice(i,i+1),true,verbatim)) { i=i+1 }
-    if (i==share || server=="." || server==".." || server.indexOf("?")>=0) {
+    if (i==share || server=="." || server==".." || server.contains("?")) {
         return Root(raw,"",len(raw),true,false,verbatim,false,false)
     }
     const name=raw.slice(share,i)
@@ -184,8 +184,8 @@ fn _segments(raw: string, start: i64, windows: bool) -> Array<string> {
 // literal run that may hold the list separator, and is not part of the entry.
 export fn splitList(text: string, windows: bool) -> Array<string> {
     if (len(text) == 0) { return [] }
-    if (!windows) { return try! text.split(":") }
-    if (!text.contains("\"")) { return try! text.split(";") }
+    if (!windows) { return text.split(":") }
+    if (!text.contains("\"")) { return text.split(";") }
     var out: Array<string> = []
     var entry = ""
     var quoted = false

@@ -7,14 +7,11 @@ export_authority = "boundary_manifest_semantic_source"
 l4_algorithm_review_task = "task-256"
 l4_algorithm_reviewed = [
   "_probe", "base64", "csv", "datetime", "encoding", "path",
-  "sync", "text", "toml", "url", "xml", "yaml",
+  "sync", "toml", "url", "xml", "yaml",
 ]
 error_model = "enum_value_channel"
 failure_as_data = "domain_adt"
 forbidden_prelude_symbols = ["Result"]
-regex_reassessment_triggers = [
-  "freestanding_runtime_requires_regex_without_native_library",
-]
 
 [object_abi]
 version = 1
@@ -81,19 +78,6 @@ public_native = []
 def_migration_complete = true
 aot_helper_forbidden = true
 perf_suite = "stdlib/base64"
-
-[[module]]
-name = "regex"
-public = true
-layer = "L3"
-policy = "xray_semantic"
-semantic_source = "stdlib/regex/regex.xr"
-# Regex, RegexMatch, flag policy and the two module functions are source
-# declarations.
-public_native = []
-private_native_sources = ["src/runtime/native/xnative_unicode.c"]
-private_native_reason = "Canonical Unicode property table queries"
-perf_suite = "stdlib/regex"
 
 [[module]]
 name = "mem"
@@ -194,17 +178,6 @@ public_native = []
 def_migration_complete = true
 aot_helper_forbidden = true
 perf_suite = "stdlib/encoding"
-
-[[module]]
-name = "text"
-public = true
-layer = "L4"
-policy = "xray_semantic"
-semantic_source = "stdlib/text/text.xr"
-public_native = []
-def_migration_complete = true
-aot_helper_forbidden = true
-perf_suite = "stdlib/text"
 
 [[module]]
 name = "_probe"

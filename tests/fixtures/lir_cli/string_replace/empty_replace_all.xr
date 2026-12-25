@@ -1,0 +1,9 @@
+fn change(text: string, search: string) -> string {
+    return text.replace(search, "-") + "|" + text.replaceAll(search, "-")
+}
+
+fn fields(text: string, separator: string) -> i64 { return len(text.split(separator)) }
+
+print(change("a/b/c", "/"), change("abc", "zz"), change("", "a"))
+print(fields("a/b/c", "/"))
+print("abc".replaceAll("", "x"))

@@ -1,42 +1,38 @@
 /**
  * @file 1130_regex_literal.xr
- * @brief 正则字面量语法测试 /pattern/flags
+ * @brief 正则字面量 re"..." 的测试
  * @author xingleixu@gmail.com
- * 
- * 测试正则字面量语法，类似 JavaScript 的 /pattern/flags 语法
  */
-
-import regex
 
 // 测试基本正则字面量
 @test
 fn test_basic_regex_literal() {
-    var re = /hello/
-    expectEqual(re.test("hello world"), true)
-    expectEqual(re.test("goodbye"), false)
+    const by = re"hello"
+    expectEqual("hello world".contains(by), true)
+    expectEqual("goodbye".contains(by), false)
 }
 
 // 测试数字匹配
 @test
 fn test_digit_pattern() {
-    var re = /[0-9]+/
-    expectEqual(re.test("abc123"), true)
-    expectEqual(re.test("abcdef"), false)
+    const by = re"[0-9]+"
+    expectEqual("abc123".contains(by), true)
+    expectEqual("abcdef".contains(by), false)
 }
 
 // 测试字母匹配
 @test
 fn test_letter_pattern() {
-    var re = /[a-z]+/
-    expectEqual(re.test("hello"), true)
-    expectEqual(re.test("123"), false)
+    const by = re"[a-z]+"
+    expectEqual("hello".contains(by), true)
+    expectEqual("123".contains(by), false)
 }
 
 // 测试捕获组
 @test
 fn test_capture_groups() {
-    var re = /([0-9]+)-([0-9]+)/
-    var result = re.find("测试: 123-456 结果")
+    const by = re"([0-9]+)-([0-9]+)"
+    var result = "测试: 123-456 结果".find(by)
     expectEqual(result != null, true)
     expectEqual(result!.text(), "123-456")
 }
@@ -44,17 +40,17 @@ fn test_capture_groups() {
 // 测试复杂模式（锚定全匹配）
 @test
 fn test_complex_pattern() {
-    var re = /^[a-zA-Z][a-zA-Z0-9_]*$/
-    expectEqual(re.test("abc123"), true)
-    expectEqual(re.test("_abc"), false)
-    expectEqual(re.test("123abc"), false)
+    const by = re"^[a-zA-Z][a-zA-Z0-9_]*$"
+    expectEqual("abc123".contains(by), true)
+    expectEqual("_abc".contains(by), false)
+    expectEqual("123abc".contains(by), false)
 }
 
-// 测试空 pattern
+// 测试普通文本
 @test
 fn test_word_boundary() {
-    var re = /world/
-    var result = re.find("hello world!")
+    const by = re"world"
+    var result = "hello world!".find(by)
     expectEqual(result != null, true)
     expectEqual(result!.text(), "world")
 }
@@ -62,24 +58,24 @@ fn test_word_boundary() {
 // 测试 replace
 @test
 fn test_replace() {
-    var re = /[0-9]+/
-    var result = re.replace("abc123def", "X")
+    const by = re"[0-9]+"
+    var result = "abc123def".replace(by, "X")
     expectEqual(result, "abcXdef")
 }
 
 // 测试 replaceAll
 @test
 fn test_replace_all() {
-    var re = /[0-9]+/
-    var result = re.replaceAll("a1b2c3", "X")
+    const by = re"[0-9]+"
+    var result = "a1b2c3".replaceAll(by, "X")
     expectEqual(result, "aXbXcX")
 }
 
 // 测试 split
 @test
 fn test_split() {
-    var re = /[,;]/
-    var parts = re.split("a,b;c")
+    const by = re"[,;]"
+    var parts = "a,b;c".split(by)
     expectEqual(len(parts), 3)
     expectEqual(parts[0], "a")
     expectEqual(parts[1], "b")

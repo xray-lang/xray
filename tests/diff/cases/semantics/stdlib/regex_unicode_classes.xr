@@ -1,10 +1,8 @@
-import regex
-
 // Character classes and literals work on whole code points, never on UTF-8 bytes.
 fn show(pattern: string, text: string) {
-    const re = try! regex.compile(pattern)
+    const re = try! Regex(pattern)
     var line = pattern + ":"
-    for (m in re.findAll(text)) { line += " [" + m.text() + "]" }
+    for (m in text.findAll(re)) { line += " [" + m.text() + "]" }
     print(line)
 }
 

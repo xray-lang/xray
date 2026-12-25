@@ -628,7 +628,7 @@ var decimal = re"\d+\.\d+"
 - `re` immediately followed by a double quote starts a regex literal; elsewhere `re` is an ordinary identifier.
 - The body is valid UTF-8 and preserves backslashes under raw rules, without string escape processing or `${...}` interpolation. Inline / block fences, physical line endings and indentation stripping follow the raw quoted forms in §1.6.5.
 - Flags appear inside the pattern: `(?i)` ignores case, `(?m)` enables multiline matching, and `(?s)` lets a dot match a newline. Literals have no suffix flags; `g` is not a regex flag. Use `findAll` / `replaceAll` for global matching and `find` / `replace` for the first match.
-- A literal is parsed and precompiled into an immutable `RegexPlan` at compile time; an invalid pattern produces a compile error with a source location. Dynamic construction uses `regex.compile(text)` and validates the input pattern at runtime.
+- A literal is parsed and compiled at compile time, and its value is a `Regex`; an invalid pattern is a compile error at the place of the mistake inside the literal. A pattern that is known only at runtime is written `Regex(text)`, see §14.14.
 - `/` has only the operator roles of division and `/=` compound assignment; comments continue to use `//` and `/* ... */`.
 
 ### 1.7 Operators and Tokens
@@ -825,7 +825,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `StringSliceError` | `InvalidByteRange` |
 | `CompressionError` | `InvalidData` \| `OutputLimitExceeded` |
 | `CryptoError` | `InvalidLength` |
-| `StringPatternError` | `EmptyPattern` |
+| `RegexError` | `Pattern` \| `Flag` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
 | `SendResult<T>` | `Sent` \| `Closed` |
 | `TrySendResult<T>` | `Sent` \| `Closed` \| `Full` |
@@ -3925,46 +3925,7 @@ Rules:
 
 A generator function (one whose body uses `yield expr`) implements this interface automatically; it is never written by hand.
 
-#### 5.3.6 Computed Properties
-
-A field name followed by an accessor block declares a **computed property**: it has no storage slot, and reads and writes become accessor calls.
-
-<!-- xr-source:example 006-5-declarations-example-026 -->
-```xray
-class Rect {
-    _w: i64
-    _h: i64
-    init(w: i64, h: i64) { this._w = w; this._h = h }
-
-    // Read-only: getter alone
-    area: i64 { fn() { return this._w * this._h } }
-
-    // Readable and writable: getter + setter
-    width: i64 {
-        fn() { return this._w }
-        fn(v: i64) { this._w = v }
-    }
-}
-
-fn main() {
-    var r = Rect(3, 4)
-    print(r.area)       // prints 12
-    r.width = 10
-    print(r.area)       // prints 40
-}
-```
-<!-- /xr-source -->
-
-Rules:
-
-- An accessor block contains only `fn` definitions. The one taking **no parameter** is the getter; the one taking **exactly one** is the setter. At most one of each; more than one parameter is a compile error.
-- The getter's return type defaults to the declared property type, as does the setter's parameter type; both may be omitted.
-- The property type is the type of a read. A property with only a getter is **read-only**; writing it reports `E0380` as an undeclared member.
-- `obj.p` and `obj.p = v` are ordinary calls, **not** slot accesses: an accessor may compute and may have effects, and it costs one method call.
-- A computed property satisfies an interface's property requirement — an interface does not distinguish a slot from an accessor.
-- Accessors live in the class method table as `get:<name>` / `set:<name>`. That name contains `:`, which no identifier can, so it never collides with a declared method; this is an implementation detail, not writable syntax.
-
-#### 5.3.7 Worked Examples
+#### 5.3.6 Worked Examples
 
 Self-contained programs that run as-is and pass `xray check` (comments show the real output).
 
@@ -6948,7 +6909,6 @@ These global functions and built-in constructor/static functions are usable with
 | `bool.tryParse(s)` | `(string) -> bool?` | strict boolean text parse; returns `null` on failure |
 | `string(x)` | `(value) -> string` | convert to string; `rune` converts to a one-scalar string |
 | `rune(n)` | `(i64) -> rune` | construct a Unicode scalar from i64; negative, surrogate and out-of-range values trigger range panic E0422 |
-| `chr(n)` | `(i64) -> string` | Unicode code point → one-scalar string |
 | `copy x` | `(position) -> logical copy` | Explicit logical copy leaving the source position unchanged; ordinary values use COW by default, identity values copy references, and noncopyable values reject. Borrowed views require an independent owner `Array<T>` under §2.4, without copying borrow authority |
 
 `i64.parse` / `i64.tryParse` / `f64.parse` / `f64.tryParse` consume the whole string. Surrounding whitespace and a leading sign are accepted; `f64` additionally accepts a fractional part and exponent, with at least one digit across the integer and fractional parts (`.5` and `1.` are valid). Trailing residue, hexadecimal input, `inf` / `nan`, and out-of-range integers fail. `parse` throws `NumberParseError`: `InvalidSyntax` when the text does not match the grammar, and `OutOfRange` when integer text matches it but does not fit `i64`; `f64.parse` throws only `InvalidSyntax`. `tryParse` returns `null` in both cases. Numeric conversions use explicit `as`; text parsing is not a numeric cast.
@@ -7100,26 +7060,43 @@ Both methods prepare a private owned candidate: reverse reverses the element ord
 | `string.fromRune(r)` | constructs a string from one Unicode scalar |
 | `string.fromUtf8(bytes)` | copies and strictly validates a `Slice<u8>`; invalid UTF-8 throws `Utf8Error.InvalidUtf8` |
 | `string.fromUtf8Lossy(bytes)` | copies a `Slice<u8>`, replacing invalid sequences with U+FFFD |
-| `string.join(parts, separator?)` | joins an `Array<string>` |
-| `contains(s)` | substring containment test |
-| `indexOf(s, start?)` / `lastIndexOf(s)` | return rune ordinals |
+| `contains(by)` | whether a substring or a match is present |
+| `count(by)` | number of places, none overlapping another |
+| `indexOf(s, start?)` / `lastIndexOf(s)` | return a rune ordinal, or `null` when there is none |
 | `slice(start, end?)` | independent rune-ordinal slice; requires `0 <= start <= end <= len(receiver)`, with omitted end using the receiver length; an invalid range panics with E0433 and message `string slice range is invalid` |
 | `sliceBytes(start, end)` | slice by byte offset; invalid boundaries throw `StringSliceError.InvalidByteRange` |
-| `split(sep)` | Return owned `Array<string>`, preserving leading/trailing/adjacent empty fields; an empty separator throws `StringPatternError.EmptyPattern` |
-| `replace(from, to)` / `replaceAll(from, to)` | Return an owned string with the first / every non-overlapping match replaced; the content is unchanged without a match, and an empty `from` throws `StringPatternError.EmptyPattern` |
-| `repeat(n)` | repeat |
+| `split(by, limit?)` | the parts between the places of `by`, as an `Array<string>` that keeps leading, trailing and adjacent empty parts |
+| `replace(by, with)` / `replaceAll(by, with)` | an owned string with the first / every non-overlapping place replaced; the content is unchanged when there is none |
+| `find(by, offset?)` / `findAll(by, limit?)` / `matchWhole(by)` | accept only a `Regex`, see §14.14 |
+| `trim()` / `trimStart()` / `trimEnd()` | without the white space at both ends / the start / the end |
+| `toLower()` / `toUpper()` | convert case by the Unicode rules, without a locale |
+| `padStart(length, padding?)` / `padEnd(length, padding?)` | repeat `padding`, one space by default, at the start / the end up to `length` characters; text that is long enough and an empty `padding` change nothing |
+| `reversed()` | the runes in reverse order |
+| `repeat(n)` | repeat; empty when `n <= 0` |
 | `startsWith(s)` / `endsWith(s)` | prefix/suffix check |
 | `toString()` | return self |
 
 `len(s)` reads the cached Unicode scalar count of validated UTF-8 and returns i64; the empty string has length zero and embedded NUL counts as one scalar. The query itself does not allocate; its argument evaluates exactly once with ordinary evaluation, initialization and retention failures. `==`/`!=` require two strings and compare their full byte lengths and contents, independently of object identity, with no case folding or Unicode normalization. Combining and precomposed sequences can differ. Operands evaluate left to right as value snapshots. These operations grant no string or Lengthable capability to an unconstrained generic definition.
 
-`contains`, `startsWith`, and `endsWith` accept one string and return bool over complete UTF-8 bytes, without case folding or normalization; NUL does not end matching. Empty patterns match every string; nonempty patterns do not match empty strings. The receiver evaluates once into a value snapshot before the pattern evaluates once; changing the original variable during argument evaluation cannot change the snapshot. Queries allocate nothing, do not mutate or transfer inputs, and introduce no suspension or language exception; operand evaluation and retention can still fail. Generic definitions must have the required capability when checked.
+`contains`, `startsWith`, and `endsWith` with a string return bool over complete UTF-8 bytes, without case folding or normalization; NUL does not end matching. Empty patterns match every string; nonempty patterns do not match empty strings. The receiver evaluates once into a value snapshot before the pattern evaluates once; changing the original variable during argument evaluation cannot change the snapshot. Queries allocate nothing, do not mutate or transfer inputs, and introduce no suspension or language exception; operand evaluation and retention can still fail. Generic definitions must have the required capability when checked.
 
-`indexOf(search, start?)` takes a rune ordinal start, defaulting to 0, in the inclusive range `0..len(receiver)`; negative or excessive starts cause a bounds panic without clamping. It returns the first matching rune ordinal at or after start, -1 for no match, and start for an empty pattern. `lastIndexOf(search)` returns the last matching rune ordinal, -1 for no match, and `len(receiver)` for an empty pattern. Matching uses complete UTF-8 bytes without normalization; runes are Unicode scalars, not graphemes. Receiver, pattern and start are evaluated once in that order with value snapshots. The query allocates nothing, does not suspend or change ownership; argument evaluation and retention failures still propagate. Unicode coordinate conversion may scan a prefix; repeated queries have no constant-time guarantee.
+`indexOf(search, start?)` takes a rune ordinal start, defaulting to 0, in the inclusive range `0..len(receiver)`; negative or excessive starts cause a bounds panic without clamping. It returns the first matching rune ordinal at or after start, `null` for no match, and start for an empty pattern. `lastIndexOf(search)` returns the last matching rune ordinal, `null` for no match, and `len(receiver)` for an empty pattern. Matching uses complete UTF-8 bytes without normalization; runes are Unicode scalars, not graphemes. Receiver, pattern and start are evaluated once in that order with value snapshots. The query allocates nothing, does not suspend or change ownership; argument evaluation and retention failures still propagate. Unicode coordinate conversion may scan a prefix; repeated queries have no constant-time guarantee.
+
+The `by` of `contains`, `count`, `split`, `replace` and `replaceAll` is a string or a `Regex`; a string is searched for as it is written. With a `Regex`, the `with` of `replace` and `replaceAll` may also be a `fn(Regex.Match) -> string`, which is called once for each match and returns the text to put there. A string `with` is written as it is and has no special characters. The static type of the argument decides which search runs; an argument whose type is a union must be narrowed with `is` first and otherwise reports `E0352`.
+
+<!-- xr-source:example string-search-by-regex -->
+```xray
+print("a,b;c".split(","))                        // ["a", "b;c"]
+print("a,b;c".split(re"[,;]", limit: 2))         // ["a", "b;c"]
+print("3 + 4".replaceAll(re"\d", (m) => "<" + m.text() + ">"))  // <3> + <4>
+```
+<!-- /xr-source -->
+
+`limit` is the largest number of parts, and the last part holds the rest of the text; `null` means no limit, and zero or a negative number gives an empty array. An empty `by` is a mistake in the program: `count`, `split`, `replace` and `replaceAll` panic with E0445. Existing parts are put together with `join(separator?)` of `Array<string>`.
 
 String `<`, `<=`, `>` and `>=` compare the complete explicitly sized UTF-8 values in unsigned byte lexicographic order. Embedded NUL participates; after an equal prefix the shorter string is smaller. No locale, normalization or grapheme ordering applies.
 
-Strings do not support integer indexing or the slice operator; use `s.runes().nth(i)`, `s.bytes()[i]`, or `s.slice(start, end)` explicitly. Concatenation uses `+`; Unicode text transforms such as case conversion, trimming, padding, and reversal belong to the `text` module.
+Strings do not support integer indexing or the slice operator; use `s.runes().nth(i)`, `s.bytes()[i]`, or `s.slice(start, end)` explicitly. Concatenation uses `+`.
 
 ### 14.6 `Array<u8>`
 
@@ -7359,21 +7336,32 @@ The `datetime` module provides factory functions through `import datetime`: `now
 
 ### 14.14 `Regex`
 
-`regex.compile(pattern, flags?)` compiles a pattern into a `Regex` and throws `RegexError` for a wrong pattern or flag. A `Regex` never changes, so tasks may share it. The flags are letters: `i` ignores case, `m` lets `^` and `$` match at every line, `s` lets a dot match a newline, and `U` swaps the meaning of a quantifier with and without `?`.
+A `Regex` is a compiled pattern and needs no import. A pattern in the source is a literal, `re"..."` (§1.6.7), which the compiler checks; a pattern that is known only at runtime is made with `Regex(pattern, flags?)`, which throws `RegexError` for a wrong pattern or flag. A `Regex` never changes, so tasks may share it; `pattern` and `flags` hold the text it was made from. `Regex.escape(text)` returns a pattern that matches only `text` itself. The flags are letters: `i` ignores case, `m` lets `^` and `$` match at every line, `s` lets a dot match a newline, and `U` swaps the meaning of a quantifier with and without `?`.
+
+Matching is done by members of string, whose receiver is the searched text:
 
 | Method | Description |
 |--|--|
-| `test(text)` | whether there is a match |
-| `count(text)` | number of matches |
-| `find(text, offset?)` | first match at or after the byte position `offset`, or `null` |
-| `fullFind(text)` | match that covers the whole text, or `null` |
-| `findAll(text, limit?)` | all matches from left to right, none overlapping another |
-| `replace(text, by)` / `replaceAll(text, by)` | replace the first match / every match |
-| `split(text, limit?)` | the parts between the matches |
+| `text.contains(by)` | whether there is a match |
+| `text.count(by)` | number of matches |
+| `text.find(by, offset?)` | first match at or after the byte position `offset`, a `Regex.Match?` |
+| `text.matchWhole(by)` | match that covers the whole text, a `Regex.Match?` |
+| `text.findAll(by, limit?)` | all matches from left to right, none overlapping another, an `Array<Regex.Match>` |
+| `text.replace(by, with)` / `text.replaceAll(by, with)` | replace the first match / every match |
+| `text.split(by, limit?)` | the parts between the matches; an empty match does not split |
 
-`limit` is the largest number of results, and `null` means no limit. In a replacement, `$1` and `${1}` stand for a group, `$0` for the whole match, and `$$` for `$`; a group that does not exist or an unclosed `${` throws `RegexError.Replacement`. An ordinary string literal spells `${1}` as `\${1}`.
+`limit` is the largest number of results, and `null` means no limit. A replacement that needs the groups is a function:
 
-A `RegexMatch` has the fields `start` and `end`, byte positions in the searched text; `text()` returns the matched text, `group(index)` the text of a group, or `null` for a group that took no part, and `groupCount()` the number of groups.
+<!-- xr-source:example regex-replace-groups -->
+```xray
+const day = re"(\d+)-(\d+)"
+print("12-25".replace(day, (m) => m.group(2)! + "/" + m.group(1)!))  // 25/12
+```
+<!-- /xr-source -->
+
+A `Regex.Match` has the fields `start` and `end`, byte positions in the searched text; `text()` returns the matched text, `group(index)` the text of a group, or `null` for a group that took no part or that the pattern does not have, and `groupCount()` the number of groups.
+
+`RegexError.Pattern` has the fields `message` and `position`, the byte position of the mistake in the pattern; the field `flag` of `RegexError.Flag` is the flag that is not known.
 
 The leftmost match wins. Among matches with the same start, the first alternative as written that succeeds wins, so `a|ab` matches `a` in `"ab"`.
 
@@ -7424,9 +7412,9 @@ The complete constraints and operation admission follow §9.2/§10.9: the type r
 > MCP knowledge and the API inventory use the source-derived inventory; `xray builtin-dump` is only one runtime builtin-view input.
 > See [Appendix D — stdlib module index](#d-stdlib-module-index).
 
-> **Authoritative stdlib module list** (27 modules; source: `stdlib/<module>/*.c` / `stdlib/<module>/*.xr`):
+> **Authoritative stdlib module list** (25 modules; source: `stdlib/<module>/*.c` / `stdlib/<module>/*.xr`):
 >
-> `base64`, `cluster`, `compress`, `crypto`, `csv`, `datetime`, `encoding`, `http`, `io`, `log`, `math`, `mem`, `net`, `os`, `parallel`, `path`, `regex`, `runtime`, `sync`, `sys`, `text`, `time`, `toml`, `url`, `ws`, `xml`, `yaml`.
+> `base64`, `cluster`, `compress`, `crypto`, `csv`, `datetime`, `encoding`, `http`, `io`, `log`, `math`, `mem`, `net`, `os`, `parallel`, `path`, `runtime`, `sync`, `sys`, `time`, `toml`, `url`, `ws`, `xml`, `yaml`.
 >
 > Prelude names available without an explicit import include `Array`, `Atomic`, `OsBarrier`, `BigInt`, `Channel`, `OsCondvar`, `TestFailure`, `JSON` (including `JSON.Value` / `JSON.Object`), `Map`, `OsMutex`, `OsOnce`, `Path`, `Range`, `Regex`, `OsRwLock`, `Set`, and `Thread`. `Array<u8>` is an `Array` specialization; module types such as `DateTime`, `Logger`, `NetConn`, and `NetListener` must be imported. See §1.5.6 / §2.2.
 
@@ -7540,8 +7528,6 @@ Every function except `randomInt` takes and returns `f64`. A call written entire
 
 | Module | Key APIs |
 |--|--|
-| `regex` | `compile(pattern)` returns `Regex`; see §14.14. A regex literal is written `re"..."`, see §1.6.7 |
-| `text` | `lower` `upper` `trim` `trimStart` `trimEnd` `padStart` `padEnd` `reverseRunes` `translate` |
 Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` / `i64.tryParse(s)` and `f64.parse(s)` / `f64.tryParse(s)`. Numeric conversions use explicit `as`.
 
 ### 15.9 Logging and Diagnostics
@@ -9768,7 +9754,7 @@ The complete operator listing organized by purpose is in [§1.7](#17-operators-a
 
 ## Appendix D. Standard Library Module Index
 
-The full set of 27 stdlib modules (native, pure Xray, or mixed) is documented in [§15](#15-standard-library-overview).
+The full set of 25 stdlib modules (native, pure Xray, or mixed) is documented in [§15](#15-standard-library-overview).
 
 | Module | Purpose |
 |--|--|
@@ -9788,11 +9774,9 @@ The full set of 27 stdlib modules (native, pure Xray, or mixed) is documented in
 | `os` | operating system |
 | `parallel` | structured CPU parallelism |
 | `path` | path manipulation |
-| `regex` | regular expressions |
 | `runtime` | counters of live values, open handles and shared synchronization storage |
 | `sync` | coroutine synchronization primitives |
 | `sys` | OS-thread and low-level synchronization surface |
-| `text` | Unicode text transforms |
 | `time` | time / timer / sleep |
 | `toml` | TOML parsing |
 | `url` | URL parsing/construction |

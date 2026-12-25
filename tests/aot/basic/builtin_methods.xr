@@ -1,11 +1,9 @@
-import text
-
 // AOT test: comprehensive builtin methods (string, array, map, number)
 
 // --- String new methods ---
 var s = "  hello  "
-print(text.trimStart(s))        // hello
-print(text.trimEnd(s))          //   hello
+print(s.trimStart())        // hello
+print(s.trimEnd())          //   hello
 
 print("hello".runes().nth(1))    // e
 print("hello" + " world") // hello world
@@ -14,13 +12,13 @@ print("hello".bytes()[0])    // 104
 
 print("aabaa".replaceAll("a", "x"))  // xxbxx
 print("hello".slice(1, 4))       // ell
-print(text.padStart("42", 5, "0"))         // 00042
-print(text.padEnd("hi", 5, "!"))           // hi!!!
+print("42".padStart(5, "0"))         // 00042
+print("hi".padEnd(5, "!"))           // hi!!!
 
 print(i64.tryParse("123"))         // 123
 print(f64.tryParse("3.14"))      // 3.14
 print("A".bytes()[0])             // 65
-print(text.reverseRunes("hello"))     // olleh
+print("hello".reversed())     // olleh
 
 // --- Array new methods ---
 var arr = [3, 1, 2]

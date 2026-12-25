@@ -15,8 +15,8 @@ SINGLE_WORKER_BYTE_CASES = frozenset((
 def fixed_metrics(baseline: dict, cases: list[dict], results: list[dict]) -> dict:
     """Keep the original denominator and require real VM/native paired repairs."""
     original = baseline["cases"]
-    if len(original) != 59 or len({row["id"] for row in original}) != 59:
-        raise ValueError("original smoke baseline must contain exactly 59 unique cases")
+    if len(original) != 57 or len({row["id"] for row in original}) != 57:
+        raise ValueError("original smoke baseline must contain exactly 57 unique cases")
     failed = {row["id"] for row in original if row["group"] == "demos" and row["expect"] == "gap"}
     if len(failed) != 20:
         raise ValueError("original smoke baseline must contain 20 failed demos")

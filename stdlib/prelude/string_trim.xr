@@ -1,0 +1,47 @@
+// The members of string that are written in the language. The first parameter is
+// the receiver: `text.split(",")` runs `split(text, ",")`. A static member has
+// none. Positions count characters.
+
+import {inRanges, scalarAt, scalarWidth} from "./unicode_table"
+
+// BEGIN GENERATED UNICODE TABLES
+// Generated from the pinned Unicode Character Database.
+fn _whiteSpaceTable() -> string { return "\x09\x00\x00\x0d\x00\x00 \x00\x00 \x00\x00\x05\x01\x00\x05\x01\x00 \x01\x00 \x01\x00\x00-\x00\x00-\x00\x00@\x00\x0a@\x00(@\x00)@\x00/@\x00/@\x00_@\x00_@\x00\x00`\x00\x00`\x00" }
+// END GENERATED UNICODE TABLES
+
+fn _trim(value: string, start: bool, end: bool) -> string {
+    const input = value.bytes()
+    const spaceData = _whiteSpaceTable()
+    const space = spaceData.bytes()
+    var left = 0
+    var right = len(input)
+    if (start) {
+        while (left < right) {
+            const width = scalarWidth(input[left] as i64)
+            if (!inRanges(space, scalarAt(input, left, width))) { break }
+            left += width
+        }
+    }
+    if (end) {
+        while (left < right) {
+            var last = right - 1
+            while (((input[last] as i64) & 192) == 128) { last -= 1 }
+            if (!inRanges(space, scalarAt(input, last, right - last))) { break }
+            right = last
+        }
+    }
+    if (left == 0 && right == len(input)) { return value }
+    return try! string.fromUtf8(input[left:right])
+}
+
+export fn trim(text: string) -> string {
+    return _trim(text, true, true)
+}
+
+export fn trimStart(text: string) -> string {
+    return _trim(text, true, false)
+}
+
+export fn trimEnd(text: string) -> string {
+    return _trim(text, false, true)
+}

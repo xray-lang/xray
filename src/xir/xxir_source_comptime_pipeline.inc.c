@@ -10,7 +10,66 @@
  *   Both actual Source constructions use the original finite ledger. Only the
  *   final independent Built checking and query publication become output.
  */
+/* The literal that the compiler wrote this module for, whose value the module
+ * exports. Moves the context to the module of the literal. */
+static SourceNode *source_literal_place(SourceContext *ctx) {
+    const XrHirTreeView *view=&ctx->tree->view;
+    if (!ctx->graph->specs[ctx->module].host) return NULL;
+    for (uint32_t m=0;m<view->module_count;++m) {
+        const XrHirModule *module=&view->modules[m];
+        for (uint32_t i=0;i<module->node_count;++i) {
+            const XrHirNode *node=&view->nodes[module->first_node-1+i];
+            if (node->kind!=XR_HIR_NODE_REGEX) continue;
+            const XrHirDefId made=view->literals[node->data-1].made;
+            if (!made || view->definitions[made-1].module!=ctx->module) continue;
+            ctx->module=m;return (SourceNode *)node;
+        }
+    }
+    return NULL;
+}
+/* Where a byte of the pattern stands in the file. A literal over several lines
+ * leaves out what the lines have in front, and the rest of a line is as written. */
+static void source_literal_position(SourceContext *ctx,const SourceNode *literal,size_t offset,int *line,int *column) {
+    const XrModuleSpec *spec=&ctx->graph->specs[ctx->module];
+    const char *pattern=source_tree_text(ctx,ctx->tree->view.literals[literal->row.data-1].text);
+    const SourceSpan at=source_span(ctx,literal);
+    *line=at.line;*column=at.column;
+    if (!spec->source_text || !pattern || offset>strlen(pattern)) return;
+    const char *text=spec->source_text,*end=text+spec->source_length;
+    for (int n=1;n<at.line && text;++n) {text=memchr(text,'\n',(size_t)(end-text));if (text) ++text;}
+    if (!text || end-text<at.column+2) return;
+    const char *open=text+at.column+1,*body=open;
+    while (body<end && *body=='"') ++body;
+    if (body==end || (*body!='\n' && *body!='\r')) {*column+=(int)(2+(body-open)+(ptrdiff_t)offset);return;}
+    const char *begin=pattern;
+    for (const char *p=pattern;p<pattern+offset;++p) if (*p=='\n') {begin=p+1;++*line;}
+    text=body;
+    for (int n=at.line;n<=*line && text;++n) {text=memchr(text,'\n',(size_t)(end-text));if (text) ++text;}
+    ++*line;
+    const char *stop=text?memchr(text,'\n',(size_t)(end-text)):NULL;
+    if (!stop) return;
+    if (stop>text && stop[-1]=='\r') --stop;
+    const ptrdiff_t kept=(ptrdiff_t)strcspn(begin,"\n");
+    *column=(int)(stop-text>kept?stop-text-kept:0)+(int)(pattern+offset-begin)+1;
+}
+/* A text that starts with a section sign tells why the literal is not valid. */
+static bool source_literal_refused(SourceContext *ctx,const XrXirValue *value) {
+    const char *text;size_t length;
+    if (!xr_xir_string_view(value,&text,&length) || length<3 || memcmp(text,"\xc2\xa7",2)) return false;
+    SourceNode *literal=source_literal_place(ctx);
+    if (!literal) return false;
+    size_t offset=0,at=2;int line,column;
+    for (;at<length && text[at]!=':';++at) offset=offset*10+(size_t)(text[at]-'0');
+    source_literal_position(ctx,literal,offset,&line,&column);
+    char message[sizeof(ctx->diagnostic.message)];
+    snprintf(message,sizeof(message),"this regular expression is not valid: %.*s",(int)(length-at-1),text+at+1);
+    source_fail_at(ctx,line,column,XR_XIR_BAD_TYPE,message);
+    return true;
+}
 static bool source_comptime_failure(SourceContext *ctx,SourceNode *node,XrXirCtfeStatus status) {
+    SourceNode *literal=source_literal_place(ctx);
+    if (literal && status==XR_XIR_CTFE_STEP_LIMIT)
+        return source_fail(ctx,literal,XR_XIR_BUDGET,"this regular expression takes too long to compile");
     XrXirStatus mapped=status==XR_XIR_CTFE_OUT_OF_MEMORY?XR_XIR_OUT_OF_MEMORY:
         status==XR_XIR_CTFE_MEMORY_LIMIT?XR_XIR_MEMORY_LIMIT:
         status==XR_XIR_CTFE_OVERFLOW?XR_XIR_OVERFLOW:
@@ -74,6 +133,7 @@ static bool source_comptime_store(SourceContext *ctx,const XrXirModule *module,
     XrXirType result=module->functions[function].result;
     XrXirCtfeStatus shaped=xr_xir_compile_ctfe_type_admit(&ctx->compile,module->types,result);
     if (shaped!=XR_XIR_CTFE_OK) return source_comptime_failure(ctx,site->syntax,shaped);
+    if (source_literal_refused(ctx,value)) return false;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     const XrXirTypeNode *tuple=xr_xir_tuple_signature(module->types,result);
     site->result_arity=tuple?tuple->parameter_count:(xr_xir_type_is_nullable(module->types,result) ||
@@ -99,10 +159,11 @@ static bool source_comptime_batch(SourceContext *ctx,XrXirArtifact **closed,
     XrXirArtifact *lowered=NULL;
     XirCtfeFrameScope scope={0};
     uint32_t *functions=xir_compile_calloc(&ctx->compile,count,sizeof(*functions),&status);
-    SourceComptimeSite **sites=NULL;XrXirValue *values=NULL;
+    SourceComptimeSite **sites=NULL;XrXirValue *values=NULL;uint64_t *steps=NULL;
     if (functions) sites=xir_compile_calloc(&ctx->compile,count,sizeof(*sites),&status);
     if (sites) values=xir_compile_calloc(&ctx->compile,count,sizeof(*values),&status);
-    if (!functions || !sites || !values) {
+    if (values) steps=xir_compile_calloc(&ctx->compile,count,sizeof(*steps),&status);
+    if (!functions || !sites || !values || !steps) {
         source_fail(ctx,NULL,status,"comptime batch storage allocation failed");goto done;
     }
     uint32_t selected=0;
@@ -113,6 +174,7 @@ static bool source_comptime_batch(SourceContext *ctx,XrXirArtifact **closed,
         if (selected==count) { source_fail(ctx,site->syntax,XR_XIR_BAD_STRUCTURE,"comptime batch inventory grew");goto done; }
         if (!source_comptime_helper(ctx,*closed,site,&function) ||
             !((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
+        steps[selected]=ctx->graph->specs[site->module].host?XR_XIR_CTFE_LITERAL_STEPS:XR_XIR_CTFE_MAX_STEPS;
         functions[selected]=function;sites[selected++]=site;
     }
     if (selected!=count) { source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"comptime batch inventory is incomplete");goto done; }
@@ -126,7 +188,7 @@ static bool source_comptime_batch(SourceContext *ctx,XrXirArtifact **closed,
     }
     XirCtfeBatchRequest request={.artifact=lowered,.functions=functions,.count=count,.target=*target,
         .limits={XR_XIR_CTFE_MAX_STEPS,XR_XIR_CTFE_MAX_FRAME_BYTES,XR_XIR_CTFE_MAX_OUTPUT_BYTES},
-        .call_depth=XR_XIR_CTFE_MAX_CALL_DEPTH};
+        .call_depth=XR_XIR_CTFE_MAX_CALL_DEPTH,.steps=steps};
     /* Lowering already owns the canonical Checked packet and its digest. */
     memcpy(request.checked_identity,lowered->checked_identity,sizeof(request.checked_identity));
     uint32_t failed=UINT32_MAX;
@@ -149,7 +211,7 @@ done:
     for (uint32_t i=0;values && i<count;++i) xr_xir_value_drop(&values[i]);
     xr_xir_compile_artifact_free(lowered);
     xr_compile_resources_free(scope.reachable);
-    xr_compile_resources_free(values);xr_compile_resources_free(sites);xr_compile_resources_free(functions);
+    xr_compile_resources_free(steps);xr_compile_resources_free(values);xr_compile_resources_free(sites);xr_compile_resources_free(functions);
     return ok;
 }
 static bool source_comptime_evaluate(SourceContext *ctx,const XrXirArtifact *checked,bool defer_generic) {
@@ -200,6 +262,7 @@ static void source_comptime_inherit_module_owners(SourceContext *replay, const S
     replay->prelude_module = source->prelude_module;
     replay->core_factory = source->core_factory;
     replay->json_types_module = source->json_types_module;
+    replay->regex_module = source->regex_module;
 }
 
 #include "xxir_source_comptime_library.inc.c"

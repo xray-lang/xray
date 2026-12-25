@@ -168,8 +168,8 @@ export fn environment() throws(Utf8Error) -> Map<string, string> {
     var out = Map<string, string>()
     for (entry in _entries(__environmentBlock())) {
         const text = string.fromUtf8(entry[:])
-        const eq = text.indexOf("=")
-        if (eq <= 0) { continue }
+        const eq = text.indexOf("=") ?? 0
+        if (eq == 0) { continue }
         const name = text.slice(0, eq)
         if (out.get(name) == null) { out.set(name, text.slice(eq + 1)) }
     }

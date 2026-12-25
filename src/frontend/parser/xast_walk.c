@@ -676,8 +676,7 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             sig_add(s, " rune=%u", (unsigned) n->as.literal.raw_value.rune_val);
             return true;
         case AST_LITERAL_REGEX:
-            sig_name(s, "pat", n->as.literal.raw_value.regex.pattern);
-            sig_name(s, "flags", n->as.literal.raw_value.regex.flags);
+            sig_name(s, "pat", n->as.literal.raw_value.regex_pattern);
             return true;
         case AST_LITERAL_NULL:
         case AST_LITERAL_TRUE:

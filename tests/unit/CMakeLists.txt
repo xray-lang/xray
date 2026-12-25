@@ -1118,8 +1118,8 @@ set_tests_properties(test_stdlib_generators_content_stable PROPERTIES
 # regex/ — Regex engine
 # ============================================================================
 
-# test_regex is gone with the C regex engine: it reached into stdlib/regex's
-# internal headers, and the automata now live in stdlib/regex/regex.xr. Its
+# test_regex is gone with the C regex engine: it reached into the engine's
+# internal headers, and the automata now live in stdlib/prelude/regex.xr. Its
 # coverage moved to tests/regression/10_stdlib/1101_regex_engine.xr.
 
 # ============================================================================

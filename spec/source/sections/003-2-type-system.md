@@ -108,7 +108,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `StringSliceError` | `InvalidByteRange` |
 | `CompressionError` | `InvalidData` \| `OutputLimitExceeded` |
 | `CryptoError` | `InvalidLength` |
-| `StringPatternError` | `EmptyPattern` |
+| `RegexError` | `Pattern` \| `Flag` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
 | `SendResult<T>` | `Sent` \| `Closed` |
 | `TrySendResult<T>` | `Sent` \| `Closed` \| `Full` |
@@ -1274,7 +1274,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `StringSliceError` | `InvalidByteRange` |
 | `CompressionError` | `InvalidData` \| `OutputLimitExceeded` |
 | `CryptoError` | `InvalidLength` |
-| `StringPatternError` | `EmptyPattern` |
+| `RegexError` | `Pattern` \| `Flag` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
 | `SendResult<T>` | `Sent` \| `Closed` |
 | `TrySendResult<T>` | `Sent` \| `Closed` \| `Full` |

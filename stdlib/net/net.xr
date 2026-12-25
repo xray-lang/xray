@@ -262,13 +262,13 @@ fn _orderResolvedAddresses(raw: Array<string>) -> Array<string> {
     var nextV4 = 0
     var ordered: Array<string> = []
     while (len(ordered) < 8 && (nextV6 < count || nextV4 < count)) {
-        while (nextV6 < count && raw[nextV6].indexOf(":") < 0) { nextV6 = nextV6 + 1 }
+        while (nextV6 < count && !raw[nextV6].contains(":")) { nextV6 = nextV6 + 1 }
         if (nextV6 < count) {
             ordered.push(raw[nextV6])
             nextV6 = nextV6 + 1
         }
         if (len(ordered) == 8) { break }
-        while (nextV4 < count && raw[nextV4].indexOf(":") >= 0) { nextV4 = nextV4 + 1 }
+        while (nextV4 < count && raw[nextV4].contains(":")) { nextV4 = nextV4 + 1 }
         if (nextV4 < count) {
             ordered.push(raw[nextV4])
             nextV4 = nextV4 + 1

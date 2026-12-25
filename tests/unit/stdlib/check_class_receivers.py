@@ -12,7 +12,7 @@ def main():
     root = args.root.resolve()
     modules = sorted(path for path in (root / "stdlib").glob("*/*.xr")
                      if path.name == path.parent.name + ".xr")
-    if len(modules) < 29:
+    if len(modules) < 27:
         raise SystemExit("ordinary module coverage unexpectedly shrank")
     binary = str(args.binary.resolve())
     subprocess.run([binary, "--self-test"], check=True, timeout=60)

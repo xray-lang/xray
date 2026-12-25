@@ -32,8 +32,7 @@ XR_FUNC AstNode *xr_ast_fixed_bytes_literal(XrCompilerSession *session, const ui
                                             XrLiteralEscapeMode escape_mode,
                                             XrLiteralSourceForm source_form, int line);
 XR_FUNC AstNode *xr_ast_literal_rune(XrCompilerSession *session, uint32_t value, int line);
-XR_FUNC AstNode *xr_ast_literal_regex(XrCompilerSession *session, const char *pattern,
-                                      const char *flags, int line);
+XR_FUNC AstNode *xr_ast_literal_regex(XrCompilerSession *session, const char *pattern, int line);
 XR_FUNC AstNode *xr_ast_literal_null(XrCompilerSession *session, int line);
 XR_FUNC AstNode *xr_ast_literal_bool(XrCompilerSession *session, int value, int line);
 

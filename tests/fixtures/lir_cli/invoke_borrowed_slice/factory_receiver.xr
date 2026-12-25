@@ -32,7 +32,7 @@ final class Writer {
 fn create(raw: string, mode: Mode) throws(Refusal) -> Writer {
     const name = Name(raw)
     if (mode == Mode.Strict && name.isNested()) { throw Refusal.Long{limit: 0} }
-    if (name.toString().indexOf("!") >= 0) { throw Refusal.Empty }
+    if (name.toString().contains("!")) { throw Refusal.Empty }
     return Writer(name, 4)
 }
 

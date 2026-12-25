@@ -32,7 +32,7 @@
   "empty_split_literal": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0446: try! failed: StringPatternError.EmptyPattern\n"
+    "stderr": "[Uncaught Panic] E0445: a separator is not empty\n    at {stdlib}/prelude/string.xr\n"
   },
   "local_unit": {
     "exit": 0,

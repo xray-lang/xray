@@ -1,0 +1,5 @@
+const by = re"""
+    ab
+      c[z-a]
+    """
+print("c".contains(by))

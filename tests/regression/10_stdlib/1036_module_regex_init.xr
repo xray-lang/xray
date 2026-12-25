@@ -1,7 +1,7 @@
-// Regression: module-level regex.compile() in an imported (non-entry)
+// Regression: module-level Regex() in an imported (non-entry)
 // module must succeed.
 //
-// Before fix: stdlib/regex/xregex_binding.c wrap_regex passed an
+// Before the fix the C wrapper of the engine passed an
 // XrCoroutine* where xr_instance_new expects XrVMRuntime*. During
 // multi-module preload (no worker thread running yet), this caused
 // xr_current_coro to dereference garbage and xr_alloc to FATAL on

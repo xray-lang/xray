@@ -294,10 +294,14 @@ static void receive_modules(HirTyper *t) {
         find_writes(t, module);
 }
 
-/* A definition of a name that every program can use, in the module being read. */
+/* A definition of a name that every program can use, in the module being read.
+ * A type that belongs to another one has the name of that in front. */
 static XrHirDefId library_definition(HirTyper *t, const char *name) {
-    XrHirDefId found = xr_hir_tree_library(t->tree, t->here.module, 0,
-        xr_hir_tree_intern(t->tree, name, strlen(name)), true);
+    const char *dot = strchr(name, '.');
+    const size_t length = dot ? (size_t)(dot - name) : strlen(name);
+    XrHirDefId found = xr_hir_tree_library(t->tree, t->here.module, 0, xr_hir_tree_intern(t->tree, name, length), true);
+    if (found && dot)
+        found = xr_hir_tree_library(t->tree, t->here.module, found, xr_hir_tree_intern(t->tree, dot + 1, strlen(dot + 1)), true);
     receive_modules(t);
     return found;
 }

@@ -68,13 +68,13 @@ class StdlibModuleMergeGateTest(unittest.TestCase):
 
     def test_module_inference_uses_source_contract_and_benchmark_paths(self) -> None:
         self.assertEqual(
-            ["base64", "encoding", "text"],
+            ["base64", "csv", "encoding"],
             infer_modules(
                 [
                     "stdlib/base64/base64.xr",
                     "stdlib/defs/core.def",
                     "tests/stdlib/contracts/encoding/contract.toml",
-                    "tests/benchmarks/stdlib/text/corpus.txt",
+                    "tests/benchmarks/stdlib/csv/corpus.txt",
                 ]
             ),
         )
@@ -85,7 +85,7 @@ class StdlibModuleMergeGateTest(unittest.TestCase):
         self.assertFalse(path_matches("tools/stdlibgen/**", "tools/other.py"))
 
     def test_dirty_worker_is_in_progress_but_committed_collision_stays_blocked(self) -> None:
-        self.assertEqual("in-progress", queue_status("waiting", [" M stdlib/text/text.xr"]))
+        self.assertEqual("in-progress", queue_status("waiting", [" M stdlib/csv/csv.xr"]))
         self.assertEqual("in-progress", queue_status("needs-sync", ["?? tests/new.xr"]))
         self.assertEqual("blocked", queue_status("blocked", [" M CMakeLists.txt"]))
 

@@ -485,7 +485,7 @@ AstNode *xr_parse_regex_literal(Parser *parser) {
         return NULL;
     }
     AstNode *node = xr_ast_literal_regex(parser->compiler_session,
-        (const char *) payload.bytes, "", parser->previous.line);
+        (const char *) payload.bytes, parser->previous.line);
     if (!node || !xr_parser_healthy(parser)) return NULL;
     node->column = parser->previous.column;
     node->as.literal.escape_mode = XR_LITERAL_RAW;

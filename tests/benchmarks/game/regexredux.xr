@@ -7,12 +7,6 @@
 // 3. 使用 9 个 DNA 模式匹配并计数
 // 4. 使用 5 个"魔术"正则模式替换，记录最终长度
 import os
-import regex
-
-// 计数正则匹配次数（使用新的 regex.count API）
-fn countMatches(re, text: string): i64 {
-    return re.count(text)
-}
 
 // 生成测试 FASTA 数据
 fn generateFasta(n: i64): string {
@@ -67,7 +61,7 @@ fn generateFasta(n: i64): string {
 }
 
 // 主程序
-fn main() throws(regex.RegexError) {
+fn main() throws(RegexError) {
     // 生成测试数据（从命令行读取，默认 100000）
     // n = 100000 生成约 1MB 数据，用于基准测试
     // n = 1000 生成约 10KB 数据，用于快速验证
@@ -75,15 +69,15 @@ fn main() throws(regex.RegexError) {
     var data = generateFasta(n)
     var initialLen = len(data.bytes())
     // 步骤 1：移除 FASTA 描述行和换行符
-    var cleanPattern = regex.compile("^>.*\n|\n", "m")
-    var cleaned = cleanPattern.replaceAll(data, "")
+    var cleanPattern = re"(?m)^>.*\n|\n"
+    var cleaned = data.replaceAll(cleanPattern, "")
     var cleanedLen = len(cleaned.bytes())
     // 步骤 2：计数 9 个 DNA 模式
     var patterns = ["agggtaaa|tttaccct", "[cgt]gggtaaa|tttaccc[acg]", "a[act]ggtaaa|tttacc[agt]t", "ag[act]gtaaa|tttac[agt]ct", "agg[act]taaa|ttta[agt]cct", "aggg[acg]aaa|ttt[cgt]ccct", "agggt[cgt]aa|tt[acg]accct", "agggta[cgt]a|t[acg]taccct", "agggtaa[cgt]|[acg]ttaccct"]
     var i = 0
     while (i < len(patterns)) {
-        var re = regex.compile(patterns[i], "i")
-        var count = countMatches(re, cleaned)
+        var re = Regex(patterns[i], "i")
+        var count = cleaned.count(re)
         print(patterns[i], count)
         i++
     }
@@ -93,8 +87,8 @@ fn main() throws(regex.RegexError) {
     var current = cleaned
     i = 0
     while (i < len(magicPatterns)) {
-        var re = regex.compile(magicPatterns[i], "")
-        current = re.replaceAll(current, magicReplacements[i])
+        var re = Regex(magicPatterns[i])
+        current = current.replaceAll(re, magicReplacements[i])
         i++
     }
     var endLen = len(current.bytes())

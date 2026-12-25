@@ -447,14 +447,6 @@
       "stdout": "tests/smoke/expected/one.txt"
     },
     {
-      "id": "stdlib/regex/regex.xr",
-      "path": "stdlib/regex/regex.xr",
-      "mode": "run",
-      "expect": "pass",
-      "exit_code": 0,
-      "stdout": "tests/smoke/expected/one.txt"
-    },
-    {
       "id": "stdlib/runtime/runtime.xr",
       "path": "stdlib/runtime/runtime.xr",
       "mode": "run",
@@ -479,24 +471,8 @@
       "stdout": "tests/smoke/expected/one.txt"
     },
     {
-      "id": "stdlib/text/text.xr",
-      "path": "stdlib/text/text.xr",
-      "mode": "run",
-      "expect": "pass",
-      "exit_code": 0,
-      "stdout": "tests/smoke/expected/one.txt"
-    },
-    {
       "id": "native:stdlib/mem/mem.xr",
       "path": "stdlib/mem/mem.xr",
-      "mode": "build-run",
-      "expect": "pass",
-      "exit_code": 0,
-      "stdout": "tests/smoke/expected/one.txt"
-    },
-    {
-      "id": "native:stdlib/text/text.xr",
-      "path": "stdlib/text/text.xr",
       "mode": "build-run",
       "expect": "pass",
       "exit_code": 0,
@@ -593,14 +569,6 @@
     {
       "id": "native:stdlib/parallel/parallel.xr",
       "path": "stdlib/parallel/parallel.xr",
-      "mode": "build-run",
-      "expect": "pass",
-      "exit_code": 0,
-      "stdout": "tests/smoke/expected/one.txt"
-    },
-    {
-      "id": "native:stdlib/regex/regex.xr",
-      "path": "stdlib/regex/regex.xr",
       "mode": "build-run",
       "expect": "pass",
       "exit_code": 0,

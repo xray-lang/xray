@@ -1179,7 +1179,7 @@ fn _parseTarget(url: string) throws(Http2Error) -> Target {
     var host = parts.hostname
     const literal = host.startsWith("[")
     if (literal) { host = host.slice(1, len(host) - 1) }
-    if (!_hostValid(host) || (!literal && host.indexOf(":") >= 0)) {
+    if (!_hostValid(host) || (!literal && host.contains(":"))) {
         throw Http2Error.ProtocolError { reason: "URL has no valid host: " + url }
     }
     const port = len(parts.port) > 0 ? _parsePort(parts.port) : 443

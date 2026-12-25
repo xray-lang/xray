@@ -9,7 +9,7 @@ const key = "dGhlIHNhbXBsZSBub25jZQ=="
 fn respond(label: string, protocol: string?) {
     try {
         const response = ws.upgradeResponse(key, protocol)
-        print("${label}: ${try! response.replaceAll("\r\n", "|")}")
+        print("${label}: ${response.replaceAll("\r\n", "|")}")
     } catch (e: WsError) {
         print("${label}: ${e == WsError.InvalidProtocol}")
     }
@@ -25,7 +25,7 @@ respond("not ASCII", "chât")
 
 fn requested(label: string, host: string, path: string, protocol: string) {
     const request = ws.clientHandshakeRequest(WsUrl(false, host, 80, path), key, [protocol], false)
-    print("${label}: ${request == null ? "null" : try! request!.replaceAll("\r\n", "|")}")
+    print("${label}: ${request == null ? "null" : request!.replaceAll("\r\n", "|")}")
 }
 
 requested("plain", "a.test", "/x?y=1", "chat")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the private Unicode tables used by the text and regex modules."""
+"""Generate the private Unicode tables used by the members of string and by regular expressions."""
 
 from __future__ import annotations
 
@@ -12,8 +12,7 @@ from gen_unicode_grapheme_tables import parse_code_point_range, verify_inputs
 
 ROOT = Path(__file__).resolve().parents[1]
 UNICODE_DIR = ROOT / "third_party" / "unicode" / "17.0.0"
-TEXT = ROOT / "stdlib" / "text" / "text.xr"
-REGEX = ROOT / "stdlib" / "regex" / "regex.xr"
+CASE, TRIM, REGEX = (ROOT / "stdlib" / "prelude" / name for name in ("string_case.xr", "string_trim.xr", "regex.xr"))
 START = "// BEGIN GENERATED UNICODE TABLES\n"
 END = "// END GENERATED UNICODE TABLES\n"
 FIRST_EXPANSION = 0x110000
@@ -181,7 +180,17 @@ def render_regex(directory: Path) -> str:
                       f"fn rxCaseVariants() -> string {{ return {packed(case_variant_rows(directory))} }}", END))
 
 
-def render_text(directory: Path) -> str:
+def property_table(path: Path, table: str, name: str) -> str:
+    values = [value for item in property_ranges(path, name) for value in item]
+    return f"fn {table}() -> string {{ return {packed(values)} }}"
+
+
+def render_trim(directory: Path) -> str:
+    return "\n".join((START.rstrip(), "// Generated from the pinned Unicode Character Database.",
+                      property_table(directory / "PropList.txt", "_whiteSpaceTable", "White_Space"), END))
+
+
+def render_case(directory: Path) -> str:
     lower, upper = casing(directory)
     expansions: dict[tuple[int, ...], int] = {}
 
@@ -194,14 +203,8 @@ def render_text(directory: Path) -> str:
                         for value in (*scalars, *((FIRST_EXPANSION,) * (EXPANSION_WIDTH - len(scalars))))]
     text.append(f"fn _caseExpansionTable() -> string {{ return {packed(expansion_values)} }}")
     properties = directory / "DerivedCoreProperties.txt"
-    props = (
-        ("_casedTable", properties, "Cased"),
-        ("_caseIgnorableTable", properties, "Case_Ignorable"),
-        ("_whiteSpaceTable", directory / "PropList.txt", "White_Space"),
-    )
-    for table, path, name in props:
-        values = [value for item in property_ranges(path, name) for value in item]
-        text.append(f"fn {table}() -> string {{ return {packed(values)} }}")
+    text.append(property_table(properties, "_casedTable", "Cased"))
+    text.append(property_table(properties, "_caseIgnorableTable", "Case_Ignorable"))
     text.append(END)
     return "\n".join(text)
 
@@ -212,7 +215,7 @@ def main() -> int:
     args = parser.parse_args()
     verify_inputs(UNICODE_DIR)
     stale = False
-    for module, render in ((TEXT, render_text), (REGEX, render_regex)):
+    for module, render in ((CASE, render_case), (TRIM, render_trim), (REGEX, render_regex)):
         source = module.read_text(encoding="utf-8")
         header, start, rest = source.partition(START)
         _, end, tail = rest.partition(END)

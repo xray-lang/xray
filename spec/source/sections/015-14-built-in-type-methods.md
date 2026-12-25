@@ -87,26 +87,43 @@ order: 015
 | `string.fromRune(r)` | 从一个 Unicode scalar 构造字符串 |
 | `string.fromUtf8(bytes)` | 复制并严格验证 `Slice<u8>`；非法 UTF-8 抛 `Utf8Error.InvalidUtf8` |
 | `string.fromUtf8Lossy(bytes)` | 复制 `Slice<u8>`，非法序列替换为 U+FFFD |
-| `string.join(parts, separator?)` | 拼接 `Array<string>` |
-| `contains(s)` | 是否包含子串 |
-| `indexOf(s, start?)` / `lastIndexOf(s)` | 返回 rune ordinal |
+| `contains(by)` | 是否包含子串或匹配 |
+| `count(by)` | 不重叠的出现次数 |
+| `indexOf(s, start?)` / `lastIndexOf(s)` | 返回 rune ordinal，没有时为 `null` |
 | `slice(start, end?)` | 按 rune ordinal 取得独立 string；须满足 `0 <= start <= end <= len(receiver)`，省略 end 使用 receiver 的长度；非法范围 panic E0433，消息为 `string slice range is invalid` |
 | `sliceBytes(start, end)` | 按 byte offset 切片；边界非法时抛 `StringSliceError.InvalidByteRange` |
-| `split(sep)` | 返回拥有式 `Array<string>`；保留首尾与连续空项，空分隔符抛 `StringPatternError.EmptyPattern` |
-| `replace(from, to)` / `replaceAll(from, to)` | 返回替换首个 / 全部不重叠匹配后的独立 string；未命中时内容不变，空的 `from` 抛 `StringPatternError.EmptyPattern` |
-| `repeat(n)` | 重复 |
+| `split(by, limit?)` | 以 `by` 为分隔的各段，类型为 `Array<string>`；保留首尾与连续空项 |
+| `replace(by, with)` / `replaceAll(by, with)` | 替换首个 / 全部不重叠出现后的独立 string；没有时内容不变 |
+| `find(by, offset?)` / `findAll(by, limit?)` / `matchWhole(by)` | 只接受 `Regex`，见 §14.14 |
+| `trim()` / `trimStart()` / `trimEnd()` | 去掉两端 / 开头 / 末尾的空白字符 |
+| `toLower()` / `toUpper()` | 按 Unicode 规则转换大小写，不使用 locale |
+| `padStart(length, padding?)` / `padEnd(length, padding?)` | 在开头 / 末尾重复 `padding`（默认一个空格），直到有 `length` 个字符；已经够长或 `padding` 为空时返回原内容 |
+| `reversed()` | 按 rune 反转 |
+| `repeat(n)` | 重复；`n <= 0` 时为空串 |
 | `startsWith(s)` / `endsWith(s)` | 前缀/后缀判断 |
 | `toString()` | 返回自身 |
 
 `len(s)` 读取已验证 UTF-8 的 Unicode scalar 计数并返回 i64，空串为 0，内嵌 NUL 计为一个 scalar。查询本身不分配；实参按普通表达式只求值一次，仍保留其求值、初始化和持有失败。`==`/`!=` 接受两个 string，按完整字节长度和内容比较，不依赖对象身份，不做大小写折叠或 Unicode 归一化；组合字符与预组合字符可以不相等。左右操作数按从左到右的值快照语义求值。普通无约束泛型不能借此获得字符串或 Lengthable 能力。
 
-`contains`、`startsWith`、`endsWith` 接受一个 string 并返回 bool，按完整 UTF-8 字节查询，不做大小写折叠或 Unicode 归一化，NUL 不终止匹配。空模式对任意字符串返回 true，非空模式对空字符串返回 false。接收者先求值并取得值快照，再求值模式，各一次；实参求值期间修改原变量不改变快照。查询本身不分配、不修改或转移输入，不引入挂起或语言异常；操作数求值及持有仍可失败。普通泛型必须在定义处具备相应能力。
+`contains`、`startsWith`、`endsWith` 以 string 查询时返回 bool，按完整 UTF-8 字节查询，不做大小写折叠或 Unicode 归一化，NUL 不终止匹配。空模式对任意字符串返回 true，非空模式对空字符串返回 false。接收者先求值并取得值快照，再求值模式，各一次；实参求值期间修改原变量不改变快照。查询本身不分配、不修改或转移输入，不引入挂起或语言异常；操作数求值及持有仍可失败。普通泛型必须在定义处具备相应能力。
 
-`indexOf(search, start?)` 的 start 是 rune 序号，省略为 0，合法范围为 `0..len(receiver)`（含两端）；负数或超界触发 bounds panic，不截断。查询返回从 start 开始的首个匹配的 rune 序号，未命中为 -1，空模式返回 start。`lastIndexOf(search)` 返回最后匹配的 rune 序号，未命中为 -1，空模式返回 `len(receiver)`。匹配按完整 UTF-8 字节，不归一化；rune 是 Unicode scalar，不是 grapheme。接收者、模式、start 按该顺序各求值一次并保留值快照。查询自身无分配、不挂起、不改变所有权；实参求值/持有失败照常传播。Unicode 坐标转换可能扫描前缀；连续查询不承诺恒定时间。
+`indexOf(search, start?)` 的 start 是 rune 序号，省略为 0，合法范围为 `0..len(receiver)`（含两端）；负数或超界触发 bounds panic，不截断。查询返回从 start 开始的首个匹配的 rune 序号，未命中为 `null`，空模式返回 start。`lastIndexOf(search)` 返回最后匹配的 rune 序号，未命中为 `null`，空模式返回 `len(receiver)`。匹配按完整 UTF-8 字节，不归一化；rune 是 Unicode scalar，不是 grapheme。接收者、模式、start 按该顺序各求值一次并保留值快照。查询自身无分配、不挂起、不改变所有权；实参求值/持有失败照常传播。Unicode 坐标转换可能扫描前缀；连续查询不承诺恒定时间。
+
+`contains`、`count`、`split`、`replace` 和 `replaceAll` 的 `by` 可以是 string，也可以是 `Regex`；是 string 时按文本原样查找。`by` 是 `Regex` 时，`replace` 和 `replaceAll` 的 `with` 还可以是 `fn(Regex.Match) -> string`，对每个匹配调用一次，返回值就是替换内容。`with` 是 string 时原样写入，其中没有特殊字符。实参的静态类型决定做哪一种查找；类型是联合时须先用 `is` 收窄，否则报 `E0352`。
+
+<!-- xr-source:example string-search-by-regex -->
+```xray @id=string-search-by-regex
+print("a,b;c".split(","))                        // ["a", "b;c"]
+print("a,b;c".split(re"[,;]", limit: 2))         // ["a", "b;c"]
+print("3 + 4".replaceAll(re"\d", (m) => "<" + m.text() + ">"))  // <3> + <4>
+```
+<!-- /xr-source -->
+
+`limit` 是段数的上限，最后一段是余下的全部文本；`null` 表示不限，`0` 或负数得到空数组。空的 `by` 是程序错误：`count`、`split`、`replace`、`replaceAll` 以 E0445 panic。拼接已有的各段使用 `Array<string>` 的 `join(separator?)`。
 
 string 的 `<`、`<=`、`>`、`>=` 比较完整显式长度的 UTF-8 无符号字节字典序；嵌入 NUL 参与比较，相同前缀后较短字符串较小。不使用 locale、归一化或 grapheme 排序。
 
-string 不支持整数下标或 slice operator；显式使用 `s.runes().nth(i)`、`s.bytes()[i]` 或 `s.slice(start, end)`。字符串拼接使用 `+`；大小写、去空白、填充和反转等 Unicode 文本操作属于 `text` 模块。
+string 不支持整数下标或 slice operator；显式使用 `s.runes().nth(i)`、`s.bytes()[i]` 或 `s.slice(start, end)`。字符串拼接使用 `+`。
 
 ### 14.6 `Array<u8>`
 
@@ -353,21 +370,32 @@ print(len(empty))           // 0
 
 ### 14.14 `Regex`
 
-`regex.compile(pattern, flags?)` 编译一个模式，返回 `Regex`；模式或标志有错时抛出 `RegexError`。`Regex` 不可变，任务之间可以共享。标志是字母：`i` 忽略大小写，`m` 让 `^`、`$` 匹配每一行，`s` 让点号匹配换行，`U` 交换带 `?` 与不带 `?` 的量词。
+`Regex` 是编译好的模式，不需要导入。模式写在源码里时用字面量 `re"..."`（§1.6.7），由编译器检查；运行时才知道的模式用 `Regex(pattern, flags?)` 构造，模式或标志有错时抛出 `RegexError`。`Regex` 不可变，任务之间可以共享；`pattern`、`flags` 是构造时的文本。`Regex.escape(text)` 返回只匹配 `text` 本身的模式。标志是字母：`i` 忽略大小写，`m` 让 `^`、`$` 匹配每一行，`s` 让点号匹配换行，`U` 交换带 `?` 与不带 `?` 的量词。
+
+匹配用 string 的方法，接收者是被搜索的文本：
 
 | 方法 | 说明 |
 |--|--|
-| `test(text)` | 是否有匹配 |
-| `count(text)` | 匹配的个数 |
-| `find(text, offset?)` | 从字节位置 `offset` 起的首个匹配，没有时为 `null` |
-| `fullFind(text)` | 覆盖整段文本的匹配，没有时为 `null` |
-| `findAll(text, limit?)` | 从左到右互不重叠的所有匹配 |
-| `replace(text, by)` / `replaceAll(text, by)` | 替换首个匹配 / 所有匹配 |
-| `split(text, limit?)` | 以匹配为分隔的各段 |
+| `text.contains(by)` | 是否有匹配 |
+| `text.count(by)` | 匹配的个数 |
+| `text.find(by, offset?)` | 从字节位置 `offset` 起的首个匹配，类型为 `Regex.Match?` |
+| `text.matchWhole(by)` | 覆盖整段文本的匹配，类型为 `Regex.Match?` |
+| `text.findAll(by, limit?)` | 从左到右互不重叠的所有匹配，类型为 `Array<Regex.Match>` |
+| `text.replace(by, with)` / `text.replaceAll(by, with)` | 替换首个匹配 / 所有匹配 |
+| `text.split(by, limit?)` | 以匹配为分隔的各段；空匹配不分隔 |
 
-`limit` 是结果个数的上限，`null` 表示不限。替换文本中，`$1` 与 `${1}` 代表分组，`$0` 代表整个匹配，`$$` 代表 `$`；分组不存在或 `${` 没有闭合时抛出 `RegexError.Replacement`。在普通字符串字面量里 `${1}` 须写成 `\${1}`。
+`limit` 是结果个数的上限，`null` 表示不限。替换内容要用到分组时，`with` 传函数：
 
-`RegexMatch` 有字段 `start`、`end`，是被搜索文本中的字节位置；`text()` 返回匹配的文本，`group(index)` 返回分组的文本，没有参与匹配的分组为 `null`，`groupCount()` 返回分组个数。
+<!-- xr-source:example regex-replace-groups -->
+```xray @id=regex-replace-groups
+const day = re"(\d+)-(\d+)"
+print("12-25".replace(day, (m) => m.group(2)! + "/" + m.group(1)!))  // 25/12
+```
+<!-- /xr-source -->
+
+`Regex.Match` 有字段 `start`、`end`，是被搜索文本中的字节位置；`text()` 返回匹配的文本，`group(index)` 返回分组的文本，没有参与匹配的分组和模式中不存在的分组为 `null`，`groupCount()` 返回分组个数。
+
+`RegexError.Pattern` 有字段 `message` 和 `position`，后者是出错处在模式中的字节位置；`RegexError.Flag` 的字段 `flag` 是不认识的那个标志。
 
 起点最靠左的匹配优先；起点相同时，按书写顺序取第一个能成功的备选分支，因此 `a|ab` 在 `"ab"` 中匹配 `a`。
 
@@ -499,26 +527,43 @@ Both methods prepare a private owned candidate: reverse reverses the element ord
 | `string.fromRune(r)` | constructs a string from one Unicode scalar |
 | `string.fromUtf8(bytes)` | copies and strictly validates a `Slice<u8>`; invalid UTF-8 throws `Utf8Error.InvalidUtf8` |
 | `string.fromUtf8Lossy(bytes)` | copies a `Slice<u8>`, replacing invalid sequences with U+FFFD |
-| `string.join(parts, separator?)` | joins an `Array<string>` |
-| `contains(s)` | substring containment test |
-| `indexOf(s, start?)` / `lastIndexOf(s)` | return rune ordinals |
+| `contains(by)` | whether a substring or a match is present |
+| `count(by)` | number of places, none overlapping another |
+| `indexOf(s, start?)` / `lastIndexOf(s)` | return a rune ordinal, or `null` when there is none |
 | `slice(start, end?)` | independent rune-ordinal slice; requires `0 <= start <= end <= len(receiver)`, with omitted end using the receiver length; an invalid range panics with E0433 and message `string slice range is invalid` |
 | `sliceBytes(start, end)` | slice by byte offset; invalid boundaries throw `StringSliceError.InvalidByteRange` |
-| `split(sep)` | Return owned `Array<string>`, preserving leading/trailing/adjacent empty fields; an empty separator throws `StringPatternError.EmptyPattern` |
-| `replace(from, to)` / `replaceAll(from, to)` | Return an owned string with the first / every non-overlapping match replaced; the content is unchanged without a match, and an empty `from` throws `StringPatternError.EmptyPattern` |
-| `repeat(n)` | repeat |
+| `split(by, limit?)` | the parts between the places of `by`, as an `Array<string>` that keeps leading, trailing and adjacent empty parts |
+| `replace(by, with)` / `replaceAll(by, with)` | an owned string with the first / every non-overlapping place replaced; the content is unchanged when there is none |
+| `find(by, offset?)` / `findAll(by, limit?)` / `matchWhole(by)` | accept only a `Regex`, see §14.14 |
+| `trim()` / `trimStart()` / `trimEnd()` | without the white space at both ends / the start / the end |
+| `toLower()` / `toUpper()` | convert case by the Unicode rules, without a locale |
+| `padStart(length, padding?)` / `padEnd(length, padding?)` | repeat `padding`, one space by default, at the start / the end up to `length` characters; text that is long enough and an empty `padding` change nothing |
+| `reversed()` | the runes in reverse order |
+| `repeat(n)` | repeat; empty when `n <= 0` |
 | `startsWith(s)` / `endsWith(s)` | prefix/suffix check |
 | `toString()` | return self |
 
 `len(s)` reads the cached Unicode scalar count of validated UTF-8 and returns i64; the empty string has length zero and embedded NUL counts as one scalar. The query itself does not allocate; its argument evaluates exactly once with ordinary evaluation, initialization and retention failures. `==`/`!=` require two strings and compare their full byte lengths and contents, independently of object identity, with no case folding or Unicode normalization. Combining and precomposed sequences can differ. Operands evaluate left to right as value snapshots. These operations grant no string or Lengthable capability to an unconstrained generic definition.
 
-`contains`, `startsWith`, and `endsWith` accept one string and return bool over complete UTF-8 bytes, without case folding or normalization; NUL does not end matching. Empty patterns match every string; nonempty patterns do not match empty strings. The receiver evaluates once into a value snapshot before the pattern evaluates once; changing the original variable during argument evaluation cannot change the snapshot. Queries allocate nothing, do not mutate or transfer inputs, and introduce no suspension or language exception; operand evaluation and retention can still fail. Generic definitions must have the required capability when checked.
+`contains`, `startsWith`, and `endsWith` with a string return bool over complete UTF-8 bytes, without case folding or normalization; NUL does not end matching. Empty patterns match every string; nonempty patterns do not match empty strings. The receiver evaluates once into a value snapshot before the pattern evaluates once; changing the original variable during argument evaluation cannot change the snapshot. Queries allocate nothing, do not mutate or transfer inputs, and introduce no suspension or language exception; operand evaluation and retention can still fail. Generic definitions must have the required capability when checked.
 
-`indexOf(search, start?)` takes a rune ordinal start, defaulting to 0, in the inclusive range `0..len(receiver)`; negative or excessive starts cause a bounds panic without clamping. It returns the first matching rune ordinal at or after start, -1 for no match, and start for an empty pattern. `lastIndexOf(search)` returns the last matching rune ordinal, -1 for no match, and `len(receiver)` for an empty pattern. Matching uses complete UTF-8 bytes without normalization; runes are Unicode scalars, not graphemes. Receiver, pattern and start are evaluated once in that order with value snapshots. The query allocates nothing, does not suspend or change ownership; argument evaluation and retention failures still propagate. Unicode coordinate conversion may scan a prefix; repeated queries have no constant-time guarantee.
+`indexOf(search, start?)` takes a rune ordinal start, defaulting to 0, in the inclusive range `0..len(receiver)`; negative or excessive starts cause a bounds panic without clamping. It returns the first matching rune ordinal at or after start, `null` for no match, and start for an empty pattern. `lastIndexOf(search)` returns the last matching rune ordinal, `null` for no match, and `len(receiver)` for an empty pattern. Matching uses complete UTF-8 bytes without normalization; runes are Unicode scalars, not graphemes. Receiver, pattern and start are evaluated once in that order with value snapshots. The query allocates nothing, does not suspend or change ownership; argument evaluation and retention failures still propagate. Unicode coordinate conversion may scan a prefix; repeated queries have no constant-time guarantee.
+
+The `by` of `contains`, `count`, `split`, `replace` and `replaceAll` is a string or a `Regex`; a string is searched for as it is written. With a `Regex`, the `with` of `replace` and `replaceAll` may also be a `fn(Regex.Match) -> string`, which is called once for each match and returns the text to put there. A string `with` is written as it is and has no special characters. The static type of the argument decides which search runs; an argument whose type is a union must be narrowed with `is` first and otherwise reports `E0352`.
+
+<!-- xr-source:example string-search-by-regex -->
+```xray @id=string-search-by-regex
+print("a,b;c".split(","))                        // ["a", "b;c"]
+print("a,b;c".split(re"[,;]", limit: 2))         // ["a", "b;c"]
+print("3 + 4".replaceAll(re"\d", (m) => "<" + m.text() + ">"))  // <3> + <4>
+```
+<!-- /xr-source -->
+
+`limit` is the largest number of parts, and the last part holds the rest of the text; `null` means no limit, and zero or a negative number gives an empty array. An empty `by` is a mistake in the program: `count`, `split`, `replace` and `replaceAll` panic with E0445. Existing parts are put together with `join(separator?)` of `Array<string>`.
 
 String `<`, `<=`, `>` and `>=` compare the complete explicitly sized UTF-8 values in unsigned byte lexicographic order. Embedded NUL participates; after an equal prefix the shorter string is smaller. No locale, normalization or grapheme ordering applies.
 
-Strings do not support integer indexing or the slice operator; use `s.runes().nth(i)`, `s.bytes()[i]`, or `s.slice(start, end)` explicitly. Concatenation uses `+`; Unicode text transforms such as case conversion, trimming, padding, and reversal belong to the `text` module.
+Strings do not support integer indexing or the slice operator; use `s.runes().nth(i)`, `s.bytes()[i]`, or `s.slice(start, end)` explicitly. Concatenation uses `+`.
 
 ### 14.6 `Array<u8>`
 
@@ -758,21 +803,32 @@ The `datetime` module provides factory functions through `import datetime`: `now
 
 ### 14.14 `Regex`
 
-`regex.compile(pattern, flags?)` compiles a pattern into a `Regex` and throws `RegexError` for a wrong pattern or flag. A `Regex` never changes, so tasks may share it. The flags are letters: `i` ignores case, `m` lets `^` and `$` match at every line, `s` lets a dot match a newline, and `U` swaps the meaning of a quantifier with and without `?`.
+A `Regex` is a compiled pattern and needs no import. A pattern in the source is a literal, `re"..."` (§1.6.7), which the compiler checks; a pattern that is known only at runtime is made with `Regex(pattern, flags?)`, which throws `RegexError` for a wrong pattern or flag. A `Regex` never changes, so tasks may share it; `pattern` and `flags` hold the text it was made from. `Regex.escape(text)` returns a pattern that matches only `text` itself. The flags are letters: `i` ignores case, `m` lets `^` and `$` match at every line, `s` lets a dot match a newline, and `U` swaps the meaning of a quantifier with and without `?`.
+
+Matching is done by members of string, whose receiver is the searched text:
 
 | Method | Description |
 |--|--|
-| `test(text)` | whether there is a match |
-| `count(text)` | number of matches |
-| `find(text, offset?)` | first match at or after the byte position `offset`, or `null` |
-| `fullFind(text)` | match that covers the whole text, or `null` |
-| `findAll(text, limit?)` | all matches from left to right, none overlapping another |
-| `replace(text, by)` / `replaceAll(text, by)` | replace the first match / every match |
-| `split(text, limit?)` | the parts between the matches |
+| `text.contains(by)` | whether there is a match |
+| `text.count(by)` | number of matches |
+| `text.find(by, offset?)` | first match at or after the byte position `offset`, a `Regex.Match?` |
+| `text.matchWhole(by)` | match that covers the whole text, a `Regex.Match?` |
+| `text.findAll(by, limit?)` | all matches from left to right, none overlapping another, an `Array<Regex.Match>` |
+| `text.replace(by, with)` / `text.replaceAll(by, with)` | replace the first match / every match |
+| `text.split(by, limit?)` | the parts between the matches; an empty match does not split |
 
-`limit` is the largest number of results, and `null` means no limit. In a replacement, `$1` and `${1}` stand for a group, `$0` for the whole match, and `$$` for `$`; a group that does not exist or an unclosed `${` throws `RegexError.Replacement`. An ordinary string literal spells `${1}` as `\${1}`.
+`limit` is the largest number of results, and `null` means no limit. A replacement that needs the groups is a function:
 
-A `RegexMatch` has the fields `start` and `end`, byte positions in the searched text; `text()` returns the matched text, `group(index)` the text of a group, or `null` for a group that took no part, and `groupCount()` the number of groups.
+<!-- xr-source:example regex-replace-groups -->
+```xray @id=regex-replace-groups
+const day = re"(\d+)-(\d+)"
+print("12-25".replace(day, (m) => m.group(2)! + "/" + m.group(1)!))  // 25/12
+```
+<!-- /xr-source -->
+
+A `Regex.Match` has the fields `start` and `end`, byte positions in the searched text; `text()` returns the matched text, `group(index)` the text of a group, or `null` for a group that took no part or that the pattern does not have, and `groupCount()` the number of groups.
+
+`RegexError.Pattern` has the fields `message` and `position`, the byte position of the mistake in the pattern; the field `flag` of `RegexError.Flag` is the flag that is not known.
 
 The leftmost match wins. Among matches with the same start, the first alternative as written that succeeds wins, so `a|ab` matches `a` in `"ab"`.
 

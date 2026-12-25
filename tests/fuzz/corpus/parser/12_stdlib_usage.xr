@@ -50,13 +50,12 @@ let minute = dt.minute()
 let second = dt.second()
 let formatted = dt.format("YYYY-MM-DD HH:mm:ss")
 let parsed = datetime.parse("2024-01-15 10:30:00", "YYYY-MM-DD HH:mm:ss")
-// Regex module
-import regex
-let pattern = regex.compile("\d+")
-let matches = pattern.test("abc123def")
-let found = pattern.find("abc123def")
-let all = pattern.findAll("a1b2c3")
-let replaced_regex = pattern.replace("abc123def", "XXX")
+// Regular expressions
+let pattern = Regex("\\d+")
+let matches = "abc123def".contains(pattern)
+let found = "abc123def".find(re"\d+")
+let all = "a1b2c3".findAll(pattern, limit: 2)
+let replaced_regex = "abc123def".replace(re"\d+", "XXX")
 // Crypto module
 import crypto
 let hash = crypto.sha256("hello world")

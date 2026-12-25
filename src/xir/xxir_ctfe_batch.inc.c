@@ -22,7 +22,8 @@ static XrXirCtfeStatus ctfe_batch_received(const XirCtfeBatchRequest *request,
     uint64_t bytes=(uint64_t)request->count*sizeof(*output);
     if (bytes>SIZE_MAX) return XR_XIR_CTFE_OVERFLOW;
     for (uint32_t i=0;i<request->count;++i)
-        if (output[i].type || output[i].reserved || output[i].payload) return XR_XIR_CTFE_BAD_ARGUMENT;
+        if (output[i].type || output[i].reserved || output[i].payload ||
+            (request->steps && request->steps[i]>XR_XIR_CTFE_LITERAL_STEPS)) return XR_XIR_CTFE_BAD_ARGUMENT;
     XrXirCtfeStatus status=ctfe_control_poll(control);
     if (status!=XR_XIR_CTFE_OK) return status;
     if (XR_XIR_PARANOID)
@@ -33,6 +34,7 @@ static XrXirCtfeStatus ctfe_batch_received(const XirCtfeBatchRequest *request,
 
         XrXirCtfeCallRequest call={.evaluation={.artifact=artifact,.function=request->functions[i],
             .target=request->target,.limits=request->limits,.control=control},.call_depth=request->call_depth};
+        if (request->steps) call.evaluation.limits.steps=request->steps[i];
         memcpy(call.evaluation.checked_identity,request->checked_identity,32);
         bool owned=false;XrXirCellProvenance *cells=NULL;void *closure=NULL;
         status=ctfe_call_prepare_received(&call,frame_scope,&owned,&cells,&closure);

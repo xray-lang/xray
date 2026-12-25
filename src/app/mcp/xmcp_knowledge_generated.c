@@ -1079,34 +1079,6 @@ static const XmcpGeneratedStdlibSymbol _symbols_path[] = {
     {.name = "splitList", .signature = "(text: string): Array<Path>", .summary = "",},
 };
 
-static const XmcpGeneratedStdlibSymbol _symbols_regex[] = {
-    {.name = "Regex", .signature = "Regex", .summary = "",},
-    {.name = "Regex.count", .signature = "(text: string): i64", .summary = "",},
-    {.name = "Regex.find", .signature = "(text: string, offset: i64 = 0): RegexMatch?", .summary = "",},
-    {.name = "Regex.findAll", .signature = "(text: string, limit: i64? = null): Array<RegexMatch>", .summary = "",},
-    {.name = "Regex.flags", .signature = ": string", .summary = "",},
-    {.name = "Regex.fullFind", .signature = "(text: string): RegexMatch?", .summary = "",},
-    {.name = "Regex.init", .signature = "(pattern: string, flags: string, image: RxImage): ()", .summary = "",},
-    {.name = "Regex.pattern", .signature = ": string", .summary = "",},
-    {.name = "Regex.replace", .signature = "(text: string, by: string) throws(RegexError): string", .summary = "",},
-    {.name = "Regex.replaceAll", .signature = "(text: string, by: string) throws(RegexError): string", .summary = "",},
-    {.name = "Regex.split", .signature = "(text: string, limit: i64? = null): Array<string>", .summary = "",},
-    {.name = "Regex.test", .signature = "(text: string): bool", .summary = "",},
-    {.name = "RegexError", .signature = "enum RegexError", .summary = "",},
-    {.name = "RegexError.Flag", .signature = "RegexError.Flag { flag: string }", .summary = "Enum variant",},
-    {.name = "RegexError.Pattern", .signature = "RegexError.Pattern { message: string, position: i64 }", .summary = "Enum variant",},
-    {.name = "RegexError.Replacement", .signature = "RegexError.Replacement { message: string, position: i64 }", .summary = "Enum variant",},
-    {.name = "RegexMatch", .signature = "RegexMatch", .summary = "",},
-    {.name = "RegexMatch.end", .signature = ": i64", .summary = "",},
-    {.name = "RegexMatch.group", .signature = "(index: i64): string?", .summary = "",},
-    {.name = "RegexMatch.groupCount", .signature = "(): i64", .summary = "",},
-    {.name = "RegexMatch.init", .signature = "(source: string, ranges: RxRanges): ()", .summary = "",},
-    {.name = "RegexMatch.start", .signature = ": i64", .summary = "",},
-    {.name = "RegexMatch.text", .signature = "(): string", .summary = "",},
-    {.name = "compile", .signature = "(pattern: string, flags: string = \"\") throws(RegexError): Regex", .summary = "",},
-    {.name = "escape", .signature = "(text: string): string", .summary = "",},
-};
-
 static const XmcpGeneratedStdlibSymbol _symbols_runtime[] = {
     {.name = "liveBytes", .signature = "(): i64", .summary = "",},
     {.name = "liveHandles", .signature = "(): i64", .summary = "",},
@@ -1228,18 +1200,6 @@ static const XmcpGeneratedStdlibSymbol _symbols_sys[] = {
     {.name = "onSignal", .signature = "(signal: Signal, handler: escaping fn()): bool", .summary = "",},
     {.name = "pinToCpu", .signature = "(cpu: i64): bool", .summary = "",},
     {.name = "threadYield", .signature = "(): ()", .summary = "",},
-};
-
-static const XmcpGeneratedStdlibSymbol _symbols_text[] = {
-    {.name = "lower", .signature = "(value: string): string", .summary = "",},
-    {.name = "padEnd", .signature = "(value: string, targetLength: i64, padding: string = \" \"): string", .summary = "",},
-    {.name = "padStart", .signature = "(value: string, targetLength: i64, padding: string = \" \"): string", .summary = "",},
-    {.name = "reverseRunes", .signature = "(value: string): string", .summary = "",},
-    {.name = "translate", .signature = "(value: string, table: Map<string, string>): string", .summary = "",},
-    {.name = "trim", .signature = "(value: string): string", .summary = "",},
-    {.name = "trimEnd", .signature = "(value: string): string", .summary = "",},
-    {.name = "trimStart", .signature = "(value: string): string", .summary = "",},
-    {.name = "upper", .signature = "(value: string): string", .summary = "",},
 };
 
 static const XmcpGeneratedStdlibSymbol _symbols_time[] = {
@@ -1790,7 +1750,8 @@ XR_DATADEF const XmcpGeneratedTopic xmcp_generated_topics[] = {
         .aliases_csv = "strings,string_methods,interpolation,template",
         .body =
             "[Language reference](#165-\xe5\xad\x97\xe7\xac\xa6\xe4\xb8\xb2\xe5\xad\x97\xe9\x9d\xa2\xe9\x87\x8f)\n" "\n" "## String\n" "\n" "### Quoted literals\n" "Use no prefix / `r` for valid UTF-8 strings, `b/br` for `[u8; L]`, and `c/cr` for `[u8; L+1]` with an appended NUL. `r/br/cr` preserve backslashes; interpolation remains enabled only for no prefix / `r`.\n" "```xray\n" "var card = r\"\"\"\n" "<div class=\"card\">\n" "  ${title}\n" "</div>\n" "\"\"\"\n" "```\n" "```xray\n" "var path = br\"C:\\\\raw\\\\path\"\n" "var asset = cr\"asset-name\"\n" "```\n" "One quote is single-line inline form, two quotes encode an empty payload, and three or more quotes form a block. A block opener is followed immediately by a newline; its exact-count closer occupies its own line. Increase the quote count when a quote-only payload line would collide.\n" "\n" "### String interpolation\n" "```xray\n" "var greeting = \"Hello, ${name}! Age: ${user.age + 1}\"\n" "```\n"
-            "Note: `${...}` is scanned as an expression, so nested strings may use the same quote as the outer template.\n" "\n" "### Slicing\n" "```xray\n" "arr[1:4]                // elements [1, 4)\n" "arr[:3]                 // first 3\n" "arr[2:]                 // from index 2 to the end\n" "arr[:]                  // full-length view (not a copy)\n" "var view: Slice<i64> = arr[1:4]\n" "```\n" "\n" "### Common methods\n" "- `len(s)` counts Unicode scalars; `len(s.bytes())` counts UTF-8 bytes\n" "- `s.startsWith(prefix)` / `s.endsWith(suffix)`\n" "- `s.indexOf(sub)` / `s.contains(sub)`\n" "- `s.slice(start, end)` / `try s.split(sep)` / `s.replace(old, new)`; split preserves empty fields and throws `StringPatternError.EmptyPattern` for an empty separator\n" "",
+            "Note: `${...}` is scanned as an expression, so nested strings may use the same quote as the outer template.\n" "\n" "### Slicing\n" "```xray\n" "arr[1:4]                // elements [1, 4)\n" "arr[:3]                 // first 3\n" "arr[2:]                 // from index 2 to the end\n" "arr[:]                  // full-length view (not a copy)\n" "var view: Slice<i64> = arr[1:4]\n" "```\n" "\n" "### Common methods\n" "- `len(s)` counts Unicode scalars; `len(s.bytes())` counts UTF-8 bytes\n" "- `s.startsWith(prefix)` / `s.endsWith(suffix)`\n" "- `s.contains(by)` / `s.count(by)` / `s.split(by, limit?)` / `s.replace(by, with)` / `s.replaceAll(by, with)`; `by` is a string or a `Regex`, and an empty string `by` panics\n" "- `s.indexOf(sub)` / `s.lastIndexOf(sub)` give a character position, or `null` when there is none\n" "- `s.slice(start, end)`\n"
+            "- `s.trim()` / `s.trimStart()` / `s.trimEnd()`, `s.toUpper()` / `s.toLower()`, `s.padStart(length, padding?)` / `s.padEnd(length, padding?)`, `s.reversed()`, `s.repeat(n)`\n" "- `parts.join(separator)` puts an `Array<string>` together\n" "\n" "### Regular expressions\n" "- `re\"\\d+\"` is a `Regex` that the compiler checks; `Regex(pattern, flags?)` makes one at runtime and throws `RegexError`. Neither needs an import\n" "- `s.find(by, offset?)` gives a `Regex.Match?`, `s.matchWhole(by)` a match of all the text, `s.findAll(by, limit?)` an `Array<Regex.Match>`\n" "- `m.text()`, `m.group(1)`, `m.start`, `m.end` read a match; `start` and `end` are byte positions\n" "- `s.replaceAll(by, (m) => ...)` makes each replacement from its match; a string replacement has no special characters\n" "- `Regex.escape(text)` returns a pattern for `text` itself\n" "",
     },
     {
         .id = "struct",
@@ -2075,15 +2036,6 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
         .symbol_count = (int)(sizeof(_symbols_path) / sizeof(_symbols_path[0])),
     },
     {
-        .module = "regex",
-        .summary = "Regular expressions",
-        .body =
-            "# regex module\n" "\n" "Regular expressions.\n" "\n" "Usage: `import regex` then call `regex.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `Regex` | `Regex` |  |\n" "| `Regex.count` | `(text: string): i64` |  |\n" "| `Regex.find` | `(text: string, offset: i64 = 0): RegexMatch?` |  |\n" "| `Regex.findAll` | `(text: string, limit: i64? = null): Array<RegexMatch>` |  |\n" "| `Regex.flags` | `: string` |  |\n" "| `Regex.fullFind` | `(text: string): RegexMatch?` |  |\n" "| `Regex.init` | `(pattern: string, flags: string, image: RxImage): ()` |  |\n" "| `Regex.pattern` | `: string` |  |\n" "| `Regex.replace` | `(text: string, by: string) throws(RegexError): string` |  |\n" "| `Regex.replaceAll` | `(text: string, by: string) throws(RegexError): string` |  |\n" "| `Regex.split` | `(text: string, limit: i64? = null): Array<string>` |  |\n" "| `Regex.test` | `(text: string): bool` |  |\n" "| `regex.RegexError` | `enum RegexError` |  |\n"
-            "| `regex.RegexError.Flag` | `RegexError.Flag { flag: string }` | Enum variant |\n" "| `regex.RegexError.Pattern` | `RegexError.Pattern { message: string, position: i64 }` | Enum variant |\n" "| `regex.RegexError.Replacement` | `RegexError.Replacement { message: string, position: i64 }` | Enum variant |\n" "| `RegexMatch` | `RegexMatch` |  |\n" "| `RegexMatch.end` | `: i64` |  |\n" "| `RegexMatch.group` | `(index: i64): string?` |  |\n" "| `RegexMatch.groupCount` | `(): i64` |  |\n" "| `RegexMatch.init` | `(source: string, ranges: RxRanges): ()` |  |\n" "| `RegexMatch.start` | `: i64` |  |\n" "| `RegexMatch.text` | `(): string` |  |\n" "| `regex.compile` | `(pattern: string, flags: string = \"\") throws(RegexError): Regex` |  |\n" "| `regex.escape` | `(text: string): string` |  |\n" "",
-        .symbols = _symbols_regex,
-        .symbol_count = (int)(sizeof(_symbols_regex) / sizeof(_symbols_regex[0])),
-    },
-    {
         .module = "runtime",
         .summary = "Live-value and open-handle counters",
         .body =
@@ -2112,15 +2064,6 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
             "| `OsOnce.call` | `(body: nosuspend fn()): ()` |  |\n" "| `OsOnce.init` | `(): ()` |  |\n" "| `OsRwLock` | `OsRwLock` |  |\n" "| `OsRwLock.init` | `(): ()` |  |\n" "| `OsRwLock.read` | `(body: nosuspend fn()): ()` |  |\n" "| `OsRwLock.write` | `(body: nosuspend fn()): ()` |  |\n" "| `ThreadLocal` | `ThreadLocal` |  |\n" "| `ThreadLocal.get` | `() throws(E \\| ThreadLocalError): T` |  |\n" "| `ThreadLocal.init` | `(init: escaping nosuspend fn() throws(E) -> T): ()` |  |\n" "| `ThreadLocal.set` | `(value: T): ()` |  |\n" "| `sys.ThreadLocalError` | `enum ThreadLocalError` |  |\n" "| `sys.ThreadLocalError.RecursiveInit` | `ThreadLocalError.RecursiveInit` | Enum variant |\n" "| `sys.onSignal` | `(signal: Signal, handler: escaping fn()): bool` |  |\n" "| `sys.pinToCpu` | `(cpu: i64): bool` |  |\n" "| `sys.threadYield` | `(): ()` |  |\n" "",
         .symbols = _symbols_sys,
         .symbol_count = (int)(sizeof(_symbols_sys) / sizeof(_symbols_sys[0])),
-    },
-    {
-        .module = "text",
-        .summary = "Explicit Unicode text transformations",
-        .body =
-            "# text module\n" "\n" "Explicit Unicode text transformations for Xray strings.\n" "\n" "Usage: `import text` then call `text.function()`.\n" "\n" "### Functions\n" "- `text.lower(value)` / `text.upper(value)`\n" "- `text.trim(value)` / `text.trimStart(value)` / `text.trimEnd(value)`\n" "- `text.reverseRunes(value)`\n" "- `text.padStart(value, targetLength, padding?)` / `text.padEnd(value, targetLength, padding?)`\n" "- `text.translate(value, table)`\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `text.lower` | `(value: string): string` |  |\n" "| `text.padEnd` | `(value: string, targetLength: i64, padding: string = \" \"): string` |  |\n" "| `text.padStart` | `(value: string, targetLength: i64, padding: string = \" \"): string` |  |\n" "| `text.reverseRunes` | `(value: string): string` |  |\n" "| `text.translate` | `(value: string, table: Map<string, string>): string` |  |\n" "| `text.trim` | `(value: string): string` |  |\n"
-            "| `text.trimEnd` | `(value: string): string` |  |\n" "| `text.trimStart` | `(value: string): string` |  |\n" "| `text.upper` | `(value: string): string` |  |\n" "",
-        .symbols = _symbols_text,
-        .symbol_count = (int)(sizeof(_symbols_text) / sizeof(_symbols_text[0])),
     },
     {
         .module = "time",
@@ -2196,7 +2139,7 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
         .symbol_count = (int)(sizeof(_symbols_yaml) / sizeof(_symbols_yaml[0])),
     },
 };
-XR_DATADEF const int xmcp_generated_stdlib_count = 31;
+XR_DATADEF const int xmcp_generated_stdlib_count = 29;
 
 XR_DATADEF const char xmcp_generated_cheatsheet[] =
     "# Xray Language Cheatsheet\n" "\n" "## Basics\n" "```xray\n" "var x = 1                         // type inferred as i64\n" "var name: string = \"Alice\"        // explicit type\n" "var count: i64                    // no initializer: zero value used\n" "var maybeName: string?            // OK: defaults to null\n" "var empty: string = \"\"            // string requires an explicit initializer\n" "```\n" "```xray\n" "const PI = 3.14159\n" "const MAX_LEN: i64 = 1024\n" "```\n" "```xray\n" "fn add(a: i64, b: i64) -> i64 {\n" "    return a + b\n" "}\n" "\n" "fn greet(name: string) -> () {         // explicit Unit\n" "    print(\"Hi ${name}\")\n" "}\n" "\n" "fn echo(x: i64) {                       // omitted return type = ()\n" "    print(x)\n" "}\n" "```\n" "```xray\n" "// \xe2\x94\x80\xe2\x94\x80 Arrow lambda: each parameter may be annotated or inferred independently \xe2\x94\x80\xe2\x94\x80\n" "arr.map(x => x * 2)\n" "var add = (x: i64, y) => x + y\n" "\n"
@@ -2226,6 +2169,6 @@ XR_DATADEF const char xmcp_generated_concurrency[] =
 
 XR_DATADEF const char xmcp_generated_stdlib_list[] =
     "# Xray Standard Library Modules\n" "\n" "| Module | Description |\n" "|--------|-------------|\n" "| `base64` | Base64 encoding/decoding |\n" "| `cluster` | Distributed cluster communication |\n" "| `compress` | Compression/decompression and checksums |\n" "| `crypto` | Cryptographic hashing, encryption, randomness, and constant-time comparison |\n" "| `csv` | CSV parsing and generation |\n" "| `datetime` | Date and time manipulation |\n" "| `encoding` | Character encoding conversion |\n" "| `http` | HTTP/1.x client/server, REST API, and routing |\n" "| `http2` | HTTP/2 capability and typed request transport |\n" "| `io` | File I/O operations |\n" "| `log` | Structured logging system |\n" "| `math` | Mathematical functions |\n" "| `mem` | Raw memory, Buffer, page allocation, volatile access, and memory primitives |\n" "| `net` | TCP/UDP/TLS networking |\n" "| `os` | Operating system interface |\n" "| `parallel` | Structured CPU data-parallel operations |\n" "| `path` | File path manipulation |\n"
-    "| `regex` | Regular expressions |\n" "| `runtime` | Runtime and heap introspection |\n" "| `sync` | Coroutine-domain synchronization primitives |\n" "| `sys` | OS-thread-domain system primitives |\n" "| `time` | Time, timers, sleep |\n" "| `toml` | TOML configuration parsing |\n" "| `url` | URL parsing and construction |\n" "| `ws` | WebSocket client and server |\n" "| `xml` | XML parsing |\n" "| `yaml` | YAML parsing |\n" "\n" "Usage: `import <module>` then call `module.function()`. All listed modules ship in the Xray standard-library installation unit.\n" "\n" "The prelude `JSON` namespace exposes `JSON.parse<T>()`, `JSON.parseObject()`, `JSON.value()`, and `JSON.stringify()` without an import; it is not an importable module or a value type.\n" "";
+    "| `runtime` | Runtime and heap introspection |\n" "| `sync` | Coroutine-domain synchronization primitives |\n" "| `sys` | OS-thread-domain system primitives |\n" "| `time` | Time, timers, sleep |\n" "| `toml` | TOML configuration parsing |\n" "| `url` | URL parsing and construction |\n" "| `ws` | WebSocket client and server |\n" "| `xml` | XML parsing |\n" "| `yaml` | YAML parsing |\n" "\n" "Usage: `import <module>` then call `module.function()`. All listed modules ship in the Xray standard-library installation unit.\n" "\n" "The prelude `JSON` namespace exposes `JSON.parse<T>()`, `JSON.parseObject()`, `JSON.value()`, and `JSON.stringify()` without an import; it is not an importable module or a value type.\n" "";
 
 // clang-format on

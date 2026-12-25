@@ -188,7 +188,7 @@ class StringBaselineTests(unittest.TestCase):
     def test_default_benchmarks_exclude_string(self):
         self.assertEqual(BASELINE.DEFAULT_BENCHES,
                          ("fib(32)", "loop 10M", "loop 100M", "mandelbrot", "print(1)",
-                          "import regex; print(1)"))
+                          "regex literal; print(1)"))
         self.assertEqual(BASELINE.BENCH_LABELS["string-append"], "String append")
 
     def test_workloads_append_and_print_length(self):

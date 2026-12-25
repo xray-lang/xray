@@ -629,7 +629,7 @@ var decimal = re"\d+\.\d+"
 - `re` 后面紧跟双引号时识别为正则字面量；其他位置的 `re` 是普通标识符。
 - 内容是合法 UTF-8，按 raw 规则保留反斜杠，不解释字符串转义，也不进行 `${...}` 插值。inline / block 引号、物理换行及缩进裁剪规则与 §1.6.5 的 raw 引号形式相同。
 - 标志写在正则内容内部：`(?i)` 忽略大小写、`(?m)` 多行、`(?s)` 允许点号匹配换行。字面量没有后缀标志；`g` 不是正则标志。全局匹配使用 `findAll` / `replaceAll`，首个匹配使用 `find` / `replace`。
-- 字面量在编译期解析并预编译为不可变 `RegexPlan`；无效模式产生带源码位置的编译错误。动态构造使用 `regex.compile(text)`，在运行时检查输入模式。
+- 字面量在编译期解析并编译，值是 `Regex`；无效模式产生编译错误，位置指向字面量内部出错的地方。只在运行时才知道的模式写 `Regex(text)`，见 §14.14。
 - `/` 只有除法和 `/=` 复合赋值的操作符含义；注释仍使用 `//` 与 `/* ... */`。
 
 ### 1.7 操作符与 Token
@@ -826,7 +826,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `StringSliceError` | `InvalidByteRange` |
 | `CompressionError` | `InvalidData` \| `OutputLimitExceeded` |
 | `CryptoError` | `InvalidLength` |
-| `StringPatternError` | `EmptyPattern` |
+| `RegexError` | `Pattern` \| `Flag` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
 | `SendResult<T>` | `Sent` \| `Closed` |
 | `TrySendResult<T>` | `Sent` \| `Closed` \| `Full` |
@@ -3901,46 +3901,7 @@ interface Iterable<T> {
 
 生成器函数（体内使用 `yield expr`）由编译器自动实现该接口，无需手写。
 
-#### 5.3.6 计算属性
-
-字段名后跟一个访问器块，即声明一个**计算属性**：它没有存储槽，读写都转成访问器调用。
-
-<!-- xr-source:example 006-5-declarations-example-026 -->
-```xray
-class Rect {
-    _w: i64
-    _h: i64
-    init(w: i64, h: i64) { this._w = w; this._h = h }
-
-    // 只读：只有 getter
-    area: i64 { fn() { return this._w * this._h } }
-
-    // 可读可写：getter + setter
-    width: i64 {
-        fn() { return this._w }
-        fn(v: i64) { this._w = v }
-    }
-}
-
-fn main() {
-    var r = Rect(3, 4)
-    print(r.area)       // 输出：12
-    r.width = 10
-    print(r.area)       // 输出：40
-}
-```
-<!-- /xr-source -->
-
-规则：
-
-- 访问器块只能含 `fn` 定义。**无参**的是 getter，**一个参数**的是 setter；各自最多一个，参数多于一个是编译错误。
-- getter 的返回类型默认为属性声明的类型，setter 的参数类型同理，二者都可省略。
-- 属性类型即读取表达式的类型。只有 getter 的属性是**只读**的，写它按未声明成员报 `E0380`。
-- `obj.p` 与 `obj.p = v` 是普通调用，**不是**槽读写：访问器可以计算、可以带副作用，其开销就是一次方法调用。
-- 计算属性可满足 interface 要求的属性——interface 不区分它由槽还是访问器提供。
-- 访问器在类的方法表中以 `get:<名>` / `set:<名>` 存在。该名字含 `:`，标识符里不可能出现，因此不会与声明的方法冲突；这是实现细节，不是可书写的语法。
-
-#### 5.3.7 完整可运行示例
+#### 5.3.6 完整可运行示例
 
 以下为自包含、可运行并通过 `xray check` 验证的完整程序（注释标注真实输出）。
 
@@ -6895,7 +6856,6 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 | `bool.tryParse(s)` | `(string) -> bool?` | 严格解析布尔文本；失败返回 `null` |
 | `string(x)` | `(value) -> string` | 转为字符串；`rune` 转为单 scalar 字符串 |
 | `rune(n)` | `(i64) -> rune` | 从 i64 构造 Unicode scalar；负数、surrogate 或越界值触发范围 panic E0422 |
-| `chr(n)` | `(i64) -> string` | Unicode 码点转单 scalar 字符串 |
 | `copy x` | `(position) -> logical copy` | 显式逻辑复制，源位置不变；普通值默认使用 COW，身份值复制引用，不可复制值拒绝。借用视图须按 §2.4 物化独立 owner `Array<T>`，不能复制借用权限 |
 
 `i64.parse` / `i64.tryParse` / `f64.parse` / `f64.tryParse` 都解析整个字符串：允许首尾空白与前导符号，其余必须符合十进制文法；`f64` 额外接受小数部分和指数，整数与小数部分合计有一位数字即可（`.5` 与 `1.` 都能解析）。尾部残留、十六进制、`inf` / `nan` 以及越界整数都解析失败。`parse` 抛出 `NumberParseError`：文本不符合文法时是 `InvalidSyntax`，整数文法正确但超出 `i64` 范围时是 `OutOfRange`；`f64.parse` 只会抛出 `InvalidSyntax`。`tryParse` 对两种情况都返回 `null`。数值之间的转换只能写成显式 `as`，文本解析不经过数值 cast。
@@ -7043,26 +7003,43 @@ BigInt 使用 `123n` 字面量或 `i64.toBigInt()`；JSON 使用 `JSON.parse<T>`
 | `string.fromRune(r)` | 从一个 Unicode scalar 构造字符串 |
 | `string.fromUtf8(bytes)` | 复制并严格验证 `Slice<u8>`；非法 UTF-8 抛 `Utf8Error.InvalidUtf8` |
 | `string.fromUtf8Lossy(bytes)` | 复制 `Slice<u8>`，非法序列替换为 U+FFFD |
-| `string.join(parts, separator?)` | 拼接 `Array<string>` |
-| `contains(s)` | 是否包含子串 |
-| `indexOf(s, start?)` / `lastIndexOf(s)` | 返回 rune ordinal |
+| `contains(by)` | 是否包含子串或匹配 |
+| `count(by)` | 不重叠的出现次数 |
+| `indexOf(s, start?)` / `lastIndexOf(s)` | 返回 rune ordinal，没有时为 `null` |
 | `slice(start, end?)` | 按 rune ordinal 取得独立 string；须满足 `0 <= start <= end <= len(receiver)`，省略 end 使用 receiver 的长度；非法范围 panic E0433，消息为 `string slice range is invalid` |
 | `sliceBytes(start, end)` | 按 byte offset 切片；边界非法时抛 `StringSliceError.InvalidByteRange` |
-| `split(sep)` | 返回拥有式 `Array<string>`；保留首尾与连续空项，空分隔符抛 `StringPatternError.EmptyPattern` |
-| `replace(from, to)` / `replaceAll(from, to)` | 返回替换首个 / 全部不重叠匹配后的独立 string；未命中时内容不变，空的 `from` 抛 `StringPatternError.EmptyPattern` |
-| `repeat(n)` | 重复 |
+| `split(by, limit?)` | 以 `by` 为分隔的各段，类型为 `Array<string>`；保留首尾与连续空项 |
+| `replace(by, with)` / `replaceAll(by, with)` | 替换首个 / 全部不重叠出现后的独立 string；没有时内容不变 |
+| `find(by, offset?)` / `findAll(by, limit?)` / `matchWhole(by)` | 只接受 `Regex`，见 §14.14 |
+| `trim()` / `trimStart()` / `trimEnd()` | 去掉两端 / 开头 / 末尾的空白字符 |
+| `toLower()` / `toUpper()` | 按 Unicode 规则转换大小写，不使用 locale |
+| `padStart(length, padding?)` / `padEnd(length, padding?)` | 在开头 / 末尾重复 `padding`（默认一个空格），直到有 `length` 个字符；已经够长或 `padding` 为空时返回原内容 |
+| `reversed()` | 按 rune 反转 |
+| `repeat(n)` | 重复；`n <= 0` 时为空串 |
 | `startsWith(s)` / `endsWith(s)` | 前缀/后缀判断 |
 | `toString()` | 返回自身 |
 
 `len(s)` 读取已验证 UTF-8 的 Unicode scalar 计数并返回 i64，空串为 0，内嵌 NUL 计为一个 scalar。查询本身不分配；实参按普通表达式只求值一次，仍保留其求值、初始化和持有失败。`==`/`!=` 接受两个 string，按完整字节长度和内容比较，不依赖对象身份，不做大小写折叠或 Unicode 归一化；组合字符与预组合字符可以不相等。左右操作数按从左到右的值快照语义求值。普通无约束泛型不能借此获得字符串或 Lengthable 能力。
 
-`contains`、`startsWith`、`endsWith` 接受一个 string 并返回 bool，按完整 UTF-8 字节查询，不做大小写折叠或 Unicode 归一化，NUL 不终止匹配。空模式对任意字符串返回 true，非空模式对空字符串返回 false。接收者先求值并取得值快照，再求值模式，各一次；实参求值期间修改原变量不改变快照。查询本身不分配、不修改或转移输入，不引入挂起或语言异常；操作数求值及持有仍可失败。普通泛型必须在定义处具备相应能力。
+`contains`、`startsWith`、`endsWith` 以 string 查询时返回 bool，按完整 UTF-8 字节查询，不做大小写折叠或 Unicode 归一化，NUL 不终止匹配。空模式对任意字符串返回 true，非空模式对空字符串返回 false。接收者先求值并取得值快照，再求值模式，各一次；实参求值期间修改原变量不改变快照。查询本身不分配、不修改或转移输入，不引入挂起或语言异常；操作数求值及持有仍可失败。普通泛型必须在定义处具备相应能力。
 
-`indexOf(search, start?)` 的 start 是 rune 序号，省略为 0，合法范围为 `0..len(receiver)`（含两端）；负数或超界触发 bounds panic，不截断。查询返回从 start 开始的首个匹配的 rune 序号，未命中为 -1，空模式返回 start。`lastIndexOf(search)` 返回最后匹配的 rune 序号，未命中为 -1，空模式返回 `len(receiver)`。匹配按完整 UTF-8 字节，不归一化；rune 是 Unicode scalar，不是 grapheme。接收者、模式、start 按该顺序各求值一次并保留值快照。查询自身无分配、不挂起、不改变所有权；实参求值/持有失败照常传播。Unicode 坐标转换可能扫描前缀；连续查询不承诺恒定时间。
+`indexOf(search, start?)` 的 start 是 rune 序号，省略为 0，合法范围为 `0..len(receiver)`（含两端）；负数或超界触发 bounds panic，不截断。查询返回从 start 开始的首个匹配的 rune 序号，未命中为 `null`，空模式返回 start。`lastIndexOf(search)` 返回最后匹配的 rune 序号，未命中为 `null`，空模式返回 `len(receiver)`。匹配按完整 UTF-8 字节，不归一化；rune 是 Unicode scalar，不是 grapheme。接收者、模式、start 按该顺序各求值一次并保留值快照。查询自身无分配、不挂起、不改变所有权；实参求值/持有失败照常传播。Unicode 坐标转换可能扫描前缀；连续查询不承诺恒定时间。
+
+`contains`、`count`、`split`、`replace` 和 `replaceAll` 的 `by` 可以是 string，也可以是 `Regex`；是 string 时按文本原样查找。`by` 是 `Regex` 时，`replace` 和 `replaceAll` 的 `with` 还可以是 `fn(Regex.Match) -> string`，对每个匹配调用一次，返回值就是替换内容。`with` 是 string 时原样写入，其中没有特殊字符。实参的静态类型决定做哪一种查找；类型是联合时须先用 `is` 收窄，否则报 `E0352`。
+
+<!-- xr-source:example string-search-by-regex -->
+```xray
+print("a,b;c".split(","))                        // ["a", "b;c"]
+print("a,b;c".split(re"[,;]", limit: 2))         // ["a", "b;c"]
+print("3 + 4".replaceAll(re"\d", (m) => "<" + m.text() + ">"))  // <3> + <4>
+```
+<!-- /xr-source -->
+
+`limit` 是段数的上限，最后一段是余下的全部文本；`null` 表示不限，`0` 或负数得到空数组。空的 `by` 是程序错误：`count`、`split`、`replace`、`replaceAll` 以 E0445 panic。拼接已有的各段使用 `Array<string>` 的 `join(separator?)`。
 
 string 的 `<`、`<=`、`>`、`>=` 比较完整显式长度的 UTF-8 无符号字节字典序；嵌入 NUL 参与比较，相同前缀后较短字符串较小。不使用 locale、归一化或 grapheme 排序。
 
-string 不支持整数下标或 slice operator；显式使用 `s.runes().nth(i)`、`s.bytes()[i]` 或 `s.slice(start, end)`。字符串拼接使用 `+`；大小写、去空白、填充和反转等 Unicode 文本操作属于 `text` 模块。
+string 不支持整数下标或 slice operator；显式使用 `s.runes().nth(i)`、`s.bytes()[i]` 或 `s.slice(start, end)`。字符串拼接使用 `+`。
 
 ### 14.6 `Array<u8>`
 
@@ -7309,21 +7286,32 @@ print(len(empty))           // 0
 
 ### 14.14 `Regex`
 
-`regex.compile(pattern, flags?)` 编译一个模式，返回 `Regex`；模式或标志有错时抛出 `RegexError`。`Regex` 不可变，任务之间可以共享。标志是字母：`i` 忽略大小写，`m` 让 `^`、`$` 匹配每一行，`s` 让点号匹配换行，`U` 交换带 `?` 与不带 `?` 的量词。
+`Regex` 是编译好的模式，不需要导入。模式写在源码里时用字面量 `re"..."`（§1.6.7），由编译器检查；运行时才知道的模式用 `Regex(pattern, flags?)` 构造，模式或标志有错时抛出 `RegexError`。`Regex` 不可变，任务之间可以共享；`pattern`、`flags` 是构造时的文本。`Regex.escape(text)` 返回只匹配 `text` 本身的模式。标志是字母：`i` 忽略大小写，`m` 让 `^`、`$` 匹配每一行，`s` 让点号匹配换行，`U` 交换带 `?` 与不带 `?` 的量词。
+
+匹配用 string 的方法，接收者是被搜索的文本：
 
 | 方法 | 说明 |
 |--|--|
-| `test(text)` | 是否有匹配 |
-| `count(text)` | 匹配的个数 |
-| `find(text, offset?)` | 从字节位置 `offset` 起的首个匹配，没有时为 `null` |
-| `fullFind(text)` | 覆盖整段文本的匹配，没有时为 `null` |
-| `findAll(text, limit?)` | 从左到右互不重叠的所有匹配 |
-| `replace(text, by)` / `replaceAll(text, by)` | 替换首个匹配 / 所有匹配 |
-| `split(text, limit?)` | 以匹配为分隔的各段 |
+| `text.contains(by)` | 是否有匹配 |
+| `text.count(by)` | 匹配的个数 |
+| `text.find(by, offset?)` | 从字节位置 `offset` 起的首个匹配，类型为 `Regex.Match?` |
+| `text.matchWhole(by)` | 覆盖整段文本的匹配，类型为 `Regex.Match?` |
+| `text.findAll(by, limit?)` | 从左到右互不重叠的所有匹配，类型为 `Array<Regex.Match>` |
+| `text.replace(by, with)` / `text.replaceAll(by, with)` | 替换首个匹配 / 所有匹配 |
+| `text.split(by, limit?)` | 以匹配为分隔的各段；空匹配不分隔 |
 
-`limit` 是结果个数的上限，`null` 表示不限。替换文本中，`$1` 与 `${1}` 代表分组，`$0` 代表整个匹配，`$$` 代表 `$`；分组不存在或 `${` 没有闭合时抛出 `RegexError.Replacement`。在普通字符串字面量里 `${1}` 须写成 `\${1}`。
+`limit` 是结果个数的上限，`null` 表示不限。替换内容要用到分组时，`with` 传函数：
 
-`RegexMatch` 有字段 `start`、`end`，是被搜索文本中的字节位置；`text()` 返回匹配的文本，`group(index)` 返回分组的文本，没有参与匹配的分组为 `null`，`groupCount()` 返回分组个数。
+<!-- xr-source:example regex-replace-groups -->
+```xray
+const day = re"(\d+)-(\d+)"
+print("12-25".replace(day, (m) => m.group(2)! + "/" + m.group(1)!))  // 25/12
+```
+<!-- /xr-source -->
+
+`Regex.Match` 有字段 `start`、`end`，是被搜索文本中的字节位置；`text()` 返回匹配的文本，`group(index)` 返回分组的文本，没有参与匹配的分组和模式中不存在的分组为 `null`，`groupCount()` 返回分组个数。
+
+`RegexError.Pattern` 有字段 `message` 和 `position`，后者是出错处在模式中的字节位置；`RegexError.Flag` 的字段 `flag` 是不认识的那个标志。
 
 起点最靠左的匹配优先；起点相同时，按书写顺序取第一个能成功的备选分支，因此 `a|ab` 在 `"ab"` 中匹配 `a`。
 
@@ -7374,9 +7362,9 @@ print(len(empty))           // 0
 > MCP knowledge 和 API inventory 使用 source-derived inventory；`xray builtin-dump` 只作为运行时 builtin 视图输入之一。
 > 详见 [附录 D stdlib 模块索引](#d-stdlib-模块索引)。
 
-> **真实 stdlib 模块清单**（27 个，源码：`stdlib/<module>/*.c` / `stdlib/<module>/*.xr`）：
+> **真实 stdlib 模块清单**（25 个，源码：`stdlib/<module>/*.c` / `stdlib/<module>/*.xr`）：
 >
-> `base64`、`cluster`、`compress`、`crypto`、`csv`、`datetime`、`encoding`、`http`、`io`、`log`、`math`、`mem`、`net`、`os`、`parallel`、`path`、`regex`、`runtime`、`sync`、`sys`、`text`、`time`、`toml`、`url`、`ws`、`xml`、`yaml`。
+> `base64`、`cluster`、`compress`、`crypto`、`csv`、`datetime`、`encoding`、`http`、`io`、`log`、`math`、`mem`、`net`、`os`、`parallel`、`path`、`runtime`、`sync`、`sys`、`time`、`toml`、`url`、`ws`、`xml`、`yaml`。
 >
 > 无需显式导入的 prelude 名称包括 `Array`、`Atomic`、`OsBarrier`、`BigInt`、`Channel`、`OsCondvar`、`TestFailure`、`JSON`（含 `JSON.Value` / `JSON.Object`）、`Map`、`OsMutex`、`OsOnce`、`Path`、`Range`、`Regex`、`OsRwLock`、`Set`、`Thread`。`Array<u8>` 是 `Array` 的具体化；`DateTime`、`Logger`、`NetConn`、`NetListener` 等模块类型需要从对应模块导入。详见 §1.5.6 / §2.2。
 
@@ -7490,8 +7478,6 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 | 模块 | 关键 API |
 |--|--|
-| `regex` | `compile(pattern)` 返回 `Regex`；详见 §14.14。正则字面量写作 `re"..."`，见 §1.6.7 |
-| `text` | `lower` `upper` `trim` `trimStart` `trimEnd` `padStart` `padEnd` `reverseRunes` `translate` |
 十进制文本解析由 exact scalar 静态命名空间提供：`i64.parse(s)` / `i64.tryParse(s)` 与 `f64.parse(s)` / `f64.tryParse(s)`。数值间转换使用显式 `as`。
 
 ### 15.9 日志与诊断
@@ -9548,7 +9534,7 @@ PublicAttribute ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral | 'panic
 
 ## 附录 D. 标准库模块索引
 
-完整 27 个标准库模块（native、纯 Xray 或混合实现）见 [§15](#15-标准库概览-standard-library)。
+完整 25 个标准库模块（native、纯 Xray 或混合实现）见 [§15](#15-标准库概览-standard-library)。
 
 | 模块 | 用途 |
 |--|--|
@@ -9568,11 +9554,9 @@ PublicAttribute ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral | 'panic
 | `os` | 操作系统 |
 | `parallel` | 结构化 CPU 并行 |
 | `path` | 路径操作 |
-| `regex` | 正则 |
 | `runtime` | 存活值、打开句柄与共享同步存储的计数 |
 | `sync` | 协程同步原语 |
 | `sys` | OS 线程与底层同步接口 |
-| `text` | Unicode 文本变换 |
 | `time` | 时间/计时器/sleep |
 | `toml` | TOML 解析 |
 | `url` | URL 解析/构造 |

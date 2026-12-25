@@ -45,7 +45,6 @@ typedef struct SourceLiteralForm {
         double float_val;
         const char *bigint_val, *string_val;
         uint32_t rune_val;
-        struct { const char *pattern, *flags; } regex;
     } raw_value;
 } SourceLiteralForm;
 typedef struct SourceFixedBytesLiteralForm {

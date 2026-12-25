@@ -209,8 +209,8 @@ fn _maxAgeExpiry(raw: string, now: i64) -> i64? {
 
 fn _defaultCookiePath(requestPath: string) -> string {
     if (!requestPath.startsWith("/")) { return "/" }
-    var last = requestPath.lastIndexOf("/")
-    if (last <= 0) { return "/" }
+    const last = requestPath.lastIndexOf("/") ?? 0
+    if (last == 0) { return "/" }
     return requestPath.slice(0, last)
 }
 
@@ -383,11 +383,11 @@ export fn parseSetCookie(header: string, requestDomain: string = "", requestPath
                   nowSeconds: i64 = 0) -> Cookie? {
     var now = _cookieNow(nowSeconds)
     if (len(header) == 0 || len(header.bytes()) > COOKIE_MAX_INPUT_LEN) { return null }
-    var parts = try! header.split(";")
+    var parts = header.split(";")
     if (len(parts) == 0) { return null }
     var first = parts[0]
-    var eq = first.indexOf("=")
-    if (eq < 0) { return null }
+    const eq = first.indexOf("=")
+    if (eq == null) { return null }
     var name = _trimAscii(first.slice(0, eq))
     var value = _trimAscii(first.slice(eq + 1))
     if (len(name) == 0) { return null }
@@ -404,10 +404,10 @@ export fn parseSetCookie(header: string, requestDomain: string = "", requestPath
     for (var i = 1; i < len(parts); i++) {
         var attr = _trimAscii(parts[i])
         if (len(attr) == 0) { continue }
-        var attrEq = attr.indexOf("=")
+        const attrEq = attr.indexOf("=")
         var attrName = attr
         var attrValue = ""
-        if (attrEq >= 0) {
+        if (attrEq != null) {
             attrName = _trimAscii(attr.slice(0, attrEq))
             attrValue = _trimAscii(attr.slice(attrEq + 1))
         }
@@ -488,8 +488,8 @@ fn _boundary() -> string {
 }
 
 fn _guessMimeType(filename: string) -> string {
-    var dot = filename.lastIndexOf(".")
-    if (dot < 0 || dot + 1 >= len(filename)) {
+    const dot = filename.lastIndexOf(".") ?? len(filename)
+    if (dot + 1 >= len(filename)) {
         return "application/octet-stream"
     }
 
@@ -536,9 +536,7 @@ fn _routeMethodKey(method: string) -> string {
 }
 
 fn _routePathOnly(path: string) -> string {
-    var q = path.indexOf("?")
-    if (q >= 0) { return path.slice(0, q) }
-    return path
+    return path.slice(0, path.indexOf("?") ?? len(path))
 }
 
 fn _routeValidPath(path: string) -> bool {
@@ -549,7 +547,7 @@ fn _routeSegments(path: string) -> Array<string> {
     var clean = _routePathOnly(path)
     if (clean == "/" || len(clean) == 0) { return [] }
     if (clean.startsWith("/")) { clean = clean.slice(1) }
-    return try! clean.split("/")
+    return clean.split("/")
 }
 
 fn _routeWildcardName(seg: string) -> string? {
@@ -566,7 +564,7 @@ fn _routeParamName(seg: string) -> string? {
 }
 
 fn _routePatternValid(pattern: string) -> bool {
-    if (!_routeValidPath(pattern) || pattern.indexOf("?") >= 0) { return false }
+    if (!_routeValidPath(pattern) || pattern.contains("?")) { return false }
     var segs = _routeSegments(pattern)
     for (var i = 0; i < len(segs); i++) {
         var wildcard = _routeWildcardName(segs[i])
@@ -727,18 +725,13 @@ fn _findServerRoute(routes: Array<_ServerRouteEntry>, method: string, path: stri
 }
 
 fn _serverTargetPath(requestTarget: string) -> string {
-    var q = requestTarget.indexOf("?")
-    if (q >= 0) { return requestTarget.slice(0, q) }
-    return requestTarget
+    return requestTarget.slice(0, requestTarget.indexOf("?") ?? len(requestTarget))
 }
 
 fn _serverQuery(requestTarget: string) -> QueryParams? {
-    var q = requestTarget.indexOf("?")
-    if (q < 0) { return QueryParams() }
-
-    var end = len(requestTarget)
-    const hash = requestTarget.indexOf("#", q + 1)
-    if (hash >= 0) { end = hash }
+    const q = requestTarget.indexOf("?")
+    if (q == null) { return QueryParams() }
+    const end = requestTarget.indexOf("#", q + 1) ?? len(requestTarget)
     return try? parseQuery(requestTarget.slice(q + 1, end))
 }
 
@@ -1476,8 +1469,8 @@ fn _parseChunkSize(line: string) -> i64? {
 }
 
 fn _readHeaderLine(line: string, headers: Headers) -> bool {
-    var colon = line.indexOf(":")
-    if (colon <= 0) { return false }
+    const colon = line.indexOf(":") ?? 0
+    if (colon == 0) { return false }
     var name = line.slice(0, colon)
     var value = _trimAscii(line.slice(colon + 1))
     // A folded line starts with a blank, which no field name contains.
@@ -1507,14 +1500,11 @@ fn _hasHeaderToken(value: string, token: string) -> bool {
     var needle = _asciiLower(token)
     var start = 0
     while (start <= len(value)) {
-        var comma = value.indexOf(",", start)
-        var end = len(value)
-        if (comma >= 0) { end = comma }
+        const end = value.indexOf(",", start) ?? len(value)
         if (_asciiLower(_trimAscii(value.slice(start, end))) == needle) {
             return true
         }
-        if (comma < 0) { break }
-        start = comma + 1
+        start = end + 1
     }
     return false
 }
@@ -1558,7 +1548,7 @@ fn _headLines(raw: string) -> (Array<string>, i64) {
     const end = _headEnd(raw.bytes(), 0)
     const none: Array<string> = []
     if (end < 0) { return (none, -1) }
-    return (try! _byteSlice(raw, 0, end)!.split("\r\n"), end)
+    return (_byteSlice(raw, 0, end)!.split("\r\n"), end)
 }
 
 fn _responseAllowsBody(status: i64) -> bool {
@@ -1783,8 +1773,7 @@ fn _parseHttpRequestUrl(rawUrl: string) -> _HttpRequestUrl? {
     var raw = rawUrl
     if (!_visible(raw)) { return null }
     const schemeEnd = raw.indexOf("://")
-    const pathStart = raw.indexOf("/")
-    if (schemeEnd < 0 || pathStart < schemeEnd) { raw = "http://" + raw }
+    if (schemeEnd == null || raw.indexOf("/")! < schemeEnd) { raw = "http://" + raw }
     const parsed = try? parseUrl(raw)
     if (parsed == null) { return null }
     const parts = parsed!
@@ -1796,7 +1785,7 @@ fn _parseHttpRequestUrl(rawUrl: string) -> _HttpRequestUrl? {
     var host = parts.hostname
     const literal = host.startsWith("[")
     if (literal) { host = host.slice(1, len(host) - 1) }
-    if (len(host) == 0 || !_hostValid(host) || (!literal && host.indexOf(":") >= 0)) { return null }
+    if (len(host) == 0 || !_hostValid(host) || (!literal && host.contains(":"))) { return null }
 
     var port = isHttps ? 443 : 80
     if (len(parts.port) > 0) {
@@ -1808,7 +1797,7 @@ fn _parseHttpRequestUrl(rawUrl: string) -> _HttpRequestUrl? {
 
 fn _httpRequestHostHeader(url: _HttpRequestUrl) -> string {
     var host = url.host
-    if (host.indexOf(":") >= 0 && !host.startsWith("[")) {
+    if (host.contains(":") && !host.startsWith("[")) {
         host = "[" + host + "]"
     }
     var defaultPort = (!url.isHttps && url.port == 80) || (url.isHttps && url.port == 443)
@@ -2462,11 +2451,11 @@ export fn parseRequestHead(raw: string, maxHeaders: i64 = 100) -> RequestHead? {
     if (len(lines) == 0) { return null }
 
     const requestLine = lines[0]
-    var firstSpace = requestLine.indexOf(" ")
-    if (firstSpace <= 0) { return null }
+    const firstSpace = requestLine.indexOf(" ") ?? 0
+    if (firstSpace == 0) { return null }
     var rest = requestLine.slice(firstSpace + 1)
-    var secondSpace = rest.indexOf(" ")
-    if (secondSpace <= 0) { return null }
+    const secondSpace = rest.indexOf(" ") ?? 0
+    if (secondSpace == 0) { return null }
 
     var method = _requestMethod(requestLine.slice(0, firstSpace))
     var requestTarget = rest.slice(0, secondSpace)
@@ -2593,16 +2582,16 @@ export fn parseResponseHead(raw: string, maxHeaders: i64 = 100) -> ResponseHead?
     if (len(lines) == 0) { return null }
 
     const statusLine = lines[0]
-    var firstSpace = statusLine.indexOf(" ")
-    if (firstSpace < 0) { return null }
+    const firstSpace = statusLine.indexOf(" ")
+    if (firstSpace == null) { return null }
     var version = statusLine.slice(0, firstSpace)
     if (version != "HTTP/1.0" && version != "HTTP/1.1") { return null }
 
     var rest = statusLine.slice(firstSpace + 1)
-    var secondSpace = rest.indexOf(" ")
+    const secondSpace = rest.indexOf(" ")
     var statusRaw = rest
     var reason = ""
-    if (secondSpace >= 0) {
+    if (secondSpace != null) {
         statusRaw = rest.slice(0, secondSpace)
         reason = _trimAscii(rest.slice(secondSpace + 1))
     }

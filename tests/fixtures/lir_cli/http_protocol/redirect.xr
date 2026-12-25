@@ -35,4 +35,4 @@ headers.add("cookie2", "$Version=1")
 headers.add("Host", "a.test")
 headers.add("X-Trace", "kept")
 const sent = requestText("GET", "/next", headers, "", "b.test", true)!
-print(try! sent.replaceAll("\r\n", "|"))
+print(sent.replaceAll("\r\n", "|"))

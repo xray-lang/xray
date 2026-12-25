@@ -33,10 +33,10 @@ log.flush()
 log.enableAsync(false)
 
 var content = io.readFile(logPath) ?? ""
-print(content.indexOf("INFO server started") >= 0)
-print(content.indexOf("module=http") >= 0)
-print(content.indexOf("\"level\":\"ERROR\"") >= 0)
-print(content.indexOf("\"route\":\"/api\"") >= 0)
-print(content.indexOf("DEBUG queued") >= 0)
+print(content.contains("INFO server started"))
+print(content.contains("module=http"))
+print(content.contains("\"level\":\"ERROR\""))
+print(content.contains("\"route\":\"/api\""))
+print(content.contains("DEBUG queued"))
 
 io.remove(logPath)

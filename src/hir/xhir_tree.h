@@ -383,7 +383,7 @@ typedef struct XrHirMemberName {
 typedef struct XrHirLiteralValue {
     uint64_t bits;    /* integer pattern, rune or double bits */
     XrHirTextId text; /* decimal spelling, string bytes or regex pattern */
-    XrHirTextId extra; /* regex flags */
+    XrHirDefId made;  /* the definition that holds the value of a regex */
     uint32_t flags;
 } XrHirLiteralValue;
 enum {
@@ -592,8 +592,10 @@ typedef uint32_t (*XrHirLibraryFn)(void *owner, uint32_t module, const char *spa
     const XrHirTreeModule **modules, uint32_t *module_count);
 
 /* Adds a module that the tree has written for declarations of the first of
- * `targets`, unless the program has it. The text names target N as "module/N". */
-typedef bool (*XrHirWriteFn)(void *owner, const char *text, const uint32_t *targets, uint32_t target_count,
+ * `targets`, unless the program has it. The text names target N as "module/N".
+ * READER is one more than the module that reads a declaration of it, or zero.
+ * Gives one more than the number of the module, or zero after a failure. */
+typedef uint32_t (*XrHirWriteFn)(void *owner, uint32_t reader, const char *text, const uint32_t *targets, uint32_t target_count,
     const XrHirTreeModule **modules, uint32_t *module_count);
 
 /* What the input points to must last until the types are known. */

@@ -65,8 +65,8 @@ class StdlibDefMigrationResidueTest(unittest.TestCase):
         ungoverned = public_constant.replace("leaked", "__extra").replace('"public"', '"internal"')
         cases = {
             "public constant": (
-                current + "\nmodule text {\n" + public_constant + "}\n",
-                "migrated module 'text' has public .def declaration 'leaked'",
+                current + "\nmodule csv {\n" + public_constant + "}\n",
+                "migrated module 'csv' has public .def declaration 'leaked'",
             ),
             "internal constant": (
                 current + "\nmodule path {\n" + ungoverned + "}\n",
@@ -158,7 +158,7 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         self.assertEqual([], check_builtin_distribution(ROOT))
 
     def test_distribution_checks_imports_in_non_utf8_fixtures(self) -> None:
-        selected = ROOT / "stdlib/regex/regex.xr"
+        selected = ROOT / "stdlib/csv/csv.xr"
         read_bytes = Path.read_bytes
         cases = (
             (b"\xff\nfn main() {}\n", None),
@@ -194,7 +194,7 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         self.assertEqual([], check_hosted_abi(ROOT))
 
     def test_regex_object_and_literal_policy_are_source_owned(self) -> None:
-        source = (ROOT / "stdlib/regex/regex.xr").read_text(encoding="utf-8")
+        source = (ROOT / "stdlib/prelude/regex.xr").read_text(encoding="utf-8")
         definitions = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8")
         self.assertIn("export final class Regex implements Sendable {", source)
         self.assertIn("init(pattern: string, flags: string", source)
@@ -206,9 +206,9 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         self.assertFalse((ROOT / "stdlib/types/regex.xr").exists())
 
     def test_regex_match_shape_is_source_owned(self) -> None:
-        source = (ROOT / "stdlib/regex/regex.xr").read_text(encoding="utf-8")
+        source = (ROOT / "stdlib/prelude/regex.xr").read_text(encoding="utf-8")
         definitions = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8")
-        self.assertIn("export final class RegexMatch {", source)
+        self.assertIn("export final class Match {", source)
         for field in ("const start: i64", "const end: i64", "private const source: string",
                       "private const offsets: Array<i64>"):
             self.assertIn(field, source)
@@ -335,17 +335,17 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         self.assertEqual([], report["status"]["policy_agreement_blockers"])
 
     def test_contract_and_benchmark_backends_must_agree_exactly(self) -> None:
-        contracts = [{"module": "regex", "backends": ["vm"]}]
+        contracts = [{"module": "csv", "backends": ["vm"]}]
         matching = [
-            {"id": "regex.escape.contract", "module": "regex", "compare": ["vm"]}
+            {"id": "csv.records.contract", "module": "csv", "compare": ["vm"]}
         ]
         self.assertEqual([], benchmark_backend_agreement(contracts, matching))
         mismatches = benchmark_backend_agreement(
             contracts,
             [
                 {
-                    "id": "regex.escape.contract",
-                    "module": "regex",
+                    "id": "csv.records.contract",
+                    "module": "csv",
                     "compare": ["vm", "aot"],
                 }
             ],
@@ -356,21 +356,21 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
     def test_vm_benchmark_source_and_oracle_must_match_contract_diff_case(self) -> None:
         with tempfile.TemporaryDirectory(prefix="xt_stdlib_oracle_agreement.") as tmp:
             root = Path(tmp)
-            source = "cases/regex.xr"
-            manifest = root / "regex_cases.txt"
+            source = "cases/csv.xr"
+            manifest = root / "csv_cases.txt"
             manifest.write_text(f"{source}\n", encoding="utf-8")
             (root / "cases").mkdir()
             (root / f"{source}.expected").write_bytes(b"escaped\n")
             contracts = [
                 {
-                    "module": "regex",
+                    "module": "csv",
                     "backends": ["vm"],
-                    "diff_cases_manifest": "regex_cases.txt",
+                    "diff_cases_manifest": "csv_cases.txt",
                 }
             ]
             benchmark = {
-                "id": "regex.escape.contract",
-                "module": "regex",
+                "id": "csv.records.contract",
+                "module": "csv",
                 "compare": ["vm"],
                 "source": source,
                 "output_oracle": f"{source}.expected",
@@ -461,15 +461,15 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
 
     def test_benchmark_schema_two_enforces_contract_backend_agreement(self) -> None:
         boundary = mock.Mock()
-        boundary.by_name = {"regex": {"perf_suite": "stdlib/regex"}}
+        boundary.by_name = {"csv": {"perf_suite": "stdlib/csv"}}
         base = {
             "schema": 2,
-            "governed_suites": ["stdlib/regex"],
+            "governed_suites": ["stdlib/csv"],
             "benchmark": [
                 {
-                    "id": "regex.escape.contract",
-                    "module": "regex",
-                    "suite": "stdlib/regex",
+                    "id": "csv.records.contract",
+                    "module": "csv",
+                    "suite": "stdlib/csv",
                     "kind": "cpu_kernel",
                     "source": "case.xr",
                     "output_oracle": "case.xr.expected",
@@ -490,7 +490,7 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
             ), mock.patch.object(
                 benchmark_runner, "load_manifest", return_value=boundary
             ), mock.patch.object(
-                benchmark_runner, "contract_modules", return_value=["regex"]
+                benchmark_runner, "contract_modules", return_value=["csv"]
             ), mock.patch.object(
                 benchmark_runner,
                 "validate_contract",
@@ -587,23 +587,23 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
 
     def test_vm_only_benchmark_never_builds_or_runs_aot(self) -> None:
         entry = {
-            "id": "regex.escape.contract",
-            "module": "regex",
+            "id": "csv.records.contract",
+            "module": "csv",
             "kind": "cpu_kernel",
-            "source": "tests/diff/cases/semantics/stdlib/regex_escape_direct.xr",
+            "source": "tests/diff/cases/semantics/stdlib/csv_records_direct.xr",
             "warmup": 1,
             "iterations": 2,
             "quick_iterations": 1,
             "compare": ["vm"],
             "output_oracle": (
-                "tests/diff/cases/semantics/stdlib/regex_escape_direct.xr.expected"
+                "tests/diff/cases/semantics/stdlib/csv_records_direct.xr.expected"
             ),
         }
         with tempfile.TemporaryDirectory(prefix="xt_stdlib_bench.") as tmp:
             fixture_root = Path(tmp)
             oracle = (
                 fixture_root
-                / "tests/diff/cases/semantics/stdlib/regex_escape_direct.xr.expected"
+                / "tests/diff/cases/semantics/stdlib/csv_records_direct.xr.expected"
             )
             oracle.parent.mkdir(parents=True)
             oracle.write_bytes(b"ok\n")
@@ -622,7 +622,7 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         self.assertEqual(["vm"], result["backends"])
         self.assertEqual({"vm"}, set(result["samples_ns"]))
         self.assertEqual(
-            "tests/diff/cases/semantics/stdlib/regex_escape_direct.xr.expected",
+            "tests/diff/cases/semantics/stdlib/csv_records_direct.xr.expected",
             result["output_oracle"],
         )
         self.assertNotIn("aot_binary_size_bytes", result)
@@ -630,19 +630,19 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
 
     def test_vm_only_benchmark_fails_on_oracle_drift(self) -> None:
         entry = {
-            "id": "regex.escape.contract",
-            "module": "regex",
+            "id": "csv.records.contract",
+            "module": "csv",
             "kind": "cpu_kernel",
-            "source": "regex.xr",
+            "source": "csv.xr",
             "warmup": 1,
             "iterations": 1,
             "quick_iterations": 1,
             "compare": ["vm"],
-            "output_oracle": "regex.xr.expected",
+            "output_oracle": "csv.xr.expected",
         }
         with tempfile.TemporaryDirectory(prefix="xt_stdlib_bench_drift.") as tmp:
             fixture_root = Path(tmp)
-            (fixture_root / "regex.xr.expected").write_bytes(b"expected\n")
+            (fixture_root / "csv.xr.expected").write_bytes(b"expected\n")
             with mock.patch.object(
                 benchmark_runner, "ROOT", fixture_root
             ), mock.patch.object(

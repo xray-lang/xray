@@ -145,7 +145,7 @@
     },
     {
       "source": "tests/regression/10_stdlib/1402_crypto_random.xr",
-      "sourceCanonicalSha256": "d762ac40cc8870a80d5a82e3f67e22376d4a067dc5eaeba3ab4b2de2e21d0a03",
+      "sourceCanonicalSha256": "6606ba0f0bbfc4593eb3c10f174dc5ee37556f88f1b989416effb56eca423d6b",
       "entries": [
         {
           "name": "test_random_bytes_length_8",
@@ -339,7 +339,7 @@
     },
     {
       "source": "tests/regression/10_stdlib/1406_crypto_aead.xr",
-      "sourceCanonicalSha256": "01a2f777f87e543fa825b146d89a45a86cd3ee0c8ca953e2ddcfea8ceec2ba19",
+      "sourceCanonicalSha256": "8d994485f0a06fda508e4febc30288154ecd2a8842fe00f8f0a92a9a7c0d1e48",
       "entries": [
         {
           "name": "test_reference_wire_forms_decrypt_to_their_plaintext",

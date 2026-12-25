@@ -384,6 +384,15 @@ static XrHirDefId find_in_space(HirBuilder *b, XrHirDefId space, XrHirTextId nam
     return xr_hir_tree_name_find(b->tree, space, name);
 }
 
+/* A class that the program has without an import. */
+static bool is_ambient_class(HirBuilder *b, XrHirDefId definition) {
+    const XrHirDefinition *row = def_at(b, definition);
+    if (row->kind != XR_HIR_DEF_CLASS || row->module == b->module || row->module >= b->input->module_count)
+        return false;
+    const char *library = b->input->modules[row->module].library;
+    return library && !strcmp(library, "prelude");
+}
+
 /* Locals, then the module, then what every program can use. */
 static XrHirDefId find_name(HirBuilder *b, XrHirTextId name, bool type) {
     XrHirDefId found = find_local(b, name, type);
@@ -465,14 +474,20 @@ XR_FUNC XrHirDefId xr_hir_tree_library_file(XrHirTree *tree, uint32_t module, co
     return ask_library(b, module, file, text_of(b, name), false);
 }
 
-XR_FUNC void xr_hir_tree_write(XrHirTree *tree, const char *text, const uint32_t *targets, uint32_t target_count) {
+XR_FUNC XrHirDefId xr_hir_tree_write(XrHirTree *tree, uint32_t reader, const char *name, const char *text,
+    const uint32_t *targets, uint32_t target_count) {
     XrHirTreeInput *input = &tree->input;
     if (!input->write || !xr_hir_tree_healthy(tree))
-        return;
+        return 0;
     HirBuilder builder = {.tree = tree, .input = input}, *b = &builder;
-    if (input->write(input->owner, text, targets, target_count, &input->modules, &input->module_count))
+    const uint32_t found = input->write(input->owner, reader, text, targets, target_count, &input->modules,
+        &input->module_count);
+    if (found)
         receive_modules(b);
+    const XrHirDefId written = found && name ?
+        find_export(b, module_definition(b, found - 1), text_of(b, name), false) : 0;
     builder_free(b);
+    return written;
 }
 
 XR_FUNC XrHirDefId xr_hir_tree_library(XrHirTree *tree, uint32_t module, XrHirDefId space, XrHirTextId name, bool type) {

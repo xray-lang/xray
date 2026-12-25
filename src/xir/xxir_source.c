@@ -537,6 +537,7 @@ static XrXirSourceRange source_query_range(SourceContext *,SourceNode *,const ch
 static XrXirType source_read_type(SourceContext *,const SourceNode *,const SourceName *);
 static bool source_union_member_value(SourceContext *,SourceValue,XrXirType,SourceValue *);
 static bool source_path_prelude_type(SourceContext *,XrXirType *);
+static SourceName *source_regex_name(SourceContext *ctx, const char *name);
 static bool source_hir_binding_receive(SourceContext *,SourceNode *,const SourceName *,XrXirTypedBodyBinding *);
 static bool source_hir_binding_register(SourceContext *,SourceName *,XrXirTypedBodyBinding *);
 static XrXirPlaceKind source_recipe_place_kind(const SourceContext *,uint32_t);
@@ -1394,7 +1395,8 @@ static bool source_dropped(SourceContext *ctx, SourceNode *node, SourceValue *va
 static SourceName *visible_name(SourceContext *ctx, const char *name) {
     SourceName *symbol = find_name(ctx, ctx->locals, name);
     if (!symbol) symbol=find_name(ctx,ctx->names[ctx->module],name);
-    return symbol ? symbol : source_history_name(ctx,name);
+    if (!symbol) symbol=source_history_name(ctx,name);
+    return symbol ? symbol : source_regex_name(ctx,name);
 }
 static bool source_exported_const_syntax(SourceContext *ctx,SourceNode *node);
 static bool source_exported_const(SourceContext *ctx,const SourceName *name);
@@ -1618,6 +1620,10 @@ static bool source_string_runes_signature(SourceContext *ctx,SourceNode *node,
     XrXirType receiver,const XrNativeMemberDeclaration *member,XrXirType *type);
 static bool source_string_runes_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value);
+static bool source_forms_refused(SourceContext *ctx, SourceNode *node, const XrNativeMemberDeclaration *member,
+    bool *refused);
+static bool source_binary_apply(SourceContext *ctx, SourceNode *node, uint32_t operation, SourceValue left,
+    SourceValue right, SourceValue *value);
 #include "xxir_source_string.inc.c"
 static bool source_literal_append(SourceContext *ctx, SourceNode *node, const char *bytes,
     size_t length, uint32_t *literal);
@@ -1677,6 +1683,7 @@ static bool source_unit_text(SourceContext *ctx, SourceNode *node, SourceValue *
 #include "xxir_source_type_text.inc.c"
 #include "xxir_source_type_name.inc.c"
 #include "xxir_source_collection_diagnostic.inc.c"
+#include "xxir_source_member_forms.inc.c"
 #include "xxir_source_applied_fields.inc.c"
 #include "xxir_source_type_obligation.inc.c"
 #include "xxir_source_defaults.inc.c"
@@ -1798,11 +1805,15 @@ static SourceName *source_named_callable(SourceContext *ctx, SourceNode *node, c
     SourceName *binding = visible_name(ctx, name);
     return binding || !source_prelude_written_name(ctx, node, name) ? binding : source_prelude_lookup(ctx, name);
 }
-/* What the bare name in front of the arguments means, or NULL without one. */
+/* What the bare name in front of the arguments means, or NULL without one. A
+ * function can stand for the constructor of a class, and the call then runs it. */
 static SourceName *source_callee_name(SourceContext *ctx, SourceNode *node) {
     SourceNode *callee = source_call_expr_form(ctx, node).callee;
-    return callee && source_is_name(callee) ?
-        source_named_callable(ctx, node, source_variable_form(ctx, callee).name) : NULL;
+    if (!callee || !source_is_name(callee)) return NULL;
+    SourceName *named = source_named_callable(ctx, node, source_variable_form(ctx, callee).name);
+    const XrHirCall *call = named && named->kind == SOURCE_NOMINAL && node->row.data ?
+        &ctx->tree->view.calls[node->row.data - 1] : NULL;
+    return call && call->form == XR_HIR_CALL_DIRECT ? source_tree_name(ctx, call->target) : named;
 }
 /* The class that a construction names, or the module in front of it. */
 static SourceName *source_construction_name(SourceContext *ctx, SourceNode *node) {
@@ -2550,6 +2561,7 @@ static bool source_explicit_reference(SourceContext *ctx, SourceNode *node, Sour
     return source_function_value(ctx,node,binding,symbol,expected,value);
 }
 static bool source_comptime_expression(SourceContext *ctx,SourceNode *node,SourceExpectedType expected,SourceValue *value);
+static bool source_regex_literal(SourceContext *ctx, SourceNode *node, SourceValue *value);
 static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedType expected, SourceValue *value);
 static bool source_defer(SourceContext *ctx, SourceNode *node);
 static bool source_provide_cleanup(SourceContext *,SourceNode *);
@@ -2802,6 +2814,7 @@ static bool expression_structural_body(SourceContext *ctx, SourceNode *node, Sou
     case XR_HIR_NODE_CONDITIONAL: return source_conditional(ctx, node, context, value);
     case XR_HIR_NODE_MATCH: return source_match(ctx, node, context, !ctx->active_expression->statement, value);
     case XR_HIR_NODE_COMPTIME: return source_comptime_expression(ctx,node,context,value);
+    case XR_HIR_NODE_REGEX: return source_regex_literal(ctx, node, value);
     case XR_HIR_NODE_COPY: return source_copy(ctx,node,context,value);
     case XR_HIR_NODE_MOVE: return source_move(ctx,node,value);
     case XR_HIR_NODE_CALL:

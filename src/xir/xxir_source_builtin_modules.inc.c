@@ -59,6 +59,7 @@ static uint32_t source_library_file(SourceContext *ctx, uint32_t module, const c
             error ? error : "library file is missing");
     xr_compile_resources_free(error);
     xr_compile_resources_free(canonical);
+    if (ok && source_text_same(ctx, NULL, logical, XIR_REGEX_LOGICAL)) ctx->regex_module = (uint32_t)index + 1;
     return ok && source_library_use(ctx, module, (uint32_t)index, "library file cannot be used here") ?
         (uint32_t)index + 1 : 0;
 }
@@ -206,11 +207,19 @@ static bool source_prelude_declares(SourceContext *ctx, const char *name) {
     return false;
 }
 
+/* The declaration that a name of the regular expression types means. The program tree brought the file in
+ * when it met the name. */
+static SourceName *source_regex_name(SourceContext *ctx, const char *name) {
+    if (!ctx->regex_module || !xir_regex_declares(NULL, name)) return NULL;
+    return find_name(ctx, ctx->names[ctx->regex_module - 1], name);
+}
+
 static uint32_t source_language_name(SourceContext *ctx, uint32_t module, const char *name) {
     if (source_prelude_declares(ctx, name)) return source_prelude_use(ctx, module);
     char logical[64], canonical[160];
     int index = -1;
     if (source_text_same(ctx, NULL, name, "Path")) return source_path_load(ctx, &index) ? (uint32_t)index + 1 : 0;
+    if (xir_regex_declares(NULL, name)) return source_library_file(ctx, module, XIR_REGEX_LOGICAL);
     /* The others need the import that brings their module in. */
     return xir_library_coordinates(xir_prelude_declaration_module(name), logical, canonical) &&
         source_library_find(ctx, canonical, "library declaration owner is ambiguous", &index) ? (uint32_t)(index + 1) : 0;
@@ -226,16 +235,17 @@ static uint32_t source_tree_library(void *pointer, uint32_t module, const char *
     ctx->module = module;
     const uint32_t found = !space ? source_language_name(ctx, module, name) :
         strchr(space, '/') ? source_library_file(ctx, module, space) :
-        source_text_same(ctx, NULL, space, "JSON") ? source_json_name(ctx, module, name) : 0;
+        source_text_same(ctx, NULL, space, "JSON") ? source_json_name(ctx, module, name) :
+        xir_regex_declares(space, name) ? source_library_file(ctx, module, XIR_REGEX_LOGICAL) : 0;
     if (!source_tree_modules(ctx, modules, count)) return 0;
     ctx->module = outer;
     return found;
 }
 
-static bool source_tree_write(void *pointer, const char *text, const uint32_t *targets, uint32_t target_count,
+static uint32_t source_tree_write(void *pointer, uint32_t reader, const char *text, const uint32_t *targets, uint32_t target_count,
     const XrHirTreeModule **modules, uint32_t *count) {
     SourceContext *ctx = pointer;
-    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    if (ctx->diagnostic.status != XR_XIR_OK) return 0;
     const XrModuleWritten written = {text, (const int *)targets, (int)target_count};
     char *error = NULL;
     int index = -1;
@@ -243,7 +253,9 @@ static bool source_tree_write(void *pointer, const char *text, const uint32_t *t
     if (status != XR_MODULE_OK)
         source_module_fail(ctx, NULL, status, error ? error : "a function that the compiler wrote does not parse");
     xr_compile_resources_free(error);
-    return status == XR_MODULE_OK && source_tree_modules(ctx, modules, count);
+    return status == XR_MODULE_OK && (!reader || source_library_use(ctx, reader - 1, (uint32_t)index,
+        "a module that the compiler wrote cannot be used here")) && source_tree_modules(ctx, modules, count) ?
+        (uint32_t)index + 1 : 0;
 }
 
 /* Library modules that the program has before anything asks for them. */

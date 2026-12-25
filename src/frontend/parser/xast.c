@@ -213,22 +213,14 @@ AstNode *xr_ast_literal_rune(XrCompilerSession *session, uint32_t value, int lin
 }
 
 // Create regex literal node
-// Store pattern and flags
-AstNode *xr_ast_literal_regex(XrCompilerSession *session, const char *pattern, const char *flags,
-                              int line) {
+AstNode *xr_ast_literal_regex(XrCompilerSession *session, const char *pattern, int line) {
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
     AstNode *node = alloc_node(session, AST_LITERAL_REGEX, line);
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
     node->as.literal.kind = LITERAL_KIND_REGEX;
 
-    do {
-        node->as.literal.raw_value.regex.pattern = ast_strdup(session, pattern);
-        if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    } while (0);
-    do {
-        node->as.literal.raw_value.regex.flags = ast_strdup(session, flags ? flags : "");
-        if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    } while (0);
+    node->as.literal.raw_value.regex_pattern = ast_strdup(session, pattern);
+    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
 
     return node;
 }
@@ -2151,8 +2143,7 @@ void xr_ast_print(AstNode *node, int indent) {
             break;
         }
         case AST_LITERAL_REGEX:
-            printf("(/%s/%s)", node->as.literal.raw_value.regex.pattern,
-                   node->as.literal.raw_value.regex.flags);
+            printf("(/%s/)", node->as.literal.raw_value.regex_pattern);
             break;
         case AST_LITERAL_NULL:
             printf("(null)");

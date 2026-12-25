@@ -216,6 +216,7 @@ struct SourceContext {
     uint32_t declaration_capacity, reference_capacity, expression_capacity;
     uint32_t prelude_module; /* One-based actual graph index, zero when unused. */
     uint32_t json_types_module; /* the same for the enums and structs of JSON */
+    uint32_t regex_module;      /* the same for Regex and what belongs to it */
     uint32_t atomic_module, atomic_declaration, atomic_members[10];
     uint32_t task_module, task_declaration, task_members[3];
     uint32_t thread_module, thread_declaration, thread_members[2];

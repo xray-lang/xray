@@ -5,19 +5,21 @@
     "stderr": ""
   },
   "reject_type": {
-    "source_error": ":2:20: error: E0352: this value has another type than this place needs: `i64` instead of `string`"
+    "source_error": ":2:20: error: E0352: this value has another type than this place needs: `i64` instead of `string | Regex`"
   },
   "replacement": {
     "exit": 0,
-    "stdout": "a-b/c\na-b-c\na/b/c\nab/c\nhéllo world\na-b\na:b:c\na/b/c\n\nStringPatternError.EmptyPattern\nStringPatternError.EmptyPattern\nbb\nx\n",
+    "stdout": "a-b/c\na-b-c\na/b/c\nab/c\nhéllo world\na-b\na:b:c\na/b/c\n\nbb\nx\n",
     "stderr": ""
   },
-  "propagated": {
+  "empty_replace": {
     "exit": 1,
-    "stdout": "a-b/c|a-b-c abc|abc |\n3\nStringPatternError.EmptyPattern\nStringPatternError.EmptyPattern\n",
-    "stderr": "[Uncaught Panic] E0446: try! failed: StringPatternError.EmptyPattern\n"
+    "stdout": "a-c\n",
+    "stderr": "[Uncaught Panic] E0445: a search text is not empty\n    at {stdlib}/prelude/string_replace.xr\n"
   },
-  "reject_unhandled": {
-    "source_error": ":1:48: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `StringPatternError`)"
+  "empty_replace_all": {
+    "exit": 1,
+    "stdout": "a-b/c|a-b-c abc|abc |\n3\n",
+    "stderr": "[Uncaught Panic] E0445: a search text is not empty\n    at {stdlib}/prelude/string_replace.xr\n"
   }
 }

@@ -1,0 +1,3 @@
+fn change(text: string, search: string) -> string { return text.replace(search, "-") }
+print(change("abc", "b"))
+print(change("abc", ""))

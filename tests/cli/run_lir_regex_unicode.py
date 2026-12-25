@@ -14,6 +14,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc
 from xraytest.artifacts import complete_native_artifacts
 
+# The library source keeps its two leaves private. The copy under test gives them to the program as members of Regex.
+CLASS_HEAD = b"export final class Regex implements Sendable {\n"
+MEMBERS = b"""    static unicodeId(name: string) -> i64 { return __unicodePropId(name) }
+    static unicodeMatch(cp: i64, property: i64) -> bool { return __unicodeHasProp(cp, property) }
+    static unicodeCtfeAgrees(id: i64) -> bool { return id == testHan && testMatches && !testNoMatch }
+"""
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -28,8 +35,11 @@ def main() -> None:
 
     stdlib = work / "stdlib"
     shutil.copytree(root / "stdlib", stdlib)
-    with (stdlib / "regex/regex.xr").open("ab") as provider:
-        provider.write(b"\n" + (fixtures / "wrappers.xr").read_bytes())
+    provider = stdlib / "prelude/regex.xr"
+    text = provider.read_bytes().replace(b"\r\n", b"\n")
+    assert text.count(CLASS_HEAD) == 1
+    text = text.replace(CLASS_HEAD, CLASS_HEAD + MEMBERS)
+    provider.write_bytes(text + b"\n" + (fixtures / "wrappers.xr").read_bytes())
     env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR="1")
 
     def run(label, command):
@@ -58,7 +68,7 @@ def main() -> None:
     register = run("private-register", [binary, "run", private])
     native = run("private-native", [binary, "build", private, "-o", work / "rejected"])
     assert register == native and register[:2] == (1, b""), (register, native)
-    assert b"E0503: the module exports nothing with the name" in register[2], register
+    assert b"E0351: there is no value with this name here: `__unicodePropId`" in register[2], register
     env["XRAY_STDLIB_PATH"] = str(root / "stdlib")
     case = json.loads((fixtures / "cases.json").read_text(encoding="utf-8"))["captures"]
     source = fixtures / "captures.xr"

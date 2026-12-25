@@ -202,7 +202,7 @@ def main() -> None:
                                              if row["label"] == label and row["engine"] == engine)
                     for engine in engines[label]} for label in engines}
         limits = {"fib(32)": .25, "loop 100M": 2.3, "print(1)": .020,
-                  "import regex; print(1)": 2.0}
+                  "regex literal; print(1)": 2.0}
         result["gates"] = {label: result["medians"][label]["Xray VM"] <= limit
                            for label, limit in limits.items()}
         result["vmLuaRatios"] = {label: row["Xray VM"] / row["Lua"]

@@ -40,8 +40,8 @@ fn test_literal_block() throws(YamlError) {
     var obj = yaml.parse(data)
     var text = getStr(obj, "text")
     expect(len(text) > 0)
-    expect(text.indexOf("line one") >= 0)
-    expect(text.indexOf("line two") >= 0)
+    expect(text.contains("line one"))
+    expect(text.contains("line two"))
 }
 
 @test
@@ -72,7 +72,7 @@ fn test_folded_block() throws(YamlError) {
     var text = getStr(obj, "text")
     expect(len(text) > 0)
     // Folded: newlines become spaces
-    expect(text.indexOf(" ") >= 0)
+    expect(text.contains(" "))
 }
 
 @test
@@ -259,8 +259,8 @@ fn test_unicode_escape_multibyte() throws(YamlError) {
 fn test_escape_sequences() throws(YamlError) {
     var data = "tab: \"hello\\tworld\"\nnl: \"line1\\nline2\""
     var obj = yaml.parse(data)
-    expect(getStr(obj, "tab").indexOf("\t") >= 0)
-    expect(getStr(obj, "nl").indexOf("\n") >= 0)
+    expect(getStr(obj, "tab").contains("\t"))
+    expect(getStr(obj, "nl").contains("\n"))
 }
 
 @test

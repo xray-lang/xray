@@ -102,8 +102,8 @@ class ModuleResult:
 def fixed_modules(root: Path, manifest_modules: set[str]) -> list[str]:
     rows = json.loads((root / FIXED_BASELINE).read_text(encoding="utf-8"))["cases"]
     names = [Path(row["id"]).parts[1] for row in rows if row["id"].startswith("stdlib/")]
-    if len(names) != 28 or len(set(names)) != 28 or not set(names) <= manifest_modules:
-        raise ValueError("the fixed baseline must name exactly 28 distinct manifest stdlib modules")
+    if len(names) != 26 or len(set(names)) != 26 or not set(names) <= manifest_modules:
+        raise ValueError("the fixed baseline must name exactly 26 distinct manifest stdlib modules")
     return sorted(names)
 
 

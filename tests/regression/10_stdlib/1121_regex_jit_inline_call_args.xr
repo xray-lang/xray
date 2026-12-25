@@ -1,12 +1,10 @@
-import regex
-
-fn regex_match_ok(pattern: string, text: string) throws(regex.RegexError) -> bool {
-    var re = regex.compile(pattern)
-    return re.find(text) != null
+fn regex_match_ok(pattern: string, text: string) throws(RegexError) -> bool {
+    var re = Regex(pattern)
+    return text.find(re) != null
 }
 
 @test
-fn test_inlined_regex_find_uses_current_args() throws(regex.RegexError) {
+fn test_inlined_regex_find_uses_current_args() throws(RegexError) {
     for (var i = 0; i < 260; i++) {
         expectEqual((regex_match_ok("", "abc")), true)
     }

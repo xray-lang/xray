@@ -1,9 +1,7 @@
-import regex
-
-var xray_no_alloc_regex_digits = regex.compile("(\\d+)")
+var xray_no_alloc_regex_digits = Regex("(\\d+)")
 
 fn xray_no_alloc_regex_escape_reject(text: string) -> string {
-    return regex.escape(text)
+    return Regex.escape(text)
 }
 
 print(xray_no_alloc_regex_escape_reject("\\d+"))

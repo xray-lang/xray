@@ -84,10 +84,7 @@ typedef struct LiteralNode {
         const char *string_val;
         uint32_t rune_val;
         bool bool_val;
-        struct {
-            const char *pattern;
-            const char *flags;
-        } regex;
+        const char *regex_pattern;
     } raw_value;
 } LiteralNode;
 

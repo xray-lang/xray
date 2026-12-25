@@ -127,7 +127,7 @@ static bool source_tree_modules(SourceContext *ctx, const XrHirTreeModule **modu
     return true;
 }
 static uint32_t source_tree_library(void *, uint32_t, const char *, const char *, const XrHirTreeModule **, uint32_t *);
-static bool source_tree_write(void *, const char *, const uint32_t *, uint32_t, const XrHirTreeModule **, uint32_t *);
+static uint32_t source_tree_write(void *, uint32_t, const char *, const uint32_t *, uint32_t, const XrHirTreeModule **, uint32_t *);
 /* Build the tree of the program. The graph is complete afterwards: a module
  * that only a name or a type of the program needs has come in. */
 static bool source_tree_open(SourceContext *ctx) {

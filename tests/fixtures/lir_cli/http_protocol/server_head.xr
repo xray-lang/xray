@@ -6,7 +6,7 @@ fn show(label: string, name: string, value: string, status: i64 = 200) {
     const response = textResponse("hi", status, headers)
     const written = _serverResponseHead(response, 2, true)
     const prepared = _prepareTextResponse(status, "hi", "text/plain", headers)
-    print("${label}: ${written == null ? "refused" : try! written!.replaceAll("\r\n", "|")} ${prepared != null}")
+    print("${label}: ${written == null ? "refused" : written!.replaceAll("\r\n", "|")} ${prepared != null}")
 }
 
 show("own field", "X-A", "1")

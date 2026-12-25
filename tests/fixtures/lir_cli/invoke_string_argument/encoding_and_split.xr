@@ -10,7 +10,7 @@ fn hex() {
 
 fn split() {
     const input = "a:b"
-    print(len(try! input.split(":")))
+    print(len(input.split(":")))
     print(input)
 }
 

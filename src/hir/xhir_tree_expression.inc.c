@@ -46,8 +46,7 @@ static XrHirId build_literal(HirBuilder *b, const AstNode *syntax) {
         value.bits = literal->raw_value.rune_val;
         return literal_node(b, XR_HIR_NODE_RUNE, syntax, value);
     case AST_LITERAL_REGEX:
-        value.text = text_of(b, literal->raw_value.regex.pattern);
-        value.extra = text_of(b, literal->raw_value.regex.flags);
+        value.text = text_of(b, literal->raw_value.regex_pattern);
         return literal_node(b, XR_HIR_NODE_REGEX, syntax, value);
     case AST_FIXED_BYTES_LITERAL:
         value.text = xr_hir_tree_intern(b->tree, (const char *)syntax->as.fixed_bytes_literal.payload,
@@ -300,6 +299,12 @@ static XrHirCallForm call_form(HirBuilder *b, XrHirId callee, XrHirDefId *target
     case XR_HIR_DEF_FUNCTION: case XR_HIR_DEF_METHOD: return XR_HIR_CALL_DIRECT;
     case XR_HIR_DEF_BUILTIN_FUNCTION: return XR_HIR_CALL_BUILTIN;
     default:
+        /* A function makes a Regex, for the matching of one that is ready must
+         * not hold the code that reads patterns. */
+        if (is_ambient_class(b, *target) && def_at(b, *target)->name == text_of(b, "Regex")) {
+            *target = xr_hir_tree_library_file(b->tree, b->module, "prelude/regex.xr", "regexOf");
+            return XR_HIR_CALL_DIRECT;
+        }
         if (names_type(def_at(b, *target)->kind))
             return XR_HIR_CALL_CONSTRUCT;
         *target = 0;

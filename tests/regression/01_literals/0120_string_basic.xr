@@ -1,5 +1,3 @@
-import text
-
 // 0120_string_basic.xr
 // 作者：xingleixu@gmail.com
 // 测试：字符串字面量基础
@@ -116,6 +114,6 @@ fn test_long_string() {
 fn test_whitespace_only() {
     var s = "   "
     expectEqual(len(s), 3)
-    expectEqual(text.trim(s), "")
+    expectEqual(s.trim(), "")
 }
 

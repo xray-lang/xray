@@ -1,7 +1,8 @@
 // regex - pattern matching, written in Xray.
 //
 // This file is the sole regex owner: it declares the Regex object, flag
-// policy, parser, compiler, NFA simulation and public API.
+// policy, parser, compiler and NFA simulation. The members of string that
+// match one are next to it, in string_regex.xr.
 //
 // The two native functions query the runtime's canonical Unicode property
 // tables; they contain no regex object, parser or matching policy.
@@ -30,13 +31,11 @@ fn rxCaseVariants() -> string { return "A\x00\x00Z\x00\x00a\x00\x00K\x00\x00K\x0
 export enum RegexError {
     // The position is a byte offset into the pattern.
     Pattern { message: string, position: i64 },
-    Flag { flag: string },
-    // The position is a byte offset into the replacement text.
-    Replacement { message: string, position: i64 }
+    Flag { flag: string }
 }
 
-// No other module can name these two classes. A Regex therefore comes from
-// compile alone, and a RegexMatch from a search.
+// No other file can name these three types. A Regex therefore comes from a
+// pattern alone, a Match from a search, and only this file reads the program.
 class RxImage {
     const code: Array<i64>
     init(code: Array<i64>) { this.code = code }
@@ -47,25 +46,70 @@ class RxRanges {
     init(offsets: Array<i64>) { this.offsets = offsets }
 }
 
-// Compiles `pattern`. The flags are letters: i ignores case, m lets ^ and $
-// match at every line, s lets . match a line feed, and U swaps the meaning of
-// a quantifier with and without a question mark.
-export fn compile(pattern: string, flags: string = "") throws(RegexError) -> Regex {
+enum RxOwner { Matcher }
+
+// What `Regex(pattern, flags)` runs. The flags are letters: i ignores case, m
+// lets ^ and $ match at every line, s lets . match a line feed, and U swaps
+// the meaning of a quantifier with and without a question mark.
+export fn regexOf(pattern: string, flags: string = "") throws(RegexError) -> Regex {
     const tree = rxParse(pattern, rxParseFlags(flags))
     if (rxErr(tree) != 0) {
         throw RegexError.Pattern { message: tree.errMsg[0], position: tree.meta[RXM_ERRPOS] }
     }
     const code = rxCompile(tree)
-    if (len(code) == 0) {
-        throw RegexError.Pattern { message: "pattern exceeds ${RX_MAX_INSTS} instructions", position: 0 }
-    }
+    if (len(code) == 0) { throw RegexError.Pattern { message: rxTooLong(), position: 0 } }
     return Regex(pattern, flags, RxImage(code))
 }
 
-// The pattern that matches exactly `text`.
-export fn escape(text: string) -> string { return rxEscape(text) }
+// A function, since code that runs while a program compiles cannot read a
+// constant of its module that is text.
+fn rxTooLong() -> string { return "pattern exceeds 10000 instructions" }
 
-// A compiled pattern. Nothing in it changes, so tasks may share it.
+// The two halves of a literal. The compiler runs the first one, so a program
+// with literals alone holds neither the parser nor the compiler of patterns.
+// Between them the code is text, which a program stores as data: six bits of a
+// word in each byte, the low ones first, and 64 where the word goes on. For a
+// pattern that is not valid the text is a section sign, which no code holds,
+// the byte offset of the mistake, a colon and the message.
+export fn regexProgram(pattern: string) -> string {
+    const tree = rxParse(pattern, RX_F_NONE)
+    if (rxErr(tree) != 0) { return "§${tree.meta[RXM_ERRPOS]}:${tree.errMsg[0]}" }
+    const code = rxCompile(tree)
+    if (len(code) == 0) { return "§0:${rxTooLong()}" }
+    var bytes: Array<u8> = []
+    var at = 0
+    while (at < len(code)) {
+        var word = code[at] + 1              // the least word is -1
+        while (word >= 64) {
+            bytes.push((word % 64 + 64) as u8)
+            word = word / 64
+        }
+        bytes.push(word as u8)
+        at = at + 1
+    }
+    return try! string.fromUtf8(bytes[:])
+}
+
+export fn regexLiteral(pattern: string, program: string) -> Regex {
+    var code: Array<i64> = []
+    var word = 0
+    var shift = 0
+    const bytes = program.bytes()
+    for (at in 0..len(bytes)) {
+        const unit = bytes[at] as i64
+        word = word | ((unit & 63) << shift)
+        shift = shift + 6
+        if (unit < 64) {
+            code.push(word - 1)
+            word = 0
+            shift = 0
+        }
+    }
+    return Regex(pattern, "", RxImage(code))
+}
+
+// A compiled pattern. Nothing in it changes, so tasks may share it. The
+// members of string that take one do the matching.
 export final class Regex implements Sendable {
     const pattern: string
     const flags: string
@@ -77,60 +121,15 @@ export final class Regex implements Sendable {
         this.program = image.code
     }
 
-    test(text: string) -> bool {
-        const bytes = text.copyBytes()
-        var caps = rxNewCaps(this.program)
-        return rxSearch(this.program, bytes, 0, false, ref caps)
-    }
+    // The pattern that matches exactly `text`.
+    static escape(text: string) -> string { return rxEscape(text) }
 
-    // The number of matches that findAll gives.
-    count(text: string) -> i64 { return rxCount(this.program, text) }
-
-    // The first match at or after the byte position `offset`. Assertions still
-    // see the text before it: ^ holds only at the start of the text, or of a
-    // line with the m flag.
-    find(text: string, offset: i64 = 0) -> RegexMatch? {
-        const bytes = text.copyBytes()
-        if (offset < 0 || offset > len(bytes)) { return null }
-        var caps = rxNewCaps(this.program)
-        if (!rxSearch(this.program, bytes, offset, false, ref caps)) { return null }
-        return RegexMatch(text, RxRanges(caps))
-    }
-
-    // A match that covers all of the text.
-    fullFind(text: string) -> RegexMatch? {
-        const bytes = text.copyBytes()
-        var caps = rxNewCaps(this.program)
-        if (!rxSearch(this.program, bytes, 0, true, ref caps)) { return null }
-        return RegexMatch(text, RxRanges(caps))
-    }
-
-    // The matches from left to right, none overlapping another. Null means
-    // that there is no limit.
-    findAll(text: string, limit: i64? = null) -> Array<RegexMatch> {
-        return rxFindAll(this.program, text, limit)
-    }
-
-    // Replaces the first match. In `by`, $1 and ${1} stand for a group, $0 for
-    // the whole match and $$ for a dollar sign. A group that took no part
-    // gives nothing.
-    replace(text: string, by: string) throws(RegexError) -> string {
-        return rxReplace(this.program, text, by, false)
-    }
-
-    replaceAll(text: string, by: string) throws(RegexError) -> string {
-        return rxReplace(this.program, text, by, true)
-    }
-
-    // The parts between the matches. The last of `limit` parts holds the rest
-    // of the text. An empty match does not split.
-    split(text: string, limit: i64? = null) -> Array<string> {
-        return rxSplit(this.program, text, limit)
-    }
+    _program(owner: RxOwner) -> Array<i64> { return this.program }
 }
 
 // What one match covers. Positions are byte offsets into the searched text.
-export final class RegexMatch {
+// Programs call it Regex.Match.
+export final class Match {
     const start: i64
     const end: i64
     private const source: string
@@ -159,6 +158,27 @@ export final class RegexMatch {
 
     // The number of groups in the pattern, group 0 not counted.
     groupCount() -> i64 { return len(this.offsets) / 2 - 1 }
+}
+
+fn rxProgram(by: Regex) -> Array<i64> { return by._program(RxOwner.Matcher) }
+
+export fn regexContains(by: Regex, text: string) -> bool {
+    const prog = rxProgram(by)
+    const bytes = text.copyBytes()
+    var caps = rxNewCaps(prog)
+    return rxSearch(prog, bytes, 0, false, ref caps)
+}
+
+// The first match at or after the byte position `offset`. Assertions still see
+// the text before it: ^ holds only at the start of the text, or of a line with
+// the m flag. `whole` asks for a match that covers all of the text.
+export fn regexFind(by: Regex, text: string, offset: i64, whole: bool) -> Match? {
+    const prog = rxProgram(by)
+    const bytes = text.copyBytes()
+    if (offset < 0 || offset > len(bytes)) { return null }
+    var caps = rxNewCaps(prog)
+    if (!rxSearch(prog, bytes, offset, whole, ref caps)) { return null }
+    return Match(text, RxRanges(caps))
 }
 
 const RX_F_NONE: i64 = 0
@@ -231,7 +251,6 @@ class RxAst {
     clsRanges: Array<i64> = Array<i64>()
     clsStart: Array<i64> = Array<i64>()
     clsLen: Array<i64> = Array<i64>()
-    clsNeg: Array<i64> = Array<i64>()
 
     uniTests: Array<i64> = Array<i64>()
 
@@ -277,16 +296,18 @@ fn rxFail(t: RxAst, code: i64, pos: i64, msg: string) -> i64 {
     return -1
 }
 
+// A class is kept as the sorted, separate ranges that it accepts. Every copy of
+// a repeated class reads them.
 fn rxAddClass(t: RxAst, ranges: Array<i64>, neg: i64) -> i64 {
-    var start = len(t.clsRanges) / 2
+    var accepted = rxNormalize(ranges)
+    if (neg == 1) { accepted = rxComplement(accepted) }
+    t.clsStart.push(len(t.clsRanges))
+    t.clsLen.push(len(accepted))
     var i = 0
-    while (i < len(ranges)) {
-        t.clsRanges.push(ranges[i])
+    while (i < len(accepted)) {
+        t.clsRanges.push(accepted[i])
         i = i + 1
     }
-    t.clsStart.push(start)
-    t.clsLen.push(len(ranges) / 2)
-    t.clsNeg.push(neg)
     return len(t.clsStart) - 1
 }
 
@@ -879,47 +900,6 @@ fn rxParse(pattern: string, flags: i64) -> RxAst {
     return t
 }
 
-// ---------- AST dump, for cross-checking ----------
-fn rxAstDump(t: RxAst, n: i64) -> string {
-    if (n < 0) { return "<nil>" }
-    var op = t.op[n]
-    if (op == AN_LITERAL) {
-        var ch = t.a[n]
-        if (ch >= 32 && ch < 127) { return "'" + string(rune(ch)) + "'" }
-        return "LIT(${ch})"
-    }
-    if (op == AN_EMPTY) { return "EMPTY" }
-    if (op == AN_ANY) { return "ANY" }
-    if (op == AN_CLASS) {
-        var ci = t.c[n]
-        var s = "CLASS["
-        if (t.clsNeg[ci] == 1) { s = s + "^" }
-        var k = 0
-        while (k < t.clsLen[ci]) {
-            var lo = t.clsRanges[(t.clsStart[ci] + k) * 2]
-            var hi = t.clsRanges[(t.clsStart[ci] + k) * 2 + 1]
-            if (k > 0) { s = s + "," }
-            if (lo == hi) { s = s + "${lo}" } else { s = s + "${lo}-${hi}" }
-            k = k + 1
-        }
-        return s + "]"
-    }
-    if (op == AN_CONCAT) { return "(" + rxAstDump(t, t.a[n]) + " " + rxAstDump(t, t.b[n]) + ")" }
-    if (op == AN_ALT) { return "(" + rxAstDump(t, t.a[n]) + "|" + rxAstDump(t, t.b[n]) + ")" }
-    if (op == AN_REPEAT) {
-        var q = "{${t.c[n]},${t.d[n]}}"
-        var lz = ""
-        if (t.b[n] == 1) { lz = "?" }
-        return rxAstDump(t, t.a[n]) + q + lz
-    }
-    if (op == AN_GROUP) { return "G${t.c[n]}(" + rxAstDump(t, t.a[n]) + ")" }
-    if (op == AN_EMPTY_WIDTH) { return "EW(${t.a[n]})" }
-    if (op == AN_UNICODE) {
-        return "UNI(${t.uniTests[t.a[n] * UNI_STRIDE]},${t.uniTests[t.a[n] * UNI_STRIDE + 1]})"
-    }
-    return "?"
-}
-
 
 // ============================================================================
 // Segment 2: compiler, RxAst -> program image. Replaces xregex_compile.c.
@@ -1197,22 +1177,14 @@ fn rxCompUni(c: RxC, uniIdx: i64, next: i64) -> i64 {
 
 // Compile a character class into an ALT chain, one branch per scalar range.
 fn rxCompClass(t: RxAst, c: RxC, ci: i64, next: i64) -> i64 {
-    var raw: Array<i64> = Array<i64>()
-    var k = 0
-    while (k < t.clsLen[ci]) {
-        raw.push(t.clsRanges[(t.clsStart[ci] + k) * 2])
-        raw.push(t.clsRanges[(t.clsStart[ci] + k) * 2 + 1])
-        k = k + 1
-    }
-    var eff = rxNormalize(raw)
-    if (t.clsNeg[ci] == 1) { eff = rxComplement(eff) }
-    if (len(eff) == 0) { return rxEmit(c, OP_FAIL, -1, -1, 0) }
+    var start = t.clsStart[ci]
+    if (t.clsLen[ci] == 0) { return rxEmit(c, OP_FAIL, -1, -1, 0) }
     // build the chain back to front so each ALT can point at a known target
-    var j = len(eff) - 2
-    var chain = rxCompScalars(c, eff[j], eff[j + 1], next)
+    var j = start + t.clsLen[ci] - 2
+    var chain = rxCompScalars(c, t.clsRanges[j], t.clsRanges[j + 1], next)
     j = j - 2
-    while (j >= 0) {
-        var r = rxCompScalars(c, eff[j], eff[j + 1], next)
+    while (j >= start) {
+        var r = rxCompScalars(c, t.clsRanges[j], t.clsRanges[j + 1], next)
         chain = rxEmit(c, OP_ALT, r, chain, 0)
         j = j - 2
     }
@@ -1393,48 +1365,6 @@ fn rxCompile(t: RxAst) -> Array<i64> {
         u = u + 1
     }
     return prog
-}
-
-// ---------- disassembler ----------
-fn rxOpName(op: i64) -> string {
-    if (op == OP_NOP) { return "NOP" }
-    if (op == OP_MATCH) { return "MATCH" }
-    if (op == OP_FAIL) { return "FAIL" }
-    if (op == OP_BYTE) { return "BYTE" }
-    if (op == OP_BYTE_RANGE) { return "RANGE" }
-    if (op == OP_ANY_BYTE) { return "ANY" }
-    if (op == OP_ANY_BYTE_NL) { return "ANY_NL" }
-    if (op == OP_ALT) { return "ALT" }
-    if (op == OP_CAPTURE) { return "CAP" }
-    if (op == OP_EMPTY_WIDTH) { return "EW" }
-    if (op == OP_UNICODE_RANGE) { return "UNI" }
-    if (op == OP_CONT) { return "CONT" }
-    return "?"
-}
-
-fn rxDisasm(prog: Array<i64>) -> string {
-    if (len(prog) == 0) { return "<empty program>" }
-    var s = "start=${prog[PH_START]} ninst=${prog[PH_NINST]} ncaps=${prog[PH_NCAPS]}"
-    s = s + " traits=${prog[PH_TRAITS]} anchored=${prog[PH_ANCHORED]}\n"
-    var base = prog[PH_INST_BASE]
-    var i = 0
-    while (i < prog[PH_NINST]) {
-        var op = prog[base + i * INST_STRIDE + IN_OP]
-        var out = prog[base + i * INST_STRIDE + IN_OUT]
-        var out1 = prog[base + i * INST_STRIDE + IN_OUT1]
-        var arg = prog[base + i * INST_STRIDE + IN_ARG]
-        s = s + "  ${i}: " + rxOpName(op)
-        if (op == OP_BYTE) { s = s + " '${arg}'" }
-        if (op == OP_BYTE_RANGE) { s = s + " ${arg & 65535}-${arg >> 16}" }
-        if (op == OP_CAPTURE) { s = s + " slot=${arg}" }
-        if (op == OP_EMPTY_WIDTH) { s = s + " mask=${arg}" }
-        if (op == OP_UNICODE_RANGE) { s = s + " uni=${arg}" }
-        if (op == OP_ALT) { s = s + " -> ${out}, ${out1}" }
-        else if (op != OP_MATCH && op != OP_FAIL) { s = s + " -> ${out}" }
-        s = s + "\n"
-        i = i + 1
-    }
-    return s
 }
 
 // ============================================================================
@@ -1783,7 +1713,8 @@ fn rxBytesToStr(text: Array<u8>, lo: i64, hi: i64) -> string {
     return try! string.fromUtf8(b[:])
 }
 
-fn rxCount(prog: Array<i64>, s: string) -> i64 {
+export fn regexCount(by: Regex, s: string) -> i64 {
+    const prog = rxProgram(by)
     var text = s.copyBytes()
     var caps = rxNewCaps(prog)
     var n = len(text)
@@ -1803,15 +1734,16 @@ fn rxCount(prog: Array<i64>, s: string) -> i64 {
 
 // Each position yields at most one match, also an empty one, and count steps
 // the same way.
-fn rxFindAll(prog: Array<i64>, s: string, limit: i64?) -> Array<RegexMatch> {
-    var out: Array<RegexMatch> = Array<RegexMatch>()
+export fn regexFindAll(by: Regex, s: string, limit: i64?) -> Array<Match> {
+    const prog = rxProgram(by)
+    var out: Array<Match> = []
     const text = s.copyBytes()
     var pos = 0
     while (pos <= len(text)) {
         if (limit != null && len(out) >= limit!) { break }
         var caps = rxNewCaps(prog)
         if (!rxSearch(prog, text, pos, false, ref caps)) { break }
-        out.push(RegexMatch(s, RxRanges(caps)))
+        out.push(Match(s, RxRanges(caps)))
         if (caps[1] == caps[0]) {
             pos = rxNextScalarBoundary(text, caps[0])
         } else {
@@ -1833,113 +1765,64 @@ class RxBuf {
             i = i + 1
         }
     }
+
+    text() -> string { return try! string.fromUtf8(this.b[:]) }
 }
 
-// A replacement as a list of pieces, three numbers each: -1 and the bytes to
-// copy as they are, or a group.
-class RxPieces {
-    list: Array<i64> = Array<i64>()
-
-    add(group: i64, first: i64, last: i64) {
-        this.list.push(group)
-        this.list.push(first)
-        this.list.push(last)
-    }
-}
-
-// $N reads as many digits as there are. A dollar sign before anything else
-// stands for itself.
-fn rxReplacement(by: Array<u8>, groups: i64) throws(RegexError) -> RxPieces {
-    const pieces = RxPieces()
-    const n = len(by)
-    var start = 0                     // the bytes not in a piece yet
-    var i = 0
-    while (i < n) {
-        if ((by[i] as i64) != 36) {                       // '$'
-            i = i + 1
-            continue
-        }
-        const dollar = i
-        i = i + 1
-        if (i < n && (by[i] as i64) == 36) {              // "$$" keeps the first
-            pieces.add(-1, start, i)
-            i = i + 1
-            start = i
-            continue
-        }
-        const braced = i < n && (by[i] as i64) == 123     // '{'
-        if (braced) { i = i + 1 }
-        const digits = i
-        var group = 0
-        while (i < n && (by[i] as i64) >= 48 && (by[i] as i64) <= 57) {
-            if (group <= RX_MAX_GROUPS) { group = group * 10 + ((by[i] as i64) - 48) }
-            i = i + 1
-        }
-        if (braced) {
-            if (i == digits || i >= n || (by[i] as i64) != 125) {   // '}'
-                throw RegexError.Replacement { message: "expected a group number and a closing brace", position: dollar }
-            }
-            i = i + 1
-        } else if (i == digits) { continue }
-        if (group > groups) {
-            throw RegexError.Replacement { message: "the pattern has no such group", position: dollar }
-        }
-        pieces.add(-1, start, dollar)
-        pieces.add(group, 0, 0)
-        start = i
-    }
-    pieces.add(-1, start, n)
-    return pieces
-}
-
-fn rxAppendRepl(buf: RxBuf, by: Array<u8>, pieces: Array<i64>, text: Array<u8>, caps: Array<i64>) {
-    var i = 0
-    while (i < len(pieces)) {
-        const group = pieces[i]
-        if (group < 0) { buf.append(by, pieces[i + 1], pieces[i + 2]) }
-        else { buf.append(text, caps[group * 2], caps[group * 2 + 1]) }
-        i = i + 3
-    }
-}
-
-fn rxReplace(prog: Array<i64>, s: string, repl: string, all: bool) throws(RegexError) -> string {
-    var text = s.copyBytes()
-    var by = repl.copyBytes()
-    const pieces = rxReplacement(by, prog[PH_NGROUPS])
-    var n = len(text)
-    var caps = rxNewCaps(prog)
+// Puts `with` in place of the first match, or of all of them. The next piece of
+// the text starts where a match ends, so an empty match loses nothing.
+export fn regexReplace(by: Regex, s: string, with: string, all: bool) -> string {
+    const prog = rxProgram(by)
+    const text = s.copyBytes()
+    const fixed = with.copyBytes()
+    const n = len(text)
     var buf = RxBuf()
+    var caps = rxNewCaps(prog)
     var pos = 0
     var last = 0
-    var done = false
-    while (!done && pos <= n) {
+    while (pos <= n) {
         if (!rxSearch(prog, text, pos, false, ref caps)) { break }
         buf.append(text, last, caps[0])
-        rxAppendRepl(buf, by, pieces.list, text, caps)
+        buf.append(fixed, 0, len(fixed))
         last = caps[1]
+        if (!all) { break }
         if (caps[1] == caps[0]) {
-            // One empty match per scalar boundary. Copy the complete scalar
-            // before searching from the next boundary so the assembled bytes
-            // remain valid UTF-8.
-            if (caps[0] < n) {
-                var next = rxNextScalarBoundary(text, caps[0])
-                buf.append(text, caps[0], next)
-                last = next
-                pos = next
-            } else {
-                pos = n + 1
-            }
+            pos = rxNextScalarBoundary(text, caps[0])
         } else {
             pos = caps[1]
         }
-        if (!all) { done = true }
     }
     buf.append(text, last, n)
-    const bytes = buf.b
-    return try! string.fromUtf8(bytes[:])
+    return buf.text()
 }
 
-fn rxSplit(prog: Array<i64>, s: string, limit: i64?) -> Array<string> {
+// The same with what the function gives for each match.
+export fn regexReplaceEach(by: Regex, s: string, with: fn(found: Match) -> string, all: bool) -> string {
+    const prog = rxProgram(by)
+    const text = s.copyBytes()
+    var buf = RxBuf()
+    var pos = 0
+    var last = 0
+    while (pos <= len(text)) {
+        var caps = rxNewCaps(prog)
+        if (!rxSearch(prog, text, pos, false, ref caps)) { break }
+        const start = caps[0]
+        const end = caps[1]
+        const made = with(Match(s, RxRanges(caps))).copyBytes()
+        buf.append(text, last, start)
+        buf.append(made, 0, len(made))
+        last = end
+        if (!all) { break }
+        if (end == start) { pos = rxNextScalarBoundary(text, end) } else { pos = end }
+    }
+    buf.append(text, last, len(text))
+    return buf.text()
+}
+
+// The parts between the matches. The last of `limit` parts holds the rest of
+// the text. An empty match does not split.
+export fn regexSplit(by: Regex, s: string, limit: i64?) -> Array<string> {
+    const prog = rxProgram(by)
     var parts: Array<string> = Array<string>()
     if (limit != null && limit! <= 0) { return parts }
     var text = s.copyBytes()

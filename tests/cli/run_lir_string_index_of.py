@@ -24,7 +24,7 @@ def main() -> None:
     args.output.mkdir(parents=True, exist_ok=True)
     range_panic = b"[Uncaught Panic] E0422: numeric conversion is out of range\n"
     cases = {
-        "searches": (0, b"2\n5\n3\n4\n6\n-1\n7\n8\n-1\n2\n0\n-1\n"
+        "searches": (0, b"2\n5\n3\n4\n6\nnull\n7\n8\nnull\n2\n0\nnull\n"
                          b"receiver\nneedle\nstart\n1\nchanged receiver\nchanged needle\nneedle\nstart\n1\n", b""),
         "negative_start": (1, b"receiver\nneedle\nstart\n", range_panic),
         "overflow_start": (1, b"before\n", range_panic),

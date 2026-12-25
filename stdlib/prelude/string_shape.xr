@@ -1,0 +1,70 @@
+// The members of string that are written in the language. The first parameter is
+// the receiver: `text.split(",")` runs `split(text, ",")`. A static member has
+// none. Positions count characters.
+
+import {scalarWidth} from "./unicode_table"
+
+// Doubles the piece, so even a large count needs few steps. The last doubling
+// would build text that nobody reads.
+export fn repeat(text: string, count: i64) -> string {
+    if (len(text) == 0) { return "" }
+    var made = ""
+    var piece = text
+    var rest = count
+    while (rest > 0) {
+        if ((rest & 1) == 1) { made = made + piece }
+        rest = rest >> 1
+        if (rest > 0) { piece = piece + piece }
+    }
+    return made
+}
+
+fn _pad(value: string, length: i64, padding: string, atEnd: bool) -> string {
+    const input = value.bytes()
+    const fill = padding.bytes()
+    const valueLength = len(value)
+    if (length <= valueLength || len(fill) == 0) { return value }
+    var output: Array<u8> = []
+    if (atEnd) {
+        for (var i = 0; i < len(input); i++) { output.push(input[i]) }
+    }
+    var cursor = 0
+    for (var left = length - valueLength; left > 0; left--) {
+        const width = scalarWidth(fill[cursor] as i64)
+        for (var offset = 0; offset < width; offset++) { output.push(fill[cursor + offset]) }
+        cursor += width
+        if (cursor == len(fill)) { cursor = 0 }
+    }
+    if (!atEnd) {
+        for (var i = 0; i < len(input); i++) { output.push(input[i]) }
+    }
+    return try! string.fromUtf8(output[:])
+}
+
+export fn padStart(text: string, length: i64, padding: string = " ") -> string {
+    return _pad(text, length, padding, false)
+}
+
+export fn padEnd(text: string, length: i64, padding: string = " ") -> string {
+    return _pad(text, length, padding, true)
+}
+
+// The characters from the last to the first.
+export fn reversed(text: string) -> string {
+    const input = text.bytes()
+    var end = len(input)
+    var output: Array<u8> = []
+    while (end > 0) {
+        var begin = end - 1
+        var first = input[begin] as i64
+        while (first >= 128 && first < 192) {
+            begin -= 1
+            first = input[begin] as i64
+        }
+        for (var offset = begin; offset < end; offset++) {
+            output.push(input[offset])
+        }
+        end = begin
+    }
+    return try! string.fromUtf8(output[:])
+}

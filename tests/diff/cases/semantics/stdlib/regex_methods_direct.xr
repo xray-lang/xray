@@ -1,30 +1,26 @@
-import regex
-import { Regex, RegexError } from regex
-
 fn describe(e: RegexError) -> string {
     return match (e) {
         RegexError.Pattern { message, position } => "pattern: ${message} at ${position}",
         RegexError.Flag { flag } => "flag: " + flag,
-        RegexError.Replacement { message, position } => "replacement: ${message} at ${position}",
     }
 }
 
 // A match keeps the text it was found in. A group that took no part is null,
 // which differs from a group that matched nothing.
 fn matched() {
-    const date = try! regex.compile("(\\d+)-(x)?(y*)")
-    const m = date.find("on 2026- é")!
+    const date = try! Regex("(\\d+)-(x)?(y*)")
+    const m = "on 2026- é".find(date)!
     print(m.start, m.end, m.text(), m.groupCount())
     print(m.group(0), m.group(1), m.group(2), m.group(3) == "")
     print(m.group(4), m.group(-1), m.group(9223372036854775807))
-    print(date.pattern, date.flags == "", date.find("none") == null)
-    print(date.find("1- 2-", 2)!.text(), date.find("1-", 3) == null, date.find("1-", -1) == null)
+    print(date.pattern, date.flags == "", "none".find(date) == null)
+    print("1- 2-".find(date, 2)!.text(), "1-".find(date, 3) == null, "1-".find(date, -1) == null)
 }
 matched()
 
 fn build(pattern: string, flags: string) {
     try {
-        const re = regex.compile(pattern, flags)
+        const re = Regex(pattern, flags)
         print("compiled", re.pattern, re.flags)
     } catch (e: RegexError) { print(describe(e)) }
 }
@@ -35,12 +31,10 @@ build("a", "é")
 build("(", "")
 build("a)", "i")
 
-// The replacement is checked before the search, so its errors do not depend on
-// the text.
+// A replacement text is written as it is. A function sees the match.
 fn swap(by: string, text: string = "a1-b") {
-    const re = try! regex.compile("([a-z])(\\d)?")
-    try { print(re.replaceAll(text, by), re.replace(text, by)) }
-    catch (e: RegexError) { print(describe(e)) }
+    const re = try! Regex("([a-z])(\\d)?")
+    print(text.replaceAll(re, by), text.replace(re, by))
 }
 swap("<$1$2>")
 swap("\${1}0")
@@ -50,29 +44,36 @@ swap("$$1")
 swap("$b$")
 swap("é$2中")
 swap("")
-swap("$3")
 swap("ab$12", "-")
-swap("$99999999999999999999")
-swap("x\${1")
-swap("\${}")
 swap("\${name}")
+
+fn rewritten() {
+    const re = try! Regex("([a-z])(\\d)?")
+    var seen = 0
+    print("a1-b".replaceAll(re, (m) => "<${m.group(1)!}${m.group(2) ?? ""}>"))
+    print("a1-b".replace(re, (m) => m.text() + m.text()))
+    print("a1-b-c2".replaceAll(re, (m) => { seen++; return "${seen}:${m.start}" }), seen)
+    print("--".replaceAll(re, (m) => { seen++; return "" }), seen)
+    print("éa中".replaceAll(re"", (m) => "|${m.end}"))
+}
+rewritten()
 
 // A limit is the largest number of results, and null is no limit.
 fn limited() {
-    const comma = try! regex.compile(",")
-    print(comma.split("a,b,c"), comma.split("a,b,c", null), comma.split("a,b,c", 9))
-    print(comma.split("a,b,c", 2), comma.split("a,b,c", 1), len(comma.split("a,b,c", 0)), len(comma.split("a", -1)))
-    print(len(comma.findAll(",,,")), len(comma.findAll(",,,", 2)), len(comma.findAll(",,,", 0)), comma.count(",,,"))
+    const comma = try! Regex(",")
+    print("a,b,c".split(comma), "a,b,c".split(comma, null), "a,b,c".split(comma, 9))
+    print("a,b,c".split(comma, 2), "a,b,c".split(comma, 1), len("a,b,c".split(comma, 0)), len("a".split(comma, -1)))
+    print(len(",,,".findAll(comma)), len(",,,".findAll(comma, 2)), len(",,,".findAll(comma, 0)), ",,,".count(comma))
 }
 limited()
 
 // Tasks may use one compiled pattern at the same time.
-const WORD = try! regex.compile("([a-z]+)(\\d+)")
+const WORD = try! Regex("([a-z]+)(\\d+)")
 fn worker(id: i64) -> i64 {
     var total = 0
     for (var i = 0; i < 50; i++) {
-        const found = WORD.find("-- abc${id}${i} --")!
-        total += len(found.group(2)!) + WORD.count("a1 b2 c3")
+        const found = "-- abc${id}${i} --".find(WORD)!
+        total += len(found.group(2)!) + "a1 b2 c3".count(WORD)
     }
     return total
 }
@@ -83,10 +84,10 @@ for (task in tasks) { sum += await task }
 print(sum)
 
 // A task also takes a pattern as an argument.
-fn words(re: Regex, text: string) -> i64 { return re.count(text) }
+fn words(re: Regex, text: string) -> i64 { return text.count(re) }
 fn passed() {
-    const re = try! regex.compile("\\w+")
+    const re = try! Regex("\\w+")
     const task = go words(re, "one two three")
-    print(await task, re.count("four"))
+    print(await task, "four".count(re))
 }
 passed()

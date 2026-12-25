@@ -1,0 +1,34 @@
+// A member takes a string or a regular expression where a search has both forms.
+const text = "a1, b22,c333"
+print(text.contains(re"\d{3}"), text.contains("22"), text.contains(""))
+print(text.count(re"\d"), text.count(","))
+print(text.split(re",\s*"), text.split(","), text.split(",", 2), text.split(re",\s*", limit: 2))
+print(text.split(",", 0), text.split(re",", 0), "".split(","), "".split(re","))
+print(text.replace(re"\d+", "#"), text.replaceAll(re"\d+", "#"))
+print(text.replace(",", ";"), text.replaceAll(",", ";"))
+print(text.find(re"\d+")!.text(), text.find(re"\d+", offset: 3)!.text(), text.find(re"z") == null)
+print(text.findAll(re"[a-c]").map((m: Regex.Match) => m.start), len(text.findAll(re"\d+", 2)))
+print("2026-12-25".matchWhole(re"(\d+)-(\d+)-(\d+)")!.group(2), "2026-12".matchWhole(re"\d+") == null)
+
+// The search is an ordinary value: a parameter, a field of a struct, a constant of the module.
+const DIGITS = re"(?m)^\d+$"
+struct Rule {
+    by: Regex
+    with: string
+}
+fn apply(text: string, rule: Rule) -> string { return text.replaceAll(rule.by, rule.with) }
+print(apply("1\nx\n22", Rule{ by: DIGITS, with: "n" }) == "n\nx\nn")
+
+// The function sees each match once, from left to right.
+var seen: Array<i64> = []
+print("a1b22".replaceAll(re"([a-z])(\d+)", (m) => {
+    seen.push(m.start)
+    return m.group(2)! + m.group(1)!
+}), seen)
+
+// The receiver and the arguments run once, from left to right.
+fn say(value: string) -> string {
+    print("say", value)
+    return value
+}
+print(say("a-b").split(Regex(say("-")), limit: len(say("xy"))))

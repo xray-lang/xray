@@ -188,6 +188,33 @@ static bool source_string_to_string_call(SourceContext *ctx, SourceNode *node, S
             .diagnostic = "toString takes no arguments", .native_owner = XR_NATIVE_DECLARATION_STRING}) &&
         source_recipe_record(ctx, (XrXirInstruction){XR_XIR_COPY, XR_XIR_STRING, {receiver.id}, {0}, 0, {0}}, value);
 }
+/* The instruction gives -1 for text that is not there, and the member null. */
+static bool source_string_position(SourceContext *ctx, SourceNode *node, SourceValue at, SourceValue *value) {
+    XrXirType optional;
+    SourceValue zero, found, present, absent;
+    if (!source_nullable_type(ctx, XR_XIR_I64, &optional) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op = XR_XIR_CONST_INT, .type = XR_XIR_I64}, &zero) ||
+        !source_binary_apply(ctx, node, XR_HIR_GREATER_EQUAL, at, zero, &found)) return false;
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    if (!body->block_count && !begin_block(ctx)) return false;
+    const uint32_t branch = body->count, yes = body->block_count;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op = XR_XIR_BRANCH, .type = XR_XIR_UNIT, .args = {found.id}}, NULL) ||
+        !begin_block(ctx) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op = XR_XIR_NULLABLE_SOME, .type = optional, .args = {at.id}}, &present))
+        return false;
+    const uint32_t yes_jump = body->count, no = body->block_count;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op = XR_XIR_JUMP, .type = XR_XIR_UNIT}, NULL) || !begin_block(ctx) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op = XR_XIR_NULLABLE_NONE, .type = optional}, &absent)) return false;
+    const uint32_t no_jump = body->count, join = body->block_count;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op = XR_XIR_JUMP, .type = XR_XIR_UNIT}, NULL) || !begin_block(ctx))
+        return false;
+    body->recipes[branch].instruction.targets[0] = yes;
+    body->recipes[branch].instruction.targets[1] = no;
+    body->recipes[yes_jump].instruction.targets[0] = join;
+    body->recipes[no_jump].instruction.targets[0] = join;
+    SourceValue inputs[] = {{.type = XR_XIR_UNIT, .id = yes}, present, {.type = XR_XIR_UNIT, .id = no}, absent};
+    return source_recipe_group(ctx, (XrXirInstruction){.op = XR_XIR_PHI, .type = optional}, inputs, 4, value);
+}
 static bool source_string_call(SourceContext *ctx, SourceNode *node, SourceValue receiver, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if (!source_string_declaration(ctx)) return false;
@@ -196,7 +223,11 @@ static bool source_string_call(SourceContext *ctx, SourceNode *node, SourceValue
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (member && member->operation==XR_NATIVE_OPERATION_STRING_RUNES)
         return source_string_runes_call(ctx,node,receiver,member,value);
-    if (member && member->function) return source_library_member_call(ctx,node,&receiver,(SourceSubstitution){0},value);
+    bool refused;
+    if (member && member->form_count && (!source_forms_refused(ctx, node, member, &refused) || refused)) return false;
+    /* The type of an argument can put a library function in place of the operation. */
+    if (member && (member->function || source_library_member(ctx, source_call_expr_form(ctx, node).callee)))
+        return source_library_member_call(ctx,node,&receiver,(SourceSubstitution){0},value);
     if (member && member->operation==XR_NATIVE_OPERATION_STRING_BYTES)
         return source_string_bytes_call(ctx,node,receiver,member,value);
     if (member && member->operation==XR_NATIVE_OPERATION_STRING_COPY_BYTES)
@@ -228,5 +259,5 @@ static bool source_string_call(SourceContext *ctx, SourceNode *node, SourceValue
         } else if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}}, &args[2])) return false;
         if (!source_recipe_group(ctx, (XrXirInstruction) {operation, result, {0}, {0}, 0, {0}}, args, 3, value)) return false;
     } else if (!source_recipe_record(ctx, (XrXirInstruction) {operation, result, {args[0].id, args[1].id}, {0}, 0, {0}}, value)) return false;
-    return source_string_member_reference(ctx, call.callee, member);
+    return source_string_position(ctx, node, *value, value) && source_string_member_reference(ctx, call.callee, member);
 }

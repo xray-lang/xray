@@ -30,7 +30,7 @@ class MetricsTests(unittest.TestCase):
 
     def test_added_demo_does_not_repair_an_original_failure(self):
         value = self.metrics()
-        self.assertEqual((value["original_pass"], value["original_total"]), (3, 59))
+        self.assertEqual((value["original_pass"], value["original_total"]), (3, 57))
         self.assertEqual(value["original_failed_demo_repaired"], 0)
 
     def test_fixed_total_accounts_for_each_original_output(self):
@@ -39,7 +39,7 @@ class MetricsTests(unittest.TestCase):
                     + len(value["original_bytes_unavailable_ids"]))
         self.assertEqual(value["original_total"], observed)
         self.baseline["cases"].pop()
-        with self.assertRaisesRegex(ValueError, "59 unique cases"):
+        with self.assertRaisesRegex(ValueError, "57 unique cases"):
             self.metrics()
 
     def test_vm_only_or_unexecuted_native_does_not_count_as_repaired(self):
@@ -83,7 +83,7 @@ class MetricsTests(unittest.TestCase):
             rows[key]["commands"][-1].update(stdout_sha256="a" * 64, stderr_sha256=hashlib.sha256(b"").hexdigest())
         value = self.metrics()
         self.assertEqual((value["original_paired_pass"], value["original_bytes_equal"]), (2, 2))
-        self.assertEqual(len(value["original_bytes_unavailable_ids"]), 57)
+        self.assertEqual(len(value["original_bytes_unavailable_ids"]), 55)
         rows[native]["commands"][-1]["stderr_sha256"] = "b" * 64
         self.assertEqual(self.metrics()["original_bytes_equal"], 0)
         rows[native]["commands"][0]["timed_out"] = True
@@ -121,7 +121,7 @@ class MetricsTests(unittest.TestCase):
         name = "demos/01-basics/hello.xr"
         next(row for row in self.cases if row["id"] == name)["expect"] = "gap"
         next(row for row in self.results if row["id"] == name)["status"] = "gap"
-        self.assertEqual(self.metrics()["original_total"], 59)
+        self.assertEqual(self.metrics()["original_total"], 57)
         self.assertEqual(self.metrics()["original_pass"],2)
 
     def test_testing_initializer_only_or_unexecuted_suite_cannot_repair_original_demo(self):

@@ -305,10 +305,6 @@ static SourceLiteralForm source_literal_form(const SourceContext *ctx, const Sou
         break;
     case XR_HIR_NODE_BIGINT: form.raw_value.bigint_val = text; break;
     case XR_HIR_NODE_RUNE: form.raw_value.rune_val = (uint32_t)value->bits; break;
-    case XR_HIR_NODE_REGEX:
-        form.raw_value.regex.pattern = text;
-        form.raw_value.regex.flags = source_tree_text(ctx, value->extra);
-        break;
     default:
         form.raw_value.string_val = text;
         form.string_length = length;

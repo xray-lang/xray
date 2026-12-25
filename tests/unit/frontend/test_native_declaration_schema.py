@@ -44,7 +44,7 @@ class NativeDeclarations(unittest.TestCase):
             self.assertEqual((ROOT / name).read_text(encoding='utf-8'), text)
 
     def test_every_type_declares_its_number_and_its_members(self):
-        expected = {'Array': (1, ('T',), 37), 'string': (2, (), 19), 'Atomic': (3, ('T',), 10), 'Task': (5, ('T', 'E'), 12),
+        expected = {'Array': (1, ('T',), 37), 'string': (2, (), 30), 'Atomic': (3, ('T',), 10), 'Task': (5, ('T', 'E'), 12),
                     'Channel': (6, ('T',), 0), 'Iterator': (9, ('T', 'E'), 5), 'Map': (10, ('K', 'V'), 13),
                     'Set': (11, ('T',), 15), 'i64': (12, (), 29), 'f64': (13, (), 4), 'bool': (14, (), 3),
                     'rune': (15, (), 6), 'Sender': (25, ('T',), 6), 'Receiver': (26, ('T',), 7), 'Thread': (27, ('T',), 2)}
@@ -153,6 +153,32 @@ class NativeDeclarations(unittest.TestCase):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 schema.library_members(changed, native)
 
+    def test_a_member_has_a_form_for_each_type_of_an_argument(self):
+        first = 'export fn cut(text: string, by: string, limit: i64? = null) -> Array<string> {\n    return []\n}\n'
+        second = '// @form cut\nexport fn cutMatches(text: string, by: Regex, limit: i64? = null) -> Array<string> {\n    return []\n}\n'
+
+        def member(*sources):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                for name in ('types', 'prelude'):
+                    (root / 'stdlib' / name).mkdir(parents=True)
+                for index, source in enumerate(sources):
+                    (root / f'stdlib/prelude/sample_{index}.xr').write_text(source, encoding='utf-8')
+                declared = root / 'stdlib/types/string.xr'
+                files = ','.join(f'prelude/sample_{index}.xr' for index in range(len(sources)))
+                declared.write_text(f'// @native-type id=2 library={files}\nstruct string {{\n}}\n', encoding='utf-8')
+                native = next(native for native in schema.read_types(root, declared) if native.name == 'string')
+                return next(member for member in native.members if member.name == 'cut')
+        cut = member(first, second)
+        self.assertEqual('(by: string | Regex, limit?: i64?) -> Array<string>', cut.signature)
+        self.assertEqual([('cutMatches', 'prelude/sample_1.xr')], [(form.function, form.library) for form in cut.forms])
+        for wrong in (second.replace('Array<string> {', 'string {'), second.replace('by:', 'with:'),
+                      second.replace(' = null', ''), second.replace('Regex', 'string')):
+            with self.subTest(source=wrong), self.assertRaisesRegex(ValueError, 'two forms of cut differ'):
+                member(first, wrong)
+        with self.assertRaises(ValueError):
+            member(first, second.replace('export fn', 'fn'))
+
     def test_a_file_declares_several_types(self):
         source = ('enum Failure<T> {\n    Bad(T),\n}\n' + declared('') + '// @native-type id=2\nfn Pair<T>(count?: i64) -> (T, T)\n' +
                   declared('    @native("other_size", builtin)\n    size: i64', 'class Other {').replace('id=1', 'id=3'))
@@ -200,7 +226,11 @@ class NativeDeclarations(unittest.TestCase):
                              'stdlib/prelude/array.xr', 'stdlib/prelude/array_order.xr',
                              'stdlib/prelude/array_text.xr',
                              'stdlib/prelude/bool.xr', 'stdlib/prelude/f64.xr', 'stdlib/prelude/i64.xr',
-                             'stdlib/prelude/map.xr', 'stdlib/prelude/set.xr', 'stdlib/prelude/string.xr', 'stdlib/prelude/text.xr',
+                             'stdlib/prelude/map.xr', 'stdlib/prelude/regex.xr', 'stdlib/prelude/set.xr',
+                             'stdlib/prelude/string.xr', 'stdlib/prelude/string_case.xr',
+                             'stdlib/prelude/string_regex.xr', 'stdlib/prelude/string_replace.xr',
+                             'stdlib/prelude/string_shape.xr', 'stdlib/prelude/string_trim.xr',
+                             'stdlib/prelude/text.xr',
                              'stdlib/json/types.xr', 'stdlib/prelude/range.xr', 'stdlib/prelude/stringable.xr',
                              'stdlib/prelude/context_key.xr', 'stdlib/prelude/test_failure.xr',
                              'stdlib/prelude/task_failures.xr',
@@ -255,7 +285,7 @@ class NativeDeclarations(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(self.prelude, encoding='utf-8')
             _, rows = schema.channel_result_rows(root)
-            self.assertEqual(rows[4:], [
+            self.assertEqual(rows[3:], [
                 ('Recv', 'RECV', [('Value', 'TYPE_PARAM_0'), ('Empty', 'NONE'),
                                   ('Timeout', 'NONE'), ('Closed', 'NONE')], 7, 1),
                 ('SendResult', 'SEND_RESULT', [('Sent', 'NONE'), ('Closed', 'TYPE_PARAM_0')], 8, 1),

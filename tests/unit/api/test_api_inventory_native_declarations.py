@@ -160,7 +160,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         path = ROOT / "stdlib/types/string.xr"
         members = declarations.read_types(ROOT, path)[0].members
         entries = [entry for entry in inventory.collect_native_types(ROOT) if entry["namespace"] == "string"]
-        self.assertEqual(len(entries), 20)
+        self.assertEqual(len(entries), 31)
         declaration = next(entry for entry in entries if entry["kind"] == "type")
         self.assertEqual(declaration["signature"], "string")
         self.assertEqual(declaration["native_type_id"], 2)
@@ -173,7 +173,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             self.assertEqual(entry["native_member_id"], index)
             self.assertEqual(entry["line"], member.line)
             self.assertEqual(entry["column"], member.column)
-            self.assertEqual(entry["source"], "stdlib/prelude/string.xr" if member.function else "stdlib/types/string.xr")
+            self.assertEqual(entry["source"], "stdlib/" + member.library if member.function else "stdlib/types/string.xr")
             self.assertEqual(entry["operation"], member.operation)
             self.assertEqual(entry["xir_admitted"], member.name != "sliceBytes")
         self.assertEqual(actual["fromUtf8"]["operation"], "STRING_FROM_UTF8")
@@ -181,15 +181,15 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         self.assertEqual((actual["fromRune"]["native_member_id"], actual["fromRune"]["operation"],
                           actual["fromRune"]["signature"], members[2].static),
                          (3, "STRING_FROM_RUNE", "(value: rune): string", True))
-        self.assertEqual((actual["join"]["native_member_id"], actual["join"]["operation"],
-                          actual["join"]["signature"], members[14].static),
-                         (15, "NONE", "(parts: Array<string>, separator?: string): string", True))
+        self.assertNotIn("join", actual)
         self.assertEqual(actual["slice"]["operation"], "STRING_SLICE")
         self.assertEqual((actual["split"]["native_member_id"], actual["split"]["operation"],
-                          members[15].signature, members[15].error),
-                         (16, "NONE", "(separator: string) throws(StringPatternError) -> Array<string>",
-                          ("name", "StringPatternError", ())))
-        self.assertEqual(actual["split"]["signature"], "(separator: string) throws(StringPatternError): Array<string>")
+                          members[14].signature, members[14].error),
+                         (15, "NONE", "(by: string | Regex, limit?: i64?) -> Array<string>", None))
+        self.assertEqual(actual["split"]["signature"], "(by: string | Regex, limit?: i64?): Array<string>")
+        self.assertEqual("(by: string | Regex, with: string | fn(Regex.Match) -> string): string",
+                         actual["replaceAll"]["signature"])
+        self.assertEqual("(by: Regex, offset?: i64): Regex.Match?", actual["find"]["signature"])
         self.assertEqual((actual["runes"]["native_member_id"], actual["runes"]["operation"],
                           actual["runes"]["signature"]),
                          (14, "STRING_RUNES", "(): Iterator<rune>"))
