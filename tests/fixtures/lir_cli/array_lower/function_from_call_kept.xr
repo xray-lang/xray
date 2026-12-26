@@ -1,0 +1,19 @@
+/* Functions that a call of a function value gives go into containers. */
+type Op = fn(i64)->i64
+fn adder(k: i64)->Op { return fn(x: i64)->i64 { return x + k } }
+const make = adder
+var list: Array<Op> = [make(1), make(2)]
+list.push(make(3))
+var total = 0
+for (f in list) { total = f(total) }
+print(total)
+var named: Map<string, Op> = { "a": make(5) }
+named["b"] = make(6)
+print(named["a"](1), named["b"](1))
+fn waits(k: i64)->Op { return fn(x: i64)->i64 { const (s, r) = Channel<i64>(1); _ = s.send(x + k); return match (r.recv()) { Recv.Value{value} => value, _ => 0 } } }
+const mk = waits
+var more: Array<Op> = [mk(1), make(2)]
+more[0] = make(9)
+print(more[0](1), more[1](1))
+const chosen = total > 3 ? mk(1) : make(2)
+print(chosen(1))

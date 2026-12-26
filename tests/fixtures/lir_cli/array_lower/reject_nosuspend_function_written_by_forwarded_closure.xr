@@ -1,0 +1,21 @@
+fn quiet(x: i64) {}
+fn loud(x: i64) {
+    print(x)
+}
+nosuspend fn idle(x: i64) {}
+nosuspend fn forward(exec: nosuspend fn(nosuspend fn(i64)), run: nosuspend fn(i64)) {
+    exec(run)
+}
+
+// No function that reaches the variable suspends. What the unknown callback does
+// inside the closure says nothing about the variable.
+nosuspend fn sample(exec: nosuspend fn(nosuspend fn(i64)), callback: nosuspend fn(i64)) {
+    var slot = quiet
+    forward(exec, fn(x) {
+        slot = loud
+        callback(x)
+    })
+    slot(1)
+}
+
+sample(fn(run) { run(2) }, idle)

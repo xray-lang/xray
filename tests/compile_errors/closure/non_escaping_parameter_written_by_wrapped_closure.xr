@@ -1,0 +1,15 @@
+// The callee wraps the closure in one of its own before it passes it on.
+fn leaf(x: i64) {}
+fn forward(exec: fn(fn(i64)), run: fn(i64)) {
+    exec(run)
+}
+fn retain(f: escaping fn(i64)) {}
+fn wrap(exec: fn(fn(i64)), run: fn(i64)) {
+    exec(fn(x) { run(x) })
+}
+fn bad(exec: fn(fn(i64)), callback: fn(i64)) {
+    var slot = leaf
+    wrap(exec, fn(x) { slot = callback })
+    retain(slot)
+}
+bad(fn(run) { run(1) }, leaf)

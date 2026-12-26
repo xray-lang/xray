@@ -4,11 +4,11 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_lower_recursive_types.inc.c - Receiving structs and enums that contain themselves
+ * xlir_lower_recursive_types.inc.c - Receiving nominal types that contain themselves
  *
  * KEY CONCEPT:
- *   Types that lead back to each other are one cycle. Every struct and every
- *   enum of a cycle is declared before the fields of any of them are received,
+ *   Types that lead back to each other are one cycle. Every struct, enum and
+ *   class of a cycle is declared before the fields of any of them are received,
  *   so whatever lies between them finds the types that it needs.
  */
 /* Each step names a type by its index plus one, and nothing by zero. */
@@ -22,19 +22,25 @@ struct LowerTypeCycle {
 };
 
 /* The next part of a type that has parts itself, or zero after the last one.
- * A type that only the name of a struct is given is no part of its values. */
-static uint32_t lower_type_part(const Lower *c, uint32_t type, uint32_t *edge) {
+ * A type that only the name of a struct is given is no part of its values. A
+ * class has the fields of the class that it extends. */
+static bool lower_type_part(Lower *c, uint32_t type, uint32_t *edge, uint32_t *output) {
     const XrXirTypeNode *node = &c->source->types->nodes[type - 1];
     const uint32_t parameters = node->parameters ? node->parameter_count : 0;
     const uint32_t fields = node->kind == XR_XIR_TYPE_NOMINAL ? node->nominal.field_count : 0;
+    const XrXirType self = (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + type - 1);
+    *output = 0;
     for (;;) {
         uint32_t n = (*edge)++;
         XrXirType part;
         if (n < 2) part = n ? node->result : node->element;
         else if ((n -= 2) < parameters) part = node->parameters[n].type;
         else if ((n -= parameters) < fields) part = node->nominal.fields[n];
-        else return 0;
-        if (xr_xir_type_node(c->source->types, part)) return (uint32_t)part - XR_XIR_CONSTRUCTED_TYPE_BASE + 1;
+        else if (n > fields || !xr_xir_type_is_class(c->source->types, self)) return true;
+        else if (!lower_class_base(c, self, &part)) return false;
+        if (!xr_xir_type_node(c->source->types, part)) continue;
+        *output = (uint32_t)part - XR_XIR_CONSTRUCTED_TYPE_BASE + 1;
+        return true;
     }
 }
 /* Finds the cycles among the types that ROOT leads to. */
@@ -51,7 +57,8 @@ static bool lower_type_cycles(Lower *c, uint32_t root) {
             *row = (LowerTypeCycle){.visit=visit, .low=visit, .parent=parent, .next=opened, .open=true};
             opened = at;
         }
-        const uint32_t part = lower_type_part(c, at, &row->edge);
+        uint32_t part = 0;
+        if (!lower_type_part(c, at, &row->edge, &part)) return false;
         if (part) {
             row->self |= part == at;
             if (!rows[part].visit) {
@@ -74,15 +81,15 @@ static bool lower_type_cycles(Lower *c, uint32_t root) {
     }
     return true;
 }
-/* The result of a task is an enum that the compiler makes, and a class is
- * never part of a cycle that has a layout. */
+/* The result of a task is an enum that the compiler makes. */
 static bool lower_declared_early(Lower *c, XrXirType type) {
     const XrXirTypes *types = c->source->types;
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
     XrXirTaskResultType outcome = {0};
     XrXirTypeDescription description = {0};
     return node && node->kind == XR_XIR_TYPE_NOMINAL && (xr_xir_type_is_enum(types, type) ?
-        !xr_xir_task_result_type_info(types, type, &outcome) : lower_record_description(c, type, &description));
+        !xr_xir_task_result_type_info(types, type, &outcome) :
+        xr_xir_type_is_class(types, type) || lower_record_description(c, type, &description));
 }
 /* The identity arguments of a nominal type, in ARGUMENTS that the caller frees. */
 static bool lower_nominal_identity(Lower *c, XrXirType type, const XrXirTypeDescription *description, bool named,
@@ -117,8 +124,11 @@ static bool lower_declare_recursive(Lower *c, XrXirType type) {
     LowerTypeCycle *row = &c->type_cycles[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE + 1];
     if (*output) return true;
     if (row->naming) return lower_unsupported(c, "type argument that leads back to its own type");
-    if (!lower_value_description(c, type, &description)) return false;
     const bool enumeration = xr_xir_type_is_enum(c->source->types, type);
+    const bool class_type = xr_xir_type_is_class(c->source->types, type);
+    XrXirType base = 0;
+    if (class_type ? !lower_class_description(c, type, &description, &base) || (base && !lower_receive_type(c, base)) :
+            !lower_value_description(c, type, &description)) return false;
     const uint32_t count = description.field_count, variant_count = enumeration ? description.variant_count : 0;
     XrLirRecordArgument *arguments = NULL;
     XrLirRecordIdentity identity = {0};
@@ -128,7 +138,7 @@ static bool lower_declare_recursive(Lower *c, XrXirType type) {
     bool good = (fields || !count) && (variants || !variant_count) &&
         lower_nominal_identity(c, type, &description, true, &arguments, &identity);
     row->naming = false;
-    if (good && !enumeration) identity.flags = lower_record_flags(&description);
+    if (good && !enumeration && !class_type) identity.flags = lower_record_flags(&description);
     for (uint32_t f = 0; f < count && good; ++f) {
         XrXirFieldDescription member = {0};
         good = lower_record_member(c, &description, f, &member);
@@ -139,8 +149,10 @@ static bool lower_declare_recursive(Lower *c, XrXirType type) {
         variants[v] = (XrLirSumVariant){.field_begin=description.variants[v].field_begin,
             .field_count=description.variants[v].field_count,
             .name=description.variants[v].name.bytes, .name_length=description.variants[v].name.length};
-    good = good && lower_build(c, xr_lir_internal_declare_recursive_type(c->module, &identity, fields, count,
-        variants, variant_count, output));
+    good = good && lower_build(c, class_type ?
+        xr_lir_internal_declare_recursive_class(c->module, &identity, fields, count,
+            base ? lower_type(c, base) : XR_LIR_TYPE_INVALID, output) :
+        xr_lir_internal_declare_recursive_type(c->module, &identity, fields, count, variants, variant_count, output));
     xr_free(arguments); xr_free(fields); xr_free(variants);
     return good;
 }
@@ -166,8 +178,8 @@ static bool lower_define_recursive(Lower *c, XrXirType type) {
     xr_free(fields);
     return good;
 }
-/* Receives TYPE with its whole cycle if it is a struct or an enum of one, and
- * leaves every other type that is not there yet to the caller. */
+/* Receives TYPE with its whole cycle if it is a struct, an enum or a class of
+ * one, and leaves every other type that is not there yet to the caller. */
 static bool lower_receive_recursive(Lower *c, XrXirType type, bool *received) {
     const uint32_t row = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE + 1;
     *received = lower_constructed_type(c, type) != XR_LIR_TYPE_INVALID;

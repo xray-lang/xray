@@ -1,0 +1,6 @@
+// A function value tells by its type which parameters it may keep. It takes no
+// borrowed function for one of them, whatever it does with it here.
+fn hand(sink: fn(escaping fn(i64) -> i64) -> i64, change: fn(i64) -> i64) -> i64 {
+    return sink(change)
+}
+print(hand(fn(f: escaping fn(i64) -> i64) -> i64 { return f(1) }, fn(x: i64) -> i64 { return x }))

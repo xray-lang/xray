@@ -210,7 +210,7 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
     }
     if (class_new || class_field || class_take || class_write) {
         if (!xr_rbc_module_code_owner(module) || type->kind!=XRT_VALUE_CLASS ||
-            type->class_storage || !type->element || type->element>=home->type) return false;
+            type->class_storage || !type->element || !xrt_value_image_dependency(image, home->type - 1, type->element)) return false;
         type=&image->types[type->element-1];
         if (type->kind!=XRT_VALUE_RECORD) return false;
     }

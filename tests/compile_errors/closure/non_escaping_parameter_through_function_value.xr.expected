@@ -1,0 +1,2 @@
+--> 4:5 E0398
+parameter 'change' cannot escape through an escaping parameter. Declare 'change: escaping fn(...)'

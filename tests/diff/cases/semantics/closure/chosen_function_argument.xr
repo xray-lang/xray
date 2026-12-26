@@ -1,0 +1,47 @@
+// A function that a condition picks is passed on as one value. Each branch may
+// need something else from the program than the other.
+var count = 0
+
+fn next() -> i64 {
+    count += 1
+    return count
+}
+
+fn seven() -> i64 {
+    return 7
+}
+
+fn over() -> i64 {
+    return count + 50
+}
+
+class Button {
+    press: fn() -> i64
+
+    init(press: escaping fn() -> i64) {
+        this.press = press
+    }
+}
+
+fn keep(f: escaping fn() -> i64) -> fn() -> i64 {
+    return f
+}
+
+fn made(first: bool) -> Button {
+    return Button(first ? next : seven)
+}
+
+fn nested(k: i64) -> i64 {
+    const button = Button(k > 1 ? next : k > 0 ? over : seven)
+    return (button.press)()
+}
+
+const top = Button(count > 0 ? next : over)
+print((top.press)())
+print((made(true).press)(), (made(false).press)())
+print(nested(0), nested(1), nested(2))
+print(keep(count > 1 ? seven : next)(), keep(count > 9 ? seven : next)())
+var all: Array<fn() -> i64> = []
+all.push(count > 0 ? over : seven)
+all.push(count > 9 ? over : seven)
+print(all[0](), all[1]())

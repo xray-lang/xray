@@ -1,0 +1,93 @@
+// The part of a value that holds a function can be lent on its own. The rest of
+// the value stays as it was, and so does every copy made before.
+
+type Op = fn(i64) -> i64
+
+struct Step {
+    change: Op
+    n: i64
+}
+
+struct Plan {
+    name: string
+    step: Step
+    list: Array<fn(i64) -> i64>
+}
+
+struct Entry {
+    base: i64
+    change: Op?
+    name: string
+}
+
+fn scaled(k: i64) -> Op {
+    return fn(x: i64) -> i64 { return x * k }
+}
+
+fn put(slot: ref Op, k: i64) {
+    slot = scaled(k)
+}
+
+fn flip(slot: ref Op?, k: i64) {
+    if (slot == null) { slot = scaled(k) } else { slot = null }
+}
+
+fn relay(step: ref Step, k: i64) {
+    put(ref step.change, k)
+}
+
+fn each(list: ref Array<Op>) {
+    for (i in 0..len(list)) { put(ref list[i], i + 1) }
+}
+
+fn apply(change: Op?, x: i64) -> i64 {
+    if (change != null) { return change(x) }
+    return -1
+}
+
+fn fields() {
+    var plan = Plan{name: "p", step: Step{change: scaled(1), n: 4}, list: [scaled(1)]}
+    const before = plan
+    put(ref plan.step.change, 3)
+    put(ref plan.list[0], 5)
+    print((plan.step.change)(2), plan.list[0](2), plan.name, plan.step.n)
+    print((before.step.change)(2), before.list[0](2))
+    relay(ref plan.step, 4)
+    print((plan.step.change)(2), (before.step.change)(2))
+    var entry = Entry{base: 1, change: null, name: "e"}
+    flip(ref entry.change, 6)
+    print(apply(entry.change, 2), entry.base, entry.name)
+    flip(ref entry.change, 6)
+    print(apply(entry.change, 2), entry.name)
+}
+
+fn elements() {
+    var steps = [Step{change: scaled(1), n: 1}, Step{change: scaled(2), n: 2}]
+    for (i in 0..2) { put(ref steps[i].change, i + 10) }
+    print((steps[0].change)(1), (steps[1].change)(1), steps[1].n)
+    var list = [scaled(10), scaled(10), scaled(10)]
+    each(ref list)
+    print(list[0](1), list[1](1), list[2](1))
+}
+
+var top = Step{change: scaled(9), n: 1}
+var tops: Array<Op> = [scaled(7), scaled(8)]
+var maybe: Op? = null
+
+fn module() {
+    relay(ref top, 12)
+    print((top.change)(1), top.n)
+    put(ref top.change, 13)
+    print((top.change)(1), top.n)
+    each(ref tops)
+    put(ref tops[0], 21)
+    print(tops[0](1), tops[1](1))
+    flip(ref maybe, 5)
+    print(apply(maybe, 1))
+    flip(ref maybe, 5)
+    print(apply(maybe, 1))
+}
+
+fields()
+elements()
+module()

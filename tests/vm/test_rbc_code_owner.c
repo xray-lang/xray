@@ -720,12 +720,6 @@ static void class_callback_home_identity(void) {
     XrLirCallableParameter parameter = {.type=classes[0]};
     XrLirCallableType signature = {.parameters=&parameter, .parameter_count=1, .result=classes[1]};
     XrLirType callable;
-    signature.flags = XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND;
-    CHECK(!xr_lir_class_callback_signature(c.module, &signature));
-    signature.flags = 0;
-    parameter.mode = XR_PARAM_REF;
-    CHECK(!xr_lir_class_callback_signature(c.module, &signature));
-    parameter.mode = XR_PARAM_READ;
     OK(xr_lir_callable_type(c.module, &signature, &callable));
     XrLirFunction handle, root;
     XrLirFunctionSpec spec = {.name="handle", .name_length=6, .parameters=classes, .parameter_count=1, .result=classes[1]};

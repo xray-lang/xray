@@ -1,0 +1,69 @@
+// A function value may take objects and give one back. A parameter names the
+// caller's object, and the caller owns the object that a call returns.
+
+class Box {
+    n: i64
+
+    init(n: i64) {
+        this.n = n
+    }
+
+    add(k: i64) {
+        this.n += k
+    }
+}
+
+fn use(f: fn(Box) -> i64, box: Box) -> i64 {
+    return f(box) + 1
+}
+
+fn build(f: fn(i64) -> Box, k: i64) -> Box {
+    return f(k)
+}
+
+fn pick(f: fn(Box, Box, bool) -> Box, box: Box, on: bool) -> Box {
+    return f(Box(1), box, on)
+}
+
+fn each(f: fn(Box), count: i64) {
+    for (i in 0..count) { f(Box(i)) }
+}
+
+fn pair(f: fn() -> Box) -> i64 {
+    const x = f()
+    const y = f()
+    y.add(1)
+    return x.n * 100 + y.n
+}
+
+// The parameter list may mix objects, functions and plain values.
+fn change(f: fn(Box, fn(i64) -> i64, string) -> string, box: Box) -> string {
+    return f(box, fn(x: i64) -> i64 { return x * box.n }, "n=")
+}
+
+fn main() {
+    const box = Box(4)
+    print(use(fn(b: Box) -> i64 {
+        b.add(2)
+        return b.n * 10
+    }, box), box.n)
+    print(build(fn(k: i64) -> Box { return Box(k) }, 3).n)
+    print(build(fn(k: i64) -> Box {
+        const made = Box(k)
+        made.add(k)
+        return made
+    }, 5).n)
+    print(build(fn(k: i64) -> Box { return box }, 5).n)
+    const either = fn(x: Box, y: Box, on: bool) -> Box { return on ? x : y }
+    print(pick(either, box, true).n, pick(either, box, false).n)
+    var sum = 0
+    each(fn(b: Box) { sum += b.n }, 5)
+    print(sum)
+    print(pair(fn() -> Box { return Box(8) }), pair(fn() -> Box { return box }))
+    print(change(fn(b: Box, f: fn(i64) -> i64, s: string) -> string {
+        b.add(3)
+        return "${s}${f(2)}"
+    }, box))
+}
+
+main()

@@ -22,7 +22,8 @@ static const XrtValueImageType *rbc_value_field_row(const XrRbcModule *module, c
     const uint32_t type = rbc_value_home(code, value)->type;
     row = &image->types[type - 1];
     if (row->kind != XRT_VALUE_CLASS) return row;
-    return !row->class_storage && row->element && row->element < type ? &image->types[row->element - 1] : NULL;
+    return !row->class_storage && row->element && xrt_value_image_dependency(image, type - 1, row->element) ?
+        &image->types[row->element - 1] : NULL;
 }
 static bool rbc_value_part_valid(const XrRbcModule *module, const XrRbcValueCode *code, const XrRbcFunction *function,
     XrRbcValueAccess a) {

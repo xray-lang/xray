@@ -344,10 +344,16 @@ XR_FUNC bool xr_lir_inline_payload(const XrLirModule *m, XrLirType type) {
     switch (row->shape.kind) {
         case XR_LIR_TYPE_RECORD: return !row->class_payload_only;
         case XR_LIR_TYPE_TUPLE: case XR_LIR_TYPE_NULLABLE: case XR_LIR_TYPE_SUM: case XR_LIR_TYPE_FIXED_ARRAY: return true;
+        case XR_LIR_TYPE_CALLABLE: return xr_lir_function_owner_type(m, type);
         default: return false;
     }
 }
 
+/* A type that contains itself is declared with names. It has a field, and no
+ * field has an invalid type once the type is defined. */
+static bool lir_fields_defined(const XrLirTypeData *data) {
+    return !data->recursive || data->fields[0].type != XR_LIR_TYPE_INVALID;
+}
 static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields,
     const XrLirSumVariant *variants, uint32_t ordinal, XrLirTypeLayout *output) {
     if (shape.kind == XR_LIR_TYPE_ARRAY_ELEMENT) {
@@ -388,10 +394,8 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
              row->record.native_id == XR_NATIVE_DECLARATION_BUFFER_STORAGE ||
              row->record.native_id == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR ||
              row->record.native_id == XR_NATIVE_DECLARATION_BUFFER_PTR) && row->shape.count) return false;
-        for (uint32_t f = 0; f < row->shape.count; ++f) {
-            const XrLirRecordField *field = &row->fields[f];
-            if (!xr_lir_record_field_type(m, field)) return false;
-        }
+        for (uint32_t f = 0; f < row->shape.count && lir_fields_defined(row); ++f)
+            if (!xr_lir_record_field_type(m, &row->fields[f])) return false;
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
         return true;
     }
@@ -643,7 +647,8 @@ static bool lir_class_parent_valid(const XrLirModule *m, XrLirTypeView shape, Xr
     const XrLirTypeData *payload = &m->types[shape.element - XR_LIR_TYPE_COUNT];
     return !inherited->record.native_id && !payload->record.native_id &&
         inherited->shape.count <= payload->shape.count &&
-        lir_record_schema_equal(inherited->fields, payload->fields, inherited->shape.count, true);
+        lir_record_schema_equal(inherited->fields, payload->fields, inherited->shape.count,
+            lir_fields_defined(inherited) && lir_fields_defined(payload));
 }
 /* What a recursive type is before the types of its fields exist. It owns the
  * handle that leads back to it, and its extent belongs to the value plan. */
@@ -658,18 +663,13 @@ static bool lir_recursive_layout(XrLirTypeView shape, const XrLirRecordField *fi
     return shape.kind == XR_LIR_TYPE_RECORD && !shape.element && shape.count && shape.count <= 65536 &&
         lir_record_names_valid(fields, shape.count);
 }
-/* Such a type has a field, and no field has an invalid type once it is defined. */
-static bool lir_recursive_defined(const XrLirTypeData *data) {
-    return data->fields[0].type != XR_LIR_TYPE_INVALID;
-}
-static bool lir_recursive_type_valid(const XrLirModule *m, const XrLirTypeData *data) {
+static bool lir_recursive_type_valid(const XrLirModule *m, const XrLirTypeData *data, bool *class_payload_only) {
     XrLirTypeLayout layout;
-    bool class_payload_only = false;
-    if (!lir_recursive_layout(data->shape, data->fields, data->variants, &layout) || !lir_recursive_defined(data) ||
+    if (!lir_recursive_layout(data->shape, data->fields, data->variants, &layout) || !lir_fields_defined(data) ||
         lir_plain_shape(m, data->shape, data->fields, lir_row_fields(data))) return false;
     return data->shape.kind == XR_LIR_TYPE_SUM ?
         lir_sum_shape(m, data->shape, data->fields, data->variants, m->type_count, &layout) && layout.managed :
-        lir_record_fields_valid(m, data->fields, data->shape.count, m->type_count, false, &class_payload_only);
+        lir_record_fields_valid(m, data->fields, data->shape.count, m->type_count, data->class_row, class_payload_only);
 }
 XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
     if (m->type_count > m->type_capacity || m->type_count > UINT32_MAX - XR_LIR_TYPE_COUNT ||
@@ -687,7 +687,7 @@ XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
         XrLirTypeLayout expected;
         bool class_payload_only = false;
         if (!(type.recursive ? lir_recursive_layout(type.shape, type.fields, type.variants, &expected) &&
-                    lir_recursive_type_valid(m, &type) :
+                    lir_recursive_type_valid(m, &type, &class_payload_only) :
                 lir_shape_layout(m, type.shape, type.fields, type.variants, n, &expected)) ||
             !lir_class_parent_valid(m, type.shape, type.class_parent, n) ||
             expected.size != type.layout.size || expected.alignment != type.layout.alignment ||
@@ -806,8 +806,9 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
     uint32_t slot = lir_type_slot(m, shape, callable, cell_element, fields, record, variants);
     if (m->type_index[slot]) {
         const XrLirTypeData *found = &m->types[m->type_index[slot] - 1];
-        if (found->class_parent != class_parent || found->class_payload_only != class_payload_only ||
-            found->recursive != nominal.recursive) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+        if (found->class_parent != class_parent || found->recursive != nominal.recursive ||
+            (!nominal.recursive && found->class_payload_only != class_payload_only))
+            return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     }
     if(m->type_index[slot] && shape.kind==XR_LIR_TYPE_RECORD &&
         !lir_record_schema_equal(m->types[m->type_index[slot]-1].fields,fields,shape.count,!nominal.recursive))
@@ -1014,23 +1015,33 @@ XR_FUNC XrLirStatus xr_lir_internal_declare_recursive_type(XrLirModule *m, const
         variants ? variant_count : field_count}, NULL, 0, 0, fields,
         (LirNominalType){.identity = identity, .recursive = true}, variants, output);
 }
+XR_FUNC XrLirStatus xr_lir_internal_declare_recursive_class(XrLirModule *m, const XrLirRecordIdentity *identity,
+    const XrLirRecordField *fields, uint32_t field_count, XrLirType parent, XrLirType *output) {
+    XrLirType payload = XR_LIR_TYPE_INVALID;
+    XrLirStatus status = xr_lir_internal_declare_recursive_type(m, identity, fields, field_count, NULL, 0, &payload);
+    return status == XR_LIR_OK ? xr_lir_internal_class_type(m, payload, parent, output) : status;
+}
 XR_FUNC XrLirStatus xr_lir_internal_define_recursive_type(XrLirModule *m, XrLirType type,
     const XrLirRecordField *fields) {
     XrLirStatus status = lir_writable(m);
     if (status != XR_LIR_OK) return status;
-    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    if (!data || !data->recursive || !fields) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    XrLirType payload = XR_LIR_TYPE_INVALID;
+    if (xr_lir_class_payload(m, type, &payload)) type = payload;
+    if (!xr_lir_internal_constructed_data(m, type)) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    XrLirTypeData *data = &m->types[type - XR_LIR_TYPE_COUNT];
+    if (!data->recursive || !fields) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirRecordField *owned = (XrLirRecordField *)data->fields;
     const uint32_t count = lir_row_fields(data);
     /* An earlier definition of the same type must agree with this one. */
-    const bool defined = lir_recursive_defined(data);
+    const bool defined = lir_fields_defined(data);
     for (uint32_t f = 0; f < count; ++f) {
         if (defined && (owned[f].type != fields[f].type || owned[f].array_element != fields[f].array_element))
             return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
         owned[f].type = fields[f].type;
         owned[f].array_element = fields[f].array_element;
     }
-    return lir_recursive_type_valid(m, data) ? XR_LIR_OK : lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    return lir_recursive_type_valid(m, data, &data->class_payload_only) ? XR_LIR_OK :
+        lir_fail(m, XR_LIR_INVALID_ARGUMENT);
 }
 XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *m, const XrLirRecordIdentity *identity,
     const XrLirSumVariant *variants, uint32_t variant_count, XrLirType *output) {

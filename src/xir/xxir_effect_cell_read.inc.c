@@ -32,7 +32,10 @@ static XrXirStatus effect_cell_read_origin(void *opaque, const XirExecutionSite 
     for (uint32_t a = roots->node[read->node].aliases; a != UINT32_MAX && a >= read->first; a = roots->alias[a].next)
         if (roots->alias[a].source == reference.output) return XR_XIR_OK;
     if (!effect_check_suspend_alias(read->build, read->node, reference.output, UINT32_MAX)) return read->build->status;
-    roots->alias[roots->node[read->node].aliases].suspension = false;
+    EffectCheckAlias *alias = &roots->alias[roots->node[read->node].aliases];
+    /* It says how the read suspends and names no new origin: a function that
+     * is weakened later on its way into the Cell is then reached through that. */
+    alias->suspension = alias->callable_origin = false;
     return XR_XIR_OK;
 }
 

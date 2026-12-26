@@ -1,0 +1,16 @@
+// The function that passes the closure on is itself the result of a call.
+fn leaf(x: i64) {}
+fn forward(exec: fn(fn(i64)), run: fn(i64)) {
+    exec(run)
+}
+fn retain(f: escaping fn(i64)) {}
+fn forwarder() -> fn(fn(fn(i64)), fn(i64)) {
+    return forward
+}
+fn bad(exec: fn(fn(i64)), callback: fn(i64)) {
+    var slot = leaf
+    const pass = forwarder()
+    pass(exec, fn(x) { slot = callback })
+    retain(slot)
+}
+bad(fn(run) { run(1) }, leaf)

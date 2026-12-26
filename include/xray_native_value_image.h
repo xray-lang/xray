@@ -165,7 +165,7 @@ enum {
  * them. Types that contain each other do so through one of these. */
 static inline int xrt_value_kind_defers_contents(XrtValueKind kind) {
     return kind == XRT_VALUE_ARRAY_INLINE || xrt_value_kind_is_hash(kind) || kind == XRT_VALUE_FUNCTION ||
-        kind == XRT_VALUE_SENDER || kind == XRT_VALUE_RECEIVER;
+        kind == XRT_VALUE_SENDER || kind == XRT_VALUE_RECEIVER || kind == XRT_VALUE_CLASS;
 }
 
 static inline int xrt_value_kind_is_display_leaf(XrtValueKind kind) {

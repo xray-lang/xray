@@ -1,0 +1,169 @@
+// The type of the variable comes from the function that it starts with. A call
+// that is lent the variable may leave any function of that signature in it.
+class Tally {
+    n: i64
+
+    init() {
+        this.n = 0
+    }
+}
+
+fn bump(tally: Tally) -> i64 {
+    tally.n = tally.n + 1
+    return tally.n
+}
+
+fn seven(tally: Tally) -> i64 {
+    return 7
+}
+
+fn fifty(tally: Tally) -> i64 {
+    return tally.n + 50
+}
+
+fn swap(f: ref fn(Tally) -> i64) {
+    f = seven
+}
+
+fn later(f: ref fn(Tally) -> i64) {
+    f = fifty
+}
+
+fn direct() {
+    const tally = Tally()
+    var f = bump
+    print(f(tally))
+    swap(ref f)
+    print(f(tally), tally.n)
+    later(ref f)
+    print(f(tally))
+}
+
+// The other variable keeps what it held.
+fn copied() {
+    const tally = Tally()
+    var kept = bump
+    var f = kept
+    const first = f(tally)
+    swap(ref f)
+    print(first, f(tally), kept(tally))
+}
+
+fn chosen(k: i64) -> i64 {
+    const tally = Tally()
+    var f = k > 0 ? bump : seven
+    swap(ref f)
+    f = k > 1 ? bump : seven
+    return f(tally)
+}
+
+fn unpacked() {
+    const tally = Tally()
+    const pair = (bump, 1)
+    const (kept, n) = pair
+    var f = kept
+    swap(ref f)
+    print(f(tally), kept(tally), n)
+}
+
+fn give() -> fn(Tally) -> i64 {
+    return bump
+}
+
+fn returned() {
+    const tally = Tally()
+    var f = give()
+    const old = f
+    swap(ref f)
+    print(f(tally), old(tally))
+}
+
+// The variable is inside a closure, and its first function comes from outside.
+fn inside() {
+    const tally = Tally()
+    const kept = bump
+    const turn = fn() -> i64 {
+        var f = kept
+        const first = f(tally)
+        swap(ref f)
+        return first * 10 + f(tally)
+    }
+    print(turn(), turn(), tally.n)
+}
+
+// A variable that is assigned after the call holds a known function again.
+fn assigned(k: i64) -> i64 {
+    const tally = Tally()
+    var f = bump
+    swap(ref f)
+    if (k > 0) {
+        f = bump
+    } else {
+        f = fifty
+    }
+    const first = f(tally)
+    f = bump
+    return first * 100 + f(tally)
+}
+
+// The function comes from a closure, which keeps returning the first one.
+fn made() {
+    const tally = Tally()
+    const make = () => bump
+    var f = make()
+    const first = f(tally)
+    swap(ref f)
+    const g = make()
+    print(first, f(tally), g(tally))
+}
+
+const shared = Tally()
+var top = bump
+var ticks = 0
+
+fn tick(tally: Tally) -> i64 {
+    ticks += 1
+    return ticks
+}
+
+// This one needs the variables of the module, and it is assigned after it was
+// lent.
+var clock = tick
+
+fn lend_top() {
+    swap(ref top)
+}
+
+// The variable of a module is lent here and in a function. Another variable
+// that starts from it is lent apart from it.
+fn outside() {
+    var f = top
+    later(ref f)
+    print(f(shared), top(shared), shared.n)
+    swap(ref top)
+    print(f(shared), top(shared))
+    top = bump
+    print(top(shared))
+    lend_top()
+    print(top(shared), shared.n)
+}
+
+direct()
+copied()
+print(chosen(0), chosen(2))
+unpacked()
+returned()
+inside()
+print(assigned(0), assigned(1))
+made()
+outside()
+later(ref top)
+print(top(shared))
+swap(ref clock)
+print(clock(shared))
+clock = tick
+print(clock(shared), ticks)
+var held: Array<fn(Tally) -> i64> = []
+held.push(clock)
+swap(ref clock)
+print(held[0](shared), clock(shared))

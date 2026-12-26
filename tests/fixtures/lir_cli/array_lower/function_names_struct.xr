@@ -1,0 +1,27 @@
+/* A struct and an enum hold functions that take and give values of them. */
+struct Row {
+    f: (fn(Row)->Row)?
+    n: i64
+}
+enum Step {
+    Done { result: i64 },
+    Next { f: fn(i64)->Step }
+}
+const row = Row{f: null, n: 4}
+print(row.n)
+const more = Row{f: fn(r: Row)->Row { return Row{f: null, n: r.n + 1} }, n: 6}
+print(more.f!(row).n)
+print(more.f!(more).n)
+fn step(n: i64)->Step {
+    if (n > 2) { return Step.Done{result: n * 10} }
+    return Step.Next{f: step}
+}
+var at = step(0)
+var n = 0
+for (round in 1..9) {
+    match (at) {
+        Step.Done{result} => { n = result },
+        Step.Next{f} => { at = f(round) }
+    }
+}
+print(n)

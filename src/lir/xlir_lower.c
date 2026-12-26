@@ -986,10 +986,8 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
         return lower_receive_buffer_carrier(c, XR_NATIVE_DECLARATION_BUFFER_STORAGE,
             "Storage", &c->buffer_storage);
     if (lower_hash_type(c, type)) return lower_receive_record_shapes(c, type);
-    if (xr_xir_type_is_cell(c->source->types, type)) {
-        XrXirType contents = xr_xir_cell_element(c->source->types, type);
-        if (!xr_xir_type_is_callable(c->source->types, contents)) return lower_receive_cell(c, contents);
-    }
+    if (xr_xir_type_is_cell(c->source->types, type))
+        return lower_receive_cell(c, xr_xir_cell_element(c->source->types, type));
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
     if (node && node->kind == XR_XIR_TYPE_TASK) return lower_receive_record_shapes(c, type);
     if (node && node->kind == XR_XIR_TYPE_MUT_PTR && node->element == XR_XIR_U8)

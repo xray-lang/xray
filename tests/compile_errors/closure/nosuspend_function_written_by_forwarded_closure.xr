@@ -1,0 +1,15 @@
+// The forwarded closure leaves a function that suspends in the variable.
+import time
+fn leaf(x: i64) {}
+fn pause(x: i64) {
+    time.sleep(x)
+}
+nosuspend fn forward(exec: nosuspend fn(nosuspend fn(i64)), run: nosuspend fn(i64)) {
+    exec(run)
+}
+nosuspend fn bad(exec: nosuspend fn(nosuspend fn(i64))) {
+    var slot = leaf
+    forward(exec, fn(x) { slot = pause })
+    slot(1)
+}
+bad(fn(run) { run(1) })

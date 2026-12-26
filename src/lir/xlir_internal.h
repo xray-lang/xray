@@ -170,7 +170,7 @@ typedef struct XrLirTypeData {
     /* The same kinds with an Array, Map, Set or Json container in them, and each
      * type that contains itself, whose fields are known later than this. */
     bool storage;
-    bool recursive; /* A struct or an enum that contains itself. Its fields may name later rows. */
+    bool recursive; /* The fields of a nominal type that contains itself. They may name later rows. */
 } XrLirTypeData;
 typedef struct XrLirDeclarationIndex {
     uint32_t *slots;
@@ -390,13 +390,15 @@ static inline bool xr_lir_internal_optional_i64_field(const XrLirModule *m, XrLi
     return xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
 }
-/* A struct or an enum that contains itself exists before the types that lead
- * back to it. The declaration takes only the names of the fields, and the
- * definition only their types, once every one of them is there. An enum passes
- * its variants, a struct none. */
+/* A struct, an enum or a class that contains itself exists before the types
+ * that lead back to it. The declaration takes only the names of the fields, and
+ * the definition only their types, once every one of them is there. An enum
+ * passes its variants, a struct none, and a class the class that it extends. */
 XR_FUNC XrLirStatus xr_lir_internal_declare_recursive_type(XrLirModule *, const XrLirRecordIdentity *,
     const XrLirRecordField *fields, uint32_t field_count, const XrLirSumVariant *variants, uint32_t variant_count,
     XrLirType *);
+XR_FUNC XrLirStatus xr_lir_internal_declare_recursive_class(XrLirModule *, const XrLirRecordIdentity *,
+    const XrLirRecordField *fields, uint32_t field_count, XrLirType parent, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_internal_define_recursive_type(XrLirModule *, XrLirType, const XrLirRecordField *fields);
 XR_FUNC bool xr_lir_state_owned_sum(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_internal_enum_tag_count(const XrLirModule *, XrLirType);

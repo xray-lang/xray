@@ -1,0 +1,2 @@
+--> 8:9 E0382
+ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call

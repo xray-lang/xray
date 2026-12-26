@@ -220,11 +220,6 @@ static bool rbc_callable_error_valid(const XrtValueImage *image, uint32_t type) 
     return error->kind == XRT_VALUE_ERASED_ERROR || (error->kind == XRT_VALUE_SUM && error->variant_count);
 }
 
-static bool rbc_callable_class_home(const XrtValueImage *image, XrRbcCallableValue value) {
-    return value.kind == XR_RBC_CALLABLE_HOME && image && image->types && value.type &&
-        value.type <= image->type_count && image->types[value.type - 1].kind == XRT_VALUE_CLASS;
-}
-
 static bool rbc_callable_signatures_valid(const XrRbcModule *m) {
     if (m->callable_type_count>UINT32_MAX || (!m->callable_types && m->callable_type_count)) return false;
     if (m->callable_results ? m->callable_result_count!=m->function_count : m->callable_result_count!=0) return false;
@@ -240,16 +235,12 @@ static bool rbc_callable_signatures_valid(const XrRbcModule *m) {
             !rbc_callable_value_valid(m, type.result, t) || type.result.kind == XR_RBC_CALLABLE_CLASS_REF || type.result.kind == XR_RBC_CALLABLE_I64_REF ||
             (type.result.kind == XR_RBC_CALLABLE_HOME && rbc_callable_scoped_bytes(image, type.result.type)))
             return false;
-        bool class_result = rbc_callable_class_home(image, type.result);
-        if (class_result && (type.error_type || type.parameter_count != 1 ||
-            !rbc_callable_class_home(image, type.parameters[0].value))) return false;
         if (type.error_type && ((type.flags & 2u) || !rbc_callable_error_valid(image, type.error_type)))
             return false;
         for (uint32_t p = 0; p < type.parameter_count; ++p) {
             XrRbcCallableParameter parameter = type.parameters[p];
             if (parameter.mode > 2u ||
                 (parameter.value.kind == XR_RBC_CALLABLE_AGGREGATE && parameter.mode != XR_PARAM_READ) || !rbc_callable_value_valid(m, parameter.value, t) ||
-                (rbc_callable_class_home(image, parameter.value) && !class_result) ||
                 ((parameter.value.kind == XR_RBC_CALLABLE_CLASS_REF || parameter.value.kind == XR_RBC_CALLABLE_I64_REF) &&
                     parameter.mode != XR_PARAM_REF) ||
                 (parameter.mode == XR_PARAM_REF && (type.parameter_count != 1 || type.error_type ||

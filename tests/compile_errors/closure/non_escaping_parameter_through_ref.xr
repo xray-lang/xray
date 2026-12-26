@@ -1,0 +1,7 @@
+// What a `ref` parameter names belongs to the caller. A borrowed function may
+// not stay in it after the call.
+fn put(slot: ref fn(i64) -> i64, next: fn(i64) -> i64) {
+    slot = next
+}
+var f = fn(x: i64) -> i64 { return x }
+put(ref f, fn(x: i64) -> i64 { return x + 1 })
