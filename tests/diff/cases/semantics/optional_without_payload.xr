@@ -1,0 +1,51 @@
+// The result of `a?.f()` is `()?` when `f` returns nothing. It holds no value, so
+// making one uses none: not an owner, a module variable or a parameter that
+// happens to come first in the function.
+class Box {
+    items: Array<i64>
+    init() { this.items = [] }
+    add(x: i64) { this.items.push(x) }
+}
+
+var numbers = [1, 2]
+const shared: Box? = Box()
+
+fn look() -> i64 {
+    const count = len(numbers)
+    shared?.add(count)
+    return count
+}
+
+fn apply(step: fn(i64) -> i64, box: Box?) -> i64 {
+    box?.add(1)
+    return step(2)
+}
+
+fn keep(words: move Array<string>, box: Box?) {
+    box?.add(2)
+}
+
+fn first() {
+    const box: Box? = Box()
+    box?.add(3)
+}
+
+fn edited() {
+    const box: Box? = Box()
+    box?.items.push(4)
+    const none = box == null ? null : box!.add(5)
+    print(none == null, box!.items)
+}
+
+fn main() {
+    first()
+    edited()
+    const number = ref numbers[0]
+    print(look(), number, shared!.items)
+    const box = Box()
+    print(apply(fn(x: i64) -> i64 { return x + 1 }, box), apply(fn(x: i64) -> i64 { return x }, null))
+    keep(["a"], box)
+    keep(["b"], null)
+    print(box.items)
+}
+main()

@@ -427,7 +427,9 @@ static XrXirStatus escape_record_uses(XirEscape *owner, uint32_t f, uint32_t i, 
         return escape_use(owner, f, i, op->args[0], UINT32_MAX, "a task or generator");
     case XR_XIR_JSON_VALUE_INJECT: return escape_use(owner, f, i, op->args[0], UINT32_MAX, "JSON value storage");
     case XR_XIR_DATA_UNION_INJECT: return escape_use(owner, f, i, op->args[0], UINT32_MAX, "data-union storage");
-    case XR_XIR_NULLABLE_SOME: return escape_use(owner, f, i, op->args[0], UINT32_MAX, "nullable storage");
+    case XR_XIR_NULLABLE_SOME:
+        return xr_xir_nullable_is_unit(owner->module->types, op->type) ? XR_XIR_OK :
+            escape_use(owner, f, i, op->args[0], UINT32_MAX, "nullable storage");
     case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_SEND_TIMEOUT:
     case XR_XIR_CHANNEL_RECV_OR: {
         uint32_t channel = body->operands[op->args[0]];

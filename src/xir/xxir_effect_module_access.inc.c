@@ -353,6 +353,7 @@ static bool effect_module_write_seeds(EffectCheckBuild *build, uint32_t f, uint3
     /* A writable view makes the storage its own before the first write. */
     bool detaches = op->op == XR_XIR_RANGE_BORROW && made && made->kind == XR_XIR_TYPE_MUT_SLICE;
     if (op->op >= XR_XIR_OP_COUNT || (effect_module_storage_read_only(op->op) && !detaches)) return true;
+    if (op->op == XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(module->types, op->type)) return true;
     bool table = xr_xir_op_uses_operand_table(op->op), call = effect_module_borrow_op(op->op);
     uint32_t count = table ? op->args[1] : effect_module_operand_counts[op->op];
     if (table && (op->args[0] > body->operand_count || count > body->operand_count - op->args[0])) return true;

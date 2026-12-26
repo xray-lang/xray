@@ -8,17 +8,18 @@
  *
  * KEY CONCEPT:
  *   Every `?.` binds its receiver: a null leaves the whole chain, and anything
- *   else goes on as an ordinary value. The members, elements and calls behind it
- *   are therefore built like everywhere else, and what they contain is evaluated
- *   only when the chain gets that far.
+ *   else goes on as an ordinary value, or as the place that holds it when the
+ *   chain changes it. The members, elements and calls behind it are therefore
+ *   built like everywhere else, and what they contain is evaluated only when the
+ *   chain gets that far.
  */
-static bool source_optional_bind(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+/* Leaves the chain of NODE when RECEIVER is null. The code behind it is built
+ * where RECEIVER holds a value. */
+static bool source_optional_leave(SourceContext *ctx, SourceNode *node, SourceValue receiver) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     SourceOptionalScope *scope = body->optional_scope;
     if (!scope) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "optional access stands outside its chain");
-    SourceValue receiver, present;
-    if (!expression(ctx, source_only(ctx, node), &receiver)) return false;
-    if (!xr_xir_type_is_nullable(&ctx->types, receiver.type)) { *value = receiver; return true; }
+    SourceValue present;
     SourceOptionalExit *exit = source_alloc(ctx, 1, sizeof(*exit));
     if (!exit || !source_nullable_value(ctx, node, (XrXirTypedNullableInput){.role = XR_XIR_TYPED_NULLABLE_UNEQUAL_NULL,
             .source = receiver.type}, receiver.id, &present) || (!body->block_count && !begin_block(ctx))) return false;
@@ -28,7 +29,21 @@ static bool source_optional_bind(SourceContext *ctx, SourceNode *node, SourceVal
         !begin_block(ctx)) return false;
     body->recipes[exit->branch].instruction.targets[0] = yes;
     scope->exits = exit;
-    return source_unwrap_value(ctx, node, receiver, value);
+    return true;
+}
+static bool source_optional_bind(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+    SourceValue receiver;
+    if (!expression(ctx, source_only(ctx, node), &receiver)) return false;
+    if (!xr_xir_type_is_nullable(&ctx->types, receiver.type)) { *value = receiver; return true; }
+    return source_optional_leave(ctx, node, receiver) && source_unwrap_value(ctx, node, receiver, value);
+}
+/* PLACE, which is nullable, becomes what it holds. Its selectors have been
+ * evaluated, so looking at it first evaluates none of them again. */
+static bool source_optional_place(SourceContext *ctx, SourceNode *node, SourceValue *place) {
+    SourceValue receiver;
+    return source_recipe_record(ctx, (XrXirInstruction){.op = XR_XIR_PLACE_READ, .type = place->type,
+            .args = {place->id}}, &receiver) &&
+        source_optional_leave(ctx, node, receiver) && source_unwrap_place(ctx, node, place);
 }
 
 static bool source_optional_scope(SourceContext *ctx, SourceNode *node, SourceValue *value) {

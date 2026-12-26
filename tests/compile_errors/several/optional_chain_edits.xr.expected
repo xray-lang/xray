@@ -1,0 +1,23 @@
+--> 16:9 E0353
+only a `var`, or a field or element of one, can be changed here
+
+--> 17:10 E0353
+only a `var`, or a field or element of one, can be changed here
+
+--> 18:11 E0353
+only a `var`, or a field or element of one, can be changed here
+
+--> 19:10 E0353
+only a `var`, or a field or element of one, can be changed here
+
+--> 20:10 E0353
+only a `var`, or a field or element of one, can be changed here
+
+--> 21:8 E0353
+only a `var`, or a field or element of one, can be changed here
+
+--> 22:13 E0353
+only a `var`, or a field or element of one, can be changed here
+
+--> 23:10 E0377
+field access is not permitted

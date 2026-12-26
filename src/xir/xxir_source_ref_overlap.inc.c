@@ -22,7 +22,7 @@ typedef enum SourceRefOverlap {
 } SourceRefOverlap;
 /* Selectors run root-first; each records the declared type it selects from,
  * UNIT when that type is not known. What a nullable place holds overlaps the
- * place, so `!` is no selector. A receiver that is no variable has no ROOT. */
+ * place, so `!` and `?.` are no selectors. A receiver that is no variable has no ROOT. */
 typedef struct SourceRefPath {
     SourceNode *steps[128];
     XrXirType receivers[128];
@@ -41,7 +41,7 @@ static bool source_ref_path(SourceContext *ctx, SourceNode *node, SourceRefPath 
     while (count) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         SourceNode *step = steps[--count];
-        if (!source_is(step, XR_HIR_NODE_OPTIONAL_FORCE)) {
+        if (!source_opens_nullable(step)) {
             path->steps[path->count] = step;
             path->receivers[path->count++] = type;
         }

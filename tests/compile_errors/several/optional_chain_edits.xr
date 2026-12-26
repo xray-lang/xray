@@ -1,0 +1,25 @@
+// `?.` changes the place that it names, so it needs one that can change.
+struct Row {
+    n: i64
+    ids: Array<i64>?
+    ref add() { this.n += 1 }
+}
+struct Fixed { const ids: Array<i64>? }
+
+const list: Array<i64>? = [1]
+fn made() -> Array<i64>? { return [1] }
+
+fn change(given: Array<i64>?) {
+    const names: Map<string, i64>? = {"a": 1}
+    const row: Row? = Row{n: 1, ids: [1]}
+    var fixed: Fixed? = Fixed{ids: [1]}
+    list?.push(2)
+    given?.push(2)
+    made()?.push(2)
+    names?.set("b", 2)
+    names?.delete("a")
+    row?.add()
+    row?.ids?.push(2)
+    fixed?.ids?.push(2)
+}
+change(null)

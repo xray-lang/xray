@@ -22,8 +22,8 @@ static bool source_narrow_value(SourceContext *ctx, SourceNode *node, SourceNarr
 static SourceNarrowing source_narrowing(SourceContext *ctx, const SourceNode *place, const SourceName *name) {
     SourceNarrowing known = {0, XR_XIR_UNIT};
     if (!name || (name->kind != SOURCE_LOCAL && name->kind != SOURCE_SLOT)) return known;
-    while (place && (source_is_member(ctx, place) || source_is_index(ctx, place) ||
-        source_is(place, XR_HIR_NODE_OPTIONAL_FORCE))) place = source_child(ctx, place, 0);
+    while (place && (source_is_member(ctx, place) || source_is_index(ctx, place) || source_opens_nullable(place)))
+        place = source_child(ctx, place, 0);
     if (!place || source_made(place) || !source_is(place, XR_HIR_NODE_REFERENCE) || !place->row.type) return known;
     const XrHirTreeView *view = &ctx->tree->view;
     XrHirDefId definition = place->row.data;

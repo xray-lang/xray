@@ -1,0 +1,8 @@
+// A `ref` name keeps the value inside the optional for itself.
+fn main() {
+    var list: Array<i64>? = [1]
+    var whole = ref list!
+    list?.push(2)
+    whole.push(3)
+}
+main()
