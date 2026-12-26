@@ -1332,6 +1332,7 @@ endif()
 include(src/frontend/format/xformatter.cmake)
 target_link_libraries(xray PRIVATE xray_frontend_format)
 include(src/api/xsource_compile.cmake)
+include(src/app/toolchain/xir_process.cmake)
 include(src/app/toolchain/xir_target.cmake)
 add_subdirectory(tools/hirdump)
 
