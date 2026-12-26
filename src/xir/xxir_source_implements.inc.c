@@ -265,6 +265,19 @@ static bool source_witness_failure(SourceContext *ctx, const XrXirImplementation
     return source_fail_position(ctx, method ? method : owner->node, at_throws ? throws.line : 0,
         at_throws ? throws.column : 0, status, explained ? message : fallback);
 }
+/* Reports a class that does not fit the class it extends, at the method or the
+ * field that is the reason, or at the class when it is neither. */
+static bool source_class_declaration_failure(SourceContext *ctx, const XirClassDeclarationSite *site, XrXirStatus status) {
+    const char *message = "E0374: the class does not fit the class it extends";
+    if (site->function < ctx->function_count) return source_fail(ctx, ctx->bodies[site->function].node, status, message);
+    if (site->nominal >= ctx->nominals.count) return source_fail(ctx, NULL, status, message);
+    SourceName *owner = ctx->nominal_sources[site->nominal];
+    const XrXirNominalDeclaration *declared = &ctx->nominals.declarations[site->nominal];
+    SourceNode *field = site->field < declared->field_count ?
+        source_obligation_field(ctx, owner, declared->fields[site->field].name) : NULL;
+    return field ? source_fail(ctx, field, status, "E0374: a derived field cannot hide an inherited member") :
+        source_fail(ctx, owner->node, status, message);
+}
 static bool source_implementations_bind(SourceContext *ctx) {
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx,&declarations);
@@ -307,13 +320,12 @@ static bool source_implementations_bind(SourceContext *ctx) {
                 "override '%.*s' must be unsafe exactly when the method it overrides is");
         if (source_method_promises_no_suspend(ctx, f)) identity->promises |= XR_XIR_FUNCTION_NO_SUSPEND;
     }
-    XrXirDiagnostic class_location={.function=UINT32_MAX,.block=UINT32_MAX,.instruction=UINT32_MAX};
+    XirClassDeclarationSite misfit=XIR_CLASS_DECLARATION_SITE_NONE;
     XirClassMethodIndex methods={0};
     status=xir_compile_class_method_index_prepare(&ctx->compile,&module,&methods,ctx->request);
-    if(status==XR_XIR_OK)status=xir_compile_class_declarations_verify(&module,&methods,&class_location,ctx->request);
+    if(status==XR_XIR_OK)status=xir_compile_class_declarations_verify(&module,&methods,&misfit,ctx->request);
     xir_compile_class_method_index_free(&methods);
-    if(status!=XR_XIR_OK)return source_fail(ctx,class_location.function<module.function_count?
-        ctx->bodies[class_location.function].node:NULL,status,"E0374: the class does not fit the class it extends");
+    if(status!=XR_XIR_OK)return source_class_declaration_failure(ctx,&misfit,status);
     XrXirConstraintSite site = {0};
     status = xr_xir_compile_declaration_value_constraints_verify(&ctx->compile, &module, &site);
     if (status != XR_XIR_OK) return source_declaration_failure(ctx,&module,&site,status,"declaration type obligations failed");

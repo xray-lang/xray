@@ -1,0 +1,2 @@
+--> wrong_field.xr:4:5 E0374
+a derived field cannot hide an inherited member

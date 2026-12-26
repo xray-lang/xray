@@ -1,0 +1,17 @@
+--> 16:5 E0374
+a derived field cannot hide an inherited member
+
+--> 18:28 E0374
+a derived field cannot hide an inherited member
+
+--> 19:29 E0374
+a derived field cannot hide an inherited member
+
+--> 20:28 E0374
+a derived field cannot hide an inherited member
+
+--> 21:28 E0352
+this value has another type than this place needs
+
+--> 24:28 E0352
+this value has another type than this place needs

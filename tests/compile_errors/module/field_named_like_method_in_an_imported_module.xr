@@ -1,0 +1,6 @@
+// The report names the imported module that has the mistake. It is neither the
+// first nor the last one that the program reads.
+import { Top } from "./lib/wrong_field"
+import time
+
+print(Top().size, time.monotonic() > 0)

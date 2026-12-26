@@ -1,0 +1,26 @@
+// A field cannot have the name of a method that its class inherits, whatever
+// kind of method it is and however far away its class is. Each such field is
+// reported in this file, and what comes after them is still read.
+import time
+
+class Top {
+    size() -> i64 { return 1 }
+    static make() -> i64 { return 1 }
+    private secret() -> i64 { return 1 }
+}
+class Middle extends Top {
+    between: i64 = 1
+}
+class Instance extends Top {
+    fine: i64 = 1
+    size: i64 = 2
+}
+class Static extends Top { make: i64 = 2 }
+class Private extends Top { secret: i64 = 2 }
+class Far extends Middle { size: i64 = 2 }
+fn wrong() -> i64 { return "text" }
+class Last {
+    value: i64 = 1
+    last() -> i64 { return "last" }
+}
+print(Instance().fine, Far().between, wrong(), Last().last(), time.monotonic() > 0)

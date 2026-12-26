@@ -1,0 +1,10 @@
+class Base {
+    size() -> i64 { return 1 }
+}
+
+class Child extends Base {
+    count: i64 = 1
+    size: i64 = 2
+}
+
+print(Child().size)

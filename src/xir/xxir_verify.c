@@ -1690,7 +1690,11 @@ static XrXirStatus structure_verify_ordinary(VerifyContext *context,
     if (status == XR_XIR_OK) status = verify_metadata_parameter_count(module, &context->remaining);
     if (status == XR_XIR_OK) status = verify_signature_structure(module, &context->remaining);
     if(status==XR_XIR_OK)status=xir_compile_class_method_index_prepare(&context->remaining,module,&context->class_methods,context->control);
-    if(status==XR_XIR_OK)status=xir_compile_class_declarations_verify(module,&context->class_methods,&context->location,context->control);
+    if (status == XR_XIR_OK) {
+        XirClassDeclarationSite misfit;
+        status = xir_compile_class_declarations_verify(module, &context->class_methods, &misfit, context->control);
+        context->location.function = misfit.function;
+    }
     if (status == XR_XIR_OK) status = xir_hashable_witnesses_verify(&context->remaining,module,context->control);
     if (status == XR_XIR_OK) status = xir_type_selections_verify(&context->remaining, module, context->control);
     if (status == XR_XIR_OK) status = verify_interface_access(module, &context->remaining);
