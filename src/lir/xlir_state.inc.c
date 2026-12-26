@@ -30,7 +30,7 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *m, XrLirType type,
         *size = sizeof(void *); *alignment = _Alignof(void *); return true;
     default: {
         if (xr_lir_inline_aggregate_type(m, type) || xr_lir_class_payload(m, type, NULL) ||
-            xr_lir_hash_type(m, type) || xr_lir_channel_endpoint(m, type)) {
+            xr_lir_hash_type(m, type) || xr_lir_runtime_handle(m, type)) {
             *size = sizeof(void *); *alignment = _Alignof(void *); return true;
         }
         XrLirTypeView view;

@@ -85,10 +85,10 @@ static inline XrtValueKind xrt_value_channel_message(XrtValueKind kind) {
     if (kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING) return XRT_VALUE_STRING;
     return XRT_VALUE_KIND_COUNT;
 }
-/* One counted reference to an object of the runtime: an Atomic or an end of a
- * channel. Copies of it share that object. */
+/* One counted reference to an object of the runtime: an Atomic, an end of a
+ * channel or an Iterator. Copies of it share that object. */
 static inline int xrt_value_kind_is_handle(XrtValueKind kind) {
-    return xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind);
+    return xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind) || kind == XRT_VALUE_ITERATOR;
 }
 /* Mutability received from the Checked field for the admitted Class Array
  * path. A flag describes the field and leaves access to the checked operation. */

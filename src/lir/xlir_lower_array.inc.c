@@ -39,7 +39,10 @@ static bool lower_object_instruction(LowerFunction *f, uint32_t b, uint32_t i, b
         if (!lower_value(f, op->args[0], &operands[0]) || !lower_value(f, op->args[1], &operands[1])) return false;
         XrLirInstruction write = {.op=XR_LIR_CLASS_WRITE, .type=XR_LIR_UNIT, .operands=operands, .operand_count=2,
             .bits=(uint64_t)op->immediate, .source=lower_source(c)};
-        return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &write));
+        const bool marked = lower_edit_closes(c, xr_xir_operand_type(f->source, op->args[1]));
+        return lower_edit_mark(f, f->blocks[b], marked, true) &&
+            lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &write)) &&
+            lower_edit_mark(f, f->blocks[b], marked, false);
     }
     *handled = xr_xir_op_reads_object(f->source, op);
     if (!*handled) return true;

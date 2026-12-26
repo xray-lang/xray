@@ -52,11 +52,18 @@ static bool lower_generator_waits(const Lower *c, const XrXirFunction *body) {
         if (body->instructions[i].op != XR_XIR_GENERATOR_YIELD && lower_unwinds(c, body, &body->instructions[i])) return true;
     return false;
 }
+static bool lower_generator_cleans_up(const XrXirFunction *body) {
+    for (uint32_t i = 0; i < body->instruction_count; ++i)
+        if (body->instructions[i].op == XR_XIR_CLEANUP_ENTER || body->instructions[i].op == XR_XIR_CLEANUP_ENTER_ERROR) return true;
+    return false;
+}
 static bool lower_generator_waits_plan(Lower *c) {
     uint32_t iterators = 0;
     for (uint32_t t = 0; c->source->types && t < c->source->types->count; ++t)
         iterators += c->source->types->nodes[t].kind == XR_XIR_TYPE_ITERATOR;
     if (!iterators) return true;
+    for (uint32_t n = 0; n < c->source->function_count && !c->generator_cleanups; ++n)
+        c->generator_cleanups = c->active[n] && lower_generator_body(c, n) && lower_generator_cleans_up(&c->source->functions[n]);
     c->iterator_waits = lower_alloc(c, (size_t)c->source->types->count + 1, 1);
     if (!c->iterator_waits) return false;
     for (bool changed = true; changed;) {

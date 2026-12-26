@@ -550,6 +550,9 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_UNWIND_BEGIN: case XR_RBC_UNWIND_CONTINUE: case XR_RBC_UNWIND_END:
         if (!function->may_cancel || a || b || c) return false;
         break;
+    case XR_RBC_EDIT_MARK:
+        if (a > 1 || b || c) return false;
+        break;
     case XR_RBC_CANCEL_MARK:
         if (!function->may_cancel || a || b || c || remaining <= 2 ||
             xr_rbc_word_op(function->code[pc + 1]) != XR_RBC_JMP) return false;
@@ -1308,8 +1311,8 @@ static XrRbcStatus xr_rbc_prepare_state(XrRbcExecution *execution, bool inject,
             &execution->stack.module_accesses);
     if (status == XRT_MANAGED_OK) {
         execution->stack.layout = execution->layout;
-        xrt_native_values_borrow_literals(&execution->values,
-            xrt_module_literal_registry(shared_state ? shared_state : execution->state));
+        if (shared_state || execution->state)
+            xrt_native_values_use_members(&execution->values, shared_state ? shared_state : execution->state);
     }
     return status == XRT_MANAGED_OK ? XR_RBC_OK :
         status == XRT_MANAGED_OOM ? XR_RBC_OUT_OF_MEMORY : XR_RBC_VALUE_FAILURE;

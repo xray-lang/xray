@@ -53,7 +53,9 @@ static void iterator_end(NativeIterator *iterator) {
 }
 static void iterator_drop(XrtManagedHeader *owner, void *context) {
     (void)context;
-    iterator_end((NativeIterator *)owner);
+    NativeIterator *iterator = (NativeIterator *)owner;
+    if (iterator->producer) xrt_producer_release(iterator->producer);
+    iterator_end(iterator);
 }
 static const XrtRuntimeTypeSpec iterator_spec = {
     .fixed_size = sizeof(NativeIterator), .alignment = _Alignof(NativeIterator),
@@ -254,6 +256,30 @@ XRAY_API XrtManagedHeader *xrt_native_iterator_error(const XrtManagedHeader *own
 XRAY_API void xrt_native_iterator_close(XrtManagedHeader *owner) {
     XRT_PROVEN(xrt_native_iterator_matches(owner), "a close receives an Iterator");
     iterator_end((NativeIterator *)owner);
+}
+/* A cleanup cannot start a generator, but it can leave one that has started in
+ * a variable. The next round finds that one, and the last round finds none. */
+XR_FUNC void xrt_native_iterators_end(XrtScheduler *s) {
+    XrtModuleState *state = xrt_execution_main_state();
+    for (bool found = state != NULL; found && s->main_producers;) {
+        XrtManagedPublication walk = {.billing=s->billing};
+        XrtManagedStatus status = xrt_module_state_reach(state, &walk);
+        XrtManagedHeader **nodes = xrt_managed_reach_nodes(&walk);
+        size_t count = 0;
+        for (size_t n = 0; status == XRT_MANAGED_OK && n < walk.count; ++n) {
+            XrtManagedHeader *owner = nodes[n];
+            if (!xrt_native_iterator_matches(owner) || !((NativeIterator *)owner)->producer) continue;
+            if (xrt_managed_retain(owner)) nodes[count++] = owner;
+            else status = XRT_MANAGED_REFCOUNT;
+        }
+        for (size_t n = 0; n < count; ++n) {
+            iterator_end((NativeIterator *)nodes[n]);
+            xrt_managed_drop(nodes[n]);
+        }
+        xrt_managed_publication_discard(&walk);
+        if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, 0);
+        found = count != 0;
+    }
 }
 /* The Iterator moves to another task before its body has started. */
 XR_FUNC XrtManagedStatus xrt_native_iterator_publish(XrtManagedHeader *owner) {

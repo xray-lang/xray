@@ -40,11 +40,14 @@ XR_FUNC XrtManagedStatus xrt_managed_slot_drop(XrtManagedFrame *, size_t);
  * owner state, and releases it only after retirement callbacks finish.
  * A location selects at most one bool busy or actual Cell Header domain. A
  * Frame slot selects neither: only the Root's single executor reaches it.
+ * LEFT runs once a busy domain is free again.
  * These addresses never grant guest borrowing or mutation permissions. */
 typedef struct XrtManagedSlotLocation {
     XrtManagedHeader **owner;
     bool *busy;
     XrtManagedHeader *cell_domain;
+    void (*left)(void *);
+    void *left_context;
 } XrtManagedSlotLocation;
 XR_FUNC XrtManagedStatus xrt_managed_slot_location(XrtManagedFrame *, size_t,
     XrtManagedSlotLocation *);

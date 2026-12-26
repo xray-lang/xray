@@ -1579,6 +1579,7 @@ static bool run_one(XrtScheduler *s, XrtTask *t) {
     /* No branch hint here: with one, clang moves the rest of every step into
      * a cold section. */
     if (exec->status != XRT_STATUS_OK) return true;
+    if (next.wait_for && (t->affinity_main || t->root_continuation)) xrt_execution_edits_wait();
     if (XR_UNLIKELY(exec->replaced || exec->unwinding)) step_settle_cleanup(t, exec, next.wait_for != NULL);
     if (t->own_frame_root) XR_CHECK(dispatch_bind_frames(dispatch, dispatch->idle_frames) == &t->frame_root,
         "a task step restores its native frame binding");
@@ -2688,6 +2689,7 @@ static void root_body(void *context) {
         xrt_cleanup_move(exec,r->exec);
         XrtTaskStep next=step.resume(step.frame,ready);
         if (root_step_failed()) return;
+        if (next.wait_for) xrt_execution_edits_wait();
         xrt_cleanup_move(r->exec,exec);
         if (next.result.failure) {
             /* The continuation propagates the dependency's borrowed failure;
@@ -2735,6 +2737,7 @@ XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep step,uint32_t source,bool
         "a root step drives from the entry thread outside the drive loop");
     XRT_PROVEN(step.wait_for!=XRT_TASK_YIELD || yield_step_valid(&step),
         "a yielding root step resumes and owns its frame");
+    xrt_execution_edits_wait();
     RootLoop r={.scheduler=s,.dispatch={.scheduler=s},.previous_dispatch=xrt_task_dispatch,.step=step,
         .exec=xrt_exec_boundary(),.native_frames=native_frames};
     xrt_task_dispatch = &r.dispatch;

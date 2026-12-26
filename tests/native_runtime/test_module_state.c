@@ -964,6 +964,95 @@ static void immortal_stops_at_class(void) {
     puts("immortal constants stop at class objects, which keep shared counts");
 }
 
+static unsigned drained;
+static void drain(void) { ++drained; }
+static void set_variable(XrtModuleState *state, uint32_t slot, const void *value) {
+    XrtModuleRef *reference = NULL;
+    OK(xrt_module_construct(state,slot,value,&reference)); OK(xrt_module_publish(reference));
+}
+/* What a release leaves for later runs once, behind the last edit and outside
+ * any operation on a member. */
+static void deferred_work(void) {
+    drained = 0;
+    Audit audit = {0}; XrtBillingOwner *billing = billing_new(&audit,SIZE_MAX);
+    XrtModuleLayout *layout = layout_new(billing,(uint32_t[]){1,2},2,true);
+    XrtModuleState *state = NULL; OK(xrt_module_state_new(layout,billing,&state));
+    CHECK(!xrt_module_state_defer(NULL,drain) && !xrt_module_state_defer(state,drain));
+    xrt_module_state_edit_begin(NULL); xrt_module_state_edit_end(NULL); xrt_module_state_edits_abandon(NULL);
+    xrt_module_state_edits_wait(NULL);
+
+    xrt_module_state_edit_begin(state); xrt_module_state_edit_begin(state);
+    CHECK(xrt_module_state_defer(state,drain) && xrt_module_state_defer(state,drain));
+    xrt_module_state_edit_end(state); CHECK(!drained);
+    xrt_module_state_edit_end(state); CHECK(drained == 1);
+    xrt_module_state_edit_begin(state); xrt_module_state_edit_end(state); CHECK(drained == 1);
+
+    OK(xrt_module_begin(state,0));
+    XrtBackingTypes setup = {0}; OK(xrt_backing_types_init(billing,&setup));
+    XrtManagedHeader *text = NULL; OK(xrt_string_backing_create(&setup,"text",4,0,&text));
+    int64_t number = 7;
+    set_variable(state,0,&text); set_variable(state,1,&number);
+    xrt_managed_drop(text); OK(xrt_module_ready(state,0));
+    XrtModuleRef *binding = NULL, *scalar = NULL;
+    OK(xrt_module_reference(state,0,&binding)); OK(xrt_module_reference(state,1,&scalar));
+    XrtExternalOwner external = {0}; OK(xrt_module_external_owner(binding,0,&external));
+    CHECK(external.busy && !*external.busy && external.left);
+    *external.busy = true; CHECK(xrt_module_state_defer(state,drain));
+    *external.busy = false; external.left(external.context); CHECK(drained == 2);
+    /* An operation inside an edit does not end the edit. */
+    xrt_module_state_edit_begin(state); CHECK(xrt_module_state_defer(state,drain));
+    number = 8; OK(xrt_module_replace(scalar,&number)); CHECK(drained == 2);
+    xrt_module_state_edit_end(state); CHECK(drained == 3);
+    /* A panic leaves its edits open; the State serves another execution. */
+    xrt_module_state_edit_begin(state); CHECK(xrt_module_state_defer(state,drain));
+    xrt_module_state_edits_abandon(state); CHECK(!xrt_module_state_defer(state,drain));
+    xrt_module_state_edit_begin(state); xrt_module_state_edit_end(state); CHECK(drained == 3);
+    /* A wait ends every open edit. What follows it starts afresh, also for
+     * another task, and the ends of the former edits find none. */
+    xrt_module_state_edits_wait(state); CHECK(drained == 3);
+    xrt_module_state_edit_begin(state); xrt_module_state_edit_begin(state);
+    CHECK(xrt_module_state_defer(state,drain));
+    xrt_module_state_edits_wait(state); CHECK(drained == 4 && !xrt_module_state_defer(state,drain));
+    xrt_module_state_edit_begin(state); CHECK(xrt_module_state_defer(state,drain));
+    xrt_module_state_edit_end(state); CHECK(drained == 5);
+    xrt_module_state_edit_end(state); xrt_module_state_edit_end(state);
+    CHECK(drained == 5 && !xrt_module_state_defer(state,drain));
+    xrt_module_state_drop(&state); xrt_module_layout_drop(&layout);
+    xrt_backing_types_drop(&setup); xrt_billing_owner_drop(billing);
+    CHECK(!audit.leases && !audit.blocks && !audit.bytes);
+    puts("deferred work waits for the last edit of a State");
+}
+/* The walk finds the objects of ready members and of those still under
+ * construction, shared and immortal ones included, each of them once. */
+static void reached_members(void) {
+    Audit audit = {0}; XrtBillingOwner *billing = billing_new(&audit,SIZE_MAX);
+    XrtModuleLayout *layout = layout_new(billing,(uint32_t[]){1,2,1,6},4,true);
+    XrtModuleState *state = NULL; OK(xrt_module_state_new(layout,billing,&state));
+    XrtBackingTypes setup = {0}; OK(xrt_backing_types_init(billing,&setup));
+    XrtManagedHeader *first = NULL, *second = NULL, *items = NULL;
+    OK(xrt_string_backing_create(&setup,"first",5,0,&first));
+    OK(xrt_string_backing_create(&setup,"second",6,0,&second));
+    XrtStringBacking *texts[] = {(XrtStringBacking *)second};
+    OK(xrt_array_backing_string_create(&setup,texts,1,1,&items));
+    int64_t number = 7;
+    OK(xrt_module_begin(state,0));
+    /* The order is that of the publications, not of the members. */
+    XrtModuleRef *pending = NULL;
+    set_variable(state,3,&items); set_variable(state,1,&number); set_variable(state,2,&first);
+    OK(xrt_module_construct(state,0,&first,&pending));
+    XrtManagedPublication walk = {.billing=billing};
+    OK(xrt_module_state_reach(state,&walk));
+    XrtManagedHeader **nodes = xrt_managed_reach_nodes(&walk);
+    CHECK(walk.count == 3 && nodes[0] == items && nodes[1] == second && nodes[2] == first);
+    xrt_managed_publication_discard(&walk);
+    OK(xrt_module_publish(pending));
+    xrt_managed_drop(items); xrt_managed_drop(second); xrt_managed_drop(first);
+    xrt_module_state_drop(&state); xrt_module_layout_drop(&layout);
+    xrt_backing_types_drop(&setup); xrt_billing_owner_drop(billing);
+    CHECK(!audit.leases && !audit.blocks && !audit.bytes);
+    puts("a walk over the members finds each object once");
+}
+
 typedef struct FunctionCode {
     size_t references, *retirements;
     struct { uint32_t ordinal; } entries[2];
@@ -1352,5 +1441,6 @@ int main(int argc, char **argv) {
     metadata_and_rejection(); deep_nullable(); nullable_class_state();
     string_map_state(false); string_map_state(true); function_state();
     immortal_constraints(); immortal_stops_at_class();
+    deferred_work(); reached_members();
     puts("fixed module State kernel passed"); return 0;
 }

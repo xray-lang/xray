@@ -1,0 +1,115 @@
+// An object keeps an Iterator in a field, alone or in a container, and the
+// last reference to the object closes the body behind it.
+
+fn count(name: string, n: i64) -> Iterator<i64> {
+    defer { print("closed ${name}") }
+    for (i in 0..n) {
+        yield i
+    }
+}
+
+class Reader {
+    name: string
+    source: Iterator<i64>
+    next: Iterator<i64>?
+    all: Array<Iterator<i64>>
+    named: Map<string, Iterator<i64>>
+
+    init(name: string) {
+        this.name = name
+        this.source = count("${name}.source", 4)
+        this.next = null
+        this.all = []
+        this.named = {}
+    }
+
+    read() -> i64 {
+        return this.source.next()
+    }
+
+    keep(name: string) {
+        const it = count("${this.name}.${name}", 3)
+        print(it.next())
+        this.all.push(it)
+        this.named[name] = it
+        this.next = it
+    }
+
+    drop() {
+        this.next = null
+        this.all.clear()
+        print("one left", this.named["x"].next())
+        this.named.delete("x")
+    }
+}
+
+class Named extends Reader {
+    label: Iterator<string>
+
+    init(name: string, label: move Iterator<string>) {
+        super(name)
+        this.label = label
+    }
+}
+
+fn words(name: string) -> Iterator<string> {
+    defer { print("closed words of ${name}") }
+    yield "${name} one"
+    yield "${name} two"
+}
+
+fn fields() {
+    const r = Reader("r")
+    const same = r
+    print(r.read(), same.read(), r.source.next())
+    r.source = count("again", 2)
+    print("replaced", same.read())
+    r.keep("x")
+    r.drop()
+    print("end of fields")
+}
+
+fn derived() {
+    const n = Named("n", words("w"))
+    print(n.read(), n.label.next())
+    const base: Reader = n
+    print(base.read())
+    n.keep("y")
+    base.source = count("n.new", 1)
+    print("end of derived")
+}
+
+class Box<T> {
+    value: T
+    label: string
+
+    init(value: move T, label: string) {
+        this.value = move value
+        this.label = label
+    }
+}
+
+fn started(name: string) -> Iterator<i64> {
+    const it = count(name, 2)
+    print(it.next())
+    return it
+}
+
+fn boxes() {
+    var all: Array<Box<Iterator<i64>>> = []
+    for (name in ["p", "q"]) {
+        all.push(Box<Iterator<i64>>(started(name), "box of ${name}"))
+    }
+    const last = all[1]
+    all[0].value = started("s")
+    all.clear()
+    print("boxes gone", last.label, last.value.next())
+    const deep = Box<Array<Box<Iterator<i64>>>>([Box<Iterator<i64>>(started("t"), "inner")], "outer")
+    print(deep.label, deep.value[0].label, deep.value[0].value.next())
+}
+
+fields()
+print("--")
+derived()
+print("--")
+boxes()

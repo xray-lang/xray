@@ -111,6 +111,8 @@ XR_FUNC XrtModuleState *xrt_native_values_root_state(const XrtValueRoot *);
  * root then makes its literals in the State's registry, because members of
  * the State keep them after the root retires. */
 XR_FUNC void xrt_native_values_use_state(XrtValueRoot *, XrtModuleState *, const XrtValueImage *);
+/* The same without an image that names its plans. */
+XR_FUNC void xrt_native_values_use_members(XrtValueRoot *, XrtModuleState *);
 /* The registry this root makes and finds literals through. */
 XR_FUNC XrtLiteralRegistry *xrt_native_values_literals(const XrtValueRoot *);
 /* Make and find literals through a longer-lived owner's registry instead of

@@ -332,8 +332,7 @@ static bool array_inline_owner_row_valid(const XrtValuePlan *type, const XrtValu
     memcpy(&owner, row, sizeof(owner));
     if (shape->kind == XRT_VALUE_ARRAY_INLINE)
         return xrt_array_backing_inline_matches(owner, shape->element);
-    if (xrt_value_kind_is_atomic(shape->kind)) return xrt_native_atomic_matches(owner, shape->kind);
-    if (xrt_value_kind_is_channel_endpoint(shape->kind)) return xrt_channel_endpoint_matches(owner, shape->kind);
+    if (xrt_value_kind_is_handle(shape->kind)) return xrt_value_handle_matches(owner, shape->kind);
     return xrt_value_kind_is_hash(shape->kind) ? xrt_hash_matches(owner, type) :
         shape->kind == XRT_VALUE_MAP_STRING_I64 ? xrt_map_backing_matches(owner) :
         xrt_backing_array_matches(owner, xrt_backing_array_kind_from_value(shape->kind));

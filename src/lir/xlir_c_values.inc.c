@@ -71,8 +71,8 @@ static bool c_value_mark(LirC *c, uint8_t *needed, size_t count, XrLirType type)
     if (stored) type = stored;
     /* A channel endpoint needs its own row: a stream's receiver arrives
      * without the Channel pair whose layout would otherwise bring it in. */
-    if ((type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE || type==XR_LIR_STRING || xr_lir_atomic_handle(type) ||
-        xr_lir_iterator_handle(c->request->module, type) || xr_lir_channel_endpoint(c->request->module, type) || type == XR_LIR_MAP_STRING_I64 ||
+    if ((type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE || type==XR_LIR_STRING ||
+        xr_lir_runtime_handle(c->request->module, type) || type == XR_LIR_MAP_STRING_I64 ||
         xr_lir_failure_snapshot(type) || type >= XR_LIR_TYPE_COUNT)
         needed[type] = 1;
     return true;

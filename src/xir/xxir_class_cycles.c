@@ -10,6 +10,9 @@
  *   owns what the closures of that type capture, and what those of a type that
  *   converts to it capture, and nothing else. A type that no closure has owns
  *   nothing, because no value of it can exist.
+ *
+ *   It names every generator too. An Iterator owns the element or the error it
+ *   keeps and whatever the body behind it holds while it stands at a yield.
  */
 #include "xxir_class_cycles.h"
 #include "xxir_internal.h"
@@ -33,18 +36,19 @@ typedef struct ClassCycleFrame {
     uint32_t index, next, count;
 } ClassCycleFrame;
 
-/* What a value of each function type can own: held[first[t]] up to
- * held[first[t + 1]] are the captures of its closures and the function types
- * that convert to it. */
-typedef struct ClassCycleCallables {
+/* What a value of each function type or Iterator type can own: held[first[t]]
+ * up to held[first[t + 1]] are the captures of its closures and the function
+ * types that convert to it, or what its generators hold. */
+typedef struct ClassCycleHolders {
     uint32_t *first;
     XrXirType *held;
     /* Used while the table is built. MADE marks the types that a closure has.
      * A bucket chains those with one parameter list and result; a link names
-     * the next type plus one. */
+     * the next type plus one. NAMED keeps the last Iterator type or
+     * generator that named a type, plus one. */
     uint8_t *made, *kept;
-    uint32_t *next, *bucket, *link, steps;
-} ClassCycleCallables;
+    uint32_t *next, *bucket, *link, *named, steps;
+} ClassCycleHolders;
 
 typedef struct ClassCycleWalk {
     const XrXirModule *module;
@@ -52,7 +56,7 @@ typedef struct ClassCycleWalk {
     XrCompileRequestControl *control;
     const XrXirTypes *types;
     const uint8_t *derived;
-    ClassCycleCallables callables;
+    ClassCycleHolders holders;
     bool only_leaf_slots;
     ClassCycleVertex *vertices;
     ClassCycleFrame *frames;
@@ -78,12 +82,15 @@ static uint32_t class_cycle_edge_count(const ClassCycleWalk *walk, uint32_t inde
     }
     switch (node->kind) {
     case XR_XIR_TYPE_CALLABLE:
-        return walk->callables.first[index + 1] - walk->callables.first[index];
+    case XR_XIR_TYPE_ITERATOR:
+        return walk->holders.first[index + 1] - walk->holders.first[index];
     case XR_XIR_TYPE_ARRAY:
     case XR_XIR_TYPE_SET:
     case XR_XIR_TYPE_NULLABLE:
     case XR_XIR_TYPE_CELL:
     case XR_XIR_TYPE_ATOMIC:
+    case XR_XIR_TYPE_SLICE:
+    case XR_XIR_TYPE_MUT_SLICE:
         return 1;
     /* Endpoints share a queue that owns the buffered element values. Parked
      * operations own their waiter and do not form a queue-to-task owner edge. */
@@ -94,8 +101,13 @@ static uint32_t class_cycle_edge_count(const ClassCycleWalk *walk, uint32_t inde
         return node->parameter_count != 0;
     case XR_XIR_TYPE_MAP:
         return 2;
+    /* A finished task owns its result or its error. What a running one owns
+     * besides goes when it ends. */
+    case XR_XIR_TYPE_TASK:
+        return 2;
     case XR_XIR_TYPE_TUPLE:
     case XR_XIR_TYPE_DATA_UNION:
+    case XR_XIR_TYPE_UNION:
         if (node->parameters) return node->parameter_count;
         break;
     case XR_XIR_TYPE_NOMINAL: {
@@ -133,11 +145,13 @@ static uint32_t class_cycle_edge_count(const ClassCycleWalk *walk, uint32_t inde
 static XrXirType class_cycle_edge(const ClassCycleWalk *walk, uint32_t index, uint32_t edge) {
     const XrXirTypeNode *node = &walk->types->nodes[index];
     switch (node->kind) {
-    case XR_XIR_TYPE_CALLABLE: return walk->callables.held[walk->callables.first[index] + edge];
+    case XR_XIR_TYPE_CALLABLE:
+    case XR_XIR_TYPE_ITERATOR: return walk->holders.held[walk->holders.first[index] + edge];
     case XR_XIR_TYPE_NOMINAL: return node->nominal.fields[edge];
     case XR_XIR_TYPE_TUPLE:
-    case XR_XIR_TYPE_DATA_UNION: return node->parameters[edge].type;
-    case XR_XIR_TYPE_MAP: return edge ? node->result : node->element;
+    case XR_XIR_TYPE_DATA_UNION:
+    case XR_XIR_TYPE_UNION: return node->parameters[edge].type;
+    case XR_XIR_TYPE_MAP: case XR_XIR_TYPE_TASK: return edge ? node->result : node->element;
     default: return node->element;
     }
 }
@@ -168,10 +182,10 @@ static bool class_cycle_lent(const XrXirModule *module, const XrXirFunction *bod
 
 /* Marks each operation of BODY whose function value something may keep. */
 static XrXirStatus class_cycle_kept(ClassCycleWalk *walk, const XrXirFunction *body) {
-    uint8_t *kept = walk->callables.kept;
+    uint8_t *kept = walk->holders.kept;
     for (uint32_t i = 0; i < body->instruction_count; ++i) kept[i] = 0;
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
-        XrXirStatus status = xir_receive_step(walk->control, &walk->callables.steps);
+        XrXirStatus status = xir_receive_step(walk->control, &walk->holders.steps);
         if (status != XR_XIR_OK) return status;
         const XrXirInstruction *op = &body->instructions[i];
         if (class_cycle_alias(op->op) || xr_xir_op_uses_owner_slots(op->op)) continue;
@@ -193,36 +207,36 @@ static XrXirStatus class_cycle_kept(ClassCycleWalk *walk, const XrXirFunction *b
 }
 
 /* Counts what type INDEX holds, or stores it once every count is known. */
-static XrXirStatus class_cycle_hold(ClassCycleCallables *callables, uint32_t index, XrXirType type) {
+static XrXirStatus class_cycle_hold(ClassCycleHolders *holders, uint32_t index, XrXirType type) {
     if (class_cycle_leaf(type)) return XR_XIR_OK;
-    if (callables->held) callables->held[callables->next[index]++] = type;
-    else if (callables->first[index + 1]++ == UINT32_MAX) return XR_XIR_OVERFLOW;
+    if (holders->held) holders->held[holders->next[index]++] = type;
+    else if (holders->first[index + 1]++ == UINT32_MAX) return XR_XIR_OVERFLOW;
     return XR_XIR_OK;
 }
 
 /* What each closure that something keeps captures. A bound method captures its
  * receiver. */
 static XrXirStatus class_cycle_captures(ClassCycleWalk *walk) {
-    ClassCycleCallables *callables = &walk->callables;
+    ClassCycleHolders *holders = &walk->holders;
     for (uint32_t f = 0; f < walk->module->function_count; ++f) {
         const XrXirFunction *body = &walk->module->functions[f];
         bool ready = false;
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
-            XrXirStatus status = xir_receive_step(walk->control, &callables->steps);
+            XrXirStatus status = xir_receive_step(walk->control, &holders->steps);
             if (status != XR_XIR_OK) return status;
             const XrXirInstruction *op = &body->instructions[i];
             bool method = op->op == XR_XIR_CLASS_METHOD_REF;
             if (op->op != XR_XIR_FUNCTION_REF && !method) continue;
             if (!xr_xir_type_is_callable(walk->types, op->type)) return XR_XIR_BAD_TYPE;
             uint32_t index = (uint32_t)op->type - XR_XIR_CONSTRUCTED_TYPE_BASE, captures = method ? 1 : op->args[1];
-            callables->made[index] = 1;
+            holders->made[index] = 1;
             if (captures && !ready) {
                 status = class_cycle_kept(walk, body);
                 if (status != XR_XIR_OK) return status;
                 ready = true;
             }
-            for (uint32_t c = 0; captures && callables->kept[i] && c < captures; ++c) {
-                status = class_cycle_hold(callables, index,
+            for (uint32_t c = 0; captures && holders->kept[i] && c < captures; ++c) {
+                status = class_cycle_hold(holders, index,
                     xr_xir_operand_type(body, method ? op->args[0] : body->operands[op->args[0] + c]));
                 if (status != XR_XIR_OK) return status;
             }
@@ -242,74 +256,133 @@ static uint32_t class_cycle_bucket(const XrXirTypes *types, uint32_t index) {
 /* A closure can be named by any type that its own type converts to, and no
  * operation has to tell where that happens. */
 static XrXirStatus class_cycle_conversions(ClassCycleWalk *walk) {
-    ClassCycleCallables *callables = &walk->callables;
+    ClassCycleHolders *holders = &walk->holders;
     for (uint32_t t = 0; t < walk->types->count; ++t) {
         if (walk->types->nodes[t].kind != XR_XIR_TYPE_CALLABLE) continue;
-        uint32_t source = callables->bucket[class_cycle_bucket(walk->types, t)];
-        for (; source; source = callables->link[source - 1]) {
-            XrXirStatus status = xir_receive_step(walk->control, &callables->steps);
+        uint32_t source = holders->bucket[class_cycle_bucket(walk->types, t)];
+        for (; source; source = holders->link[source - 1]) {
+            XrXirStatus status = xir_receive_step(walk->control, &holders->steps);
             if (status != XR_XIR_OK) return status;
             XrXirType from = (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + source - 1);
             if (source - 1 == t) continue;
             status = xr_xir_compile_callable_weakening(walk->context, walk->types, from,
                 (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + t));
             if (status == XR_XIR_BAD_TYPE) continue;
-            if (status == XR_XIR_OK) status = class_cycle_hold(callables, t, from);
+            if (status == XR_XIR_OK) status = class_cycle_hold(holders, t, from);
             if (status != XR_XIR_OK) return status;
         }
     }
     return XR_XIR_OK;
 }
 
+/* What generator OWNER names goes to the Iterator type INDEX, each type once. */
+static XrXirStatus class_cycle_name(ClassCycleWalk *walk, uint32_t index, uint32_t owner, XrXirType type) {
+    ClassCycleHolders *holders = &walk->holders;
+    if (class_cycle_leaf(type)) return XR_XIR_OK;
+    if (type == XR_XIR_ERROR) {
+        /* An erased error is a value of some enum of the program. */
+        for (uint32_t t = 0; t < walk->types->count; ++t) {
+            const XrXirType member = (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + t);
+            XrXirStatus status = xir_receive_step(walk->control, &holders->steps);
+            if (status == XR_XIR_OK && xr_xir_type_is_enum(walk->types, member) &&
+                !walk->types->nodes[t].parameter_span) status = class_cycle_name(walk, index, owner, member);
+            if (status != XR_XIR_OK) return status;
+        }
+        return XR_XIR_OK;
+    }
+    if (xr_xir_type_node(walk->types, type)) {
+        uint32_t *named = &holders->named[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE];
+        if (*named == owner + 1) return XR_XIR_OK;
+        *named = owner + 1;
+    }
+    return class_cycle_hold(holders, index, type);
+}
+
+/* A body that stands at a yield holds its arguments and some of its values.
+ * Which of them does not matter: each type that it names counts. */
+static XrXirStatus class_cycle_generators(ClassCycleWalk *walk) {
+    const XrXirModule *module = walk->module;
+    const uint32_t count = walk->types->count;
+    for (uint32_t t = 0; t < count; ++t) walk->holders.named[t] = 0;
+    for (uint32_t t = 0; t < count; ++t) {
+        const XrXirTypeNode *node = &walk->types->nodes[t];
+        if (node->kind != XR_XIR_TYPE_ITERATOR) continue;
+        XrXirStatus status = class_cycle_name(walk, t, t, node->element);
+        if (status == XR_XIR_OK) status = class_cycle_name(walk, t, t, node->result);
+        if (status != XR_XIR_OK) return status;
+    }
+    for (uint32_t f = 0; module->declarations && f < module->function_count; ++f) {
+        if (!(module->declarations->functions[f].promises & XR_XIR_FUNCTION_GENERATOR)) continue;
+        const XrXirFunction *body = &module->functions[f];
+        const XrXirTypeNode *made = xr_xir_type_node(walk->types, body->result);
+        if (!made || made->kind != XR_XIR_TYPE_ITERATOR) return XR_XIR_BAD_TYPE;
+        const uint32_t index = (uint32_t)body->result - XR_XIR_CONSTRUCTED_TYPE_BASE;
+        XrXirStatus status = XR_XIR_OK;
+        for (uint32_t p = 0; status == XR_XIR_OK && p < body->parameter_count; ++p)
+            status = class_cycle_name(walk, index, count + f, body->parameters[p]);
+        for (uint32_t i = 0; status == XR_XIR_OK && i < body->instruction_count; ++i) {
+            status = xir_receive_step(walk->control, &walk->holders.steps);
+            if (status == XR_XIR_OK) status = class_cycle_name(walk, index, count + f, body->instructions[i].type);
+        }
+        if (status != XR_XIR_OK) return status;
+    }
+    return XR_XIR_OK;
+}
+
 /* One pass counts and one stores. */
 static XrXirStatus class_cycle_fill(ClassCycleWalk *walk) {
-    ClassCycleCallables *callables = &walk->callables;
+    ClassCycleHolders *holders = &walk->holders;
     uint32_t count = walk->types->count;
     XrXirStatus status = class_cycle_captures(walk);
+    if (status == XR_XIR_OK) status = class_cycle_generators(walk);
     for (uint32_t t = 0; status == XR_XIR_OK && t < count; ++t) {
-        if (!callables->made[t]) continue;
-        uint32_t *bucket = &callables->bucket[class_cycle_bucket(walk->types, t)];
-        callables->link[t] = *bucket;
+        if (!holders->made[t]) continue;
+        uint32_t *bucket = &holders->bucket[class_cycle_bucket(walk->types, t)];
+        holders->link[t] = *bucket;
         *bucket = t + 1;
     }
     if (status == XR_XIR_OK) status = class_cycle_conversions(walk);
     for (uint32_t t = 0; status == XR_XIR_OK && t < count; ++t) {
-        callables->next[t] = callables->first[t];
-        if (callables->first[t + 1] > UINT32_MAX - callables->next[t]) status = XR_XIR_OVERFLOW;
-        else callables->first[t + 1] += callables->next[t];
+        holders->next[t] = holders->first[t];
+        if (holders->first[t + 1] > UINT32_MAX - holders->next[t]) status = XR_XIR_OVERFLOW;
+        else holders->first[t + 1] += holders->next[t];
     }
-    if (status != XR_XIR_OK || !callables->first[count]) return status;
-    callables->held = xir_compile_calloc(walk->context, callables->first[count], sizeof(*callables->held), &status);
+    if (status != XR_XIR_OK || !holders->first[count]) return status;
+    holders->held = xir_compile_calloc(walk->context, holders->first[count], sizeof(*holders->held), &status);
     if (status == XR_XIR_OK) status = class_cycle_captures(walk);
+    if (status == XR_XIR_OK) status = class_cycle_generators(walk);
     if (status == XR_XIR_OK) status = class_cycle_conversions(walk);
     return status;
 }
 
-/* Runs when the first class that can hold a function value is reached. */
-static XrXirStatus class_cycle_callables(ClassCycleWalk *walk) {
-    ClassCycleCallables *callables = &walk->callables;
+/* Runs when the first class that can hold a function value or an Iterator is reached. */
+static XrXirStatus class_cycle_holders(ClassCycleWalk *walk) {
+    ClassCycleHolders *holders = &walk->holders;
     uint32_t count = walk->types->count, longest = 0;
     for (uint32_t f = 0; f < walk->module->function_count; ++f)
         if (walk->module->functions[f].instruction_count > longest) longest = walk->module->functions[f].instruction_count;
     XrXirStatus status = XR_XIR_OK;
-    callables->first = xir_compile_calloc(walk->context, (size_t)count + 1, sizeof(*callables->first), &status);
-    callables->made = xir_compile_calloc(walk->context, count, sizeof(*callables->made), &status);
-    callables->kept = xir_compile_calloc(walk->context, longest, sizeof(*callables->kept), &status);
-    callables->next = xir_compile_calloc(walk->context, count, sizeof(*callables->next), &status);
-    callables->bucket = xir_compile_calloc(walk->context, count, sizeof(*callables->bucket), &status);
-    callables->link = xir_compile_calloc(walk->context, count, sizeof(*callables->link), &status);
+    holders->first = xir_compile_calloc(walk->context, (size_t)count + 1, sizeof(*holders->first), &status);
+    holders->made = xir_compile_calloc(walk->context, count, sizeof(*holders->made), &status);
+    holders->kept = xir_compile_calloc(walk->context, longest, sizeof(*holders->kept), &status);
+    holders->next = xir_compile_calloc(walk->context, count, sizeof(*holders->next), &status);
+    holders->bucket = xir_compile_calloc(walk->context, count, sizeof(*holders->bucket), &status);
+    holders->link = xir_compile_calloc(walk->context, count, sizeof(*holders->link), &status);
+    holders->named = xir_compile_calloc(walk->context, count, sizeof(*holders->named), &status);
     if (status == XR_XIR_OK) status = class_cycle_fill(walk);
-    xr_compile_resources_free(callables->link);
-    xr_compile_resources_free(callables->bucket);
-    xr_compile_resources_free(callables->next);
-    xr_compile_resources_free(callables->kept);
-    xr_compile_resources_free(callables->made);
+    xr_compile_resources_free(holders->named);
+    xr_compile_resources_free(holders->link);
+    xr_compile_resources_free(holders->bucket);
+    xr_compile_resources_free(holders->next);
+    xr_compile_resources_free(holders->kept);
+    xr_compile_resources_free(holders->made);
     return status;
 }
 
 static XrXirStatus class_cycle_enter(ClassCycleWalk *walk, uint32_t index) {
-    if (walk->types->nodes[index].kind == XR_XIR_TYPE_CALLABLE && !walk->callables.first) {
-        XrXirStatus status = class_cycle_callables(walk);
+    const uint32_t kind = walk->types->nodes[index].kind;
+    if ((kind == XR_XIR_TYPE_CALLABLE || kind == XR_XIR_TYPE_ITERATOR) && !walk->holders.first) {
+        XrXirStatus status = class_cycle_holders(walk);
         if (status != XR_XIR_OK) return status;
     }
     ClassCycleVertex *vertex = &walk->vertices[index];
@@ -448,8 +521,8 @@ XR_FUNC XrXirStatus xr_xir_class_cycles_build(const XrXirArtifact *artifact, XrX
             status = class_cycle_leaf_slots(module, control, &steps, &walk.only_leaf_slots);
         if (status == XR_XIR_OK && count) status = class_cycle_walk(&walk);
     }
-    xr_compile_resources_free(walk.callables.held);
-    xr_compile_resources_free(walk.callables.first);
+    xr_compile_resources_free(walk.holders.held);
+    xr_compile_resources_free(walk.holders.first);
     xr_compile_resources_free(derived);
     xr_compile_resources_free(active);
     xr_compile_resources_free(frames);

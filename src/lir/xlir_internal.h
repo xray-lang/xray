@@ -73,7 +73,7 @@ static inline bool xr_lir_function_exit(XrLirOp op) {
 static inline XrLirOp xr_lir_internal_failure_release(const XrLirModule *m, XrLirType type) {
     if (type == XR_LIR_STRING) return XR_LIR_STRING_DROP;
     if (type == XR_LIR_MAP_STRING_I64) return XR_LIR_MAP_DROP;
-    if (xr_lir_runtime_handle(m, type) || xr_lir_iterator_handle(m, type) || xr_lir_channel_pair(m, type) ||
+    if (xr_lir_runtime_handle(m, type) || xr_lir_channel_pair(m, type) ||
         xr_lir_failure_snapshot(type))
         return XR_LIR_VALUE_DROP;
     /* A constructed value retires through its value image like any drop. */
@@ -172,6 +172,9 @@ typedef struct XrLirTypeData {
     /* The same kinds with an Array, Map, Set or Json container in them, and each
      * type that contains itself, whose fields are known later than this. */
     bool storage;
+    /* An owner of this kind can hold an Iterator. A class counts at once: an
+     * object can have more fields than its static type. */
+    bool closes;
     bool recursive; /* A struct or an enum that contains itself. Its fields may name later rows. */
 } XrLirTypeData;
 typedef struct XrLirDeclarationIndex {
@@ -207,6 +210,7 @@ struct XrLirModule {
     XrLirDiagnostic failure_diagnostic;
     char *failure_path;
     bool finished;
+    bool iterators; /* Some type is an Iterator. */
     XrLirStateLayout state_layout;
     uint32_t state_entry;
     uint32_t startup_entry, startup_module_count;
@@ -260,7 +264,10 @@ XR_FUNC XrLirType xr_lir_internal_part(const XrLirModule *, const XrLirFunctionD
 /* Whether a value of this type lies in its own storage, not behind a pointer. */
 XR_FUNC bool xr_lir_internal_part_inline(const XrLirModule *, XrLirType);
 /* Whether every value that another one can reach is the same after the operation. */
-XR_FUNC bool xr_lir_internal_part_quiet(const XrLirModule *, const XrLirInstructionView *);
+XR_FUNC bool xr_lir_internal_part_quiet(const XrLirModule *, const XrLirFunctionData *, const XrLirInstructionView *);
+/* Whether the release of such a value can end a generator. The cleanups of its
+ * body are ordinary code and reach every variable of the program. */
+XR_FUNC bool xr_lir_internal_type_closes(const XrLirModule *, XrLirType type, XrLirType array_element);
 /* Whether V reads a value that stays in the one it takes as operand zero. */
 XR_FUNC bool xr_lir_internal_lends(const XrLirModule *, const XrLirInstructionView *);
 /* Every part is taken apart in its block before its value can change. */

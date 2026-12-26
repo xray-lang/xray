@@ -1,0 +1,24 @@
+// The module variables of kept_in_variables.xr that another module owns.
+
+fn letters(name: string) -> Iterator<string> {
+    defer { print("closed ${name}") }
+    for (c in ["a", "b", "c"]) {
+        yield c
+    }
+}
+
+var source = letters("library")
+var kept: Array<Iterator<string>> = []
+
+export fn feed() -> string {
+    return source.next()
+}
+
+export fn refill() {
+    source = letters("library again")
+    kept.push(letters("kept in the library"))
+}
+
+export fn report() {
+    print("library", source.hasNext(), kept[0].next())
+}

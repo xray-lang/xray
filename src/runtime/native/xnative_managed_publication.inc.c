@@ -96,6 +96,33 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_publication_add(XrtManagedPublication *p
     return status;
 }
 
+static XrtManagedStatus reach_enqueue(void *context, XrtManagedHeader **slot) {
+    XrtManagedHeader *owner = NULL;
+    memcpy(&owner, slot, sizeof(owner));
+    return owner ? publication_insert(context, owner) : XRT_MANAGED_OK;
+}
+XR_FUNCDEF XrtManagedStatus xrt_managed_reach_slot(void *publication, XrtManagedHeader **slot) {
+    XrtManagedPublication *walk = publication;
+    size_t index = walk->count;
+    XrtManagedStatus status = reach_enqueue(walk, slot);
+    while (status == XRT_MANAGED_OK && index < walk->count) {
+        XrtManagedHeader *owner = publication_nodes(walk)[index++];
+        const XrtRuntimeTypePlan *plan = owner->ops->plan;
+        if (plan->synchronized) continue;
+        const size_t children = owned_children(owner, NULL);
+        for (size_t child = 0; status == XRT_MANAGED_OK && child < children; ++child) {
+            XrtManagedHeader *held = child_read(owner, child);
+            status = reach_enqueue(walk, &held);
+        }
+        if (status == XRT_MANAGED_OK && plan->payload_owners)
+            status = plan->payload_owners(owner, plan->spec.code.context, reach_enqueue, walk);
+    }
+    return status;
+}
+XR_FUNCDEF XrtManagedHeader **xrt_managed_reach_nodes(XrtManagedPublication *publication) {
+    return publication_nodes(publication);
+}
+
 XR_FUNCDEF void xrt_managed_publication_discard(XrtManagedPublication *publication) {
     if (!publication) return;
     if (publication->storage)

@@ -92,6 +92,12 @@ struct XrtScheduler {
     XrtTaskScope *scopes;
     XrtTaskBinding *root_bindings;
     XrtTaskProvide *root_provides;
+    /* Of the program root and its main tasks: how many generators they made
+     * that have not ended, and those that lost their Iterator while a value
+     * was being edited, in the order of release. */
+    size_t main_producers;
+    struct XrtProducer *closing, *closing_last;
+    bool closing_drains;
     /* Published once under the scheduler lock; any runner may read them. */
     struct XrtTaskArrayDomain *_Atomic task_arrays[3];
     /* An external finalizer transfers the last owner's pin to this list.
@@ -475,9 +481,15 @@ XR_FUNC void xrt_producer_own(XrtProducer *, XrtProducer **owner);
 XR_FUNC XrtTaskStep xrt_producer_run(XrtProducer *, XrtTaskResult input);
 /* Ends the body wherever it stands and frees the producer. */
 XR_FUNC void xrt_producer_close(XrtProducer *);
+/* The same for a body whose Iterator lost its last owner, which can happen in
+ * the middle of an edit. Then the body ends right behind that edit. */
+XR_FUNC void xrt_producer_release(XrtProducer *);
 /* Its Iterator moves to another task before the body has started. */
 XR_FUNC XrtManagedStatus xrt_producer_publish(XrtProducer *);
 XR_FUNC XrtManagedStatus xrt_native_iterator_publish(XrtManagedHeader *);
+/* The program ends. Closes what its variables still hold, in the order of the
+ * variables, while each of them is whole. */
+XR_FUNC void xrt_native_iterators_end(XrtScheduler *);
 /* An observation owns the queued contenders until it settles or is abandoned. */
 XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *, XrtTaskHandle input,
     int64_t milliseconds, uint32_t source, XrtTaskHandle *empty);

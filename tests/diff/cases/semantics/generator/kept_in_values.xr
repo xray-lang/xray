@@ -1,0 +1,175 @@
+// An Iterator can be kept wherever another value can. The container that is
+// released first closes the body behind it, and a cleanup that the body has
+// registered runs once. A body that nobody pulled has registered nothing.
+
+fn count(name: string, n: i64) -> Iterator<i64> {
+    defer { print("closed ${name}") }
+    for (i in 0..n) {
+        yield i
+    }
+}
+
+// The body stands at its first yield.
+fn started(name: string, n: i64) -> Iterator<i64> {
+    const it = count(name, n)
+    print("${name} ${it.next()}")
+    return it
+}
+
+struct Source {
+    label: string
+    items: Iterator<i64>
+}
+
+struct Holder<T> {
+    value: T
+}
+
+enum Feed {
+    Off,
+    On { it: Iterator<i64> },
+    Both { left: Iterator<i64>, right: Iterator<i64> },
+}
+
+fn arrays() {
+    var items: Array<Iterator<i64>> = [started("a", 3), started("b", 1), count("idle", 2)]
+    print(items[0].next(), items[1].hasNext())
+    items.push(started("c", 2))
+    items[0] = started("d", 2)
+    print("replaced", len(items))
+    items.pop()
+    print("popped")
+    for (it in items) {
+        var sum = 0
+        for (v in it) {
+            sum += v
+        }
+        print("sum", sum)
+    }
+    items.push(started("e", 2))
+    items.clear()
+    print("cleared", len(items))
+    items.push(started("f", 2))
+    print("end of arrays")
+}
+
+fn maps() {
+    var m: Map<string, Iterator<i64>> = {"x": started("x", 3)}
+    m["y"] = started("y", 3)
+    m["x"] = started("z", 3)
+    print("replaced", len(m))
+    for (k, it in m) {
+        print(k, it.next())
+    }
+    m.delete("y")
+    print("deleted", len(m))
+}
+
+fn structs() {
+    var s = Source{label: "first", items: started("s1", 3)}
+    print(s.label, s.items.next())
+    s.items = started("s2", 3)
+    print("field replaced")
+    s = Source{label: "second", items: started("s3", 3)}
+    print("struct replaced")
+    const h = Holder<Iterator<i64>>{value: started("h", 2)}
+    print(h.value.next())
+}
+
+fn tuples() {
+    const t = (started("t1", 2), 7, started("t2", 2))
+    print(t[0].next(), t[1], t[2].next())
+}
+
+fn nullables() {
+    var it: Iterator<i64>? = started("n1", 3)
+    if (it != null) {
+        print(it.next())
+    }
+    it = null
+    print("null", it == null)
+    it = started("n2", 3)
+    it = started("n3", 3)
+    print("end of nullables")
+}
+
+fn feed(f: Feed) -> i64 {
+    match (f) {
+        Feed.Off => { return -1 },
+        Feed.On { it } => { return it.next() },
+        Feed.Both { left, right } => { return left.next() * 10 + right.next() },
+    }
+}
+
+fn enums() {
+    print(feed(Feed.Off))
+    var f = Feed.On{it: started("e1", 3)}
+    print(feed(f), feed(f))
+    f = Feed.Both{left: started("e2", 3), right: started("e3", 3)}
+    print(feed(f))
+    f = Feed.Off
+    print("off")
+}
+
+fn nested() {
+    var rows: Array<Array<Iterator<i64>>> = [[started("r1", 2)], [started("r2", 2), started("r3", 2)]]
+    rows[1].clear()
+    print("inner cleared")
+    const table: Map<string, Array<Source>> = {"k": [Source{label: "l", items: started("m1", 4)}]}
+    const row = table["k"]
+    print(row[0].items.next(), table["k"][0].items.next())
+    const maybe: Array<(string, Iterator<i64>?)> = [("none", null), ("some", started("m2", 2))]
+    print(maybe[0][0], maybe[1][0], len(maybe))
+}
+
+struct Shelf {
+    rows: Array<Iterator<i64>>
+    named: Map<string, Iterator<i64>>
+}
+
+struct Room {
+    shelf: Shelf
+    spare: Array<Iterator<i64>>?
+}
+
+fn shelves() {
+    var list = [Shelf{rows: [started("s1", 3)], named: {"x": started("s2", 3)}}]
+    var rooms: Map<string, Room> = {
+        "a": Room{shelf: Shelf{rows: [started("s3", 3)], named: {}}, spare: [started("s4", 3)]},
+        "b": Room{shelf: Shelf{rows: [], named: {"y": started("s5", 3)}}, spare: null},
+    }
+    print(list[0].rows[0].next(), list[0].named["x"].next(), rooms["b"].shelf.named["y"].next())
+    rooms.delete("a")
+    print("room gone", rooms["b"].spare == null)
+    list.clear()
+    rooms.clear()
+    print("all gone")
+}
+
+fn variadic(...items: Iterator<i64>) -> i64 {
+    var sum = 0
+    for (it in items) {
+        sum += it.next()
+    }
+    return sum
+}
+
+arrays()
+print("--")
+maps()
+print("--")
+structs()
+print("--")
+tuples()
+print("--")
+nullables()
+print("--")
+enums()
+print("--")
+nested()
+print("--")
+shelves()
+print("--")
+const sum = variadic(started("v", 3), started("v", 3))
+print(sum)
+print("end")

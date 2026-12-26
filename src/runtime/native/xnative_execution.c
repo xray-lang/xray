@@ -114,6 +114,21 @@ XRAY_API XrtModuleState *xrt_native_worker_state(void) {
         current_execution->worker_state;
 }
 
+/* A bytecode task binds a value root of its own, and the scheduler keeps that
+ * of the program. */
+XR_FUNC XrtModuleState *xrt_execution_main_state(void) {
+    return xrt_native_task_is_main() ? xrt_native_values_root_state(xrt_execution_tasks()->values) : NULL;
+}
+XRAY_API void xrt_native_edit_begin(void) {
+    xrt_module_state_edit_begin(xrt_execution_main_state());
+}
+XRAY_API void xrt_native_edit_end(void) {
+    xrt_module_state_edit_end(xrt_execution_main_state());
+}
+XR_FUNC void xrt_execution_edits_wait(void) {
+    xrt_module_state_edits_wait(xrt_execution_main_state());
+}
+
 XR_FUNC bool xrt_execution_root_driver(const XrtScheduler *tasks) {
     return current_execution && current_execution->tasks == tasks && current_execution->root_driver;
 }
@@ -1526,6 +1541,7 @@ XRT_API_NORET void xrt_fatal_range_index(XrtExec *exec, uint32_t source_id, int6
 struct XrtTaskRuntime {
     XrtManagedStatus (*start)(XrtScheduler *);
     void (*settle)(XrtExec *, XrtScheduler *);
+    void (*finish)(XrtScheduler *);
     void (*dispose)(XrtScheduler *);
 };
 
@@ -1641,6 +1657,9 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
         execution_restore(tasks,0);
         result = XRT_EXECUTION_FAILURE;
     }
+    /* Any other failure struck in the middle of the program's work. */
+    if (hooks.runtime && (result == XRT_EXECUTION_COMPLETED || failure->kind == XRT_FAILURE_UNCAUGHT_ERROR))
+        hooks.runtime->finish(tasks);
     if (hooks.runtime) hooks.runtime->dispose(tasks);
     /* All tasks have finished. Replace immortal objects in outgoing values
      * before retiring their root. An allocation failure cannot escape as
@@ -1763,7 +1782,8 @@ static void execution_settle_tasks(XrtExec *exec, XrtScheduler *tasks) {
 }
 
 XRAY_API const XrtTaskRuntime *xrt_task_runtime(void) {
-    static const XrtTaskRuntime runtime = {execution_start_tasks, execution_settle_tasks, xrt_sched_dispose};
+    static const XrtTaskRuntime runtime = {execution_start_tasks, execution_settle_tasks,
+        xrt_native_iterators_end, xrt_sched_dispose};
     return &runtime;
 }
 
@@ -1967,6 +1987,8 @@ XR_FUNC XrtExecutionStatus xrt_test_session_run(XrtTestSession *session, XrtTest
     }
     if (status == XRT_EXECUTION_COMPLETED)
         status = step(context, session->layout, session->state, false);
+    /* The next action uses the same State. */
+    xrt_module_state_edits_abandon(session->state);
     session->active = false;
     return status;
 }

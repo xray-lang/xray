@@ -60,7 +60,7 @@ static XrtManagedStatus module_layout_types(XrtModuleLayout *layout, const XrtVa
         type->depth = 1;
         type->supported = type->spec.kind <= XRT_VALUE_NULLABLE || type->spec.kind == XRT_VALUE_FUNCTION ||
             xrt_value_kind_is_hash(type->spec.kind) || xrt_value_kind_is_array(type->spec.kind) ||
-            xrt_value_kind_is_atomic(type->spec.kind) || xrt_value_kind_is_channel_endpoint(type->spec.kind) || type->spec.kind == XRT_VALUE_CLASS ||
+            xrt_value_kind_is_handle(type->spec.kind) || type->spec.kind == XRT_VALUE_CLASS ||
             type->spec.kind == XRT_VALUE_SUM || type->spec.kind == XRT_VALUE_ERASED_ERROR;
         const XrtValueImageType *raw = &image->types[i];
         if (xrt_value_kind_has_fields(type->spec.kind) ||

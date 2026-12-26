@@ -108,8 +108,8 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, bool open, siz
     return XRT_MANAGED_OK;
 }
 static bool pointer_kind(XrtValueKind kind) {
-    return kind == XRT_VALUE_JSON_CONTAINER || xrt_value_kind_is_hash(kind) || xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_ERASED_ERROR ||
-        kind == XRT_VALUE_ITERATOR || kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
+    return kind == XRT_VALUE_JSON_CONTAINER || xrt_value_kind_is_hash(kind) || xrt_value_kind_is_handle(kind) || kind == XRT_VALUE_ERASED_ERROR ||
+        kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_CELL || kind == XRT_VALUE_CLASS;
 }
 static bool scalar_layout(XrtValueKind kind, size_t *size, size_t *alignment) {
@@ -1081,11 +1081,15 @@ static void class_finish(void *context) {
     xrt_value_unpin_prefix(construction->payload, construction->row, &construction->pinned);
     XR_CHECK(!construction->pinned, "class input pins retire exactly once");
 }
+XR_FUNCDEF bool xrt_value_handle_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
+    if (kind == XRT_VALUE_ITERATOR) return xrt_native_iterator_matches(owner);
+    if (xrt_value_kind_is_atomic(kind)) return xrt_native_atomic_matches(owner, kind);
+    return xrt_value_kind_is_channel_endpoint(kind) && xrt_channel_endpoint_matches(owner, kind);
+}
 static bool class_leaf_matches(const XrtValuePlan *plan, const XrtManagedHeader *owner, bool receiving_class) {
     XrtValueKind kind = plan->view.kind;
     if (xrt_value_kind_is_task_array(kind)) return xrt_task_array_matches(owner,kind);
-    if (xrt_value_kind_is_atomic(kind)) return xrt_native_atomic_matches(owner,kind);
-    if (xrt_value_kind_is_channel_endpoint(kind)) return xrt_channel_endpoint_matches(owner,kind);
+    if (xrt_value_kind_is_handle(kind)) return xrt_value_handle_matches(owner, kind);
     if (kind == XRT_VALUE_STRING || kind == XRT_VALUE_ERASED_ERROR) return owner != NULL;
     if (kind == XRT_VALUE_CLASS) return xrt_class_backing_assignable(owner, plan);
     if (xrt_value_kind_is_hash(kind)) return xrt_hash_matches(owner, plan);
