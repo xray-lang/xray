@@ -66,8 +66,7 @@ static XrXirStatus class_field_frame(const XrXirTypes *types, uint32_t index, Cl
         types->nominals->identities[node->nominal.declaration].field_count;
     bool declaration=false;
     if (node->nominal.field_count!=count) {
-        if (node->nominal.field_count || !types->nominals->declarations ||
-            types->nominals->declarations[node->nominal.declaration].parameter_count) return XR_XIR_BAD_TYPE;
+        if (node->nominal.field_count || !types->nominals->declarations) return XR_XIR_BAD_TYPE;
         declaration=true;
     }
     if (count && (declaration ? !types->nominals->declarations[node->nominal.declaration].fields :
@@ -102,6 +101,9 @@ XR_FUNC XrXirStatus xr_xir_compile_class_field_verify(const XrXirCompileContext 
             node->kind==XR_XIR_TYPE_NULLABLE ? node->element : frame->declaration ?
             types->nominals->declarations[node->nominal.declaration].fields[field].type : node->nominal.fields[field];
         if (node->kind==XR_XIR_TYPE_TUPLE && child==XR_XIR_UNIT) continue;
+        /* What a type argument makes of a field is known once the program is
+         * specialized, and is checked there. */
+        if (frame->declaration && xr_xir_type_span(types,child)) continue;
         status=class_field_leaf(budget,types,child,&leaf);
         if (status!=XR_XIR_OK || leaf) continue;
         index=(uint32_t)child-XR_XIR_CONSTRUCTED_TYPE_BASE;

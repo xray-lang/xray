@@ -1,0 +1,55 @@
+// A class field can hold a generic struct or enum that is given its type arguments.
+struct Pair<A, B> {
+    a: A
+    b: B
+    ref swapIn(a: move A) -> A { return exchange(ref this.a, move a) }
+}
+enum Maybe<T> {
+    Some { v: T },
+    None
+}
+struct Bag<T: Copyable> { items: Array<T> }
+class Node<T: Copyable> {
+    pair: Pair<T, string>
+    held: Maybe<T> = Maybe<T>.None
+    bag: Bag<T> = Bag<T>{items: []}
+    init(v: T) { this.pair = Pair<T, string>{a: copy v, b: "p"} }
+    put(v: T) {
+        this.held = Maybe<T>.Some { v: copy v }
+        this.bag.items.push(copy v)
+        this.pair.a = copy v
+    }
+}
+class Leaf { n: i64 = 6 }
+class Owner {
+    names: Pair<Array<string>, Map<string, i64>> = Pair<Array<string>, Map<string, i64>>{a: ["n"], b: {}}
+    last: Maybe<string> = Maybe<string>.None
+    sent: SendResult<i64>? = null
+    peer: Pair<Leaf?, bool> = Pair<Leaf?, bool>{a: null, b: false}
+}
+fn text(m: Maybe<string>) -> string {
+    return match (m) {
+        Maybe.Some { v } => v,
+        Maybe.None => "-"
+    }
+}
+fn run() {
+    const n = Node<string>("one")
+    n.put("two")
+    n.put("three")
+    print(n.pair.a, n.pair.b, n.bag.items, text(n.held))
+    const m = Node<i64>(4)
+    m.put(5)
+    print(m.pair.a, m.pair.b, m.bag.items)
+    const o = Owner()
+    o.names.a.push("m")
+    o.names.b["k"] = 3
+    o.last = Maybe<string>.Some { v: "z" }
+    print(o.names.a, o.names.b["k"], text(o.last), o.peer.b, o.sent == null)
+    o.names = Pair<Array<string>, Map<string, i64>>{a: [], b: {}}
+    print(o.names.swapIn(["w"]), o.names.a, o.names.b)
+    const p = Owner()
+    p.peer = Pair<Leaf?, bool>{a: Leaf(), b: true}
+    print(p.peer.b, p.peer.a?.n)
+}
+run()
