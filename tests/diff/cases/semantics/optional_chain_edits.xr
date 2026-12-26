@@ -175,7 +175,7 @@ fn lent(ids: ref Array<i64>?, target: ref Row?) {
     target?.ids?.push(6)
 }
 
-fn grow<T>(items: ref Array<T>?, item: T) { items?.push(item) }
+fn grow<T>(items: ref Array<T>?, item: T) { items?.push(copy item) }
 
 fn one() -> i64 {
     time.sleep(1)
