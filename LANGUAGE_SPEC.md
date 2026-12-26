@@ -4083,6 +4083,7 @@ class Dog extends Animal {
 - `this` must not be accessed before `super(...)`.
 - **Overriding requires `override`**, only on class instance methods. Fields, constructors, static methods, struct and enum methods cannot declare it. Modifier order is optional visibility followed by `override`; class methods do not declare `ref` receivers.
 - Same-name different-signature methods are not overloads or hiding; rename the method or use default arguments / named factories.
+- Apart from an override, a derived class cannot declare a field or method, static methods included, with the name of an inherited member. A `private` member of the parent chain is not accessible, but its name stays taken. A violation reports `E0374`.
 - A `final class` cannot be inherited.
 - `super.method()` invokes the shadowed parent method from inside an override.
 
@@ -4092,8 +4093,8 @@ class Dog extends Animal {
 |--|--|--|
 | (none) | field/method | Default public—externally visible |
 | `private` | field/method | Accessible only inside the declaring class (including other instances of the same class); subclass and external access report `E0377` |
-| `protected` | field/method | Accessible inside the declaring class and its subclasses; external access reports `E0377` |
-| `override` | class instance method | Requires a matching non-private inherited signature and receiver contract; cannot narrow visibility to private |
+| `protected` | field/method | Accessible inside the declaring class and its subclasses; external access reports `E0377`. What counts is the class that contains the code, not the type of the object: a subclass may also access a `protected` member of a parameter `other: Base` |
+| `override` | class instance method | Requires a matching non-private inherited signature and receiver contract; cannot narrow visibility: the override of a public method stays public, and the override of a `protected` method may stay `protected` or become public; a violation reports `E0374` |
 | `static` | field/method | Class-level, not part of an instance; called as `ClassName.method()` |
 | `const` | field | Immutable field—assignable once via `this` in the declaring class's constructor; later writes report `E0378` |
 | `final` | class declaration prefix | `final class C` cannot be inherited; `final` is not used on fields or methods |
