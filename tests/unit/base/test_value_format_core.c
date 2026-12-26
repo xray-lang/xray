@@ -146,7 +146,7 @@ TEST(value_format_names_are_spans_and_style_only_colors_labels) {
     ASSERT_EQ_INT(capture.size, 2);
     ASSERT_TRUE(!memcmp(capture.bytes, "AB", 2));
     capture.size = 0;
-    ASSERT_TRUE(xr_value_format_panic(sink, 445, 0, 0, 0, 1, (const uint8_t *)"a\0b", 3, 1));
+    ASSERT_TRUE(xr_value_format_panic(sink, 445, XR_PANIC_BOUNDS_NONE, 0, 0, 1, (const uint8_t *)"a\0b", 3, 1));
     const char panic[] = "\033[1;31m[Uncaught Panic]\033[0m E0445: a\0b\n";
     ASSERT_EQ_INT(capture.size, sizeof(panic) - 1);
     ASSERT_TRUE(!memcmp(capture.bytes, panic, sizeof(panic) - 1));
@@ -176,7 +176,7 @@ TEST(value_format_array_uses_original_count_and_depth_limits) {
 TEST(value_format_numeric_range_panic_keeps_its_message) {
     FormatCapture capture = {.capacity = sizeof(capture.bytes)};
     XrValueFormatSink sink = {&capture, capture_bytes};
-    ASSERT_TRUE(xr_value_format_panic(sink, 422, 0, 0, 0, 0, NULL, 0, 0));
+    ASSERT_TRUE(xr_value_format_panic(sink, 422, XR_PANIC_BOUNDS_NONE, 0, 0, 0, NULL, 0, 0));
     const char expected[] = "[Uncaught Panic] E0422: numeric conversion is out of range\n";
     ASSERT_EQ_INT(capture.size, sizeof(expected) - 1);
     ASSERT_TRUE(!memcmp(capture.bytes, expected, sizeof(expected) - 1));

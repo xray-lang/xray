@@ -5,10 +5,10 @@ fn probe() {
     const target = path.Path("probe.bin")
     const writer = try! File.open(target, OpenMode.Truncate)
     try! writer.writeString("probe")
-    try! writer.close()
+    try! File.close(move writer)
     const reader = try! File.open(target)
     const data = try! reader.read(5)
-    try! reader.close()
+    try! File.close(move reader)
     assert(len(data) == 5 && data[4] == 101)
     assert(false, "path retired")
 }

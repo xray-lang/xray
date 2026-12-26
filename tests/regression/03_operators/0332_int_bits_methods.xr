@@ -28,27 +28,22 @@ fn test_int_bits() {
 }
 
 @test
-fn test_int_overflow_predicates() {
+fn test_int_checked_methods_at_the_edges() {
     // Signed addition overflow.
-    expectEqual((1).addOverflows(2), false)
-    expectEqual((9223372036854775807).addOverflows(1), true)
-    expectEqual((9223372036854775807).addOverflows(9223372036854775807), true)
+    expectEqual((1).checkedAdd(2), 3)
+    expectEqual((9223372036854775807).checkedAdd(1), null)
+    expectEqual((9223372036854775807).checkedAdd(9223372036854775807), null)
 
     // Signed subtraction overflow.
-    expectEqual((5).subOverflows(3), false)
-    expectEqual((9223372036854775807).subOverflows(-1), true)
-    expectEqual((0).subOverflows(9223372036854775807), false)
+    expectEqual((5).checkedSub(3), 2)
+    expectEqual((9223372036854775807).checkedSub(-1), null)
+    expectEqual((0).checkedSub(9223372036854775807), -9223372036854775807)
 
     // Signed multiplication overflow.
-    expectEqual((3).mulOverflows(4), false)
-    expectEqual((9223372036854775807).mulOverflows(2), true)
-    expectEqual((4611686018427387904).mulOverflows(4), true)
-    expectEqual((0).mulOverflows(9223372036854775807), false)
-
-    // Predicates agree with the checked* family.
-    var max: i64 = 9223372036854775807
-    expectEqual(max.addOverflows(1), max.checkedAdd(1) == null)
-    expectEqual(max.mulOverflows(2), max.checkedMul(2) == null)
+    expectEqual((3).checkedMul(4), 12)
+    expectEqual((9223372036854775807).checkedMul(2), null)
+    expectEqual((4611686018427387904).checkedMul(4), null)
+    expectEqual((0).checkedMul(9223372036854775807), 0)
 }
 
 @test

@@ -293,6 +293,12 @@ static bool source_implementations_bind(SourceContext *ctx) {
         if (!(identity->promises & XR_XIR_FUNCTION_OVERRIDE) || !identity->nominal_owner) continue;
         SourceName *base = source_overridden_method(ctx, f);
         if (!base) continue;
+        /* Defaults end the parameters, so the last one tells about all. */
+        const uint32_t fixed = ctx->functions[f].parameter_count - (identity->promises & XR_XIR_FUNCTION_REST ? 1u : 0u);
+        const XrXirDefaultBinding *redefined = NULL;
+        if (fixed && !source_default_binding_get(ctx, ctx->bodies[f].node, f, fixed - 1, &redefined)) return false;
+        if (redefined) return source_fail(ctx, ctx->bodies[f].node, XR_XIR_BAD_TYPE,
+            "E0374: an override cannot redefine default arguments; a call takes them from the method that it overrides");
         const char *reason = NULL;
         status = xr_xir_escape_function_match(&ctx->functions[f], &ctx->functions[base->index], &reason);
         if (status != XR_XIR_OK) return source_fail(ctx, ctx->bodies[f].node, status, reason);

@@ -110,7 +110,6 @@ fn test_plain_int_families_unchanged() {
     var a: i64 = 9223372036854775807
     expectEqual(a.checkedAdd(1), null)
     expectEqual(a.saturatingAdd(1), 9223372036854775807)
-    expectEqual(a.addOverflows(1), true)
     expectEqual((5).checkedAdd(1), 6)
 }
 

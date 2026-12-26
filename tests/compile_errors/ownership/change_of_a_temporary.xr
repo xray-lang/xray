@@ -1,0 +1,12 @@
+struct Point {
+    x: i64
+    ref moveBy(d: i64) { this.x += d }
+}
+fn make() -> Point { return Point{x: 1} }
+fn run() {
+    make().moveBy(2)
+    Point{x: 3}.moveBy(1)
+    make().x = 3
+    var kept = make()
+    kept.moveBy(2)
+}

@@ -219,6 +219,16 @@ static bool source_local_call_error(SourceContext *ctx,uint32_t target,
         source_local_declared_error(ctx,target,arguments,count,output);
 }
 static bool source_initialization_prepare(SourceContext *ctx,uint32_t function);
+/* Initializers that run one another nest their preparation this deep. */
+enum { SOURCE_INITIALIZER_NESTING = 64 };
+/* The bound of a generated body that runs no other body whose errors are still
+ * open. Preparing it here first leaves only bodies that run one another open. */
+static bool source_initialization_settled(SourceContext *ctx,uint32_t target,bool *settled) {
+    if (ctx->bodies[target].initializer_state<SOURCE_INITIALIZER_PREPARING &&
+        ctx->preparing_initializers<SOURCE_INITIALIZER_NESTING && !source_initialization_prepare(ctx,target)) return false;
+    *settled=ctx->bodies[target].initializer_state==SOURCE_INITIALIZER_PREPARED && !ctx->bodies[target].initializer_open;
+    return true;
+}
 static bool source_initialization_require(SourceContext *ctx,uint32_t function);
 static XrXirTypedNominalDefaults source_hir_nominal_defaults(SourceContext *ctx,uint32_t declaration);
 static XrXirType source_local_operand_type(SourceContext *ctx,uint32_t value) {
@@ -267,6 +277,22 @@ static bool source_local_forwards(const XrXirTypes *types,XrXirType error,XrXirT
     if (error==bound && error>=XR_XIR_TYPE_PARAMETER_BASE) return true;
     return source_local_named_error(types,error) && (error==bound || bound==XR_XIR_ERROR ||
         (target && target->kind==XR_XIR_TYPE_UNION && xr_xir_error_bound_accepts(types,error,bound)));
+}
+/* Whether the function that is being built hands this error on to its caller,
+ * with no handler of its own around the call. */
+static bool source_local_hands_on(SourceContext *ctx,XrXirType error) {
+    const SourceFunction *caller=&ctx->bodies[ctx->function];
+    if (caller->error_context || caller->local_handler ||
+        (ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR)) return false;
+    /* A generated body throws whatever its calls throw. */
+    if (caller->infer_initializer) return true;
+    if (caller->infer_errors || !ctx->active_expression || ctx->active_expression->owner!=ctx->function) return false;
+    bool initializer=caller->module<ctx->module_count && ctx->modules[caller->module].initializer==ctx->function;
+    /* The startup wrapper builds its bound from the escaping errors. */
+    if (initializer && !caller->frontier && source_local_named_error(&ctx->types, error)) return true;
+    return caller->node && (source_item(ctx, caller->node) == XR_HIR_DEF_FUNCTION ||
+        source_is_method(ctx, caller->node) || source_is(caller->node, XR_HIR_NODE_CLOSURE)) &&
+        source_local_forwards(&ctx->types,error,ctx->functions[ctx->function].error_type);
 }
 static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool *propagates,bool *has_error_channel) {
     *propagates=false;
@@ -318,16 +344,23 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
     for (const SourceExpression *around = ctx->active_expression; around && around->owner == ctx->function; around = around->parent)
         if (source_is(around->syntax, XR_HIR_NODE_TRY)) { node = around->syntax; break; }
     if (target!=UINT32_MAX) {
-        SourceFunction *body=&ctx->bodies[ctx->function];
         if (ctx->bodies[target].infer_initializer) {
-            if (ctx->bodies[target].initializer_state==SOURCE_INITIALIZER_READY ||
+            bool ready=ctx->bodies[target].initializer_state==SOURCE_INITIALIZER_READY ||
                 (ctx->task_scope && ctx->task_scope->function==ctx->function) ||
-                (!body->infer_initializer && !ctx->preparing_initializers)) {
-                if (!source_initialization_require(ctx,target) ||
-                    !source_local_call_error(ctx,target,op->type_arguments[0],op->type_arguments[1],&error)) return false;
+                (!ctx->bodies[ctx->function].infer_initializer && !ctx->preparing_initializers),settled=false;
+            if (ready ? !source_initialization_require(ctx,target) : !source_initialization_settled(ctx,target,&settled))
+                return false;
+            if (ready || settled) {
+                const XrXirType *arguments=NULL;
+                if (!source_local_error_arguments(ctx,op->type_arguments[0],op->type_arguments[1],&arguments) ||
+                    !source_local_substitute_error(ctx,target,arguments,op->type_arguments[1],
+                        ready ? ctx->functions[target].error_type : ctx->bodies[target].initializer_seed,&error)) return false;
                 *has_error_channel=error!=XR_XIR_NEVER;
-                return source_local_error(ctx,node,error);
+                if (!source_local_error(ctx,node,error)) return false;
+                *propagates=*has_error_channel && source_local_hands_on(ctx,error);
+                if (ready) return true;
             }
+            SourceFunction *body=&ctx->bodies[ctx->function];
             uint32_t count=op->type_arguments[1];const XrXirType *source=NULL;
             if(!source_local_error_arguments(ctx,op->type_arguments[0],count,&source))return false;
             XrXirType *arguments=count?source_alloc(ctx,count,sizeof(*arguments)):NULL;
@@ -339,10 +372,14 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
                 body->error_context && body->error_context->asserted,body->active_try,
                 body->cleanup_depth!=0};
             body->pending_errors=site;
-            /* An initializer dependency can be recursive. Its bound is open
-             * here until the initializer graph has reached a fixed point. */
+            if (settled) return true;
+            /* Initializers that run one another keep their bounds open until
+             * the initializer graph has reached a fixed point. */
+            body->initializer_open=true;
             if (!site->asserted && !source_catch_observe(ctx,node,XR_XIR_ERROR,site->handler)) return false;
             *has_error_channel=true;
+            *propagates=body->infer_initializer && ctx->identities[ctx->function].method_kind!=XR_XIR_CONSTRUCTOR_FIELDS &&
+                source_local_hands_on(ctx,XR_XIR_ERROR);
             return true;
         }
         if (!source_local_call_error(ctx,target,op->type_arguments[0],op->type_arguments[1],&error)) return false;
@@ -354,13 +391,9 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
         *propagates=source_local_forwards(&ctx->types,error,ctx->functions[ctx->function].error_type);
         return true;
     }
-    if ((op->op!=XR_XIR_CALL && op->op!=XR_XIR_CALL_INDIRECT && op->op!=XR_XIR_CALL_REQUIREMENT) || !ctx->active_expression ||
-        ctx->active_expression->owner!=ctx->function || !source_is_call(ctx, ctx->active_expression->syntax))
-        return true;
-    const SourceFunction *caller=&ctx->bodies[ctx->function];
-    if (caller->error_context || caller->local_handler || caller->infer_errors ||
-        caller->infer_initializer ||
-        (ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR))
+    if ((op->op!=XR_XIR_CALL && op->op!=XR_XIR_CALL_INDIRECT && op->op!=XR_XIR_CALL_REQUIREMENT) ||
+        (!ctx->bodies[ctx->function].infer_initializer && (!ctx->active_expression ||
+            ctx->active_expression->owner!=ctx->function || !source_is_call(ctx, ctx->active_expression->syntax))))
         return true;
     /* The signature of a function value names its exact error, whatever body
      * it runs. A named target forwards its error once its body is known. */
@@ -378,13 +411,7 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
             if (!xir_strict_utf8_callable(&module, target)) return true;
         }
     }
-    bool initializer=caller->module<ctx->module_count && ctx->modules[caller->module].initializer==ctx->function;
-    bool callable=caller->node && (source_item(ctx, caller->node) == XR_HIR_DEF_FUNCTION ||
-        source_is_method(ctx, caller->node) || source_is(caller->node, XR_HIR_NODE_CLOSURE)) &&
-        source_local_forwards(&ctx->types,error,ctx->functions[ctx->function].error_type);
-    /* The startup wrapper builds its bound from the escaping errors. */
-    bool startup_error = initializer && !caller->frontier && source_local_named_error(&ctx->types, error);
-    *propagates=callable || startup_error;
+    *propagates=source_local_hands_on(ctx,error);
     return true;
 }
 typedef struct SourceInitializationFrame {

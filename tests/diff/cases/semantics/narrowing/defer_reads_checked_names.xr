@@ -1,0 +1,54 @@
+// A `defer` body runs when its scope ends. A `const`, and a parameter that
+// nothing writes, still have the value then that a check looked at before the
+// block was registered, so the block reads them as checked.
+class Node { value: i64 = 3 }
+fn viaConst(n: Node?) {
+    const m = n
+    if (m != null) { defer { print("const ${m.value}") } }
+}
+fn viaParameter(n: Node?) {
+    if (n == null) { return }
+    defer { print("parameter ${n.value}") }
+    print("body ${n.value}")
+}
+fn scalar(n: i64?) -> i64 {
+    if (n == null) { return -1 }
+    defer { print("scalar ${n + 1}") }
+    return n
+}
+fn text(s: string?) {
+    const t = s
+    if (t != null) {
+        defer { print("text ${len(t)}") }
+        print(t)
+    }
+}
+fn member(v: i64 | string) {
+    if (v is string) { defer { print("member ${len(v)}") } }
+    else { defer { print("number ${v + 1}") } }
+}
+fn looped(xs: Array<i64?>) {
+    for (x in xs) {
+        const y = x
+        if (y != null) { defer { print("each ${y * 2}") } }
+    }
+}
+enum Gone { Gone }
+fn thrown(n: Node?) throws(Gone) {
+    const m = n
+    if (m == null) { return }
+    defer { print("unwound ${m.value}") }
+    throw Gone.Gone
+}
+viaConst(Node()); viaConst(null)
+viaParameter(Node()); viaParameter(null)
+print(scalar(4)); print(scalar(null))
+text("four"); text(null)
+member("abc"); member(7)
+looped([1, null, 3])
+fn lent(n: ref i64?) {
+    if (n != null) { defer { print("lent ${n + 1}") } }
+}
+var shared: i64? = 8
+lent(ref shared)
+try { thrown(null); thrown(Node()) } catch (e: Gone) { print("caught") }

@@ -362,7 +362,7 @@ def main() -> None:
         checked = run("json-checked_optional_layers-check", [binary, "check", optional], 0)
         assert checked.stdout == checked.stderr == b"", (checked.stdout, checked.stderr)
         json_cases = [(original, original.with_suffix(".xr.expected")), (optional, None)]
-        for name in ("scalar_contract", "joins", "standalone_null", "shadow_class",
+        for name in ("scalar_contract", "joins", "standalone_null",
                      "public_inspection", "number_fits", "number_projection", "scalar_projection", "partial_global", "partial_string",
                      "comptime_inspection", "nullable_layers",
                      "scalar_array", "scalar_callable", "class_field", "class_field_inherited",

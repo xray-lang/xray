@@ -1,37 +1,24 @@
 // yaml.parse reads one YAML 1.2 document and raises the first mistake. The
 // expected values are derived by hand from the grammar of YAML 1.2.2; places
-// are lines and UTF-8 bytes from 1.
+// are lines and characters from 1.
 import yaml
-import { YamlErrorKind, YamlError, YamlTag, YamlValue } from yaml
+import { Problem, Tag, Value, YamlError } from yaml
 
-fn dump(value: YamlValue) -> string {
+fn dump(value: Value) -> string {
     match (value) {
-        YamlValue.Sequence { items } => {
+        Value.Sequence { items } => {
             var parts: Array<string> = []
             for (item in items) { parts.push(dump(item)) }
             return "[" + parts.join(", ") + "]"
         },
-        YamlValue.Mapping { keys, values } => {
+        Value.Mapping { keys, values } => {
             var parts: Array<string> = []
             for (var i = 0; i < len(keys); i++) {
-                parts.push(try! yaml.stringify(yaml.stringValue(keys[i])) + ": " + dump(values[i]))
+                parts.push(try! yaml.stringify(yaml.value(keys[i])) + ": " + dump(values[i]))
             }
             return "{" + parts.join(", ") + "}"
         },
         _ => { return try! yaml.stringify(value) },
-    }
-}
-
-fn kindName(kind: YamlErrorKind) -> string {
-    return match (kind) {
-        YamlErrorKind.AliasLimitExceeded => "AliasLimitExceeded",
-        YamlErrorKind.InvalidMapping => "InvalidMapping",
-        YamlErrorKind.InvalidScalar => "InvalidScalar",
-        YamlErrorKind.InvalidSyntax => "InvalidSyntax",
-        YamlErrorKind.MaxDepthExceeded => "MaxDepthExceeded",
-        YamlErrorKind.UndefinedAlias => "UndefinedAlias",
-        YamlErrorKind.UnsupportedTag => "UnsupportedTag",
-        YamlErrorKind.UnsupportedFeature => "UnsupportedFeature",
     }
 }
 
@@ -40,7 +27,7 @@ fn show(document: string) {
         print(dump(yaml.parse(document)))
     } catch (error: YamlError) {
         const first = yaml.parseReport(document).diagnostics[0]
-        print("rejected ${kindName(first.kind)} ${first.line}:${first.column}")
+        print("rejected ${first.problem.name} ${first.line}:${first.column}")
     }
 }
 
@@ -150,66 +137,99 @@ fn chain(first: string, links: i64, width: i64) -> string {
     }
     return text
 }
-fn showFirstMistake(text: string) {
-    const read = yaml.parseReport(text)
+fn showFirstMistake(text: string, maxDepth: i64 = 128) {
+    const read = yaml.parseReport(text, maxDepth: maxDepth)
     if (len(read.diagnostics) == 0) {
         print("accepted")
         return
     }
     const first = read.diagnostics[0]
-    print("${kindName(first.kind)} ${first.line}:${first.column} ${first.message}")
+    print("${first.problem.name} ${first.line}:${first.column} ${first.message}")
 }
 show("a: &x {b: [1, 2]}\nc: *x\nd: [*x, *x]\n")
-showFirstMistake(chain("[1]", 254, 1))
-showFirstMistake(chain("[1]", 255, 1))
+showFirstMistake(chain("[1]", 254, 1), maxDepth: 256)
+showFirstMistake(chain("[1]", 255, 1), maxDepth: 256)
+showFirstMistake(chain("[1]", 126, 1))
+showFirstMistake(chain("[1]", 127, 1))
 showFirstMistake(chain("[1, 1, 1, 1, 1, 1, 1, 1, 1, 1]", 4, 10))
 showFirstMistake(chain("[1, 1, 1, 1, 1, 1, 1, 1, 1, 1]", 20, 10))
 showFirstMistake("- &x a\n" + "- *x\n".repeat(3000))
 
 // parseReport reads on after a mistake.
 const report = yaml.parseReport("a: [1, 2\nb: *none\nc:\n  \"x\" y\n  z: 1\nd: 4\n")
-print(dump(report.data))
-for (item in report.diagnostics) { print("${kindName(item.kind)} ${item.line}:${item.column}") }
+print(dump(report.value))
+for (item in report.diagnostics) { print("${item.problem.name} ${item.line}:${item.column}") }
 
 // The writer keeps the content of a tagged collection, quotes what another
 // reader could take for something else, and escapes control characters.
-fn write(value: YamlValue) {
+fn write(value: Value) {
     try {
         print(yaml.stringify(value) + "|")
     } catch (error: YamlError) {
         match (error) {
-            YamlError.MaxDepthExceeded { line, column } => { print("too deep ${line}:${column}") },
-            YamlError.InvalidMapping { message } => { print(message) },
-            YamlError.UnsupportedTag { message } => { print(message) },
-            _ => { print("another error") },
+            YamlError.At { problem, line, column, message } => { print(problem.name, "${line}:${column}", message) },
         }
     }
 }
-fn tagged(value: YamlValue) -> YamlValue { return yaml.taggedValue(YamlTag("!", "custom"), copy value) }
-const pair = yaml.sequenceValue([yaml.intValue(1), yaml.intValue(2)])
+fn tagged(value: Value) -> Value { return Value.Tagged { tag: Tag("!", "custom"), children: [copy value] } }
+const pair = yaml.value([1, 2])
 write(tagged(pair))
-write(tagged(yaml.intValue(1)))
-write(yaml.sequenceValue([tagged(pair), yaml.mappingValue(["k", "e"], [tagged(pair), tagged(yaml.sequenceValue([]))])!]))
+write(tagged(yaml.value(1)))
+write(yaml.value([tagged(pair), yaml.value({ "k": tagged(pair), "e": tagged(Value.Sequence { items: [] }) })]))
 write(tagged(tagged(pair)))
 const names = ["true", "null", "-", "-a", "123", "a b", "", "No", "y", "k-1", "é"]
-var numbers: Array<YamlValue> = []
-for (var i = 0; i < len(names); i++) { numbers.push(yaml.intValue(i)) }
-const keyed = yaml.mappingValue(copy names, copy numbers)!
+var numbers: Array<Value> = []
+for (var i = 0; i < len(names); i++) { numbers.push(yaml.value(i)) }
+const keyed = Value.Mapping { keys: copy names, values: copy numbers }
 write(keyed)
-print(yaml.keys(try! yaml.parse(try! yaml.stringify(keyed))) == names)
+print((try! yaml.parse(try! yaml.stringify(keyed))).keys() == names)
 const special = "\u{0}\u{1}\t\n\r\u{1B}\"\\\u{7F}\u{80}\u{85}\u{A0}é\u{2028}\u{FEFF}😀"
-write(yaml.stringValue(special))
-print(yaml.asString(try! yaml.parse(try! yaml.stringify(yaml.stringValue(special))))! == special)
-write(yaml.binaryValue([0, 255, 16, 32]))
-write(YamlValue.Mapping { keys: ["a"], values: [] })
+write(yaml.value(special))
+print((try! yaml.parse(try! yaml.stringify(yaml.value(special)))).read<string>() == special)
+write(yaml.value([0 as u8, 255 as u8, 16 as u8, 32 as u8]))
+write(Value.Mapping { keys: ["a"], values: [] })
 
-fn nested(depth: i64) -> YamlValue {
-    var value = yaml.intValue(7)
-    for (var i = 0; i < depth; i++) { value = yaml.sequenceValue([value]) }
+write(yaml.value([Value.Alias { anchor: yaml.Anchor("base") }]))
+
+// What no reader would take for the same value is refused.
+write(Value.Mapping { keys: ["a b", "a b"], values: [yaml.value(1), yaml.value(2)] })
+write(Value.Tagged { tag: Tag("!", "custom"), children: [] })
+write(Value.Tagged { tag: Tag("!", "custom"), children: [yaml.value(1), yaml.value(2)] })
+write(Value.Tagged { tag: Tag("!", "a b"), children: [yaml.value(1)] })
+write(Value.Tagged { tag: Tag("", "custom"), children: [yaml.value(1)] })
+write(yaml.value([Value.Alias { anchor: yaml.Anchor("a: 1") }]))
+write(Value.Alias { anchor: yaml.Anchor("") })
+
+fn nested(depth: i64) -> Value {
+    var value = yaml.value(7)
+    for (var i = 0; i < depth; i++) { value = yaml.value([value]) }
     return value
 }
 const deepest = try! yaml.stringify(nested(256))
-print(dump(try! yaml.parse(deepest)) == dump(nested(256)))
-write(nested(400))
+print(dump(try! yaml.parse(deepest, maxDepth: 256)) == dump(nested(256)))
+write(nested(257))
+fn emptyInside(depth: i64) -> Value {
+    var value = Value.Sequence { items: [] }
+    for (var i = 1; i < depth; i++) { value = yaml.value([value]) }
+    return value
+}
+print(len(yaml.parseReport(try! yaml.stringify(emptyInside(256)), maxDepth: 256).diagnostics))
+write(emptyInside(257))
 show("- ".repeat(300))
 show("[".repeat(300))
+
+// The caller chooses how deep a document may be, up to 256 levels.
+fn depthLimit(text: string, maxDepth: i64) -> string {
+    const read = yaml.parseReport(text, maxDepth: maxDepth)
+    return len(read.diagnostics) == 0 ? "accepted" : read.diagnostics[0].problem.name
+}
+for (limit in [0, 1, 2, 3]) { print(limit, depthLimit("1", limit), depthLimit("[[1]]", limit), depthLimit("a:\n - 1", limit)) }
+for (depth in [128, 129, 256, 257]) {
+    const flow = "[".repeat(depth) + "]".repeat(depth)
+    print(depth, depthLimit(flow, 128), depthLimit(flow, 256), depthLimit(flow, 1000), depthLimit("- ".repeat(depth), 128))
+}
+
+// Columns count characters, also for many mistakes on one line.
+for (item in yaml.parseReport("é: [\"☃\\q\", \"😀\\q\", *ä, \"\\q\"]\nb: \"é\\q\"").diagnostics) {
+    print("${item.problem.name} ${item.line}:${item.column}")
+}

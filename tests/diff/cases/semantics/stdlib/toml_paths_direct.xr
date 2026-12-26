@@ -149,8 +149,30 @@ fn agreeing() {
     }
 }
 
+// The document is the first of the tables and arrays that nest.
+fn depthLimit(text: string, maxDepth: i64) -> string {
+    const read = toml.parseReport(text, maxDepth: maxDepth)
+    return len(read.diagnostics) == 0 ? "accepted" : read.diagnostics[0].problem.name
+}
+
+fn nesting() {
+    for (limit in [1, 2, 3]) {
+        print(limit, depthLimit("a = 1", limit), depthLimit("a = [1]", limit), depthLimit("a = [[]]", limit),
+              depthLimit("[a.b]", limit), depthLimit("a.b.c = 1", limit), depthLimit("[[a]]\nb = 1", limit))
+    }
+    for (depth in [127, 128, 255, 256]) {
+        const text = "a = " + "[".repeat(depth) + "]".repeat(depth)
+        print(depth, depthLimit(text, 128), depthLimit(text, 256), depthLimit(text, 1000))
+    }
+    var value = Value.Array { items: [] }
+    for (_ in 1..255) { value = toml.value([value]) }
+    print(depthLimit(try! toml.stringify(toml.value({ "a": value })), 256))
+    written(toml.value({ "a": [value] }))
+}
+
 const document = try! toml.parse(DOCUMENT)
 reading(document)
 editing(document)
 building()
 agreeing()
+nesting()

@@ -1,0 +1,2 @@
+// The type of a range is one of the integer types, also where no range is made.
+const none: Range<f64>? = null

@@ -9,7 +9,7 @@
 #ifndef XIR_ATOMIC_SOURCE_ADMISSION_CASES_H
 #define XIR_ATOMIC_SOURCE_ADMISSION_CASES_H
 #include "types/xcompile_memory.h"
-enum { AS_ORDERING=1,AS_ATOMIC=2,AS_CAS=4,AS_ORDINARY_ORDERING=8,AS_ORDINARY_ATOMIC=16,AS_PRIVATE_PERMISSION=32 };
+enum { AS_ORDERING=1,AS_ATOMIC=2,AS_CAS=4,AS_ORDINARY_ATOMIC=16,AS_PRIVATE_PERMISSION=32 };
 typedef struct AtomicSourceCase {const char *name,*source;XrXirStatus expected;unsigned query;} AtomicSourceCase;
 static void atomic_source_query(const XrXirSourceView *view,unsigned expected){
     /* A program that declares the name itself does not get the library. */
@@ -29,9 +29,6 @@ static void atomic_source_query(const XrXirSourceView *view,unsigned expected){
             CHECK(d->parameter_count==3 && d->parameters[2].known);
             XrXirType ord=d->parameters[2].type;CHECK(xr_xir_type_is_nullable(view->types,ord));
             CHECK(xr_xir_nominal_native_ordering(view->types,xr_xir_nullable_element(view->types,ord)));found|=AS_CAS;
-        }
-        if(d->range.module==0 && !strcmp(d->name,"Ordering")){
-            CHECK(d->native_identity==0);found|=AS_ORDINARY_ORDERING;
         }
         if(d->range.module==0 && !strcmp(d->name,"Atomic")){
             CHECK(d->native_identity==0);found|=AS_ORDINARY_ATOMIC;
@@ -78,8 +75,7 @@ static void atomic_source_controls(void){
         {"load AcquireRelease","const a=Atomic(7)\na.load(Ordering.AcquireRelease)\n",XR_XIR_BAD_TYPE,0},
         {"store Acquire","const a=Atomic(7)\na.store(8,Ordering.Acquire)\n",XR_XIR_BAD_TYPE,0},
         {"store AcquireRelease","const a=Atomic(7)\na.store(8,Ordering.AcquireRelease)\n",XR_XIR_BAD_TYPE,0},
-        {"ordinary Ordering type","enum Ordering { SeqCst }\nfn same(x:Ordering)->Ordering{return x}\n",XR_XIR_OK,AS_ORDINARY_ORDERING},
-        {"ordinary Ordering cannot authorize","enum Ordering { SeqCst }\nconst a=Atomic(7)\na.load(Ordering.SeqCst)\n",XR_XIR_BAD_TYPE,0},
+        {"no enum of the name Ordering","enum Ordering { SeqCst }\nconst a=Atomic(7)\na.load(Ordering.SeqCst)\n",XR_XIR_BAD_STRUCTURE,0},
         {"ordinary Atomic function","fn Atomic(n:i64)->i64{return n}\nconst x=Atomic(7)\n",XR_XIR_OK,AS_ORDINARY_ATOMIC},
         {"local Atomic function","fn run()->i64 {const Atomic=fn(n:i64)->i64{return n}; return Atomic(7)}\n",XR_XIR_OK,AS_ORDINARY_ATOMIC},
         {"local Ordering value","fn run()->i64 {const Ordering=7;const a=Atomic(1);return a.load(Ordering)}\n",XR_XIR_BAD_TYPE,0},

@@ -33,3 +33,6 @@ print(rounded64 == 18446744073709551616.0)
 print((-0.99 as u8) == 0)
 
 print(256.0 as u8)
+
+// It narrows whole numbers on purpose.
+// overflow-checks: off

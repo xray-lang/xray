@@ -2,7 +2,7 @@
 // VM/AOT differential coverage for iterating a `Range` held in a value
 // position (variable, parameter, field) rather than written inline as `a..b`.
 
-fn range_total(r: Range) -> i64 {
+fn range_total(r: Range<i64>) -> i64 {
     var sum = 0
     for (i in r) {
         sum = sum + i
@@ -11,9 +11,9 @@ fn range_total(r: Range) -> i64 {
 }
 
 class Window {
-    span: Range
+    span: Range<i64>
 
-    init(span: Range) {
+    init(span: Range<i64>) {
         this.span = span
     }
 }

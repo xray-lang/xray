@@ -482,22 +482,13 @@ static const XrNativeParameter native_i64_parameters_16[] = {
 static const XrNativeParameter native_i64_parameters_17[] = {
     {"other", 51, false, false, false},
 };
-static const XrNativeParameter native_i64_parameters_18[] = {
-    {"other", 1, false, false, false},
-};
-static const XrNativeParameter native_i64_parameters_19[] = {
-    {"other", 1, false, false, false},
-};
-static const XrNativeParameter native_i64_parameters_20[] = {
-    {"other", 1, false, false, false},
-};
-static const XrNativeParameter native_i64_parameters_25[] = {
+static const XrNativeParameter native_i64_parameters_22[] = {
     {"n", 1, false, false, false},
 };
-static const XrNativeParameter native_i64_parameters_26[] = {
+static const XrNativeParameter native_i64_parameters_23[] = {
     {"n", 1, false, false, false},
 };
-static const XrNativeParameter native_i64_parameters_27[] = {
+static const XrNativeParameter native_i64_parameters_24[] = {
     {"text", 16, false, false, false},
 };
 static const XrNativeMemberDeclaration native_i64_members[] = {
@@ -519,17 +510,14 @@ static const XrNativeMemberDeclaration native_i64_members[] = {
     {16, "overflowingAdd", "(other: Self) -> (Self, bool)", 38, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_OVERFLOWING_ADD, native_i64_parameters_15, 1, 54, 0, NULL, NULL, NULL},
     {17, "overflowingSub", "(other: Self) -> (Self, bool)", 40, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_OVERFLOWING_SUB, native_i64_parameters_16, 1, 54, 0, NULL, NULL, NULL},
     {18, "overflowingMul", "(other: Self) -> (Self, bool)", 42, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_OVERFLOWING_MUL, native_i64_parameters_17, 1, 54, 0, NULL, NULL, NULL},
-    {19, "addOverflows", "(other: i64) -> bool", 44, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_ADD_OVERFLOWS, native_i64_parameters_18, 1, 7, 0, NULL, NULL, NULL},
-    {20, "subOverflows", "(other: i64) -> bool", 46, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_SUB_OVERFLOWS, native_i64_parameters_19, 1, 7, 0, NULL, NULL, NULL},
-    {21, "mulOverflows", "(other: i64) -> bool", 48, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_MUL_OVERFLOWS, native_i64_parameters_20, 1, 7, 0, NULL, NULL, NULL},
-    {22, "popcount", "() -> i64", 50, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_POPCOUNT, NULL, 0, 1, 0, NULL, NULL, NULL},
-    {23, "leadingZeros", "() -> i64", 52, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_LEADING_ZEROS, NULL, 0, 1, 0, NULL, NULL, NULL},
-    {24, "trailingZeros", "() -> i64", 54, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_TRAILING_ZEROS, NULL, 0, 1, 0, NULL, NULL, NULL},
-    {25, "byteswap", "() -> Self", 56, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_BYTESWAP, NULL, 0, 51, 0, NULL, NULL, NULL},
-    {26, "rotateLeft", "(n: i64) -> Self", 58, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_ROTATE_LEFT, native_i64_parameters_25, 1, 51, 0, NULL, NULL, NULL},
-    {27, "rotateRight", "(n: i64) -> Self", 60, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_ROTATE_RIGHT, native_i64_parameters_26, 1, 51, 0, NULL, NULL, NULL},
-    {28, "parse", "(text: string) throws(NumberParseError) -> i64", 6, 11, XR_NATIVE_RECEIVER_READ, true, true, true, XR_NATIVE_OPERATION_NONE, native_i64_parameters_27, 1, 1, 55, "parse", NULL, "prelude/i64.xr"},
-    {29, "toHex", "() -> string", 16, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 16, 0, "toHex", NULL, "prelude/i64.xr"},
+    {19, "popcount", "() -> i64", 44, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_POPCOUNT, NULL, 0, 1, 0, NULL, NULL, NULL},
+    {20, "leadingZeros", "() -> i64", 46, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_LEADING_ZEROS, NULL, 0, 1, 0, NULL, NULL, NULL},
+    {21, "trailingZeros", "() -> i64", 48, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_TRAILING_ZEROS, NULL, 0, 1, 0, NULL, NULL, NULL},
+    {22, "byteswap", "() -> Self", 50, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_BYTESWAP, NULL, 0, 51, 0, NULL, NULL, NULL},
+    {23, "rotateLeft", "(n: i64) -> Self", 52, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_ROTATE_LEFT, native_i64_parameters_22, 1, 51, 0, NULL, NULL, NULL},
+    {24, "rotateRight", "(n: i64) -> Self", 54, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_INTEGER_ROTATE_RIGHT, native_i64_parameters_23, 1, 51, 0, NULL, NULL, NULL},
+    {25, "parse", "(text: string) throws(NumberParseError) -> i64", 6, 11, XR_NATIVE_RECEIVER_READ, true, true, true, XR_NATIVE_OPERATION_NONE, native_i64_parameters_24, 1, 1, 55, "parse", NULL, "prelude/i64.xr"},
+    {26, "toHex", "() -> string", 16, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 16, 0, "toHex", NULL, "prelude/i64.xr"},
 };
 static const XrNativeParameter native_f64_parameters_0[] = {
     {"text", 16, false, false, false},
@@ -686,8 +674,8 @@ static const XrNativeTypeDeclaration native_types[] = {
         "stdlib/types/set.xr", "xray-native:prelude/Set", {{177, 135, 55, 94, 81, 82, 156, 16, 114, 22, 79, 124, 164, 186, 44, 67, 134, 164, 86, 169, 79, 231, 97, 29, 174, 164, 102, 129, 219, 146, 244, 232}},
         2, 8, native_set_members, 15},
     [12] = {12, XR_NATIVE_DECLARATION_VALUE, "i64", NULL, 0,
-        "stdlib/types/i64.xr", "xray-native:prelude/i64", {{162, 231, 46, 199, 189, 219, 236, 206, 75, 64, 233, 150, 62, 44, 72, 189, 41, 245, 225, 221, 99, 71, 203, 170, 111, 220, 43, 45, 27, 56, 72, 120}},
-        6, 7, native_i64_members, 29},
+        "stdlib/types/i64.xr", "xray-native:prelude/i64", {{123, 67, 220, 49, 70, 206, 19, 150, 179, 83, 205, 71, 142, 83, 239, 63, 57, 27, 159, 29, 74, 76, 246, 183, 230, 152, 190, 34, 98, 25, 255, 199}},
+        6, 7, native_i64_members, 26},
     [13] = {13, XR_NATIVE_DECLARATION_VALUE, "f64", NULL, 0,
         "stdlib/types/f64.xr", "xray-native:prelude/f64", {{189, 64, 249, 207, 182, 155, 193, 240, 37, 153, 97, 14, 142, 129, 12, 204, 255, 70, 83, 64, 62, 113, 68, 0, 205, 79, 107, 10, 151, 125, 50, 86}},
         2, 7, native_f64_members, 4},
@@ -707,25 +695,25 @@ static const XrNativeTypeDeclaration native_types[] = {
         "stdlib/types/thread.xr", "xray-native:prelude/Thread", {{113, 84, 151, 94, 186, 108, 74, 69, 128, 164, 52, 31, 161, 103, 30, 171, 237, 148, 249, 114, 29, 23, 41, 193, 253, 66, 21, 157, 145, 119, 118, 121}},
         7, 7, native_thread_members, 2},
     [4] = {4, XR_NATIVE_DECLARATION_VALUE, "Ordering", NULL, 0,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Ordering", {{191, 66, 243, 86, 82, 145, 123, 214, 156, 93, 216, 166, 6, 229, 227, 235, 214, 128, 57, 185, 65, 207, 60, 87, 149, 62, 62, 102, 239, 94, 249, 79}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Ordering", {{181, 4, 103, 202, 53, 212, 200, 220, 59, 32, 41, 246, 147, 90, 104, 111, 231, 192, 11, 110, 200, 237, 141, 222, 156, 125, 80, 84, 218, 201, 74, 158}},
         193, 18, native_ordering_members, 5},
     [7] = {7, XR_NATIVE_DECLARATION_VALUE, "Recv", native_recv_type_parameters, 1,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Recv", {{191, 66, 243, 86, 82, 145, 123, 214, 156, 93, 216, 166, 6, 229, 227, 235, 214, 128, 57, 185, 65, 207, 60, 87, 149, 62, 62, 102, 239, 94, 249, 79}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Recv", {{181, 4, 103, 202, 53, 212, 200, 220, 59, 32, 41, 246, 147, 90, 104, 111, 231, 192, 11, 110, 200, 237, 141, 222, 156, 125, 80, 84, 218, 201, 74, 158}},
         226, 18, native_recv_members, 4},
     [8] = {8, XR_NATIVE_DECLARATION_VALUE, "SendResult", native_send_result_type_parameters, 1,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/SendResult", {{191, 66, 243, 86, 82, 145, 123, 214, 156, 93, 216, 166, 6, 229, 227, 235, 214, 128, 57, 185, 65, 207, 60, 87, 149, 62, 62, 102, 239, 94, 249, 79}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/SendResult", {{181, 4, 103, 202, 53, 212, 200, 220, 59, 32, 41, 246, 147, 90, 104, 111, 231, 192, 11, 110, 200, 237, 141, 222, 156, 125, 80, 84, 218, 201, 74, 158}},
         232, 18, native_send_result_members, 2},
     [17] = {17, XR_NATIVE_DECLARATION_VALUE, "Utf8Error", NULL, 0,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Utf8Error", {{191, 66, 243, 86, 82, 145, 123, 214, 156, 93, 216, 166, 6, 229, 227, 235, 214, 128, 57, 185, 65, 207, 60, 87, 149, 62, 62, 102, 239, 94, 249, 79}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Utf8Error", {{181, 4, 103, 202, 53, 212, 200, 220, 59, 32, 41, 246, 147, 90, 104, 111, 231, 192, 11, 110, 200, 237, 141, 222, 156, 125, 80, 84, 218, 201, 74, 158}},
         200, 18, native_utf8_error_members, 1},
     [18] = {18, XR_NATIVE_DECLARATION_VALUE, "Cancelled", NULL, 0,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Cancelled", {{191, 66, 243, 86, 82, 145, 123, 214, 156, 93, 216, 166, 6, 229, 227, 235, 214, 128, 57, 185, 65, 207, 60, 87, 149, 62, 62, 102, 239, 94, 249, 79}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Cancelled", {{181, 4, 103, 202, 53, 212, 200, 220, 59, 32, 41, 246, 147, 90, 104, 111, 231, 192, 11, 110, 200, 237, 141, 222, 156, 125, 80, 84, 218, 201, 74, 158}},
         203, 18, native_cancelled_members, 1},
     [19] = {19, XR_NATIVE_DECLARATION_VALUE, "TaskResult", native_task_result_type_parameters, 2,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/TaskResult", {{191, 66, 243, 86, 82, 145, 123, 214, 156, 93, 216, 166, 6, 229, 227, 235, 214, 128, 57, 185, 65, 207, 60, 87, 149, 62, 62, 102, 239, 94, 249, 79}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/TaskResult", {{181, 4, 103, 202, 53, 212, 200, 220, 59, 32, 41, 246, 147, 90, 104, 111, 231, 192, 11, 110, 200, 237, 141, 222, 156, 125, 80, 84, 218, 201, 74, 158}},
         241, 18, native_task_result_members, 3},
     [32] = {32, XR_NATIVE_DECLARATION_VALUE, "TrySendResult", native_try_send_result_type_parameters, 1,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/TrySendResult", {{191, 66, 243, 86, 82, 145, 123, 214, 156, 93, 216, 166, 6, 229, 227, 235, 214, 128, 57, 185, 65, 207, 60, 87, 149, 62, 62, 102, 239, 94, 249, 79}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/TrySendResult", {{181, 4, 103, 202, 53, 212, 200, 220, 59, 32, 41, 246, 147, 90, 104, 111, 231, 192, 11, 110, 200, 237, 141, 222, 156, 125, 80, 84, 218, 201, 74, 158}},
         236, 18, native_try_send_result_members, 3},
     [XR_NATIVE_DECLARATION_NET_CONN_STORAGE] = {XR_NATIVE_DECLARATION_NET_CONN_STORAGE, XR_NATIVE_DECLARATION_STORAGE, "__NetConnStorage", NULL, 0,
         "stdlib/defs/core.def", "xray.native-type.v1/net/__NetConnStorage", {{17, 216, 129, 251, 194, 111, 51, 139, 83, 221, 118, 62, 224, 54, 90, 0, 23, 153, 0, 154, 221, 152, 147, 119, 70, 49, 13, 36, 226, 156, 28, 90}},

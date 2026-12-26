@@ -1,0 +1,86 @@
+x true 1.5 443
+[0, 127, 255] [0, 127, 255]
+4 3 3
+bob 1
+true true true true true true
+true true
+null null null null null null
+true false true false true
+["title", "on", "load", "bytes", "mixed", "server", "users"] ["ports", "a b"] []
+1 null
+null two
+null null
+null null
+80 true
+found / nothing at 'server.ports[7]' / another type at 'server.ports[1]'
+nothing at 'server."a b".m' / nothing at '[3]' / another type at ''
+wrote 8443
+wrote 2
+wrote 30
+wrote 4
+nothing at 'server.ports[2]'
+nothing at 'server.ports[-1]'
+nothing at 'none'
+another type at 'title'
+another type at 'server'
+another type at 'users'
+nothing at ''
+8443 false
+removed true
+removed true
+removed true
+removed false
+removed true
+removed false
+nothing at 'none'
+another type at 'title'
+nothing at ''
+removed true
+removed true
+removed true
+removed true
+title: "x"
+server:
+  ports:
+    - 8443
+  "a b":
+    m: 2
+users:
+  -
+    name: "bob"
+    age: 30
+
+true
+flag: false
+byte: 255
+small: -7
+half: 0.5
+whole: 2.0
+text: "a\"b"
+nothing: null
+rows:
+  -
+    - 1
+    - 2
+  -
+    - 3
+bytes: !!binary AQI=
+none: []
+mapping:
+  k:
+    - "v"
+list:
+  -
+    a: 1
+  -
+    b: 2
+
+1
+InvalidMapping 0 0 a mapping needs one value for each key
+InvalidMapping 0 0 duplicate key "a b"
+true InvalidSyntax 2 4
+true UndefinedAlias 1 4
+true InvalidScalar 1 6
+true InvalidSyntax 1 1
+true InvalidSyntax 2 1
+true UnsupportedTag 1 4

@@ -707,15 +707,13 @@ class Generator:
         operator = self.rng.choice("+-*")
         name, strength = ARITHMETIC[operator]
         # An operand made of literals would take the other's type, so the wide
-        # side is a binding or a cast. A cast of f64 to itself is not lowered.
+        # side is a binding or a cast.
         place, right = self.pick(ty), self.expr(self.rng.choice(NARROWER[ty]), depth)
         if place and self.chance(0.6):
             left = Expr(place.x, place.p)
-        elif ty in INT_BITS:
+        else:
             wide = self.expr(ty, depth)
             left = Expr(f"({self.wrap(wide, PREFIX)} as {ty})", wide.p)
-        else:
-            return None
         if self.chance(0.5):
             left, right = right, left
         text = f"{self.wrap(left, strength)} {operator} {self.wrap(right, strength + 1)}"
@@ -729,18 +727,17 @@ class Generator:
         return Expr(operator + inner, f'{"neg" if operator == "-" else "inv"}("{ty}", {operand.p})', PREFIX)
 
     def convert(self, ty, depth: int) -> Expr | None:
-        source = self.rng.choice([t for t in NUMBERS if t != ty])
+        source = self.rng.choice(NUMBERS)
         if source in FLOATS and ty in INT_BITS:
-            if ty != "i64":
-                return None
             operand = self.expr(source, depth)
             if not self.risky:
                 place = self.pick(source)
                 if not place:
                     return None
                 spare = "0.5" if source == "f64" else "(0.5 as f32)"
-                operand = Expr(f"{place.x} > -9.0e6 && {place.x} < 9.0e6 ? {place.x} : {spare}",
-                               f"({place.p} if -9.0e6 < {place.p} < 9.0e6 else 0.5)", TERNARY)
+                floor, ceiling = (str(float(sorted((-9_000_000, end, 9_000_000))[1])) for end in int_range(ty))
+                operand = Expr(f"{place.x} > {floor} && {place.x} < {ceiling} ? {place.x} : {spare}",
+                               f"({place.p} if {floor} < {place.p} < {ceiling} else 0.5)", TERNARY)
         else:
             operand = self.expr(source, depth)
         return Expr(f"({self.wrap(operand, PREFIX)} as {ty})", f'conv("{source}", "{ty}", {operand.p})')

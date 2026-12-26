@@ -352,6 +352,7 @@ typedef struct SourceFunction {
     SourceOptionalScope *optional_scope;
     SourceTryRegion *active_try,*try_regions;
     bool infer_errors, infer_initializer;
+    bool initializer_open; /* It runs a generated body whose errors were still open. */
     uint32_t unsafe_depth;
     SourceInitializerState initializer_state;
     XrXirType initializer_seed, initializer_bound;
@@ -1530,6 +1531,12 @@ static SourceName *source_ref_binding(SourceContext *ctx, SourceNode *node) {
     SourceNode *root = source_ref_root_syntax(ctx,node);
     return root ? visible_name(ctx,source_is(root, XR_HIR_NODE_THIS) ? "this" : source_variable_form(ctx, root).name) : NULL;
 }
+/* Why the place that starts at ROOT cannot be changed. */
+static const char *source_read_only(SourceContext *ctx, const SourceName *root) {
+    return root && !root->mutable && source_text_same(ctx, NULL, root->name, "this") ?
+        "E0353: this method only reads `this`; write `ref` in front of its name to let it change the value" :
+        "E0353: only a `var`, or a field or element of one, can be changed here";
+}
 static bool source_reference_place(SourceContext *ctx, SourceNode *node, bool receiver, SourceValue *cell);
 static bool source_lent_receiver(SourceContext *ctx, SourceNode *object, SourceValue *receiver);
 static bool source_move_part(SourceContext *ctx, const SourceNode *name, XrXirType type);
@@ -2243,7 +2250,9 @@ static bool source_cast_target(SourceContext *ctx,SourceNode *node,XrXirTypedCas
 static bool source_json_number_check(SourceContext *, SourceValue, XrXirType, XrXirType, SourceValue *);
 static bool source_cast_emit(SourceContext *ctx,SourceNode *node,const XrXirTypedCastTarget *target,SourceValue input,SourceValue *value) {
     XrXirTypedCast typed;const char *reason=NULL;
-    XrXirStatus status=xr_xir_typed_cast_check(&ctx->types,target,input.type,ctx->request,&typed,&reason);
+    /* Every integer type converts as i64 does. */
+    const XrXirType operand=source_is_integer_parameter(ctx,input.type)?XR_XIR_I64:input.type;
+    XrXirStatus status=xr_xir_typed_cast_check(&ctx->types,target,operand,ctx->request,&typed,&reason);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason);
     if(typed.kind==XR_XIR_TYPED_CAST_IDENTITY){*value=input;return true;}
     if (typed.kind==XR_XIR_TYPED_CAST_JSON_SCALAR_OPTION) {
@@ -2283,7 +2292,7 @@ static bool source_scalar_text(SourceContext *ctx,SourceNode *node,SourceValue i
         return source_string_literal(ctx,node,text.bytes,text.length,value);
     }
     if (input.type!=XR_XIR_UNIT && input.type!=XR_XIR_STRING && input.type!=XR_XIR_BOOL && input.type!=XR_XIR_RUNE &&
-        !xr_xir_type_is_number(input.type)) {
+        !xr_xir_type_is_number(input.type) && !source_is_integer_parameter(ctx,input.type)) {
         /* Display reads an evaluated shared view. Only the owned snapshot
          * reaches the formatter. Its loan still ends at the original last use. */
         XrXirType owned;
@@ -2356,7 +2365,9 @@ static bool source_explicit_cast(SourceContext *ctx,SourceNode *node,SourceValue
         if (!source_known_type(ctx, cast.expr, &operand)) return false;
         if (operand.present && operand.type == XR_XIR_JSON_VALUE && !source_type(ctx, cast.type, &type)) return false;
     } else if (!source_type(ctx,cast.type,&type)) return false;
-    if(!source_cast_target(ctx,node,(XrXirTypedCastTargetInput){.role=XR_XIR_TYPED_CAST_EXPLICIT,.target=type,.safe=cast.is_safe},&target))return false;
+    const bool any=!cast.is_safe && source_is_integer_parameter(ctx,type);
+    if(!source_cast_target(ctx,node,(XrXirTypedCastTargetInput){.role=XR_XIR_TYPED_CAST_EXPLICIT,
+        .target=any?XR_XIR_I64:type,.safe=cast.is_safe},&target))return false;
     SourceExpectedType context={0};
     if(target.kind==XR_XIR_TYPED_CAST_NUMBER) {
         SourceInteger literal;
@@ -2364,7 +2375,17 @@ static bool source_explicit_cast(SourceContext *ctx,SourceNode *node,SourceValue
         XrXirTypedCastLiteralContext hint=xr_xir_typed_cast_literal_context(&target,literal.present,literal.negative,literal.magnitude);
         context=(SourceExpectedType){hint.present,hint.type,false};
     }
-    return source_expression(ctx, cast.expr, context, &input) && source_cast_emit(ctx, node, &target, input, value);
+    if (!source_expression(ctx, cast.expr, context, &input)) return false;
+    if (any) {
+        XrXirTypedCast typed;
+        const char *reason = NULL;
+        const XrXirType operand = source_is_integer_parameter(ctx, input.type) ? XR_XIR_I64 : input.type;
+        XrXirStatus status = xr_xir_typed_cast_check(&ctx->types, &target, operand, ctx->request, &typed, &reason);
+        typed.target = type;
+        return status == XR_XIR_OK ? source_recipe_record(ctx, xr_xir_typed_cast_instruction(&typed, input.id), value) :
+            source_fail(ctx, node, status, reason);
+    }
+    return source_cast_emit(ctx, node, &target, input, value);
 }
 #include "xxir_source_binary_plan.inc.c"
 static bool source_arithmetic(SourceContext *ctx, SourceNode *node, SourceValue *value) {
@@ -2375,7 +2396,11 @@ static bool source_arithmetic(SourceContext *ctx, SourceNode *node, SourceValue 
         XrXirTypedUnaryInput input={.origin={source_origin(ctx, node),range.module,range.line,range.column,range.end_line,range.end_column},
             .operation=source_operator(node) == XR_HIR_NEGATE?XR_XIR_TYPED_UNARY_NEGATE:XR_XIR_TYPED_UNARY_COMPLEMENT,.operand=right.type};
         XrXirTypedUnary typed;const char *reason=NULL;
+        /* All bits of a type parameter are no digits that every integer type holds. */
+        const bool any=source_operator(node) == XR_HIR_NEGATE && source_is_integer_parameter(ctx,right.type);
+        if (any) input.operand=XR_XIR_I64;
         XrXirStatus status=xr_xir_typed_unary_check(&ctx->types,&input,ctx->request,&typed,&reason);
+        if (any && status==XR_XIR_OK) typed.type=right.type;
         if (status == XR_XIR_BAD_TYPE && strcmp(reason, XR_XIR_MAY_BE_NULL))
             return source_fail_types(ctx, node, status, reason, right.type, NULL, right.type);
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason);
@@ -2762,6 +2787,11 @@ static bool source_name_assignment(SourceContext *ctx, SourceNode *node) {
     SourceName *symbol = visible_name(ctx, source_assignment_form(ctx, node).name);
     SourceValue assigned;
     if(!symbol)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0351: there is no value with this name here");
+    const SourceNode *place = source_child(ctx, node, 0);
+    if (place && source_is(place, XR_HIR_NODE_THIS) && !symbol->mutable)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, xr_xir_type_is_class(&ctx->types, symbol->type) ?
+            "E0353: `this` is always the object that the method was called on; change its fields instead" :
+            source_read_only(ctx, symbol));
     XrXirTypedBindingAction preparation;
     if(!source_hir_binding_use(ctx,node,symbol,XR_XIR_TYPED_BINDING_ASSIGN,(SourceValue){0},&preparation)||
         !source_hir_binding_emitted(ctx,&preparation,NULL,ctx->bodies[ctx->function].count))return false;

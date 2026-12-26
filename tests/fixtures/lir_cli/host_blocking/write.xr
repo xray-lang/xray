@@ -5,14 +5,14 @@ fn blocked() -> i64 {
     const file = try! File.open(path.Path("data.fifo"), OpenMode.Append)
     const other = go peer()
     try! file.writeString("A")
-    try! file.close()
+    try! File.close(move file)
     print(1)
     return await other
 }
 
 fn peer() -> i64 {
     const progress = try! File.open(path.Path("progress"), OpenMode.Truncate)
-    try! progress.close()
+    try! File.close(move progress)
     return 1
 }
 

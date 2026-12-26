@@ -127,7 +127,7 @@ EXEMPT = {
              "(src/xir/xxir_source_collection_key.inc.c:106); the declared runtime duplicate code has no emission point",
     "E0440": "runtime: src/vm/xvm_dispatch_helpers.h:258",
     "E0441": "runtime: src/vm/xvm_dispatch_collection.inc.c:921",
-    "E0442": "runtime: text-spliced by Xi lowering, src/ir/xi_lower_stmt.c:1708",
+    "E0442": "runtime: no arm of a `match` takes the value; tests/diff/cases/semantics/exception/match_without_an_arm.xr",
     "E0443": "runtime: src/shared/xr_error_core.h:76, src/aot/xrt_exception.h:182",
     "E0444": "runtime: src/vm/xvm_dispatch_call.inc.c:192, src/aot/xrt_exception.h:246",
     "E0445": "runtime: assertion panic detail in src/xir/xxir_fault.h and src/xir/xxir_call.c",

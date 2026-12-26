@@ -3444,7 +3444,7 @@ int main(int argc, char **argv) {
             xrt_native_local_class_ref(NULL, 0, (XrtPlace){0}, &(XrtScopedFrameSlot){0}));
         REJECT_PROVEN("a local class loan has binding and place addresses",
             xrt_native_local_class_ref_place(NULL, NULL, NULL));
-        REJECT_PROVEN("a parallel range has a body and a count that Range keeps inside i64",
+        REJECT_PROVEN("a parallel range has a body, blocks and a count that Range keeps inside i64",
             (void)xrt_native_parallel_range(0, 1, 0, 1, 0, 0, (XrtFunction){0}, NULL, 1));
         XrtManagedHeader *made = NULL;
         REJECT_PROVEN("a standard stream has an empty File destination",

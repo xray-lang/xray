@@ -85,7 +85,7 @@
     "localState": {"call": "localState()", "stdout": "5\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
     "remainder": {"call": "remainder()", "stdout": "", "stderr": "[Uncaught Panic] E0421: modulo by zero\n"},
     "bounds": {"call": "bounds()", "stdout": "", "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 1)\n"},
-    "unmatched": {"call": "unmatched()", "stdout": "", "stderr": "[Uncaught Panic] E0442: non-exhaustive match\n", "lowering_refusal": "root.xr:43:30: MATCH_FAIL is not supported by LIR lowering yet"},
+    "unmatched": {"call": "unmatched()", "stdout": "", "stderr": "[Uncaught Panic] E0442: non-exhaustive match\n"},
     "channels": {"call": "print(channels())", "stdout": "23\n", "stderr": ""},
     "suspendedHandler": {"call": "print(suspendedHandler())", "stdout": "Business\n", "stderr": ""},
     "information": {"call": "print(typeName(information()))", "stdout": "Business\n", "stderr": ""}

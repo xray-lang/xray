@@ -100,7 +100,8 @@ static bool lower_catch_reachable(Lower *c,const XrXirFunction *f,uint8_t *activ
         if (!term) { good=false; break; }
         bool exact=term->op==XR_XIR_INVOKE || term->op==XR_XIR_TASK_AWAIT || term->op==XR_XIR_TASK_AWAIT_RESULT ||
             term->op==XR_XIR_SCOPE_JOIN;
-        uint32_t ordinary=exact ? lower_edge_count(c,f,term) : edges[term->op];
+        /* An iterator that cannot throw leaves a pull only on its normal edge. */
+        uint32_t ordinary=exact ? lower_edge_count(c,f,term) : lower_iterator_pull(term->op) ? 1 : edges[term->op];
         for (uint32_t e=0; e<ordinary; ++e) {
             uint32_t next=term->targets[e];
             if (!active[next]) {

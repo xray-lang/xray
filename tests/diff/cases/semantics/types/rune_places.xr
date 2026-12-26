@@ -1,0 +1,68 @@
+// A rune takes four bytes wherever it is kept.
+struct Letter align(4) {
+    mark: bool
+    r: rune
+    b: u8
+}
+struct Cell { r: rune; n: i64? }
+enum Sign { None, One { r: rune }, Pair { a: rune, n: u8, b: rune } }
+class Pen {
+    r: rune = 'p'
+    last: rune? = null
+    all: Array<rune> = []
+    draw(next: rune) { this.last = this.r; this.r = next; this.all.push(next) }
+}
+var current = 'm'
+var maybe: rune? = 'q'
+fn step(r: ref rune) { r = rune(i64(r) + 1) }
+fn kept(r: rune) -> fn() -> rune { return () => r }
+fn letters(text: string) -> Iterator<rune> { return text.runes() }
+
+var row: Array<Letter> = [Letter{mark: true, r: 'a', b: 1}, Letter{mark: false, r: '\u{10FFFF}', b: 255}]
+row[0].r = '界'
+step(ref row[0].r)
+row.push(Letter{mark: true, r: row[1].r, b: 7})
+print(row[0].r == '畍', i64(row[1].r), row[2].b, row[2].r == row[1].r, len(row))
+const cells = [Cell{r: 'x', n: null}, Cell{r: 'é', n: 4}]
+print(cells[0].r, cells[0].n, cells[1].r, cells[1].n)
+
+const pairs: Array<(rune, u8)> = [('a', 1), ('界', 2)]
+for ((r, n) in pairs) { print(r, n) }
+
+fn read(sign: Sign) -> string {
+    return match (sign) {
+        Sign.None => "none",
+        Sign.One { r } => "one ${r}",
+        Sign.Pair { a, n, b } => "pair ${a} ${n} ${b}"
+    }
+}
+for (sign in [Sign.None, Sign.One { r: 'é' }, Sign.Pair { a: '界', n: 9, b: '\u{1F600}' }]) { print(read(sign)) }
+
+const pen = Pen()
+pen.draw('q')
+pen.draw('界')
+print(pen.r, pen.last, pen.all)
+
+step(ref current)
+print(current, maybe, maybe == 'q')
+maybe = null
+print(maybe ?? 'z')
+
+var counts: Map<rune, i64> = {}
+for (r in "banana界界") { counts[r] = (counts.get(r) ?? 0) + 1 }
+print(counts)
+var names: Map<string, rune> = {"a": 'á', "b": '\u{10FFFF}'}
+names["c"] = 'c'
+print(names["a"], len(names), names.values().map((r) => i64(r)))
+var seen: Set<rune> = Set<rune>()
+seen.add('界')
+seen.add('a')
+print(seen.contains('界'), seen.contains('b'), len(seen))
+
+print(["ab", "界"].map((t) => letters(t).nth(0)))
+print(['b', 'a', '界'].map((r) => rune(i64(r) + 1)))
+print(kept('k')(), "a界".runes().nth(1))
+
+fn wait(n: i64) -> rune { return n > 0 ? '界' : 'a' }
+const task = go wait(1)
+print(await task)

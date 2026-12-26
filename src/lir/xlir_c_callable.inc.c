@@ -211,11 +211,7 @@ static void c_batch_lane(LirC *c, XrLirType callable) {
         c_format(c, "    XrlLandingValue_%" PRIu32 " landing = {home.frame, home.first_owner, home.value};\n", type);
     c_text(c, "    for (uint64_t index = begin; index < end; ++index) {\n        ");
     if (placed) c_text(c, "landing.destination = (void *)(output + (size_t)index * sizeof(*landing.destination));\n        ");
-    /* An Array packs runes tighter than a local holds one. */
-    if (row && !type) {
-        if (signature.result == XR_LIR_RUNE) c_text(c, "uint32_t row = (uint32_t)");
-        else c_format(c, "%s row = ", c_type(c, signature.result));
-    }
+    if (row && !type) c_format(c, "%s row = ", c_type(c, signature.result));
     c_format(c, "entry->s%" PRIu32 "(body->environment, %s%sstart + (int64_t)index);\n", callable,
         type ? "landing, " : "", signature.parameter_count == 2 ? "(int64_t)lane, " : "");
     if (type && !placed)

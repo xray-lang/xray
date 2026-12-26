@@ -9,23 +9,18 @@
 #include "../types/xty_json_domain.h"
 #include "xxir_library_governed.inc.c"
 
-static XrXirStatus xir_library_range_text_verify(const XrXirModule *module, uint32_t function);
-
 static XrXirStatus library_catalog_to_string(const XrXirModule *module, uint32_t function,
     const XrXirInstruction *op, XrCompileRequestControl *control) {
-    const XrXirFunctionIdentity *identity = &module->declarations->functions[function];
-    if (!identity->nominal_owner && identity->method_kind == XR_XIR_NON_MEMBER &&
-        op->type == XR_XIR_STRING) {
-        // Text of a primitive or of bytes in nonmember bodies has no nominal witness to relocate.
+    if (op->type == XR_XIR_STRING) {
+        // Text of a primitive, of a parameter that stands for one or of bytes has no nominal witness to relocate.
         XrXirType input = xr_xir_operand_type(&module->functions[function], op->args[0]);
-        if (input == XR_XIR_BOOL || input == XR_XIR_RUNE || xr_xir_type_is_number(input) ||
+        if (input == XR_XIR_BOOL || input == XR_XIR_RUNE || xr_xir_type_is_number(input) || xr_xir_type_is_parameter(input) ||
             xr_xir_array_element(module->types, input) == XR_XIR_U8)
             return xir_receive_poll(control);
     }
     XirStringableRead read = xir_stringable_read(control);
     if (xir_stringable_text_helper(module, function, &read)) return XR_XIR_OK;
-    if (read.status != XR_XIR_OK) return read.status;
-    return xir_library_range_text_verify(module, function);
+    return read.status != XR_XIR_OK ? read.status : XR_XIR_BAD_TYPE;
 }
 
 /* This is an import subset, not a replacement for Checked verification.

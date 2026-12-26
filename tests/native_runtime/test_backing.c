@@ -224,14 +224,14 @@ static void rune_arrays(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
     const XrtBackingArrayKind kind = XRT_BACKING_ARRAY_RUNE;
-    const uint64_t scalars[] = {0, UINT64_C(0xD7FF), UINT64_C(0xE000), UINT64_C(0x10FFFF)};
-    const uint32_t compact[] = {0, UINT32_C(0xD7FF), UINT32_C(0xE000), UINT32_C(0x10FFFF)};
+    const uint32_t scalars[] = {0, UINT32_C(0xD7FF), UINT32_C(0xE000), UINT32_C(0x10FFFF)};
+    const uint64_t numbers[] = {0, UINT64_C(0xD7FF), UINT64_C(0xE000), UINT64_C(0x10FFFF)};
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
     OK(SLOT_INTO(fixture.frame, 0, xrt_array_backing_rune_create(&fixture.types, scalars, 4, 4, &slot_out)));
     const XrtArrayBacking *original = (const XrtArrayBacking *)borrow(&fixture, 0);
     CHECK(original->length == 4 && original->capacity == 4);
-    CHECK(xrt_billing_owner_stats(fixture.billing).bytes == baseline.bytes + sizeof(*original) + sizeof(compact));
-    CHECK(!memcmp(original->elements, compact, sizeof(compact)));
+    CHECK(xrt_billing_owner_stats(fixture.billing).bytes == baseline.bytes + sizeof(*original) + sizeof(scalars));
+    CHECK(!memcmp(original->elements, scalars, sizeof(scalars)));
     CHECK(xrt_backing_array_matches(&original->managed, XRT_BACKING_ARRAY_RUNE));
     CHECK(!xrt_backing_array_matches(&original->managed, XRT_BACKING_ARRAY_U64));
     XrtArrayItem item = {0};
@@ -239,7 +239,7 @@ static void rune_arrays(void) {
     CHECK(item.kind == kind && item.value.rune == scalars[3]);
     CHECK(xrt_array_backing_get(original, kind, -1, &item) == XRT_MANAGED_BOUNDS);
     CHECK(xrt_array_backing_get(original, kind, 4, &item) == XRT_MANAGED_BOUNDS);
-    OK(SLOT_INTO(fixture.frame, 1, xrt_array_backing_u64_create(&fixture.types, scalars, 4, 4, &slot_out)));
+    OK(SLOT_INTO(fixture.frame, 1, xrt_array_backing_u64_create(&fixture.types, numbers, 4, 4, &slot_out)));
 
     baseline = xrt_billing_owner_stats(fixture.billing);
     xrt_billing_owner_fail_after(fixture.billing, 0);
@@ -250,12 +250,12 @@ static void rune_arrays(void) {
     OK(SLOT_INTO(fixture.frame, 2, xrt_array_backing_copy_create(&fixture.types, kind, original, 8, &slot_out)));
     XrtArrayBacking *copy = (XrtArrayBacking *)borrow(&fixture, 2);
     CHECK(copy != original && copy->length == 4 && copy->capacity == 8);
-    CHECK(!memcmp(copy->elements, compact, sizeof(compact)));
-    const uint64_t invalid[] = {UINT64_C(0xd800), UINT64_C(0x110000), UINT64_C(0x100000041)};
+    CHECK(!memcmp(copy->elements, scalars, sizeof(scalars)));
+    const uint32_t invalid[] = {UINT32_C(0xd800), UINT32_C(0x110000)};
     baseline = xrt_billing_owner_stats(fixture.billing);
     for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
         XrtManagedHeader *empty = NULL;
-        const uint64_t rows[] = {0, invalid[i]};
+        const uint32_t rows[] = {0, invalid[i]};
         REJECT_PROVEN("an Array construction names its family, its live rows and a true-empty output",
             xrt_array_backing_rune_create(&fixture.types, rows, 2, 2, &empty));
         XrtArrayUpdate edit = {XRT_ARRAY_UPDATE_SET, 0, {.kind=kind, .value.rune=invalid[i]}};
@@ -278,7 +278,7 @@ static void rune_arrays(void) {
         CHECK(SLOT_INTO(fixture.frame, 3, xrt_array_backing_update_create(&fixture.types, copy, &edit, &slot_out)) ==
             XRT_MANAGED_BOUNDS);
         CHECK(!applied && !borrow(&fixture, 3) && copy->length == 4);
-        CHECK(!memcmp(copy->elements, compact, sizeof(compact)));
+        CHECK(!memcmp(copy->elements, scalars, sizeof(scalars)));
         same_bill(fixture.billing, baseline);
     }
     XrtArrayUpdate append = {XRT_ARRAY_UPDATE_PUSH, 0, {.kind=kind, .value.rune=0x1f600}};
@@ -286,7 +286,7 @@ static void rune_arrays(void) {
     CHECK(SLOT_INTO(fixture.frame, 3, xrt_array_backing_update_create(&fixture.types, original, &append, &slot_out)) ==
         XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
-    CHECK(!borrow(&fixture, 3) && original->length == 4 && !memcmp(original->elements, compact, sizeof(compact)));
+    CHECK(!borrow(&fixture, 3) && original->length == 4 && !memcmp(original->elements, scalars, sizeof(scalars)));
     same_bill(fixture.billing, baseline);
     fixture_done(&fixture);
 }
@@ -588,7 +588,7 @@ static XrtArrayItem scalar_item(XrtBackingArrayKind kind, uint64_t bits) {
     else if (kind == XRT_BACKING_ARRAY_U8 || kind == XRT_BACKING_ARRAY_BOOL) item.value.u8 = (uint8_t)bits;
     else if (kind == XRT_BACKING_ARRAY_U32) item.value.u32 = (uint32_t)bits;
     else if (kind == XRT_BACKING_ARRAY_F64) memcpy(&item.value.f64, &bits, sizeof(bits));
-    else if (kind == XRT_BACKING_ARRAY_RUNE) item.value.rune = bits;
+    else if (kind == XRT_BACKING_ARRAY_RUNE) item.value.rune = (uint32_t)bits;
     else if (kind == XRT_BACKING_ARRAY_I8) item.value.i8 = (int8_t)bits;
     else if (kind == XRT_BACKING_ARRAY_I16) item.value.i16 = (int16_t)bits;
     else if (kind == XRT_BACKING_ARRAY_U16) item.value.u16 = (uint16_t)bits;

@@ -1,0 +1,3 @@
+// A range that exists keeps its type; only written ends widen.
+const short: Range<i32> = 0..3
+const long: Range<i64> = short

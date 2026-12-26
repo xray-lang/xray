@@ -812,7 +812,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_ITOF:
             return lir_integer(a) && lir_float(v->type);
         case XR_LIR_FTOI:
-            return a == XR_LIR_F64 && v->type == XR_LIR_I64;
+            return a == XR_LIR_F64 && lir_integer(v->type);
         case XR_LIR_FCAST:
             return lir_float(a) && lir_float(v->type);
         case XR_LIR_BR:
@@ -1213,7 +1213,12 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             (v->op == XR_LIR_INVOKE_INDIRECT && !lir_invoke_forwarded(m, f, v))) goto invalid;
         return XR_LIR_OK;
     }
+    if (v->op == XR_LIR_PANIC_ERROR && !v->operand_count) {
+        if (v->type != XR_LIR_UNIT || v->bits || v->edge_count || !v->source.path) goto invalid;
+        return XR_LIR_OK;
+    }
     if (v->op==XR_LIR_RETURN_ERROR || v->op==XR_LIR_PANIC_ERROR || v->op==XR_LIR_UNCAUGHT_ERROR) {
+        if (v->operand_count != 1) goto invalid;
         XrLirType error=f->values[v->operands[0]-1].type;
         if (v->type!=XR_LIR_UNIT || !xr_lir_error_carrier(m,error)) goto invalid;
         if (v->op==XR_LIR_RETURN_ERROR) {
@@ -1763,7 +1768,7 @@ static bool lir_invoke_edges(const XrLirModule *m, uint32_t function, const XrLi
                     lir_terminator(f, normal)->op != XR_LIR_RET) return false;
             continue;
         }
-        if (term->op != XR_LIR_PANIC_ERROR && term->op != XR_LIR_UNCAUGHT_ERROR) continue;
+        if ((term->op != XR_LIR_PANIC_ERROR && term->op != XR_LIR_UNCAUGHT_ERROR) || !term->operand_count) continue;
         const XrLirBlockData *block = &f->blocks[b];
         /* A landed assertion's block also receives the owners its landing
          * releases. */

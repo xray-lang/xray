@@ -1,0 +1,5 @@
+// death: E0430
+fn at(values: Range<i64>, index: i64) -> i64 { return values[index] }
+
+print(at(2..9, 6))
+print(at(2..9, 7))

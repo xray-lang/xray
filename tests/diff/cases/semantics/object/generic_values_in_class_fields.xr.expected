@@ -1,0 +1,5 @@
+three p ["two", "three"] three
+5 p [5]
+["n", "m"] 3 z false true
+[] ["w"] {}
+true 6

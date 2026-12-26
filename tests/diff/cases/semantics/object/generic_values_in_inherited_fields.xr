@@ -1,0 +1,24 @@
+// Inherited fields, module variables and generic classes keep generic structs as well.
+struct Cell<T> { v: T }
+class Base { c: Cell<string> = Cell<string>{v: "b"} }
+class Kid extends Base {
+    d: Cell<Cell<i64>?> = Cell<Cell<i64>?>{v: null}
+    set() { this.d.v = Cell<i64>{v: 3}; this.c.v = "k" }
+}
+class Uses<T: Copyable> { one: Cell<T>?
+    many: Array<Cell<T>>
+    init(v: T) { this.one = Cell<T>{v: copy v}; this.many = [] }
+    grow(v: T) { this.many.push(Cell<T>{v: copy v}); this.one = null }
+}
+const top = Uses<i64>(1)
+fn work(u: Uses<string>) -> i64 { u.grow("a"); return len(u.many) }
+fn run() {
+    const k = Kid()
+    k.set()
+    print(k.c.v, k.d.v?.v)
+    const u = Uses<string>("s")
+    print(u.one?.v, work(u), u.one == null, u.many[0].v)
+    top.grow(4)
+    print(top.many[0].v)
+}
+run()

@@ -1,0 +1,10 @@
+--> 6:52 E0397
+this parameter is only lent to the function, so it cannot be moved; declare it `move`, or use `copy`
+--> 9:19 E0397
+`file` still has this value after this and a `io.File` cannot be copied; write `move file` to give it away, or `ref` to use it in place
+--> 10:16 E0397
+`file` still has this value after the call and a `io.File` cannot be copied; write `move file` to give it away
+--> 11:16 E0397
+only a variable of this function can be moved; this name belongs to the module or to a function around it
+--> 12:10 
+a static method is called on its type, not on a value; write `File.close(...)`

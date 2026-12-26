@@ -542,8 +542,6 @@ XR_FUNC void xfmt_emit_class_decl(XrFmtContext *ctx, AstNode *node) {
             xfmt_write_str(ctx, "static ");
         else if (!m->is_constructor && m->receiver_mode == XR_PARAM_REF)
             xfmt_write_str(ctx, "ref ");
-        else if (!m->is_constructor && m->receiver_mode == XR_PARAM_MOVE)
-            xfmt_write_str(ctx, "move ");
         xfmt_emit_function_modifiers(ctx, m->modifiers);
         if (m->is_constructor || m->is_static_constructor) {
             xfmt_write_str(ctx, XR_INIT_MEMBER_NAME);
@@ -676,8 +674,6 @@ XR_FUNC void xfmt_emit_interface_decl(XrFmtContext *ctx, AstNode *node) {
         xfmt_write_indent(ctx);
         if (m->receiver_mode == XR_PARAM_REF)
             xfmt_write_str(ctx, "ref ");
-        else if (m->receiver_mode == XR_PARAM_MOVE)
-            xfmt_write_str(ctx, "move ");
         xfmt_emit_function_modifiers(ctx, m->modifiers);
         xfmt_write_str(ctx, m->name);
         xfmt_emit_generic_params(ctx, m->type_params, m->type_param_count);
@@ -758,8 +754,6 @@ XR_FUNC void xfmt_emit_enum_decl(XrFmtContext *ctx, AstNode *node) {
             xfmt_write_str(ctx, "static ");
         } else if (m->receiver_mode == XR_PARAM_REF) {
             xfmt_write_str(ctx, "ref ");
-        } else if (m->receiver_mode == XR_PARAM_MOVE) {
-            xfmt_write_str(ctx, "move ");
         }
         xfmt_emit_function_modifiers(ctx, m->modifiers);
         xfmt_write_str(ctx, m->name);

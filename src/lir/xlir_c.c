@@ -25,6 +25,7 @@
 #include "xlir_pod.h"
 #include "shared/xnative_declaration.h"
 #include "shared/xerror_codes.h"
+#include "shared/xr_integer_conversion_core.h"
 #include "xlir_value_layout.h"
 #include "xlir_value_homes.h"
 #include "xlir_value_image.h"
@@ -327,7 +328,7 @@ static const char *c_builtin_type(XrLirType type) {
     if (type == XR_LIR_TASK_GROUP) return "XrtTaskScope *";
     if (type == XR_LIR_I64_CELL) return "int64_t *";
     if (type == XR_LIR_I64_REF) return "XrlI64Ref";
-    if (type == XR_LIR_RUNE) return "uint64_t";
+    if (type == XR_LIR_RUNE) return "uint32_t";
     if (type == XR_LIR_ARRAY || type == XR_LIR_MAP_STRING_I64) return "XrtManagedHeader *";
     if (type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF ||
         type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF ||
@@ -1039,8 +1040,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             /* Every verified integer fits the exponent range of either target. */
             break;
         case XR_LIR_FTOI:
-            if (v->type != XR_LIR_I64 || c_value_type(c, v->operands[0]) != XR_LIR_F64) {
-                c_error(c, XR_LIR_C_UNSUPPORTED, "numeric conversion requires signed64 and binary64");
+            if (c_value_type(c, v->operands[0]) != XR_LIR_F64) {
+                c_error(c, XR_LIR_C_UNSUPPORTED, "conversion to an integer requires binary64");
                 break;
             }
             c->runtime_header = true;
@@ -1839,17 +1840,15 @@ static void c_float_conversion(LirC *c, const XrLirInstructionView *v) {
         c_text(c, ";\n");
     } else {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-        /* Only a value outside the exact endpoints, or NaN, needs the runtime,
-         * which reports it. Every other conversion is one host instruction. */
-        c_text(c, "    if (");
-        c_value(c, v->operands[0]); c_text(c, " >= -9223372036854775808.0 && ");
-        c_value(c, v->operands[0]); c_text(c, " < 9223372036854775808.0) {\n        ");
-        c_value(c, v->result); c_text(c, " = (int64_t)");
-        c_value(c, v->operands[0]); c_text(c, ";\n    } else {\n        uint64_t xrl_bits;\n        memcpy(&xrl_bits, &");
-        c_value(c, v->operands[0]); c_text(c, ", sizeof(xrl_bits));\n        ");
-        c_value(c, v->result);
-        c_format(c, " = xrt_f64_to_i64(%s, xrl_bits, UINT32_C(%" PRIu32 "));\n", c_exec(c), source);
-        c_text(c, "    }\n");
+        const bool is_signed = v->type <= XR_LIR_I64;
+        double below, above;
+        xr_integer_f64_neighbours(8u << (v->type - (is_signed ? XR_LIR_I8 : XR_LIR_U8)), is_signed, &below, &above);
+        c_text(c, "    if (!(");
+        c_value(c, v->operands[0]); c_format(c, " > %.1f && ", below);
+        c_value(c, v->operands[0]); c_format(c, " < %.1f))\n", above);
+        c_format(c, "        xrt_fatal_typed(%s, UINT32_C(422), UINT32_C(%" PRIu32 "));\n    ", c_exec(c), source);
+        c_value(c, v->result); c_format(c, " = (%s)", c_type(c, v->type));
+        c_value(c, v->operands[0]); c_text(c, ";\n");
     }
 }
 static void c_task_copy_result(LirC *c, uint32_t target, const char *kind, uint32_t site) {
@@ -3280,8 +3279,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (xr_lir_range_point(c->request->module, v)) {
-        c_text(c, "    xrt_require_range(");
-        for (uint32_t p = 0; p < 3; ++p) {
+        if (v->operand_count == 2) c_format(c, "    xrt_require_range_index(%s, ", c_exec(c));
+        else c_text(c, "    xrt_require_range(");
+        for (uint32_t p = 0; p < v->operand_count; ++p) {
             if (p) c_text(c, ", ");
             c_value(c, v->operands[p]);
         }
@@ -3299,7 +3299,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     switch (v->op) {
         case XR_LIR_CONST:
             if (v->type == XR_LIR_RUNE)
-                c_format(c, "    v%" PRIu32 " = UINT64_C(%" PRIu64 ");\n", v->result, v->bits);
+                c_format(c, "    v%" PRIu32 " = UINT32_C(%" PRIu64 ");\n", v->result, v->bits);
             else if (v->type == XR_LIR_PTR)
                 c_format(c, "    v%" PRIu32 " = 0;\n", v->result);
             else if (v->type == XR_LIR_F64 || v->type == XR_LIR_F32) {
@@ -3439,6 +3439,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, ");\n");
             break;
         case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR: case XR_LIR_REPLACED_ERROR_ENTER: {
+            if (!v->operand_count) {
+                c_format(c, "    xrt_fatal_typed(%s, UINT32_C(%u), UINT32_C(%" PRIu32 "));\n", c_exec(c),
+                    (unsigned)XR_ERR_MATCH_FAILURE, ++c->location_cursor);
+                break;
+            }
             bool erased = !v->bits;
             if (v->op == XR_LIR_REPLACED_ERROR_ENTER)
                 c_text(c, erased ? "    xrt_native_erased_replaced_enter(" : "    xrt_replaced_error_enter(");
@@ -3703,8 +3708,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
             "struct XrtStringBacking;\n"
             "XRAY_API XrtManagedHeader *xrt_native_iterator_rune_new(const struct XrtStringBacking *, uint32_t);\n"
             "XRAY_API bool xrt_native_iterator_rune_has_next(XrtManagedHeader *, uint32_t);\n"
-            "XRAY_API uint64_t xrt_native_iterator_rune_next(XrtManagedHeader *, uint32_t);\n"
-            "XRAY_API uint64_t xrt_native_iterator_rune_nth(XrtManagedHeader *, int64_t, uint32_t);\n"
+            "XRAY_API uint32_t xrt_native_iterator_rune_next(XrtManagedHeader *, uint32_t);\n"
+            "XRAY_API uint32_t xrt_native_iterator_rune_nth(XrtManagedHeader *, int64_t, uint32_t);\n"
             "XRAY_API void xrt_native_iterator_rune_close(XrtManagedHeader *, uint32_t);\n");
     }
     if (c->callables) c_text(c,"#include \"xray_native_function.h\"\n");

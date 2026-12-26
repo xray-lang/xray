@@ -1,0 +1,15 @@
+// The call would not show that the value goes away.
+struct Builder {
+    size: i64
+    move finish() -> i64 { return this.size }
+}
+enum Step {
+    First,
+    Last
+    move next() -> Step { return Step.Last }
+}
+interface Ends { move end() }
+class Owner {
+    id: i64 = 1
+    move close() { print(this.id) }
+}

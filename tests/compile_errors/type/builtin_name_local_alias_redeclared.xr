@@ -1,0 +1,8 @@
+// The rule holds inside a function too.
+fn total() -> i64 {
+    type JSON = i64
+    const n: JSON = 1
+    return n
+}
+
+print(total())

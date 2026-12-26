@@ -184,8 +184,8 @@ XR_UNUSED static bool module_error_valid(const uint8_t *value) {
     return result && result->kind == XRT_TASK_ERROR;
 }
 XR_UNUSED static bool module_rune_valid(const uint8_t *value) {
-    int64_t rune; memcpy(&rune, value, sizeof(rune));
-    return rune >= 0 && rune <= 0x10ffff && (rune < 0xd800 || rune > 0xdfff);
+    uint32_t rune; memcpy(&rune, value, sizeof(rune));
+    return rune <= 0x10ffff && (rune < 0xd800 || rune > 0xdfff);
 }
 /* Owner-only bookkeeping precedes any State write. Values come from compiled
  * code, so their representation is proved; the walk still clears the bytes of

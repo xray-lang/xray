@@ -35,7 +35,9 @@ order: 016
 
 只有 `exists`、`isFile`、`isDir`、`isSymlink` 以 bool 回答，查询不到时为 `false`。
 
-- `File.open(path, mode)` 的模式为 `Read`、`Truncate` 或 `Append`，默认 `Read`。`read(maxBytes)` 返回至多 `maxBytes` 个字节，空数组表示到达末尾。`write` 写完全部字节才返回。`close()` 可重复调用。
+- `File.open(path, mode)` 的模式为 `Read`、`Truncate` 或 `Append`，默认 `Read`。`read(maxBytes)` 返回至多 `maxBytes` 个字节，空数组表示到达末尾。`write` 写完全部字节才返回。
+- `File` 声明为 `move struct`（§5.4.3）：一个打开的文件只有一个持有者，借给别的函数用时直接传入。`File.close(move file)` 关闭它，并在最后一部分没有写成功时抛出错误；之后原名字不能再用。直接丢弃的文件也会关闭，但不报告错误，所以写过的文件应当显式关闭。关闭 `File.stdin()`、`File.stdout()`、`File.stderr()` 得到的文件不会关闭进程的标准流。
+- `BufReader` 与 `BufWriter` 接管文件：`BufReader(move file)`。它们的 `close()` 关闭文件，可重复调用。
 - `BufReader(file).readLine()` 在末尾返回 `null`，行尾的 `\n` 或 `\r\n` 不属于行内容。不是合法 UTF-8 的行抛出 `InvalidUtf8`。
 - `BufWriter(file, capacity)` 的字节在 `flush()` 或 `close()` 之后才全部交给文件。写入失败后，后续操作抛出同一错误。没有 `flush` 或 `close` 就丢弃的缓冲不会写出。
 - `copyFile` 在源打开之后才触碰目标，权限位随内容一起复制。源不可读，或源和目标是同一个文件时，目标不变；复制中途失败时，目标可能只写入了一部分。
@@ -225,7 +227,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 `Url.parse`、`resolve`、`params`、`QueryParams.parse`、`decode` 和 `decodeForm` 遇到错误抛 `UrlError`，带 UTF-8 字节偏移，从各自读的那段文本开头算起。`decodeLossy`、`decodeFormLossy` 不报错：不合法的转义保持原文，不是 UTF-8 的字节变成 U+FFFD。`encodeForm`、`decodeForm` 用 `+` 表示空格，`encode`、`decode` 不用。
 ### 15.16 TOML
 
-`toml.parse(text)` 按 TOML 1.0 读出一份文档，遇到第一处错误就抛 `TomlError.At { problem, line, column, message }`；行和列从 1 数，列按字符数。`toml.parseReport(text)` 不抛错：`Report` 的 `value` 是已接受的语句，`diagnostics` 是全部错误，字段与 `TomlError.At` 相同。
+`toml.parse(text, maxDepth: 128)` 按 TOML 1.0 读出一份文档，遇到第一处错误就抛 `TomlError.At { problem, line, column, message }`；行和列从 1 数，列按字符数。`toml.parseReport(text, maxDepth: 128)` 不抛错：`Report` 的 `value` 是已接受的语句，`diagnostics` 是全部错误，字段与 `TomlError.At` 相同。`maxDepth` 是表和数组最多嵌套几层，文档自己算第一层，超过 256 时按 256。
 
 文档是一个 `toml.Value`，它的变体是 `Bool`、`Int`、`Float`、`String`、`DateTime`、`Array` 和 `Table`。路径从这个值开始指明其中一个值，字符串选表的键，整数选数组的元素：
 
@@ -241,6 +243,16 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 `T` 是 `bool`、`i64`、`f64`、`string`、`toml.DateTime`、`Array<u8>`（0 到 255 的整数数组）、`Array<toml.Value>` 或 `toml.Value`，写别的类型是编译错误。泛型函数写 `T: toml.Readable` 可以转交这个类型。`read` 和 `require` 不带路径时读这个值自己。`write` 和 `remove` 的接收者须是可写的位置，不影响共享同一份内容的其他值；空路径、越界的元素和缺少的中间段是 `NotFound`，中间段不是容器是 `TypeMismatch`。
 
 `toml.value(x)` 从普通值得到 `toml.Value`：`bool`、除 `u64` 外的数、`string`、`toml.DateTime`、`toml.Value`，以及它们的 `Array` 和 `Map<string, …>`，对应的约束是 `toml.Writable`。`toml.stringify(value)` 把一个表写成文档，读回后得到同样的值，只是子表排在普通键之后；写不出这样的文档时抛 `TomlError`，行列都是 0。`toml.DateTime` 和 `toml.WrittenFloat` 保留文档里的写法。本模块不读写文件，写 `toml.parse(io.readFile(path))`。
+
+### 15.17 YAML
+
+`yaml.parse(text, maxDepth: 128)` 按 YAML 1.2 读出一份文档，遇到第一处错误就抛 `YamlError.At { problem, line, column, message }`；行和列从 1 数，列按字符数。没有文档的文本是 null，多于一份是错误，`yaml.parseAll(text, maxDepth: 128)` 读出流里的每一份。`yaml.parseReport(text, maxDepth: 128)` 不抛错：`Report` 的 `value` 是去掉错误后剩下的内容，`diagnostics` 是全部错误，字段与 `YamlError.At` 相同。
+
+文档是一个 `yaml.Value`，它的变体是 `Null`、`Boolean`、`Integer`、`Float`、`String`、`Binary`、`Sequence`、`Mapping`、`Tagged` 和 `Alias`。普通标量按核心模式定类型，映射的键是字符串，重复的键取最后一个值。别名读成锚点的值，一份文档的别名合计最多增加一百万个节点。标签、`?` 键和作键的集合不支持，会报错，所以 `parse` 不产生 `Tagged` 和 `Alias`，这两个变体供 `stringify` 写出。`maxDepth` 是序列和映射最多嵌套几层，超过 256 时按 256。
+
+`read`、`require`、`hasPath`、`write`、`remove` 和 `keys` 与 [§15.16](#1516-toml) 的相同，字符串选映射的键，整数选序列的元素，错误是 `YamlPathError`。`T` 是 `bool`、`i64`、`f64`、`string`、`Array<u8>`、`Array<yaml.Value>` 或 `yaml.Value`，对应的约束是 `yaml.Readable`。`Array<u8>` 读 `Binary`，也读 0 到 255 的整数序列。
+
+`yaml.value(x)` 从普通值得到 `yaml.Value`：`bool`、除 `u64` 外的数、`string`、`Array<u8>`（得到 `Binary`）、`yaml.Value`，以及它们的 `Array` 和 `Map<string, …>`，对应的约束是 `yaml.Writable`。空值写 `yaml.Value.Null`。`yaml.stringify(value, indent: 2)` 写出一份文档；嵌套超过 256 层，映射的键与值个数不同或有重复的键，标签不是恰好带一个值，标签或锚点名不是一个词时，抛 `YamlError`，行列都是 0。本模块不读写文件，写 `yaml.parse(io.readFile(path))`。
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -275,7 +287,9 @@ An `io` operation that fails throws `io.IoError`; it does not report the failure
 
 Only `exists`, `isFile`, `isDir` and `isSymlink` answer with a bool, which is `false` when the query fails.
 
-- `File.open(path, mode)` takes `Read`, `Truncate` or `Append`, and defaults to `Read`. `read(maxBytes)` returns at most `maxBytes` bytes; an empty array means the end. `write` returns only after all bytes are written. `close()` may be called again.
+- `File.open(path, mode)` takes `Read`, `Truncate` or `Append`, and defaults to `Read`. `read(maxBytes)` returns at most `maxBytes` bytes; an empty array means the end. `write` returns only after all bytes are written.
+- `File` is a `move struct` (§5.4.3): one open file has one owner, and a function that only uses it takes it as an ordinary parameter. `File.close(move file)` closes it and throws when the last part could not be written; the name cannot be used after that. A file that is dropped is closed as well, without a report, so close a file that was written. Closing what `File.stdin()`, `File.stdout()` and `File.stderr()` give does not close the streams of the process.
+- `BufReader` and `BufWriter` take the file over: `BufReader(move file)`. Their `close()` closes it and may be called again.
 - `BufReader(file).readLine()` returns `null` at the end. The trailing `\n` or `\r\n` is not part of the line. A line that is not valid UTF-8 throws `InvalidUtf8`.
 - `BufWriter(file, capacity)` has handed every byte to the file only after `flush()` or `close()`. After a failed write, later operations throw the same error. A buffer dropped without `flush` or `close` is not written.
 - `copyFile` opens the source before it touches the target, and copies the permission bits with the content. An unreadable source, or a source and target that are the same file, leaves the target unchanged; a copy that fails later can leave a partial target.
@@ -465,7 +479,7 @@ An authority follows `//` only, so the `path` of `mailto:x@y`, of `urn:a:b` and 
 `Url.parse`, `resolve`, `params`, `QueryParams.parse`, `decode` and `decodeForm` throw a `UrlError` with an offset in UTF-8 bytes from the start of the text that each of them reads. `decodeLossy` and `decodeFormLossy` report nothing: a malformed escape stays as it is, and bytes that are not UTF-8 become U+FFFD. `encodeForm` and `decodeForm` use `+` for a space, `encode` and `decode` do not.
 ### 15.16 TOML
 
-`toml.parse(text)` reads a document by TOML 1.0 and throws `TomlError.At { problem, line, column, message }` for its first mistake. Lines and columns count from 1, columns in characters. `toml.parseReport(text)` does not throw: the `value` of its `Report` holds the accepted statements, and `diagnostics` every mistake with the fields of `TomlError.At`.
+`toml.parse(text, maxDepth: 128)` reads a document by TOML 1.0 and throws `TomlError.At { problem, line, column, message }` for its first mistake. Lines and columns count from 1, columns in characters. `toml.parseReport(text, maxDepth: 128)` does not throw: the `value` of its `Report` holds the accepted statements, and `diagnostics` every mistake with the fields of `TomlError.At`. `maxDepth` is how many tables and arrays may nest, the document being the first; more than 256 counts as 256.
 
 A document is a `toml.Value`, whose variants are `Bool`, `Int`, `Float`, `String`, `DateTime`, `Array` and `Table`. A path starts at that value and names one inside it. A string selects a key of a table, and an integer an element of an array:
 
@@ -481,4 +495,14 @@ A document is a `toml.Value`, whose variants are `Bool`, `Int`, `Float`, `String
 `T` is `bool`, `i64`, `f64`, `string`, `toml.DateTime`, `Array<u8>` (an array of integers from 0 to 255), `Array<toml.Value>` or `toml.Value`, and another type is a compile error. A generic function passes its type on with `T: toml.Readable`. Without a path `read` and `require` read the value itself. The receiver of `write` and `remove` is a writable place, and other values that share its content do not change. An empty path, an element out of range and a missing earlier part are `NotFound`; an earlier part that is no container is a `TypeMismatch`.
 
 `toml.value(x)` makes a `toml.Value` from a plain value: `bool`, a number except `u64`, `string`, `toml.DateTime`, `toml.Value`, and an `Array` or a `Map<string, …>` of these. Its constraint is `toml.Writable`. `toml.stringify(value)` writes a table as a document that reads back as the same value, except that tables come after the plain keys. It throws a `TomlError` at line and column 0 when there is no such document. A `toml.DateTime` and a `toml.WrittenFloat` keep the spelling of the document. The module reads and writes no files: write `toml.parse(io.readFile(path))`.
+
+### 15.17 YAML
+
+`yaml.parse(text, maxDepth: 128)` reads one document by YAML 1.2 and throws `YamlError.At { problem, line, column, message }` for its first mistake. Lines and columns count from 1, columns in characters. A text without a document is null, and more than one is a mistake; `yaml.parseAll(text, maxDepth: 128)` reads every document of a stream. `yaml.parseReport(text, maxDepth: 128)` does not throw: the `value` of its `Report` holds what is left without the mistakes, and `diagnostics` every mistake with the fields of `YamlError.At`.
+
+A document is a `yaml.Value`, whose variants are `Null`, `Boolean`, `Integer`, `Float`, `String`, `Binary`, `Sequence`, `Mapping`, `Tagged` and `Alias`. Plain scalars have the types of the core schema. The keys of a mapping are strings, and the last value of a repeated key counts. An alias is read as the value of its anchor, and the aliases of one document may add at most a million nodes. Tags, `?` keys and collections as keys are not supported and are reported, so `parse` gives no `Tagged` and no `Alias`; these two are for `stringify`. `maxDepth` is how many sequences and mappings may nest; more than 256 counts as 256.
+
+`read`, `require`, `hasPath`, `write`, `remove` and `keys` are those of [§15.16](#1516-toml): a string selects a key of a mapping, and an integer an element of a sequence. Their error is `YamlPathError`. `T` is `bool`, `i64`, `f64`, `string`, `Array<u8>`, `Array<yaml.Value>` or `yaml.Value`, and the constraint is `yaml.Readable`. An `Array<u8>` is read from a `Binary` and from a sequence of integers from 0 to 255.
+
+`yaml.value(x)` makes a `yaml.Value` from a plain value: `bool`, a number except `u64`, `string`, `Array<u8>` (a `Binary`), `yaml.Value`, and an `Array` or a `Map<string, …>` of these. Its constraint is `yaml.Writable`. Null is `yaml.Value.Null`. `yaml.stringify(value, indent: 2)` writes one document. It throws a `YamlError` at line and column 0 when more than 256 levels nest, when a mapping has a repeated key or not one value for each key, when a tag has not exactly one value, and when a tag or the name of an anchor is not one word. The module reads and writes no files: write `yaml.parse(io.readFile(path))`.
 <!-- /xr-spec:en -->

@@ -1842,7 +1842,6 @@ static void i64_identity_cast(void) {
     XrLirFunction selected = lowered.entry;
     XrLirFunctionView function;
     OK(xr_lir_function_view(lowered.module, selected, &function));
-    uint32_t casts = 0;
     for (uint32_t b = 0; b < function.block_count; ++b) {
         XrLirBlock block;
         XrLirBlockView view;
@@ -1851,16 +1850,9 @@ static void i64_identity_cast(void) {
         for (uint32_t n = 0; n < view.instruction_count; ++n) {
             XrLirInstructionView instruction;
             OK(xr_lir_instruction_view(lowered.module, block, n, &instruction));
-            if (instruction.op != XR_LIR_INTCAST) continue;
-            XrLirType source;
-            OK(xr_lir_value_type(lowered.module,
-                (XrLirValue){lowered.module, selected.id, instruction.operands[0]}, &source));
-            CHECK(source == XR_LIR_I64 && instruction.type == XR_LIR_I64 &&
-                instruction.source.line == 2);
-            ++casts;
+            CHECK(instruction.op != XR_LIR_INTCAST);
         }
     }
-    CHECK(casts == 1);
     XrRbcProgram *program = NULL;
     CHECK(xr_rbc_compile(lowered.module, selected, &program, NULL) == XR_RBC_COMPILE_OK);
     xr_lir_lowered_free(&lowered);
@@ -1945,18 +1937,9 @@ static void actual_entry_and_refusal(void) {
         CHECK(run(program, (uint64_t) -INT64_C(3)) == UINT64_C(0xc008000000000000));
         xr_rbc_program_destroy(program);
     }
-    lowered = lower("print(1)\nfn value(x:f64)->f64{return x as f64}\nprint(2)\nvalue(3.0)\n", false);
-    program = NULL;
-    CHECK(xr_rbc_compile(lowered.module, lowered.entry, &program, &diagnostic) ==
-        XR_RBC_COMPILE_UNSUPPORTED && !program);
-    xr_lir_lowered_free(&lowered);
-    CHECK(diagnostic.message[0] && diagnostic.path[0] && diagnostic.line == 2 &&
-        diagnostic.column && diagnostic.block && diagnostic.instruction);
-    lowered = lower("fn value(x:f64)->f64{\nreturn x as f64\n}\nvalue(3.0)\n", false);
-    CHECK(xr_rbc_compile(lowered.module, lowered.entry, &program, &diagnostic) ==
-        XR_RBC_COMPILE_UNSUPPORTED && !program);
-    xr_lir_lowered_free(&lowered);
-    CHECK(diagnostic.path[0] && diagnostic.line == 2 && diagnostic.column);
+    program = callable("fn value(x:f64)->f64{\nreturn x as f64\n}\nvalue(3.0)\n");
+    CHECK(run(program, UINT64_C(0xc008000000000000)) == UINT64_C(0xc008000000000000));
+    xr_rbc_program_destroy(program);
 }
 
 static void f64_transport(void) {

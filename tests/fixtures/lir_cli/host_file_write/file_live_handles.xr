@@ -14,7 +14,7 @@ fn exercise() throws(IoError) {
     print(runtime.liveHandles())
     const file = File.open(path.Path("actual.txt"))
     print(runtime.liveHandles())
-    file.close()
+    File.close(move file)
     print(runtime.liveHandles())
     openThenDrop()
     print(runtime.liveHandles())

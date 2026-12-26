@@ -73,7 +73,7 @@ fn test_stored_range_yields_int() {
 
 // ===== 参数 / 字段 / 表达式中的 Range =====
 
-fn range_total(r: Range) -> i64 {
+fn range_total(r: Range<i64>) -> i64 {
     var sum = 0
     for (i in r) {
         sum = sum + i
@@ -88,9 +88,9 @@ fn test_range_parameter() {
 }
 
 class Window {
-    span: Range
+    span: Range<i64>
 
-    init(span: Range) {
+    init(span: Range<i64>) {
         this.span = span
     }
 }

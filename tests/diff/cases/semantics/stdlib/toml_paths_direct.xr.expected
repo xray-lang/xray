@@ -80,10 +80,19 @@ InvalidValue 0 0 A TOML document is a table
 InvalidValue 0 0 A table needs one value for each key
 DuplicateKey 0 0 Duplicate key "a b"
 InvalidValue 0 0 Invalid date or time '1979-02-29'
-InvalidValue 0 0 Maximum TOML depth exceeded
+MaxDepthExceeded 0 0 Maximum TOML depth exceeded
 true SyntaxError 2 5
 true DuplicateKey 2 1
 true InvalidKey 1 1
 true SyntaxError 1 3
 true TableConflict 2 1
 true UnterminatedString 1 5
+1 accepted MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded
+2 accepted accepted MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded
+3 accepted accepted accepted accepted accepted accepted
+127 accepted accepted accepted
+128 MaxDepthExceeded accepted accepted
+255 MaxDepthExceeded accepted accepted
+256 MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded
+accepted
+MaxDepthExceeded 0 0 Maximum TOML depth exceeded

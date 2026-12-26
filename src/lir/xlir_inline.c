@@ -178,7 +178,8 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
                 uint64_t scratch = inline_scratch(&v);
                 if (scratch > info->scratch) info->scratch = scratch;
                 info->returns |= v.op == XR_LIR_RET;
-                info->error_edges |= xr_lir_typed_invoke(v.op) || v.op == XR_LIR_PANIC_ERROR || v.op == XR_LIR_UNCAUGHT_ERROR;
+                info->error_edges |= xr_lir_typed_invoke(v.op) || v.op == XR_LIR_UNCAUGHT_ERROR ||
+                    (v.op == XR_LIR_PANIC_ERROR && v.operand_count);
                 info->failure_edges |= v.op == XR_LIR_FAIL_RETURN;
                 info->cell_storage |= v.op == XR_LIR_CELL_NEW && !xr_lir_inline_ref_payload(c->input, v.type);
                 info->borrow_scope |= (v.op == XR_LIR_SLICE_CLEANUP &&

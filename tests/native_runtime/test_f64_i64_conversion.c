@@ -120,7 +120,7 @@ static void native_range_fatal(void *data, const XrtExecutionFailure *failure) {
 static void native_integer(void *data) {
     xrt_execution_observe_fatal(native_range_fatal, data);
     NativeInteger *context=data;
-    context->output = xrt_f64_to_i64(xrt_exec_current(), context->input, 1);
+    context->output = xrt_f64_to_integer(xrt_exec_current(), context->input, 64, true, 1);
     context->after=true;
 }
 static void native_result(XrtLocationOwner *locations,uint64_t input,uint64_t expected,bool range) {
@@ -190,6 +190,16 @@ static void invalid_types(void) {
         CHECK(emitted!=XR_LIR_OK || xr_lir_module_finish(module,NULL)!=XR_LIR_OK || xr_lir_verify(module,NULL)!=XR_LIR_OK);
         xr_lir_module_destroy(module);
     }
+    /* A conversion that changes nothing has no bytecode, and the refusal names
+     * the operation and where the source has it. */
+    XrLirFunction same={0};
+    XrLirModule *module=conversion_module(XR_LIR_FCAST,XR_LIR_F64,XR_LIR_F64,1,false,&same,NULL);
+    OK(xr_lir_module_finish(module,NULL)); OK(xr_lir_verify(module,NULL));
+    XrRbcProgram *refused=NULL; XrRbcCompileDiagnostic diagnostic={0};
+    CHECK(xr_rbc_compile(module,same,&refused,&diagnostic)==XR_RBC_COMPILE_UNSUPPORTED && !refused);
+    xr_lir_module_destroy(module);
+    CHECK(strstr(diagnostic.message,"fcast") && !strcmp(diagnostic.path,"convert.xr") && diagnostic.line==7 &&
+        diagnostic.column==9 && diagnostic.block && diagnostic.instruction);
     XrRbcProgram *unused=conversion_program(XR_LIR_FTOI,true);
     rbc_result(unused,UINT64_C(0x7ff0000000000000),0,true);
     rbc_result(unused,UINT64_C(0xbfe0000000000000),17,false);
@@ -198,18 +208,28 @@ static void invalid_types(void) {
 static uint32_t word(XrRbcOp op,uint32_t a,uint32_t b,uint32_t c) {
     uint32_t result=0; CHECK(xr_rbc_encode(&result,(XrRbcOperands){op,a,b,c,0})); return result;
 }
-static const struct { XrRbcOp op; uint64_t input, result, one; } raw_conversions[] = {
-    {XR_RBC_FTOI, UINT64_C(0xc045600000000000), (uint64_t)INT64_C(-42), 0},
-    {XR_RBC_ITOF, 42, UINT64_C(0x4045000000000000), UINT64_C(0x3ff0000000000000)},
-    {XR_RBC_I64_TO_F32, (uint64_t)INT64_C(-42), UINT64_C(0xc2280000), UINT64_C(0x3f800000)},
-    {XR_RBC_U64_TO_F32, UINT64_MAX, UINT64_C(0x5f800000), UINT64_C(0x3f800000)},
-    {XR_RBC_U64_TO_F64, UINT64_MAX, UINT64_C(0x43f0000000000000), UINT64_C(0x3ff0000000000000)},
-    {XR_RBC_F64_TO_F32, UINT64_C(0xfff0000000000001), UINT64_C(0x7fc00000), 0}
+/* Only a conversion to an integer names a width, the one of its result. */
+static const struct { XrRbcOp op; uint32_t width; uint64_t input, result, one; } raw_conversions[] = {
+    {XR_RBC_FTOI, 64u | XR_RBC_SIGNED_INTEGER, UINT64_C(0xc045600000000000), (uint64_t)INT64_C(-42), 0},
+    {XR_RBC_FTOI, 8u | XR_RBC_SIGNED_INTEGER, UINT64_C(0xc06011eb851eb852), (uint64_t)INT64_C(-128), 0},
+    {XR_RBC_FTOI, 8u, UINT64_C(0x406ffeb851eb851f), 255, 0},
+    {XR_RBC_FTOI, 16u | XR_RBC_SIGNED_INTEGER, UINT64_C(0xc0e00010a3d70a3d), (uint64_t)INT64_C(-32768), 0},
+    {XR_RBC_FTOI, 32u, UINT64_C(0x41efffffffe00000), UINT32_MAX, 0},
+    {XR_RBC_FTOI, 64u, UINT64_C(0x43e0000000000000), UINT64_C(1) << 63, 0},
+    {XR_RBC_ITOF, 0, 42, UINT64_C(0x4045000000000000), UINT64_C(0x3ff0000000000000)},
+    {XR_RBC_I64_TO_F32, 0, (uint64_t)INT64_C(-42), UINT64_C(0xc2280000), UINT64_C(0x3f800000)},
+    {XR_RBC_U64_TO_F32, 0, UINT64_MAX, UINT64_C(0x5f800000), UINT64_C(0x3f800000)},
+    {XR_RBC_U64_TO_F64, 0, UINT64_MAX, UINT64_C(0x43f0000000000000), UINT64_C(0x3ff0000000000000)},
+    {XR_RBC_F64_TO_F32, 0, UINT64_C(0xfff0000000000001), UINT64_C(0x7fc00000), 0}
 };
+static uint32_t conversion(size_t row,uint32_t a,uint32_t b) {
+    uint32_t result=0;
+    CHECK(xr_rbc_encode(&result,(XrRbcOperands){raw_conversions[row].op,a,b,0,raw_conversions[row].width}));
+    return result;
+}
 static void raw_admission(XrtLocationOwner *locations) {
     for (size_t i=0;i<sizeof(raw_conversions)/sizeof(*raw_conversions);++i) {
-        XrRbcOp op=raw_conversions[i].op;
-        uint32_t code[]={word(op,0,0,0),word(XR_RBC_RET,0,0,0)};
+        uint32_t code[]={conversion(i,0,0),word(XR_RBC_RET,0,0,0)};
         const uint32_t ids[]={1,1};
         XrRbcFunction f={.code=code,.code_count=2,.register_count=1,.parameter_count=1,
             .source_ids=ids,.source_id_count=2};
@@ -223,9 +243,9 @@ static void raw_admission(XrtLocationOwner *locations) {
         xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
         f.parameter_count=0;
         CHECK(xr_rbc_module_prepare(&module,0,NULL,0,locations,&execution)==XR_RBC_INVALID && !execution);
-        f.parameter_count=1; code[0]|=UINT32_C(0x01000000);
+        f.parameter_count=1; code[0]|=UINT32_C(0x02000000);
         CHECK(xr_rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);
-        code[0]=word(op,1,0,0); code[1]=word(XR_RBC_RET,1,0,0); f.register_count=2;
+        code[0]=conversion(i,1,0); code[1]=word(XR_RBC_RET,1,0,0); f.register_count=2;
         const XrRbcRegisterKind kinds[]={XR_RBC_BITS,XR_RBC_CALL_WINDOW};
         f.register_kinds=kinds; f.register_kind_count=2;
         CHECK(xr_rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);
@@ -238,10 +258,9 @@ static void raw_initialization(XrtLocationOwner *locations) {
     uint32_t load=0;
     CHECK(xr_rbc_encode(&load,(XrRbcOperands){.op=XR_RBC_LOADI,.a=1,.immediate=1}));
     for (size_t i=0;i<sizeof(raw_conversions)/sizeof(*raw_conversions);++i) {
-        XrRbcOp op=raw_conversions[i].op;
         uint32_t code[]={word(XR_RBC_EQ,0,0,0),jump(1,3,11),jump(2,6,11),load,jump(4,9,11),
             word(XR_RBC_RET0,0,0,0),jump(6,7,11),jump(7,8,11),jump(8,9,11),
-            word(op,0,1,0),word(XR_RBC_RET,0,0,0)};
+            conversion(i,0,1),word(XR_RBC_RET,0,0,0)};
         XrRbcFunction function={.code=code,.code_count=11,.register_count=2,.parameter_count=1};
         XrRbcModule module={.functions=&function,.function_count=1};
         uint64_t input=42; XrRbcExecution *execution=NULL;
@@ -254,10 +273,10 @@ static void raw_initialization(XrtLocationOwner *locations) {
         CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&result));
         CHECK(result==raw_conversions[i].one);
         xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
-        uint32_t cycle[]={word(op,0,1,0),load,jump(2,0,4),word(XR_RBC_RET0,0,0,0)};
+        uint32_t cycle[]={conversion(i,0,1),load,jump(2,0,4),word(XR_RBC_RET0,0,0,0)};
         function.code=cycle; function.code_count=4;
         CHECK(xr_rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);
-        uint32_t window[]={word(XR_RBC_MOV,1,0,0),word(op,0,1,0),word(XR_RBC_RET,0,0,0)};
+        uint32_t window[]={word(XR_RBC_MOV,1,0,0),conversion(i,0,1),word(XR_RBC_RET,0,0,0)};
         const XrRbcRegisterKind kinds[]={XR_RBC_BITS,XR_RBC_CALL_WINDOW};
         function.code=window; function.code_count=3; function.register_kinds=kinds; function.register_kind_count=2;
         CHECK(xr_rbc_module_prepare(&module,0,&input,1,locations,&execution)==XR_RBC_INVALID && !execution);

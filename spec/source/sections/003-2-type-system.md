@@ -139,6 +139,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `AtomicNumber` |
 | `AtomicValue` |
 | `Equal` |
+| `Integer` |
 
 **故意不提供的名字**
 
@@ -506,9 +507,9 @@ Map 的裸标识符键是变量值，不能把 `{name: value}` 当作命名字�
 
 任意精度整数。见 §14.8。
 
-#### 2.4.9 `Range`
+#### 2.4.9 `Range<T>`
 
-`Range` 表示整数区间，由 `a..b` 或 `a..=b` 产生：
+`Range<T>` 表示整数区间，由 `a..b` 或 `a..=b` 产生。`T` 是八种定宽整数之一，由两端决定（§3.9）：
 
 - `a..b` 是半开区间 `[a, b)`，不包含终点 `b`。
 - `a..=b` 是闭区间 `[a, b]`，包含终点 `b`。
@@ -1008,6 +1009,8 @@ fn drain(first: string?) {
 
 **N-11.1（函数体边界）** 每个函数体（具名函数、方法、闭包）拥有独立的流图：外层的收窄事实**不**进入闭包体，闭包体内的事实也不流出。闭包内需要收窄时在闭包内重新检查。
 
+**N-11.2（`defer` 体）** `defer` 体在作用域结束时才运行，所以只沿用登记处已知、到那时仍成立的事实：`const` 绑定和整个函数里都没有被改写的参数保留收窄，`var` 不保留。体内的事实不流出。
+
 <!-- xr-source:example narrowing-invalidation -->
 ```xray @id=narrowing-invalidation
 fn f(a: string?) {
@@ -1215,7 +1218,7 @@ main()
 
 #### 2.14.5 消费与尚未准入的表面
 
-消费参数或值类型的消费 receiver 转移持有权和最终析构责任，适用于可复制类型（包括 Array）与不可复制资源；class 方法不声明 receiver 模式。调用是否取得持有权由声明模式决定，不由具体 ABI 决定。把已有的容器交给消费参数时必须写 `move` 或 `copy`（§5.2.4），不含容器的可复制值直接传，调用后仍可使用；`move x` 保证转移而不复制，源绑定失效，重新初始化前不可再用。未被所有相关路径重新初始化的循环再次消费也必须拒绝。READ 与 `ref` 参数本身是借用，不能被消费。被拒绝的操作不能把有效源状态错误地标为已消费。
+消费参数转移持有权和最终析构责任，适用于可复制类型（包括 Array）与不可复制资源；方法不能接管它的接收者（§5.4）。调用是否取得持有权由声明模式决定，不由具体 ABI 决定。把已有的容器交给消费参数时必须写 `move` 或 `copy`（§5.2.4），不含容器的可复制值直接传，调用后仍可使用；`move x` 保证转移而不复制，源绑定失效，重新初始化前不可再用。未被所有相关路径重新初始化的循环再次消费也必须拒绝。READ 与 `ref` 参数本身是借用，不能被消费。被拒绝的操作不能把有效源状态错误地标为已消费。
 
 独立的 `move x` 仅接受当前函数的已初始化局部变量、局部常量或消费参数绑定；不接受字段、索引、调用结果、模块绑定或 READ/ref 参数，也不能穿过活动借用。非平凡值均可显式移动，平凡标量也允许，编译器可提示其没有收益。`copy array` 使用前缀表达式拼写，普通 Array 复制仍保留逻辑副本。通用 type-position `const T` 已删除，不产生类型身份或转换。当前声明族的实现资格见 §17；这些语言规则不授予尚未完成的消费、视图或资源入口。
 
@@ -1432,6 +1435,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `AtomicNumber` |
 | `AtomicValue` |
 | `Equal` |
+| `Integer` |
 
 **Deliberately absent names**
 
@@ -1812,9 +1816,9 @@ A bare Map key reads a variable; `{name: value}` is not named-field construction
 
 Arbitrary-precision integer. See §14.8.
 
-#### 2.4.9 `Range`
+#### 2.4.9 `Range<T>`
 
-`Range` represents an integer interval and is produced by `a..b` or `a..=b`:
+`Range<T>` represents an integer interval and is produced by `a..b` or `a..=b`. `T` is one of the eight fixed-width integers, and the two ends decide it (§3.9):
 
 - `a..b` is the half-open interval `[a, b)` and excludes `b`.
 - `a..=b` is the inclusive interval `[a, b]` and includes `b`.
@@ -2330,6 +2334,8 @@ fn drain(first: string?) {
 
 **N-11.1 (function-body boundary)** Every function body — named function, method, or closure — owns its flow graph: facts from the enclosing body do **not** enter a closure body, and facts inside a closure do not escape it. Re-check inside the closure when narrowing is needed there.
 
+**N-11.2 (`defer` bodies)** A `defer` body runs when its scope ends, so it keeps only the facts that are known where it is registered and still hold then: a `const` binding, and a parameter that nothing in the function writes, stay narrowed; a `var` does not. Facts inside the body do not escape it.
+
 <!-- xr-source:example narrowing-invalidation -->
 ```xray @id=narrowing-invalidation
 fn f(a: string?) {
@@ -2537,7 +2543,7 @@ Ordinary closures capture outer `var` bindings through shared cells; `const` and
 
 #### 2.14.5 Consumption and unadmitted surfaces
 
-A consuming parameter or value-type receiver transfers ownership and final destruction responsibility for copyable types, including Array, as well as noncopyable resources. Class methods do not declare receiver modes. The declaration determines ownership acquisition, independently of the concrete ABI. A container that exists already is handed to a consuming parameter with `move` or `copy` (§5.2.4), while a copyable value without one is passed as it is and stays usable; `move x` guarantees transfer without copying and invalidates the source binding until reinitialization. Consuming it again in a loop without reinitialization on every relevant path must be rejected. READ and `ref` parameters are borrows and cannot themselves be consumed. A rejected operation must not incorrectly mark a valid source as consumed.
+A consuming parameter transfers ownership and final destruction responsibility for copyable types, including Array, as well as noncopyable resources. A method cannot take over its receiver (§5.4). The declaration determines ownership acquisition, independently of the concrete ABI. A container that exists already is handed to a consuming parameter with `move` or `copy` (§5.2.4), while a copyable value without one is passed as it is and stays usable; `move x` guarantees transfer without copying and invalidates the source binding until reinitialization. Consuming it again in a loop without reinitialization on every relevant path must be rejected. READ and `ref` parameters are borrows and cannot themselves be consumed. A rejected operation must not incorrectly mark a valid source as consumed.
 
 Standalone `move x` accepts only an initialized local variable, local constant or consuming parameter binding of the current function. Fields, indexes, call results, module bindings and READ/ref parameters are not valid sources, and an active borrow prevents transfer. All nontrivial values may be explicitly moved; trivial scalars are also allowed, with an optional no-benefit diagnostic. `copy array` uses prefix-expression syntax, and ordinary Array copying retains a logical copy. The general type-position `const T` form is removed and creates no type identity or conversion. See §17 for current declaration-family qualification: these language rules do not admit unfinished consumption, view or resource entry points.
 

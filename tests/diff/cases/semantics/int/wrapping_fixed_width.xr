@@ -24,5 +24,4 @@ print(i.wrappingAdd(10) == i + 10)
 var j: i64 = 9223372036854775807
 print(j.checkedAdd(1))
 print(j.saturatingAdd(1))
-print(j.addOverflows(1))
 // overflow-checks: off

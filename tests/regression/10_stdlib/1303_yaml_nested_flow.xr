@@ -2,19 +2,13 @@
 // Author: xingleixu@gmail.com
 // Test: YAML nested flow structures (flow mapping + flow sequence combinations)
 // Regression: scan-ahead not stopping at flow indicators (fixed)
-// Typed YamlValue ADT access.
 
 import yaml
-import { YamlValue, YamlError } from yaml
+import { Value, YamlError } from yaml
 
-fn getV(v: YamlValue, k: string) -> YamlValue { return yaml.get(v, k)! }
-fn getInt(v: YamlValue, k: string) -> i64 { return yaml.asInt(yaml.get(v, k)!) ?? -1 }
-fn getStr(v: YamlValue, k: string) -> string { return yaml.asString(yaml.get(v, k)!) ?? "" }
-fn getBool(v: YamlValue, k: string) -> bool { return yaml.asBool(yaml.get(v, k)!) ?? false }
-fn getFloat(v: YamlValue, k: string) -> f64 { return yaml.asFloat(yaml.get(v, k)!) ?? 0.0 }
-fn atV(v: YamlValue, i: i64) -> YamlValue { return yaml.at(v, i)! }
-fn atInt(v: YamlValue, i: i64) -> i64 { return yaml.asInt(yaml.at(v, i)!) ?? -1 }
-fn atStr(v: YamlValue, i: i64) -> string { return yaml.asString(yaml.at(v, i)!) ?? "" }
+fn isNull(value: Value) -> bool {
+    return match (value) { Value.Null => true, _ => false }
+}
 
 // ===== Flow mapping nested in flow mapping =====
 
@@ -22,11 +16,9 @@ fn atStr(v: YamlValue, i: i64) -> string { return yaml.asString(yaml.at(v, i)!) 
 fn test_nested_flow_mapping() throws(YamlError) {
     var data = "outer: {inner: {a: 1, b: 2}, c: 3}"
     var obj = yaml.parse(data)
-    var outer = getV(obj, "outer")
-    var inner = getV(outer, "inner")
-    expectEqual(getInt(inner, "a"), 1)
-    expectEqual(getInt(inner, "b"), 2)
-    expectEqual(getInt(outer, "c"), 3)
+    expectEqual(obj.read<i64>("outer", "inner", "a")!, 1)
+    expectEqual(obj.read<i64>("outer", "inner", "b")!, 2)
+    expectEqual(obj.read<i64>("outer", "c")!, 3)
 }
 
 // ===== Flow sequence nested in flow mapping =====
@@ -35,12 +27,10 @@ fn test_nested_flow_mapping() throws(YamlError) {
 fn test_flow_sequence_in_flow_mapping() throws(YamlError) {
     var data = "config: {ports: [80, 443, 8080], host: localhost}"
     var obj = yaml.parse(data)
-    var cfg = getV(obj, "config")
-    var ports = getV(cfg, "ports")
-    expectEqual(atInt(ports, 0), 80)
-    expectEqual(atInt(ports, 1), 443)
-    expectEqual(atInt(ports, 2), 8080)
-    expectEqual(getStr(cfg, "host"), "localhost")
+    expectEqual(obj.read<i64>("config", "ports", 0)!, 80)
+    expectEqual(obj.read<i64>("config", "ports", 1)!, 443)
+    expectEqual(obj.read<i64>("config", "ports", 2)!, 8080)
+    expectEqual(obj.read<string>("config", "host")!, "localhost")
 }
 
 // ===== Flow mapping nested in flow sequence =====
@@ -49,13 +39,10 @@ fn test_flow_sequence_in_flow_mapping() throws(YamlError) {
 fn test_flow_mapping_in_flow_sequence() throws(YamlError) {
     var data = "items: [{name: alice, age: 30}, {name: bob, age: 25}]"
     var obj = yaml.parse(data)
-    var items = getV(obj, "items")
-    var i0 = atV(items, 0)
-    var i1 = atV(items, 1)
-    expectEqual(getStr(i0, "name"), "alice")
-    expectEqual(getInt(i0, "age"), 30)
-    expectEqual(getStr(i1, "name"), "bob")
-    expectEqual(getInt(i1, "age"), 25)
+    expectEqual(obj.read<string>("items", 0, "name")!, "alice")
+    expectEqual(obj.read<i64>("items", 0, "age")!, 30)
+    expectEqual(obj.read<string>("items", 1, "name")!, "bob")
+    expectEqual(obj.read<i64>("items", 1, "age")!, 25)
 }
 
 // ===== Flow sequence nested in flow sequence =====
@@ -64,11 +51,10 @@ fn test_flow_mapping_in_flow_sequence() throws(YamlError) {
 fn test_nested_flow_sequence() throws(YamlError) {
     var data = "matrix: [[1, 2, 3], [4, 5, 6], [7, 8, 9]]"
     var obj = yaml.parse(data)
-    var m = getV(obj, "matrix")
-    expectEqual(atInt(atV(m, 0), 0), 1)
-    expectEqual(atInt(atV(m, 0), 2), 3)
-    expectEqual(atInt(atV(m, 1), 1), 5)
-    expectEqual(atInt(atV(m, 2), 2), 9)
+    expectEqual(obj.read<i64>("matrix", 0, 0)!, 1)
+    expectEqual(obj.read<i64>("matrix", 0, 2)!, 3)
+    expectEqual(obj.read<i64>("matrix", 1, 1)!, 5)
+    expectEqual(obj.read<i64>("matrix", 2, 2)!, 9)
 }
 
 // ===== Multiple flow mappings at same level =====
@@ -77,9 +63,9 @@ fn test_nested_flow_sequence() throws(YamlError) {
 fn test_multiple_flow_mappings() throws(YamlError) {
     var data = "a: {x: 1}\nb: {y: 2}\nc: {z: 3}"
     var obj = yaml.parse(data)
-    expectEqual(getInt(getV(obj, "a"), "x"), 1)
-    expectEqual(getInt(getV(obj, "b"), "y"), 2)
-    expectEqual(getInt(getV(obj, "c"), "z"), 3)
+    expectEqual(obj.read<i64>("a", "x")!, 1)
+    expectEqual(obj.read<i64>("b", "y")!, 2)
+    expectEqual(obj.read<i64>("c", "z")!, 3)
 }
 
 // ===== Flow mapping with various value types =====
@@ -88,11 +74,10 @@ fn test_multiple_flow_mappings() throws(YamlError) {
 fn test_flow_mapping_mixed_values() throws(YamlError) {
     var data = "mix: {num: 42, str: hello, flag: true, nothing: null}"
     var obj = yaml.parse(data)
-    var mix = getV(obj, "mix")
-    expectEqual(getInt(mix, "num"), 42)
-    expectEqual(getStr(mix, "str"), "hello")
-    expectEqual(getBool(mix, "flag"), true)
-    expect(yaml.isNull(getV(mix, "nothing")))
+    expectEqual(obj.read<i64>("mix", "num")!, 42)
+    expectEqual(obj.read<string>("mix", "str")!, "hello")
+    expectEqual(obj.read<bool>("mix", "flag")!, true)
+    expect(isNull(obj.read<Value>("mix", "nothing")!))
 }
 
 // ===== Empty flow structures =====
@@ -101,10 +86,8 @@ fn test_flow_mapping_mixed_values() throws(YamlError) {
 fn test_empty_flow_structures() throws(YamlError) {
     var data = "empty_map: {}\nempty_list: []"
     var obj = yaml.parse(data)
-    expect(yaml.get(obj, "empty_map") != null)
-    expect(yaml.get(obj, "empty_list") != null)
-    expectEqual(yaml.length(getV(obj, "empty_map")), 0)
-    expectEqual(yaml.length(getV(obj, "empty_list")), 0)
+    expectEqual(obj.read<Value>("empty_map")!.keys(), [])
+    expectEqual(len(obj.read<Array<Value>>("empty_list")!), 0)
 }
 
 // ===== Deeply nested flow =====
@@ -113,7 +96,7 @@ fn test_empty_flow_structures() throws(YamlError) {
 fn test_deep_nested_flow() throws(YamlError) {
     var data = "deep: {l1: {l2: {l3: 42}}}"
     var obj = yaml.parse(data)
-    expectEqual(getInt(getV(getV(getV(obj, "deep"), "l1"), "l2"), "l3"), 42)
+    expectEqual(obj.read<i64>("deep", "l1", "l2", "l3")!, 42)
 }
 
 // ===== Flow mapping with quoted keys =====
@@ -122,9 +105,8 @@ fn test_deep_nested_flow() throws(YamlError) {
 fn test_flow_mapping_quoted_keys() throws(YamlError) {
     var data = "data: {\"key one\": 1, 'key two': 2}"
     var obj = yaml.parse(data)
-    var d = getV(obj, "data")
-    expectEqual(getInt(d, "key one"), 1)
-    expectEqual(getInt(d, "key two"), 2)
+    expectEqual(obj.read<i64>("data", "key one")!, 1)
+    expectEqual(obj.read<i64>("data", "key two")!, 2)
 }
 
 // ===== Complex real-world-like YAML =====
@@ -133,18 +115,14 @@ fn test_flow_mapping_quoted_keys() throws(YamlError) {
 fn test_complex_yaml_config() throws(YamlError) {
     var data = "app:\n  name: myapp\n  version: 1\n  database:\n    host: localhost\n    port: 5432\n  features: [auth, logging, cache]\n  limits: {max_conn: 100, timeout: 30}"
     var obj = yaml.parse(data)
-    var app = getV(obj, "app")
-    expectEqual(getStr(app, "name"), "myapp")
-    expectEqual(getInt(app, "version"), 1)
-    var db = getV(app, "database")
-    expectEqual(getStr(db, "host"), "localhost")
-    expectEqual(getInt(db, "port"), 5432)
-    var features = getV(app, "features")
-    expectEqual(atStr(features, 0), "auth")
-    expectEqual(atStr(features, 2), "cache")
-    var limits = getV(app, "limits")
-    expectEqual(getInt(limits, "max_conn"), 100)
-    expectEqual(getInt(limits, "timeout"), 30)
+    expectEqual(obj.read<string>("app", "name")!, "myapp")
+    expectEqual(obj.read<i64>("app", "version")!, 1)
+    expectEqual(obj.read<string>("app", "database", "host")!, "localhost")
+    expectEqual(obj.read<i64>("app", "database", "port")!, 5432)
+    expectEqual(obj.read<string>("app", "features", 0)!, "auth")
+    expectEqual(obj.read<string>("app", "features", 2)!, "cache")
+    expectEqual(obj.read<i64>("app", "limits", "max_conn")!, 100)
+    expectEqual(obj.read<i64>("app", "limits", "timeout")!, 30)
 }
 
 // ===== Block sequence with flow mapping items =====
@@ -153,13 +131,10 @@ fn test_complex_yaml_config() throws(YamlError) {
 fn test_flow_in_block_sequence() throws(YamlError) {
     var data = "servers:\n  - {host: a.com, port: 80}\n  - {host: b.com, port: 443}"
     var obj = yaml.parse(data)
-    var servers = getV(obj, "servers")
-    var s0 = atV(servers, 0)
-    var s1 = atV(servers, 1)
-    expectEqual(getStr(s0, "host"), "a.com")
-    expectEqual(getInt(s0, "port"), 80)
-    expectEqual(getStr(s1, "host"), "b.com")
-    expectEqual(getInt(s1, "port"), 443)
+    expectEqual(obj.read<string>("servers", 0, "host")!, "a.com")
+    expectEqual(obj.read<i64>("servers", 0, "port")!, 80)
+    expectEqual(obj.read<string>("servers", 1, "host")!, "b.com")
+    expectEqual(obj.read<i64>("servers", 1, "port")!, 443)
 }
 
 // ===== Block sequence with nested block mappings =====
@@ -168,11 +143,10 @@ fn test_flow_in_block_sequence() throws(YamlError) {
 fn test_block_sequence_nested_mappings() throws(YamlError) {
     var data = "users:\n  - name: Alice\n    age: 30\n  - name: Bob\n    age: 25"
     var obj = yaml.parse(data)
-    var users = getV(obj, "users")
-    expectEqual(getStr(atV(users, 0), "name"), "Alice")
-    expectEqual(getInt(atV(users, 0), "age"), 30)
-    expectEqual(getStr(atV(users, 1), "name"), "Bob")
-    expectEqual(getInt(atV(users, 1), "age"), 25)
+    expectEqual(obj.read<string>("users", 0, "name")!, "Alice")
+    expectEqual(obj.read<i64>("users", 0, "age")!, 30)
+    expectEqual(obj.read<string>("users", 1, "name")!, "Bob")
+    expectEqual(obj.read<i64>("users", 1, "age")!, 25)
 }
 
 // ===== Block sequence with 3+ multi-line items =====
@@ -181,12 +155,11 @@ fn test_block_sequence_nested_mappings() throws(YamlError) {
 fn test_block_sequence_three_items() throws(YamlError) {
     var data = "tasks:\n  - id: 1\n    status: done\n  - id: 2\n    status: pending\n  - id: 3\n    status: active"
     var obj = yaml.parse(data)
-    var tasks = getV(obj, "tasks")
-    expectEqual(yaml.length(tasks), 3)
-    expectEqual(getInt(atV(tasks, 0), "id"), 1)
-    expectEqual(getStr(atV(tasks, 0), "status"), "done")
-    expectEqual(getInt(atV(tasks, 1), "id"), 2)
-    expectEqual(getStr(atV(tasks, 2), "status"), "active")
+    expectEqual(len(obj.read<Array<Value>>("tasks")!), 3)
+    expectEqual(obj.read<i64>("tasks", 0, "id")!, 1)
+    expectEqual(obj.read<string>("tasks", 0, "status")!, "done")
+    expectEqual(obj.read<i64>("tasks", 1, "id")!, 2)
+    expectEqual(obj.read<string>("tasks", 2, "status")!, "active")
 }
 
 // ===== Block sequence with mixed inline and block items =====
@@ -195,11 +168,10 @@ fn test_block_sequence_three_items() throws(YamlError) {
 fn test_block_sequence_mixed_items() throws(YamlError) {
     var data = "items:\n  - simple\n  - {complex: true}\n  - name: nested\n    value: 42"
     var obj = yaml.parse(data)
-    var items = getV(obj, "items")
-    expectEqual(atStr(items, 0), "simple")
-    expectEqual(getBool(atV(items, 1), "complex"), true)
-    expectEqual(getStr(atV(items, 2), "name"), "nested")
-    expectEqual(getInt(atV(items, 2), "value"), 42)
+    expectEqual(obj.read<string>("items", 0)!, "simple")
+    expectEqual(obj.read<bool>("items", 1, "complex")!, true)
+    expectEqual(obj.read<string>("items", 2, "name")!, "nested")
+    expectEqual(obj.read<i64>("items", 2, "value")!, 42)
 }
 
 // ===== Deeply nested block structure =====
@@ -208,7 +180,7 @@ fn test_block_sequence_mixed_items() throws(YamlError) {
 fn test_deep_block_nesting() throws(YamlError) {
     var data = "l1:\n  l2:\n    l3:\n      value: deep"
     var obj = yaml.parse(data)
-    expectEqual(getStr(getV(getV(getV(obj, "l1"), "l2"), "l3"), "value"), "deep")
+    expectEqual(obj.read<string>("l1", "l2", "l3", "value")!, "deep")
 }
 
 // ===== Block sequence inside block sequence (via multiline) =====
@@ -217,10 +189,10 @@ fn test_deep_block_nesting() throws(YamlError) {
 fn test_block_mapping_with_multiple_sequences() throws(YamlError) {
     var data = "fruits: [apple, banana]\nvegs: [carrot, pea]"
     var obj = yaml.parse(data)
-    expectEqual(atStr(getV(obj, "fruits"), 0), "apple")
-    expectEqual(atStr(getV(obj, "fruits"), 1), "banana")
-    expectEqual(atStr(getV(obj, "vegs"), 0), "carrot")
-    expectEqual(atStr(getV(obj, "vegs"), 1), "pea")
+    expectEqual(obj.read<string>("fruits", 0)!, "apple")
+    expectEqual(obj.read<string>("fruits", 1)!, "banana")
+    expectEqual(obj.read<string>("vegs", 0)!, "carrot")
+    expectEqual(obj.read<string>("vegs", 1)!, "pea")
 }
 
 // ===== Real-world: docker-compose-like YAML =====
@@ -229,14 +201,11 @@ fn test_block_mapping_with_multiple_sequences() throws(YamlError) {
 fn test_docker_compose_like() throws(YamlError) {
     var data = "services:\n  web:\n    image: nginx\n    ports: [80, 443]\n  db:\n    image: postgres\n    ports: [5432]"
     var obj = yaml.parse(data)
-    var svc = getV(obj, "services")
-    var web = getV(svc, "web")
-    expectEqual(getStr(web, "image"), "nginx")
-    expectEqual(atInt(getV(web, "ports"), 0), 80)
-    expectEqual(atInt(getV(web, "ports"), 1), 443)
-    var db = getV(svc, "db")
-    expectEqual(getStr(db, "image"), "postgres")
-    expectEqual(atInt(getV(db, "ports"), 0), 5432)
+    expectEqual(obj.read<string>("services", "web", "image")!, "nginx")
+    expectEqual(obj.read<i64>("services", "web", "ports", 0)!, 80)
+    expectEqual(obj.read<i64>("services", "web", "ports", 1)!, 443)
+    expectEqual(obj.read<string>("services", "db", "image")!, "postgres")
+    expectEqual(obj.read<i64>("services", "db", "ports", 0)!, 5432)
 }
 
 // ===== YAML multiline and special values =====
@@ -245,10 +214,10 @@ fn test_docker_compose_like() throws(YamlError) {
 fn test_yaml_special_values() throws(YamlError) {
     var data = "t1: true\nt2: false\nn1: null\nn2: ~\ni1: 42\nf1: 3.14"
     var obj = yaml.parse(data)
-    expectEqual(getBool(obj, "t1"), true)
-    expectEqual(getBool(obj, "t2"), false)
-    expect(yaml.isNull(getV(obj, "n1")))
-    expect(yaml.isNull(getV(obj, "n2")))
-    expectEqual(getInt(obj, "i1"), 42)
-    expectEqual(getFloat(obj, "f1"), 3.14)
+    expectEqual(obj.read<bool>("t1")!, true)
+    expectEqual(obj.read<bool>("t2")!, false)
+    expect(isNull(obj.read<Value>("n1")!))
+    expect(isNull(obj.read<Value>("n2")!))
+    expectEqual(obj.read<i64>("i1")!, 42)
+    expectEqual(obj.read<f64>("f1")!, 3.14)
 }

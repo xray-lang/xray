@@ -1,0 +1,8 @@
+import { File, IoError, OpenMode } from io
+import { Path } from path
+
+fn example(keep: bool) throws(IoError) {
+    const file = File.open(Path("a.txt"), OpenMode.Truncate)
+    if (!keep) { File.close(move file) }
+    file.writeString("late")
+}

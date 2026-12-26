@@ -13,7 +13,7 @@ static bool rbc_lir_range_emit(RbcLirCompiler *c, const XrLirInstructionView *v)
     if (!rbc_lir_grow(c, &storage, &c->aggregate_operand_capacity,
         c->aggregate_operand_count + v->operand_count, sizeof(*c->aggregate_operands))) return false;
     c->aggregate_operands = storage;
-    XrRbcAggregateAccess access = {.operation=XR_RBC_RANGE_CHECK,
+    XrRbcAggregateAccess access = {.operation=v->operand_count == 2 ? XR_RBC_INDEX_CHECK : XR_RBC_RANGE_CHECK,
         .first=(uint32_t)c->aggregate_operand_count, .count=v->operand_count};
     for (uint32_t n = 0; n < v->operand_count; ++n)
         c->aggregate_operands[c->aggregate_operand_count++] = rbc_lir_array_location(c, v->operands[n]);

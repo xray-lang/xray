@@ -48,7 +48,7 @@ static XR_AINLINE bool rbc_state_scalar_load(XrtValueKind kind, const void *payl
     RBC_STATE_LOAD(XRT_VALUE_U32,uint32_t,(uint64_t)value)
     RBC_STATE_LOAD(XRT_VALUE_F32,uint32_t,(uint64_t)value)
     case XRT_VALUE_RUNE: {
-        uint64_t value;
+        uint32_t value;
         memcpy(&value, payload, sizeof(value));
         if (!xr_text_rune_is_scalar(value)) return false;
         *bits = value;
@@ -76,7 +76,7 @@ static XR_AINLINE bool rbc_state_scalar_store(XrtValueKind kind, uint64_t bits, 
     RBC_STATE_STORE(XRT_VALUE_U16,uint16_t,bits <= UINT16_MAX,(uint16_t)bits)
     RBC_STATE_STORE(XRT_VALUE_U32,uint32_t,bits <= UINT32_MAX,(uint32_t)bits)
     RBC_STATE_STORE(XRT_VALUE_F32,uint32_t,bits <= UINT32_MAX,(uint32_t)bits)
-    RBC_STATE_STORE(XRT_VALUE_RUNE,uint64_t,xr_text_rune_is_scalar(bits),bits)
+    RBC_STATE_STORE(XRT_VALUE_RUNE,uint32_t,xr_text_rune_is_scalar(bits),(uint32_t)bits)
     case XRT_VALUE_I64: case XRT_VALUE_U64: case XRT_VALUE_F64:
         memcpy(payload,&bits,sizeof(bits)); return true;
     default: return false;

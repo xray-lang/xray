@@ -1,13 +1,13 @@
 // pidigits - Exact translation from Lua version
-// Signed BigInt: {sign: 1|-1, digits: [low..high]}
+// Signed LongInt: {sign: 1|-1, digits: [low..high]}
 import os
 
-struct BigInt {
+struct LongInt {
     sign: i64
     digits: Array<i64>
 }
 
-fn bigint(n: i64) -> BigInt {
+fn bigint(n: i64) -> LongInt {
     var remaining = n
     var sign = 1
     var digits: Array<i64> = []
@@ -23,18 +23,18 @@ fn bigint(n: i64) -> BigInt {
             remaining = remaining / 10
         }
     }
-    return BigInt{ sign: sign, digits: digits }
+    return LongInt{ sign: sign, digits: digits }
 }
 
-fn bigint_clone(a: BigInt) -> BigInt {
+fn bigint_clone(a: LongInt) -> LongInt {
     var nd: Array<i64> = []
     for (i in 0..len(a.digits)) {
         nd.push(a.digits[i])
     }
-    return BigInt{ sign: a.sign, digits: nd }
+    return LongInt{ sign: a.sign, digits: nd }
 }
 
-fn normalize(a: move BigInt) -> BigInt {
+fn normalize(a: move LongInt) -> LongInt {
     var result = move a
     var d = result.digits
     while (len(d) > 1 && d[len(d) - 1] == 0) {
@@ -47,7 +47,7 @@ fn normalize(a: move BigInt) -> BigInt {
     return result
 }
 
-fn compare_abs(a: BigInt, b: BigInt) -> i64 {
+fn compare_abs(a: LongInt, b: LongInt) -> i64 {
     const da = ref a.digits
     const db = ref b.digits
     if (len(da) > len(db)) {
@@ -69,7 +69,7 @@ fn compare_abs(a: BigInt, b: BigInt) -> i64 {
     return 0
 }
 
-fn add_abs(a: BigInt, b: BigInt) -> BigInt {
+fn add_abs(a: LongInt, b: LongInt) -> LongInt {
     const da = ref a.digits
     const db = ref b.digits
     var rd: Array<i64> = []
@@ -94,10 +94,10 @@ fn add_abs(a: BigInt, b: BigInt) -> BigInt {
     if (carry > 0) {
         rd.push(carry)
     }
-    return BigInt{ sign: 1, digits: rd }
+    return LongInt{ sign: 1, digits: rd }
 }
 
-fn sub_abs(a: BigInt, b: BigInt) -> BigInt {
+fn sub_abs(a: LongInt, b: LongInt) -> LongInt {
     const da = ref a.digits
     const db = ref b.digits
     var rd: Array<i64> = []
@@ -116,10 +116,10 @@ fn sub_abs(a: BigInt, b: BigInt) -> BigInt {
         }
         rd.push(diff)
     }
-    return normalize(BigInt{ sign: 1, digits: rd })
+    return normalize(LongInt{ sign: 1, digits: rd })
 }
 
-fn bigint_add(a: BigInt, b: BigInt) -> BigInt {
+fn bigint_add(a: LongInt, b: LongInt) -> LongInt {
     if (a.sign == b.sign) {
         var r = add_abs(a, b)
         r.sign = a.sign
@@ -140,7 +140,7 @@ fn bigint_add(a: BigInt, b: BigInt) -> BigInt {
     }
 }
 
-fn bigint_sub(a: BigInt, b: BigInt) -> BigInt {
+fn bigint_sub(a: LongInt, b: LongInt) -> LongInt {
     var nb = bigint_clone(b)
     if (len(b.digits) == 1 && b.digits[0] == 0) {
         nb.sign = 1
@@ -150,7 +150,7 @@ fn bigint_sub(a: BigInt, b: BigInt) -> BigInt {
     return bigint_add(a, nb)
 }
 
-fn bigint_mul_int(a: BigInt, n: i64) -> BigInt {
+fn bigint_mul_int(a: LongInt, n: i64) -> LongInt {
     var factor = n
     if (factor == 0) {
         return bigint(0)
@@ -172,10 +172,10 @@ fn bigint_mul_int(a: BigInt, n: i64) -> BigInt {
         rd.push(carry % 10)
         carry = carry / 10
     }
-    return normalize(BigInt{ sign: rs, digits: rd })
+    return normalize(LongInt{ sign: rs, digits: rd })
 }
 
-fn bigint_div(a: BigInt, b: BigInt) -> BigInt {
+fn bigint_div(a: LongInt, b: LongInt) -> LongInt {
     var rs = a.sign * b.sign
     if (compare_abs(a, b) < 0) {
         return bigint(0)
@@ -185,14 +185,14 @@ fn bigint_div(a: BigInt, b: BigInt) -> BigInt {
     for (i in 0..len(da)) {
         qd.push(0)
     }
-    var rem = BigInt{ sign: 1, digits: [] }
+    var rem = LongInt{ sign: 1, digits: [] }
     for (pos in 0..len(da)) {
         var idx = len(da) - 1 - pos
         var nrd = [da[idx]]
         for (j in 0..len(rem.digits)) {
             nrd.push(rem.digits[j])
         }
-        rem = normalize(BigInt{ sign: 1, digits: nrd })
+        rem = normalize(LongInt{ sign: 1, digits: nrd })
         var q = 0
         while (compare_abs(rem, b) >= 0) {
             rem = sub_abs(rem, b)
@@ -200,10 +200,10 @@ fn bigint_div(a: BigInt, b: BigInt) -> BigInt {
         }
         qd[idx] = q
     }
-    return normalize(BigInt{ sign: rs, digits: qd })
+    return normalize(LongInt{ sign: rs, digits: qd })
 }
 
-fn bigint_to_int(a: BigInt) -> i64 {
+fn bigint_to_int(a: LongInt) -> i64 {
     const d = ref a.digits
     var r = 0
     var base = 1

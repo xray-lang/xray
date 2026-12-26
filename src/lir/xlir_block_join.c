@@ -49,8 +49,8 @@ static bool join_reports_error(const XrLirModule *m, XrLirFunction function, uin
     XrLirBlock block = {m, function.id, id};
     XrLirBlockView body;
     xr_lir_block_view(m, block, &body);
-    XrLirOp op = join_view(m, block, body.instruction_count - 1).op;
-    return op == XR_LIR_PANIC_ERROR || op == XR_LIR_UNCAUGHT_ERROR;
+    const XrLirInstructionView end = join_view(m, block, body.instruction_count - 1);
+    return end.operand_count && (end.op == XR_LIR_PANIC_ERROR || end.op == XR_LIR_UNCAUGHT_ERROR);
 }
 /* Marks the fused blocks and the blocks they absorb or drop; returns how many
  * blocks fuse. */

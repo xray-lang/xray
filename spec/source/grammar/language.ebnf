@@ -372,7 +372,7 @@ ThrowsClause ::= 'throws' ('(' Type ')')?
 
 ReturnType ::= '->' Type | '->' '(' Type (',' Type)+ ')'
 
-Modifier  ::= 'private' | 'protected' | 'static' | 'const'
+Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
               // public visibility is the default; final is only a class prefix
 
 TypeParams ::= '<' TypeParam (',' TypeParam)* ','? '>'
@@ -422,7 +422,7 @@ EnumVariant    ::= Identifier
 
 EnumFieldDecl  ::= Identifier ':' Type
 
-EnumMethod     ::= ('ref' | 'move')? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+EnumMethod     ::= 'ref'? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
                  | 'static' ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
 
 BackingValue   ::= IntLiteral | FloatLiteral | StringLiteral | BoolLiteral

@@ -537,10 +537,10 @@ static const XlspSymbolInfo g_xlsp_stdlib_os_symbols[] = {
 
 // parallel module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_parallel_symbols[] = {
-    {"forEach", XLSP_SYM_FUNCTION, "fn(range: Range, body: nosuspend fn(i64), options?: Options) throws(ParallelError): ()", "", NULL, 0},
-    {"map", XLSP_SYM_FUNCTION, "fn(range: Range, body: nosuspend fn(i64) -> T, options?: Options) throws(ParallelError): Array<T>", "", NULL, 0},
-    {"mapInto", XLSP_SYM_FUNCTION, "fn(range: Range, output: ref Array<T>, body: nosuspend fn(i64) -> T, options?: Options) throws(ParallelError): ()", "", NULL, 0},
-    {"reduce", XLSP_SYM_FUNCTION, "fn(range: Range, initial: move A, body: nosuspend fn(i64) -> A, combine: nosuspend fn(A, A) -> A, options?: Options) throws(ParallelError): A", "", NULL, 0},
+    {"forEach", XLSP_SYM_FUNCTION, "fn(range: Range<i64>, body: nosuspend fn(i64), options?: Options) throws(ParallelError): ()", "", NULL, 0},
+    {"map", XLSP_SYM_FUNCTION, "fn(range: Range<i64>, body: nosuspend fn(i64) -> T, options?: Options) throws(ParallelError): Array<T>", "", NULL, 0},
+    {"mapInto", XLSP_SYM_FUNCTION, "fn(range: Range<i64>, output: ref Array<T>, body: nosuspend fn(i64) -> T, options?: Options) throws(ParallelError): ()", "", NULL, 0},
+    {"reduce", XLSP_SYM_FUNCTION, "fn(range: Range<i64>, initial: move A, body: nosuspend fn(i64) -> A, combine: nosuspend fn(A, A) -> A, options?: Options) throws(ParallelError): A", "", NULL, 0},
     {"ParallelError", XLSP_SYM_CLASS, "type ParallelError", "Enum type", NULL, 0},
     {"Options", XLSP_SYM_CLASS, "type Options", "Class type", NULL, 0},
     {"Plan", XLSP_SYM_CLASS, "type Plan", "Class type", NULL, 0},
@@ -638,8 +638,8 @@ static const XlspSymbolInfo g_xlsp_stdlib_time_symbols[] = {
 
 // toml module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_toml_symbols[] = {
-    {"parse", XLSP_SYM_FUNCTION, "fn(text: string) throws(TomlError): Value", "Read one TOML 1.0 document and raise its first mistake.", NULL, 0},
-    {"parseReport", XLSP_SYM_FUNCTION, "fn(text: string): Report", "Read a document, record each mistake and go on with the next", NULL, 0},
+    {"parse", XLSP_SYM_FUNCTION, "fn(text: string, maxDepth?: i64) throws(TomlError): Value", "Read one TOML 1.0 document and raise its first mistake. At most", NULL, 0},
+    {"parseReport", XLSP_SYM_FUNCTION, "fn(text: string, maxDepth?: i64): Report", "Read a document, record each mistake and go on with the next", NULL, 0},
     {"stringify", XLSP_SYM_FUNCTION, "fn(value: Value) throws(TomlError): string", "Write a table as a document that parse accepts.", NULL, 0},
     {"value", XLSP_SYM_FUNCTION, "fn(from: T): Value", "The TOML value of a plain one. An array becomes an array, and a map", NULL, 0},
     {"Problem", XLSP_SYM_CLASS, "type Problem", "What is wrong with a document, or with a value to be written.", NULL, 0},
@@ -738,45 +738,21 @@ static const XlspSymbolInfo g_xlsp_stdlib_xml_symbols[] = {
 
 // yaml module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_yaml_symbols[] = {
-    {"isNull", XLSP_SYM_FUNCTION, "fn(value: YamlValue): bool", "", NULL, 0},
-    {"asBool", XLSP_SYM_FUNCTION, "fn(value: YamlValue): bool?", "", NULL, 0},
-    {"asInt", XLSP_SYM_FUNCTION, "fn(value: YamlValue): i64?", "", NULL, 0},
-    {"asFloat", XLSP_SYM_FUNCTION, "fn(value: YamlValue): f64?", "", NULL, 0},
-    {"asString", XLSP_SYM_FUNCTION, "fn(value: YamlValue): string?", "", NULL, 0},
-    {"asBinary", XLSP_SYM_FUNCTION, "fn(value: YamlValue): Array<u8>?", "", NULL, 0},
-    {"asSequence", XLSP_SYM_FUNCTION, "fn(value: YamlValue): Array<YamlValue>?", "", NULL, 0},
-    {"asTag", XLSP_SYM_FUNCTION, "fn(value: YamlValue): YamlTag?", "", NULL, 0},
-    {"taggedContent", XLSP_SYM_FUNCTION, "fn(value: YamlValue): YamlValue?", "", NULL, 0},
-    {"asAlias", XLSP_SYM_FUNCTION, "fn(value: YamlValue): YamlAnchor?", "", NULL, 0},
-    {"get", XLSP_SYM_FUNCTION, "fn(value: YamlValue, key: string): YamlValue?", "", NULL, 0},
-    {"at", XLSP_SYM_FUNCTION, "fn(value: YamlValue, index: i64): YamlValue?", "", NULL, 0},
-    {"length", XLSP_SYM_FUNCTION, "fn(value: YamlValue): i64", "", NULL, 0},
-    {"keys", XLSP_SYM_FUNCTION, "fn(value: YamlValue): Array<string>", "", NULL, 0},
-    {"nullValue", XLSP_SYM_FUNCTION, "fn(): YamlValue", "", NULL, 0},
-    {"boolValue", XLSP_SYM_FUNCTION, "fn(value: bool): YamlValue", "", NULL, 0},
-    {"intValue", XLSP_SYM_FUNCTION, "fn(value: i64): YamlValue", "", NULL, 0},
-    {"floatValue", XLSP_SYM_FUNCTION, "fn(value: f64): YamlValue", "", NULL, 0},
-    {"stringValue", XLSP_SYM_FUNCTION, "fn(value: string): YamlValue", "", NULL, 0},
-    {"binaryValue", XLSP_SYM_FUNCTION, "fn(value: move Array<u8>): YamlValue", "", NULL, 0},
-    {"sequenceValue", XLSP_SYM_FUNCTION, "fn(items: move Array<YamlValue>): YamlValue", "", NULL, 0},
-    {"mappingValue", XLSP_SYM_FUNCTION, "fn(keys: move Array<string>, values: move Array<YamlValue>): YamlValue?", "", NULL, 0},
-    {"taggedValue", XLSP_SYM_FUNCTION, "fn(tag: YamlTag, value: move YamlValue): YamlValue", "", NULL, 0},
-    {"aliasValue", XLSP_SYM_FUNCTION, "fn(name: string): YamlValue", "", NULL, 0},
-    {"parse", XLSP_SYM_FUNCTION, "fn(data: string) throws(YamlError): YamlValue", "", NULL, 0},
-    {"parseReport", XLSP_SYM_FUNCTION, "fn(data: string): YamlParseReport", "", NULL, 0},
-    {"parseAll", XLSP_SYM_FUNCTION, "fn(data: string) throws(YamlError): Array<YamlValue>", "", NULL, 0},
-    {"parseFile", XLSP_SYM_FUNCTION, "fn(path: Path) throws(YamlError): YamlValue", "", NULL, 0},
-    {"stringify", XLSP_SYM_FUNCTION, "fn(value: YamlValue, indent?: i64) throws(YamlError): string", "", NULL, 0},
-    {"writeFile", XLSP_SYM_FUNCTION, "fn(path: Path, value: YamlValue) throws(IoError | YamlError): ()", "", NULL, 0},
-    {"YamlAnchor", XLSP_SYM_CLASS, "type YamlAnchor", "Class type", NULL, 0},
-    {"YamlTag", XLSP_SYM_CLASS, "type YamlTag", "Class type", NULL, 0},
-    {"YamlValue", XLSP_SYM_CLASS, "type YamlValue", "Enum type", NULL, 0},
-    {"YamlErrorKind", XLSP_SYM_CLASS, "type YamlErrorKind", "Enum type", NULL, 0},
-    {"YamlDiagnostic", XLSP_SYM_CLASS, "type YamlDiagnostic", "Class type", NULL, 0},
-    {"YamlError", XLSP_SYM_CLASS, "type YamlError", "Enum type", NULL, 0},
-    {"YamlParseReport", XLSP_SYM_CLASS, "type YamlParseReport", "Class type", NULL, 0},
+    {"parse", XLSP_SYM_FUNCTION, "fn(text: string, maxDepth?: i64) throws(YamlError): Value", "Read a text that holds one document and raise its first mistake. A", NULL, 0},
+    {"parseReport", XLSP_SYM_FUNCTION, "fn(text: string, maxDepth?: i64): Report", "Read a document, record each mistake, step over it and go on.", NULL, 0},
+    {"parseAll", XLSP_SYM_FUNCTION, "fn(text: string, maxDepth?: i64) throws(YamlError): Array<Value>", "Read every document of a stream and raise the first mistake.", NULL, 0},
+    {"stringify", XLSP_SYM_FUNCTION, "fn(value: Value, indent?: i64) throws(YamlError): string", "Write a value as one document.", NULL, 0},
+    {"value", XLSP_SYM_FUNCTION, "fn(from: T): Value", "The YAML value of a plain one. An array becomes a sequence, bytes a", NULL, 0},
+    {"Problem", XLSP_SYM_CLASS, "type Problem", "What is wrong with a document, or with a value to be written.", NULL, 0},
+    {"YamlError", XLSP_SYM_CLASS, "type YamlError", "The first mistake in a document. Lines and columns count from 1,", NULL, 0},
+    {"YamlPathError", XLSP_SYM_CLASS, "type YamlPathError", "Nothing stands at a path, or a value of another type does.", NULL, 0},
+    {"Diagnostic", XLSP_SYM_CLASS, "type Diagnostic", "One mistake that parseReport found. The fields are those of", NULL, 0},
+    {"Report", XLSP_SYM_CLASS, "type Report", "What is left of a document without its mistakes, and every mistake.", NULL, 0},
+    {"Anchor", XLSP_SYM_CLASS, "type Anchor", "The name that an alias refers to.", NULL, 0},
+    {"Tag", XLSP_SYM_CLASS, "type Tag", "The two parts of a tag such as !custom: the handle ! and the suffix.", NULL, 0},
+    {"Value", XLSP_SYM_CLASS, "type Value", "One value of a document. A path names it from the root: a string", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_YAML_SYMBOL_COUNT 37
+#define GEN_XLSP_STDLIB_YAML_SYMBOL_COUNT 13
 
 static const XlspModuleInfo g_xlsp_stdlib_modules[] = {
     {"Coro", "Coro standard library module", g_xlsp_stdlib_coro_symbols, GEN_XLSP_STDLIB_CORO_SYMBOL_COUNT},

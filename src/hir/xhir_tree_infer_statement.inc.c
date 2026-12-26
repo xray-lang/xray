@@ -140,12 +140,13 @@ static void throws(HirTyper *t, XrHirTypeId error) {
 }
 
 /* Reads a body in a place of its own and tells what it was like there. */
-static HirPlace visit_body(HirTyper *t, XrHirId region, XrHirId body, XrHirTypeId result, XrHirTypeId yielded) {
+static HirPlace visit_body(HirTyper *t, XrHirId region, XrHirId body, XrHirTypeId result, XrHirTypeId yielded,
+    uint32_t facts) {
     HirPlace outer = t->here;
     uint32_t mark = t->fact_count;
     t->here = (HirPlace){.module = outer.module, .owner = outer.owner, .region = region,
         .region_last = last_inside(t, region), .result = result, .yielded = yielded, .returned = HIR_FREE,
-        .thrown = scalar(XR_XIR_NEVER)};
+        .thrown = scalar(XR_XIR_NEVER), .facts = facts};
     visit(t, body);
     HirPlace inner = t->here;
     t->here = outer;
@@ -170,7 +171,7 @@ static HirPlace visit_function(HirTyper *t, XrHirId node, XrHirTypeId result) {
     (void)infer_child(t, node, 1, HIR_FREE);
     t->here = outer;
     t->here.owner = node_at(t, node)->data;
-    HirPlace inner = visit_body(t, node, child_of(t, node, 0), generates ? 0 : result, yielded);
+    HirPlace inner = visit_body(t, node, child_of(t, node, 0), generates ? 0 : result, yielded, 0);
     t->here.owner = outer.owner;
     return inner;
 }
@@ -263,7 +264,7 @@ static void iterated_types(HirTyper *t, XrHirTypeId collection, bool pair, XrHir
         if (node->kind == XR_XIR_TYPE_RECEIVER) /* each turn receives */
             (void)prelude_type(t, "Recv", &element, 1);
     } else if (is_range(t, collection)) {
-        element = scalar(XR_XIR_I64);
+        element = range_element(t, collection);
     } else if (node && node->kind == XR_XIR_TYPE_NOMINAL) {
         XrHirDefId method = find_member(t, xr_hir_pool_definition(t->tree, collection),
             xr_hir_tree_intern(t->tree, "iterator", 8));
@@ -285,8 +286,7 @@ static void visit_for_in(HirTyper *t, XrHirId node) {
     XrHirId range = node_at(t, child_of(t, node, 2))->kind == XR_HIR_NODE_RANGE ? child_of(t, node, 2) : 0;
     XrHirTypeId first, second;
     if (range) { /* counts by itself, without a Range value */
-        infer_children(t, range, 0, scalar(XR_XIR_I64));
-        second = scalar(XR_XIR_I64);
+        second = infer_ends(t, range, 0);
         first = node_at(t, node)->flags & XR_HIR_FLAG_PAIR ? 0 : second;
     } else {
         iterated_types(t, infer_child(t, node, 2, HIR_FREE), node_at(t, node)->flags & XR_HIR_FLAG_PAIR, &first,
@@ -567,7 +567,12 @@ static void visit(HirTyper *t, XrHirId node) {
     case XR_HIR_NODE_TASK_SCOPE: visit_task_scope(t, node); break;
     case XR_HIR_NODE_SELECT: visit_select(t, node); break;
     case XR_HIR_NODE_DESTRUCTURE: visit_destructure(t, node); break;
-    case XR_HIR_NODE_DEFER: (void)visit_body(t, node, child_of(t, node, 0), 0, 0); break;
+    case XR_HIR_NODE_DEFER: {
+        uint32_t mark = t->fact_count;
+        (void)visit_body(t, node, child_of(t, node, 0), 0, 0, lasting_facts(t));
+        t->fact_count = mark;
+        break;
+    }
     case XR_HIR_NODE_FUNCTION: visit_declared_function(t, node); break;
     case XR_HIR_NODE_MEMBER: (void)initial_error(t, row.data); break;
     case XR_HIR_NODE_TYPE:

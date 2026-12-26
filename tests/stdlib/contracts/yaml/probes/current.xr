@@ -7,10 +7,8 @@ fn emit(name: string, ok: bool) {
 
 fn runContract() {
     const doc = try! yaml.parse("name: xray\nversion: 2\nactive: true\nitems: [one, two]")
-    const valuesOk = yaml.asString(yaml.get(doc, "name")!)! == "xray" &&
-        yaml.asInt(yaml.get(doc, "version")!)! == 2 &&
-        yaml.asBool(yaml.get(doc, "active")!)! &&
-        yaml.asString(yaml.at(yaml.get(doc, "items")!, 1)!)! == "two"
+    const valuesOk = doc.read<string>("name") == "xray" && doc.read<i64>("version") == 2 &&
+        doc.read<bool>("active")! && doc.read<string>("items", 1) == "two"
     emit("yaml-value-domain", valuesOk)
     var rejected = false
     try {
@@ -19,11 +17,9 @@ fn runContract() {
         rejected = true
     }
     emit("typed-parse-errors", rejected)
-    const mapping = yaml.mappingValue(["name", "version"],
-        [yaml.stringValue("xray"), yaml.intValue(2)])!
+    const mapping = yaml.value({ "name": yaml.value("xray"), "version": yaml.value(2) })
     const round = try! yaml.parse(try! yaml.stringify(mapping))
-    emit("stringify-roundtrip", yaml.asString(yaml.get(round, "name")!)! == "xray" &&
-        yaml.asInt(yaml.get(round, "version")!)! == 2)
+    emit("stringify-roundtrip", round.read<string>("name") == "xray" && round.read<i64>("version") == 2)
 }
 
 runContract()

@@ -1,0 +1,13 @@
+// An open file has one owner, and closing it takes it from there.
+import { File, IoError } from io
+import { Path } from path
+
+const shared = try! File.open(Path("shared.txt"))
+fn finish(file: File) throws(IoError) { File.close(move file) }
+fn example() throws(IoError) {
+    const file = File.open(Path("a.txt"))
+    const again = file
+    File.close(file)
+    File.close(move shared)
+    file.close()
+}

@@ -48,7 +48,6 @@ basic/numeric_neg_owner	stale-source	E0355: this integer method does not take th
 basic/pod_slice_owner	stale-source	E0380: a value of this type has no such member: `copyFrom`
 basic/pod_slice_view_owner	stale-source	E0380: a value of this type has no such member: `asBytes`
 basic/pod_slice_view_owner_alignment	stale-source	E0380: a value of this type has no such member: `asBytes`
-basic/range_owner	compiler-gap	INDEX_CHECK is not supported by LIR lowering yet
 basic/script_info	stale-source	E0351: there is no value with this name here: `__file__`
 basic/span_static_surface	stale-source	E0323: `for` cannot go through a value of this type
 basic/string_utf8_conversion	stale-source	E0351: there is no type with this name here: `StringSliceError`

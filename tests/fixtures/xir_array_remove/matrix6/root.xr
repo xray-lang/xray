@@ -1,9 +1,9 @@
 import "./producer" as producer
-struct Array<T: Copyable>{
+struct Holder<T: Copyable>{
     value:T
     init(value:move T){this.value=copy value}
     pop()->T{return copy this.value}
     shift()->T{return copy this.value}
 }
-export fn case0()->i64{const value=Array<i64>{value:7};return value.pop()+value.shift()+producer.identity<i64>(2)}
-export fn case1()->bool{const value=Array<bool>{value:true};return value.pop()&&value.shift()&&producer.identity<bool>(true)}
+export fn case0()->i64{const value=Holder<i64>{value:7};return value.pop()+value.shift()+producer.identity<i64>(2)}
+export fn case1()->bool{const value=Holder<bool>{value:true};return value.pop()&&value.shift()&&producer.identity<bool>(true)}

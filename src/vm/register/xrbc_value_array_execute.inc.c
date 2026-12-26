@@ -75,7 +75,7 @@ static XrtManagedStatus rbc_value_array_item(XrRbcStack *stack,RbcValueActivatio
 }
 static XrtManagedStatus rbc_value_array_new(XrRbcStack *stack,RbcValueActivation *activation,
     XrRbcValueAccess access,const XrtBackingTypes *types,XrtBackingArrayKind kind) {
-    size_t stride=kind==XRT_BACKING_ARRAY_RUNE ? sizeof(uint64_t) : xrt_backing_array_stride(kind);
+    size_t stride=xrt_backing_array_stride(kind);
     if (access.count>activation->snapshot_capacity/stride) return XRT_MANAGED_ARGUMENT;
     for (uint32_t p=0;p<access.count;++p) {
         XrtArrayItem item;

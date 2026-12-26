@@ -316,7 +316,7 @@ def parse_exported_names(text: str) -> list[str]:
     recognized.
     """
     pattern = re.compile(
-        r"(?m)^export\s+(?:(?:final|packed|unsafe|nosuspend)\s+)*"
+        r"(?m)^export\s+(?:(?:final|move|packed|unsafe|nosuspend)\s+)*"
         r"(?:fn|class|struct|union|interface|enum|type|const|shared)\s+"
         r"([A-Za-z_][A-Za-z0-9_]*)"
     )
@@ -331,7 +331,7 @@ def decode_c_string(raw: str) -> str:
 
 
 CLASS_RE = re.compile(
-    r"(?m)^(?:@[A-Za-z_][^\n]*\n)*(?:export\s+)?(?:(?:final|packed)\s+)?"
+    r"(?m)^(?:@[A-Za-z_][^\n]*\n)*(?:export\s+)?(?:(?:final|move|packed)\s+)*"
     r"(?:class|struct|union|interface)\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?"
     r"(?:\s+align\s*\([^\n)]*\))?"
     r"(?:\s+extends\s+[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)?"

@@ -19,7 +19,7 @@ fn direct(bytes: Array<u8>) {
     const file = try! File.open(path.Path(FULL), OpenMode.Append)
     try { file.write(bytes[:]) } catch (e: IoError) { refused = e }
     report("write", refused)
-    try! file.close()
+    try! File.close(move file)
 }
 
 fn buffered(bytes: Array<u8>, flush: bool) {

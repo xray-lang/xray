@@ -364,7 +364,8 @@ XR_RBC_CASE(RUNE_IS_WHITESPACE) {
 }
 XR_RBC_CASE(FTOI) {
     uint64_t source = XR_RBC_REG(XR_RBC_B());
-    XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_f64_to_i64(xrt_exec_current(), source, XR_RBC_SOURCE());
+    XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_f64_to_integer(xrt_exec_current(), source,
+        XR_RBC_C() & ~XR_RBC_SIGNED_INTEGER, XR_RBC_C() & XR_RBC_SIGNED_INTEGER, XR_RBC_SOURCE());
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(DIV)
@@ -714,6 +715,9 @@ XR_RBC_CASE(FAIL_RETURN) {
     stack->spill_count = frame->spill_base;
     --stack->depth;
     return rbc_failure_pending;
+}
+XR_RBC_CASE(MATCH_FAIL) {
+    XR_RBC_ARITHMETIC_FAULT(XR_ERR_MATCH_FAILURE, XR_RBC_SOURCE());
 }
 XR_RBC_CASE(CANCEL_MASK) {
     XR_RBC_REG(XR_RBC_A()) = xrt_native_task_mask_cleanup();

@@ -159,4 +159,9 @@
     "a defer body must not let errors escape (spec 8.3.1); this is not catchable"
 #define XR_ERROR_CORE_NO_MESSAGE_MSG "<no message>"
 
+/* What an index went past, for a panic that names the index and the length. */
+typedef enum XrPanicBounds {
+    XR_PANIC_BOUNDS_NONE, XR_PANIC_BOUNDS_ARRAY, XR_PANIC_BOUNDS_RANGE
+} XrPanicBounds;
+
 #endif  // XR_ERROR_MESSAGES_H

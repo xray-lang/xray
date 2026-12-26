@@ -6,5 +6,5 @@ string
 Array
 Map
 Set
-Range
+Range<i64>
 string

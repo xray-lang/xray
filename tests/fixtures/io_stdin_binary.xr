@@ -1,9 +1,14 @@
 import io
-const file = io.File.stdin()
-const first = try! file.read(3)
-const second = try! file.read(3)
-const third = try! file.read(3)
-print(len(first) == 3 && first[0] == 0 && first[2] == 255)
-print(len(second) == 2 && second[0] == 65 && second[1] == 10)
-print(len(third) == 0)
-try! file.close()
+
+fn main() throws(io.IoError) {
+    const file = io.File.stdin()
+    const first = file.read(3)
+    const second = file.read(3)
+    const third = file.read(3)
+    print(len(first) == 3 && first[0] == 0 && first[2] == 255)
+    print(len(second) == 2 && second[0] == 65 && second[1] == 10)
+    print(len(third) == 0)
+    io.File.close(move file)
+}
+
+try! main()

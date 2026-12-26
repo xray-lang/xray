@@ -1,0 +1,36 @@
+// A conversion of a floating number to an integer drops the fraction, and it
+// panics when what is left is not a value of the integer type.
+fn eight(x: f64) -> string { return "${x as i8} ${x as u8}" }
+fn signed(x: f64) -> string { return "${x as i8} ${x as i16} ${x as i32} ${x as i64}" }
+fn unsigned(x: f64) -> string { return "${x as u8} ${x as u16} ${x as u32} ${x as u64}" }
+fn single(x: f32) -> string { return "${x as i8} ${x as u8} ${x as i32} ${x as u64}" }
+
+print(eight(0.0 - 0.9))
+print(eight(127.99))
+print(signed(0.0 - 128.99))
+print(signed(127.5))
+print(unsigned(0.0 - 0.999))
+print(unsigned(255.999))
+print(single(126.75))
+
+fn i16Of(x: f64) -> i16 { return x as i16 }
+fn u16Of(x: f64) -> u16 { return x as u16 }
+fn i32Of(x: f64) -> i32 { return x as i32 }
+fn u32Of(x: f64) -> u32 { return x as u32 }
+fn i64Of(x: f64) -> i64 { return x as i64 }
+fn u64Of(x: f64) -> u64 { return x as u64 }
+print(i16Of(32767.9), i16Of(-32768.9))
+print(u16Of(65535.9), u16Of(-0.5))
+print(i32Of(2147483647.9), i32Of(-2147483648.9))
+print(u32Of(4294967295.9), u32Of(-0.5))
+print(i64Of(9223372036854774784.0), i64Of(-9223372036854775808.0))
+print(u64Of(18446744073709549568.0), u64Of(9223372036854775808.0))
+
+// A conversion to the type that the value has already.
+fn same(x: f32, y: f64) -> string { return "${x as f32} ${y as f64}" }
+print(same(1.5, 2.25))
+
+// Numbers of a buffer that come from a calculation.
+var levels: Array<u8> = []
+for (i in 0..5) { levels.push((i as f64 * 63.75) as u8) }
+print(levels)

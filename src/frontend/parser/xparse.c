@@ -386,6 +386,29 @@ bool xr_parser_check_move_type(Parser *parser) {
            next.type == TK_INTERFACE || next.type == TK_UNION || next.type == TK_PACKED;
 }
 
+/* The word in front of a method that says what it does with the value it is
+ * called on. Only `ref` is one. A call would not show that a method takes the
+ * value away, so what does that is a `move` parameter. In front of a parameter
+ * list or a field type both words are ordinary names. */
+XrParamMode xr_parser_take_receiver_mode(Parser *parser, XrNameSpan *span) {
+    if (!xr_parser_healthy(parser)) return XR_PARAM_READ;
+    const bool takes = xr_parser_check(parser, TK_MOVE) || xr_parser_check_name(parser, "move");
+    if (!takes && !xr_parser_check(parser, TK_REF) && !xr_parser_check_name(parser, "ref")) return XR_PARAM_READ;
+    Scanner lookahead;
+    if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner,
+                              sizeof(lookahead)) != XR_COMPILE_RESOURCE_OK) return XR_PARAM_READ;
+    lookahead.collect_trivia = false;
+    const Token next = xr_scanner_scan(&lookahead);
+    if (!xr_parser_healthy(parser) || next.type == TK_LPAREN || next.type == TK_LT || next.type == TK_COLON ||
+        next.type == TK_ASSIGN) return XR_PARAM_READ;
+    xr_parser_advance(parser);
+    *span = (XrNameSpan){parser->previous.line, parser->previous.column};
+    if (!takes) return XR_PARAM_REF;
+    xr_parser_error_at_previous(parser, "a method cannot take over the value it is called on; declare a function or a "
+                                        "static method with a `move` parameter, and call it as `Builder.finish(move builder)`");
+    return XR_PARAM_READ;
+}
+
 bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers) {
     while (!xr_parser_check(parser, TK_FN)) {
         bool is_unsafe = xr_parser_check(parser, TK_UNSAFE);
@@ -1875,8 +1898,9 @@ static AstNode *parse_assignment(Parser *parser, AstNode *left) {
     int column = left->column;
 
     // Variable assignment: x = 10
-    if (left->type == AST_VARIABLE) {
-        char *name = ast_strdup(parser->compiler_session, left->as.variable.name);
+    /* `this = v` puts another value where the receiver of a `ref` method is. */
+    if (left->type == AST_VARIABLE || left->type == AST_THIS_EXPR) {
+        char *name = ast_strdup(parser->compiler_session, left->type == AST_VARIABLE ? left->as.variable.name : "this");
         if (!xr_parser_healthy(parser)) return NULL;
         AstNode *value = xr_parse_expression(parser);
         if (!xr_parser_healthy(parser)) return NULL;

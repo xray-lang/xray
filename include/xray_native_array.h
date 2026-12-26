@@ -66,7 +66,7 @@ static inline XrtValueKind xrt_backing_array_element_kind(XrtBackingArrayKind ki
 typedef struct XrtArrayItem {
     XrtBackingArrayKind kind;
     /* Bool and u8 share the byte lane. Only 0 and 1 are Bool values. */
-    union { int64_t i64; XrtStringBacking *string; const XrtManagedHeader *bytes; uint8_t u8; uint32_t u32; uint64_t u64, rune; double f64;
+    union { int64_t i64; XrtStringBacking *string; const XrtManagedHeader *bytes; uint8_t u8; uint32_t u32, rune; uint64_t u64; double f64;
         int8_t i8; int16_t i16; uint16_t u16; int32_t i32; float f32; } value;
 } XrtArrayItem;
 typedef enum XrtArrayUpdateKind {
@@ -129,8 +129,7 @@ extern "C" {
 /* These receivers consume compiler-admitted live borrows of the exact kind.
  * They neither validate arbitrary C pointers nor grant mutation authority.
  * Input values have their exact scalar array type, or XrtStringBacking *const[].
- * Bool inputs use canonical uint8_t values. Rune inputs use uint64_t lanes that
- * are checked before they are stored as compact uint32_t Unicode scalars.
+ * Bool inputs use canonical uint8_t values. Rune inputs are Unicode scalars.
  * Sources and RHS borrows remain live until return. Constructors return the
  * new owner for the caller to store; a failure records its status on the
  * execution and returns NULL after retiring the pending construction. */

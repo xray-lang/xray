@@ -26,7 +26,6 @@ order: 015
 | `saturatingAdd(other)` / `saturatingSub(other)` / `saturatingMul(other)` | `(Self) -> Self` | 溢出饱和到该类型的边界 |
 | `wrappingAdd(other)` / `wrappingSub(other)` / `wrappingMul(other)` | `(Self) -> Self` | 显式二补码环绕 |
 | `overflowingAdd(other)` / `overflowingSub(other)` / `overflowingMul(other)` | `(Self) -> (Self, bool)` | 环绕后的值，以及是否溢出 |
-| `addOverflows(other)` / `subOverflows(other)` / `mulOverflows(other)` | `(i64) -> bool` | 仅报告有符号溢出（要结果用 `checked*`） |
 | `popcount()` | `() -> i64` | 二补码位表示中置位的个数 |
 | `leadingZeros()` / `trailingZeros()` | `() -> i64` | 前导/后缀零比特数（`0` 返回 `64`） |
 | `byteswap()` | `() -> Self` | 反转字节序 |
@@ -120,7 +119,7 @@ string 不支持整数下标或 slice operator；显式使用 `s.runes().nth(i)`
 
 只读 get 与索引读取遵循 §3.0 的值 receiver 快照规则：先取得 Array 逻辑快照，再求 index；不能因 index 中的改绑而晚读当前值。ref set/push 则先绑定根 place 一次，全部实参求值完成后才对 binding 的当前值建立独占访问，执行边界检查、分离、写入和回写。实参改绑同一 root 时，操作作用于新值；set 按新长度检查。`a.push(a[0])` 合法，元素结果必须在 push 前独立持有。失败不发布部分数组或改变提交前的逻辑值；已经完成的实参副作用和改绑不回滚。
 
-普通 read 参数不能成为这些 ref 方法的可写 receiver；可复制 Array 不声明 move receiver，pop 删除元素也不消费整个 Array。下表的 ref 是声明模式，dot-call 仍写 `a.push(x)`。纯索引 GET-place 的快照消除及瞬时 retain/copy/drop 必须遵守 §3.0 的错误保持要求，不能以共享 backing 的唯一性猜测绕过访问权限。
+普通 read 参数不能成为这些 ref 方法的可写 receiver；pop 删除元素，不消费整个 Array。下表的 ref 是声明模式，dot-call 仍写 `a.push(x)`。纯索引 GET-place 的快照消除及瞬时 retain/copy/drop 必须遵守 §3.0 的错误保持要求，不能以共享 backing 的唯一性猜测绕过访问权限。
 
 <!-- xr-source:example array-ref-current-binding -->
 ```xray @id=array-ref-current-binding
@@ -211,7 +210,7 @@ fill使用严格半开区间 `[start,end)`，必须 `0≤start≤end≤L`；不�
 |--|--|
 | `len(arr)` | `i64` 全局查询 |
 | `capacity` / `arr[i]` / `arr[i] = v` | 只读容量查询、只读索引与可写 place 赋值；get 为只读，set 为 ref |
-| `ref push(x)` / `ref pop()` | 尾部增删；pop 不是 move receiver |
+| `ref push(x)` / `ref pop()` | 尾部增删 |
 | `ref shift()` / `ref unshift(x)` | 头部增删 |
 | `concat(...arrays)` | 只读 receiver，产生拼接结果 |
 | `indexOf(x)` / `contains(x)` | 只读查询 |
@@ -327,17 +326,17 @@ try! JSON.set(payload, path, "Ada", true)
 
 JSON 标量 `null`、`bool`、`i64`、`f64`、`string` 可在有明确 `JSON.Value` 目标时隐式 widening；struct、数组和其他复合值仍通过 `JSON.value(...)` 显式编码。`{"name": "alice"}` 是 Map 字面量；在 `JSON.Object` 上下文中，键为 string，值按现有标量规则进入 JSON.Value。固定字段的类型化解码目标使用 struct。
 
-### 14.12 `Range`
+### 14.12 `Range<T>`
 
-`a..b` 是半开区间 `[a, b)`，`a..=b` 是闭区间 `[a, b]`；两种范围都可用于表达式、`for-in` 和 `match` 范围模式。
+`a..b` 是半开区间 `[a, b)`，`a..=b` 是闭区间 `[a, b]`；两种范围都可用于表达式、`for-in` 和 `match` 范围模式。`T` 是八种定宽整数之一，两端如何决定它见 §3.9。
 
-也可调用 `Range(start: i64, end: i64, inclusive: bool)`；三个参数都必填，没有默认值或步长参数。`inclusive` 为 `false` 时是半开区间，为 `true` 时是闭区间；内部步长固定为 1。`start`、`end` 公开只读；起点大于终点时仍为空范围。
+也可调用 `Range<T>(start: T, end: T, inclusive: bool)`；三个参数都必填，没有默认值或步长参数。`inclusive` 为 `false` 时是半开区间，为 `true` 时是闭区间；步长总是 1。`start`、`end` 公开只读；起点大于终点时仍为空范围。
 
 | 成员 | 说明 |
 |--|--|
 | `start` / `end` | 起点与声明的终点 |
 | `contains(x)` | 按半开或闭区间语义判断 `x` 是否在范围内 |
-| `toArray()` | 按迭代顺序生成独立的 `Array<i64>` |
+| `toArray()` | 按迭代顺序生成独立的 `Array<T>` |
 | `toString()` | 返回 `a..b` 或 `a..=b` 形式的字符串 |
 | `iterator()` | 迭代协议；惰性产出与 `toArray()` 相同的元素序列 |
 | `count()` / `len(range)` | 返回范围中的元素数量 |
@@ -456,7 +455,6 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 | `saturatingAdd(other)` / `saturatingSub(other)` / `saturatingMul(other)` | `(Self) -> Self` | clamps overflow to the boundary of the type |
 | `wrappingAdd(other)` / `wrappingSub(other)` / `wrappingMul(other)` | `(Self) -> Self` | explicit two's-complement wrap |
 | `overflowingAdd(other)` / `overflowingSub(other)` / `overflowingMul(other)` | `(Self) -> (Self, bool)` | the wrapped value, and whether it overflowed |
-| `addOverflows(other)` / `subOverflows(other)` / `mulOverflows(other)` | `(i64) -> bool` | reports signed overflow only (use `checked*` for the value) |
 | `popcount()` | `() -> i64` | number of set bits in the two's-complement representation |
 | `leadingZeros()` / `trailingZeros()` | `() -> i64` | leading/trailing zero bit count (`0` yields `64`) |
 | `byteswap()` | `() -> Self` | reverses the byte order |
@@ -554,7 +552,7 @@ The first owned-array execution subset freezes `len(array: Array<T>) -> i64`, re
 
 Read-only get and indexing follow the value-receiver snapshot rule in §3.0: take the Array logical snapshot before evaluating index; an index that rebinds the variable cannot cause a late read of its current value. Ref set/push instead bind the root place once. Only after all arguments finish do they establish exclusive access to the binding's current value, check bounds, detach, mutate and write back. If an argument rebinds that root, the operation applies to the new value; set checks its new length. `a.push(a[0])` is valid and independently owns its element result before push. Failure publishes no partial array and preserves the pre-commit logical value; earlier argument effects and rebinding are not rolled back.
 
-An ordinary read parameter cannot be a writable receiver for these ref methods. Copyable Array has no move receiver; pop removes an element without consuming the whole Array. Ref in the table is a declaration mode: the dot call remains `a.push(x)`. Pure-index GET-place snapshot elimination and transient retain/copy/drop must preserve failures as required by §3.0; backing uniqueness never bypasses access permissions.
+An ordinary read parameter cannot be a writable receiver for these ref methods. pop removes an element without consuming the whole Array. Ref in the table is a declaration mode: the dot call remains `a.push(x)`. Pure-index GET-place snapshot elimination and transient retain/copy/drop must preserve failures as required by §3.0; backing uniqueness never bypasses access permissions.
 
 <!-- xr-source:example array-ref-current-binding -->
 ```xray @id=array-ref-current-binding
@@ -636,7 +634,7 @@ Qualification is allocation=may_heap, failures=allocation,retain,limit and owner
 |--|--|
 | `len(arr)` | global `i64` query |
 | `capacity` / `arr[i]` / `arr[i] = v` | read-only capacity/index query and writable-place assignment; get is read-only and set is ref |
-| `ref push(x)` / `ref pop()` | tail insert/remove; pop is not a move receiver |
+| `ref push(x)` / `ref pop()` | tail insert/remove |
 | `ref shift()` / `ref unshift(x)` | head insert/remove |
 | `concat(...arrays)` | read-only receiver; produces a concatenated result |
 | `indexOf(x)` / `contains(x)` | read-only query |
@@ -754,17 +752,17 @@ try! JSON.set(payload, path, "Ada", true)
 
 JSON scalars (`null`, `bool`, `i64`, `f64`, and `string`) widen implicitly with an explicit `JSON.Value` target. Structs, arrays and other composites still require explicit `JSON.value(...)` encoding. `{"name": "alice"}` is a Map literal; under `JSON.Object`, keys are strings and values use existing scalar widening into JSON.Value. Fixed-field typed decoding targets are structs.
 
-### 14.12 `Range`
+### 14.12 `Range<T>`
 
-`a..b` is the half-open interval `[a, b)`, while `a..=b` is the inclusive interval `[a, b]`. Both forms work in expressions, `for-in`, and range patterns in `match`.
+`a..b` is the half-open interval `[a, b)`, while `a..=b` is the inclusive interval `[a, b]`. Both forms work in expressions, `for-in`, and range patterns in `match`. `T` is one of the eight fixed-width integers; §3.9 says how the ends decide it.
 
-`Range(start: i64, end: i64, inclusive: bool)` also constructs a range. All three arguments are required; there are no defaults or step argument. `false` selects a half-open interval and `true` an inclusive interval; the internal step is always 1. `start` and `end` are public and read-only. A start greater than the endpoint still produces an empty range.
+`Range<T>(start: T, end: T, inclusive: bool)` also constructs a range. All three arguments are required; there are no defaults or step argument. `false` selects a half-open interval and `true` an inclusive interval; the step is always 1. `start` and `end` are public and read-only. A start greater than the endpoint still produces an empty range.
 
 | Member | Description |
 |--|--|
 | `start` / `end` | The start and the declared endpoint |
 | `contains(x)` | Tests membership using the range's half-open or inclusive semantics |
-| `toArray()` | Produces an independent `Array<i64>` in iteration order |
+| `toArray()` | Produces an independent `Array<T>` in iteration order |
 | `toString()` | Returns an `a..b` or `a..=b` string |
 | `iterator()` | iteration protocol; yields the same elements as `toArray()`, lazily |
 | `count()` / `len(range)` | Returns the number of elements in the range |

@@ -1,0 +1,3 @@
+// Only the eight integer types satisfy `Integer`.
+fn same<T: Integer>(a: T) -> T { return a }
+print(same(1.5))

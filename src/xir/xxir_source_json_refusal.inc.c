@@ -108,10 +108,11 @@ static bool source_obligation_holds(SourceContext *ctx, const XrXirProofContext 
 static bool source_obligation_use_holds(SourceContext *ctx, const XrXirProofContext *proof, XrXirType type);
 static bool source_obligation_message(SourceContext *ctx, const XrXirProofContext *proof, XrXirType type,
     uint32_t markers, const char *lead, char *message, size_t capacity);
+#define SOURCE_ARGUMENT_REFUSED "E0358: this type argument does not satisfy the constraint of its parameter"
 /* The type argument in this place is not one that the declaration takes. */
 static bool source_constraint_failure(SourceContext *ctx, SourceNode *node, XrXirDeclarationContext callee,
     uint32_t parameter, XrXirType type, XrXirStatus status) {
-    static const char refused[] = "E0358: this type argument does not satisfy the constraint of its parameter";
+    static const char refused[] = SOURCE_ARGUMENT_REFUSED;
     const XrXirConstraint *constraints = callee.kind == XR_XIR_CONTEXT_FUNCTION ?
         ctx->generics[callee.declaration].constraints : callee.kind == XR_XIR_CONTEXT_NOMINAL ?
         ctx->nominals.declarations[callee.declaration].constraints : callee.kind == XR_XIR_CONTEXT_INTERFACE_METHOD ?

@@ -11,7 +11,9 @@
  *   things about the name it reads. What is known holds until a write, and a
  *   region that may run again or not at all, a loop body, a match arm or a
  *   handler, passes nothing it learned to what follows it. A name that a nested
- *   function or a deferred block writes is never known better than declared.
+ *   function or a deferred block writes is never known better than declared. A
+ *   nested function starts with nothing known, a deferred block with what is
+ *   known of the names that keep their value until it runs.
  */
 
 /* ---- Writes ---- */
@@ -162,6 +164,18 @@ static uint32_t without_writes(HirTyper *t, uint32_t facts, XrHirId first, XrHir
     for (uint32_t at = facts; at && healthy(t); at = t->facts[at - 1].earlier) {
         XrHirDefId definition = t->facts[at - 1].definition;
         if (written_inside(t, definition, first, last))
+            result = with_fact(t, result, definition, (HirKnown){0, 0});
+    }
+    return result;
+}
+
+/* What still holds when a deferred block runs: what is known of a `const` and
+ * of a parameter that nothing writes, for their values stay the same. */
+static uint32_t lasting_facts(HirTyper *t) {
+    uint32_t result = t->here.facts;
+    for (uint32_t at = result; at && healthy(t); at = t->facts[at - 1].earlier) {
+        XrHirDefId definition = t->facts[at - 1].definition;
+        if (def_at(t, definition)->flags & XR_HIR_DEF_MUTABLE || t->last_write[definition])
             result = with_fact(t, result, definition, (HirKnown){0, 0});
     }
     return result;

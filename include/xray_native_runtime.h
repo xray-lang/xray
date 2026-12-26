@@ -126,11 +126,12 @@ XRAY_API uint64_t xrt_f64_divide(uint64_t left, uint64_t right);
 // equal; any quiet or signaling NaN operand is unordered.
 XRAY_API int32_t xrt_f64_compare(uint64_t left, uint64_t right);
 // Integer conversion uses that same default environment. Conversion to binary64
-// rounds to nearest with ties to even. Conversion to integer truncates toward
-// zero. NaN, infinity and out-of-range inputs terminate the active execution
-// with numeric conversion panic 422.
+// rounds to nearest with ties to even. Conversion to an integer of 8, 16, 32 or
+// 64 bits truncates toward zero, and the result has the bits of an unsigned
+// value of 64 bits. NaN, infinity and out-of-range inputs terminate the active
+// execution with numeric conversion panic 422.
 XRAY_API uint64_t xrt_i64_to_f64(int64_t value);
-XRAY_API int64_t xrt_f64_to_i64(XrtExec *exec, uint64_t bits, uint32_t source_id);
+XRAY_API int64_t xrt_f64_to_integer(XrtExec *exec, uint64_t bits, uint32_t width, bool is_signed, uint32_t source_id);
 
 // Define this strong external symbol once in the standalone program. The
 // descriptor, locations and path bytes remain immutable and image-owned.
@@ -195,7 +196,7 @@ typedef enum XrtProcessMode {
 // Invalid bindings, codes or ids violate host preconditions and abort.
 // Both standalone and embedded roots exit without guest cleanup or callbacks.
 XRT_API_NORET void xrt_fatal_arithmetic(XrtExec *exec, uint32_t code, uint32_t source_id);
-XRAY_API uint64_t xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_t source_id);
+XRAY_API uint32_t xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_t source_id);
 XRAY_API void xrt_native_rune_validate(XrtExec *exec, uint64_t value, uint32_t source_id);
 XRAY_API bool xrt_native_rune_is_whitespace(XrtExec *exec, uint64_t value, uint32_t source_id);
 XRAY_API bool xrt_native_rune_is_letter(XrtExec *exec, uint64_t value, uint32_t source_id);
@@ -229,6 +230,11 @@ XRAY_API void xrt_unwind_end(XrtExec *exec);
  * context, sets its status and returns it; none of them leaves the caller. */
 XRT_API_NORET void xrt_fatal_typed(XrtExec *exec, uint32_t code, uint32_t source_id);
 XRT_API_NORET void xrt_fatal_index(XrtExec *exec, uint32_t source_id, int64_t index, uint64_t length);
+XRT_API_NORET void xrt_fatal_range_index(XrtExec *exec, uint32_t source_id, int64_t index, uint64_t length);
+/* An index into the values of a range of `length` values. */
+static inline void xrt_require_range_index(XrtExec *exec, int64_t index, int64_t length, uint32_t source_id) {
+    if (index < 0 || index >= length) xrt_fatal_range_index(exec, source_id, index, (uint64_t)length);
+}
 XRT_API_NORET void xrt_fatal_null_unwrap(XrtExec *exec, uint32_t source_id);
 XRT_API_NORET void xrt_fatal_try_assert(XrtExec *exec, const struct XrtValueImage *image, const uint8_t *metadata,
     size_t metadata_size, const void *error, size_t error_size, uint32_t source_id);

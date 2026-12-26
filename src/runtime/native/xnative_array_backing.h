@@ -37,8 +37,8 @@ XR_FUNC XrtManagedStatus xrt_array_backing_f64_create(
 XR_FUNC XrtManagedStatus xrt_array_backing_bool_create(
     const XrtBackingTypes *, const uint8_t *, size_t count, size_t capacity, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_array_backing_rune_create(
-    const XrtBackingTypes *, const uint64_t *, size_t count, size_t capacity, XrtManagedHeader **empty);
-/* The Array of a literal of any family. Runes arrive widened to 64 bits. */
+    const XrtBackingTypes *, const uint32_t *, size_t count, size_t capacity, XrtManagedHeader **empty);
+/* The Array of a literal of any family. */
 XR_FUNC XrtManagedStatus xrt_array_backing_values_create(
     const XrtBackingTypes *, XrtBackingArrayKind, const void *values, size_t count, XrtManagedHeader **empty);
 /* `count` copies of one row of the bound element. */
@@ -127,7 +127,7 @@ XR_FUNC XrtManagedStatus xrt_array_backing_capacity(const XrtManagedHeader *, Xr
  * and unchanged through both the reuse and allocation paths. */
 XR_FUNC XrtManagedStatus xrt_array_backing_reserve_create(
     const XrtBackingTypes *, XrtBackingArrayKind, const XrtManagedHeader *, int64_t capacity, XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_array_backing_rune_at(const XrtArrayBacking *, size_t, uint64_t *);
+XR_FUNC XrtManagedStatus xrt_array_backing_rune_at(const XrtArrayBacking *, size_t, uint32_t *);
 /* Scalar bits are copied without pointer aliasing; compact scalars are zero extended. */
 XR_FUNC XrtManagedStatus xrt_array_backing_read_bits(const XrtArrayBacking *,
     XrtBackingArrayKind, size_t, uint64_t *output);

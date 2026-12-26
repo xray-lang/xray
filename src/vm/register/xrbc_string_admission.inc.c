@@ -445,6 +445,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_PACKAGE_CALL_I64:
             if (s->state[v.a] != RBC_BITS) return false;
             break;
+        case XR_RBC_MATCH_FAIL: break;
         case XR_RBC_RET: case XR_RBC_RET0:
             if (f->result_kind == XR_RBC_FUNCTION) {
                 uint32_t result = s->module->callable_results[f - s->module->functions];
@@ -924,7 +925,7 @@ static bool rbc_string_block(RbcStringGraph *g, uint32_t index) {
                  * cancellation, has joined and restored them explicitly. */
                 XrRbcValueOperation operation = v.op == XR_RBC_VALUE_ACCESS ?
                     rbc_value_code(g->work.module, f)->accesses[v.immediate].operation : XR_RBC_VALUE_RETURN;
-                if (operation != XR_RBC_VALUE_PANIC_ERROR && operation != XR_RBC_VALUE_UNCAUGHT_ERROR &&
+                if (v.op != XR_RBC_MATCH_FAIL && operation != XR_RBC_VALUE_PANIC_ERROR && operation != XR_RBC_VALUE_UNCAUGHT_ERROR &&
                     (rbc_live_groups(&g->work) || g->work.unwinding)) return false;
                 for (uint32_t i=0; i<f->reference_spill_count; ++i)
                     if (g->work.spills[i].state!=RBC_EMPTY) return false;
@@ -952,7 +953,8 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
         rbc_managed_kind(f->result_kind) || f->array_access_count != 0;
     bool range = false;
     for (size_t n = 0; n < f->aggregate_access_count; ++n) {
-        range |= f->aggregate_accesses[n].operation == XR_RBC_RANGE_CHECK;
+        range |= f->aggregate_accesses[n].operation == XR_RBC_RANGE_CHECK ||
+            f->aggregate_accesses[n].operation == XR_RBC_INDEX_CHECK;
     }
     bool numeric_conversion = false, scalar_cells = false, typed_native = false, spill_arguments = false;
     bool package_call = false, unwinding = false;

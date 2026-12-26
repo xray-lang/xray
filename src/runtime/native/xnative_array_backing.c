@@ -35,14 +35,7 @@ static XrtManagedHeader *array_child(const XrtArrayBacking *array, size_t index)
     return child;
 }
 static XrtManagedStatus array_fill(XrtArrayBacking *array, ArrayInput input, size_t stride) {
-    if (input.kind == XRT_BACKING_ARRAY_RUNE && !input.copy) {
-        /* Runes arrive widened; the row stores the 32-bit scalar value. */
-        const uint64_t *values = input.values;
-        for (size_t i = 0; i < input.count; ++i) {
-            uint32_t rune = (uint32_t)values[i];
-            memcpy(array->elements + i * stride, &rune, sizeof(rune));
-        }
-    } else if (input.kind != XRT_BACKING_ARRAY_STRING) {
+    if (input.kind != XRT_BACKING_ARRAY_STRING) {
         const void *bytes = input.copy ? input.copy->elements : input.values;
         if (input.count) memmove(array->elements, bytes, input.count * stride);
     } else {
@@ -103,7 +96,7 @@ XR_UNUSED static bool input_rows_present(ArrayInput input) {
     for (size_t i = 0; i < input.count; ++i) {
         if (input.kind == XRT_BACKING_ARRAY_STRING && !((XrtStringBacking *const *)input.values)[i]) return false;
         if (input.kind == XRT_BACKING_ARRAY_BOOL && ((const uint8_t *)input.values)[i] > 1) return false;
-        if (input.kind == XRT_BACKING_ARRAY_RUNE && !xr_text_rune_is_scalar(((const uint64_t *)input.values)[i]))
+        if (input.kind == XRT_BACKING_ARRAY_RUNE && !xr_text_rune_is_scalar(((const uint32_t *)input.values)[i]))
             return false;
     }
     return true;
@@ -138,7 +131,6 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_string_create(
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_values_create(const XrtBackingTypes *types,
     XrtBackingArrayKind kind, const void *values, size_t count, XrtManagedHeader **empty) {
-    if (kind == XRT_BACKING_ARRAY_RUNE && count > SIZE_MAX / sizeof(uint64_t)) return XRT_MANAGED_OVERFLOW;
     return array_create(types, (ArrayInput){kind, values, NULL, count, count}, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_u8_create(
@@ -162,7 +154,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_bool_create(
     return array_create(types, (ArrayInput){XRT_BACKING_ARRAY_BOOL, values, NULL, count, capacity}, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_rune_create(
-    const XrtBackingTypes *types, const uint64_t *values, size_t count, size_t capacity, XrtManagedHeader **empty) {
+    const XrtBackingTypes *types, const uint32_t *values, size_t count, size_t capacity, XrtManagedHeader **empty) {
     if (count > SIZE_MAX / sizeof(*values)) return XRT_MANAGED_OVERFLOW;
     return array_create(types, (ArrayInput){XRT_BACKING_ARRAY_RUNE, values, NULL, count, capacity}, empty);
 }
@@ -817,7 +809,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_reserve_create(
     return xrt_array_backing_copy_create(types,kind,(const XrtArrayBacking *)source,capacity, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_rune_at(const XrtArrayBacking *array,
-    size_t index, uint64_t *output) {
+    size_t index, uint32_t *output) {
     XRT_PROVEN(array && output && xrt_backing_array_matches(&array->managed, XRT_BACKING_ARRAY_RUNE) &&
         array->length <= array->capacity, "a rune read names a live rune Array");
     if (index >= array->length) return XRT_MANAGED_BOUNDS;
@@ -834,7 +826,6 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_read_bits(const XrtArrayBacking *a
         array->length <= array->capacity && index < array->length &&
         (kind != XRT_BACKING_ARRAY_BOOL || xrt_backing_array_matches(&array->managed, kind)),
         "a scalar read names a live row");
-    if (kind == XRT_BACKING_ARRAY_RUNE) return xrt_array_backing_rune_at(array, index, output);
     uint64_t bits = 0;
     if (stride == sizeof(bits)) memcpy(&bits, array->elements + index * stride, sizeof(bits));
     else {
@@ -843,6 +834,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_read_bits(const XrtArrayBacking *a
         bits = xrt_array_item_lane(&item);
     }
     XRT_PROVEN(kind != XRT_BACKING_ARRAY_BOOL || bits <= 1, "a Bool Array holds Bool values");
+    XRT_PROVEN(kind != XRT_BACKING_ARRAY_RUNE || xr_text_rune_is_scalar((uint32_t)bits), "a rune Array holds scalar values");
     *output = bits;
     return XRT_MANAGED_OK;
 }

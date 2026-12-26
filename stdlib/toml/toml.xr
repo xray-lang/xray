@@ -5,6 +5,8 @@
 
 import math
 
+// How many tables and arrays may nest in a value that is read or written, the
+// document itself included. A caller can only ask for less.
 const MAX_DEPTH = 256
 
 // Problem - What is wrong with a document, or with a value to be written.
@@ -16,7 +18,8 @@ export enum Problem {
     InvalidEscape,
     UnterminatedString,
     DuplicateKey,
-    TableConflict
+    TableConflict,
+    MaxDepthExceeded
 }
 
 // TomlError - The first mistake in a document. Lines and columns count from 1,
@@ -281,6 +284,7 @@ fn _findName(names: Names, parent: i64, key: string) -> i64? {
 }
 
 final class Parser {
+    const maxDepth: i64
     pos: i64
     line: i64
     lineStart: i64
@@ -289,7 +293,8 @@ final class Parser {
     current: i64
     diagnostics: Array<Diagnostic>
 
-    init() {
+    init(maxDepth: i64) {
+        this.maxDepth = maxDepth < MAX_DEPTH ? maxDepth : MAX_DEPTH
         this.pos = 0
         this.line = 1
         this.lineStart = 0
@@ -528,8 +533,8 @@ fn _named(parser: Parser, parent: i64, key: string) -> i64? {
 }
 
 fn _addNode(src: Slice<u8>, parser: Parser, value: move Value, depth: i64, closed: bool) throws(TomlError) -> i64 {
-    if (depth > MAX_DEPTH) {
-        throw _errorHere(src, parser, Problem.InvalidValue, "Maximum TOML depth exceeded")
+    if (depth >= parser.maxDepth && (_isTable(value) || _isArray(value))) {
+        throw _errorHere(src, parser, Problem.MaxDepthExceeded, "Maximum TOML depth exceeded")
     }
     const index = len(parser.nodes)
     parser.nodes.push(DraftNode(move value, depth, closed))
@@ -993,19 +998,20 @@ fn _freeze(parser: Parser) -> Value {
     return finished.pop()!
 }
 
-// parse - Read one TOML 1.0 document and raise its first mistake.
-export fn parse(text: string) throws(TomlError) -> Value {
+// parse - Read one TOML 1.0 document and raise its first mistake. At most
+// maxDepth tables and arrays may nest, and never more than 256.
+export fn parse(text: string, maxDepth: i64 = 128) throws(TomlError) -> Value {
     const src = text.bytes()
-    const parser = Parser()
+    const parser = Parser(maxDepth)
     while (parser.pos < len(src)) { _parseStatement(src, parser) }
     return _freeze(parser)
 }
 
 // parseReport - Read a document, record each mistake and go on with the next
 // line. The value holds the statements that were accepted.
-export fn parseReport(text: string) -> Report {
+export fn parseReport(text: string, maxDepth: i64 = 128) -> Report {
     const src = text.bytes()
-    const parser = Parser()
+    const parser = Parser(maxDepth)
     while (parser.pos < len(src)) {
         try {
             _parseStatement(src, parser)
@@ -1107,12 +1113,12 @@ fn _checkTable(keys: Array<string>, values: Array<Value>) throws(TomlError) {
     }
 }
 
+// The document itself stands at depth 0.
 fn _checkDepth(depth: i64) throws(TomlError) {
-    if (depth > MAX_DEPTH) { throw _writeError(Problem.InvalidValue, "Maximum TOML depth exceeded") }
+    if (depth >= MAX_DEPTH) { throw _writeError(Problem.MaxDepthExceeded, "Maximum TOML depth exceeded") }
 }
 
 fn _valueText(value: Value, depth: i64) throws(TomlError) -> string {
-    _checkDepth(depth)
     match (value) {
         Value.String { value: content } => { return _escapeString(content) },
         Value.Bool { value: flag } => { return string(flag) },
@@ -1128,6 +1134,7 @@ fn _valueText(value: Value, depth: i64) throws(TomlError) -> string {
             return raw
         },
         Value.Array { items } => {
+            _checkDepth(depth)
             var out = "["
             for (var i = 0; i < len(items); i++) {
                 if (i > 0) { out += ", " }
@@ -1136,6 +1143,7 @@ fn _valueText(value: Value, depth: i64) throws(TomlError) -> string {
             return out + "]"
         },
         Value.Table { keys, values } => {
+            _checkDepth(depth)
             _checkTable(keys, values)
             var out = "{"
             for (var i = 0; i < len(keys); i++) {

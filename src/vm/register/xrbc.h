@@ -35,6 +35,10 @@
 #define XR_RBC_JUMP_MIN (-8388608)
 #define XR_RBC_JUMP_MAX 8388607
 
+/* The width of the integer that a conversion makes, 8, 16, 32 or 64, has this
+ * bit as well when the integer is signed. */
+#define XR_RBC_SIGNED_INTEGER 1u
+
 // A zero operand in a format is reserved and must be encoded as zero.
 #define XR_RBC_OPS(X)                                                                              \
     X(MOV, AB)                                                                                     \
@@ -78,7 +82,7 @@
     X(FGT, ABC)                                                                                    \
     X(FGE, ABC)                                                                                    \
     X(ITOF, AB)                                                                                     \
-    X(FTOI, AB)                                                                                     \
+    X(FTOI, ABS8)                                                                                   \
     X(ADDI, ABS8)                                                                                  \
     X(SUBI, ABS8)                                                                                  \
     X(LTI, ASBX)                                                                                   \
@@ -167,6 +171,7 @@
     X(UNWIND_BEGIN, NONE) \
     X(UNWIND_CONTINUE, NONE) \
     X(UNWIND_END, NONE) \
+    X(MATCH_FAIL, NONE) \
     X(CONTEXT_CAPTURE, A) \
     X(TASK_NAME, ABX) \
     X(F32_TO_F64, AB)                                                                              \
@@ -294,7 +299,7 @@ static inline bool xr_rbc_op_is_held(uint32_t op) {
 }
 
 static inline bool xr_rbc_op_is_exit(uint32_t op) {
-    return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_FAIL_RETURN;
+    return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_FAIL_RETURN || op == XR_RBC_MATCH_FAIL;
 }
 
 /* A comparison owns the branch pair that follows it, so every pass that walks
@@ -398,7 +403,7 @@ typedef enum XrRbcAggregateOperation {
     XR_RBC_NULLABLE_UNWRAP,
     XR_RBC_AGGREGATE_STATE_READ, XR_RBC_AGGREGATE_STATE_WRITE,
     XR_RBC_AGGREGATE_STATE_CONSTRUCT, XR_RBC_AGGREGATE_STATE_INITIALIZE,
-    XR_RBC_AGGREGATE_DISPLAY, XR_RBC_STRING_LIBRARY, XR_RBC_RANGE_CHECK, XR_RBC_AGGREGATE_CALL, XR_RBC_AGGREGATE_RETURN,
+    XR_RBC_AGGREGATE_DISPLAY, XR_RBC_STRING_LIBRARY, XR_RBC_RANGE_CHECK, XR_RBC_INDEX_CHECK, XR_RBC_AGGREGATE_CALL, XR_RBC_AGGREGATE_RETURN,
     XR_RBC_FUNCTION_REFERENCE, XR_RBC_FUNCTION_CALL, XR_RBC_FUNCTION_RETURN,
     XR_RBC_BOXED_NEW, XR_RBC_BOXED_RETAIN, XR_RBC_BOXED_DROP,
     XR_RBC_BOXED_FIELD, XR_RBC_BOXED_PRESENT, XR_RBC_BOXED_TAKE,

@@ -1133,7 +1133,7 @@ static XrLirOp lower_terminator_op(XrXirOp op) {
         case XR_XIR_TASK_AWAIT_RESULT: return XR_LIR_TASK_WAIT_RESULT;
         case XR_XIR_SCOPE_JOIN: return XR_LIR_SCOPE_JOIN;
         case XR_XIR_THROW: return XR_LIR_RETURN_ERROR;
-        case XR_XIR_PANIC_ERROR: return XR_LIR_PANIC_ERROR;
+        case XR_XIR_PANIC_ERROR: case XR_XIR_MATCH_FAIL: return XR_LIR_PANIC_ERROR;
         case XR_XIR_UNWIND: return XR_LIR_FAIL_RETURN;
         default: return XR_LIR_OP_INVALID;
     }
@@ -1180,7 +1180,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_OBJECT_PLACE: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_UNWRAP_PLACE:
         case XR_XIR_PLACE_BORROW:
         case XR_XIR_CLASS_SET: case XR_XIR_FUNCTION_REF: case XR_XIR_FUNCTION_WEAKEN: case XR_XIR_CALL_INDIRECT:
-        case XR_XIR_RANGE_CHECK:
+        case XR_XIR_RANGE_CHECK: case XR_XIR_INDEX_CHECK:
         case XR_XIR_ASSERT_CONDITION:
         case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD:
         case XR_XIR_RANGE_BORROW: case XR_XIR_RANGE_COPY: case XR_XIR_BORROW_END:
@@ -1888,10 +1888,6 @@ static bool lower_call_edits(const LowerFunction *, const XrXirInstruction *, ui
 static void lower_path_liveness(LowerFunction *, uint32_t, const XrXirInstruction *);
 static void lower_way_end(LowerFunction *);
 
-static bool lower_narrow_scalar(XrXirType type) {
-    return type == XR_XIR_I8 || type == XR_XIR_I16 || type == XR_XIR_I32 ||
-        type == XR_XIR_U16 || type == XR_XIR_U32 || type == XR_XIR_F32;
-}
 #include "xlir_lower_string_length.inc.c"
 
 /* Checked XIR places the cleanup of temporary loans and owners after the
@@ -2669,7 +2665,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_CONCAT_STRING) c->string_appends = true;
     if (op->op == XR_XIR_CONST_STRING)
         return lower_literal_valid(c, f, (uint32_t)(op - f->instructions));
-    if (op->op == XR_XIR_RANGE_CHECK) {
+    if (op->op == XR_XIR_RANGE_CHECK || op->op == XR_XIR_INDEX_CHECK) {
         c->ranges = true;
         return true;
     }
@@ -2694,14 +2690,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         XrLirType to = lower_type(c, op->type);
         bool from_integer = from >= XR_LIR_I8 && from <= XR_LIR_U64;
         bool to_integer = to >= XR_LIR_I8 && to <= XR_LIR_U64;
-        if (!(from_integer && (to_integer || to == XR_LIR_F32 || to == XR_LIR_F64)) &&
-            !(from == XR_LIR_F32 && (to == XR_LIR_I64 || to == XR_LIR_F64)) &&
-            !(from == XR_LIR_F64 && (to == XR_LIR_I64 || to == XR_LIR_F32 || to == XR_LIR_F64))) {
-            if ((source != XR_XIR_U32 && lower_narrow_scalar(source)) ||
-                (op->type != XR_XIR_U32 && lower_narrow_scalar(op->type)))
-                return lower_unsupported(c, "numeric conversion involving a narrow scalar");
+        const bool from_float = from == XR_LIR_F32 || from == XR_LIR_F64;
+        const bool to_float = to == XR_LIR_F32 || to == XR_LIR_F64;
+        if (!(from_integer || from_float) || !(to_integer || to_float))
             return lower_unsupported(c, "numeric conversion between these exact types");
-        }
     }
     if (op->op == XR_XIR_ENUM_GET && op->type == XR_XIR_ERROR) {
         XrXirType error = lower_task_result_error(c, f, op);
@@ -3875,7 +3867,7 @@ static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *o
             XrLirType to = lower_type(f->owner, op->type);
             if (from >= XR_LIR_I8 && from <= XR_LIR_U64 && to >= XR_LIR_I8 && to <= XR_LIR_U64)
                 return XR_LIR_INTCAST;
-            if ((from == XR_LIR_F32 || from == XR_LIR_F64) && to == XR_LIR_I64)
+            if ((from == XR_LIR_F32 || from == XR_LIR_F64) && to >= XR_LIR_I8 && to <= XR_LIR_U64)
                 return XR_LIR_FTOI;
             if (from >= XR_LIR_I8 && from <= XR_LIR_U64 && (to == XR_LIR_F32 || to == XR_LIR_F64))
                 return XR_LIR_ITOF;
@@ -4392,13 +4384,15 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         xr_free(arguments);
         return good;
     }
-    if (op->op == XR_XIR_RANGE_CHECK) {
+    if (op->op == XR_XIR_RANGE_CHECK || op->op == XR_XIR_INDEX_CHECK) {
+        const bool range = op->op == XR_XIR_RANGE_CHECK;
         XrLirValue operands[3] = {{0}};
-        for (uint32_t p = 0; p < 3; ++p)
-            if (!lower_value(f, f->source->operands[op->args[0] + p], &operands[p])) return false;
+        for (uint32_t p = 0; p < (range ? 3u : 2u); ++p)
+            if (!lower_value(f, range ? f->source->operands[op->args[0] + p] : op->args[p], &operands[p])) return false;
         XrLirInstruction check = {.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_UNIT,
-            .operands=operands, .operand_count=3, .source=lower_source(c)};
-        return lower_build(c, xr_lir_range_operation(c->module, &check.intrinsic)) &&
+            .operands=operands, .operand_count=range ? 3u : 2u, .source=lower_source(c)};
+        return lower_build(c, xr_lir_range_operation(c->module,
+                range ? XR_LIR_RANGE_OP_CHECK : XR_LIR_RANGE_OP_INDEX, &check.intrinsic)) &&
             lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &check));
     }
     if (op->op == XR_XIR_NULLABLE_NONE || op->op == XR_XIR_NULLABLE_SOME ||
@@ -4578,6 +4572,10 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
                 return false;
         if (!lower_overflow_check(f, b, op, operands)) return false;
         if (evaluated) return true;
+        if (op->op == XR_XIR_CONVERT_NUMBER && op->type == xr_xir_operand_type(f->source, op->args[0])) {
+            f->values[result] = operands[0];
+            return true;
+        }
         if (instruction.op == XR_LIR_DIV || instruction.op == XR_LIR_REM) {
             /* Split at the division itself. The narrowing cast belongs only
              * to the success path, even if the caller discards the result. */
@@ -5733,6 +5731,8 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
             instruction.operands = &value;
             instruction.operand_count = 1;
         }
+    } else if (term->op == XR_XIR_MATCH_FAIL) {
+        /* It takes nothing and does not come back. */
     } else if (op == XR_LIR_RETURN_ERROR || op == XR_LIR_PANIC_ERROR) {
         if (op == XR_LIR_RETURN_ERROR && !lower_task_releases(f, f->blocks[b], XR_LIR_TASK_UNWIND_RELEASE, 0)) return false;
         XrXirType remainder=op == XR_LIR_RETURN_ERROR ?

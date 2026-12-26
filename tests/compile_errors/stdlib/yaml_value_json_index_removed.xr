@@ -1,4 +1,4 @@
-// Guard: yaml.parse returns a typed `YamlValue` ADT; the legacy `doc["key"]`
+// Guard: yaml.parse returns a typed `yaml.Value`; the legacy `doc["key"]`
 // Json-index consumption form is gone.
 import yaml
 

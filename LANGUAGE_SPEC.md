@@ -339,7 +339,7 @@ The current lexer reserves **63 keywords**. Appendix B is generated from the lex
 Writing `unknown` in a type annotation is rejected by the parser; it is not a lexical keyword, and remains usable as an ordinary identifier in expression position.
 
 > **Note**: the following names are **not** lexer keywords; `stdlib/prelude/builtin_symbols.def` introduces them automatically:
-> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `TestFailure` · `Path` · `Range` · `Receiver` · `Regex` · `Sender` · `Set` · `Slice` · `Thread`.
+> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `TestFailure` · `Path` · `Range` · `Receiver` · `Sender` · `Set` · `Slice` · `Thread`.
 > `Channel` is the prelude constructor for an endpoint pair.
 > `Array<u8>` is an `Array` specialization, not a separate name. Module-owned types such as `DateTime` and `Logger` require explicit imports from their modules.
 > These names **cannot be redeclared**: `class Array {}`, `enum TaskResult {}` and `interface Stringable {}` are all compile errors.
@@ -856,6 +856,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `AtomicNumber` |
 | `AtomicValue` |
 | `Equal` |
+| `Integer` |
 
 **Deliberately absent names**
 
@@ -1236,9 +1237,9 @@ A bare Map key reads a variable; `{name: value}` is not named-field construction
 
 Arbitrary-precision integer. See §14.8.
 
-#### 2.4.9 `Range`
+#### 2.4.9 `Range<T>`
 
-`Range` represents an integer interval and is produced by `a..b` or `a..=b`:
+`Range<T>` represents an integer interval and is produced by `a..b` or `a..=b`. `T` is one of the eight fixed-width integers, and the two ends decide it (§3.9):
 
 - `a..b` is the half-open interval `[a, b)` and excludes `b`.
 - `a..=b` is the inclusive interval `[a, b]` and includes `b`.
@@ -1754,6 +1755,8 @@ fn drain(first: string?) {
 
 **N-11.1 (function-body boundary)** Every function body — named function, method, or closure — owns its flow graph: facts from the enclosing body do **not** enter a closure body, and facts inside a closure do not escape it. Re-check inside the closure when narrowing is needed there.
 
+**N-11.2 (`defer` bodies)** A `defer` body runs when its scope ends, so it keeps only the facts that are known where it is registered and still hold then: a `const` binding, and a parameter that nothing in the function writes, stay narrowed; a `var` does not. Facts inside the body do not escape it.
+
 <!-- xr-source:example narrowing-invalidation -->
 ```xray
 fn f(a: string?) {
@@ -1961,7 +1964,7 @@ Ordinary closures capture outer `var` bindings through shared cells; `const` and
 
 #### 2.14.5 Consumption and unadmitted surfaces
 
-A consuming parameter or value-type receiver transfers ownership and final destruction responsibility for copyable types, including Array, as well as noncopyable resources. Class methods do not declare receiver modes. The declaration determines ownership acquisition, independently of the concrete ABI. A container that exists already is handed to a consuming parameter with `move` or `copy` (§5.2.4), while a copyable value without one is passed as it is and stays usable; `move x` guarantees transfer without copying and invalidates the source binding until reinitialization. Consuming it again in a loop without reinitialization on every relevant path must be rejected. READ and `ref` parameters are borrows and cannot themselves be consumed. A rejected operation must not incorrectly mark a valid source as consumed.
+A consuming parameter transfers ownership and final destruction responsibility for copyable types, including Array, as well as noncopyable resources. A method cannot take over its receiver (§5.4). The declaration determines ownership acquisition, independently of the concrete ABI. A container that exists already is handed to a consuming parameter with `move` or `copy` (§5.2.4), while a copyable value without one is passed as it is and stays usable; `move x` guarantees transfer without copying and invalidates the source binding until reinitialization. Consuming it again in a loop without reinitialization on every relevant path must be rejected. READ and `ref` parameters are borrows and cannot themselves be consumed. A rejected operation must not incorrectly mark a valid source as consumed.
 
 Standalone `move x` accepts only an initialized local variable, local constant or consuming parameter binding of the current function. Fields, indexes, call results, module bindings and READ/ref parameters are not valid sources, and an active borrow prevents transfer. All nontrivial values may be explicitly moved; trivial scalars are also allowed, with an optional no-benefit diagnostic. `copy array` uses prefix-expression syntax, and ordinary Array copying retains a logical copy. The general type-position `const T` form is removed and creates no type identity or conversion. See §17 for current declaration-family qualification: these language rules do not admit unfinished consumption, view or resource entry points.
 
@@ -2472,11 +2475,19 @@ for (i in 0..n+1) { print(i) }   // endpoint binds first: 0..(n+1)
 ```
 <!-- /xr-source -->
 
-- Type: `Range` (i64 ranges only).
+- **The type is `Range<T>`, and the ends decide `T`**, which is one of the eight fixed-width integers:
+  - Two ends of the same type give that type. When one end consists of literals only, it takes the type of the other: with a `u8` named `n`, `0..n` is a `Range<u8>`.
+  - Two signed ends, or two unsigned ones, of different widths give the wider type.
+  - When both ends consist of literals only, the range is the `Range<T>` that its place asks for, and otherwise a `Range<i64>`.
+  - Where the place asks for a `Range<T>`, each end is checked against `T` by itself and can widen like any other integer.
+  - A signed end with an unsigned one, or an end that is a floating-point number, is refused with `E0324`; convert one of them with `as`.
+- A range that exists does not change its type: a `Range<i32>` is no `Range<i64>`.
+- The variable of a `for-in`, `start`, `end`, the argument of `contains` and the elements of `toArray()` have the type `T`; `len(range)` and `count()` are `i64`.
+- `range[i]` is the value number `i` from the start and has the type `T`. `i` is an `i64` with `0 <= i < len(range)`, and any other index panics (`E0430`).
 - **Precedence (see §3.1)**: `..` / `..=` bind looser than every arithmetic operator (`* / % + - << >>`), so endpoints group first — `0..n+1` is `0..(n+1)` and `1..2*3` is `1..(2*3)`; they bind tighter than comparison and logical operators, so `0..n == 0..m` is `(0..n) == (0..m)`.
 - **Non-associative**: ranges do not chain; `a..b..c` is a syntax error. Parenthesize an endpoint if a nested range is intended.
 - `a..b` is the half-open interval `[a, b)`: `a` is included, `b` is not.
-- `a..=b` is the inclusive interval `[a, b]`: both endpoints are included.
+- `a..=b` is the inclusive interval `[a, b]`: both endpoints are included. The end can be the largest number of `T`, and no iteration steps past it: `0..=255` as a `Range<u8>` has exactly 256 numbers.
 - `for-in`, `Range.contains`, `len(range)`, `Range.toArray()`, and range patterns in `match` all use the corresponding endpoint semantics.
 - Primary uses: `for-in` loops, range checks in pattern matching.
 
@@ -3045,7 +3056,7 @@ Iteration source / yield mapping:
 | `Map<K, V>` | key | (key, value) |
 | `JSON.Object` / Map | key | (key, value) |
 | `string` | `rune` | (index, rune) |
-| `Range` (`a..b`) | i64 | — |
+| `Range<T>` (`a..b`) | T | — |
 | Concrete enum type `E` with unit-only variants | actual `E` values (declaration order) | — |
 | Enum type `E` containing a payload variant | **compile error**; use `E.variants` | — |
 | `EnumVariants<E>` | `EnumVariant<E>` descriptors (declaration order) | — |
@@ -3547,6 +3558,7 @@ connect("localhost", 443, true)
 - Passing an explicit `null` passes `null`; it does **not** trigger the default (defaults are used only when the argument is omitted).
 - Parameters with default values must appear consecutively at the tail of the parameter list.
 - Default arguments apply only to **direct calls of a named function/method/constructor**. A call through a function value (a function-typed variable) carries no default expressions and must pass every argument.
+- An override cannot write a default again (`E0374`). A default belongs to the class that declares the method first, and a call through any derived class takes it from there; the module that omits the argument imports that class.
 - Default expressions are checked against the parameter type in the declaring module, type-parameter and member-authority scope, including unused declarations; they cannot reference caller locals. Parameters of this invocation (including preceding parameters) and `this` are not in default-expression scope. Ordinary generics use only their definition constraints, without gaining capabilities from a concrete instance.
 - Evaluate the receiver or callee first, explicit arguments left to right next, and omitted trailing defaults once each in declaration order last. An explicit argument suppresses its default. Defaults permit ordinary admitted function effects; suspension, failure and owned-result cleanup follow ordinary call rules. Failure preserves earlier side effects and does not enter a callee body that has not started.
 - A function's `throws(E)` bounds only its body, excluding parameter defaults evaluated by the caller. A call includes the declared callee errors and errors escaping the defaults actually evaluated for that call; explicit arguments incur no errors from skipped defaults. Apply actual generic substitution before checking this rule; do not unconditionally add every default's errors to the function signature.
@@ -3685,7 +3697,7 @@ A READ Array parameter cannot be indexed for writing, passed as a receiver to `p
 
 A `ref` argument must be an exactly typed writable place, not a `const`, READ parameter, or temporary. `ref` types are invariant. §3.0 E2 evaluates the receiver and every argument before exclusive access begins. That access covers checks, necessary COW detachment, mutation, and writeback. Borrowing the receiver early must not reject `a.push(a[0])`. Assignment still follows E5: location subexpressions, index, right-hand side, then storage.
 
-Copyable types, including Array, may also declare `move` parameters or value-type receivers; class methods still do not declare receiver modes. Initialization, use after explicit movement, consumption of noncopyable resources and active borrows require checking; see §2.14.5. Parameter modes participate in function type identity; READ/ref/move do not implicitly interchange. See §17 for current implementation qualification of consumption, resource declarations and complete `ref` / view calls; these language contracts do not imply implementation completion.
+Copyable types, including Array, may also declare `move` parameters. Initialization, use after explicit movement, consumption of noncopyable resources and active borrows require checking; see §2.14.5. Parameter modes participate in function type identity; READ/ref/move do not implicitly interchange. See §17 for current implementation qualification of consumption, resource declarations and complete `ref` / view calls; these language contracts do not imply implementation completion.
 
 A consuming parameter acquires local owning responsibility at function entry. An implicit last-use move and explicit `move` have the same observable result. Release order is specified in §16.8, with complete implementation qualification in §17.
 
@@ -3993,7 +4005,7 @@ main()
 
 ### 5.3 `class` declaration
 
-Classes have identity; assignment and saving a parameter copy references only. Class methods do not declare `ref` / `move` receivers. Ordinary methods invoked through a READ parameter or `const` binding may still mutate the object, but cannot rebind that parameter or binding. A `ref` / view access to a class field must retain the object. Its conflicts are decided by field at compile time (see §2.4.2); objects are not compared at run time.
+Classes have identity; assignment and saving a parameter copy references only. Class methods do not declare `ref` receivers. Ordinary methods invoked through a READ parameter or `const` binding may still mutate the object, but cannot rebind that parameter or binding. A `ref` / view access to a class field must retain the object. Its conflicts are decided by field at compile time (see §2.4.2); objects are not compared at run time.
 
 <!-- xr-source:grammar 006-5-declarations-grammar-03 -->
 ```ebnf
@@ -4009,7 +4021,7 @@ UnsafeMethodDecl ::= Modifier* 'unsafe' 'fn' MethodSignature Block
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
-Modifier  ::= 'private' | 'protected' | 'static' | 'const'
+Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
               // public visibility is the default; final is only a class prefix
 ```
 <!-- /xr-source -->
@@ -4069,7 +4081,7 @@ class Dog extends Animal {
 **Constraints**:
 - A derived class constructor's **first statement** must be `super(...)` (unless no constructor is declared); otherwise it is a compile error.
 - `this` must not be accessed before `super(...)`.
-- **Overriding requires `override`**, only on class instance methods. Fields, constructors, static methods, struct and enum methods cannot declare it. Modifier order is optional visibility followed by `override`; class methods do not declare `ref` / `move` receivers.
+- **Overriding requires `override`**, only on class instance methods. Fields, constructors, static methods, struct and enum methods cannot declare it. Modifier order is optional visibility followed by `override`; class methods do not declare `ref` receivers.
 - Same-name different-signature methods are not overloads or hiding; rename the method or use default arguments / named factories.
 - A `final class` cannot be inherited.
 - `super.method()` invokes the shadowed parent method from inside an override.
@@ -4239,7 +4251,7 @@ Named-value calls obey the contracts above, with complete implementation qualifi
 
 A copyable struct preserves logical copies according to the declared type of each field. Owned container fields such as Array retain value semantics; class and synchronized fields copy identity references only. Fields may be Arrays or classes. Structs are not restricted to scalars and strings, and copying a struct does not copy an entire class object graph. Fields still satisfy initialization, storage, and copyability requirements (§2.14.6).
 
-A struct / enum method that mutates its own value-semantic components explicitly uses a `ref` receiver. A READ receiver may save a copyable value but cannot mutate itself directly. A method acquiring ownership of its receiver may declare `move`, including for copyable types. See §17 for implementation qualification of complete aggregate, receiver, and borrow declaration families.
+A struct / enum method that mutates its own value-semantic components explicitly uses a `ref` receiver. A READ receiver may save a copyable value but cannot mutate itself directly. A `ref` method may write `this = v` to replace the whole value in the place that it was called on, by the rules of an assignment to a `ref` parameter. An enum has no field to write to, so this is how its `ref` methods change it, as in `ref next() { this = Light.Green }`. A READ method and a class method cannot assign to `this`. No method can take over its receiver, because the call would not show that the value goes away; `move finish()` is a syntax error. Declare a function or a static method with a `move` parameter instead, such as `static finish(builder: move Builder)`, and call it as `Builder.finish(move builder)`. See §17 for implementation qualification of complete aggregate, receiver, and borrow declaration families.
 
 <!-- xr-source:grammar 006-5-declarations-grammar-04 -->
 ```ebnf
@@ -4452,7 +4464,7 @@ fn describe(s: Shape) -> string {
 
 **Constraints**:
 
-- Interfaces may extend other interfaces (`extends`); generics (`interface Container<T>`) and constraints (`interface Stats<T: Numeric>`) are supported.
+- Interfaces may extend other interfaces (`extends`); generics (`interface Container<T>`) and constraints (`interface Stats<T: Integer>`) are supported.
 - Classes/structs use `implements I1, I2, ...` to declare implementation of one or more interfaces (**explicit**; structural implementation is not supported).
 - The implementing type **must** provide every interface member (matching name/parameters/return type for methods; matching name/type for properties).
 - **Return types in interface method declarations may be omitted** (default `()`).
@@ -4517,7 +4529,7 @@ EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
-EnumMethod     ::= ('ref' | 'move')? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+EnumMethod     ::= 'ref'? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
                  | 'static' ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
 ```
 <!-- /xr-source -->
@@ -4743,7 +4755,7 @@ print(s.isRound())       // true
 ```
 <!-- /xr-source -->
 
-Static methods use `static name(...)`. Instance methods have a READ receiver by default, use `ref` to mutate value-semantic components and `move` to acquire ownership. Both copyable and noncopyable enums may declare a `move` receiver; see §17 for qualification of complete declaration families. Enum methods do not write `fn`:
+Static methods use `static name(...)`. Instance methods have a READ receiver by default, use `ref` to mutate value-semantic components; see §17 for qualification of complete declaration families. Enum methods do not write `fn`:
 
 <!-- xr-source:example 006-5-declarations-example-041 -->
 ```xray
@@ -4769,7 +4781,7 @@ print(Color.fromInt(2).label())     // "Green"
 
 **Rules**:
 
-- Type-body method forms are `name(...)`, `ref name(...)`, `move name(...)`, and `static name(...)`; enum methods do not write `fn`.
+- Type-body method forms are `name(...)`, `ref name(...)` and `static name(...)`; enum methods do not write `fn`.
 - Inside a method, the static type of `this` is the enum itself (e.g. `Option<T>`); use `match (this)` to extract a variant's payload.
 - Static methods have no `this`; call them as `EnumName.method(args...)`.
 - `constructor` is **not** supported (variant syntax already serves as the constructor).
@@ -5178,7 +5190,7 @@ On scope exit, bindings release the values they own under §16.8, excluding bind
 
 Cycle handling has three layers. L0 statically excludes types that cannot form cycles, L1 uses `weak` to break references explicitly, and L2 clears owned outgoing edges of registered identity objects at task completion before ordinary reference counting releases them. Only potentially cyclic identity objects enter L2, under the boundaries in §16.3. Current implementation qualification is specified in §17.
 
-A READ struct method value `receiver.method` evaluates the receiver once at binding and saves its logical value snapshot without executing the method body. The callable signature contains only explicit parameters and the result, after substituting the struct arguments. Later writes to the original binding do not change the snapshot; identity handles retain their identity semantics. Private/protected access is checked at binding; a declaring body may explicitly return an authorized callable without granting callers direct member access. The callable remains subject to its originating Instance's revocation and cleanup, with no implicit Sendable/no_suspend promise. Ref/move receivers must not degrade to READ binding.
+A READ struct method value `receiver.method` evaluates the receiver once at binding and saves its logical value snapshot without executing the method body. The callable signature contains only explicit parameters and the result, after substituting the struct arguments. Later writes to the original binding do not change the snapshot; identity handles retain their identity semantics. Private/protected access is checked at binding; a declaring body may explicitly return an authorized callable without granting callers direct member access. The callable remains subject to its originating Instance's revocation and cleanup, with no implicit Sendable/no_suspend promise. Ref receivers must not degrade to READ binding.
 
 ---
 
@@ -5901,7 +5913,7 @@ class Pair<K, V> {
 }
 
 // Generic interface
-interface Comparable<T> {
+interface Ranked<T> {
     compareTo(other: T) -> i64
 }
 
@@ -5949,13 +5961,13 @@ fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
 `Equal` is a built-in predicate rather than a user-implementable interface. Its first domain is
 bool, the eight fixed-width integers, f32/f64, string and recursive Array<T> where T: Equal.
 `<T: Equal>` and `where T: Equal` mean the same condition and conjoin other requirements.
-An unused unconstrained T definition cannot compare or forward to expectEqual. Comparable,
-Hashable and a same-named user interface do not supply this proof. Equal grants only same-T
+An unused unconstrained T definition cannot compare or forward to expectEqual. Comparable
+and Hashable do not supply this proof. Equal grants only same-T
 ==, != and expectEqual, without reflexivity, ordering, key equivalence, display, member or
 construction authority. Nominal/derive, nullable, Map/Set/JSON and other domains require
 separate admission; unimplemented operations reject explicitly. See §17.33.
 
-**Closed Atomic type predicates (frozen 2026-10-05; implementation pending)**: canonical prelude `AtomicValue` is exactly `{i64, f64, bool}`, `AtomicNumber` exactly `{i64, f64}`, and `AtomicBoolean` exactly `{bool}`. Number/Boolean entail Value, and Value entails Sendable. They grant no extra interface, member, reflection or construction permission, or implicit Equal proof. Users cannot implement these canonical predicates; visible same-named user declarations resolve normally and acquire no built-in identity.
+**Closed Atomic type predicates (frozen 2026-10-05; implementation pending)**: canonical prelude `AtomicValue` is exactly `{i64, f64, bool}`, `AtomicNumber` exactly `{i64, f64}`, and `AtomicBoolean` exactly `{bool}`. Number/Boolean entail Value, and Value entails Sendable. They grant no extra interface, member, reflection or construction permission, or implicit Equal proof. Users cannot implement these canonical predicates or declare a type with one of these names.
 
 Type uses, construction and common methods of `Atomic<T: AtomicValue>` require a Value proof at definition time. Method `where T: AtomicNumber` governs add/sub/fetchAdd/fetchSub; `where T: AtomicBoolean` governs toggle without restricting the other methods. Reuse existing `<T: C>`, `&`, and method-where syntax rather than introducing union constraints. Unused definitions with unconstrained `T` reject too. Instantiation and description queries cannot supply missing proofs. Specialize Checked content and reverify it; ordinary instances exist before Program sealing.
 
@@ -5998,7 +6010,7 @@ b
 - **A type written in the signature is a promise.** When a parameter or the result of a function, a method or an interface method names `Array<T>`, `Set<T>`, `Map<K, V>`, a channel endpoint or `Task<T, E>`, or its error type names `T`, then that `T` is `Copyable` and need not say so. The same holds for `Queue<T>` when the parameter of that type is declared `Copyable`.
 - **A type written in the body is not.** When the signature does not mention it, `Array<T>` in a body is refused with `E0358`.
 - **A type says it in its declaration.** Type parameters of classes, structs, enums and interfaces take nothing from fields or methods. When one method alone needs it, that method says `where T: Copyable`.
-- `Error` and the three Atomic predicates entail `Copyable`.
+- `Error`, `Integer` and the three Atomic predicates entail `Copyable`.
 
 A `T` that a name, a field or an element already holds stays there when it is put somewhere else, so the program says what happens to it: `move x` gives the whole variable away, `copy x` keeps both, and `exchange(ref place, next)` leaves another value there. Without a word this is `E0397`, or `E0383` when the value is only borrowed (§2.14.3). A function that returns its own local, or a part of one, needs no word, because that place ends with the function.
 
@@ -6009,6 +6021,30 @@ fn twice<T>(x: T) -> (T, T) {
 }
 
 print(twice(1))
+```
+<!-- /xr-source -->
+
+**Integers: `Integer`**: `Integer` is a built-in predicate, exactly the eight fixed-width integers `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32` and `u64`; users cannot implement it. Values of a `T: Integer` take `+` `-` `*` `/` `%`, `&` `|` `^` `<<` `>>` and the comparisons among each other. They can be negated, converted from and to every numeric type with `as`, and written into a string interpolation. `Integer` entails `Equal`, `Hashable`, `Sendable` and `Copyable`, and like any other integer such a value needs no `copy` when it is put somewhere else.
+
+- An operator takes two values of the same `T`. A `T` with an `i64`, or two different type parameters, is `E0324`; write `as` to mix them.
+- A literal has to fit every type that `T` can be, so it is a number from `0` to `127`, and anything else is `E0352`; write `200 as T` for another one.
+- `~` and methods of `T` itself are not available, because the definition does not know how wide `T` is.
+
+<!-- xr-source:example generics-integer -->
+```xray @run
+fn sum<T: Integer>(values: Array<T>) -> T {
+    var total: T = 0
+    for (value in values) { total += value }
+    return total
+}
+
+fn below<T: Integer>(end: T) -> Range<T> { return 0..end }
+
+const small: Array<u8> = [1, 2, 3]
+print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
+```
+```output
+6 4 [0, 1, 2, 3]
 ```
 <!-- /xr-source -->
 
@@ -7409,7 +7445,6 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 | `saturatingAdd(other)` / `saturatingSub(other)` / `saturatingMul(other)` | `(Self) -> Self` | clamps overflow to the boundary of the type |
 | `wrappingAdd(other)` / `wrappingSub(other)` / `wrappingMul(other)` | `(Self) -> Self` | explicit two's-complement wrap |
 | `overflowingAdd(other)` / `overflowingSub(other)` / `overflowingMul(other)` | `(Self) -> (Self, bool)` | the wrapped value, and whether it overflowed |
-| `addOverflows(other)` / `subOverflows(other)` / `mulOverflows(other)` | `(i64) -> bool` | reports signed overflow only (use `checked*` for the value) |
 | `popcount()` | `() -> i64` | number of set bits in the two's-complement representation |
 | `leadingZeros()` / `trailingZeros()` | `() -> i64` | leading/trailing zero bit count (`0` yields `64`) |
 | `byteswap()` | `() -> Self` | reverses the byte order |
@@ -7507,7 +7542,7 @@ The first owned-array execution subset freezes `len(array: Array<T>) -> i64`, re
 
 Read-only get and indexing follow the value-receiver snapshot rule in §3.0: take the Array logical snapshot before evaluating index; an index that rebinds the variable cannot cause a late read of its current value. Ref set/push instead bind the root place once. Only after all arguments finish do they establish exclusive access to the binding's current value, check bounds, detach, mutate and write back. If an argument rebinds that root, the operation applies to the new value; set checks its new length. `a.push(a[0])` is valid and independently owns its element result before push. Failure publishes no partial array and preserves the pre-commit logical value; earlier argument effects and rebinding are not rolled back.
 
-An ordinary read parameter cannot be a writable receiver for these ref methods. Copyable Array has no move receiver; pop removes an element without consuming the whole Array. Ref in the table is a declaration mode: the dot call remains `a.push(x)`. Pure-index GET-place snapshot elimination and transient retain/copy/drop must preserve failures as required by §3.0; backing uniqueness never bypasses access permissions.
+An ordinary read parameter cannot be a writable receiver for these ref methods. pop removes an element without consuming the whole Array. Ref in the table is a declaration mode: the dot call remains `a.push(x)`. Pure-index GET-place snapshot elimination and transient retain/copy/drop must preserve failures as required by §3.0; backing uniqueness never bypasses access permissions.
 
 <!-- xr-source:example array-ref-current-binding -->
 ```xray
@@ -7589,7 +7624,7 @@ Qualification is allocation=may_heap, failures=allocation,retain,limit and owner
 |--|--|
 | `len(arr)` | global `i64` query |
 | `capacity` / `arr[i]` / `arr[i] = v` | read-only capacity/index query and writable-place assignment; get is read-only and set is ref |
-| `ref push(x)` / `ref pop()` | tail insert/remove; pop is not a move receiver |
+| `ref push(x)` / `ref pop()` | tail insert/remove |
 | `ref shift()` / `ref unshift(x)` | head insert/remove |
 | `concat(...arrays)` | read-only receiver; produces a concatenated result |
 | `indexOf(x)` / `contains(x)` | read-only query |
@@ -7707,17 +7742,17 @@ try! JSON.set(payload, path, "Ada", true)
 
 JSON scalars (`null`, `bool`, `i64`, `f64`, and `string`) widen implicitly with an explicit `JSON.Value` target. Structs, arrays and other composites still require explicit `JSON.value(...)` encoding. `{"name": "alice"}` is a Map literal; under `JSON.Object`, keys are strings and values use existing scalar widening into JSON.Value. Fixed-field typed decoding targets are structs.
 
-### 14.12 `Range`
+### 14.12 `Range<T>`
 
-`a..b` is the half-open interval `[a, b)`, while `a..=b` is the inclusive interval `[a, b]`. Both forms work in expressions, `for-in`, and range patterns in `match`.
+`a..b` is the half-open interval `[a, b)`, while `a..=b` is the inclusive interval `[a, b]`. Both forms work in expressions, `for-in`, and range patterns in `match`. `T` is one of the eight fixed-width integers; §3.9 says how the ends decide it.
 
-`Range(start: i64, end: i64, inclusive: bool)` also constructs a range. All three arguments are required; there are no defaults or step argument. `false` selects a half-open interval and `true` an inclusive interval; the internal step is always 1. `start` and `end` are public and read-only. A start greater than the endpoint still produces an empty range.
+`Range<T>(start: T, end: T, inclusive: bool)` also constructs a range. All three arguments are required; there are no defaults or step argument. `false` selects a half-open interval and `true` an inclusive interval; the step is always 1. `start` and `end` are public and read-only. A start greater than the endpoint still produces an empty range.
 
 | Member | Description |
 |--|--|
 | `start` / `end` | The start and the declared endpoint |
 | `contains(x)` | Tests membership using the range's half-open or inclusive semantics |
-| `toArray()` | Produces an independent `Array<i64>` in iteration order |
+| `toArray()` | Produces an independent `Array<T>` in iteration order |
 | `toString()` | Returns an `a..b` or `a..=b` string |
 | `iterator()` | iteration protocol; yields the same elements as `toArray()`, lazily |
 | `count()` / `len(range)` | Returns the number of elements in the range |
@@ -7843,7 +7878,9 @@ An `io` operation that fails throws `io.IoError`; it does not report the failure
 
 Only `exists`, `isFile`, `isDir` and `isSymlink` answer with a bool, which is `false` when the query fails.
 
-- `File.open(path, mode)` takes `Read`, `Truncate` or `Append`, and defaults to `Read`. `read(maxBytes)` returns at most `maxBytes` bytes; an empty array means the end. `write` returns only after all bytes are written. `close()` may be called again.
+- `File.open(path, mode)` takes `Read`, `Truncate` or `Append`, and defaults to `Read`. `read(maxBytes)` returns at most `maxBytes` bytes; an empty array means the end. `write` returns only after all bytes are written.
+- `File` is a `move struct` (§5.4.3): one open file has one owner, and a function that only uses it takes it as an ordinary parameter. `File.close(move file)` closes it and throws when the last part could not be written; the name cannot be used after that. A file that is dropped is closed as well, without a report, so close a file that was written. Closing what `File.stdin()`, `File.stdout()` and `File.stderr()` give does not close the streams of the process.
+- `BufReader` and `BufWriter` take the file over: `BufReader(move file)`. Their `close()` closes it and may be called again.
 - `BufReader(file).readLine()` returns `null` at the end. The trailing `\n` or `\r\n` is not part of the line. A line that is not valid UTF-8 throws `InvalidUtf8`.
 - `BufWriter(file, capacity)` has handed every byte to the file only after `flush()` or `close()`. After a failed write, later operations throw the same error. A buffer dropped without `flush` or `close` is not written.
 - `copyFile` opens the source before it touches the target, and copies the permission bits with the content. An unreadable source, or a source and target that are the same file, leaves the target unchanged; a copy that fails later can leave a partial target.
@@ -8033,7 +8070,7 @@ An authority follows `//` only, so the `path` of `mailto:x@y`, of `urn:a:b` and 
 `Url.parse`, `resolve`, `params`, `QueryParams.parse`, `decode` and `decodeForm` throw a `UrlError` with an offset in UTF-8 bytes from the start of the text that each of them reads. `decodeLossy` and `decodeFormLossy` report nothing: a malformed escape stays as it is, and bytes that are not UTF-8 become U+FFFD. `encodeForm` and `decodeForm` use `+` for a space, `encode` and `decode` do not.
 ### 15.16 TOML
 
-`toml.parse(text)` reads a document by TOML 1.0 and throws `TomlError.At { problem, line, column, message }` for its first mistake. Lines and columns count from 1, columns in characters. `toml.parseReport(text)` does not throw: the `value` of its `Report` holds the accepted statements, and `diagnostics` every mistake with the fields of `TomlError.At`.
+`toml.parse(text, maxDepth: 128)` reads a document by TOML 1.0 and throws `TomlError.At { problem, line, column, message }` for its first mistake. Lines and columns count from 1, columns in characters. `toml.parseReport(text, maxDepth: 128)` does not throw: the `value` of its `Report` holds the accepted statements, and `diagnostics` every mistake with the fields of `TomlError.At`. `maxDepth` is how many tables and arrays may nest, the document being the first; more than 256 counts as 256.
 
 A document is a `toml.Value`, whose variants are `Bool`, `Int`, `Float`, `String`, `DateTime`, `Array` and `Table`. A path starts at that value and names one inside it. A string selects a key of a table, and an integer an element of an array:
 
@@ -8049,6 +8086,16 @@ A document is a `toml.Value`, whose variants are `Bool`, `Int`, `Float`, `String
 `T` is `bool`, `i64`, `f64`, `string`, `toml.DateTime`, `Array<u8>` (an array of integers from 0 to 255), `Array<toml.Value>` or `toml.Value`, and another type is a compile error. A generic function passes its type on with `T: toml.Readable`. Without a path `read` and `require` read the value itself. The receiver of `write` and `remove` is a writable place, and other values that share its content do not change. An empty path, an element out of range and a missing earlier part are `NotFound`; an earlier part that is no container is a `TypeMismatch`.
 
 `toml.value(x)` makes a `toml.Value` from a plain value: `bool`, a number except `u64`, `string`, `toml.DateTime`, `toml.Value`, and an `Array` or a `Map<string, …>` of these. Its constraint is `toml.Writable`. `toml.stringify(value)` writes a table as a document that reads back as the same value, except that tables come after the plain keys. It throws a `TomlError` at line and column 0 when there is no such document. A `toml.DateTime` and a `toml.WrittenFloat` keep the spelling of the document. The module reads and writes no files: write `toml.parse(io.readFile(path))`.
+
+### 15.17 YAML
+
+`yaml.parse(text, maxDepth: 128)` reads one document by YAML 1.2 and throws `YamlError.At { problem, line, column, message }` for its first mistake. Lines and columns count from 1, columns in characters. A text without a document is null, and more than one is a mistake; `yaml.parseAll(text, maxDepth: 128)` reads every document of a stream. `yaml.parseReport(text, maxDepth: 128)` does not throw: the `value` of its `Report` holds what is left without the mistakes, and `diagnostics` every mistake with the fields of `YamlError.At`.
+
+A document is a `yaml.Value`, whose variants are `Null`, `Boolean`, `Integer`, `Float`, `String`, `Binary`, `Sequence`, `Mapping`, `Tagged` and `Alias`. Plain scalars have the types of the core schema. The keys of a mapping are strings, and the last value of a repeated key counts. An alias is read as the value of its anchor, and the aliases of one document may add at most a million nodes. Tags, `?` keys and collections as keys are not supported and are reported, so `parse` gives no `Tagged` and no `Alias`; these two are for `stringify`. `maxDepth` is how many sequences and mappings may nest; more than 256 counts as 256.
+
+`read`, `require`, `hasPath`, `write`, `remove` and `keys` are those of [§15.16](#1516-toml): a string selects a key of a mapping, and an integer an element of a sequence. Their error is `YamlPathError`. `T` is `bool`, `i64`, `f64`, `string`, `Array<u8>`, `Array<yaml.Value>` or `yaml.Value`, and the constraint is `yaml.Readable`. An `Array<u8>` is read from a `Binary` and from a sequence of integers from 0 to 255.
+
+`yaml.value(x)` makes a `yaml.Value` from a plain value: `bool`, a number except `u64`, `string`, `Array<u8>` (a `Binary`), `yaml.Value`, and an `Array` or a `Map<string, …>` of these. Its constraint is `yaml.Writable`. Null is `yaml.Value.Null`. `yaml.stringify(value, indent: 2)` writes one document. It throws a `YamlError` at line and column 0 when more than 256 levels nest, when a mapping has a repeated key or not one value for each key, when a tag has not exactly one value, and when a tag or the name of an anchor is not one word. The module reads and writes no files: write `yaml.parse(io.readFile(path))`.
 
 ---
 
@@ -10077,7 +10124,7 @@ ParamType ::= 'escaping'? ParamMode? Type
 ParamMode ::= 'ref' | 'move'
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ReturnType ::= '->' Type | '->' '(' Type (',' Type)+ ')'
-Modifier  ::= 'private' | 'protected' | 'static' | 'const'
+Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
               // public visibility is the default; final is only a class prefix
 TypeParams ::= '<' TypeParam (',' TypeParam)* ','? '>'
 TypeParam  ::= Identifier (':' Type ('&' Type)*)?         // constraints use ':', multiple use '&'
@@ -10109,7 +10156,7 @@ EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
-EnumMethod     ::= ('ref' | 'move')? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+EnumMethod     ::= 'ref'? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
                  | 'static' ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
 BackingValue   ::= IntLiteral | FloatLiteral | StringLiteral | BoolLiteral
 TypeAliasDecl ::= Visibility? 'type' Identifier AliasTypeParams? '=' Type

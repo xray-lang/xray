@@ -121,7 +121,7 @@ int xray_header_values(void) {
             'const XrtSourceMap xrt_standalone_source_map = {NULL, 0, NULL, 0};\n'
             'static void (*const leaf)(XrtExec *, uint32_t, uint32_t) = xrt_fatal_arithmetic;\n'
             'static void (*const text)(const XrtPrintPiece *, uint32_t, uint32_t) = xrt_print_line;\n'
-            'static uint64_t (*const rune)(XrtExec *, int64_t, uint32_t) = xrt_native_rune_from_i64;\n'
+            'static uint32_t (*const rune)(XrtExec *, int64_t, uint32_t) = xrt_native_rune_from_i64;\n'
             'static void (*const validate)(XrtExec *, uint64_t, uint32_t) = xrt_native_rune_validate;\n'
             'typedef bool (*RuneQuery)(XrtExec *, uint64_t, uint32_t);\n'
             'static const RuneQuery properties[] = {xrt_native_rune_is_whitespace, xrt_native_rune_is_letter,\n'

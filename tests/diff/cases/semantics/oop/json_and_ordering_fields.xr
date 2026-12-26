@@ -1,0 +1,44 @@
+// A class field can hold an array of JSON values and an enum of the library.
+class Doc {
+    rows: Array<JSON.Value>
+    order: Ordering
+    more: Map<string, Array<JSON.Value>>
+    init(order: Ordering) {
+        this.rows = []
+        this.order = order
+        this.more = {}
+    }
+    add(value: move JSON.Value) { this.rows.push(move value) }
+    count() -> i64 { return len(this.rows) }
+}
+
+struct Rule {
+    order: Ordering
+    seen: Array<Ordering>
+}
+
+final class Holder {
+    rule: Rule
+    last: Ordering? = null
+    init() { this.rule = Rule{order: Ordering.Relaxed, seen: []} }
+    note(order: Ordering) {
+        this.rule.seen.push(this.rule.order)
+        this.last = this.rule.order
+        this.rule.order = order
+    }
+}
+
+fn run() {
+    var doc = Doc(Ordering.SeqCst)
+    doc.add(JSON.value(1))
+    doc.add(JSON.value("two"))
+    doc.add(try! JSON.parseValue("[3, null]"))
+    for (row in doc.rows) { print(row) }
+    doc.rows[1] = JSON.value(true)
+    print(doc.rows[1], doc.count(), doc.order == Ordering.SeqCst)
+    const holder = Holder()
+    holder.note(Ordering.Acquire)
+    holder.note(Ordering.Release)
+    print(len(holder.rule.seen), holder.last == Ordering.Acquire, holder.rule.order == Ordering.Release)
+}
+run()

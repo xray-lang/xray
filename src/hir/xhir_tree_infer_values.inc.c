@@ -65,7 +65,8 @@ static XrHirTypeId literal_type(HirTyper *t, bool decimal, XrHirTypeId wanted) {
             return integers == 1 ? scalar(integer) : 0;
         return floats == 1 ? scalar(floating) : 0;
     }
-    return xr_xir_float_bits(place) || (!decimal && xr_xir_type_is_integer(place)) ? wanted : fallback;
+    return xr_xir_float_bits(place) || (!decimal && (xr_xir_type_is_integer(place) || is_integer_parameter(t, wanted))) ?
+        wanted : fallback;
 }
 
 /* What an operator asks of an operand of digits: a number, also where the
@@ -97,6 +98,8 @@ static XrHirTypeId operand_type(HirTyper *t, uint32_t op, XrHirTypeId left, XrHi
         return op == XR_HIR_ADD || op >= XR_HIR_LESS ? left : 0;
     if (xr_xir_float_bits(a) && xr_xir_float_bits(b))
         return a == XR_XIR_F64 ? left : right;
+    if (left == right && is_integer_parameter(t, left))
+        return left;
     if (!xr_xir_type_is_integer(a) || !xr_xir_type_is_integer(b))
         return 0;
     if (is_shift(op))
@@ -132,6 +135,21 @@ static bool is_null(HirTyper *t, XrHirId node) {
     return node_at(t, node)->kind == XR_HIR_NODE_NULL;
 }
 
+/* Reads the right operand before the left one. */
+static XrHirTypeId read_right(HirTyper *t, HirOperator *op) {
+    const XrHirId left = child_of(t, op->node, 0);
+    const uint32_t before = t->here.facts;
+    const bool ended = t->here.ended;
+    t->here.facts = without_writes(t, before, left, last_inside(t, left));
+    op->right = infer(t, child_of(t, op->node, 1), HIR_FREE);
+    op->after = t->here.facts;
+    op->ended = t->here.ended;
+    op->ready = true;
+    t->here.facts = before;
+    t->here.ended = ended;
+    return op->right;
+}
+
 /* What the left operand is asked for. Digits take the type of what stands
  * beside them, so a right operand of another kind is read first. It still runs
  * last, and what it writes is not yet written for the left one. */
@@ -145,18 +163,8 @@ static XrHirTypeId enter_operator(HirTyper *t, HirOperator *op, XrHirTypeId want
     if (is_shift(code))
         return digits ? number_wanted(t, digits, wanted) : HIR_FREE;
     wanted = code < XR_HIR_EQUAL && digits && beside ? number_wanted(t, digits | beside, wanted) : HIR_FREE;
-    if (is_null(t, left) || (digits && !beside)) {
-        const uint32_t before = t->here.facts;
-        const bool ended = t->here.ended;
-        t->here.facts = without_writes(t, before, left, last_inside(t, left));
-        op->right = infer(t, right, HIR_FREE);
-        op->after = t->here.facts;
-        op->ended = t->here.ended;
-        op->ready = true;
-        t->here.facts = before;
-        t->here.ended = ended;
-        return op->right;
-    }
+    if (is_null(t, left) || (digits && !beside))
+        return read_right(t, op);
     op->hint = wanted;
     if (digits && beside && wanted == HIR_FREE && (digits | beside) & HIR_DECIMAL)
         op->hint = scalar(XR_XIR_F64);
@@ -225,6 +233,31 @@ static XrHirTypeId infer_operators(HirTyper *t, XrHirId outermost, XrHirTypeId w
         type = set_type(t, op.node, leave_operator(t, &op, type));
     }
     t->operator_count = mark;
+    return type;
+}
+
+/* Brings both ends of a range to the integer type that it counts in. `wanted`
+ * is the one its place asks for. */
+static XrHirTypeId infer_ends(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
+    if (wanted) {
+        infer_children(t, node, 0, wanted);
+        return wanted;
+    }
+    const XrHirId start = child_of(t, node, 0), end = child_of(t, node, 1);
+    const uint8_t digits = digits_of(t, start), beside = digits_of(t, end);
+    HirOperator op = {.node = node, .hint = HIR_FREE};
+    XrHirTypeId first = infer(t, start, digits && !beside ? read_right(t, &op) : HIR_FREE), last = op.right;
+    if (op.ready) {
+        t->here.facts = op.after;
+        t->here.ended |= op.ended;
+    } else {
+        last = infer(t, end, digits || !beside ? HIR_FREE : first);
+    }
+    XrHirTypeId type = operand_type(t, XR_HIR_SUBTRACT, first, last);
+    if (!xr_xir_type_is_integer(xr_hir_type_of(type)) && !is_integer_parameter(t, type))
+        return 0;
+    bring_operand(t, node, 0, first, type);
+    bring_operand(t, node, 1, last, type);
     return type;
 }
 

@@ -541,19 +541,16 @@ XR_FUNCDEF XrtManagedStatus xrt_hash_literal_create(XrtManagedOps *ops, const Xr
     return status;
 }
 
-/* The rows of an Array of any scalar, String or inline element. An Array
- * keeps a rune in half the room that the value alone takes. */
+/* The rows of an Array of any scalar, String or inline element. */
 typedef struct HashArrayRows {
     size_t head, stride;
-    bool rune;
 } HashArrayRows;
 static HashArrayRows hash_array_rows(const XrtValuePlan *plan) {
     XrtValuePlanSpec element;
     (void)xrt_value_plan_view(plan, &element);
     size_t head = sizeof(XrtArrayBacking);
     if (element.alignment > _Alignof(XrtArrayBacking)) head = (head + element.alignment - 1) & ~(element.alignment - 1);
-    const bool rune = element.kind == XRT_VALUE_RUNE;
-    return (HashArrayRows){head, rune ? sizeof(uint32_t) : element.size, rune};
+    return (HashArrayRows){head, element.size};
 }
 XR_FUNCDEF XrtManagedStatus xrt_hash_column_create(const XrtManagedHeader *owner, const XrtHashColumn *column,
     XrtManagedHeader **empty) {
@@ -578,12 +575,7 @@ XR_FUNCDEF XrtManagedStatus xrt_hash_column_create(const XrtManagedHeader *owner
         unsigned char *output = (unsigned char *)pending.value + rows.head;
         for (size_t i = 0; i < count && status == XRT_MANAGED_OK; ++i, output += rows.stride) {
             XrtHashRow *row = hash_row(table, layout, hash_order_entry(table, layout, i));
-            if (rows.rune) {
-                uint64_t rune = row->key.bits;
-                if (!column->keys) memcpy(&rune, hash_value(row), sizeof(rune));
-                const uint32_t packed = (uint32_t)rune;
-                memcpy(output, &packed, sizeof(packed));
-            } else if (!column->keys) {
+            if (!column->keys) {
                 /* The rows behind the length hold no value yet. */
                 if (layout->value) memset(output, 0, rows.stride);
                 status = hash_value_copy(layout, hash_value(row), output);

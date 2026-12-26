@@ -38,14 +38,9 @@ static bool source_collection_alias_at(SourceNode *node,void *opaque) {
     if(count)lookup->active_shadowed=saved;
     return valid || source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"collection constructor scope syntax is unknown");
 }
-static bool source_collection_union_constructor_visible(SourceContext *ctx,SourceNode *node,bool map,bool *out) {
-    *out=false;
-    const char *name=map?"Map":"Array";
-    bool shadowed=source_native_type_shadowed(ctx,name);
-    if(ctx->diagnostic.status!=XR_XIR_OK)return false;
-    if(shadowed)return true;
-    SourceCollectionAliasLookup lookup={.ctx=ctx,.site=node,.name=name};
-    if(!source_collection_alias_at(source_module_root(ctx, ctx->module),&lookup))return false;
-    if(!lookup.found)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"collection repair lost its lexical site");
-    *out=!lookup.shadowed;return true;
+/* No other type can have the name of a collection, but a value or a type
+ * parameter can. */
+static bool source_collection_union_constructor_visible(SourceContext *ctx,bool map,bool *out) {
+    *out=!source_native_type_shadowed(ctx,map?"Map":"Array");
+    return ctx->diagnostic.status==XR_XIR_OK;
 }

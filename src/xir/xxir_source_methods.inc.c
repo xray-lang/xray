@@ -200,6 +200,17 @@ static bool source_method_receiver_imported(SourceContext *ctx, SourceNode *node
         "method requires importing the module that declares it",
         "method owner type is not exported from its declaring module");
 }
+static bool source_static_method_refused(SourceContext *ctx, SourceNode *site, XrXirType receiver, const char *method) {
+    char message[sizeof(ctx->diagnostic.message)];
+    SourceCollectionText text = {message, 0, sizeof(message) - 1};
+    const XrValueFormatSink sink = {&text, source_collection_write};
+    const bool written = xr_value_format_text(sink, "a static method is called on its type, not on a value; write `") &&
+        source_type_text(ctx, sink, receiver, 0, false) && xr_value_format_text(sink, ".") &&
+        xr_value_format_text(sink, method) && xr_value_format_text(sink, "(...)`");
+    message[text.used] = '\0';
+    return source_fail(ctx, site, XR_XIR_BAD_TYPE,
+        written ? message : "a static method is called on its type, not on a value");
+}
 /* `reference_receiver` is the receiver's place syntax when the method borrows
  * it as a ref receiver, NULL when the receiver is an ordinary value. */
 static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue receiver,
@@ -208,7 +219,11 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
     if (!identity) return false;
     if (!source_method_receiver_imported(ctx, node, receiver.type, identity)) return false;
     if (identity->method_kind == XR_XIR_STATIC_METHOD)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a static method is called on its type, not on a value");
+        return source_static_method_refused(ctx, node, receiver.type, method->name);
+    if (!reference_receiver && xr_xir_type_is_cell(&ctx->types, ctx->functions[method->index].parameters[0]) &&
+        !xr_xir_type_is_cell(&ctx->types, receiver.type))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE,
+            "E0353: this method changes the value that it is called on, and nothing keeps this one; give it a `var` name first");
     if(source_class_virtual_method(ctx,method)) {
         if(source_call_expr_form(ctx, node).type_arg_count)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a method that can be overridden takes no type arguments");
         if(identity->member_access && ctx->identities[ctx->function].nominal_owner!=identity->nominal_owner)
@@ -459,11 +474,10 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                 continue;
             }
             if (source_item(ctx, owner->node) == XR_HIR_DEF_CLASS && !method.is_static &&
-                (method.receiver_mode == XR_PARAM_REF || method.receiver_mode == XR_PARAM_MOVE))
+                method.receiver_mode == XR_PARAM_REF)
                 return source_fail_position(ctx, node, method.receiver_mode_span.line, method.receiver_mode_span.column,
-                    XR_XIR_BAD_TYPE, method.receiver_mode == XR_PARAM_REF ?
-                    "class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)" :
-                    "class methods cannot declare a move receiver (remove 'move' to use the object by reference)");
+                    XR_XIR_BAD_TYPE,
+                    "class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)");
             bool by_reference = method.receiver_mode == XR_PARAM_REF && !method.is_static &&
                 source_item(ctx, owner->node) != XR_HIR_DEF_CLASS;
             if ((method.is_private && method.is_protected) ||

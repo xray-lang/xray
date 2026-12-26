@@ -52,7 +52,7 @@ class Pair<K, V> {
 }
 
 // 泛型接口
-interface Comparable<T> {
+interface Ranked<T> {
     compareTo(other: T) -> i64
 }
 
@@ -95,11 +95,11 @@ fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
 **有限值相等操作约束（合同冻结，正式实施 PENDING）**：`Equal` 是内置谓词，
 不是用户可 implements 的接口。首域为 bool、八种定宽整数、f32/f64、string 和递归 Array<T>
 （T: Equal）。`<T: Equal>` 与 `where T: Equal` 相同并合取其他条件；无约束 T 的未调用定义
-也不能使用相等操作或转发到 expectEqual。Comparable、Hashable 或同名用户接口不能补此证明。
+也不能使用相等操作或转发到 expectEqual。Comparable、Hashable 不能补此证明。
 它只授同T的 ==、!= 与 expectEqual，不承诺自反性、排序、键等价、显示、成员或构造权限。
 名义/derive、nullable、Map/Set/JSON 等其余域待逐族准入，未实施者明确拒绝，见 §17.33。
 
-**Atomic 闭合类型谓词（2026-10-05 冻结，实施待完成）**：prelude 的 canonical `AtomicValue` 恰为 `{i64, f64, bool}`，`AtomicNumber` 恰为 `{i64, f64}`，`AtomicBoolean` 恰为 `{bool}`。Number/Boolean 蕴含 Value，Value 蕴含 Sendable；不额外授予接口、成员、反射、构造权限或隐含 Equal 证明。用户不能 implements 这些 canonical 谓词；可见的同名用户声明按普通名称解析，不获得内建身份。
+**Atomic 闭合类型谓词（2026-10-05 冻结，实施待完成）**：prelude 的 canonical `AtomicValue` 恰为 `{i64, f64, bool}`，`AtomicNumber` 恰为 `{i64, f64}`，`AtomicBoolean` 恰为 `{bool}`。Number/Boolean 蕴含 Value，Value 蕴含 Sendable；不额外授予接口、成员、反射、构造权限或隐含 Equal 证明。用户不能 implements 这些 canonical 谓词；用户也不能声明同名的类型。
 
 `Atomic<T: AtomicValue>` 的类型使用、构造及共有方法在定义处要求 Value 证明；add/sub/fetchAdd/fetchSub 的方法 `where T: AtomicNumber`、toggle 的 `where T: AtomicBoolean` 只约束该方法。复用 `<T: C>`、`&` 与方法 where 现有语法，无新增 union 约束语法。未调用的无约束 `T` 定义同样拒绝，不等实例化、不从描述查询补证明；Checked 上特化后复验，普通实例在 Program 封存前完成。
 
@@ -142,7 +142,7 @@ b
 - **签名里写出的类型已经是承诺。** 函数、方法或接口方法的参数、返回类型里出现 `Array<T>`、`Set<T>`、`Map<K, V>`、通道端点、`Task<T, E>`，或错误类型带有 `T` 时，它的 `T` 就是 `Copyable`，不必再写。类型的参数声明为 `Copyable` 时，`Queue<T>` 这样的写法同样如此。
 - **函数体里写出的类型不是承诺。** 签名没有提到时，函数体里的 `Array<T>` 报 `E0358`。
 - **类型的参数写在类型声明上。** class、struct、enum 和接口的类型参数不从字段或方法推出。只有某个方法需要时，用 `where T: Copyable` 写在那个方法上。
-- `Error` 与三个 Atomic 谓词都蕴含 `Copyable`。
+- `Error`、`Integer` 与三个 Atomic 谓词都蕴含 `Copyable`。
 
 名字、字段或元素里已有的 `T` 放进另一处时，原处仍持有它，所以要写明怎么处理：`move x` 交出整个变量，`copy x` 留两份，`exchange(ref place, next)` 换进另一个值。都不写报 `E0397`；值只是借来的（§2.14.3）时报 `E0383`。函数返回自己的局部，或这个局部的一部分时，原处随函数结束，不用写。
 
@@ -153,6 +153,30 @@ fn twice<T>(x: T) -> (T, T) {
 }
 
 print(twice(1))
+```
+<!-- /xr-source -->
+
+**整数：`Integer`**：`Integer` 是内置谓词，恰为八种定宽整数 `i8`、`i16`、`i32`、`i64`、`u8`、`u16`、`u32`、`u64`，用户不能 implements 它。`T: Integer` 的值彼此可以用 `+` `-` `*` `/` `%`、`&` `|` `^` `<<` `>>` 和比较运算符，可以取负，可以用 `as` 与任何数值类型互相换算，可以写进字符串插值。它蕴含 `Equal`、`Hashable`、`Sendable` 与 `Copyable`，而且和其他整数一样，放到别处不用写 `copy`。
+
+- 运算只在同一个 `T` 之间成立。`T` 与 `i64`，或者两个不同的类型参数，报 `E0324`；要混用就写 `as`。
+- 字面量必须对 `T` 可能是的每个类型都放得下，所以只能是 `0` 到 `127`，超出时报 `E0352`；其他数写 `200 as T`。
+- `~` 与 `T` 自己的方法不可用；`T` 的宽度在定义处并不知道。
+
+<!-- xr-source:example generics-integer -->
+```xray @id=generics-integer @run
+fn sum<T: Integer>(values: Array<T>) -> T {
+    var total: T = 0
+    for (value in values) { total += value }
+    return total
+}
+
+fn below<T: Integer>(end: T) -> Range<T> { return 0..end }
+
+const small: Array<u8> = [1, 2, 3]
+print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
+```
+```output
+6 4 [0, 1, 2, 3]
 ```
 <!-- /xr-source -->
 
@@ -430,7 +454,7 @@ class Pair<K, V> {
 }
 
 // Generic interface
-interface Comparable<T> {
+interface Ranked<T> {
     compareTo(other: T) -> i64
 }
 
@@ -478,13 +502,13 @@ fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
 `Equal` is a built-in predicate rather than a user-implementable interface. Its first domain is
 bool, the eight fixed-width integers, f32/f64, string and recursive Array<T> where T: Equal.
 `<T: Equal>` and `where T: Equal` mean the same condition and conjoin other requirements.
-An unused unconstrained T definition cannot compare or forward to expectEqual. Comparable,
-Hashable and a same-named user interface do not supply this proof. Equal grants only same-T
+An unused unconstrained T definition cannot compare or forward to expectEqual. Comparable
+and Hashable do not supply this proof. Equal grants only same-T
 ==, != and expectEqual, without reflexivity, ordering, key equivalence, display, member or
 construction authority. Nominal/derive, nullable, Map/Set/JSON and other domains require
 separate admission; unimplemented operations reject explicitly. See §17.33.
 
-**Closed Atomic type predicates (frozen 2026-10-05; implementation pending)**: canonical prelude `AtomicValue` is exactly `{i64, f64, bool}`, `AtomicNumber` exactly `{i64, f64}`, and `AtomicBoolean` exactly `{bool}`. Number/Boolean entail Value, and Value entails Sendable. They grant no extra interface, member, reflection or construction permission, or implicit Equal proof. Users cannot implement these canonical predicates; visible same-named user declarations resolve normally and acquire no built-in identity.
+**Closed Atomic type predicates (frozen 2026-10-05; implementation pending)**: canonical prelude `AtomicValue` is exactly `{i64, f64, bool}`, `AtomicNumber` exactly `{i64, f64}`, and `AtomicBoolean` exactly `{bool}`. Number/Boolean entail Value, and Value entails Sendable. They grant no extra interface, member, reflection or construction permission, or implicit Equal proof. Users cannot implement these canonical predicates or declare a type with one of these names.
 
 Type uses, construction and common methods of `Atomic<T: AtomicValue>` require a Value proof at definition time. Method `where T: AtomicNumber` governs add/sub/fetchAdd/fetchSub; `where T: AtomicBoolean` governs toggle without restricting the other methods. Reuse existing `<T: C>`, `&`, and method-where syntax rather than introducing union constraints. Unused definitions with unconstrained `T` reject too. Instantiation and description queries cannot supply missing proofs. Specialize Checked content and reverify it; ordinary instances exist before Program sealing.
 
@@ -527,7 +551,7 @@ b
 - **A type written in the signature is a promise.** When a parameter or the result of a function, a method or an interface method names `Array<T>`, `Set<T>`, `Map<K, V>`, a channel endpoint or `Task<T, E>`, or its error type names `T`, then that `T` is `Copyable` and need not say so. The same holds for `Queue<T>` when the parameter of that type is declared `Copyable`.
 - **A type written in the body is not.** When the signature does not mention it, `Array<T>` in a body is refused with `E0358`.
 - **A type says it in its declaration.** Type parameters of classes, structs, enums and interfaces take nothing from fields or methods. When one method alone needs it, that method says `where T: Copyable`.
-- `Error` and the three Atomic predicates entail `Copyable`.
+- `Error`, `Integer` and the three Atomic predicates entail `Copyable`.
 
 A `T` that a name, a field or an element already holds stays there when it is put somewhere else, so the program says what happens to it: `move x` gives the whole variable away, `copy x` keeps both, and `exchange(ref place, next)` leaves another value there. Without a word this is `E0397`, or `E0383` when the value is only borrowed (§2.14.3). A function that returns its own local, or a part of one, needs no word, because that place ends with the function.
 
@@ -538,6 +562,30 @@ fn twice<T>(x: T) -> (T, T) {
 }
 
 print(twice(1))
+```
+<!-- /xr-source -->
+
+**Integers: `Integer`**: `Integer` is a built-in predicate, exactly the eight fixed-width integers `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32` and `u64`; users cannot implement it. Values of a `T: Integer` take `+` `-` `*` `/` `%`, `&` `|` `^` `<<` `>>` and the comparisons among each other. They can be negated, converted from and to every numeric type with `as`, and written into a string interpolation. `Integer` entails `Equal`, `Hashable`, `Sendable` and `Copyable`, and like any other integer such a value needs no `copy` when it is put somewhere else.
+
+- An operator takes two values of the same `T`. A `T` with an `i64`, or two different type parameters, is `E0324`; write `as` to mix them.
+- A literal has to fit every type that `T` can be, so it is a number from `0` to `127`, and anything else is `E0352`; write `200 as T` for another one.
+- `~` and methods of `T` itself are not available, because the definition does not know how wide `T` is.
+
+<!-- xr-source:example generics-integer -->
+```xray @id=generics-integer @run
+fn sum<T: Integer>(values: Array<T>) -> T {
+    var total: T = 0
+    for (value in values) { total += value }
+    return total
+}
+
+fn below<T: Integer>(end: T) -> Range<T> { return 0..end }
+
+const small: Array<u8> = [1, 2, 3]
+print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
+```
+```output
+6 4 [0, 1, 2, 3]
 ```
 <!-- /xr-source -->
 

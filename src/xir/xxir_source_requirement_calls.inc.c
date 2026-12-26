@@ -86,7 +86,7 @@ static bool source_requirement_select(SourceContext *ctx, SourceNode *node,
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"receiver has no declaration parameter context");
     const XrXirConstraint *constraint = &generic->constraints[parameter];
     if (!constraint->interface_count)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this type parameter has no constraint, so its values have no members");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"no constraint of this type parameter gives its values members");
     XrXirTypes input = ctx->types;
     XrXirInterfaceClosure *closure = NULL;
     XrXirInterfaceClosureRoots roots = {&ctx->interfaces,&input,

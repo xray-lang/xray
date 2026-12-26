@@ -173,7 +173,7 @@
 03_operators/0330_bitwise.xr::test_xor_swap
 03_operators/0330_bitwise.xr::test_xor_zero
 03_operators/0332_int_bits_methods.xr::test_int_bits
-03_operators/0332_int_bits_methods.xr::test_int_overflow_predicates
+03_operators/0332_int_bits_methods.xr::test_int_checked_methods_at_the_edges
 03_operators/0332_int_bits_methods.xr::test_int_wrapping_matches_operators
 03_operators/0365_precedence.xr::test_and_before_or
 03_operators/0365_precedence.xr::test_arithmetic_then_compare
@@ -217,6 +217,11 @@
 03_operators/0371_range_methods.xr::test_range_end_property
 03_operators/0371_range_methods.xr::test_range_length_matches_iteration
 03_operators/0371_range_methods.xr::test_range_start_property
+03_operators/0372_range_inclusive.xr::test_inclusive_for_in
+03_operators/0372_range_inclusive.xr::test_inclusive_for_in_max_boundary
+03_operators/0372_range_inclusive.xr::test_inclusive_length_saturates_without_overflow
+03_operators/0372_range_inclusive.xr::test_inclusive_match_range
+03_operators/0372_range_inclusive.xr::test_inclusive_range_properties
 03_operators/0373_range_value_for_in.xr::test_iteration_count_matches_len
 03_operators/0373_range_value_for_in.xr::test_range_array_element
 03_operators/0373_range_value_for_in.xr::test_range_field
@@ -603,6 +608,9 @@
 10_stdlib/1007_json_fuzz.xr::test_scientific_notation
 10_stdlib/1007_json_fuzz.xr::test_string_with_special_chars
 10_stdlib/1007_json_fuzz.xr::test_zero_values
+10_stdlib/1008_json_yaml_fuzz.xr::test_json_nested_paths
+10_stdlib/1008_json_yaml_fuzz.xr::test_json_wide_objects
+10_stdlib/1008_json_yaml_fuzz.xr::test_yaml_typed_roundtrip
 10_stdlib/1009_json_number.xr::test_float_precision
 10_stdlib/1009_json_number.xr::test_integer_boundaries
 10_stdlib/1009_json_number.xr::test_large_integers
@@ -1288,7 +1296,7 @@
 10_stdlib/1304_yaml_advanced.xr::test_parse_all
 10_stdlib/1304_yaml_advanced.xr::test_parse_all_single
 10_stdlib/1304_yaml_advanced.xr::test_prefixed_integer_bounds
-10_stdlib/1304_yaml_advanced.xr::test_quoted_escape_diagnostic_byte_positions_and_recovery
+10_stdlib/1304_yaml_advanced.xr::test_quoted_escape_diagnostic_positions_and_recovery
 10_stdlib/1304_yaml_advanced.xr::test_quoted_malformed_scalar_forms
 10_stdlib/1304_yaml_advanced.xr::test_quoted_values_and_keys_share_escape_rules
 10_stdlib/1304_yaml_advanced.xr::test_string_abcdef

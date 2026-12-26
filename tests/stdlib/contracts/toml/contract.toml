@@ -24,6 +24,7 @@ intentional_semantic_changes = [
   "read, require, hasPath, write and remove are methods of a value and take a whole path; get, at and the as functions are gone",
   "toml.value makes a value from a plain one; the builder classes and one function for each type are gone",
   "stringify throws TomlError for a value that parse would refuse, instead of leaving it out",
+  "maxDepth limits how many tables and arrays may nest, 128 unless the caller asks for another number up to 256",
   "the module does not read or write files",
 ]
 known_legacy_bugs = [

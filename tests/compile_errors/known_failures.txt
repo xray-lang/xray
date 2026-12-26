@@ -82,7 +82,6 @@ wrong-diagnostic json/023_json_stringify_indent_rejected.xr
 wrong-diagnostic module/prelude_module_removed.xr
 wrong-diagnostic module/reflect_module_removed.xr
 wrong-diagnostic oop/004_const_field_reassign.xr
-accepted oop/014_override_default_arg_rejected.xr
 wrong-diagnostic oop/e0360_this_before_super.xr
 wrong-diagnostic ownership/007_in_instance_mutating_method.xr
 wrong-diagnostic ownership/008_in_instance_indirect_mutating_method.xr
@@ -212,9 +211,6 @@ wrong-diagnostic type/144_generic_constraint_forwarding_explicit_unsatisfied.xr
 wrong-diagnostic type/145_generic_constraint_forwarding_method_unsatisfied.xr
 wrong-diagnostic type/array_int_byte_methods_unavailable.xr
 wrong-diagnostic type/buffer_asbytes_requires_target_type.xr
-accepted type/builtin_name_class_redeclared.xr
-accepted type/builtin_name_enum_redeclared.xr
-accepted type/builtin_name_interface_redeclared.xr
 wrong-diagnostic type/byte_array_write_from_unchecked_removed.xr
 wrong-diagnostic type/byte_method_generic_union_matrix.xr
 wrong-diagnostic type/byte_slice_reinterpret_requires_pod.xr

@@ -14,6 +14,7 @@
 #include "xray_native_runtime.h"
 #include "base/xchecks.h"
 #include "os/os_random.h"
+#include "shared/xr_integer_conversion_core.h"
 #include "shared/xr_math_core.h"
 #include "shared/xr_math_host_ops.h"
 #include <float.h>
@@ -57,13 +58,15 @@ XRAY_API int32_t xrt_f64_compare(uint64_t left, uint64_t right) {
 XRAY_API uint64_t xrt_i64_to_f64(int64_t value) {
     return native_float_bits((double)value);
 }
-XRAY_API int64_t xrt_f64_to_i64(XrtExec *exec, uint64_t bits, uint32_t source_id) {
-    double value = native_float_value(bits);
-    /* The exact endpoints and conjunction reject NaN and both infinities
-     * before an out-of-range C conversion could become undefined. */
-    if (!(value >= -9223372036854775808.0 && value < 9223372036854775808.0))
+XRAY_API int64_t xrt_f64_to_integer(XrtExec *exec, uint64_t bits, uint32_t width, bool is_signed, uint32_t source_id) {
+    XR_CHECK(width == 8 || width == 16 || width == 32 || width == 64, "An integer has 8, 16, 32 or 64 bits");
+    double value = native_float_value(bits), below, above;
+    xr_integer_f64_neighbours(width, is_signed, &below, &above);
+    /* The conjunction rejects NaN and both infinities before an out-of-range C
+     * conversion could become undefined. */
+    if (!(value > below && value < above))
         xrt_fatal_typed(exec, 422, source_id);
-    return (int64_t)value;
+    return is_signed ? (int64_t)value : xr_integer_signed_from_bits((uint64_t)value);
 }
 
 #define XR_MATH_HOST_BODY_1(name) \

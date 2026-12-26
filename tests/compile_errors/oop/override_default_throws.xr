@@ -1,0 +1,16 @@
+enum Bad { Zero }
+fn risky(n: i64) throws(Bad) -> i64 {
+    if (n == 0) { throw Bad.Zero }
+    return n
+}
+
+class Base {
+    f(n: i64 = risky(0)) -> i64 { return n }
+}
+
+class Child extends Base {
+    override f(n: i64) -> i64 { return n + 1 }
+}
+
+fn given() -> i64 { return Child().f(4) }
+fn omitted() -> i64 { return Child().f() }

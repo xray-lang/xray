@@ -1,0 +1,21 @@
+// An index of a range counts from its start, and a range has as many values as
+// the ends leave room for.
+fn at(values: Range<i64>, index: i64) -> i64 { return values[index] }
+fn small(values: Range<u8>, index: i64) -> u8 { return values[index] }
+fn large(values: Range<u64>, index: i64) -> u64 { return values[index] }
+
+print(at(2..9, 0), at(2..9, 6))
+print(at(-3..=3, 0), at(-3..=3, 6))
+
+const low: u8 = 250
+const high: u8 = 255
+print(small(low..=high, 0), small(low..=high, 5))
+
+const first: u64 = 18446744073709551600
+const last: u64 = 18446744073709551615
+print(large(first..=last, 15))
+
+const steps = 10..20
+var total = 0
+for (i in 0..len(steps)) { total += steps[i] }
+print(total)

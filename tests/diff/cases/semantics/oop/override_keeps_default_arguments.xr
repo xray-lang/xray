@@ -1,0 +1,29 @@
+// The defaults of a method belong to the class that declares it first, so a
+// call that omits an argument does the same through every type of the object.
+fn times() -> i64 {
+    print("the default is computed")
+    return 2
+}
+
+class Base {
+    greet(name: string = "base", count: i64 = times()) -> string { return "base: ${name} ${count}" }
+}
+
+class Child extends Base {
+    override greet(name: string, count: i64) -> string { return "child: ${name} ${count}" }
+}
+
+class Grandchild extends Child {
+    override greet(name: string, count: i64) -> string { return "grandchild: ${name} ${count}" }
+}
+
+fn asBase(object: Base) -> string { return object.greet() }
+fn asChild(object: Child) -> string { return object.greet(count: 3) }
+
+print(Child().greet())
+print(Child().greet("given"))
+print(Child().greet("given", 1))
+print(Grandchild().greet(count: 7))
+print(asBase(Child()))
+print(asBase(Grandchild()))
+print(asChild(Grandchild()))

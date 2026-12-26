@@ -83,11 +83,7 @@ static void array_store_scalar(unsigned char *destination, const XrtArrayItem *i
     case XRT_BACKING_ARRAY_U32: memcpy(destination, &item->value.u32, sizeof(item->value.u32)); break;
     case XRT_BACKING_ARRAY_U64: memcpy(destination, &item->value.u64, sizeof(item->value.u64)); break;
     case XRT_BACKING_ARRAY_F64: memcpy(destination, &item->value.f64, sizeof(item->value.f64)); break;
-    case XRT_BACKING_ARRAY_RUNE: {
-        uint32_t rune = (uint32_t)item->value.rune;
-        memcpy(destination, &rune, sizeof(rune));
-        break;
-    }
+    case XRT_BACKING_ARRAY_RUNE: memcpy(destination, &item->value.rune, sizeof(item->value.rune)); break;
     case XRT_BACKING_ARRAY_I8: memcpy(destination, &item->value.i8, sizeof(item->value.i8)); break;
     case XRT_BACKING_ARRAY_I16: memcpy(destination, &item->value.i16, sizeof(item->value.i16)); break;
     case XRT_BACKING_ARRAY_U16: memcpy(destination, &item->value.u16, sizeof(item->value.u16)); break;

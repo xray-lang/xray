@@ -47,8 +47,8 @@ def adapter(cpp=False, generated=False):
         text += '#include <type_traits>\n#define ABI(f,t) static_assert(std::is_same<decltype(&f),t>::value,"conversion ABI")\n'
     else:
         text += '#define ABI(f,t) _Static_assert(_Generic(&f,t:1,default:0),"conversion ABI")\n'
-    text += 'typedef uint64_t (*IntegerBits)(int64_t);\ntypedef int64_t (*FractionBits)(XrtExec *,uint64_t,uint32_t);\n'
-    text += 'ABI(xrt_i64_to_f64,IntegerBits);ABI(xrt_f64_to_i64,FractionBits);\n'
+    text += 'typedef uint64_t (*IntegerBits)(int64_t);\ntypedef int64_t (*FractionBits)(XrtExec *,uint64_t,uint32_t,bool,uint32_t);\n'
+    text += 'ABI(xrt_i64_to_f64,IntegerBits);ABI(xrt_f64_to_integer,FractionBits);\n'
     if generated:
         text += ('typedef double (*IntegerSource)(int64_t);\ntypedef int64_t (*FractionSource)(double);\n'
             'extern IntegerSource integer_get(void);\nextern FractionSource fraction_get(void);\n'
@@ -84,7 +84,7 @@ static uint64_t to_float(int64_t input){
              ' return xrt_i64_to_f64(input);\n}\n')
     text += 'static int64_t to_integer(uint64_t input){\n'
     text += (' double value;memcpy(&value,&input,8);return fraction_get()(value);\n}\n' if generated else
-             ' return xrt_f64_to_i64(xrt_exec_current(),input,1);\n}\n')
+             ' return xrt_f64_to_integer(xrt_exec_current(),input,64,true,1);\n}\n')
     text += r'''
 static void on_exit(void){fputs("EXIT_CALLBACK",stderr);}
 static void failed(void *data){
@@ -143,7 +143,7 @@ int main(int argc,char **argv){
 
 def main():
     parser = argparse.ArgumentParser()
-    for name in ('driver', 'source-driver', 'bit-driver', 'compiler', 'cxx-compiler', 'source-root', 'include', 'work'):
+    for name in ('driver', 'bit-driver', 'compiler', 'cxx-compiler', 'source-root', 'include', 'work'):
         parser.add_argument('--'+name, type=Path, required=True)
     parser.add_argument('--library', type=Path, nargs='+', required=True)
     parser.add_argument('--kind', choices=('msvc', 'gnu'), required=True)
@@ -222,7 +222,7 @@ def main():
     expected = {'i64-to-f64':b'42.0\n-42.0\n1\n1\n','f64-to-i64':b'-42\n42\n0\n-9223372036854775808\n',
         'f32-to-i64':b'-42\n42\n0\n0\n-9223372036854775808\n9223371487098961920\n',
         'f64-i64-roundtrip':b'42.0\n-42\n-123\n0\n','f64-i64-side-effect':b'9\n-42\n6\n',
-        'f64-i64-spill':b'36855\n'}
+        'f64-i64-spill':b'36855\n','f64-same-width':b'-0.0\nnan\n'}
     main_c = work/'main.c'
     main_c.write_text('#include <stdint.h>\n#include <stdlib.h>\n#include <stdio.h>\n'
         'extern int64_t xray_lir_entry(void);\nstatic void end(void){fputs("EXIT_CALLBACK",stderr);}\n'
@@ -259,17 +259,6 @@ def main():
                 if order=='program-first':
                     executable=native(label,[generated,main_c])
                     run('native-'+label,[executable],exit=1,stdout=b'before\n',stderr=PANIC)
-    source=programs/'f64-same-width-unsupported.xr';inputs[str(source)]=source.read_bytes()
-    diagnostic=work/'same-width-diagnostic.c'
-    marker=b'C emission: operation has no admitted portable C implementation'
-    run('same-width-diagnostic',[args.source_driver,source,diagnostic],exit=1,
-        stderr=marker+(b'\r\n' if os.name=='nt' else b'\n'))
-    assert not diagnostic.exists()
-    for mode in MODES:
-        output=work/('same-width-'+mode+'.c');receipt=work/('same-width-'+mode+'.json')
-        rejected=run('same-width-'+mode,[args.driver,source,mode,output,receipt,'0','1','normal'],
-                     exit=1,stdout=b'',stderr=None)
-        assert b'xr_lir_emit_c' in rejected.stderr and not output.exists() and not receipt.exists()
     for cpp in (False,True):
         label='public-cpp' if cpp else 'public-c';path=work/(label+('.cpp' if cpp else '.c'))
         path.write_text(adapter(cpp),encoding='ascii');executable=native(label,[path],cpp)

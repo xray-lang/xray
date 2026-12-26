@@ -1,0 +1,11 @@
+the default is computed
+child: base 2
+the default is computed
+child: given 2
+child: given 1
+grandchild: base 7
+the default is computed
+child: base 2
+the default is computed
+grandchild: base 2
+grandchild: base 3

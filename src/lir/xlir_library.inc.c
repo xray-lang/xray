@@ -13,7 +13,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
         /* Rows per Map type have no fixed number, so their IDs follow every other range. */
         map_type_id_base = LIR_SLICE_ID_BASE + LIR_SLICE_ENCODING_END,
         mutable_count = LIR_MUTABLE_SLICE_COUNT + LIR_SLICE_ENCODING_END - LIR_PART_SLICE_BASE };
-    XrLirIntrinsic local[string_count + 5 + LIR_SLICE_CATALOG_COUNT + mutable_count] = {{0}};
+    XrLirIntrinsic local[string_count + 6 + LIR_SLICE_CATALOG_COUNT + mutable_count] = {{0}};
     XrLirIntrinsic *entries = local;
     XrLirType *hash_parameters = NULL;
     if (flags & LIR_LIBRARY_MAP) {
@@ -108,9 +108,12 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
             shape->parameters, shape->count, shape->result, true, XR_LIR_STRING_OP_APPEND_OWNED + n};
     }
     static const XrLirType range_parameters[] = {XR_LIR_I64, XR_LIR_I64, XR_LIR_I64};
-    if (flags & LIR_LIBRARY_RANGE)
+    if (flags & LIR_LIBRARY_RANGE) {
         entries[count++] = (XrLirIntrinsic){library_id_base + 1 + string_count,
             range_parameters, 3, XR_LIR_UNIT, true, XR_LIR_RANGE_OP_CHECK};
+        entries[count++] = (XrLirIntrinsic){library_id_base + 2 + string_count,
+            range_parameters, 2, XR_LIR_UNIT, true, XR_LIR_RANGE_OP_INDEX};
+    }
     if (flags & LIR_LIBRARY_MAP) {
         for (uint32_t n = 0; n < LIR_MAP_CATALOG_COUNT; ++n) {
             const LirMapSignature *shape = &lir_map_signatures[n];
@@ -119,7 +122,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
                 status = xr_lir_nullable_type(m, shape->result, &result);
                 if (status != XR_LIR_OK) { xr_free(entries); return status; }
             }
-            entries[count++] = (XrLirIntrinsic){library_id_base + 2 + string_count + n, shape->parameters,
+            entries[count++] = (XrLirIntrinsic){library_id_base + 3 + string_count + n, shape->parameters,
                 shape->count, result, true, (uint32_t)shape->operation};
         }
         uint32_t id = map_type_id_base;

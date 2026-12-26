@@ -1045,7 +1045,7 @@ static void json_scalar_image(void) {
 /* A Map of a String and an optional pair: every part of the text comes from
  * the image, and a failed text leaves the Map as it was. */
 static void map_image_display(void) {
-    typedef struct Pair { int64_t number; int64_t rune; } Pair;
+    typedef struct Pair { int64_t number; uint32_t rune; } Pair;
     typedef struct MaybePair { uint8_t tag; Pair pair; } MaybePair;
     enum { TEXT = 1, NUMBER, RUNE, PAIR, MAYBE, MAP };
     Fixture f; fixture_init(&f, SIZE_MAX, true);
@@ -1053,7 +1053,7 @@ static void map_image_display(void) {
     const XrtValueImageType types[] = {
         {.kind=XRT_VALUE_STRING, .size=sizeof(void *), .alignment=alignof(void *), .owned_count=1},
         {.kind=XRT_VALUE_I64, .size=8, .alignment=8},
-        {.kind=XRT_VALUE_RUNE, .size=8, .alignment=8},
+        {.kind=XRT_VALUE_RUNE, .size=4, .alignment=4},
         {.kind=XRT_VALUE_TUPLE, .size=sizeof(Pair), .alignment=alignof(Pair), .field_count=2,
             .flags=XRT_VALUE_INLINE_DISPLAY},
         {.kind=XRT_VALUE_NULLABLE, .size=sizeof(MaybePair), .alignment=alignof(MaybePair), .nullable_element=PAIR,

@@ -103,7 +103,8 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
     case XR_XIR_TYPED_PLACE_ROUTE:
         action.object_root=input->type==XR_XIR_UNIT||xr_xir_type_is_class(body->types,input->type);break;
     case XR_XIR_TYPED_PLACE_TEMPORARY:
-        if(!xr_xir_type_is_class(body->types,input->type))return body_place_failure(input,reason,"temporary member mutation requires a class identity");
+        if(!xr_xir_type_is_class(body->types,input->type))return body_place_failure(input,reason,
+            "E0353: nothing keeps this value, so a change to it is lost; give it a `var` name first");
         row.object_root=true;row.writable=true;row.value=input->base;action.object_root=true;break;
     case XR_XIR_TYPED_PLACE_OBJECT:
         if(!xr_xir_type_is_class(body->types,input->type))return XR_XIR_BAD_STRUCTURE;

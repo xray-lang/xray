@@ -705,8 +705,6 @@ static bool error_array(XrtErrorCursor *cursor,const XrtErrorWalk *walk,uint32_t
     if (value && !xr_value_format_text(walk->sink,"[")) return false;
     for (int64_t n=0;n<shown;++n) {
         const uint8_t *at=array->elements+(size_t)n*stride;
-        uint64_t rune;
-        if (packed==XRT_BACKING_ARRAY_RUNE) { rune=error_scalar_bits(at,(uint32_t)stride); at=(const uint8_t *)&rune; }
         *cursor=names;
         if ((n && !xr_value_format_text(walk->sink,", ")) || !(row->kind==XRT_VALUE_ARRAY_INLINE ?
                 error_value(cursor,walk,row->element,at,depth+1) : error_leaf(walk,&leaf,at))) return false;
@@ -1454,7 +1452,11 @@ XRAY_API XrtStatus xrt_assert_check(XrtExec *exec, uint8_t condition, const XrtS
 }
 XRT_API_NORET void xrt_fatal_index(XrtExec *exec, uint32_t source_id, int64_t index, uint64_t length) {
     execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TYPED_PANIC,
-        .detail.panic={.code=430,.source_id=source_id,.index=index,.length=length,.has_bounds=true}});
+        .detail.panic={.code=430,.source_id=source_id,.index=index,.length=length,.bounds=XR_PANIC_BOUNDS_ARRAY}});
+}
+XRT_API_NORET void xrt_fatal_range_index(XrtExec *exec, uint32_t source_id, int64_t index, uint64_t length) {
+    execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TYPED_PANIC,
+        .detail.panic={.code=430,.source_id=source_id,.index=index,.length=length,.bounds=XR_PANIC_BOUNDS_RANGE}});
 }
 
 /* Only roots that can schedule work reference this lifecycle. Keeping
@@ -2175,7 +2177,7 @@ XR_FUNC bool xrt_uncaught_error_report(const XrtErrorSnapshot *failure) {
 }
 XR_FUNC bool xrt_message_panic_format(uint32_t code, const char *message, size_t length,
     const XrtSourceLocation *source, const XrValueFormatSink *sink) {
-    if (!sink || !xr_value_format_panic(*sink, code, 0, 0, 0, 1, (const uint8_t *)message, length, 0)) return false;
+    if (!sink || !xr_value_format_panic(*sink, code, XR_PANIC_BOUNDS_NONE, 0, 0, 1, (const uint8_t *)message, length, 0)) return false;
     if (code != 445 || !source) return true;
     char position[48];
     int written = snprintf(position, sizeof(position), ":%u:%u\n", source->line, source->column);
@@ -2185,7 +2187,7 @@ XR_FUNC bool xrt_message_panic_format(uint32_t code, const char *message, size_t
 }
 XR_FUNC bool xrt_typed_panic_format(const XrtArithmeticPanic *panic, const XrValueFormatSink *sink) {
     const char *message = panic->static_message;
-    return xr_value_format_panic(*sink, panic->code, panic->has_bounds, panic->index, panic->length, message != NULL,
+    return xr_value_format_panic(*sink, panic->code, panic->bounds, panic->index, panic->length, message != NULL,
         (const uint8_t *)message, message ? strlen(message) : 0, 0);
 }
 
@@ -2442,7 +2444,7 @@ XR_FUNC XR_NORET void xrt_fatal_static(XrtExec *exec, uint32_t code, const char 
     XR_CHECK(binding && source_id <= binding->map.count &&
         (code == 420 || code == 421 || code == 422 || code == 431 || code == XR_ERR_ITERATOR_EXHAUSTED ||
          code == XR_ERR_STRING_SLICE_RANGE || code == XR_ERR_CORO_DEADLOCK ||
-         code == XR_ERR_MOD_UNINITIALIZED ||
+         code == XR_ERR_MOD_UNINITIALIZED || code == XR_ERR_MATCH_FAILURE ||
          (message && (code == XR_ERR_INDEX_OUT_OF_BOUNDS || code == XR_ERR_ASSERTION_FAILED))),
         "Typed panic requires an active execution, admitted code and source id");
     execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TYPED_PANIC,
@@ -2465,7 +2467,7 @@ static XR_NORET void clock_fatal(XrtExec *exec, uint32_t kind, uint32_t source_i
     execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_HOST_CLOCK,
         .detail.clock=(XrtHostClockFailure){kind, source_id, reason}});
 }
-XRAY_API uint64_t xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_t source_id) {
+XRAY_API uint32_t xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_t source_id) {
     if (value < 0 || value > UINT32_MAX || !xr_text_rune_is_scalar((uint32_t)value))
         xrt_fatal_typed(exec, 422, source_id);
     return (uint32_t)value;

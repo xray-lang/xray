@@ -19,7 +19,7 @@ static void range_catalog_receivers(void) {
             OK(status);
             parameters[2] = XR_LIR_U8;
             uint32_t id = 0;
-            OK(xr_lir_range_operation(m, &id)); CHECK(id == 901);
+            OK(xr_lir_range_operation(m, XR_LIR_RANGE_OP_CHECK, &id)); CHECK(id == 901);
             XrLirFunction f = test_function(m, "range_check", NULL, 0, XR_LIR_UNIT);
             XrLirBlock block = test_block(m, f, NULL, 0);
             OK(xr_lir_set_entry(m, f, block));

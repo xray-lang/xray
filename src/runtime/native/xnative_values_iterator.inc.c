@@ -211,11 +211,11 @@ XRAY_API void xrt_native_iterator_i64_close(XrtManagedHeader *owner, uint32_t so
 XRAY_API bool xrt_native_iterator_rune_has_next(XrtManagedHeader *owner, uint32_t source) {
     return native_iterator_has_next(native_iterator(owner, true, source), source);
 }
-XRAY_API uint64_t xrt_native_iterator_rune_next(XrtManagedHeader *owner, uint32_t source) {
-    return (uint64_t)native_iterator_next(native_iterator(owner, true, source), source);
+XRAY_API uint32_t xrt_native_iterator_rune_next(XrtManagedHeader *owner, uint32_t source) {
+    return (uint32_t)native_iterator_next(native_iterator(owner, true, source), source);
 }
-XRAY_API uint64_t xrt_native_iterator_rune_nth(XrtManagedHeader *owner, int64_t index, uint32_t source) {
-    return (uint64_t)native_iterator_nth(owner, true, index, source);
+XRAY_API uint32_t xrt_native_iterator_rune_nth(XrtManagedHeader *owner, int64_t index, uint32_t source) {
+    return (uint32_t)native_iterator_nth(owner, true, index, source);
 }
 XRAY_API void xrt_native_iterator_rune_close(XrtManagedHeader *owner, uint32_t source) {
     native_iterator_release(native_iterator(owner, true, source));

@@ -1,4 +1,4 @@
-// Guard: stringify consumes a typed `YamlValue`, not a JSON.Value document.
+// Guard: stringify consumes a typed `yaml.Value`, not a JSON.Value document.
 import yaml
 
 var value = JSON.parseValue("{\"name\":\"xray\",\"version\":1}")

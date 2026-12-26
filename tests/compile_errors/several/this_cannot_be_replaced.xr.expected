@@ -1,0 +1,18 @@
+--> 4:15 E0353
+this method only reads `this`; write `ref` in front of its name to let it change the value
+--> 5:15 E0353
+this method only reads `this`; write `ref` in front of its name to let it change the value
+--> 6:18 E0353
+this method only reads `this`; write `ref` in front of its name to let it change the value
+--> 8:14 E0353
+this method only reads `this`; write `ref` in front of its name to let it change the value
+--> 9:21 E0351
+there is no value with this name here: `this`
+--> 13:14 E0353
+this method only reads `this`; write `ref` in front of its name to let it change the value
+--> 17:15 E0353
+`this` is always the object that the method was called on; change its fields instead
+--> 21:36 E0383
+`next` is only borrowed here and a `Token` cannot be copied, so it cannot be stored; take the parameter over with `move`
+--> 22:42 E0397
+`next` still has this value after this and a `Token` cannot be copied; write `move next` to give it away
