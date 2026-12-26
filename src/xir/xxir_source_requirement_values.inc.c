@@ -118,7 +118,7 @@ static const char *source_root_name(const SourceContext *ctx, XrHirId root) {
 static bool source_method_value_record(SourceContext *ctx, SourceNode *object, XrXirInstruction op,
     SourceValue receiver, SourceValue *value) {
     const XrHirId read = object->row.flags & SOURCE_MADE ? 0 : source_row_ordinal(ctx, object) + 1;
-    XrHirLent place;
+    XrHirLent place = {0};
     SourceMethodObject *taken = source_alloc(ctx, 1, sizeof(*taken));
     if (!taken || !source_recipe_group(ctx, op, &receiver, 1, value)) return false;
     *taken = (SourceMethodObject){.type = receiver.type};
