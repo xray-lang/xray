@@ -68,9 +68,6 @@ static bool lower_holds_block(LowerFunction *f, uint32_t b, uint8_t *held) {
             if (cell != UINT32_MAX) held[cell] = !ends;
         }
         if (made != UINT32_MAX) held[made] = op->op != XR_XIR_LOCAL_UNINIT;
-        bool publishes = false;
-        uint32_t published = lower_script_local_cell(f, op, &publishes);
-        if (publishes && published != UINT32_MAX) held[published] = 1;
     }
     for (uint32_t e = 0; term && e < lower_edge_count(f->owner, source, term); ++e)
         changed |= lower_holds_into(f, term->targets[e], held);
@@ -79,7 +76,7 @@ static bool lower_holds_block(LowerFunction *f, uint32_t b, uint8_t *held) {
 
 static bool lower_holds(LowerFunction *f) {
     const XrXirFunction *source = f->source;
-    bool needed = f->slot_cells != NULL;
+    bool needed = false;
     for (uint32_t b = 0; b < source->block_count && !needed; ++b)
         for (uint32_t i = source->blocks[b].first; f->reachable[b] && i < source->blocks[b].first + source->blocks[b].count; ++i)
             needed |= (source->instructions[i].op == XR_XIR_RELEASE && source->instructions[i].immediate) ||
@@ -97,8 +94,6 @@ static bool lower_holds(LowerFunction *f) {
         uint32_t cell = lower_value_cell(f, source->parameter_count + i);
         if (cell != UINT32_MAX) f->holds[cell] = 0;
     }
-    for (uint32_t s = 0; f->slot_cells && s < f->owner->source->declarations->slot_count; ++s)
-        if (f->slot_cells[s] != UINT32_MAX) f->holds[f->slot_cells[s]] = 0;
     for (bool changed = true; changed;) {
         changed = false;
         for (uint32_t n = 0; n < f->ordered; ++n) changed |= lower_holds_block(f, f->order[n], held);

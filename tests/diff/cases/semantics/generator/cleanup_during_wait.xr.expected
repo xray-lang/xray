@@ -1,0 +1,27 @@
+waits
+closed x after 1
+x is gone
+goes on
+closed a after 4
+cleared
+first has 0
+popped
+closed c after 8
+closed y after 9
+y is gone
+closed b after 11
+popped again
+second has 0
+popped
+no wait
+popped again
+closed e after 17
+closed d after 18
+third has 0
+popped
+closed h after 21
+cancels
+fourth still has 2
+closed f after 24
+closed g after 25
+cancelled

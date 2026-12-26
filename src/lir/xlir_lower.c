@@ -182,6 +182,7 @@ typedef struct Lower {
      * error travel in an Array. */
     XrLirFunction *task_workers;
     uint8_t *iterator_waits; /* By constructed type: whether a generator behind it can wait. */
+    bool generator_cleanups; /* The end of some generator runs code of the program. */
     uint8_t **consumed;
     XrLirFunction *nullable_equal; /* Indexed by the checked nullable type's constructed ordinal. */
     XrLirFunction library_call;
@@ -319,9 +320,6 @@ typedef struct LowerFunction {
     XrLirValue state;
     XrLirType *cell_types, *cell_elements;
     uint32_t *cell_for, *phis, *order, *stack, *next;
-    /* Module slot -> the entry's local cell that carries a script-local
-     * Iterator across blocks, UINT32_MAX for any other slot. */
-    uint32_t *slot_cells;
     uint8_t *reachable, *use, *define, *live;
     uint8_t *holds; /* block and cell -> some way into the block can hold it; absent when that is certain */
     uint8_t *deadline_checks;
@@ -451,10 +449,11 @@ static XrXirType lower_task_error(const Lower *c, XrXirType type) {
     return task && task->kind == XR_XIR_TYPE_TASK ? task->result : XR_XIR_NEVER;
 }
 static XrXirType lower_origin_error(const Lower *, const XrXirFunction *, const XrXirInstruction *);
-/* An Atomic or an end of a channel. */
+/* An Atomic, an end of a channel or an Iterator. */
 static bool lower_runtime_handle(const Lower *c, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
-    return node && (node->kind == XR_XIR_TYPE_ATOMIC || xr_xir_type_kind_is_channel_endpoint(node->kind));
+    return node && (node->kind == XR_XIR_TYPE_ATOMIC || node->kind == XR_XIR_TYPE_ITERATOR ||
+        xr_xir_type_kind_is_channel_endpoint(node->kind));
 }
 /* The row of an Array<ELEMENT>. */
 static XrLirType lower_array_row(const Lower *c, XrXirType element) {
@@ -1491,10 +1490,9 @@ static bool lower_state_layout(Lower *c) {
         if (!lower_receive_type(c, type)) return false;
         XrLirStateSlot physical = {.module = slot->module, .payload = lower_type(c, type),
             .mutable = slot->mutable != 0, .array_element = lower_array_element(c, type)};
-        /* A root-module Task or Iterator is script-local: the entry keeps
-         * its producing owner and every read names that owner directly. */
-        if ((xr_lir_task_handle(physical.payload) || xr_lir_iterator_handle(c->module, physical.payload)) &&
-            slot->module == d->root_module) {
+        /* A root-module Task is script-local: the entry keeps its producing
+         * owner and every read names that owner directly. */
+        if (xr_lir_task_handle(physical.payload) && slot->module == d->root_module) {
             if (!c->script_locals)
                 c->script_locals = lower_alloc(c, d->slot_count, sizeof(*c->script_locals));
             if (!c->script_locals) return false;
@@ -1558,9 +1556,6 @@ static bool lower_state_layout(Lower *c) {
 /* A script-local slot can use its producing SSA owner only if the Closed
  * program cannot observe the storage's identity or a later write. Check every
  * slot place, including places in unselected functions. */
-static XrLirType lower_script_local_iterator(const Lower *c, uint32_t slot) {
-    return lower_iterator_type(c, c->source->declarations->slots[slot].type);
-}
 static bool lower_script_local_uses(Lower *c) {
     if (!c->script_locals) return true;
     const XrXirDeclarations *d = c->source->declarations;
@@ -1572,8 +1567,7 @@ static bool lower_script_local_uses(Lower *c) {
             if (op->op == XR_XIR_SLOT_PLACE && c->script_locals[op->immediate] && f != init) {
                 c->function = f;
                 c->instruction = i;
-                return lower_unsupported(c, lower_script_local_iterator(c, (uint32_t)op->immediate) ?
-                    "observable module Iterator storage" : "observable module task storage");
+                return lower_unsupported(c, "observable module task storage");
             }
             if (f != init || xr_xir_op_uses_owner_slots(op->op) || xr_xir_op_borrows_binding(body, op)) continue;
             uint32_t count = xir_instruction_operand_count(body, op, c->source);
@@ -1586,8 +1580,7 @@ static bool lower_script_local_uses(Lower *c) {
                     op->op == XR_XIR_PLACE_INIT || op->op == XR_XIR_PLACE_READ) continue;
                 c->function = f;
                 c->instruction = i;
-                return lower_unsupported(c, lower_script_local_iterator(c, slot) ?
-                    "escaping or writable module Iterator cell" : "escaping or writable module task cell");
+                return lower_unsupported(c, "escaping or writable module task cell");
             }
         }
     }
@@ -1595,14 +1588,10 @@ static bool lower_script_local_uses(Lower *c) {
 }
 
 /* The value a script-local slot publishes is a fresh owner defined before
- * the publication: a go that is not a scope member, or a call that returns
- * an Iterator, such as a generator's factory. */
-static bool lower_script_local_producer(const Lower *c, const XrXirFunction *function, uint32_t value,
-    uint32_t before) {
+ * the publication: a go that is not a scope member. */
+static bool lower_script_local_producer(const XrXirFunction *function, uint32_t value, uint32_t before) {
     if (value < function->parameter_count || value - function->parameter_count >= before) return false;
     const XrXirInstruction *producer = &function->instructions[value - function->parameter_count];
-    if (producer->op == XR_XIR_GENERATOR_NEW || producer->op == XR_XIR_STRING_RUNES || producer->op == XR_XIR_CALL)
-        return xr_lir_iterator_handle(c->module, lower_type(c, producer->type));
     return xr_xir_op_is_spawn(producer->op) && !xr_xir_op_is_scoped_spawn(producer->op);
 }
 /* Finds the place through which each slot gets its first value. */
@@ -1626,8 +1615,8 @@ static bool lower_state_publications(Lower *c) {
             c->slot_places[slot] = op->args[0];
             if (!c->script_locals || !c->script_locals[slot]) continue;
             /* A script-local slot publishes its producer's owner directly. */
-            if (!lower_script_local_producer(c, function, op->args[1], i))
-                return lower_unsupported(c, "module task or Iterator without its direct producer");
+            if (!lower_script_local_producer(function, op->args[1], i))
+                return lower_unsupported(c, "module task without its direct producer");
             c->script_locals[slot] = function->parameter_count + i + 1;
         }
     }
@@ -3211,7 +3200,6 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->view_loans.spans);
     xr_free(f->cell_types);
     xr_free(f->cell_for);
-    xr_free(f->slot_cells);
     xr_free(f->phis);
     xr_free(f->order);
     xr_free(f->stack);
@@ -3356,42 +3344,6 @@ static bool lower_frame_bindings(LowerFunction *f) {
     return true;
 }
 
-/* A script-local Iterator is an owner, so the entry carries it from block
- * to block in a local cell of its own: the publication defines that cell and
- * every read in the entry copies its current owner. The program ends it. */
-static bool lower_script_local_cells(LowerFunction *f) {
-    Lower *c = f->owner;
-    const XrXirDeclarations *d = c->source->declarations;
-    if (!c->script_locals || d->modules[d->root_module].initializer != c->function) return true;
-    for (uint32_t s = 0; s < d->slot_count; ++s) {
-        if (!c->script_locals[s]) continue;
-        XrLirType iterator = lower_script_local_iterator(c, s);
-        if (!iterator) continue;
-        if (!f->slot_cells) {
-            f->slot_cells = lower_alloc(c, d->slot_count, sizeof(*f->slot_cells));
-            if (!f->slot_cells) return false;
-            for (uint32_t n = 0; n < d->slot_count; ++n) f->slot_cells[n] = UINT32_MAX;
-        }
-        if (f->cell_count >= f->value_count) return lower_unsupported(c, "script-local Iterator cell inventory");
-        f->slot_cells[s] = f->cell_count;
-        f->cell_elements[f->cell_count] = XR_LIR_TYPE_INVALID;
-        f->cell_types[f->cell_count++] = iterator;
-    }
-    return true;
-}
-static bool lower_function_exit(const LowerFunction *f, uint32_t b, uint32_t i) {
-    const XrXirBlock *block = &f->source->blocks[b];
-    return i + 1 == block->first + block->count && !lower_edge_count(f->owner, f->source, &f->source->instructions[i]);
-}
-/* The script-local cell an entry instruction defines or reads, if any. */
-static uint32_t lower_script_local_cell(const LowerFunction *f, const XrXirInstruction *op, bool *define) {
-    if (!f->slot_cells) return UINT32_MAX;
-    const Lower *c = f->owner;
-    *define = op->op == XR_XIR_PLACE_INIT;
-    uint32_t slot = *define || xr_xir_op_reads_binding(f->source, op) ?
-        lower_module_slot(c, c->function, op->args[0]) : UINT32_MAX;
-    return slot == UINT32_MAX ? UINT32_MAX : f->slot_cells[slot];
-}
 static bool lower_cell_inventory(LowerFunction *f) {
     Lower *c = f->owner;
     const XrXirFunction *source = f->source;
@@ -3434,7 +3386,7 @@ static bool lower_cell_inventory(LowerFunction *f) {
                 lower_part_cells(f, op);
             }
         }
-    return lower_script_local_cells(f) && lower_array_flow_values(f);
+    return lower_array_flow_values(f);
 }
 static bool lower_cell_index(LowerFunction *f, uint32_t value, uint32_t *index) {
     if (value >= f->value_count || f->cell_for[value] == UINT32_MAX) {
@@ -3500,19 +3452,6 @@ static bool lower_liveness(LowerFunction *f) {
                     size_t at = (size_t)b * f->cell_count + cell;
                     if (!f->define[at]) f->use[at] = 1;
                 }
-                bool script_define = false;
-                uint32_t script_cell = lower_script_local_cell(f, op, &script_define);
-                if (script_cell != UINT32_MAX) {
-                    size_t at = (size_t) b * f->cell_count + script_cell;
-                    if (script_define) f->define[at] = 1;
-                    else if (!f->define[at]) f->use[at] = 1;
-                    continue;
-                }
-                if (f->slot_cells && lower_function_exit(f, b, i))
-                    for (uint32_t s = 0; s < c->source->declarations->slot_count; ++s) {
-                        size_t at = (size_t) b * f->cell_count + f->slot_cells[s];
-                        if (f->slot_cells[s] != UINT32_MAX && !f->define[at]) f->use[at] = 1;
-                    }
                 if (lower_managed_storage(f, op) || lower_binding_storage(f, op) ||
                     lower_lent_reference(c, source, op)) continue;
                 if (!xr_xir_op_is_binding(op->op) && lower_module_slot(c, c->function, op->args[0]) != UINT32_MAX) continue;
@@ -4817,13 +4756,6 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     return good;
 }
 
-static bool lower_script_local_read(LowerFunction *f, uint32_t b, uint32_t cell, uint32_t result) {
-    if (!f->current[cell].id) {
-        lower_error(f->owner, XR_LIR_VERIFY_ERROR, "script-local Iterator read before its publication");
-        return false;
-    }
-    return lower_managed_copy(f, b, f->current[cell], &f->values[result]);
-}
 static bool lower_read_takes(const LowerFunction *, uint32_t, uint32_t);
 static bool lower_storage_make(LowerFunction *, uint32_t, const XrXirInstruction *, XrLirType);
 static XrLirType lower_storage_type(const LowerFunction *, const XrXirInstruction *);
@@ -4833,11 +4765,9 @@ static bool lower_slot_place(LowerFunction *f, uint32_t b, const XrXirInstructio
     uint32_t slot = (uint32_t)op->immediate;
     if (c->slot_places[slot] == result &&
         c->initializer_owner[c->function] == c->source->declarations->slots[slot].module) return true;
-    /* The read copies the owner that the entry carries. */
-    if (f->slot_cells && f->slot_cells[slot] != UINT32_MAX) return true;
     if (c->script_locals && c->script_locals[slot]) {
         f->values[result] = f->values[c->script_locals[slot] - 1];
-        return f->values[result].id || lower_unsupported(c, "module task or Iterator access before publication");
+        return f->values[result].id || lower_unsupported(c, "module task access before publication");
     }
     XrLirInstruction reference = {.op=XR_LIR_STATE_REFERENCE, .type=XR_LIR_STATE_REF, .bits=c->state_slots[slot],
         .operands=&f->state, .operand_count=1, .source=lower_source(c)};
@@ -4849,11 +4779,6 @@ static bool lower_slot_initialize(LowerFunction *f, uint32_t b, const XrXirInstr
     const XrXirSlot *declared = &c->source->declarations->slots[slot];
     XrLirValue args[2] = {f->state, {0}}, reference = {0};
     if (declared->type != XR_XIR_UNIT && !lower_stored_owner(f, b, op, 1, &args[1])) return false;
-    if (f->slot_cells && f->slot_cells[slot] != UINT32_MAX) {
-        XrLirValue *carried = &f->current[f->slot_cells[slot]];
-        *carried = args[1];
-        return lower_store_takes(f, op) || lower_managed_copy(f, b, args[1], carried);
-    }
     if (c->script_locals && c->script_locals[slot]) {
         f->values[result] = args[1];
         return true;
@@ -4901,9 +4826,6 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
     }
     if (slot != UINT32_MAX && c->script_locals && c->script_locals[slot]) {
         *handled = true;
-        uint32_t carried = f->slot_cells ? f->slot_cells[slot] : UINT32_MAX;
-        if (carried != UINT32_MAX)
-            return read && lower_script_local_read(f, b, carried, result);
         return read && lower_value(f, op->args[0], &f->values[result]);
     }
     bool managed = lower_managed_storage(f, op);
@@ -5752,9 +5674,6 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     }
     if (good) good = lower_selected_edges(f, b, &instruction);
     f->pull = (LowerPull){{0}, {0}};
-    for (uint32_t s = 0; good && f->slot_cells && !instruction.edge_count && s < c->source->declarations->slot_count; ++s)
-        if (f->slot_cells[s] != UINT32_MAX && f->current[f->slot_cells[s]].id)
-            good = lower_owner_drop(f, b, &f->current[f->slot_cells[s]]);
     if (good) good = lower_managed_release_block(f, b, &instruction);
     if (good)
         good = lower_build(c, xr_lir_set_terminator(c->module, f->blocks[b], &instruction));

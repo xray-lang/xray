@@ -28,7 +28,7 @@ static bool rbc_callable_inline_signature_home_type(const XrtValueImage *image, 
         XrtValueKind payload = image->types[type - 1].kind;
         if (payload == XRT_VALUE_STRING || payload == XRT_VALUE_CLASS || payload == XRT_VALUE_SUM ||
             payload == XRT_VALUE_FUNCTION || xrt_value_kind_is_map_or_set(payload) ||
-            xrt_value_kind_is_atomic(payload) || xrt_value_kind_is_channel_endpoint(payload)) return true;
+            xrt_value_kind_is_handle(payload)) return true;
     }
     return false;
 }
@@ -46,9 +46,7 @@ static bool rbc_callable_scoped_bytes(const XrtValueImage *image, uint32_t type)
 static bool rbc_callable_signature_home_type(const XrtValueImage *image, uint32_t type) {
     return rbc_callable_scoped_bytes(image, type) || rbc_callable_home_type(image, type) || rbc_callable_inline_signature_home_type(image, type) ||
         (image && image->types && type && type <= image->type_count &&
-            (xrt_value_kind_is_hash(image->types[type - 1].kind) || image->types[type - 1].kind == XRT_VALUE_ITERATOR ||
-             xrt_value_kind_is_atomic(image->types[type - 1].kind) ||
-             xrt_value_kind_is_channel_endpoint(image->types[type - 1].kind)));
+            (xrt_value_kind_is_hash(image->types[type - 1].kind) || xrt_value_kind_is_handle(image->types[type - 1].kind)));
 }
 
 static bool rbc_callable_value_valid(const XrRbcModule *m, XrRbcCallableValue value, size_t before) {
@@ -324,8 +322,8 @@ static bool rbc_captured_home_type(const XrtValueImage *image, uint32_t type) {
     if (!image || !image->types || !type || type > image->type_count) return false;
     XrtValueKind kind = image->types[type - 1].kind;
     return kind == XRT_VALUE_CLASS || kind == XRT_VALUE_RECORD || kind == XRT_VALUE_NULLABLE ||
-        kind == XRT_VALUE_TUPLE || kind == XRT_VALUE_SUM || xrt_value_kind_is_array(kind) || xrt_value_kind_is_atomic(kind) ||
-        xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_hash(kind);
+        kind == XRT_VALUE_TUPLE || kind == XRT_VALUE_SUM || xrt_value_kind_is_array(kind) || xrt_value_kind_is_handle(kind) ||
+        xrt_value_kind_is_hash(kind);
 }
 static bool rbc_scoped_class_ref_target(const XrRbcModule *module, const XrRbcFunction *target) {
     if (!xr_rbc_module_code_owner(module) || !target->callable || target->callable > module->callable_type_count ||
@@ -604,7 +602,7 @@ static bool rbc_requires_typed_value(const XrtValueImage *image, uint32_t type) 
         payload = element;
     }
     return kind == XRT_VALUE_FUNCTION || kind == XRT_VALUE_CLASS || xrt_value_kind_is_hash(kind) ||
-        xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind) || rbc_callable_home_type(image, type);
+        xrt_value_kind_is_handle(kind) || rbc_callable_home_type(image, type);
 }
 
 static bool rbc_requires_typed_call(const XrRbcModule *module,uint32_t function) {

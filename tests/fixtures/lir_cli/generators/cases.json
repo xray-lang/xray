@@ -36,7 +36,7 @@
   "held_cancel": {"exit": 0, "stdout": "true\nwork cleanup\n2\ntrue\n", "stderr": ""},
   "held_payload": {"exit": 0, "stdout": "0\nleft 0\n0\n1\n1\nleft 0\n0\n1\n1\none 1 1\n2\nleft 0\n0\nleft 0\n0\n3\n2\nleft 0\n0\n2\nleft 0\n", "stderr": ""},
   "owned_close": {"exit": 0, "stdout": "4\n10\nitem 10\n11\nitem 10\n", "stderr": ""},
-  "refuse_iterator_write": {"lowering_error": ":7:1: escaping or writable module Iterator cell is not supported by LIR lowering yet"},
+  "replaced_iterator": {"exit": 0, "stdout": "2\n", "stderr": ""},
   "module_state": {"exit": 0, "stdout": "11\n", "stderr": ""},
   "nested_pull": {"exit": 0, "stdout": "6\n", "stderr": ""},
   "string_param_literal": {"exit": 0, "stdout": "abc\n1\n", "stderr": ""},
@@ -125,5 +125,7 @@
   "string_runes_wrong_lane": {"source_error": ":4:21: error: E0352: this value has another type than this place needs: `Iterator<rune, Never>` instead of `Iterator<i64, Never>`"},
   "string_runes_cross_task": {"source_error": ":6:11: error: E0358: the Task argument `value` must be Sendable: `Iterator<rune, Never>` is an Iterator, which is not Sendable"},
   "task_consumer": {"exit": 0, "stdout": "14\n30\n", "stderr": ""},
+  "uncaught_error": {"exit": 1, "stdout": "1 1\n1\nclosed local\nclosed one\nclosed rest\n",
+    "stderr": "[Uncaught Error] Bad.Broken\n"},
   "unstarted": {"exit": 0, "stdout": "made\nkept\n", "stderr": ""}
 }

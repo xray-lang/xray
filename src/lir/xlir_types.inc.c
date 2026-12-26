@@ -235,6 +235,31 @@ static bool lir_storage_shape(const XrLirModule *m, XrLirTypeView shape, const X
     return false;
 }
 
+/* An Array names its element. A message, a task result and a value inside an
+ * Atomic can hold no Iterator, which stays with its execution. */
+static bool lir_closes_type(const XrLirModule *m, XrLirType type, XrLirType array_element) {
+    if (type == XR_LIR_ARRAY) return !array_element || lir_closes_type(m, array_element, XR_LIR_TYPE_INVALID);
+    return type >= XR_LIR_TYPE_COUNT && m->types[type - XR_LIR_TYPE_COUNT].closes;
+}
+static bool lir_closes_shape(const XrLirModule *m, XrLirTypeView shape, XrLirType cell_element,
+    const XrLirRecordField *fields, uint32_t count) {
+    switch (shape.kind) {
+    case XR_LIR_TYPE_CLASS: case XR_LIR_TYPE_CALLABLE: case XR_LIR_TYPE_ITERATOR: return true;
+    case XR_LIR_TYPE_NULLABLE: case XR_LIR_TYPE_CELL: case XR_LIR_TYPE_FIXED_ARRAY: case XR_LIR_TYPE_SLICE:
+    case XR_LIR_TYPE_MAP: case XR_LIR_TYPE_SET: case XR_LIR_TYPE_VALUE_REF:
+        return lir_closes_type(m, shape.element, cell_element);
+    case XR_LIR_TYPE_ARRAY_ELEMENT:
+        return shape.element == XR_LIR_ARRAY || lir_closes_type(m, shape.element, XR_LIR_TYPE_INVALID);
+    default: break;
+    }
+    for (uint32_t f = 0; f < count; ++f)
+        if (lir_closes_type(m, fields[f].type, fields[f].array_element)) return true;
+    return false;
+}
+XR_FUNC bool xr_lir_internal_type_closes(const XrLirModule *m, XrLirType type, XrLirType array_element) {
+    return m->iterators && lir_closes_type(m, type, array_element);
+}
+
 static bool lir_tuple_shape(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields,
     uint32_t ordinal, XrLirTypeLayout *output) {
     if (shape.element || !fields || !shape.count || shape.count > 65535) return false;
@@ -723,7 +748,9 @@ XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
                 &type.record, type.variants)] != n + 1 ||
             /* Reads the fields, so it follows the checks that they are there. */
             lir_plain_shape(m, type.shape, type.fields, lir_row_fields(&type)) != type.plain ||
-            (type.recursive || lir_storage_shape(m, type.shape, type.fields, lir_row_fields(&type))) != type.storage) return false;
+            (type.recursive || lir_storage_shape(m, type.shape, type.fields, lir_row_fields(&type))) != type.storage ||
+            (type.recursive || lir_closes_shape(m, type.shape, type.cell_element, type.fields, lir_row_fields(&type))) != type.closes ||
+            (type.shape.kind == XR_LIR_TYPE_ITERATOR && !m->iterators)) return false;
     }
     return lir_record_declarations_valid(m);
 }
@@ -885,6 +912,7 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
         const bool plain = !nominal.recursive && lir_plain_shape(m, shape, owned_fields, field_count);
         const bool storage = nominal.recursive || lir_storage_shape(m, shape, owned_fields, field_count);
         m->types[m->type_count] = (XrLirTypeData){.shape=shape, .layout=layout, .callable=received, .plain=plain, .storage=storage,
+            .closes=nominal.recursive || lir_closes_shape(m, shape, cell_element, owned_fields, field_count),
             .cell_element=cell_element, .class_parent=class_parent, .fields=owned_fields,
             .variants=owned_variants, .variant_count=shape.kind==XR_LIR_TYPE_SUM ? shape.count : 0,
             .record=owned_record,
@@ -892,6 +920,7 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             .inline_display=lir_inline_display_shape(m, shape, cell_element, owned_fields),
             .class_payload_only=class_payload_only, .recursive=nominal.recursive};
         m->type_index[slot] = ++m->type_count;
+        m->iterators |= shape.kind == XR_LIR_TYPE_ITERATOR;
         if (shape.kind == XR_LIR_TYPE_CLASS) m->types[shape.element - XR_LIR_TYPE_COUNT].class_row = true;
         if (shape.kind == XR_LIR_TYPE_RECORD && !m->record_declarations.slots[declaration])
             lir_declaration_publish(&m->record_declarations, declaration, m->type_count);
@@ -1212,8 +1241,8 @@ static bool lir_shared_field(const XrLirModule *m, XrLirType field, uint32_t dep
     XrLirTypeView shape;
     if (xr_lir_type_view(m, field, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_NULLABLE) field = shape.element;
     return (field >= XR_LIR_I1 && field <= XR_LIR_F64) || field == XR_LIR_RUNE || field == XR_LIR_STRING ||
-        field == XR_LIR_ARRAY || xr_lir_map_value_type(m, field) || xr_lir_runtime_handle(m, field) ||
-        lir_shared_class(m, field, depth);
+        field == XR_LIR_ARRAY || xr_lir_map_value_type(m, field) ||
+        (xr_lir_runtime_handle(m, field) && !xr_lir_iterator_handle(m, field)) || lir_shared_class(m, field, depth);
 }
 static bool lir_shared_class(const XrLirModule *m, XrLirType type, uint32_t depth) {
     enum { SHARED_CLASS_DEPTH = 8 };
@@ -1328,8 +1357,8 @@ XR_FUNC bool xr_lir_class_protected_slot_field(const XrLirModule *m, XrLirType r
 }
 
 XR_FUNC bool xr_lir_task_owner_argument(const XrLirModule *m, XrLirType type) {
-    return xr_lir_runtime_handle(m, type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY ||
-        xr_lir_hash_type(m, type) || xr_lir_task_class_argument(m, type);
+    return (xr_lir_runtime_handle(m, type) && !xr_lir_iterator_handle(m, type)) || type == XR_LIR_STRING ||
+        type == XR_LIR_ARRAY || xr_lir_hash_type(m, type) || xr_lir_task_class_argument(m, type);
 }
 
 /* A function value owns its environment and a Cell value owns its payload. A C
@@ -1341,7 +1370,7 @@ XR_FUNC bool xr_lir_function_owner_type(const XrLirModule *m, XrLirType type) {
 
 XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *m, XrLirType type) {
     return xr_lir_function_owner_type(m, type) || xr_lir_cell_value_type(m, type, NULL) || xr_lir_runtime_handle(m, type) || xr_lir_failure_snapshot(type) ||
-        xr_lir_iterator_handle(m, type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_hash_type(m, type) ||
+        type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_hash_type(m, type) ||
         (xr_lir_boxed_type(m, type) && !xr_lir_internal_constructed_data(m, type)->plain);
 }
 

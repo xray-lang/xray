@@ -595,7 +595,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
     for (uint32_t value = 1; value <= v->value_count; ++value) {
         XrLirType type;
         if (xr_lir_value_type(input, (XrLirValue) {input, f.id, value}, &type) != XR_LIR_OK ||
-            (!rbc_lir_scalar(type) && !xr_lir_channel_endpoint(input, type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) && !xr_lir_iterator_handle(input, type) && !xr_lir_task_handle(type) && type != XR_LIR_TASK_GROUP && type != XR_LIR_I64_CELL && type != XR_LIR_I64_REF && type != XR_LIR_STRING && type != XR_LIR_STRING_CELL &&
+            (!rbc_lir_scalar(type) && !xr_lir_runtime_handle(input, type) && !xr_lir_failure_snapshot(type) && !xr_lir_task_handle(type) && type != XR_LIR_TASK_GROUP && type != XR_LIR_I64_CELL && type != XR_LIR_I64_REF && type != XR_LIR_STRING && type != XR_LIR_STRING_CELL &&
              type != XR_LIR_STATE && type != XR_LIR_STATE_REF &&
              type != XR_LIR_VIEW_FRAME && type != XR_LIR_VIEW_CELL && type != XR_LIR_SLICE_I64 &&
              type != XR_LIR_MAP_STRING_I64 && type != XR_LIR_MAP_STRING_I64_CELL && type != XR_LIR_MAP_STRING_I64_REF &&
@@ -610,7 +610,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
         if (type == XR_LIR_STATE_REF) {
             XrLirStateReference shape = {0};
             if (xr_lir_state_reference_view(input, (XrLirValue){input, f.id, value}, &shape) != XR_LIR_OK ||
-                (!xr_lir_channel_endpoint(input, shape.payload) && !xr_lir_atomic_handle(shape.payload) && shape.payload != XR_LIR_STRING && shape.payload != XR_LIR_ARRAY &&
+                (!xr_lir_runtime_handle(input, shape.payload) && shape.payload != XR_LIR_STRING && shape.payload != XR_LIR_ARRAY &&
                  shape.payload != XR_LIR_MAP_STRING_I64 &&
                  !rbc_lir_scalar(shape.payload) && shape.payload != XR_LIR_UNIT &&
                  !rbc_lir_aggregate_type(input,shape.payload) && !rbc_lir_inline_type(input,shape.payload) &&
@@ -741,6 +741,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_CALL: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
     case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN:
     case XR_LIR_UNWIND_BEGIN: case XR_LIR_UNWIND_CONTINUE: case XR_LIR_UNWIND_END:
+    case XR_LIR_EDIT_MARK:
     case XR_LIR_CANCEL_MASK: case XR_LIR_CANCEL_UNMASK:
     case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT: case XR_LIR_STRING_DECODE:
     case XR_LIR_RETURN_ERROR: case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
@@ -1854,6 +1855,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_UNWIND_CONTINUE, 0, 0, 0, 0);
     case XR_LIR_UNWIND_END:
         return rbc_lir_emit(c, XR_RBC_UNWIND_END, 0, 0, 0, 0);
+    case XR_LIR_EDIT_MARK:
+        return rbc_lir_emit(c, XR_RBC_EDIT_MARK, (uint32_t)i->bits, 0, 0, 0);
     case XR_LIR_CANCEL_MASK:
         return rbc_lir_emit(c, XR_RBC_CANCEL_MASK, result, 0, 0, 0);
     case XR_LIR_CANCEL_UNMASK:

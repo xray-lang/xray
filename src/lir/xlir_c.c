@@ -316,8 +316,8 @@ static void c_format(LirC *c, const char *format, ...) {
     va_end(again);
 }
 static bool c_managed_leaf(const LirC *c, XrLirType type) {
-    return xr_lir_channel_endpoint(c->request->module, type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
-        xr_lir_iterator_handle(c->request->module, type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY ||
+    return xr_lir_runtime_handle(c->request->module, type) || xr_lir_failure_snapshot(type) ||
+        type == XR_LIR_STRING || type == XR_LIR_ARRAY ||
         xr_lir_hash_type(c->request->module, type);
 }
 static const char *c_builtin_type(XrLirType type) {
@@ -982,6 +982,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_REPLACED_ERROR_LEAVE:
         case XR_LIR_UNWIND_BEGIN: case XR_LIR_UNWIND_CONTINUE: case XR_LIR_UNWIND_END:
             c->runtime=true;
+            break;
+        case XR_LIR_EDIT_MARK:
+            c->runtime = c->state = true;
             break;
         case XR_LIR_CANCEL_MASK: case XR_LIR_CANCEL_UNMASK:
             c->runtime = c->tasks = true;
@@ -3450,6 +3453,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_UNWIND_END:
             c_format(c, "    xrt_unwind_end(%s);\n", c_exec(c));
+            break;
+        case XR_LIR_EDIT_MARK:
+            c_text(c, v->bits ? "    xrt_native_edit_begin();\n" : "    xrt_native_edit_end();\n");
             break;
         case XR_LIR_CANCEL_MASK:
             c_format(c, "    v%" PRIu32 " = xrt_native_task_mask_cleanup();\n", v->result);

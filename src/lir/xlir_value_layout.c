@@ -525,8 +525,8 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, const Xr
 static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *set, XrLirType type,
     XrtValuePlanSpec *spec, void *scratch) {
     size_t *owned;
-    if (spec->kind == XRT_VALUE_CELL || spec->kind == XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(spec->kind) ||
-        spec->kind == XRT_VALUE_ITERATOR || xrt_value_kind_is_hash(spec->kind)) {
+    if (spec->kind == XRT_VALUE_CELL || spec->kind == XRT_VALUE_CLASS || xrt_value_kind_is_handle(spec->kind) ||
+        xrt_value_kind_is_hash(spec->kind)) {
         owned = scratch; *owned = 0; spec->owned_offsets = owned;
         return;
     }
@@ -821,8 +821,7 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_create(const XrLirModule 
         status = memory_status(xrt_value_plan_view(set->values[i].plan, &spec));
         if (status == XR_LIR_VALUE_LAYOUT_OK && (xrt_value_kind_has_fields(spec.kind) || spec.kind == XRT_VALUE_NULLABLE ||
             spec.kind == XRT_VALUE_CELL || spec.kind == XRT_VALUE_CLASS || spec.kind == XRT_VALUE_SUM ||
-            xrt_value_kind_is_channel_endpoint(spec.kind) || spec.kind == XRT_VALUE_ITERATOR ||
-            xrt_value_kind_is_hash(spec.kind))) {
+            xrt_value_kind_is_handle(spec.kind) || xrt_value_kind_is_hash(spec.kind))) {
             XR_CHECK(set->type_count < set->constructed, "each ownership fact belongs to one generated constructed plan");
             set->types[set->type_count++] = (XrLirOwnershipTypeFact){(XrLirType)i, !xrt_value_spec_owner_free(&spec)};
         }

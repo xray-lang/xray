@@ -33,7 +33,7 @@ XR_FUNC bool xr_lir_part_type(const XrLirModule *m, XrLirType type) {
 }
 
 /* Whether every value that another one can reach is the same after V. */
-XR_FUNC bool xr_lir_internal_part_quiet(const XrLirModule *m, const XrLirInstructionView *v) {
+XR_FUNC bool xr_lir_internal_part_quiet(const XrLirModule *m, const XrLirFunctionData *f, const XrLirInstructionView *v) {
     if (v->edge_count) return false;
     switch (v->op) {
     case XR_LIR_CONST: case XR_LIR_STRING_LITERAL:
@@ -49,8 +49,12 @@ XR_FUNC bool xr_lir_internal_part_quiet(const XrLirModule *m, const XrLirInstruc
     case XR_LIR_STATE_REFERENCE: case XR_LIR_STATE_READ:
     case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN: case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_ORDER:
     case XR_LIR_STRING_RETAIN: case XR_LIR_ARRAY_RETAIN: case XR_LIR_MAP_RETAIN: case XR_LIR_VALUE_RETAIN:
-    case XR_LIR_STRING_DROP: case XR_LIR_ARRAY_DROP: case XR_LIR_MAP_DROP: case XR_LIR_VALUE_DROP:
+    case XR_LIR_STRING_DROP: case XR_LIR_MAP_DROP:
         return true;
+    case XR_LIR_ARRAY_DROP: case XR_LIR_VALUE_DROP: {
+        const XrLirValueData *owner = &f->values[v->operands[0] - 1];
+        return !xr_lir_internal_type_closes(m, owner->type, owner->array_element);
+    }
     case XR_LIR_CALL_INTRINSIC: {
         const XrLirArrayIntrinsic *array = xr_lir_internal_array_intrinsic(m, v->intrinsic);
         return array && (array->operation == XR_LIR_ARRAY_OP_GET || array->operation == XR_LIR_ARRAY_OP_LEN);
@@ -103,7 +107,7 @@ static XrLirStatus part_verify_block(const XrLirModule *m, const XrLirFunctionDa
             if (lent[id - 1] != *stretch)
                 return xr_lir_internal_error(d, "a part is read after its value could change", function, block, i + 1,
                     &v->source);
-            if (!xr_lir_internal_part_quiet(m, v))
+            if (!xr_lir_internal_part_quiet(m, f, v))
                 return xr_lir_internal_error(d, "a part is read by what could change its value", function, block, i + 1,
                     &v->source);
         }
@@ -111,7 +115,7 @@ static XrLirStatus part_verify_block(const XrLirModule *m, const XrLirFunctionDa
             for (uint32_t a = 0; a < v->edges[e].argument_count; ++a)
                 if (lent[v->edges[e].arguments[a] - 1])
                     return xr_lir_internal_error(d, "a part cannot cross an edge", function, block, i + 1, &v->source);
-        if (!xr_lir_internal_part_quiet(m, v)) ++*stretch;
+        if (!xr_lir_internal_part_quiet(m, f, v)) ++*stretch;
         if (v->result && xr_lir_internal_lends(m, v) && (v->op == XR_LIR_PART || lent[v->operands[0] - 1]))
             lent[v->result - 1] = *stretch;
     }

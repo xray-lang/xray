@@ -123,7 +123,7 @@ static bool part_scan(Parts *c, uint32_t block) {
     for (uint32_t i = body->instruction_count; i-- > 0;) {
         const XrLirInstructionView *v = part_at(c, block, i);
         c->noise[first + i] = (i + 1 < body->instruction_count ? c->noise[first + i + 1] : 0) +
-            !xr_lir_internal_part_quiet(c->input, v);
+            !xr_lir_internal_part_quiet(c->input, c->f, v);
         const bool part = (c->role[first + i] = part_role(c, block, i, v)) != PART_KEEP;
         if (part || (v->result && xr_lir_internal_lends(c->input, v))) {
             const PartValue *read = &c->values[v->result];

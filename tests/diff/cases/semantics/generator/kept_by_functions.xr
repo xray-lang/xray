@@ -1,0 +1,92 @@
+// A closure keeps an Iterator that it captures, and the body behind it closes
+// with the last closure. A parameter can also change which Iterator its caller
+// has.
+
+fn count(name: string, n: i64) -> Iterator<i64> {
+    defer { print("closed ${name}") }
+    for (i in 0..n) {
+        yield i
+    }
+}
+
+fn reader(it: move Iterator<i64>) -> fn() -> i64 {
+    const own = it
+    return () => own.next()
+}
+
+fn captured() {
+    var read: (fn() -> i64)? = reader(count("a", 3))
+    if (read != null) {
+        print(read(), read())
+    }
+    read = null
+    print("closure ended")
+    const it = count("b", 3)
+    const peek = () => it.hasNext()
+    print(peek(), it.next(), peek())
+    const all = [reader(count("c", 3)), reader(count("d", 3))]
+    print(all[0](), all[1](), all[1]())
+    print("end of captured")
+}
+
+fn swap(it: ref Iterator<i64>, name: string) {
+    print(it.next())
+    it = count(name, 5)
+    print("swapped", it.next())
+}
+
+fn clear(it: ref Iterator<i64>?) {
+    it = null
+}
+
+fn fill(items: ref Array<Iterator<i64>>, name: string) {
+    items.push(count(name, 2))
+    items[0] = items[1]
+}
+
+struct Pair {
+    left: Iterator<i64>
+    right: Iterator<i64>?
+}
+
+fn lent() {
+    var it = count("e", 3)
+    swap(ref it, "f")
+    print(it.next())
+    var maybe: Iterator<i64>? = it
+    clear(ref maybe)
+    print("still open", it.next(), maybe == null)
+    var items = [count("g", 2)]
+    print(items[0].next())
+    fill(ref items, "h")
+    print("filled", items[0].next(), items[1].next())
+    var p = Pair{left: count("i", 2), right: count("j", 2)}
+    print(p.left.next(), p.right?.next() ?? -1)
+    swap(ref p.left, "k")
+    clear(ref p.right)
+    print("end of lent")
+}
+
+fn passed(it: Iterator<i64>) -> Iterator<i64> {
+    return copy it
+}
+
+fn exchanged() {
+    var it = count("l", 3)
+    print(it.next())
+    const old = exchange(ref it, count("m", 3))
+    print(old.next(), it.next())
+    const same = passed(it)
+    print(same.next(), it.next())
+    var maybe: Iterator<i64>? = count("n", 3)
+    print(maybe?.next() ?? -1)
+    const taken = exchange(ref maybe, null)
+    print(taken?.next() ?? -1, maybe == null)
+    print("end of exchanged")
+}
+
+captured()
+print("--")
+lent()
+print("--")
+exchanged()

@@ -2890,6 +2890,25 @@ static void cancel_unmask_reads_a_mask(void) {
     }
 }
 
+/* A mark opens an edit or ends one. */
+static void edit_mark_opens_or_ends(void) {
+    for (uint64_t bits = 0; bits < 3; ++bits) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction f = test_function(m, "marked", NULL, 0, XR_LIR_UNIT);
+        XrLirBlock entry = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, entry));
+        XrLirStatus status = xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_EDIT_MARK,
+            .type=XR_LIR_UNIT, .bits=bits});
+        if (bits < 2) {
+            OK(status);
+            test_return(m, entry, (XrLirValue){0});
+            OK(xr_lir_module_finish(m, NULL));
+        } else CHECK(status == XR_LIR_VERIFY_ERROR);
+        xr_lir_module_destroy(m);
+    }
+}
+
 /* An Iterator is an ordinary owner. A loop closes it and then drops it. */
 static void iterator_is_dropped_once(void) {
     enum { CLOSED, KEPT, DROPPED_TWICE, USED_AFTER_DROP, CLOSED_AFTER_DROP, VARIANTS };
@@ -3347,6 +3366,7 @@ int main(void) {
     unwind_release_stays_on_the_failure_path();
     cancellation_set_aside_is_balanced();
     cancel_unmask_reads_a_mask();
+    edit_mark_opens_or_ends();
     iterator_is_dropped_once();
     range_catalog_receivers();
     callable_type_owners();

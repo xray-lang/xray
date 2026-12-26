@@ -391,6 +391,18 @@ static void test_cancelled_wait_words(void) {
         uint64_t bits = 0;
         CHECK(execute(&module, 0, NULL, 0, &bits) == XR_RBC_OK);
     }
+
+    /* A mark opens an edit or ends one. */
+    for (uint32_t open = 0; open < 3; ++open) {
+        uint32_t code[2];
+        code[0] = XR_RBC_EDIT_MARK | (open << 8);
+        emit(code, 1, XR_RBC_RET0, 0, 0, 0);
+        XrRbcFunction plain = {.code=code, .code_count=2, .register_count=1, .unit_result=true};
+        XrRbcModule module = {.functions=&plain, .function_count=1};
+        uint64_t bits = 0;
+        if (open > 1) reject_prepare(&module, 0, NULL, 0);
+        else CHECK(execute(&module, 0, NULL, 0, &bits) == XR_RBC_OK);
+    }
 }
 
 static void test_loop_task_group_words(void) {

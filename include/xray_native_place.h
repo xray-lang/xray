@@ -37,13 +37,16 @@ typedef enum XrtPlaceNull {
  * Preflight is mandatory and consumes the receiver's readiness/mutability facts.
  * Its domain is already busy; that fact is not a reason to reject this call.
  * It must not allocate, exit nonlocally, mutate any place/descriptor/domain, or retire
- * these borrowed handles. It returns normally before any owner publication. */
+ * these borrowed handles. It returns normally before any owner publication.
+ * LEFT, unless NULL, runs with the same context when a busy domain is free
+ * again, and may use every place then. */
 typedef struct XrtExternalOwner {
     XrtManagedHeader **owner;
     bool *busy;
     XrtManagedStatus (*preflight)(void *, XrtPlaceAction);
     void *context;
     XrtManagedHeader *cell_domain;
+    void (*left)(void *);
 } XrtExternalOwner;
 /* A lexical borrower can copy this immutable authority across turns of one
  * task. The caller retains its frame until the borrower returns or unwinds. */

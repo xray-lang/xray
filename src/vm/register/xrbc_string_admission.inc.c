@@ -412,7 +412,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             s->state[v.a] = RBC_BITS;
             break;
         case XR_RBC_TEST_DEADLINE: case XR_RBC_REPLACED_ERROR_LEAVE: case XR_RBC_CANCEL_CLEAR:
-        case XR_RBC_TASK_NAME:
+        case XR_RBC_TASK_NAME: case XR_RBC_EDIT_MARK:
             break;
         case XR_RBC_UNWIND_BEGIN:
             ++s->unwinding;

@@ -214,7 +214,7 @@ static void external_transfers(void) {
     XrtManagedHeader *one = make(&fixture, 0, 1), *two = make(&fixture, 1, 2);
     XrtManagedHeader *outside = NULL; bool busy = false;
     Guard guard = {.readable=true, .writable=true};
-    XrtExternalOwner external = {&outside, &busy, preflight, &guard, NULL};
+    XrtExternalOwner external = {.owner=&outside, .busy=&busy, .preflight=preflight, .context=&guard};
     XrtPlace field = {.external=&external, .nulls=XRT_PLACE_NONNULL};
     OK(xrt_place_move_replace(field, slot(&fixture, 0), NULL)); CHECK(outside == one && !busy);
     atomic_store(&one->references, INT32_MAX);
@@ -296,7 +296,7 @@ static void escaped_lifetime(void) {
     make(&fixture, 0, 1);
     XrtManagedHeader *outside = NULL; bool busy = false;
     Guard guard = {.readable=true, .writable=true};
-    XrtExternalOwner external = {&outside, &busy, preflight, &guard, NULL};
+    XrtExternalOwner external = {.owner=&outside, .busy=&busy, .preflight=preflight, .context=&guard};
     XrtPlace field = {.external=&external, .nulls=XRT_PLACE_NONNULL};
     OK(xrt_place_move_replace(field, slot(&fixture, 0), NULL));
     fixture_retire(&fixture);
@@ -313,7 +313,7 @@ static void edge_guards_and_retirement(void) {
     make(&fixture, 3, 4);
     XrtManagedHeader *outside = NULL; bool busy = false;
     Guard guard = {.readable=true, .writable=true};
-    XrtExternalOwner external = {&outside, &busy, preflight, &guard, NULL};
+    XrtExternalOwner external = {.owner=&outside, .busy=&busy, .preflight=preflight, .context=&guard};
     XrtPlace field = {.external=&external, .nulls=XRT_PLACE_NONNULL};
     OK(xrt_place_move_replace(field, slot(&fixture, 3), NULL));
     XrtPlaceEdge edges[] = {{slot(&fixture, 2), slot(&fixture, 0), XRT_PLACE_TRANSFER_MOVE},
@@ -521,7 +521,7 @@ static void external_edge_copies(void) {
     make(&fixture, 1, 2); make(&fixture, 2, 3);
     XrtManagedHeader *outside = NULL; bool busy = false;
     Guard guard = {.readable=true, .writable=true};
-    XrtExternalOwner external = {&outside, &busy, preflight, &guard, NULL};
+    XrtExternalOwner external = {.owner=&outside, .busy=&busy, .preflight=preflight, .context=&guard};
     XrtPlace field = {.external=&external, .nulls=XRT_PLACE_NONNULL};
     OK(xrt_place_move_replace(field, slot(&fixture, 0), NULL));
     guard.writable = false;
@@ -580,7 +580,7 @@ static void single_edge_boundaries(void) {
         XrtManagedHeader *outside = NULL;
         bool busy = false;
         Guard guard = {.readable=true, .writable=true};
-        XrtExternalOwner external = {&outside, &busy, preflight, &guard, NULL};
+        XrtExternalOwner external = {.owner=&outside, .busy=&busy, .preflight=preflight, .context=&guard};
         XrtPlace field = {.external=&external, .nulls=XRT_PLACE_NONNULL};
         OK(xrt_place_move_replace(field, slot(&fixture, 1), NULL));
         XrtPlace empty = slot(&fixture, 12), target = slot(&fixture, 13);

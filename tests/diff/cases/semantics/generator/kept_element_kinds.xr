@@ -1,0 +1,216 @@
+// What a kept Iterator gives, how it fails and whether its body waits change
+// nothing about where it can be kept. Generic code keeps it like any value.
+
+struct Point {
+    x: i64
+    label: string
+}
+
+enum Fault {
+    Bad { at: Point },
+}
+
+enum Other {
+    No,
+}
+
+fn closing<T: Copyable>(name: string, items: Array<T>) -> Iterator<T> {
+    defer { print("closed ${name}") }
+    for (item in items) {
+        yield copy item
+    }
+}
+
+fn failing(name: string) -> Iterator<Point, Fault> {
+    defer { print("closed ${name}") }
+    yield Point{x: 1, label: name}
+    throw Fault.Bad{at: Point{x: 2, label: name}}
+}
+
+fn either(name: string, n: i64) -> Iterator<string, Fault | Other> {
+    defer { print("closed ${name}") }
+    for (p in failing("inner ${name}")) {
+        yield p.label
+        if (n == 1) {
+            throw Other.No
+        }
+    }
+}
+
+fn erased(name: string) -> Iterator<string, Error> {
+    defer { print("closed ${name}") }
+    for (s in either("inner ${name}", 0)) {
+        yield s
+    }
+}
+
+fn work(n: i64) -> i64 {
+    return n * 2
+}
+
+fn waiting(name: string) -> Iterator<i64> {
+    defer { print("closed ${name}") }
+    for (i in 1..4) {
+        const t = go work(i)
+        yield await t
+    }
+}
+
+fn streams() -> Iterator<Iterator<i64>> {
+    defer { print("closed streams") }
+    yield closing("first stream", [1, 2, 3])
+    yield closing("second stream", [4, 5])
+}
+
+struct Kinds {
+    words: Iterator<string>
+    runes: Iterator<rune>
+    points: Iterator<Point>
+    rows: Iterator<Array<i64>>
+    pairs: Iterator<(i64, string)>
+    maybe: Iterator<string?>
+}
+
+fn elements() {
+    const k = Kinds{
+        words: closing("words", ["a", "b"]),
+        runes: "xyz".runes(),
+        points: closing("points", [Point{x: 3, label: "p"}]),
+        rows: closing("rows", [[1, 2], [3]]),
+        pairs: closing("pairs", [(1, "one")]),
+        maybe: closing<string?>("maybe", ["some", null]),
+    }
+    print(k.words.next(), k.runes.next(), k.points.next().label, k.rows.next(), k.pairs.next()[1])
+    print(k.maybe.next() ?? "null", k.maybe.next() ?? "null", k.runes.next())
+}
+
+class Failing {
+    one: Iterator<Point, Fault>
+    two: Iterator<string, Fault | Other>?
+    any: Array<Iterator<string, Error>>
+
+    init() {
+        this.one = failing("one")
+        this.two = either("two", 1)
+        this.any = [erased("any")]
+    }
+}
+
+fn errors() {
+    const f = Failing()
+    try {
+        print(f.one.next().label)
+        print(f.one.hasNext())
+    } catch (e: Fault) {
+        print("caught Bad")
+    }
+    try {
+        for (s in f.two!) {
+            print(s)
+        }
+    } catch (e: Fault) {
+        print("not here")
+    } catch (e: Other) {
+        print("caught Other")
+    }
+    try {
+        for (s in f.any[0]) {
+            print(s)
+        }
+    } catch (e) {
+        print("caught something")
+    }
+    f.any = [erased("again")]
+    try {
+        print(f.any[0].next())
+    } catch (e) {
+        print("not here")
+    }
+    f.any.clear()
+    print("cleared")
+}
+
+fn waits() {
+    var all: Map<string, Iterator<i64>> = {"a": waiting("a"), "b": waiting("b")}
+    print(all["a"].next(), all["b"].next(), all["a"].next())
+    all.delete("a")
+    for (x in all["b"]) {
+        print(x)
+    }
+    print("waited")
+}
+
+fn inner() {
+    var all: Array<Iterator<i64>> = []
+    for (s in streams()) {
+        print(s.next())
+        all.push(s)
+    }
+    print("streams end")
+    print(all[0].next(), all[1].next())
+    var outer = [streams()]
+    outer[0].hasNext()
+    outer.clear()
+    print("dropped with its element")
+}
+
+fn first<T: Copyable>(items: Array<T>) -> T? {
+    for (item in items) {
+        return copy item
+    }
+    return null
+}
+
+struct Stack<T: Copyable> {
+    items: Array<T>
+
+    ref add(item: T) {
+        this.items.push(copy item)
+    }
+}
+
+fn generic() {
+    var s = Stack<Iterator<i64>>{items: []}
+    s.add(closing("g1", [1, 2]))
+    s.add(closing("g2", [3, 4]))
+    const found = first(s.items)
+    print(found?.next() ?? -1, s.items[1].next())
+    s.items.clear()
+    print("one is kept")
+}
+
+fn finished() {
+    var all = [closing("left early", [1, 2]), closing("read to the end", [1])]
+    print(all[0].next())
+    for (x in all[0]) {
+        print(x)
+        break
+    }
+    for (x in all[1]) {
+        print(x)
+    }
+    print(all[0].hasNext(), all[1].hasNext())
+    all.clear()
+    print("nothing closes twice")
+}
+
+fn in_a_task(n: i64) -> i64 {
+    var all = [closing("task ${n}", [n, n + 1])]
+    const sum = all[0].next()
+    all.clear()
+    return sum
+}
+
+elements()
+print("--")
+errors()
+print("--")
+waits()
+print("--")
+inner()
+print("--")
+generic()
+print("--")
+finished()
+print("--")
+print(await go in_a_task(5))

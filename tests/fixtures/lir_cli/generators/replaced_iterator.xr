@@ -1,4 +1,4 @@
-// A script-local Iterator is published once and never replaced.
+// A script variable takes another Iterator; the one that no pull started goes unseen.
 fn one(n: i64) -> Iterator<i64> {
     yield n
 }

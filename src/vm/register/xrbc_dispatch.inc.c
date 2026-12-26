@@ -739,6 +739,11 @@ XR_RBC_CASE(UNWIND_END) {
     xrt_unwind_end(xrt_exec_current());
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(EDIT_MARK) {
+    if (XR_RBC_A()) xrt_native_edit_begin();
+    else xrt_native_edit_end();
+    XR_RBC_NEXT();
+}
 /* The running task's bindings, borrowed: the prelude Context constructor
  * retains them. The root may provide before it first uses the scheduler. */
 XR_RBC_CASE(CONTEXT_CAPTURE) {

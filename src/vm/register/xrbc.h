@@ -171,6 +171,7 @@
     X(UNWIND_BEGIN, NONE) \
     X(UNWIND_CONTINUE, NONE) \
     X(UNWIND_END, NONE) \
+    X(EDIT_MARK, A) \
     X(MATCH_FAIL, NONE) \
     X(CONTEXT_CAPTURE, A) \
     X(TASK_NAME, ABX) \
@@ -681,6 +682,9 @@ typedef struct XrRbcOutcome XrRbcOutcome;
 // pending status to A. FAIL_RETURN leaves the frame with that status pending.
 // UNWIND_BEGIN sets the status aside while cleanup runs, UNWIND_CONTINUE drops
 // a second one that landed there, and UNWIND_END restores the first. They nest.
+// EDIT_MARK opens an edit when A is one and ends it when A is zero. In between a
+// part of an object is out of its place, and a generator that is released there
+// ends behind the last edit. Edits nest too.
 // CANCEL_MASK writes the task's mask to A and sets it; CANCEL_UNMASK restores A.
 // SCOPE_BEGIN A,B opens the task group of A. When B is one, a member that fails
 // stops no other, and the group passes on the errors of all that failed.

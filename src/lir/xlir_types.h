@@ -354,10 +354,10 @@ static inline bool xr_lir_generator_argument(const XrLirModule *module, XrLirTyp
 static inline bool xr_lir_channel_endpoint(const XrLirModule *module, XrLirType type) {
     return xr_lir_channel_element(module, type, true) || xr_lir_channel_element(module, type, false);
 }
-/* One counted reference to an object of the runtime: an Atomic or an end of a
- * channel. Copies of it share that object. */
+/* One counted reference to an object of the runtime: an Atomic, an end of a
+ * channel or an Iterator. Copies of it share that object. */
 static inline bool xr_lir_runtime_handle(const XrLirModule *module, XrLirType type) {
-    return xr_lir_atomic_handle(type) || xr_lir_channel_endpoint(module, type);
+    return xr_lir_atomic_handle(type) || xr_lir_channel_endpoint(module, type) || xr_lir_iterator_handle(module, type);
 }
 /* Whether the messages of a channel are scalar words. */
 static inline bool xr_lir_channel_scalar(XrLirType message) {

@@ -55,7 +55,9 @@ XR_FUNCDEF bool xrt_managed_domain_held(XrtManagedSlotLocation domain) {
 }
 /* A domain belongs to one executor and is never reentered: retirement
  * callbacks do not reach their own domain, and the compiler keeps a Cell out
- * of every task capture, so no second executor contends for its guard. */
+ * of every task capture, so no second executor contends for its guard. The
+ * cleanups of a generator could reach a busy domain, so its owner lets them
+ * wait until the domain is left. */
 XR_FUNCDEF XrtManagedStatus xrt_managed_domain_enter(XrtManagedSlotLocation domain) {
     XRT_PROVEN(xrt_managed_domain_valid(domain), "a location selects at most one domain");
     if (xrt_managed_domain_unguarded(domain)) return XRT_MANAGED_OK;
@@ -73,8 +75,10 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_domain_enter(XrtManagedSlotLocation doma
 XR_FUNCDEF void xrt_managed_domain_leave(XrtManagedSlotLocation domain) {
     if (xrt_managed_domain_unguarded(domain)) return;
     XR_CHECK(xrt_managed_domain_held(domain), "only an acquired actual domain can leave");
-    if (domain.busy) *domain.busy = false;
-    else {
+    if (domain.busy) {
+        *domain.busy = false;
+        if (domain.left) domain.left(domain.left_context);
+    } else {
         atomic_fetch_and_explicit(&domain.cell_domain->flags, ~cell_guard, memory_order_release);
         xrt_managed_drop(domain.cell_domain);
     }
@@ -560,7 +564,7 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_slot_location(XrtManagedFrame *frame, si
     /* A parked caller lends its slots to the step it is waiting for. */
     XRT_PROVEN(output && frame && index < frame->slot_count, "a slot location names a slot of a live frame");
     XrtManagedSlot *slot = &xrt_managed_frame_slots(frame)[index];
-    *output = (XrtManagedSlotLocation){frame_owner(frame, slot), NULL, NULL};
+    *output = (XrtManagedSlotLocation){.owner=frame_owner(frame, slot)};
     return XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedRoot *xrt_managed_frame_root(XrtManagedFrame *frame) {

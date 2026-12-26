@@ -240,7 +240,7 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
     if (type->dynamic_owners) return rbc_value_dynamic(code,home,type,destination);
     return (xrt_value_kind_has_fields(type->kind) || type->kind==XRT_VALUE_NULLABLE ||
         xrt_value_kind_is_handle(type->kind) || type->kind==XRT_VALUE_ERASED_ERROR ||
-        type->kind == XRT_VALUE_ITERATOR || type->kind==XRT_VALUE_CLASS || xrt_value_kind_is_hash(type->kind) ||
+        type->kind==XRT_VALUE_CLASS || xrt_value_kind_is_hash(type->kind) ||
         type->kind==XRT_VALUE_SUM) && home->size==type->size &&
         !type->dynamic_owners && home->owner_count==type->owned_count && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
             (!home->owner_count || home->first_owner<code->homes->frame.slot_count)));
@@ -276,7 +276,7 @@ static bool rbc_task_argument(const XrRbcModule *module, const XrRbcValueCode *c
         return rbc_value_inline(module,code,value,false) &&
             (xrt_value_image_shared_class(image, type) || xrt_value_image_net_storage(image, type));
     }
-    return (xrt_value_kind_is_handle(kind) || kind == XRT_VALUE_ITERATOR) && rbc_value_inline(module,code,value,false);
+    return xrt_value_kind_is_handle(kind) && rbc_value_inline(module,code,value,false);
 }
 /* Metadata binds the compiler's nominal key to the exact receiving image row. */
 static uint32_t rbc_error_literal_type(const XrRbcModule *module, uint32_t index, uint32_t key, bool allow_union) {

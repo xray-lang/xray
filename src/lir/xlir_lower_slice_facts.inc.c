@@ -34,8 +34,8 @@ static bool lower_slice_effect_span(Lower *c, XirModuleEffectExportView source,
                 source.slots[from.identity].module != d->slots[from.identity].module)
                 return lower_unsupported(c,"Slice effect slot has no receiving storage");
             if (c->state_slots[from.identity] == UINT32_MAX) {
-                /* The root reads its verified local Task or Iterator directly from its
-                 * producer. Its access has no physical module storage to borrow. */
+                /* The root reads its verified local Task directly from its producer.
+                 * Its access has no physical module storage to borrow. */
                 if (storage_access && source.slots[from.identity].module == d->root_module &&
                     c->function == d->modules[d->root_module].initializer && c->script_locals &&
                     c->script_locals[from.identity] && c->script_locals[from.identity] != UINT32_MAX)

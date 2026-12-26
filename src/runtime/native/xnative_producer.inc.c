@@ -13,8 +13,12 @@
  *   An abandoned body receives a cancellation at its yield, so the cleanups it
  *   registered run once and its owners go. The bindings in force where the body
  *   yields leave the consumer's task with it and come back with it.
+ *   Those cleanups are ordinary code and may use any variable of a module. A
+ *   value that an operation has open is not whole, so a body that is released
+ *   there waits until the operation is over.
  */
 #include "xray_native_iterator.h"
+#include "xnative_module_state.h"
 
 /* How a body that stopped goes on. */
 typedef struct ProducerPark {
@@ -36,6 +40,8 @@ struct XrtProducer {
     XrtTaskProvide *innermost, *outermost;
     /* The consumer's own, which end where those of the body begin. */
     XrtTaskProvide *enclosing;
+    XrtProducer *closing; /* The one released behind this one. */
+    bool main;            /* Counted among those of the program root. */
 };
 
 /* The place of the provides in force, or NULL when the task never had any. */
@@ -89,8 +95,13 @@ static void producer_arguments_drop(XrtProducer *p) {
     p->arguments = (XrtGeneratorArguments){0};
     if (arguments.context) arguments.drop(arguments.context);
 }
+static void producer_forget(XrtProducer *p) {
+    if (p->main) --p->scheduler->main_producers;
+    p->main = false;
+}
 static void producer_free(XrtProducer *p) {
     if (p->owner) *p->owner = NULL;
+    producer_forget(p);
     const ProducerPark parked = p->parked;
     p->parked = (ProducerPark){0};
     if (parked.drop_frame) parked.drop_frame(parked.frame);
@@ -109,7 +120,9 @@ XR_FUNC XrtProducer *xrt_producer_new(XrtNativeTaskOwnedStart start, XrtGenerato
     XrtManagedStatus status = xrt_sched_frame_allocate(s, sizeof(XrtProducer), &memory);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     XrtProducer *p = memory;
-    *p = (XrtProducer){.retire=producer_retire, .scheduler=s, .start=start, .arguments=arguments};
+    *p = (XrtProducer){.retire=producer_retire, .scheduler=s, .start=start, .arguments=arguments,
+        .main=xrt_native_task_is_main()};
+    s->main_producers += p->main;
     ((XrtTaskFrame *)p - 1)->info.size |= TASK_FRAME_RETIRES;
     return p;
 }
@@ -119,6 +132,7 @@ XR_FUNC void xrt_producer_own(XrtProducer *p, XrtProducer **owner) {
 }
 XR_FUNC XrtManagedStatus xrt_producer_publish(XrtProducer *p) {
     XR_CHECK(p->start, "only a generator whose body has not started moves to another task");
+    producer_forget(p);
     return p->arguments.context ? p->arguments.publish(p->arguments.context) : XRT_MANAGED_OK;
 }
 
@@ -170,4 +184,31 @@ XR_FUNC void xrt_producer_close(XrtProducer *p) {
         if (unwinds) atomic_store_explicit(unwinds, before, memory_order_relaxed);
     }
     producer_free(p);
+}
+/* Behind the last edit. A cleanup may edit as well and release more bodies,
+ * which join the end of the queue. */
+static void producers_drain(void) {
+    XrtScheduler *s = xrt_execution_tasks();
+    if (s->closing_drains) return;
+    s->closing_drains = true;
+    while (s->closing) {
+        XrtProducer *p = s->closing;
+        s->closing = p->closing;
+        if (!s->closing) s->closing_last = NULL;
+        xrt_producer_close(p);
+    }
+    s->closing_drains = false;
+}
+XR_FUNC void xrt_producer_release(XrtProducer *p) {
+    XrtScheduler *s = p->scheduler;
+    if (p->parked.wait_for != XRT_TASK_PRODUCED || s->disposing ||
+        !xrt_module_state_defer(xrt_execution_main_state(), producers_drain)) {
+        xrt_producer_close(p);
+        return;
+    }
+    *p->owner = NULL;
+    p->owner = NULL;
+    if (s->closing_last) s->closing_last->closing = p;
+    else s->closing = p;
+    s->closing_last = p;
 }

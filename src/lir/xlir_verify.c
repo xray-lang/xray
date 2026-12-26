@@ -321,8 +321,8 @@ static bool lir_consumed_formal(const XrLirFunctionData *, uint32_t);
 /* The values whose references the general retain and drop count. A string, an
  * array and a map have their own, and a plain value has nothing to count. */
 static bool lir_counted_value(const XrLirModule *m, XrLirType type) {
-    return xr_lir_failure_snapshot(type) || xr_lir_iterator_handle(m, type) || xr_lir_atomic_handle(type) ||
-        xr_lir_channel_endpoint(m, type) || (xr_lir_boxed_type(m, type) && xr_lir_block_owner_type(m, type)) ||
+    return xr_lir_failure_snapshot(type) || xr_lir_runtime_handle(m, type) ||
+        (xr_lir_boxed_type(m, type) && xr_lir_block_owner_type(m, type)) ||
         xr_lir_cell_value_type(m, type, NULL) || xr_lir_function_owner_type(m, type);
 }
 
@@ -1127,7 +1127,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
         v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_RELEASE && v->op != XR_LIR_TASK_POLL &&
         v->op != XR_LIR_SLEEP && v->op != XR_LIR_TASK_QUERY &&
-        v->op != XR_LIR_SCOPE_JOIN && !xr_lir_await_landed(v) && !(v->op == XR_LIR_NULLABLE_UNWRAP && v->bits == XR_LIR_UNWRAP_PRESENT) &&
+        v->op != XR_LIR_SCOPE_JOIN && v->op != XR_LIR_EDIT_MARK && !xr_lir_await_landed(v) && !(v->op == XR_LIR_NULLABLE_UNWRAP && v->bits == XR_LIR_UNWRAP_PRESENT) &&
         !(xr_lir_internal_separates(v) && xr_lir_internal_storage_type(m, v->type)) && v->bits)
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO &&
@@ -1135,8 +1135,10 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))
         goto invalid;
     if (v->op == XR_LIR_UNWIND_BEGIN || v->op == XR_LIR_UNWIND_CONTINUE || v->op == XR_LIR_UNWIND_END ||
+        v->op == XR_LIR_EDIT_MARK ||
         v->op == XR_LIR_CANCEL_MASK || v->op == XR_LIR_CANCEL_UNMASK) {
-        if (v->edge_count || v->type != (XrLirType) (v->op == XR_LIR_CANCEL_MASK ? XR_LIR_I1 : XR_LIR_UNIT) || v->bits) goto invalid;
+        if (v->edge_count || v->type != (XrLirType) (v->op == XR_LIR_CANCEL_MASK ? XR_LIR_I1 : XR_LIR_UNIT) ||
+            v->bits > (v->op == XR_LIR_EDIT_MARK)) goto invalid;
         if (v->op == XR_LIR_CANCEL_UNMASK) {
             const XrLirInstructionView *mask = xr_lir_internal_value_definition(f, v->operands[0]);
             if (!mask || mask->op != XR_LIR_CANCEL_MASK) goto invalid;
