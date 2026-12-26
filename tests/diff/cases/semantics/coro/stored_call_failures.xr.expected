@@ -1,0 +1,35 @@
+recovered Fault.High 5
+sum is -60
+sum ends
+recovered Fault.High 5
+sum is -60
+sum ends
+sum is 26
+sum ends
+caught Fault.Low 26
+recovered Fault.High 5
+within -60
+one returns
+one returns
+two throws Fault.High
+two throws Fault.High
+sum is 1
+after a call Fault.High
+after a call Fault.High
+sum ends
+cancelled
+sum ends
+cancelled
+sum ends
+cancelled
+sum ends
+cancelled
+sum is 15
+sum ends
+total 15
+done
+566 566
+cancelled
+cancelled
+walked 566
+done
