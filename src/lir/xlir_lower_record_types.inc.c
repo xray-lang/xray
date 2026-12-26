@@ -271,7 +271,9 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 if (array_element) dependency = array_element;
             }
             ++frame->next;
-            if (record_field || tuple || enumeration) {
+            /* An Array names the layout of its rows, as a type argument too:
+             * the identity of Slot<Array<S>> needs S even without such a field. */
+            if (record || tuple || enumeration) {
                 XrXirType element = lower_inline_array_source_element(c, dependency);
                 const XrXirTypeNode *row = element ? xr_xir_type_node(c->source->types, element) : NULL;
                 if (row && (row->kind == XR_XIR_TYPE_NOMINAL || row->kind == XR_XIR_TYPE_TUPLE ||

@@ -1,0 +1,86 @@
+// A stored function owns the object it captured, or the receiver of the method
+// it was made from. The object can belong to any class that extends the class
+// its variable was declared with.
+
+class Counter {
+    n: i64
+    init(n: i64) { this.n = n }
+    add(k: i64) -> i64 {
+        this.n += k
+        return this.n
+    }
+}
+
+class Down extends Counter {
+    log: Array<string>
+    init(n: i64) {
+        super(n)
+        this.log = ["from ${n}"]
+    }
+    override add(k: i64) -> i64 {
+        this.n -= k
+        this.log.push("${k}")
+        return this.n * 10 + len(this.log)
+    }
+}
+
+class Holder {
+    step: fn(i64) -> i64
+    init(step: escaping fn(i64) -> i64) { this.step = step }
+}
+
+class Many {
+    last: (fn(i64) -> i64)?
+    steps: Array<fn(i64) -> i64>
+    holder: Holder?
+    init() {
+        this.last = null
+        this.steps = []
+        this.holder = null
+    }
+}
+
+// The stored function is the only owner of the counter once these return.
+fn method(n: i64) -> Holder {
+    const counter: Counter = Down(n)
+    return Holder(counter.add)
+}
+
+fn closure(n: i64) -> Holder {
+    const counter: Counter = Down(n)
+    return Holder(fn(k: i64) -> i64 { return counter.add(k) + 1000 })
+}
+
+fn single() {
+    const made = method(9)
+    print(made.step(1), made.step(2))
+    const closed = closure(9)
+    print(closed.step(1), closed.step(2))
+}
+
+// A write drops the receiver of the old function.
+fn replaced() {
+    const holder = method(5)
+    const old = holder.step
+    const counter = Counter(1)
+    holder.step = counter.add
+    print(holder.step(4), counter.n, old(1))
+    holder.step = closure(7).step
+    print(holder.step(2), old(1))
+}
+
+fn kept() {
+    const many = Many()
+    const counter: Counter = Down(20)
+    many.last = counter.add
+    many.steps.push(counter.add)
+    many.steps.push(Counter(3).add)
+    many.holder = closure(4)
+    print(many.last!(1), many.steps[0](1), many.steps[1](1), many.holder!.step(1))
+    many.last = many.steps[1]
+    print(many.last!(1), counter.n)
+}
+
+single()
+replaced()
+kept()

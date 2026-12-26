@@ -1,0 +1,26 @@
+// The module that declares the generic types knows no element type of its
+// importers. Its own Point has the fields of the Point that the importer
+// declares.
+export struct Point {
+    x: i64
+    y: i64
+}
+
+export class Rows<X> {
+    value: X
+    init(value: move X) { this.value = move value }
+}
+
+export struct Named<X> {
+    name: string
+    value: X
+}
+
+export class Shelf<X: Copyable> {
+    items: Array<X>
+    init() { this.items = [] }
+    add(item: move X) { this.items.push(move item) }
+    size() -> i64 { return len(this.items) }
+}
+
+export fn origin() -> Rows<Array<Point>> { return Rows<Array<Point>>([Point{x: 0, y: 0}]) }

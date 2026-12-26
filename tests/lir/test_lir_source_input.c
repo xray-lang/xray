@@ -710,6 +710,86 @@ static void class_cycle_facts(void) {
     xr_xir_compile_source_result_free(&source);
 }
 
+/* A reference to a class holds an object of any class that extends it. Each
+ * family stands alone, so one cycle says nothing about the other cases. */
+static void class_family_cycle_facts(void) {
+    const char *text =
+        /* No class of this family leads back to a class that owns one. */
+        "class Leaf { n: i64; init() { this.n = 1 } get() -> i64 { return this.n } }\n"
+        "class LeafChild extends Leaf { text: string; init() { super(); this.text = \"\" } }\n"
+        "class LeafGrand extends LeafChild { all: Array<string>; init() { super(); this.all = [] }\n"
+        "    override get() -> i64 { return 2 } }\n"
+        "class Direct { value: Leaf; init(v: Leaf) { this.value = v } }\n"
+        "class Maybe { value: Leaf?; init() { this.value = null } }\n"
+        "class Rows { value: Array<Leaf>; init() { this.value = [] } }\n"
+        "class Table { value: Map<string, Leaf>; init() { this.value = {} } }\n"
+        "class Pairs { value: (Leaf, i64); init(v: Leaf) { this.value = (v, 1) } }\n"
+        "enum Pick { None, One { leaf: Leaf } }\n"
+        "class Picks { value: Pick; init() { this.value = Pick.None } }\n"
+        "struct Row { leaf: Leaf }\n"
+        "class Sheet { value: Row; init(v: Leaf) { this.value = Row{leaf: v} } }\n"
+        "class Slot<T> { value: T; init(v: move T) { this.value = move v } }\n"
+        "class Nested { value: Slot<Leaf>; init(v: Leaf) { this.value = Slot<Leaf>(v) } }\n"
+        "class Method { step: fn() -> i64; init(step: escaping fn() -> i64) { this.step = step } }\n"
+        "class Closure { step: fn() -> f64; init(step: escaping fn() -> f64) { this.step = step } }\n"
+        "fn stored(leaf: Leaf) { print(Method(leaf.get).step())\n"
+        "    print(Closure(fn() -> f64 { return leaf.n as f64 }).step()) }\n"
+        "fn owners(leaf: Leaf) { const direct = Direct(leaf)\n    const maybe = Maybe()\n"
+        "    const rows = Rows()\n    const table = Table()\n    const pairs = Pairs(leaf)\n"
+        "    const picks = Picks()\n    const sheet = Sheet(leaf)\n    const nested = Nested(leaf)\n"
+        "    stored(leaf) }\n"
+        /* A class that extends its own field type can own itself. */
+        "class SelfBase { n: i64; init() { this.n = 1 } }\n"
+        "class SelfChild extends SelfBase { next: SelfBase?; init() { super(); this.next = null } }\n"
+        "class SelfOwner { value: SelfBase; init(v: SelfBase) { this.value = v } }\n"
+        /* Two classes of one family name each other. */
+        "class PeerBase { n: i64; init() { this.n = 1 } }\n"
+        "class PeerLeft extends PeerBase { other: PeerRight?; init() { super(); this.other = null } }\n"
+        "class PeerRight extends PeerBase { other: PeerLeft?; init() { super(); this.other = null } }\n"
+        /* The way back starts two classes below the class that the field names. */
+        "class FarBase { n: i64; init() { this.n = 1 } }\n"
+        "class FarHolder { value: FarBase; init(v: FarBase) { this.value = v } }\n"
+        "class FarChild extends FarBase { m: i64; init() { super(); this.m = 1 } }\n"
+        "class FarGrand extends FarChild { all: Map<string, Array<FarHolder>>\n"
+        "    init() { super(); this.all = {} } }\n"
+        /* A bound method and a closure own a receiver of the family. */
+        "class TurnBase { n: i64; init() { this.n = 1 } get() -> rune { return 'a' } }\n"
+        "class TurnChild extends TurnBase { step: fn() -> rune\n"
+        "    init(step: escaping fn() -> rune) { super(); this.step = step } }\n"
+        "fn turn(base: TurnBase) -> TurnChild { return TurnChild(base.get) }\n"
+        "class CatchBase { n: i64; init() { this.n = 1 } }\n"
+        "class CatchChild extends CatchBase { step: fn() -> string\n"
+        "    init(step: escaping fn() -> string) { super(); this.step = step } }\n"
+        "fn caught(base: CatchBase) -> CatchChild { return CatchChild(fn() -> string { return string(base.n) }) }\n"
+        "fn cycles() { const own = SelfOwner(SelfChild())\n    const left = PeerLeft()\n    const right = PeerRight()\n"
+        "    const holder = FarHolder(FarGrand())\n    const again = turn(turn(TurnBase()))\n"
+        "    const last = caught(caught(CatchBase())) }\n"
+        "owners(LeafGrand())\ncycles()\n";
+    XrXirSourceResult source = compile_text(text);
+    XrXirArtifact *closed = NULL;
+    XIR_OK(xr_xir_compile_specialize(source.checked, &closed, NULL, NULL));
+    XrXirClassCycles *cycles = NULL;
+    XIR_OK(xr_xir_class_cycles_build(closed, &cycles, NULL));
+    const char *acyclic[] = {"Leaf", "LeafChild", "LeafGrand", "Direct", "Maybe", "Rows", "Table", "Pairs", "Picks",
+        "Sheet", "Nested", "Method", "Closure", "SelfBase", "SelfOwner", "PeerBase", "FarBase", "FarChild",
+        "TurnBase", "CatchBase"};
+    const char *possible[] = {"SelfChild", "PeerLeft", "PeerRight", "FarHolder", "FarGrand", "TurnChild",
+        "CatchChild"};
+    const size_t split = sizeof(acyclic) / sizeof(*acyclic), count = split + sizeof(possible) / sizeof(*possible);
+    for (size_t n = 0; n < count; ++n) {
+        const char *name = n < split ? acyclic[n] : possible[n - split];
+        XrXirClassCycleKind kind = XR_XIR_CLASS_CYCLE_UNKNOWN;
+        XIR_OK(xr_xir_class_cycles_query(cycles, closed,
+            cycle_test_type(closed, name, XR_XIR_UNIT, XR_XIR_UNIT, false), &kind));
+        const XrXirClassCycleKind expected = n < split ? XR_XIR_CLASS_CYCLE_ACYCLIC : XR_XIR_CLASS_CYCLE_POSSIBLE;
+        if (kind != expected) fprintf(stderr, "class %s: %d; expected %d\n", name, (int)kind, (int)expected);
+        CHECK(kind == expected);
+    }
+    xr_xir_class_cycles_free(cycles);
+    xr_xir_compile_artifact_free(closed);
+    xr_xir_compile_source_result_free(&source);
+}
+
 static void callback_cycle_facts(const char *stdlib_path) {
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
     XrCompileResources *resources = NULL;
@@ -1184,6 +1264,7 @@ int main(int argc, char **argv) {
     lowered_origin_rejected();
     evaluation_origin_rejected();
     class_cycle_facts();
+    class_family_cycle_facts();
     callback_cycle_facts(argv[1]);
     module_interface_fingerprints(argv[1]);
     return 0;

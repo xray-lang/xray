@@ -1,0 +1,24 @@
+// A class from another module keeps objects of classes that only the importer
+// declares.
+import { Shape, Holder } from "./_shape_holder_lib"
+
+class Square extends Shape {
+    notes: Array<string>
+    init(size: i64) {
+        super(size)
+        this.notes = ["side ${size}"]
+    }
+    override area() -> i64 { return this.size * this.size + len(this.notes) }
+}
+
+class Hole extends Square {
+    init(size: i64) { super(size) }
+    override area() -> i64 { return -this.size }
+}
+
+const holder = Holder(Square(3))
+print(holder.total())
+holder.swap(Hole(4))
+print(holder.total(), holder.shape.area())
+holder.swap(Shape(100))
+print(holder.total(), len(holder.spare))

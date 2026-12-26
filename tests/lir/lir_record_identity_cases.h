@@ -11,7 +11,7 @@ static void record_schema_conflicts(void) {
     for (unsigned conflict = 0; conflict < 6; ++conflict) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
-        XrLirRecordArgument actual = {XR_LIR_I64, 0};
+        XrLirRecordArgument actual = {.type=XR_LIR_I64};
         XrLirRecordIdentity id = {.module="ab", .module_length=2, .name="Value", .name_length=5,
             .arguments=&actual, .argument_count=1};
         XrLirRecordField fields[] = {{"value", 5, XR_LIR_I64, 0, 0}, {"extra", 5, XR_LIR_I64, 0, 0}};
@@ -76,7 +76,7 @@ static void record_declaration_growth(void) {
     XrLirType optional, a, b, split, other, again;
     OK(xr_lir_nullable_type(m, XR_LIR_I64, &optional));
     XrLirRecordField field = {"value", 5, XR_LIR_I64, 0, 0};
-    XrLirRecordArgument actual = {XR_LIR_I64, 0};
+    XrLirRecordArgument actual = {.type=XR_LIR_I64};
     XrLirRecordIdentity id = {.module="ab", .module_length=2, .name="Value", .name_length=5,
         .arguments=&actual, .argument_count=1};
     OK(xr_lir_record_type(m, &id, &field, 1, &a));
@@ -144,15 +144,96 @@ static void function_name_growth(void) {
     xr_lir_module_destroy(m);
 }
 
+/* An Array argument names its element. The element must be a type that is there
+ * and that an Array can have, and it is part of the identity. */
+static void record_array_arguments(void) {
+    static const char *const row_names[] = {"First", "Second"};
+    XrLirModule *m = NULL, *copy = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    XrLirRecordField scalar = {.name="n", .name_length=1, .type=XR_LIR_I64};
+    XrLirType rows[2], slots[4], again, received;
+    for (unsigned r = 0; r < 2; ++r) {
+        XrLirRecordIdentity row = {.module="test", .module_length=4, .name=row_names[r],
+            .name_length=(uint32_t)strlen(row_names[r])};
+        OK(xr_lir_record_type(m, &row, &scalar, 1, &rows[r]));
+        OK(xr_lir_require_inline_array_element(m, rows[r]));
+    }
+    XrLirRecordArgument actual = {.type=XR_LIR_ARRAY, .array_element=rows[0], .source_type=70};
+    XrLirRecordIdentity slot = {.module="test", .module_length=4, .name="Slot", .name_length=4,
+        .arguments=&actual, .argument_count=1};
+    XrLirRecordField value = {.name="value", .name_length=5, .type=XR_LIR_ARRAY, .array_element=rows[0]};
+    OK(xr_lir_record_type(m, &slot, &value, 1, &slots[0]));
+    OK(xr_lir_record_type(m, &slot, &value, 1, &again));
+    CHECK(again == slots[0]);
+    /* The same physical element under another name of the producer. */
+    actual.source_type = 71;
+    OK(xr_lir_record_type(m, &slot, &value, 1, &slots[1]));
+    actual.array_element = value.array_element = rows[1];
+    OK(xr_lir_record_type(m, &slot, &value, 1, &slots[2]));
+    /* No field has to keep a value of the argument. */
+    XrLirRecordIdentity tag = slot;
+    tag.name = "Tag"; tag.name_length = 3;
+    OK(xr_lir_record_type(m, &tag, &scalar, 1, &slots[3]));
+    for (unsigned a = 0; a < 4; ++a)
+        for (unsigned b = 0; b < a; ++b) CHECK(slots[a] != slots[b]);
+    OK(xr_lir_array_catalog_install(m));
+    OK(xr_lir_module_finish(m, NULL));
+    OK(xr_lir_verify(m, NULL));
+
+    /* Another numbering of the receiving pool keeps the names of the rows. */
+    OK(xr_lir_module_create(NULL, &copy));
+    OK(xr_lir_nullable_type(copy, XR_LIR_I64, &again));
+    const XrLirType wanted[] = {slots[3], slots[0], slots[2]};
+    for (unsigned n = 0; n < 3; ++n) {
+        const unsigned row = n != 1;
+        XrLirRecordIdentity identity;
+        OK(xr_lir_import_type(copy, m, wanted[n], &received));
+        OK(xr_lir_record_identity(copy, received, &identity));
+        CHECK(received != wanted[n] && identity.argument_count == 1 && identity.arguments[0].type == XR_LIR_ARRAY);
+        XrLirType element = identity.arguments[0].array_element;
+        CHECK(xr_lir_inline_array_ordinal(copy, element) && identity.arguments[0].source_type == (row ? 71u : 70u));
+        const XrLirRecordField *fields; uint32_t count;
+        OK(xr_lir_aggregate_fields(copy, received, &fields, &count));
+        CHECK(count == 1 && (n ? fields[0].type == XR_LIR_ARRAY && fields[0].array_element == element :
+            fields[0].type == XR_LIR_I64));
+        OK(xr_lir_record_identity(copy, element, &identity));
+        CHECK(identity.name_length == strlen(row_names[row]) &&
+            !memcmp(identity.name, row_names[row], identity.name_length));
+    }
+    OK(xr_lir_array_catalog_install(copy));
+    OK(xr_lir_module_finish(copy, NULL));
+    OK(xr_lir_verify(copy, NULL));
+    xr_lir_module_destroy(copy);
+    xr_lir_module_destroy(m);
+
+    for (unsigned refused = 0; refused < 4; ++refused) {
+        m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirRecordIdentity row = {.module="test", .module_length=4, .name="Row", .name_length=3};
+        OK(xr_lir_record_type(m, &row, &scalar, 1, &rows[0]));
+        actual = (XrLirRecordArgument){.type=XR_LIR_ARRAY, .array_element=rows[0]};
+        if (refused == 0) actual.array_element = XR_LIR_TYPE_INVALID;
+        /* Case 1: no Array of the module has such rows. */
+        if (refused == 2) actual.array_element = rows[0] + 1;
+        if (refused == 3) {
+            OK(xr_lir_require_inline_array_element(m, rows[0]));
+            actual.type = rows[0];
+        }
+        CHECK(xr_lir_record_type(m, &tag, &scalar, 1, &again) == XR_LIR_INVALID_ARGUMENT);
+        xr_lir_module_destroy(m);
+    }
+}
+
 static void record_identity_cases(void) {
     record_schema_conflicts();
+    record_array_arguments();
     record_declaration_growth();
     function_name_growth();
     XrLirModule *m = NULL, *copy = NULL;
     OK(xr_lir_module_create(NULL, &m)); OK(xr_lir_module_create(NULL, &copy));
     char module[] = "alpha", name[] = "Value", last[] = "z", first[] = "a";
     XrLirRecordField fields[] = {{last,1,XR_LIR_I64,XR_LIR_RECORD_MUTABLE, 0}, {first,1,XR_LIR_STRING,XR_LIR_RECORD_PRIVATE, 0}};
-    XrLirRecordArgument actual = {XR_LIR_ARRAY,XR_LIR_I64};
+    XrLirRecordArgument actual = {.type=XR_LIR_ARRAY,.array_element=XR_LIR_I64};
     XrLirRecordIdentity identity = {.module=module,.module_length=5,.name=name,.name_length=5,
         .arguments=&actual,.argument_count=1,.exported=1,.flags=XR_LIR_RECORD_MODULE_LITERAL};
     XrLirType a, b, c, d, again, received;
@@ -165,7 +246,7 @@ static void record_identity_cases(void) {
     identity.name="Other";
     OK(xr_lir_record_type(m,&identity,fields,2,&d)); CHECK(d!=a && d!=b && d!=c);
     memset(module,'x',5); memset(name,'x',5); last[0]='x'; first[0]='x';
-    actual=(XrLirRecordArgument){XR_LIR_PTR,0};
+    actual=(XrLirRecordArgument){.type=XR_LIR_PTR};
     OK(xr_lir_module_finish(m,NULL));
     OK(xr_lir_copy_types(copy,m));
     OK(xr_lir_import_type(copy,m,a,&received)); CHECK(a==received);
@@ -190,7 +271,7 @@ static void record_identity_cases(void) {
         if(conflict==2) field.flags=XR_LIR_RECORD_MUTABLE;
         if(conflict==3) identity.exported=1;
         if(conflict==4) identity.flags=XR_LIR_RECORD_MODULE_LITERAL;
-        if(conflict==5) { actual=(XrLirRecordArgument){XR_LIR_I64,0};identity.arguments=&actual;identity.argument_count=1; }
+        if(conflict==5) { actual=(XrLirRecordArgument){.type=XR_LIR_I64};identity.arguments=&actual;identity.argument_count=1; }
         if(conflict==6) identity.module="te\0t";
         if(conflict==7) identity.name=NULL;
         if(conflict==8) field.flags=XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED;

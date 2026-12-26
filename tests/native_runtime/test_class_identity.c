@@ -720,6 +720,8 @@ static void inline_class_append(void) {
     OK(xrt_array_backing_inline_class_append(binding, array_ops, base.plan, subclass));
     CHECK(slot_owner(frame, ARRAY) == &old->managed && old->length == 3 && old->capacity == 4);
     check_inline_class_row(old, base.plan, 2, subclass);
+    CHECK(xrt_array_backing_inline_class_rows(&old->managed, base.plan));
+    CHECK(!xrt_array_backing_inline_class_rows(&old->managed, derived.plan));
     CHECK(!xrt_array_backing_inline_matches(&old->managed, derived.plan));
     CHECK(xrt_managed_retain(&old->managed));
     XrtManagedHeader *snapshot = &old->managed;

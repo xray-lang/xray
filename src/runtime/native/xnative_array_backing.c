@@ -512,7 +512,7 @@ XR_FUNCDEF const XrtValuePlan *xrt_array_backing_inline_element(const XrtManaged
 XR_FUNCDEF bool xrt_array_backing_inline_matches(const XrtManagedHeader *owner, const XrtValuePlan *element) {
     return array_inline_spec(owner, element) != NULL;
 }
-XR_FUNCDEF bool xrt_array_backing_inline_exact_class_rows(const XrtManagedHeader *owner, const XrtValuePlan *element) {
+XR_FUNCDEF bool xrt_array_backing_inline_class_rows(const XrtManagedHeader *owner, const XrtValuePlan *element) {
     const XrtRuntimeTypeSpec *spec = array_inline_spec(owner, element);
     const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
     XrtValuePlanSpec shape;
@@ -524,7 +524,7 @@ XR_FUNCDEF bool xrt_array_backing_inline_exact_class_rows(const XrtManagedHeader
     for (size_t row = 0; row < array->length; ++row) {
         XrtManagedHeader *item;
         memcpy(&item, tail + row * spec->stride, sizeof(item));
-        if (!xrt_class_backing_matches(item, element)) return false;
+        if (!xrt_class_backing_assignable(item, element)) return false;
     }
     return true;
 }

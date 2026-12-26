@@ -1062,7 +1062,7 @@ static bool class_leaf_matches(const XrtValuePlan *plan, const XrtManagedHeader 
     if (xrt_value_kind_is_hash(kind)) return xrt_hash_matches(owner, plan);
     if (kind == XRT_VALUE_ARRAY_INLINE)
         return receiving_class && class_reference_array(&plan->view) ?
-            xrt_array_backing_inline_exact_class_rows(owner, plan->view.element) :
+            xrt_array_backing_inline_class_rows(owner, plan->view.element) :
             xrt_array_backing_inline_matches(owner, plan->view.element);
     if (kind == XRT_VALUE_MAP_STRING_I64) return xrt_map_backing_matches(owner);
     XrtBackingArrayKind array_kind = xrt_backing_array_kind_from_value(kind);

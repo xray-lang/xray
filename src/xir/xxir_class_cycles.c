@@ -9,7 +9,9 @@
  *   A closed program names every closure it can make. A function type therefore
  *   owns what the closures of that type capture, and what those of a type that
  *   converts to it capture, and nothing else. A type that no closure has owns
- *   nothing, because no value of it can exist.
+ *   nothing, because no value of it can exist. The program names every class as
+ *   well, so a reference to a class owns an object of that class or of one that
+ *   extends it.
  */
 #include "xxir_class_cycles.h"
 #include "xxir_internal.h"
@@ -46,12 +48,27 @@ typedef struct ClassCycleCallables {
     uint32_t *next, *bucket, *link, steps;
 } ClassCycleCallables;
 
+/* Whether an edge leads to a vertex, to no class handle, or to a type that this
+ * pass knows nothing about. */
+typedef enum ClassCycleTarget { CLASS_CYCLE_VERTEX, CLASS_CYCLE_NOTHING, CLASS_CYCLE_ANYTHING } ClassCycleTarget;
+
+/* What a reference to a class can hold: members[first[d]] up to
+ * members[first[d + 1]] are the instances of declaration D and the families of
+ * the classes that extend it directly. A family is a vertex of its own after
+ * those of the types. So a reference is one edge, however many classes extend
+ * its class. A family has every instance of a generic declaration, because no
+ * declaration says which instance of its parent an instance extends. */
+typedef struct ClassCycleFamilies {
+    uint8_t *extended;
+    uint32_t *first, *members;
+} ClassCycleFamilies;
+
 typedef struct ClassCycleWalk {
     const XrXirModule *module;
     const XrXirCompileContext *context;
     XrCompileRequestControl *control;
     const XrXirTypes *types;
-    const uint8_t *derived;
+    ClassCycleFamilies families;
     ClassCycleCallables callables;
     bool only_leaf_slots;
     ClassCycleVertex *vertices;
@@ -311,15 +328,76 @@ static XrXirStatus class_cycle_callables(ClassCycleWalk *walk) {
     return status;
 }
 
+static uint32_t class_cycle_parent(const XrXirNominalTable *table, uint32_t declaration) {
+    return table->declarations ? table->declarations[declaration].parent : table->identities[declaration].parent;
+}
+
+static bool class_cycle_class(const XrXirTypes *types, uint32_t index) {
+    return xr_xir_type_is_class(types, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + index));
+}
+
+/* The members of D are counted at first[d + 2], so the sum leaves their start
+ * at first[d + 1]. Storing them moves that entry to their end, which is where
+ * the members of the next declaration start. */
+static XrXirStatus class_cycle_families(ClassCycleWalk *walk) {
+    ClassCycleFamilies *families = &walk->families;
+    const XrXirTypes *types = walk->types;
+    const XrXirNominalTable *table = types->nominals;
+    uint32_t steps = 0;
+    XrXirStatus status = XR_XIR_OK;
+    families->first = xir_compile_calloc(walk->context, (size_t)table->count + 2, sizeof(*families->first), &status);
+    families->members = xir_compile_calloc(walk->context, (size_t)types->count + table->count,
+        sizeof(*families->members), &status);
+    if (status != XR_XIR_OK) return status;
+    for (uint32_t t = 0; t < types->count; ++t)
+        if (class_cycle_class(types, t)) ++families->first[types->nodes[t].nominal.declaration + 2];
+    for (uint32_t d = 0; d < table->count; ++d)
+        if (class_cycle_parent(table, d)) ++families->first[class_cycle_parent(table, d) + 1];
+    for (uint32_t d = 0; d < table->count; ++d) families->first[d + 2] += families->first[d + 1];
+    for (uint32_t t = 0; t < types->count; ++t) {
+        status = xir_receive_step(walk->control, &steps);
+        if (status != XR_XIR_OK) return status;
+        if (class_cycle_class(types, t))
+            families->members[families->first[types->nodes[t].nominal.declaration + 1]++] = t;
+    }
+    for (uint32_t d = 0; d < table->count; ++d) {
+        status = xir_receive_step(walk->control, &steps);
+        if (status != XR_XIR_OK) return status;
+        uint32_t parent = class_cycle_parent(table, d);
+        if (parent) families->members[families->first[parent]++] = types->count + d;
+    }
+    return XR_XIR_OK;
+}
+
+/* Finds the vertex that edge EDGE of vertex INDEX leads to. */
+static ClassCycleTarget class_cycle_target(const ClassCycleWalk *walk, uint32_t index, uint32_t edge,
+    uint32_t *target) {
+    const ClassCycleFamilies *families = &walk->families;
+    const XrXirTypes *types = walk->types;
+    if (index >= types->count) {
+        *target = families->members[families->first[index - types->count] + edge];
+        return CLASS_CYCLE_VERTEX;
+    }
+    XrXirType type = class_cycle_edge(walk, index, edge);
+    if (class_cycle_leaf(type)) return CLASS_CYCLE_NOTHING;
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    if (!node) return CLASS_CYCLE_ANYTHING;
+    *target = xr_xir_type_is_class(types, type) && families->extended[node->nominal.declaration] ?
+        types->count + node->nominal.declaration : (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
+    return CLASS_CYCLE_VERTEX;
+}
+
 static XrXirStatus class_cycle_enter(ClassCycleWalk *walk, uint32_t index) {
-    if (walk->types->nodes[index].kind == XR_XIR_TYPE_CALLABLE && !walk->callables.first) {
+    bool family = index >= walk->types->count;
+    if (!family && walk->types->nodes[index].kind == XR_XIR_TYPE_CALLABLE && !walk->callables.first) {
         XrXirStatus status = class_cycle_callables(walk);
         if (status != XR_XIR_OK) return status;
     }
     ClassCycleVertex *vertex = &walk->vertices[index];
     vertex->number = vertex->low = ++walk->numbered;
     vertex->active = true;
-    uint32_t count = class_cycle_edge_count(walk, index, &vertex->unknown);
+    const uint32_t *members = family ? &walk->families.first[index - walk->types->count] : NULL;
+    uint32_t count = family ? members[1] - members[0] : class_cycle_edge_count(walk, index, &vertex->unknown);
     walk->frames[walk->depth++] = (ClassCycleFrame){index, 0, count};
     walk->active[walk->active_count++] = index;
     return XR_XIR_OK;
@@ -344,8 +422,7 @@ static XrXirStatus class_cycle_walk(ClassCycleWalk *walk) {
     uint32_t steps = 0;
     for (uint32_t root = 0; root < walk->types->count; ++root) {
         /* Only a class is ever asked about. */
-        if (walk->vertices[root].number ||
-            !xr_xir_type_is_class(walk->types, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + root))) continue;
+        if (walk->vertices[root].number || !class_cycle_class(walk->types, root)) continue;
         XrXirStatus status = class_cycle_enter(walk, root);
         if (status != XR_XIR_OK) return status;
         while (walk->depth) {
@@ -364,17 +441,10 @@ static XrXirStatus class_cycle_walk(ClassCycleWalk *walk) {
                 continue;
             }
 
-            XrXirType child = class_cycle_edge(walk, frame->index, frame->next++);
-            if (class_cycle_leaf(child)) continue;
-            const XrXirTypeNode *node = xr_xir_type_node(walk->types, child);
-            /* A reference typed as a base may hold a derived allocation. Until
-             * this pass has an exact derived set, conservatively keep that edge open. */
-            if (!node || (walk->derived && xr_xir_type_is_class(walk->types, child) &&
-                walk->derived[node->nominal.declaration])) {
-                vertex->unknown = true;
-                continue;
-            }
-            uint32_t index = (uint32_t)child - XR_XIR_CONSTRUCTED_TYPE_BASE;
+            uint32_t index = 0;
+            ClassCycleTarget target = class_cycle_target(walk, frame->index, frame->next++, &index);
+            vertex->unknown |= target == CLASS_CYCLE_ANYTHING;
+            if (target != CLASS_CYCLE_VERTEX) continue;
             ClassCycleVertex *next = &walk->vertices[index];
             if (!next->number) {
                 status = class_cycle_enter(walk, index);
@@ -428,33 +498,39 @@ XR_FUNC XrXirStatus xr_xir_class_cycles_build(const XrXirArtifact *artifact, XrX
     uint32_t declarations = nominals ? nominals->count : 0;
     if ((count && !types->nodes) || (declarations && !nominals->declarations && !nominals->identities))
         return XR_XIR_BAD_STRUCTURE;
-    XrXirClassCycles *cycles = xir_compile_calloc(context, 1, sizeof(*cycles) + count, &status);
-    ClassCycleVertex *vertices = xir_compile_calloc(context, count, sizeof(*vertices), &status);
-    ClassCycleFrame *frames = xir_compile_calloc(context, count, sizeof(*frames), &status);
-    uint32_t *active = xir_compile_calloc(context, count, sizeof(*active), &status);
-    uint8_t *derived = xir_compile_calloc(context, declarations, sizeof(*derived), &status);
-    ClassCycleWalk walk = {.module=module, .context=context, .control=control, .types=types, .derived=derived,
-        .vertices=vertices, .frames=frames, .active=active};
+    /* A type has one vertex and a family of classes has one. */
+    if (count > UINT32_MAX - declarations) return XR_XIR_OVERFLOW;
+    uint32_t vertex_count = count + declarations;
+    XrXirClassCycles *cycles = xir_compile_calloc(context, 1, sizeof(*cycles) + vertex_count, &status);
+    ClassCycleVertex *vertices = xir_compile_calloc(context, vertex_count, sizeof(*vertices), &status);
+    ClassCycleFrame *frames = xir_compile_calloc(context, vertex_count, sizeof(*frames), &status);
+    uint32_t *active = xir_compile_calloc(context, vertex_count, sizeof(*active), &status);
+    uint8_t *extended = xir_compile_calloc(context, declarations, sizeof(*extended), &status);
+    ClassCycleWalk walk = {.module=module, .context=context, .control=control, .types=types,
+        .families={.extended=extended}, .vertices=vertices, .frames=frames, .active=active};
     if (status == XR_XIR_OK) {
         uint32_t steps = 0;
-        bool has_protected_slot = false;
+        bool has_protected_slot = false, has_parent = false;
         for (uint32_t n = 0; status == XR_XIR_OK && n < declarations; ++n) {
-            uint32_t parent = nominals->declarations ? nominals->declarations[n].parent : nominals->identities[n].parent;
+            uint32_t parent = class_cycle_parent(nominals, n);
             uint32_t native = nominals->declarations ? nominals->declarations[n].native.native_id :
                 nominals->identities[n].native.native_id;
             has_protected_slot |= native == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
             if (parent > declarations) status = XR_XIR_BAD_STRUCTURE;
-            else if (parent) derived[parent - 1] = 1;
+            else if (parent) extended[parent - 1] = has_parent = true;
             if (status == XR_XIR_OK) status = xir_receive_step(control, &steps);
         }
         walk.kinds = (uint8_t *)(cycles + 1);
         if (status == XR_XIR_OK && has_protected_slot)
             status = class_cycle_leaf_slots(module, control, &steps, &walk.only_leaf_slots);
+        if (status == XR_XIR_OK && has_parent) status = class_cycle_families(&walk);
         if (status == XR_XIR_OK && count) status = class_cycle_walk(&walk);
     }
     xr_compile_resources_free(walk.callables.held);
     xr_compile_resources_free(walk.callables.first);
-    xr_compile_resources_free(derived);
+    xr_compile_resources_free(walk.families.members);
+    xr_compile_resources_free(walk.families.first);
+    xr_compile_resources_free(extended);
     xr_compile_resources_free(active);
     xr_compile_resources_free(frames);
     xr_compile_resources_free(vertices);

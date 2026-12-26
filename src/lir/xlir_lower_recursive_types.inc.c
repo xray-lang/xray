@@ -93,7 +93,8 @@ static bool lower_nominal_identity(Lower *c, XrXirType type, const XrXirTypeDesc
     for (uint32_t a = 0; a < count; ++a) {
         XrXirType actual = description->instance->arguments[a];
         if (!lower_receive_type(c, actual)) return false;
-        (*arguments)[a] = (XrLirRecordArgument){lower_type(c, actual), lower_array_element(c, actual)};
+        (*arguments)[a] = (XrLirRecordArgument){lower_type(c, actual), lower_array_element(c, actual),
+            (uint32_t)actual};
         if (!(*arguments)[a].type) return lower_unsupported(c, "struct type argument has no canonical physical carrier");
     }
     *identity = (XrLirRecordIdentity){.module=description->module.bytes, .module_length=description->module.length,

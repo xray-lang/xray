@@ -73,7 +73,7 @@ static XrLirStatus lir_import_row(XrLirModule *target, LirImport *import, uint32
     record.arguments = record.argument_count ? import->arguments : NULL;
     for (uint32_t a = 0; a < record.argument_count; ++a)
         import->arguments[a] = (XrLirRecordArgument){lir_imported(import, data->record.arguments[a].type),
-            lir_imported(import, data->record.arguments[a].array_element)};
+            lir_imported(import, data->record.arguments[a].array_element), data->record.arguments[a].source_type};
     XrLirCallableType callable = data->callable;
     callable.result = lir_imported(import, callable.result);
     callable.result_element = lir_imported(import, callable.result_element);

@@ -99,7 +99,9 @@ XR_FUNC XrtManagedStatus xrt_array_backing_collect(XrtManagedOps *, size_t count
 /* The State boundary accepts only the exact runtime element identity. */
 XR_FUNC const XrtValuePlan *xrt_array_backing_inline_element(const XrtManagedHeader *);
 XR_FUNC bool xrt_array_backing_inline_matches(const XrtManagedHeader *, const XrtValuePlan *element);
-XR_FUNC bool xrt_array_backing_inline_exact_class_rows(const XrtManagedHeader *, const XrtValuePlan *element);
+/* Whether every row also holds an object of the element's class or of one that
+ * extends it. */
+XR_FUNC bool xrt_array_backing_inline_class_rows(const XrtManagedHeader *, const XrtValuePlan *element);
 /* A synchronous row borrow. The caller keeps the Array live and may publish
  * an independent result through the ordinary owned inline destination. */
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_at(const XrtArrayBacking *,
