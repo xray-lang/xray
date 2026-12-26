@@ -83,6 +83,44 @@ class SmallCatalog(unittest.TestCase):
         for name in ("other", "location", "rejected"):
             self.assertFalse(result.get(f"{folder}/{name}.xr"))
 
+    def test_every_excluding_key_keeps_the_expectations_of_its_case_out(self):
+        folder = "tests/fixtures/lir_cli/small"
+        ordinary = dict(exit=0, stdout="ok\n", stderr="")
+        variant = dict(source="entry.xr", exit=0, stdout_utf8="ok\n", stderr_utf8="", set_env={"XRAY_WORKERS": "2"})
+        for case, listed, values in (
+                (ordinary, inputs._FIXTURE_EXCLUDED,
+                 dict(directory_link=["target", "link"], lowering_error=":1:1: refused", source_error=":1:1: refused",
+                      native_lowering_error=":1:1: refused", stdlib_module="cluster", temp_directories=1)),
+                (variant, inputs._VARIANT_EXCLUDED,
+                 dict(arguments=["one"], directory="deleted", stdout_posix_utf8="ok\n",
+                      stdout_windows_utf8="ok\n", unset_env=["TMPDIR"]))):
+            self.assertEqual(values.keys(), listed)
+            self.put(f"{folder}/entry.xr", b"")
+            for key, value in ({None: None} | values).items():
+                with self.subTest(source="source" in case, key=key):
+                    extra = {} if key is None else {key: value}
+                    self.put(f"{folder}/cases.json", json.dumps({"entry": case | extra}).encode())
+                    self.assertEqual(set(inputs._fixtures(self.root)), set() if extra else {f"{folder}/entry.xr"})
+
+    def test_an_unlisted_key_is_an_error_only_beside_complete_expectations(self):
+        folder = "tests/fixtures/lir_cli/small"
+        ordinary = dict(exit=0, stdout="ok\n", stderr="")
+        variant = dict(source="entry.xr", exit=0, stdout_utf8="ok\n", stderr_utf8="", set_env={"XRAY_WORKERS": "2"})
+        self.put(f"{folder}/entry.xr", b"")
+        for case in (ordinary, dict(ordinary, source_error=":1:1: refused"), dict(ordinary, set_env={"OTHER": "value"}),
+                     variant, dict(variant, unset_env=[]), dict(variant, set_env={"XRAY_WORKERS": "8"})):
+            with self.subTest(case=case):
+                changed = {"entry": dict(case, whole_modul=True)}
+                catalog = self.put(f"{folder}/cases.json", json.dumps(changed).encode())
+                with self.assertRaises(ValueError) as error:
+                    inputs._fixtures(self.root)
+                self.assertEqual(str(error.exception), f"unknown fixture key in {catalog}: entry: whole_modul")
+        for case in ("text", ["text"], {"seed_hex": "", "stdout_utf8": ""}, {"source_error": ":1:1: refused", "note": 1},
+                     {"source": "entry.xr", "stdout_utf8": "", "set_env": {}, "note": 1}):
+            with self.subTest(case=case):
+                self.put(f"{folder}/cases.json", json.dumps({"entry": case}).encode())
+                self.assertEqual(inputs._fixtures(self.root), {})
+
     def test_sibling_output_is_explicit_and_byte_exact(self):
         folder = "tests/fixtures/lir_cli/array_lower"
         key = f"{folder}/view_display.xr"
