@@ -38,6 +38,10 @@ on:
         type: boolean
         default: false
 
+# The jobs upload the output of passing tests, which a test otherwise removes.
+env:
+  XRAY_TEST_KEEP_OUTPUT: '1'
+
 # A push to candidate/** builds and tests x64 Linux, runs the clang 18 UBSan
 # shards and the checks that take under a minute. The other jobs run for main,
 # for pull requests, on schedule and on request. To request them for a branch:

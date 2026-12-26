@@ -6,9 +6,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments, native_runtime_link_inputs,
                                 native_sanitizer_options)
 
@@ -28,7 +28,7 @@ def main():
     args = parser.parse_args()
     args.runtime_archives, args.runtime_system_libraries = native_runtime_link_inputs(args.library)
     args.work.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix='skeleton-', dir=args.work)).resolve()
+    root = attempt_folder('skeleton-', args.work).resolve()
     identity = {'libraries': [{'path': str(p), 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()} for p in args.runtime_archives],
                 'systemLibraries': args.runtime_system_libraries,
                 'headerSHA256': hashlib.sha256((args.include / 'xray_native_runtime.h').read_bytes()).hexdigest(),
@@ -155,8 +155,8 @@ def main():
         if vm.stdout != native.stdout:
             raise AssertionError(f'Backend output differs; see {folder}')
     print(json.dumps({'passed': len(cases), 'cases': [case[0] for case in cases],
-                      'logs': str(root), 'identity': identity}))
+                      'identity': identity}))
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

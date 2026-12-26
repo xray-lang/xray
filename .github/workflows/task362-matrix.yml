@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+# The job uploads the output of passing tests, which a test otherwise removes.
+env:
+  XRAY_TEST_KEEP_OUTPUT: '1'
+
 jobs:
   matrix:
     name: Failure paths (${{ matrix.os }}, ${{ matrix.checks }})

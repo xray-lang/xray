@@ -7,11 +7,11 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 
 from test_lir_c_native import run
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.toolchain import add_native_sanitizers, native_sanitizer_flags
 
 
@@ -511,15 +511,15 @@ def main():
     args = parser.parse_args()
     assert bool(args.interface) == bool(args.bytecode)
     args.work.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix="stdlib-export-", dir=args.work))
+    root = attempt_folder("stdlib-export-", args.work)
     empty = authority_cases(args, root)
     private_dependency(args, root)
     bundle_cases(args, root)
     link_archive(args, root, empty)
     ordinary_import_binding(args, root, empty)
-    print(f"Same-build standard library archive and authority checks passed: {root}", flush=True)
+    print("Same-build standard library archive and authority checks passed", flush=True)
     subprocess.run(args.native_test[1:], check=True)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

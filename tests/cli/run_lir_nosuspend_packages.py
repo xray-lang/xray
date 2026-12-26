@@ -10,7 +10,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tarfile
-import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 
 
 CASES = (
@@ -81,7 +83,7 @@ def main():
 
     fixtures = root / "tests/fixtures/lir_cli/nosuspend_packages"
     output.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="dispatch-", dir=output))
+    work = attempt_folder("dispatch-", output)
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1", XRAY_BACKTRACE="0")
     if os.name == "nt":
         environment["PATH"] = str(binary.parent) + os.pathsep + environment.get("PATH", "")
@@ -143,8 +145,8 @@ def main():
         for failure in failures:
             print(repr(failure), file=sys.stderr)
         raise SystemExit(f"Package dispatch failures: {len(failures)}. Artifacts: {work}")
-    print(f"Package dispatch cases: {len(CASES)}. Artifacts: {work}")
+    print(f"Package dispatch cases: {len(CASES)}")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

@@ -5,7 +5,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 
 from test_lir_pipeline_eval import compile_command
 from xraytest.toolchain import add_native_sanitizers
@@ -13,7 +12,7 @@ from xraytest.toolchain import add_native_sanitizers
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc, test_actions
 from xraytest.lir_refusal import paranoid_build, require_refusal
-from xraytest.artifacts import complete_native_artifacts
+from xraytest.artifacts import attempt_folder, run_attempt
 
 
 REJECTED = b"no matching root-module @test declaration"
@@ -110,7 +109,7 @@ def main():
     add_native_sanitizers(parser)
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix="test-role-", dir=args.work.resolve()))
+    root = attempt_folder("test-role-", args.work.resolve())
     fixtures = args.source_root / "tests/lir/programs"
     source = fixtures / "test-role-startup.xr"
     initializer_failure = fixtures / "test-role-init-failure.xr"
@@ -263,9 +262,8 @@ fn contextual() {
             assert withdrawn[2].startswith(b"[Uncaught Cancellation] at "), (name, workers, withdrawn, root)
     for name in ("skipped_action", "ordinary_action", "imported_session_test", "before_action", "missing"):
         assert_rejected(args, root, actions, "file-" + name, "--test-session", name)
-    complete_native_artifacts(root)
-    print(f"Selected test startup, session initialization and rejection passed through both backends. Artifacts at {root}")
+    print("Selected test startup, session initialization and rejection passed through both backends")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

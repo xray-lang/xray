@@ -8,10 +8,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.artifacts import complete_native_artifacts
+from xraytest.artifacts import attempt_folder, run_attempt
 
 
 def main() -> None:
@@ -38,7 +37,7 @@ def main() -> None:
     if set(args.case) - set(cases):
         parser.error("unknown assertion case: " + ", ".join(sorted(set(args.case) - set(cases))))
     args.output.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="assertions-", dir=args.output.resolve()))
+    work = attempt_folder("assertions-", args.output.resolve())
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
     if os.name == "nt":
         environment["PATH"] = str(binary.parent) + os.pathsep + environment.get("PATH", "")
@@ -135,9 +134,8 @@ def main() -> None:
         for failure in failures:
             print(repr(failure), file=sys.stderr)
         raise SystemExit(f"assertion behavior failures: {len(failures)}; artifacts: {work}")
-    complete_native_artifacts(work)
-    print(f"Assertion behavior and source parity passed; artifacts: {work}")
+    print(f"Assertion behavior and source parity passed")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

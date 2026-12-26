@@ -5,11 +5,10 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.toolchain import add_native_sanitizers, archive_link_arguments, native_sanitizer_options
-from xraytest.artifacts import complete_native_artifacts
+from xraytest.artifacts import attempt_folder, run_attempt
 
 
 def run(command, cwd):
@@ -37,7 +36,7 @@ def main():
     add_native_sanitizers(parser)
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix='lir-inline-', dir=args.work))
+    root = attempt_folder('lir-inline-', args.work)
     host_lf = b'\r\n' if os.name == 'nt' else b'\n'
     expected = {name: str(value).encode('ascii') + host_lf for name, value in
                 [('twice', 31), ('growth', 440), ('later', 47), ('nested', 12),
@@ -80,9 +79,8 @@ def main():
             results.append({'case': case, 'mode': mode, 'expectedHex': answer.hex(),
                             'generated': str(generated), 'compile': compiled, 'native': native, 'vm': vm})
             (root / 'case-results.json').write_text(json.dumps(results, indent=2) + '\n', encoding="utf-8")
-    complete_native_artifacts(root)
     print('Direct inlining: eight cases before/after in real C/VM passed', flush=True)
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

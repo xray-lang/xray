@@ -8,10 +8,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.artifacts import complete_native_artifacts
+from xraytest.artifacts import attempt_folder, run_attempt
 
 
 # A read of a module value whose initializer has not run is a panic (spec 11.6).
@@ -26,7 +25,7 @@ def main() -> None:
     args = parser.parse_args()
     binary, root = args.binary.resolve(), args.root.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="module-state-", dir=args.output.resolve()))
+    work = attempt_folder("module-state-", args.output.resolve())
     fixtures = root / "tests/fixtures/lir_cli"
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
     records = []
@@ -161,9 +160,8 @@ def main() -> None:
         )
         assert not executable.exists()
 
-    complete_native_artifacts(work)
     print(f"{len(records)} module-state commands passed")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

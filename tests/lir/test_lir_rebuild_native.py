@@ -5,11 +5,10 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.toolchain import add_native_sanitizers, archive_link_arguments, native_sanitizer_options
-from xraytest.artifacts import complete_native_artifacts
+from xraytest.artifacts import attempt_folder, run_attempt
 
 
 def run(command, cwd):
@@ -36,7 +35,7 @@ def main():
     add_native_sanitizers(parser)
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix='lir-rebuild-', dir=args.work))
+    root = attempt_folder('lir-rebuild-', args.work)
     # The guest leaf writes LF; scalar-return adapters use the host CRT stream.
     host_lf = b'\r\n' if os.name == 'nt' else b'\n'
     expected = {'fib': b'2178309\n', 'true': b'42' + host_lf, 'false': b'43' + host_lf,
@@ -71,9 +70,8 @@ def main():
         vm = run([args.driver, case], root)
         assert native.stdout == vm.stdout == answer, (case, native.stdout, vm.stdout, answer)
         assert native.stderr == vm.stderr == b''
-    complete_native_artifacts(root)
     print('Owned reconstruction: five real C/VM consumers passed', flush=True)
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

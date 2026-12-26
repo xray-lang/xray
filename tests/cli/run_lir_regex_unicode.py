@@ -8,11 +8,10 @@ import os
 from pathlib import Path
 import shutil
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc
-from xraytest.artifacts import complete_native_artifacts
+from xraytest.artifacts import attempt_folder, run_attempt
 
 
 def main() -> None:
@@ -23,7 +22,7 @@ def main() -> None:
     binary, root = args.binary.resolve(), args.root.resolve()
     fixtures = root / "tests/fixtures/lir_cli/regex_unicode"
     args.output.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="regex-unicode-", dir=args.output.resolve()))
+    work = attempt_folder("regex-unicode-", args.output.resolve())
     print(f"Regex Unicode evidence: {work}", flush=True)
 
     stdlib = work / "stdlib"
@@ -69,8 +68,7 @@ def main() -> None:
     command = [binary, "build", "--cc", args.compiler.resolve(), source, "-o", executable]
     assert run("captures-build", command)[0] == 0
     assert run("captures-native", [executable]) == expected
-    complete_native_artifacts(work)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

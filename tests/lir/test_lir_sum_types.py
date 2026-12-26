@@ -3,16 +3,16 @@ import argparse
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.lir_refusal import paranoid_build, require_refusal
 from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments,  # noqa: E402
                                 native_c11_options, native_sanitizer_flags)
 
 
 def run_case(args, source, expected, tag):
-    folder = Path(tempfile.mkdtemp(prefix="sum-", dir=args.work)).resolve()
+    folder = attempt_folder("sum-", args.work).resolve()
 
     def run(label, command, stdout=subprocess.PIPE):
         result = subprocess.run(list(map(str, command)), cwd=folder, stdout=stdout,
@@ -70,7 +70,7 @@ def run_case(args, source, expected, tag):
 
 def run_refusal(args, source, message):
     """Both LIR drivers must refuse one program and publish no C for it."""
-    folder = Path(tempfile.mkdtemp(prefix="sum-refused-", dir=args.work)).resolve()
+    folder = attempt_folder("sum-refused-", args.work).resolve()
     generated = folder / "refused.c"
     paranoid = paranoid_build(args.vm_driver, args.source_driver)
     results = []
@@ -121,4 +121,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

@@ -10,6 +10,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_lir_sum_types as harness  # noqa: E402
+from xraytest.artifacts import run_attempt  # noqa: E402
 
 CASES = {257: "two-byte tag", 65537: "four-byte tag"}
 EXPECTED = ("\n".join(("1", "2", "3")) + "\n").encode()
@@ -45,4 +46,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

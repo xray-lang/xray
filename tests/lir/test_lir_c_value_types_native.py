@@ -4,7 +4,10 @@ import argparse
 import json
 import os
 import subprocess
-import tempfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 
 
 def run(argv, cwd):
@@ -26,7 +29,7 @@ def main():
     args = parser.parse_args()
     headers = Path(__file__).resolve().parents[2] / 'include'
     args.work.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix='value-types-', dir=args.work)).resolve()
+    work = attempt_folder('value-types-', args.work).resolve()
     source = work / 'values.c'
     product = work / ('values.exe' if os.name == 'nt' else 'values')
     run([args.driver.resolve(), source], work)
@@ -45,4 +48,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

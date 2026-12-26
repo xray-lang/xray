@@ -5,7 +5,10 @@ import hashlib
 import json
 import os
 import subprocess
-import tempfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 
 
 def parameter_cases(args, output, environment):
@@ -460,7 +463,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    output = Path(tempfile.mkdtemp(prefix='run-', dir=args.output.resolve()))
+    output = attempt_folder('run-', args.output.resolve())
     directory = output/'long'
     index = 0
     while len(str(directory/'two-independent-items.xr')) <= 512:
@@ -505,4 +508,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

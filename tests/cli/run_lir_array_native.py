@@ -9,11 +9,11 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 import time
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.lir_refusal import lowering_exit, require_refusal
 from owned_case_workers import SpawnGate, run_ordered
 
@@ -213,13 +213,11 @@ def main() -> None:
         cases = [case for case in cases if case[1] in selected]
 
     root, binary = args.root.resolve(), args.binary.resolve()
-    sys.path.insert(0, str(root / "tests/lib"))
-    from xraytest.artifacts import complete_native_artifacts
     sys.path.insert(0, str(root / "scripts"))
     from xray_process import RecoveryRequired, run_child
 
     args.output.mkdir(parents=True, exist_ok=True)
-    attempt = Path(tempfile.mkdtemp(prefix="array-native-", dir=args.output.resolve()))
+    attempt = attempt_folder("array-native-", args.output.resolve())
     fixtures = root / "tests/fixtures/lir_cli/array_lower"
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
     if os.name == "nt":
@@ -709,9 +707,8 @@ def main() -> None:
     report.write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
     report.replace(attempt / "result.json")
     assert not failures, failures
-    complete_native_artifacts(attempt)
     print(f"{len(records)} Array Source/VM/native commands passed")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

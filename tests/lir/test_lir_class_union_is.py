@@ -3,9 +3,9 @@ import argparse
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments,  # noqa: E402
                                 native_c11_options, native_sanitizer_flags)
 
@@ -22,7 +22,7 @@ def main():
     add_native_sanitizers(parser)
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
-    folder = Path(tempfile.mkdtemp(prefix="class-union-is-", dir=args.work)).resolve()
+    folder = attempt_folder("class-union-is-", args.work).resolve()
     source = (args.source_root / "tests/lir/programs/class-union-is.xr").resolve()
 
     def run(label, command, stdout=subprocess.PIPE):
@@ -73,4 +73,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

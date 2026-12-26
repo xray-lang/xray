@@ -18,9 +18,9 @@ import re
 from pathlib import Path
 import shutil
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest import proc
 
 HEADER = b"[Fatal] stack overflow\n"
@@ -150,7 +150,7 @@ def main():
     args = parser.parse_args()
     fixtures = args.root.resolve() / "tests/fixtures/lir_cli"
     args.output.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="stack-", dir=args.output.resolve()))
+    work = attempt_folder("stack-", args.output.resolve())
     runner = Runner(args.binary.resolve(), args.compiler, work)
     check_xray(runner, fixtures)
     check_names(runner, fixtures)
@@ -159,9 +159,8 @@ def main():
         for failure in runner.failures:
             print(repr(failure), file=sys.stderr)
         raise SystemExit(f"Stack failures: {len(runner.failures)}. Artifacts: {work}")
-    shutil.rmtree(work, ignore_errors=True)
     print(f"Stack cases: {runner.checked}")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

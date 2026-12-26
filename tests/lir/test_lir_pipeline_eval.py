@@ -10,10 +10,10 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.native_suite import compile_command
 from xraytest.toolchain import add_native_sanitizers, native_runtime_link_inputs
 
@@ -207,7 +207,7 @@ def main():
     args = parser.parse_args()
     args.runtime_archives, args.runtime_system_libraries = native_runtime_link_inputs(args.library)
     args.work.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix='lir-pipeline-', dir=args.work)).resolve()
+    root = attempt_folder('lir-pipeline-', args.work).resolve()
     inputs = root / 'inputs'
     inputs.mkdir()
     usage = []
@@ -328,8 +328,8 @@ def main():
                     modes=list(MODES), results=records, usageCases=len(usage), usageResults=usage,
                     fullOriginalWorkloads='NOT_RUN_QUICK_GATE')
     (root / 'result.json').write_text(json.dumps(identity, indent=2) + '\n', encoding="utf-8")
-    print('source pipeline readiness PASS: ' + str(root), flush=True)
+    print('source pipeline readiness PASS', flush=True)
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

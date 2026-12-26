@@ -10,11 +10,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.artifacts import complete_native_artifacts
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.proc import scaled_timeout
 from xraytest.toolchain import install_native_runtime
 
@@ -33,7 +32,7 @@ def main() -> None:
         parser.error("--runtime-library is required for native command checks")
     binary, root = args.binary.resolve(), args.root.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="lir-cli-", dir=args.output.resolve()))
+    work = attempt_folder("lir-cli-", args.output.resolve())
     fixtures = root / "tests/fixtures/lir_cli"
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
     environment["PATH"] = str(binary.parent) + os.pathsep + environment.get("PATH", "")
@@ -468,7 +467,6 @@ def main() -> None:
 
     if args.json_scalar_only:
         verify_json_scalar()
-        complete_native_artifacts(work)
         print(f"{len(records)} JSON scalar checks passed")
         return
 
@@ -608,9 +606,8 @@ def main() -> None:
         assert executed.stdout == vm.stdout == source.with_suffix(".out").read_bytes(), name
         assert not executed.stderr and not vm.stderr, name
 
-    complete_native_artifacts(work)
     print(f"{len(records)} public LIR command checks passed")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

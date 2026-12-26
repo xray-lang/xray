@@ -4,7 +4,10 @@ import argparse
 import json
 import os
 import subprocess
-import tempfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 
 
 def run(argv, work):
@@ -27,7 +30,7 @@ def main():
     args = parser.parse_args()
     source = args.source.resolve()
     args.work.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix='managed-public-', dir=args.work)).resolve()
+    work = attempt_folder('managed-public-', args.work).resolve()
     runtime_sources = [source / 'src/base/xtarget_data_layout.c']
     runtime_sources.extend(source / 'src/runtime/native' / (name + '.c')
                            for name in ('xnative_managed', 'xnative_managed_root', 'xnative_place', 'xnative_status'))
@@ -79,4 +82,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

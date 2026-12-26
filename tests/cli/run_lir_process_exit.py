@@ -9,11 +9,10 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc
-from xraytest.artifacts import complete_native_artifacts
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.diagnostics import fixture_stderr
 from xraytest.toolchain import CC_DRIVER_MSVC, native_c11_options
 
@@ -28,7 +27,7 @@ def main():
     args = parser.parse_args()
 
     args.output.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="process-exit-", dir=args.output.resolve()))
+    work = attempt_folder("process-exit-", args.output.resolve())
     env = dict(os.environ, XRAY_STDLIB_PATH=str(args.root.resolve() / "stdlib"), NO_COLOR="1")
     binary, compiler = args.binary.resolve(), args.compiler.resolve()
     suffix = ".exe" if os.name == "nt" else ""
@@ -204,8 +203,7 @@ print(denied)
 """)
     result = stage("ctfe", [binary, "check", const])
     assert result[0] == 1 and b"`comptime` cannot run this: it only computes from values known while compiling" in result[2], result
-    complete_native_artifacts(work)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

@@ -13,7 +13,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.lir_refusal import paranoid_build, publish_refusal, read_catalogue, valid_lowering_refusal
 from xraytest import proc
-from xraytest.artifacts import complete_native_artifacts
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.build_limits import MODULE_BUILD_SECONDS, PRODUCT_SECONDS, native_build_seconds
 from xraytest.diagnostics import fixture_stderr, stdlib_site
 from xraytest.overflow import overflow_checks
@@ -66,7 +66,7 @@ def main() -> None:
     has_refusals = any("lowering_error" in variants[0][1] for variants in by_source.values())
     paranoid = paranoid_build(binary) if has_refusals else False
     args.output.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="try-assert-", dir=args.output.resolve()))
+    work = attempt_folder("try-assert-", args.output.resolve())
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1", XRAY_BACKTRACE="0")
     if os.name == "nt":
         environment["PATH"] = str(binary.parent) + os.pathsep + environment.get("PATH", "")
@@ -250,9 +250,8 @@ def main() -> None:
         for failure in failures:
             print(repr(failure), file=sys.stderr)
         raise SystemExit(f"{len(failures)} error call checks failed; artifacts: {work}")
-    complete_native_artifacts(work)
-    print(f"Error call exits, output and any requested VM trace match expectations; artifacts: {work}")
+    print(f"Error call exits, output and any requested VM trace match expectations")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))
