@@ -49,8 +49,9 @@ XR_FUNC XrXirStatus xr_xir_typed_body_signature(XrXirTypedBody *body,const XrXir
         if(input->family==XR_XIR_TYPED_CALL_FUNCTION) {
             uint32_t receiver=input->runs_member||identities[input->function].method_kind==XR_XIR_READ_METHOD?1u:0u;
             if(input->callable!=XR_XIR_UNIT) {
+                /* A value of a method holds its receiver as the first capture. */
                 const XrXirTypeNode *callable=xr_xir_callable_signature(body->types,input->callable);
-                if(receiver||input->receiver_count||!callable||input->parameter_offset>count||
+                if((receiver&&!input->parameter_offset)||input->receiver_count||!callable||input->parameter_offset>count||
                     callable->parameter_count!=count-input->parameter_offset)return XR_XIR_BAD_STRUCTURE;
             } else if(input->receiver_count!=receiver||input->parameter_offset!=receiver)return XR_XIR_BAD_STRUCTURE;
         } else if(input->receiver_count||input->parameter_offset)return XR_XIR_BAD_STRUCTURE;

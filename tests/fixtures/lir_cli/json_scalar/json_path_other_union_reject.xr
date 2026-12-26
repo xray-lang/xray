@@ -1,5 +1,0 @@
-fn show() {
-    const data: Array<string | f64> = ["a", 1.5]
-    print(len(data))
-}
-show()

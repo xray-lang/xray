@@ -1,0 +1,47 @@
+// An Array of unions, or a nullable union, goes to a task, comes back from one
+// and passes through a channel when each member of the union may.
+struct Point { x: i64 }
+fn told(rows: Array<i64 | string>) -> string {
+    var text = ""
+    for (row in rows) { text += (row is string) ? "[${row}]" : "${row}" }
+    return text
+}
+fn made(count: i64) -> Array<i64 | string> {
+    var rows: Array<i64 | string> = []
+    for (i in 0..count) { if (i % 2 == 0) { rows.push(i) } else { rows.push("r${i}") } }
+    return rows
+}
+fn first(rows: Array<Array<Point | string>>) -> string {
+    const row = rows[0][0]
+    return (row is Point) ? "point ${row.x}" : "text"
+}
+struct Row {
+    key: string
+    value: i64 | string
+}
+fn renamed(row: Row) -> Row { return Row{ key: "${row.key}!", value: copy row.value } }
+fn text(v: i64 | string) -> string { return (v is string) ? "[${v}]" : "${v}" }
+fn send(tx: Sender<Array<i64 | string>>) {
+    _ = tx.send(["a", 1])
+    const rows = made(3)
+    select {
+        move rows to tx => {}
+        closed tx => {}
+    }
+    tx.close()
+}
+print(await go told(["x${1}", 2, "y"]))
+print(told(await go made(4)))
+print(await go first([[Point{ x: 7 }, "z"], []]))
+const (tx, rx) = Channel<Array<i64 | string>>()
+const sender = go send(tx)
+for (rows in rx) { print(told(rows)) }
+await sender
+const row = await go renamed(Row{ key: "k", value: "v${1}" })
+print(row.key, text(row.value))
+const (out, found) = Channel<i64 | string>(2)
+_ = out.send(5)
+const word: i64 | string = "word${2}"
+_ = out.send(word)
+out.close()
+for (value in found) { print(text(value)) }

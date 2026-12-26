@@ -186,7 +186,7 @@ XR_FUNC XrLirStatus xr_lir_aggregate_fields(const XrLirModule *, XrLirType,
 /* The copied descriptor borrows only separately owned module storage, so
  * growing the type vector does not invalidate its byte spans or arguments. */
 XR_FUNC XrLirStatus xr_lir_record_identity(const XrLirModule *, XrLirType, XrLirRecordIdentity *);
-XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
+XR_FUNC bool xr_lir_member_type(const XrLirModule *, XrLirType, XrLirType array_element);
 /* A class owns one Header and uses a fixed nominal Field payload plan. The
  * payload type describes the allocation's fields, not the class value ABI. */
 XR_FUNC bool xr_lir_class_payload(const XrLirModule *, XrLirType, XrLirType *);
@@ -229,7 +229,8 @@ XR_FUNC bool xr_lir_environment_type(const XrLirModule *, XrLirType);
 /* Selects the common inline plan for named and positional aggregate values,
  * including Nullable over an inline aggregate. It does not imply ownership. */
 XR_FUNC bool xr_lir_inline_aggregate_type(const XrLirModule *, XrLirType);
-/* Scalar optionals use the canonical inline POD field layout in value records. */
+/* An optional scalar or fixed array uses the canonical inline POD field layout
+ * in value records. */
 XR_FUNC bool xr_lir_record_scalar_optional(const XrLirModule *, XrLirType);
 /* Natural Array windows have no owned leaves. Loan validity and private
  * keepers are separate facts. */
@@ -266,23 +267,28 @@ static inline bool xr_lir_task_class_argument(const XrLirModule *m, XrLirType ty
 }
 /* A value that is one block owner a task may hold as an argument. */
 XR_FUNC bool xr_lir_task_owner_argument(const XrLirModule *, XrLirType);
-/* A task whose arguments are not all integers receives them as ordered,
- * tagged words, and a task of integers as a vector of them. */
+/* One number, truth value or character. A step result, a stored function, a
+ * task argument and a channel carry each of them as one word. */
+static inline bool xr_lir_word_scalar(XrLirType type) {
+    return (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
+}
+/* A number or a character that a task takes as a plain word. The word of a
+ * truth value has a tag of its own. */
+static inline bool xr_lir_task_word_argument(XrLirType type) {
+    return xr_lir_word_scalar(type) && type != XR_LIR_I1;
+}
+
+/* A task whose arguments are not all plain words receives them as ordered,
+ * tagged ones, and any other task as a vector of integers. */
 static inline bool xr_lir_task_mixed_parameters(const XrLirModule *module, uint32_t count, const XrLirType *types) {
     bool mixed = false;
     for (uint32_t i = 0; types && i < count; ++i) {
-        if (types[i] == XR_LIR_I64) continue;
+        if (xr_lir_task_word_argument(types[i])) continue;
         if (types[i] != XR_LIR_I1 && !xr_lir_task_owner_argument(module, types[i]) && !xr_lir_task_handle(types[i]) &&
             !xr_lir_task_callable_argument(module, types[i])) return false;
         mixed = true;
     }
     return mixed;
-}
-
-/* One number, truth value or character. A step result, a stored function and a
- * channel carry each of them as one word. */
-static inline bool xr_lir_word_scalar(XrLirType type) {
-    return (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
 }
 
 /* The continuation result ABI transports these exact success carriers. */
@@ -328,29 +334,38 @@ static inline bool xr_lir_channel_send(XrLirOp op) {
 }
 
 typedef enum XrLirChannelArm {
-    XR_LIR_SELECT_INVALID, XR_LIR_SELECT_RECEIVE, XR_LIR_SELECT_SEND, XR_LIR_SELECT_CLOSED,
-    XR_LIR_SELECT_STRING_RECEIVE, XR_LIR_SELECT_STRING_SEND, XR_LIR_SELECT_STRING_CLOSED
+    XR_LIR_SELECT_INVALID, XR_LIR_SELECT_RECEIVE, XR_LIR_SELECT_SEND, XR_LIR_SELECT_CLOSED
 } XrLirChannelArm;
 enum { XR_LIR_SELECT_WAIT, XR_LIR_SELECT_DEFAULT, XR_LIR_SELECT_AFTER };
+/* What an arm of a select does, and the message that its channel transports.
+ * An Array message keeps its element. */
+typedef struct XrLirSelectArm {
+    XrLirChannelArm kind;
+    XrLirType message, array_element;
+} XrLirSelectArm;
 
-static inline XrLirChannelArm xr_lir_channel_select_arm(const XrLirModule *module, XrLirType type) {
-    if (type == XR_LIR_RECEIVER_I64) return XR_LIR_SELECT_RECEIVE;
-    if (type == XR_LIR_RECEIVER_STRING) return XR_LIR_SELECT_STRING_RECEIVE;
+/* A receiving arm is the Receiver, a sending one the pair of the Sender and
+ * the message, and one that waits for the close a tuple of the end alone. */
+static inline XrLirSelectArm xr_lir_channel_select_arm(const XrLirModule *module, XrLirType type) {
+    XrLirSelectArm arm = {XR_LIR_SELECT_RECEIVE, xr_lir_channel_element(module, type, false), XR_LIR_TYPE_INVALID};
     const XrLirRecordField *fields = NULL;
     uint32_t count = 0;
     XrLirTypeView shape;
-    if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, type, &shape) != XR_LIR_OK ||
-        shape.kind != XR_LIR_TYPE_TUPLE || xr_lir_aggregate_fields(module, type, &fields, &count) != XR_LIR_OK)
-        return XR_LIR_SELECT_INVALID;
-    if (count == 1 && (fields[0].type == XR_LIR_RECEIVER_I64 || fields[0].type == XR_LIR_SENDER_I64))
-        return XR_LIR_SELECT_CLOSED;
-    if (count == 1 && (fields[0].type == XR_LIR_RECEIVER_STRING || fields[0].type == XR_LIR_SENDER_STRING))
-        return XR_LIR_SELECT_STRING_CLOSED;
-    if (count == 2 && fields[0].type == XR_LIR_SENDER_STRING && fields[1].type == XR_LIR_STRING)
-        return XR_LIR_SELECT_STRING_SEND;
-    if (count == 2 && fields[0].type == XR_LIR_SENDER_I64 && fields[1].type == XR_LIR_I64)
-        return XR_LIR_SELECT_SEND;
-    return XR_LIR_SELECT_INVALID;
+    XrLirType endpoint = type;
+    if (!arm.message) {
+        if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, type, &shape) != XR_LIR_OK ||
+            shape.kind != XR_LIR_TYPE_TUPLE || xr_lir_aggregate_fields(module, type, &fields, &count) != XR_LIR_OK ||
+            !count || count > 2) return (XrLirSelectArm){0};
+        endpoint = fields[0].type;
+        arm.kind = count == 2 ? XR_LIR_SELECT_SEND : XR_LIR_SELECT_CLOSED;
+        arm.message = xr_lir_channel_element(module, endpoint, true);
+        if (!arm.message && count == 1) arm.message = xr_lir_channel_element(module, endpoint, false);
+        if (!arm.message) return (XrLirSelectArm){0};
+    }
+    arm.array_element = xr_lir_channel_array_element(module, endpoint);
+    if (arm.kind == XR_LIR_SELECT_SEND && (fields[1].type != arm.message || fields[1].array_element != arm.array_element))
+        return (XrLirSelectArm){0};
+    return arm;
 }
 
 static inline XrLirType xr_lir_channel_pair_element(const XrLirModule *module, XrLirType type) {

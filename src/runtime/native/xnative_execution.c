@@ -15,7 +15,9 @@
 #include "xir/xxir_panic.h"
 #include "xnative_task_record.h"
 #include "xnative_host_io.h"
+#include "xnative_hash_table.h"
 #include "xnative_managed_root.h"
+#include "xnative_map_backing.h"
 #include "xnative_module_state.h"
 #include "xnative_stack.h"
 #include "xnative_status.h"
@@ -598,12 +600,13 @@ static bool error_field(XrtErrorCursor *cursor,const XrtValueImage *image,size_t
         if (!xr_pod_scalar_layout(scalar,&layout) || !layout.size) return false;
         width=layout.size;
         alignment=layout.alignment;
-    } else if (type->kind==XRT_VALUE_SUM || type->kind==XRT_VALUE_RECORD) {
+    } else if (type->kind==XRT_VALUE_SUM || type->kind==XRT_VALUE_RECORD || type->kind==XRT_VALUE_TUPLE ||
+        type->kind==XRT_VALUE_NULLABLE) {
         width=type->size;
         alignment=type->alignment;
         if (!alignment || (alignment & (alignment-1))) return false;
-    } else if (type->kind!=XRT_VALUE_STRING && type->kind!=XRT_VALUE_CLASS && type->kind!=XRT_VALUE_ARRAY_INLINE &&
-        !xrt_value_kind_is_scalar_array(type->kind)) return false;
+    } else if (type->kind!=XRT_VALUE_STRING && type->kind!=XRT_VALUE_CLASS && type->kind!=XRT_VALUE_MAP_STRING_I64 &&
+        !xrt_value_kind_is_hash(type->kind) && !xrt_value_kind_is_array(type->kind)) return false;
     return width==type->size && *offset<=size && width<=size-*offset && *offset%alignment==0;
 }
 
@@ -693,7 +696,7 @@ static bool error_array(XrtErrorCursor *cursor,const XrtErrorWalk *walk,uint32_t
     XrtValueImageType leaf={.kind=xrt_backing_array_element_kind(packed)};
     XrPodLayout layout={.size=sizeof(XrtStringBacking *)};
     if (row->kind==XRT_VALUE_ARRAY_INLINE) {
-        if (!row->element || row->element>=id) return false;
+        if (!row->element) return false;
     } else if (leaf.kind!=XRT_VALUE_STRING && !xr_pod_scalar_layout(error_image_scalar(leaf.kind),&layout)) return false;
     leaf.size=layout.size;
     const XrtArrayBacking *array=NULL;
@@ -713,6 +716,61 @@ static bool error_array(XrtErrorCursor *cursor,const XrtErrorWalk *walk,uint32_t
     char more[48];
     return !value || ((xr_value_format_more_suffix(more,sizeof(more),count,shown)<=0 ||
         xr_value_format_text(walk->sink,more)) && xr_value_format_text(walk->sink,"]"));
+}
+
+/* Each entry shown reads the names of the key and of the value again. */
+static bool error_entries(XrtErrorCursor *cursor,const XrtErrorWalk *walk,uint32_t id,const uint8_t *value,int depth) {
+    static const XrtValueImageType text={.kind=XRT_VALUE_STRING,.size=sizeof(XrtStringBacking *)};
+    static const XrtValueImageType word={.kind=XRT_VALUE_I64,.size=sizeof(int64_t)};
+    const XrtValueImageType *row=&walk->image->types[id-1];
+    const bool plain=row->kind==XRT_VALUE_MAP_STRING_I64, set=row->kind==XRT_VALUE_SET;
+    const uint32_t key=set ? row->element : row->key;
+    if (!plain && (!key || !row->element)) return false;
+    const XrtManagedHeader *owner=NULL;
+    if (value) memcpy(&owner,value,sizeof(owner));
+    if (value && !owner) return false;
+    const int64_t count=!value ? 0 : (int64_t)(plain ? ((const XrtMapBacking *)owner)->length :
+        ((const XrtHashBacking *)owner)->length);
+    const int64_t shown=xr_value_format_limit_count(count);
+    const XrtErrorCursor names=*cursor;
+    if (value && !xr_value_format_text(walk->sink,set ? "Set([" : "{")) return false;
+    for (int64_t n=0;n<shown;++n) {
+        *cursor=names;
+        if (n && !xr_value_format_text(walk->sink,", ")) return false;
+        if (plain) {
+            const XrtMapBackingRow *entry=xrt_map_backing_at((const XrtMapBacking *)owner,(size_t)n);
+            if (!error_leaf(walk,&text,(const uint8_t *)&entry->key) || !xr_value_format_text(walk->sink,": ") ||
+                !error_leaf(walk,&word,(const uint8_t *)&entry->value)) return false;
+        } else if (!error_value(cursor,walk,key,xrt_hash_key_at(owner,(size_t)n),depth+1) ||
+            (!set && (!xr_value_format_text(walk->sink,": ") ||
+                !error_value(cursor,walk,row->element,xrt_hash_at(owner,(size_t)n,NULL),depth+1)))) return false;
+    }
+    if (!shown && !plain && (!error_value(cursor,walk,key,NULL,depth+1) ||
+            (!set && !error_value(cursor,walk,row->element,NULL,depth+1)))) return false;
+    char more[48];
+    return !value || ((xr_value_format_more_suffix(more,sizeof(more),count,shown)<=0 ||
+        xr_value_format_text(walk->sink,more)) && xr_value_format_text(walk->sink,set ? "])" : "}"));
+}
+
+static bool error_nullable(XrtErrorCursor *cursor,const XrtErrorWalk *walk,uint32_t id,const uint8_t *value,int depth) {
+    const XrtValueImageType *row=&walk->image->types[id-1];
+    if (!row->nullable_element || row->nullable_element>=id) return false;
+    const bool present=value && value[row->nullable_tag];
+    return (!value || present || xr_value_format_text(walk->sink,"null")) &&
+        error_value(cursor,walk,row->nullable_element,present ? value+row->nullable_payload : NULL,depth);
+}
+
+static bool error_tuple(XrtErrorCursor *cursor,const XrtErrorWalk *walk,uint32_t id,const uint8_t *value,int depth) {
+    const XrtValueImage *image=walk->image;
+    const XrtValueImageType *row=&image->types[id-1];
+    if (row->first_field>image->slot_count || row->field_count>image->slot_count-row->first_field ||
+        (row->field_count && !image->slots) || (value && !xr_value_format_text(walk->sink,"("))) return false;
+    for (uint32_t f=0;f<row->field_count;++f) {
+        const XrtValueImageSlot *slot=&image->slots[row->first_field+f];
+        if (!slot->type || slot->type>=id || (value && f && !xr_value_format_text(walk->sink,", ")) ||
+            !error_value(cursor,walk,slot->type,value ? value+slot->offset : NULL,depth+1)) return false;
+    }
+    return !value || xr_value_format_text(walk->sink,row->field_count==1 ? ",)" : ")");
 }
 
 /* The fields of a struct lie in VALUE itself, those of a class in the object
@@ -793,6 +851,9 @@ static bool error_value(XrtErrorCursor *cursor,const XrtErrorWalk *walk,uint32_t
     switch (type->kind) {
     case XRT_VALUE_CLASS: case XRT_VALUE_RECORD: return error_fields(cursor,walk,id,value,depth);
     case XRT_VALUE_SUM: return error_variants(cursor,walk,id,value,depth);
+    case XRT_VALUE_TUPLE: return error_tuple(cursor,walk,id,value,depth);
+    case XRT_VALUE_NULLABLE: return error_nullable(cursor,walk,id,value,depth);
+    case XRT_VALUE_MAP: case XRT_VALUE_SET: case XRT_VALUE_MAP_STRING_I64: return error_entries(cursor,walk,id,value,depth);
     default: return (type->kind==XRT_VALUE_ARRAY_INLINE || xrt_value_kind_is_scalar_array(type->kind)) &&
         error_array(cursor,walk,id,value,depth);
     }

@@ -28,7 +28,7 @@ typedef struct LirHomeBuilder {
     LirHomeVector owners, bytes, events, edges, transfers, calls, arguments, workspaces, value_rows, value_types;
     uint32_t landing_cell, landing_owner; /* a landing Map's Cell and adopted owner, zero for none */
     bool inline_cells; /* an inline value is lent from this activation */
-    bool edits_fields; /* the backend edits the Array of a field where it is */
+    bool edits_in_place; /* the backend edits a field's Array and a lent integer where they are */
 } LirHomeBuilder;
 
 XR_FUNCDEF void xr_lir_value_homes_destroy(XrLirValueHomes *homes) {
@@ -226,8 +226,37 @@ static bool lir_home_inline_binding(LirHomeBuilder *b, XrLirHomeBinding *row) {
     row->first_owner = spec.owned_count && !spec.dynamic_owners ? first : SIZE_MAX;
     return true;
 }
+/* The C backend keeps an ordinary local integer in a C variable of one turn. A
+ * call that can wait borrows the address for longer, so that integer lies in
+ * the Frame. FOUND learns whether there is one; the pass with a directory
+ * reserves the places. */
+static bool lir_home_lent_integers(LirHomeBuilder *b, XrLirHomeBinding *bindings, bool *found) {
+    const XrLirModule *m = b->compiler.input;
+    const XrLirFunctionData *f = &m->functions[b->compiler.function.id - 1];
+    if (!b->edits_in_place || !f->may_suspend) return true;
+    for (uint32_t block = 0; block < f->block_count; ++block)
+        for (uint32_t n = 0; n < f->blocks[block].instruction_count; ++n) {
+            const XrLirInstructionView *v = &f->blocks[block].instructions[n].view;
+            bool waits = v->callee ? m->functions[v->callee - 1].may_suspend :
+                v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT;
+            if (!waits || v->op == XR_LIR_FUNCTION_REF) continue;
+            for (uint32_t a = 0; a < v->operand_count; ++a) {
+                const XrLirInstructionView *cell = xr_lir_internal_value_definition(f, v->operands[a]);
+                if (!cell || cell->op != XR_LIR_CELL_NEW || cell->type != XR_LIR_I64_CELL) continue;
+                *found = true;
+                XrLirHomeBinding *row = bindings ? &bindings[cell->result] : NULL;
+                if (!row || row->kind != XR_LIR_HOME_BINDING_NONE) continue;
+                XrtValuePlanSpec spec; uint32_t ordinal;
+                if (!lir_home_spec(b, (XrLirValueLayoutKey){XR_LIR_I64, 0, 0}, &spec, &ordinal)) return false;
+                *row = (XrLirHomeBinding){.kind=XR_LIR_HOME_BINDING_LOCAL, .type=ordinal + 1, .inline_value=true};
+                if (!lir_home_inline_binding(b, row)) return false;
+            }
+        }
+    return true;
+}
 static bool lir_home_bindings(LirHomeBuilder *b) {
     LirHomeCompiler *c = &b->compiler; bool needed = false;
+    if (!lir_home_lent_integers(b, NULL, &needed)) return false;
     for (uint32_t v = 1; v <= c->view.value_count && !needed; ++v) {
         XrLirType type; xr_lir_value_type(c->input,(XrLirValue){c->input,c->function.id,v},&type);
         needed = lir_home_binding_type(c,v,type);
@@ -280,7 +309,7 @@ static bool lir_home_bindings(LirHomeBuilder *b) {
         bindings[v].inline_value = xr_lir_inline_ref_payload(c->input, type) != XR_LIR_TYPE_INVALID;
         if (type != XR_LIR_I64_REF && !bindings[v].inline_value && !lir_home_binding_spec(b,bindings[v].type,&spec)) return false;
     }
-    return true;
+    return lir_home_lent_integers(b, bindings, &needed);
 }
 /* VALUE is what the binding of ROW holds. A scalar has no row of its own. */
 static bool lir_home_binding_value(const LirHomeBuilder *b, const XrLirHomeBinding *row, uint32_t value) {
@@ -1266,7 +1295,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         .view_parameter=UINT32_MAX};
     if (!lir_home_stationary_owners(b, ownership, values, count)) return false;
     if (!lir_home_landing(b, values, count) || !lir_home_static_borrows(c, values, count)) return false;
-    if (b->edits_fields) lir_home_field_edits(c, values);
+    if (b->edits_in_place) lir_home_field_edits(c, values);
     for (size_t index = 1; index <= c->view.value_count; ++index) {
         uint32_t v = (uint32_t)index;
         XrLirType type; XrLirValueLayoutKey key;
@@ -1678,14 +1707,14 @@ static bool lir_home_direct_header_edge(const LirHomeBuilder *b, const XrLirHome
         slots[0] != slots[1] && offsets[0] != offsets[1];
 }
 
-static XrLirValueLayoutStatus lir_value_homes(const XrLirValueHomesRequest *request, bool edits_fields,
+static XrLirValueLayoutStatus lir_value_homes(const XrLirValueHomesRequest *request, bool edits_in_place,
     XrLirValueHomes **output) {
     if (!request || !request->module || request->function.module != request->module || !request->layouts ||
         !request->ownership || !output || *output ||
         xr_lir_ownership_function_count(request->ownership) != xr_lir_function_count(request->module))
         return XR_LIR_VALUE_LAYOUT_ARGUMENT;
     LirHomeBuilder b = {.compiler={.input=request->module, .function=request->function}, .layouts=request->layouts,
-        .edits_fields=edits_fields,
+        .edits_in_place=edits_in_place,
         .owners={.stride=sizeof(size_t)}, .bytes={.stride=sizeof(XrLirHomeBytes)},
         .events={.stride=sizeof(XrLirHomeEvent)}, .edges={.stride=sizeof(XrLirHomeEdge)},
         .transfers={.stride=sizeof(XrLirHomeTransfer)}, .calls={.stride=sizeof(XrLirHomeCall)},

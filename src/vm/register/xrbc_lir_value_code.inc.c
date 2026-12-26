@@ -34,6 +34,16 @@ static bool rbc_lir_scalar_ref_call(const RbcLirCompiler *c, const XrLirInstruct
         if (target->parameter_types[p] == XR_LIR_I64_REF) return true;
     return false;
 }
+/* A body that takes a value of several words from its environment gets it as a
+ * typed value, whoever calls it. */
+static bool rbc_lir_aggregate_capture_call(RbcLirCompiler *c, const XrLirInstructionView *instruction) {
+    XrLirClosureTarget target = {0};
+    const XrLirFunction callee = {c->input, instruction->callee};
+    if (xr_lir_closure_target_view(c->input, callee, &target) != XR_LIR_OK || !target.callable) return false;
+    for (uint32_t p = 0; p < target.capture_count; ++p)
+        if (rbc_lir_aggregate_type(c->input, rbc_lir_value_type(c, instruction->operands[p]))) return true;
+    return false;
+}
 static bool rbc_lir_value_call(RbcLirCompiler *c,const XrLirInstructionView *instruction) {
     if (instruction->op != XR_LIR_CALL || !c->homes) return false;
     /* A guarded release can consume a call directly, without a CALL word.
@@ -50,7 +60,7 @@ static bool rbc_lir_value_call(RbcLirCompiler *c,const XrLirInstructionView *ins
         }
     }
     if (!row) return false;
-    bool typed=rbc_lir_scalar_ref_call(c,instruction) || (instruction->result &&
+    bool typed=rbc_lir_scalar_ref_call(c,instruction) || rbc_lir_aggregate_capture_call(c,instruction) || (instruction->result &&
         c->homes->values[instruction->result].type && c->value_code->locations[instruction->result].kind==XR_RBC_VALUE_NOWHERE);
     for (size_t p=0;p<row->count;++p) {
         uint32_t value=c->homes->arguments[row->first+p];
@@ -453,12 +463,12 @@ static bool rbc_lir_string_binding_operation(RbcLirCompiler *c,uint32_t role,XrR
     else if (role==XR_LIR_STRING_OP_WRITE_REF) access->operation=XR_RBC_VALUE_BINDING_WRITE;
     else if (role==XR_LIR_STRING_OP_APPEND_CELL || role==XR_LIR_STRING_OP_APPEND_STATE || role==XR_LIR_STRING_OP_APPEND_REF) {
         access->operation=XR_RBC_VALUE_STRING_APPEND_BINDING;
-        /* The suffix and the destination can both be borrowed. Even a
-         * function without local owner slots prepares the backing family. */
-        c->value_code->string_binding_setup=true;
         access->index=rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_STRING_OPERATION,access->source);
         if (!access->index) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"String binding append lost its common event");
     } else return rbc_lir_fail(c,XR_RBC_COMPILE_UNSUPPORTED,"String operation has no fixed binding receiver");
+    /* The String and the destination can both be borrowed. Even a function
+     * without local owner slots prepares the backing family. */
+    c->value_code->string_binding_setup=true;
     return true;
 }
 static bool rbc_lir_fixed_binding(RbcLirCompiler *c,uint32_t value) {
@@ -483,10 +493,9 @@ static bool rbc_lir_array_event_metadata(RbcLirCompiler *c,XrRbcValueAccess *acc
     bool set = access->index == XR_LIR_ARRAY_OP_SET && type->kind == XRT_VALUE_ARRAY_INLINE &&
         type->element && (xrt_value_image_json_scalar_shape(image, type->element - 1) ||
             xrt_value_image_nested_array_element(image, type->element - 1) ||
-            ((type->element < binding->type || xrt_value_image_recursive_array_pair(image, binding->type - 1)) &&
-                (xrt_value_kind_is_map_or_set(image->types[type->element - 1].kind) ||
-                xrt_value_kind_is_handle(image->types[type->element - 1].kind) ||
-                xrt_value_image_array_row_set(image, type->element - 1))));
+            xrt_value_kind_is_map_or_set(image->types[type->element - 1].kind) ||
+            xrt_value_kind_is_handle(image->types[type->element - 1].kind) ||
+            xrt_value_image_array_row_set(image, type->element - 1));
     bool vacate = access->index == XR_LIR_ARRAY_OP_VACATE && type->kind == XRT_VALUE_ARRAY_INLINE;
     if (!push && !set && !vacate) return true;
     while (c->array_event_cursor<c->homes->event_count) {

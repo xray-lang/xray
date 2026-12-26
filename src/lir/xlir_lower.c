@@ -67,6 +67,7 @@
 #include <string.h>
 
 typedef struct LowerRecordFrame LowerRecordFrame;
+typedef struct LowerTypeCycle LowerTypeCycle;
 typedef struct LowerByteLength {
     uint32_t consumer, receiver;
     uint32_t release; /* One plus the release of the receiver that waits for this read. */
@@ -115,12 +116,23 @@ typedef enum LowerErrorKind {
     LOWER_ERROR_UNKNOWN, LOWER_ERROR_PLAIN, LOWER_ERROR_OTHER, LOWER_ERROR_FIELD,
     LOWER_ERROR_STRUCTURED, LOWER_ERROR_UNION,
 } LowerErrorKind;
+/* What the questions about errors keep of a type. */
+typedef struct LowerErrorPart {
+    uint32_t question; /* The last one that met it. */
+    bool named; /* The parts of a struct inside an error have their names. */
+} LowerErrorPart;
 
 /* One closure fact that a trial adds. */
 typedef struct LowerClosureMark {
     uint32_t function, value;
     uint8_t fact;
 } LowerClosureMark;
+/* What an operation of a channel answers when its messages are in Arrays, and
+ * the helper that makes the declared answer of it. */
+typedef struct LowerChannelAnswer {
+    XrLirType carried;
+    XrLirFunction helper;
+} LowerChannelAnswer;
 typedef struct LowerSettled LowerSettled;
 typedef struct Lower {
     const XrLirLowerRequest *request;
@@ -132,7 +144,9 @@ typedef struct Lower {
     XrLirType *constructed_cells; /* By the type of the contents. */
     XrLirType plain_cells[XR_XIR_CONSTRUCTED_TYPE_BASE];
     uint8_t *error_types; /* LowerErrorKind per constructed type */
-    bool *receiving_enums; /* By type: its payloads are being received. */
+    LowerErrorPart *error_parts; /* One for each constructed type after the first, which counts the questions. */
+    LowerTypeCycle *type_cycles;
+    uint32_t type_visits, declaring_cycle; /* The cycle whose types are getting their names. */
     LowerRecordFrame *constructed_frames;
     uint32_t constructed_depth;
     LowerCatchUnion *catch_unions;
@@ -163,6 +177,7 @@ typedef struct Lower {
      * per formal. */
     uint8_t *adopting;
     XrLirFunction *consuming;
+    LowerChannelAnswer *channel_answers; /* By the type that a channel operation answers. */
     XrLirFunction *task_workers; /* What a task runs for a function whose result travels in an Array. */
     uint8_t **consumed;
     XrLirFunction *nullable_equal; /* Indexed by the checked nullable type's constructed ordinal. */
@@ -363,6 +378,7 @@ static XrXirType lower_binding_contents(const Lower *c, const XrXirFunction *f, 
 }
 static bool lower_is_fieldless_nominal_enum(const Lower *, XrXirType);
 static bool lower_receive_error_union(Lower *, XrXirType, const XrXirTypeNode *);
+static bool lower_receive_array_row(Lower *, XrXirType);
 static bool lower_is_reportable_error_enum(const Lower *, XrXirType);
 static bool lower_is_reportable_error(const Lower *, XrXirType);
 static bool lower_record_error_bound(Lower *, XrXirType);
@@ -387,6 +403,17 @@ static XrLirType lower_task_type(const Lower *c, XrXirType type) {
 static bool lower_task_wraps(const Lower *c, XrXirType type) {
     return lower_task_type(c, type) == XR_LIR_TASK_ARRAY &&
         !xr_xir_type_is_array(c->source->types, xr_xir_task_element(c->source->types, type));
+}
+/* Whether a channel transports a message of TYPE as the only row of an Array:
+ * it is neither a word nor one reference. */
+static bool lower_message_boxes(const Lower *c, XrLirType type) {
+    return !xr_lir_channel_scalar(type) && !xr_lir_task_owner_argument(c->module, type);
+}
+/* Whether a task receives an argument of TYPE as the only row of an Array: it
+ * is neither a word nor one reference. */
+static bool lower_task_boxes(const Lower *c, XrLirType type) {
+    return !xr_lir_word_scalar(type) && !xr_lir_task_handle(type) &&
+        !xr_lir_task_owner_argument(c->module, type) && !xr_lir_task_callable_argument(c->module, type);
 }
 /* The declared business error a read of TaskResult.Error rebuilds, or zero. */
 static XrXirType lower_task_result_error(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
@@ -757,6 +784,13 @@ static bool lower_build_at(Lower *c, XrLirStatus status, const char *file, unsig
 
 static bool lower_receive_type(Lower *, XrXirType);
 static bool lower_receive_enum_sum(Lower *, XrXirType);
+/* Refuses ERROR as an error type, and tells a field that a report cannot show
+ * from OTHER. */
+static bool lower_error_refused(Lower *c, XrXirType error, const char *other) {
+    uint32_t index = (uint32_t)error - XR_XIR_CONSTRUCTED_TYPE_BASE;
+    bool field = c->error_types && xr_xir_type_node(c->source->types, error) && c->error_types[index] == LOWER_ERROR_FIELD;
+    return lower_unsupported(c, field ? "error enum field of a type that a report cannot show" : other);
+}
 #include "xlir_lower_callable_types.inc.c"
 static XrXirType lower_nested_array_element(const Lower *c, XrXirType type) {
     const XrXirType inner = xr_xir_array_element(c->source->types, type);
@@ -779,14 +813,13 @@ static bool lower_sum_payload_carrier(Lower *c, XrXirType type, XrLirType *outpu
     XrLirType carrier = lower_type(c, type);
     *element = carrier == XR_LIR_ARRAY ? lower_array_element(c, type) : XR_LIR_TYPE_INVALID;
     *output = carrier;
-    return xr_lir_sum_field_type(c->module, carrier, *element) || lower_unsupported(c, "enum payload field type");
+    return xr_lir_member_type(c->module, carrier, *element) || lower_unsupported(c, "enum payload field type");
 }
 static bool lower_managed_copy(LowerFunction *, uint32_t, XrLirValue, XrLirValue *);
 /* A data union is a compiler-synthesized enum: its canonical member ordinals are
  * the variant ordinals, and each variant carries exactly its member value. The
  * tag separates members that share a numeric family, so `A | B` and `B | A`
- * receive one physical type and `is A` is one tag comparison. Class-only unions
- * keep the class-handle layout (no stored tag), see lower_receive_type. */
+ * receive one physical type and `is A` is one tag comparison. */
 static bool lower_receive_data_union_sum(Lower *c, XrXirType type) {
     if (!c->constructed_types) c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
     if (!c->constructed_types) return false;
@@ -816,13 +849,13 @@ static bool lower_receive_data_union_sum(Lower *c, XrXirType type) {
 }
 /* A nominal enum becomes one tagged-sum LIR type. Construction, tag reads and
  * payload reads lower to SUM_NEW, SUM_TAG and SUM_GET. */
-static bool lower_enum_sum_finish(Lower *c, XrXirType type, uint32_t index) {
+static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
+    const uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
+    if (!c->constructed_types) c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
+    if (!c->constructed_types) return false;
+    if (c->constructed_types[index]) return true;
     XrXirTypeDescription description = {0};
-    if (xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),
-        c->source->types, type, &description) != XR_XIR_OK ||
-        description.kind != XR_XIR_TYPE_NOMINAL || description.nominal_kind != XR_XIR_NOMINAL_ENUM ||
-        !description.variant_count || !description.variants || description.field_count > 65535)
-        return lower_unsupported(c, "enum type has no resolved Checked variants");
+    if (!lower_value_description(c, type, &description)) return false;
     uint32_t field_count = description.field_count;
     XrLirRecordField *fields = field_count ? lower_alloc(c, field_count, sizeof(*fields)) : NULL;
     XrLirSumVariant *variants = lower_alloc(c, description.variant_count, sizeof(*variants));
@@ -832,26 +865,10 @@ static bool lower_enum_sum_finish(Lower *c, XrXirType type, uint32_t index) {
     bool unit_success = observation && task_result.element == XR_XIR_UNIT;
     LowerErrorKind kind = c->error_types ? (LowerErrorKind)c->error_types[index] : LOWER_ERROR_UNKNOWN;
     bool error = kind == LOWER_ERROR_PLAIN || kind == LOWER_ERROR_STRUCTURED;
-    bool recursive_array = false;
-    for (uint32_t f = 0; f < field_count; ++f) {
-        XrXirFieldDescription member = {0};
-        if (!lower_record_member(c, &description, f, &member)) { xr_free(fields); xr_free(variants); return false; }
-        if (xr_xir_type_is_array(c->source->types, member.type) &&
-            xr_xir_array_element(c->source->types, member.type) == type) recursive_array = true;
-    }
-    uint32_t argument_count = description.instance->argument_count;
-    if (recursive_array && (!lower_recursive_enum(c, type) || error || argument_count)) {
-        xr_free(fields); xr_free(variants);
-        return lower_unsupported(c, "enum payload field type");
-    }
-    bool named = recursive_array || error || (!field_count && !argument_count);
-    XrLirRecordArgument *arguments = error && argument_count ? lower_alloc(c, argument_count, sizeof(*arguments)) : NULL;
-    bool good = arguments || !error || !argument_count;
-    for (uint32_t a = 0; arguments && a < argument_count && good; ++a) {
-        XrXirType actual = description.instance->arguments[a];
-        good = lower_receive_type(c, actual);
-        if (good) arguments[a] = (XrLirRecordArgument){lower_type(c, actual), lower_array_element(c, actual)};
-    }
+    bool named = error || (!field_count && !description.instance->argument_count);
+    XrLirRecordArgument *arguments = NULL;
+    XrLirRecordIdentity identity = {0};
+    bool good = lower_nominal_identity(c, type, &description, error, &arguments, &identity);
     uint32_t physical_fields = 0;
     for (uint32_t v = 0; v < description.variant_count && good; ++v) {
         XrXirNominalVariant variant = description.variants[v];
@@ -869,12 +886,9 @@ static bool lower_enum_sum_finish(Lower *c, XrXirType type, uint32_t index) {
             if (!lower_record_member(c, &description, variant.field_begin + f, &member)) { good = false; break; }
             XrLirType carrier = XR_LIR_TYPE_INVALID, element = XR_LIR_TYPE_INVALID;
             if (observation && member.type == XR_XIR_ERROR) carrier = XR_LIR_ERASED_ERROR;
-            else if (recursive_array && xr_xir_type_is_array(c->source->types, member.type) &&
-                xr_xir_array_element(c->source->types, member.type) == type) carrier = XR_LIR_ARRAY;
             else if (!lower_sum_payload_carrier(c, member.type, &carrier, &element)) { good = false; break; }
             fields[physical_fields++] = (XrLirRecordField){.type=carrier,.array_element=element,
-                .name=(error || recursive_array) ? member.name.bytes : NULL,
-                .name_length=(error || recursive_array) ? member.name.length : 0};
+                .name=error ? member.name.bytes : NULL, .name_length=error ? member.name.length : 0};
         }
     }
     if (good && observation) {
@@ -894,20 +908,10 @@ static bool lower_enum_sum_finish(Lower *c, XrXirType type, uint32_t index) {
         if (good) good = lower_build(c, xr_lir_internal_task_result_type(c->module, bound, fields,
             physical_fields, variants, &c->constructed_types[index]));
     } else if (good && named) {
-        XrLirRecordIdentity identity={.module=description.module.bytes,.module_length=description.module.length,
-            .name=description.name.bytes,.name_length=description.name.length,
-            .arguments=arguments,.argument_count=arguments ? argument_count : 0,
-            .exported=description.definition ? description.definition->exported : description.identity->exported,
-            .role=lower_type_role(c, type)};
-        if (recursive_array) {
-            good = lower_build(c, xr_lir_internal_recursive_array_sum(c->module, &identity, fields, physical_fields,
-                variants, description.variant_count, &c->constructed_types[index]));
-        } else {
-            good = lower_build(c, error ? xr_lir_error_sum_type(c->module,&identity,fields,physical_fields,variants,
-                description.variant_count,&c->constructed_types[index]) :
-                xr_lir_internal_payloadless_enum_type(c->module,&identity,variants,
-                    description.variant_count,&c->constructed_types[index]));
-        }
+        good = lower_build(c, error ? xr_lir_error_sum_type(c->module,&identity,fields,physical_fields,variants,
+            description.variant_count,&c->constructed_types[index]) :
+            xr_lir_internal_payloadless_enum_type(c->module,&identity,variants,
+                description.variant_count,&c->constructed_types[index]));
     } else if (good) {
         good = lower_build(c,xr_lir_sum_type(c->module,fields,physical_fields,variants,
             description.variant_count,&c->constructed_types[index]));
@@ -925,26 +929,12 @@ static bool lower_enum_sum_finish(Lower *c, XrXirType type, uint32_t index) {
     xr_free(fields); xr_free(variants); xr_free(arguments);
     return good;
 }
-static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
-    const uint32_t count = c->source->types->count, index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
-    if (!c->constructed_types) c->constructed_types = lower_alloc(c, count, sizeof(*c->constructed_types));
-    if (!c->receiving_enums) c->receiving_enums = lower_alloc(c, count, sizeof(*c->receiving_enums));
-    if (!c->constructed_types || !c->receiving_enums) return false;
-    if (c->constructed_types[index]) return true;
-    /* A payload led back here through another type. */
-    if (c->receiving_enums[index]) return lower_unsupported(c, "recursive enum payload requires an indirect value plan");
-    c->receiving_enums[index] = true;
-    bool good = lower_enum_sum_finish(c, type, index);
-    c->receiving_enums[index] = false;
-    return good;
-}
 /* An error union bound becomes the LIR error union of its member enums, in
  * the canonical member order, so a member's variant is its ordinal. */
 static bool lower_receive_error_union(Lower *c, XrXirType type, const XrXirTypeNode *node) {
     uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
     if (!c->error_types || c->error_types[index] != LOWER_ERROR_UNION)
-        return lower_unsupported(c, c->error_types && c->error_types[index] == LOWER_ERROR_FIELD ?
-            "error enum field of a type that a report cannot show" : "error union member other than an error enum");
+        return lower_error_refused(c, type, "error union member other than an error enum");
     if (!c->constructed_types) c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
     if (!c->constructed_types) return false;
     if (c->constructed_types[index]) return true;
@@ -1060,27 +1050,10 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
         return lower_receive_buffer_carrier(c, XR_NATIVE_DECLARATION_BUFFER_PTR,
             "Ptr", &c->readonly_pointer);
     if (node && node->kind == XR_XIR_TYPE_UNION) return lower_receive_error_union(c, type, node);
-    if (node && node->kind == XR_XIR_TYPE_DATA_UNION) {
-        /* A Class-identity data union is physically one nominal class handle.
-         * It therefore reuses the first admitted member's Class physical type;
-         * every member is materialized so an `is` target always has a class
-         * identity row in the receiving value image. */
-        if (xr_xir_data_union_all_classes(c->source->types, type)) {
-            if (node->parameter_count < 2 || !node->parameters) return lower_unsupported(c, "empty data union");
-            if (!c->constructed_types)
-                c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
-            if (!c->constructed_types) return false;
-            uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
-            if (c->constructed_types[index]) return true;
-            for (uint32_t p = 0; p < node->parameter_count; ++p)
-                if (!lower_receive_type(c, node->parameters[p].type)) return false;
-            XrLirType physical = lower_type(c, node->parameters[0].type);
-            if (!physical) return lower_unsupported(c, "data union member has no physical class identity");
-            c->constructed_types[index] = physical;
-            return true;
-        }
-        return lower_receive_data_union_sum(c, type);
-    }
+    if (node && node->kind == XR_XIR_TYPE_DATA_UNION) return lower_receive_data_union_sum(c, type);
+    bool received = false;
+    if (!lower_receive_recursive(c, type, &received)) return false;
+    if (received) return true;
     if (node && node->kind == XR_XIR_TYPE_NOMINAL && xr_xir_type_is_enum(c->source->types, type))
         return lower_receive_enum_sum(c, type);
     if (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) {
@@ -1284,12 +1257,6 @@ static bool lower_known(const XrXirInstruction *instruction) {
 }
 
 static bool lower_empty_error(XrXirType);
-static bool lower_invoke_array_ref(const Lower *c, XrXirType type) {
-    return lower_type(c, type) == XR_LIR_ARRAY_CELL &&
-        xr_lir_invoke_array_ref_element(c->module,
-            lower_array_element(c, xr_xir_cell_element(c->source->types, type)));
-}
-
 #include "xlir_lower_class_calls.inc.c"
 
 typedef struct LowerStorageCall { uint32_t caller; size_t next; } LowerStorageCall;
@@ -1428,13 +1395,15 @@ static uint32_t lower_module_slot(const Lower *c, uint32_t function, uint32_t va
 static void lower_modules_free(Lower *c) {
     lower_class_calls_free(c);
     xr_free(c->error_types);
+    xr_free(c->error_parts);
     xr_xir_class_cycles_free(c->class_cycles);
     xr_free(c->class_types);
     xr_free(c->task_workers);
+    xr_free(c->channel_answers);
     xr_free(c->constructed_types);
     xr_free(c->constructed_cells);
     xr_free(c->constructed_frames);
-    xr_free(c->receiving_enums);
+    xr_free(c->type_cycles);
     xr_free(c->slot_places);
     xr_free(c->state_slots);
     xr_free(c->script_locals);
@@ -2090,7 +2059,6 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             (!method && (call->immediate < 0 || (uint64_t)call->immediate > UINT32_MAX))))
         return false;
     const XrXirFunction *callee = indirect ? NULL : &c->source->functions[target];
-    XrXirType error = indirect ? signature->element : callee->error_type;
     if ((!indirect && !callee->block_count && !xir_strict_utf8_callable(c->source, target)) ||
         !xr_lir_internal_invoke_result_type(c->module, lower_type(c, call->type)) ||
         call->type != (indirect ? signature->result : callee->result) ||
@@ -2098,7 +2066,6 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             (indirect ? signature->parameter_count : callee->parameter_count) ||
         call->args[0] > f->operand_count || call->args[1] > f->operand_count - call->args[0])
         return false;
-    bool string_reference = false;
     uint32_t count = indirect ? signature->parameter_count : callee->parameter_count;
     for (uint32_t a = 0; a < count; ++a) {
         uint32_t argument = lower_invoke_argument(f, call, method, a);
@@ -2106,29 +2073,12 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         if (indirect && (signature->parameters[a].mode == XR_PARAM_REF ||
             !lower_argument_fits(c, xr_xir_operand_type(f, argument), type))) return false;
         XrLirType carrier = lower_type(c, type);
-        if (carrier == XR_LIR_STRING_CELL) {
-            const XrXirInstruction *cell = lower_place_definition(f, xr_xir_borrowed_binding(f, argument));
-            bool part = lower_part(c, f, call, a) != UINT32_MAX;
-            XrXirFunctionEffects control = {0};
-            if (indirect || method || string_reference || lower_empty_error(error) || call->type != XR_XIR_UNIT ||
-                (!part && (!cell || cell->op != XR_XIR_LOCAL_NEW)) || xr_xir_operand_type(f, argument) != type ||
-                xr_xir_compile_specialization_control(c->request->closed, (uint32_t)call->immediate,
-                    &control) != XR_XIR_OK || control.suspend != XR_XIR_EFFECT_NONE) return false;
-            string_reference = true;
-            continue;
-        }
         if (lir_pod_scalar(carrier) < XR_POD_SCALAR_COUNT) continue;
-        if (!indirect && !lower_empty_error(error) && lower_invoke_array_ref(c, type)) {
-            if (xr_xir_operand_type(f, argument) != type) return false;
-            continue;
-        }
+        /* A lent place goes to the callee as in an ordinary call. */
         if (!indirect && xr_xir_type_is_cell(c->source->types, type) && !xr_xir_type_is_class(c->source->types,
             xr_xir_cell_element(c->source->types, type))) {
-            if (!lower_receive_type(c, type)) return false;
-            XrLirType storage = lower_type(c, type);
-            if ((storage == XR_LIR_MAP_STRING_I64_CELL ||
-                (xr_lir_value_ref_payload(c->module, storage) && !xr_lir_class_ref_payload(c->module, storage))) &&
-                xr_xir_operand_type(f, argument) == type) continue;
+            if (!lower_receive_type(c, type) || xr_xir_operand_type(f, argument) != type) return false;
+            continue;
         }
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types,type);
         if (node && node->kind == XR_XIR_TYPE_CALLABLE) {
@@ -2522,7 +2472,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             if (worker->parameters[a] == XR_XIR_I64) continue;
             uint32_t value = f->operands[first + a];
             XrLirType formal = lower_type(c, worker->parameters[a]);
-            if (formal == XR_LIR_I1 && xr_xir_operand_type(f, value) == XR_XIR_BOOL) continue;
+            if (xr_lir_word_scalar(formal) && xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
             if (xr_lir_task_callable_argument(c->module, formal)) {
                 /* The type of the value says that any worker may run it. */
                 const XrXirTypeNode *shape = xr_xir_callable_signature(c->source->types, worker->parameters[a]);
@@ -2537,8 +2487,11 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                 (lower_task_error(c, worker->parameters[a]) == XR_XIR_NEVER || op->op == XR_XIR_GO);
             bool owner = xr_lir_task_owner_argument(c->module, formal) &&
                 (!xr_lir_net_argument_storage(c->module, formal) || lower_net_task_placement(op->op));
-            if (xr_xir_operand_type(f, value) != worker->parameters[a] || (!task && !owner))
+            if (xr_xir_operand_type(f, value) != worker->parameters[a] || (!task && !owner &&
+                    (!lower_task_boxes(c, formal) || !lower_receive_type(c, worker->parameters[a]) ||
+                        !lower_receive_array_row(c, worker->parameters[a]) || !lower_array_row(c, worker->parameters[a]))))
                 return lower_unsupported(c, "go worker argument type");
+            c->arrays |= !task && !owner;
         }
         return lower_direct_call_valid(c, target, typed) && lower_mark(c, target);
     }
@@ -2859,13 +2812,10 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             XrXirType error = f->error_type;
             uint32_t type_id = (uint32_t)error;
             uint32_t ordinal = type_id - XR_XIR_CONSTRUCTED_TYPE_BASE;
-            if (type_id >= XR_XIR_CONSTRUCTED_TYPE_BASE && c->error_types &&
-                ordinal < c->source->types->count && c->error_types[ordinal] == LOWER_ERROR_FIELD)
-                return lower_unsupported(c, "error enum field of a type that a report cannot show");
             if (type_id < XR_XIR_CONSTRUCTED_TYPE_BASE || !c->error_types || ordinal >= c->source->types->count ||
                 (c->error_types[ordinal] != LOWER_ERROR_PLAIN && c->error_types[ordinal] != LOWER_ERROR_UNION &&
                     c->error_types[ordinal] != LOWER_ERROR_STRUCTURED))
-                return lower_unsupported(c, "typed function error boundary");
+                return lower_error_refused(c, error, "typed function error boundary");
             if (!lower_receive_type(c, error)) return false;
         }
         if (!xr_lir_error_carrier(c->module, lower_function_error_type(c, function)))
@@ -3032,11 +2982,6 @@ static bool lower_declare_function(Lower *c, uint32_t index, bool twin, XrLirFun
         parameters[p] = lower_type(c, f->parameters[p]);
         if (lower_owned_cell(c, index, p))
             parameters[p] = lower_owned_cell_type(c, f->parameters[p]);
-        if (parameters[p] == XR_LIR_U32 && p < identity->capture_count) {
-            xr_free(name);
-            xr_free(parameters);
-            return lower_unsupported(c, "captured u32 parameter");
-        }
         if (parameters[p] == XR_LIR_I64_CELL && p >= identity->capture_count) {
             if (c->closure_types && c->closure_types[index] && (p || count != 1 || identity->capture_count)) {
                 xr_free(name);
@@ -3330,7 +3275,7 @@ static bool lower_frame_bindings(LowerFunction *f) {
             lower_owned_cell(c, c->function, p);
     for (uint32_t i = 0; i < source->instruction_count; ++i) {
         const XrXirInstruction *op = &source->instructions[i];
-        bool call = op->op == XR_XIR_CALL;
+        bool call = op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE;
         bool indirect = op->op == XR_XIR_CALL_INDIRECT;
         if (!call && !indirect && op->op != XR_XIR_FUNCTION_REF) continue;
         uint32_t target = call ? c->functions[(uint32_t)op->immediate].id : 0;
@@ -3996,11 +3941,6 @@ static bool lower_data_union_test(LowerFunction *f, uint32_t block, XrXirType ty
     Lower *c = f->owner;
     if (!lower_type(c, type)) return lower_unsupported(c, "data-union test has no physical carrier");
     XrLirSource source = lower_source(c);
-    if (xr_xir_data_union_all_classes(c->source->types, type)) {
-        const XrLirInstruction test = {.op=XR_LIR_CLASS_IS, .type=XR_LIR_I1, .bits=lower_type(c, member),
-            .operands=&input, .operand_count=1, .source=source};
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &test, output));
-    }
     uint32_t variant = 0;
     if (!xr_xir_data_union_member_index(c->source->types, type, member, &variant))
         return lower_unsupported(c, "data-union test target is not a member");
@@ -4013,21 +3953,15 @@ static bool lower_data_union_test(LowerFunction *f, uint32_t block, XrXirType ty
         lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &test, output));
 }
 
-/* Read the member a proven `is T` selected. A Class-only union is one handle
- * whose runtime class is already the member, so the read is a retaining retag.
- * A synthesized enum keeps the member in its variant's single field: the field
- * is borrowed for this block, and a managed member takes its own owner because
- * the Checked value can outlive the block and the union. */
+/* Read the member a proven `is T` selected. The union keeps the member in its
+ * variant's single field: the field is borrowed for this block, and a managed
+ * member takes its own owner because the Checked value can outlive the block
+ * and the union. */
 static bool lower_data_union_project(LowerFunction *f, uint32_t b, XrXirType union_type,
     XrXirType member_type, XrLirValue input, XrLirValue *output) {
     Lower *c = f->owner;
     XrLirType carrier = lower_type(c, union_type), member = lower_type(c, member_type);
     if (!carrier || !member) return lower_unsupported(c, "data-union read has no physical carrier");
-    if (xr_xir_data_union_all_classes(c->source->types, union_type)) {
-        const XrLirInstruction project = {.op=XR_LIR_CLASS_ADOPT, .type=member,
-            .operands=&input, .operand_count=1, .source=lower_source(c)};
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &project, output));
-    }
     uint32_t variant = 0;
     const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
     const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
@@ -4108,6 +4042,8 @@ static bool lower_sum_operand(LowerFunction *f, uint32_t b, XrLirValue *argument
     return lower_fail_runtime_forward(f, b, arguments, index + 1);
 }
 
+#include "xlir_lower_channel_message.inc.c"
+
 static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
@@ -4116,25 +4052,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &yield));
     }
-    if (op->op == XR_XIR_CHANNEL_SELECT) {
-        uint32_t count = op->args[1];
-        uint32_t arms = count - (op->immediate == XR_LIR_SELECT_AFTER);
-        XrLirValue *args = lower_alloc(c, count, sizeof(*args));
-        if (!args) return false;
-        bool good = true;
-        for (uint32_t a = 0; good && a < count; ++a) {
-            uint32_t id = f->source->operands[op->args[0] + a];
-            if (a < arms && !xr_lir_channel_select_arm(c->module, lower_type(c, xr_xir_operand_type(f->source, id))))
-                good = lower_unsupported(c, "select channel arm element type");
-            else good = lower_value(f, id, &args[a]);
-        }
-        XrLirInstruction select = {.op=XR_LIR_CHANNEL_SELECT, .type=lower_type(c, op->type),
-            .operands=args, .operand_count=count, .bits=(uint64_t)op->immediate, .source=lower_source(c)};
-        if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &select,
-            &f->values[f->source->parameter_count + i]));
-        xr_free(args);
-        return good;
-    }
+    if (op->op == XR_XIR_CHANNEL_SELECT) return lower_channel_select(f, b, i);
     XrLirOp atomic = lower_atomic_op(op->op);
     if (atomic != XR_LIR_OP_INVALID) return lower_atomic(f, b, i, op, atomic);
     if (op->op == XR_XIR_CHANNEL_PRODUCE || op->op == XR_XIR_CHANNEL_MERGE) {
@@ -4183,19 +4101,33 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirType endpoint = lower_type(c, xr_xir_operand_type(f->source, inputs[0]));
         if (channel != XR_LIR_CHANNEL_NEW && !xr_lir_channel_endpoint(c->module, endpoint))
             return lower_unsupported(c, "channel endpoint element type");
-        if (channel == XR_LIR_CHANNEL_RECV_OR && xr_lir_channel_owner_message(c->module, endpoint, false))
-            return lower_unsupported(c, "default-valued channel receive of a reference");
+        const bool sends = xr_lir_channel_send(channel), defaults = channel == XR_LIR_CHANNEL_RECV_OR &&
+            xr_lir_channel_owner_message(c->module, endpoint, false);
+        const XrXirType end = xr_xir_operand_type(f->source, inputs[0]);
+        const XrXirType boxed = channel == XR_LIR_CHANNEL_NEW ? XR_XIR_UNIT : lower_channel_boxed(c, end);
         /* The channel takes a reference over: the one that ends here, or one more. */
-        if (xr_lir_channel_send(channel) && xr_lir_channel_owner_message(c->module, endpoint, true) &&
-            !lower_ends_here(f, b, i, inputs[1], args[1]) && !lower_managed_copy(f, b, args[1], &args[1])) return false;
+        if (sends && xr_lir_channel_owner_message(c->module, endpoint, true)) {
+            const bool ends = lower_ends_here(f, b, i, inputs[1], args[1]);
+            if (boxed != XR_XIR_UNIT ? !lower_task_wrap(c, f->blocks[b], lower_array_row(c, boxed), lower_source(c), ends, &args[1]) :
+                !ends && !lower_managed_copy(f, b, args[1], &args[1])) return false;
+        }
         bool dropped = false;
-        if (xr_lir_channel_send(channel) && !lower_result_dropped(f, b, i, &dropped)) return false;
+        if (sends && !lower_result_dropped(f, b, i, &dropped)) return false;
         XrLirInstruction call = {.op=channel, .type=dropped ? XR_LIR_UNIT : lower_type(c, op->type),
             .operands=args, .operand_count=count, .source=lower_source(c)};
         if (channel == XR_LIR_CHANNEL_CLOSE || dropped)
             return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &call));
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call,
-            &f->values[f->source->parameter_count + i]));
+        XrLirValue *result = &f->values[f->source->parameter_count + i];
+        const bool moves = sends || defaults || channel == XR_LIR_CHANNEL_RECV || channel == XR_LIR_CHANNEL_RECV_TIMEOUT ||
+            channel == XR_LIR_CHANNEL_TRY_RECV;
+        if (moves && (boxed != XR_XIR_UNIT || defaults)) {
+            if (defaults) {
+                call.op = XR_LIR_CHANNEL_RECV;
+                call.operand_count = 1;
+            }
+            return lower_channel_converted(f, b, &call, end, op->type, defaults ? &args[1] : NULL, result);
+        }
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, result));
     }
     if (op->op == XR_XIR_ASSERT_CONDITION) {
         XrLirValue arguments[2];
@@ -4332,12 +4264,6 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         if (!lower_value(f, op->args[0], &input)) return false;
         XrLirType carrier = lower_type(c, union_type);
         if (!carrier) return lower_unsupported(c, "data-union injection has no physical carrier");
-        if (xr_xir_data_union_all_classes(c->source->types, union_type)) {
-            /* Retaining retag: the member handle keeps its runtime class identity. */
-            XrLirInstruction adopt = {.op=XR_LIR_CLASS_ADOPT, .type=carrier,
-                .operands=&input, .operand_count=1, .source=lower_source(c)};
-            return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &adopt, &f->values[result]));
-        }
         uint32_t variant = 0;
         if (!xr_xir_data_union_member_index(c->source->types, union_type, actual, &variant))
             return lower_unsupported(c, "data-union injection lost its exact member");
@@ -4808,7 +4734,10 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                 good = lower_value_ref_borrow(f, b, formal, &arguments[a], arguments, count);
         }
     }
-    if (spawn && lower_task_wraps(c, op->type)) selected = c->task_workers[callee_index];
+    if (good && spawn && lower_task_adapts(c, op)) {
+        good = lower_task_arguments(f, b, op, arguments);
+        selected = c->task_workers[callee_index];
+    }
     XrLirLiteral name = {0};
     if (good && xr_xir_spawn_name(op)) {
         const XrXirLiteral *text = &c->source->declarations->literals[xr_xir_spawn_name(op) - 1];
@@ -5506,7 +5435,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
         XrLirValue *output = &arguments[a + indirect];
         const XrXirType parameter = indirect ? xr_xir_operand_type(f->source, argument) :
             c->source->functions[callee].parameters[a];
-        if (!indirect && lower_invoke_array_ref(c, parameter)) {
+        if (!indirect && lower_type(c, parameter) == XR_LIR_ARRAY_CELL) {
             good = lower_value(f, argument, output) && lower_array_borrow(f, b, output);
         } else if (lower_invoke_borrows_formal(c, f->source, argument, parameter)) {
             good = lower_build(c, xr_lir_function_parameter(c->module, f->function, argument, output));
@@ -5794,8 +5723,8 @@ static bool lower_synthetic_status_projected(Lower *c, XrLirFunction function, X
     XrLirType type, XrLirValue *result, XrLirSource source, XrLirValue *projected, uint32_t projections) {
     if (!c->module->functions[function.id - 1].may_suspend)
         return lower_unsupported(c, "suspension in a synchronous helper");
-    XR_CHECK(projections <= 2 && (!projections || projected), "a synthetic call projects at most two owners");
-    XrLirBlock normal, failure;
+    XR_CHECK(!projections || projected, "a synthetic call names the owners it projects");
+    XrLirBlock normal = {0}, failure = {0};
     XrLirValue status = {0}, delivered = {0}, formal = {0};
     XrLirInstruction read = {.op=XR_LIR_FAIL_STATUS, .type=XR_LIR_U8, .source=source};
     XrLirInstruction branch = {.op=XR_LIR_FAIL_BR, .type=XR_LIR_UNIT, .operands=&status, .operand_count=1,
@@ -5807,35 +5736,42 @@ static bool lower_synthetic_status_projected(Lower *c, XrLirFunction function, X
         &c->module->functions[function.id - 1].values[result->id - 1];
     const XrLirArrayShape shape = {made ? made->array_element : XR_LIR_TYPE_INVALID};
     const bool carried = made && (made->parameter || xr_lir_block_owner_type(c->module, type));
-    XrLirType success[3] = {type}, failed[3] = {XR_LIR_U8};
-    XrLirValue arguments[3] = {{0}};
-    if (carried) arguments[0] = *result;
-    for (uint32_t p = 0; p < projections; ++p) {
+    XrLirType *success = lower_alloc(c, (size_t)projections + 1, sizeof(*success));
+    XrLirType *failed = lower_alloc(c, (size_t)projections + 1, sizeof(*failed));
+    XrLirValue *arguments = lower_alloc(c, (size_t)projections + 1, sizeof(*arguments));
+    bool good = success && failed && arguments;
+    if (good) { success[0] = type; failed[0] = XR_LIR_U8; }
+    if (good && carried) arguments[0] = *result;
+    for (uint32_t p = 0; good && p < projections; ++p) {
         success[carried + p] = failed[1 + p] = c->module->functions[function.id - 1].values[projected[p].id - 1].type;
         arguments[carried + p] = projected[p];
     }
     uint32_t count = carried + projections;
-    if (!lower_build(c, xr_lir_add_block(c->module, function, count ? success : NULL, count, &normal)) ||
-        !lower_build(c, xr_lir_add_block(c->module, function, failed, 1 + projections, &failure)) ||
-        !lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &delivered)) ||
-        !lower_build(c, xr_lir_emit_value(c->module, *block, &read, &status))) return false;
-    if (carried) {
-        if (!lower_build(c, xr_lir_block_parameter(c->module, normal, 0, &formal)) ||
-            (xr_lir_internal_array_type(type) &&
-                !lower_build(c, xr_lir_set_array_shape(c->module, formal, &shape)))) return false;
-    }
-    for (uint32_t p = projections; p-- > 0;) {
+    good = good && lower_build(c, xr_lir_add_block(c->module, function, count ? success : NULL, count, &normal)) &&
+        lower_build(c, xr_lir_add_block(c->module, function, failed, 1 + projections, &failure)) &&
+        lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &delivered)) &&
+        lower_build(c, xr_lir_emit_value(c->module, *block, &read, &status));
+    if (good && carried)
+        good = lower_build(c, xr_lir_block_parameter(c->module, normal, 0, &formal)) &&
+            (!xr_lir_internal_array_type(type) || lower_build(c, xr_lir_set_array_shape(c->module, formal, &shape)));
+    for (uint32_t p = projections; good && p-- > 0;) {
         XrLirValue retired = {0};
         XrLirInstruction drop = {.op=lower_drop_operation(failed[1 + p]), .type=XR_LIR_UNIT,
             .operands=&retired, .operand_count=1};
-        if (!lower_build(c, xr_lir_block_parameter(c->module, normal, carried + p, &projected[p])) ||
-            !lower_build(c, xr_lir_block_parameter(c->module, failure, 1 + p, &retired)) ||
-            !lower_build(c, xr_lir_emit_effect(c->module, failure, &drop))) return false;
+        good = lower_build(c, xr_lir_block_parameter(c->module, normal, carried + p, &projected[p])) &&
+            lower_build(c, xr_lir_block_parameter(c->module, failure, 1 + p, &retired)) &&
+            lower_build(c, xr_lir_emit_effect(c->module, failure, &drop));
     }
-    branch.edges[0] = (XrLirEdge){normal, count ? arguments : NULL, count};
-    branch.edges[1] = (XrLirEdge){failure, projections ? &arguments[carried] : NULL, projections};
-    if (!lower_build(c, xr_lir_set_terminator(c->module, *block, &branch)) ||
-        !lower_build(c, xr_lir_set_terminator(c->module, failure, &leave))) return false;
+    if (good) {
+        branch.edges[0] = (XrLirEdge){normal, count ? arguments : NULL, count};
+        branch.edges[1] = (XrLirEdge){failure, projections ? &arguments[carried] : NULL, projections};
+        good = lower_build(c, xr_lir_set_terminator(c->module, *block, &branch)) &&
+            lower_build(c, xr_lir_set_terminator(c->module, failure, &leave));
+    }
+    xr_free(arguments);
+    xr_free(failed);
+    xr_free(success);
+    if (!good) return false;
     *block = normal;
     if (carried) *result = formal;
     return true;
@@ -6224,11 +6160,6 @@ static bool lower_error_class(const Lower *c,XrXirType type) {
     }
     return true;
 }
-/* The types around the one in question. A type inside itself has no end. */
-typedef struct LowerErrorNest {
-    const struct LowerErrorNest *outer;
-    XrXirType type;
-} LowerErrorNest;
 static bool lower_error_nominal(const Lower *c,XrXirType type,XrXirTypeDescription *description) {
     return xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),c->source->types,type,
         description)==XR_XIR_OK && description->instance && (description->nominal_kind==XR_XIR_NOMINAL_STRUCT ||
@@ -6241,25 +6172,53 @@ static bool lower_error_member(const Lower *c,const XrXirTypeDescription *descri
     *type=field.type;
     return true;
 }
+static bool lower_error_questions(Lower *c) {
+    const size_t count=c->source->types ? c->source->types->count : 0;
+    c->error_parts=lower_alloc(c,count+1,sizeof(*c->error_parts));
+    return c->error_parts != NULL;
+}
+/* Whether the question at hand meets TYPE for the first time. */
+static bool lower_error_first_seen(const Lower *c,XrXirType type) {
+    if (!xr_xir_type_node(c->source->types,type)) return true;
+    LowerErrorPart *part=&c->error_parts[(uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE+1];
+    const bool first=part->question!=c->error_parts->question;
+    part->question=c->error_parts->question;
+    return first;
+}
+/* The Nth type that the values of a container or a tuple are made of, or
+ * Never after the last one. */
+static XrXirType lower_error_part(const Lower *c,XrXirType type,uint32_t n) {
+    const XrXirTypes *types=c->source->types;
+    const XrXirTypeNode *node=xr_xir_type_node(types,type);
+    switch (node ? node->kind : XR_XIR_TYPE_NOMINAL) {
+    case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_NULLABLE: return n ? XR_XIR_NEVER : node->element;
+    case XR_XIR_TYPE_SET: return n ? XR_XIR_NEVER : xr_xir_set_element(types,type);
+    case XR_XIR_TYPE_MAP: return !n ? xr_xir_map_key(types,type) : n==1 ? xr_xir_map_element(types,type) : XR_XIR_NEVER;
+    case XR_XIR_TYPE_TUPLE: return n<node->parameter_count ? node->parameters[n].type : XR_XIR_NEVER;
+    default: return XR_XIR_NEVER;
+    }
+}
 /* An error can hold what a report can show: scalars, Strings, plain objects,
- * and the Arrays, structs and enums made of such values. */
-static bool lower_error_value(const Lower *c,XrXirType type,const LowerErrorNest *outer) {
+ * and the containers, tuples, structs and enums made of such values. One
+ * question looks at a type once, and a type inside itself adds nothing. */
+static bool lower_error_value(const Lower *c,XrXirType type) {
     if (lower_error_field(c,type) || lower_error_class(c,type)) return true;
-    for (const LowerErrorNest *at=outer; at; at=at->outer) if (at->type==type) return false;
-    const LowerErrorNest nest={outer,type};
-    if (xr_xir_type_is_array(c->source->types,type))
-        return lower_error_value(c,xr_xir_array_element(c->source->types,type),&nest);
+    if (!lower_error_first_seen(c,type)) return true;
+    uint32_t parts=0;
+    for (XrXirType part; (part=lower_error_part(c,type,parts))!=XR_XIR_NEVER; ++parts)
+        if (!lower_error_value(c,part)) return false;
+    if (parts) return true;
     const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
     if (node && node->kind==XR_XIR_TYPE_UNION) {
         for (uint32_t p=0;p<node->parameter_count;++p)
-            if (!lower_error_value(c,node->parameters[p].type,&nest)) return false;
+            if (!lower_error_value(c,node->parameters[p].type)) return false;
         return true;
     }
     XrXirTypeDescription description={0};
     if (!lower_error_nominal(c,type,&description)) return false;
     for (uint32_t n=0;n<description.field_count;++n) {
         XrXirType field;
-        if (!lower_error_member(c,&description,n,&field) || !lower_error_value(c,field,&nest)) return false;
+        if (!lower_error_member(c,&description,n,&field) || !lower_error_value(c,field)) return false;
     }
     return true;
 }
@@ -6268,25 +6227,32 @@ static LowerErrorKind lower_error_enum_kind(const Lower *c,XrXirType type) {
     if (!lower_error_nominal(c,type,&description) || description.nominal_kind!=XR_XIR_NOMINAL_ENUM)
         return LOWER_ERROR_OTHER;
     LowerErrorKind kind=LOWER_ERROR_PLAIN;
+    ++c->error_parts->question;
+    (void)lower_error_first_seen(c,type);
     for (uint32_t n=0;n<description.field_count;++n) {
         XrXirType field;
         if (!lower_error_member(c,&description,n,&field)) return LOWER_ERROR_OTHER;
         if (lower_error_field(c,field)) continue;
-        if (!lower_error_value(c,field,&(LowerErrorNest){NULL,type})) return LOWER_ERROR_FIELD;
+        if (!lower_error_value(c,field)) return LOWER_ERROR_FIELD;
         kind=LOWER_ERROR_STRUCTURED;
     }
     return kind;
 }
 /* The enums inside an error keep their names, which a report shows. */
 static bool lower_name_error_parts(Lower *c,XrXirType type) {
-    if (xr_xir_type_is_array(c->source->types,type))
-        return lower_name_error_parts(c,xr_xir_array_element(c->source->types,type));
+    uint32_t parts=0;
+    for (XrXirType part; (part=lower_error_part(c,type,parts))!=XR_XIR_NEVER; ++parts)
+        if (!lower_name_error_parts(c,part)) return false;
+    if (parts) return true;
     if (lower_is_fieldless_nominal_enum(c,type)) return true;
     const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
     XrXirTypeDescription description={0};
     if (node && node->kind==XR_XIR_TYPE_UNION) return lower_record_error_bound(c,type);
     if (!node || node->kind!=XR_XIR_TYPE_NOMINAL || !lower_error_nominal(c,type,&description)) return true;
     if (description.nominal_kind==XR_XIR_NOMINAL_ENUM) return lower_record_error_bound(c,type);
+    LowerErrorPart *part=&c->error_parts[(uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE+1];
+    if (part->named) return true;
+    part->named=true;
     for (uint32_t n=0;n<description.field_count;++n) {
         XrXirType field;
         if (lower_error_member(c,&description,n,&field) && !lower_name_error_parts(c,field)) return false;
@@ -6597,6 +6563,27 @@ static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, boo
 }
 
 #include "xlir_lower_settle_loans.inc.c"
+/* The tests that a program is lowered for, and the function that it then
+ * starts with, which a plan of several tests does not have. */
+static bool lower_test_roots(Lower *c, uint32_t selected, LowerRootKind root_kind, const XrLirTestBinding *roles,
+    uint32_t role_count, uint32_t *program_entry) {
+    if (root_kind == LOWER_ROOT_TEST) {
+        *program_entry = selected;
+        return lower_test_role(c, selected, XR_XIR_TEST_ROLE_TEST, false, false);
+    }
+    if (root_kind != LOWER_ROOT_TEST_PLAN) return true;
+    if (role_count > c->source->function_count || (role_count && !roles)) {
+        lower_error(c, XR_LIR_INVALID_ARGUMENT, "invalid test role inventory");
+        return false;
+    }
+    for (uint32_t i = 0; i < role_count; ++i)
+        if (!lower_test_role(c, roles[i].function, roles[i].role, true, roles[i].automatic_deadline)) return false;
+    c->deadline_roles = roles;
+    c->deadline_role_count = role_count;
+    c->function = c->source->declarations->modules[0].initializer;
+    *program_entry = UINT32_MAX;
+    return true;
+}
 static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t selected, LowerRootKind root_kind,
                                XrLirTestBinding *roles, uint32_t role_count, XrLirLibraryEntry library,
                                XrLirLowered *output, XrLirLowerFailure *failure) {
@@ -6629,20 +6616,6 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     if (d->entry_function >= source->function_count ||
         d->modules[0].initializer >= source->function_count)
         return lower_error(&c, XR_LIR_VERIFY_ERROR, "invalid Checked program entry");
-    uint32_t program_entry = d->entry_function;
-    if (root_kind == LOWER_ROOT_TEST) {
-        if (!lower_test_role(&c, selected, XR_XIR_TEST_ROLE_TEST, false, false)) return c.status;
-        program_entry = selected;
-    } else if (root_kind == LOWER_ROOT_TEST_PLAN) {
-        if (role_count > source->function_count || (role_count && !roles))
-            return lower_error(&c, XR_LIR_INVALID_ARGUMENT, "invalid test role inventory");
-        for (uint32_t i = 0; i < role_count; ++i)
-            if (!lower_test_role(&c, roles[i].function, roles[i].role, true, roles[i].automatic_deadline)) return c.status;
-        c.deadline_roles = roles;
-        c.deadline_role_count = role_count;
-        c.function = d->modules[0].initializer;
-        program_entry = UINT32_MAX;
-    }
     if (exporting && (selected >= source->function_count ||
             d->functions[selected].module != d->root_module ||
             !d->functions[selected].exported || d->functions[selected].method_kind != XR_XIR_NON_MEMBER ||
@@ -6650,12 +6623,19 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
             d->functions[selected].capture_owner ||
             (source->generics && source->generics[selected].parameter_count)))
         return lower_unsupported(&c, "standard library export root"), c.status;
-    if (!lower_build(&c, xr_lir_module_create(NULL, &c.module))) return c.status;
+    uint32_t program_entry = d->entry_function;
+    if (!lower_error_questions(&c) ||
+        !lower_test_roots(&c, selected, root_kind, roles, role_count, &program_entry) ||
+        !lower_build(&c, xr_lir_module_create(NULL, &c.module))) {
+        lower_modules_free(&c);
+        return c.status;
+    }
     /* The export uses the same import authority as a program. There is no
      * module instance to construct or to receive slot references. */
     bool settled = lower_settle_loans(&c);
     source = c.source;
-    if (!settled || !lower_map_literals(&c) || !lower_modules(&c, xr_xir_compile_artifact_context(request->closed)) ||
+    if (!settled || !lower_map_literals(&c) ||
+        !lower_modules(&c, xr_xir_compile_artifact_context(request->closed)) ||
         (!exporting && !lower_initializer_errors(&c)) ||
         (local && c.initializer_errors && !lower_unsupported(&c,"typed module startup in local evaluation")) ||
         !lower_error_types(&c) ||

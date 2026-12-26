@@ -29,7 +29,8 @@ static bool c_step_typed_arguments(LirC *c, uint32_t count, const XrLirType *typ
     for (uint32_t p = 0; p < count; ++p)
         if ((xr_lir_word_scalar(types[p]) && types[p] != XR_LIR_I64 && types[p] != XR_LIR_I1) ||
             types[p] == XR_LIR_ARRAY || types[p] == XR_LIR_ARRAY_REF ||
-            types[p] == XR_LIR_STRING_REF || xr_lir_collection_ref(c->request->module, types[p]) ||
+            types[p] == XR_LIR_STRING_REF || types[p] == XR_LIR_I64_REF ||
+            xr_lir_collection_ref(c->request->module, types[p]) ||
             xr_lir_inline_ref_payload(c->request->module, types[p]) || xr_lir_hash_type(c->request->module, types[p]) ||
             c_net_conn_wrapper(c->request->module, types[p]) || c_callable_type(c, types[p], NULL)) return true;
     return false;
@@ -571,7 +572,8 @@ static void c_callable_declarations(LirC *c) {
         xr_lir_block_at(c->request->module,c->function,b,&block); xr_lir_block_view(c->request->module,block,&view);
         for (uint32_t n = 0; n < view.instruction_count; ++n) {
             XrLirInstructionView v; xr_lir_instruction_view(c->request->module,block,n,&v);
-            if (v.op == XR_LIR_CELL_NEW && v.type == XR_LIR_I64_CELL && !c_field_take(c, v.result))
+            if (v.op == XR_LIR_CELL_NEW && v.type == XR_LIR_I64_CELL && !c_field_take(c, v.result) &&
+                !c_inline_cell(c, v.result))
                 c_format(c,"    int64_t xrl_cell_%" PRIu32 ";\n",v.result);
             if (v.op == XR_LIR_FUNCTION_REF && v.operand_count && !c_callable_state_context(c, &v))
                 c_format(c,"    XrlFnEnv_%" PRIu32 " xrl_env_%" PRIu32 ";\n",v.callee,v.result);
@@ -690,6 +692,11 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         }
     } else if (v->op == XR_LIR_CELL_NEW) {
         XR_CHECK(v->type==XR_LIR_I64_CELL,"only a scalar Cell lives in the C frame");
+        if (c_inline_cell(c, v->result)) {
+            if (!c_inline_cell_local(c, v->result)) c_values_ensure(c, source);
+            c_text(c, "    *"); c_value(c, v->result); c_text(c, " = "); c_value(c, v->operands[0]); c_text(c, ";\n");
+            return;
+        }
         c_format(c,"    xrl_cell_%" PRIu32 " = ",v->result); c_value(c,v->operands[0]);
         c_format(c,";\n    v%" PRIu32 " = &xrl_cell_%" PRIu32 ";\n",v->result,v->result);
     } else if (v->op == XR_LIR_CELL_READ) {

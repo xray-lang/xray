@@ -103,9 +103,7 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
         return v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE || v->op == XR_LIR_ARRAY_CUT ||
             v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
             (v->op == XR_LIR_PARALLEL_FILL && type == XR_LIR_ARRAY_REF) ||
-            (v->op == XR_LIR_INVOKE && (type != XR_LIR_ARRAY_REF ||
-                xr_lir_invoke_array_ref_element(m, value->array_element))) ||
-            v->op == XR_LIR_CALL || v->op == XR_LIR_CALL_INTRINSIC;
+            v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE || v->op == XR_LIR_CALL_INTRINSIC;
     return xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CALL ||
         v->op == XR_LIR_CALL_INTRINSIC || v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_ARRAY_BORROW ||
         v->op == XR_LIR_ARRAY_CUT || v->op == XR_LIR_MAP_CELL_DROP ||

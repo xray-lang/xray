@@ -1,0 +1,19 @@
+root(d b(c)) 49
+root(a b) 6
+root(d b(c) n3(n2(n1))) 55
+n3(n2(n1)) 49
+17 600
+7
+[10, 20, 30, 50, 60, 70, 80, 90]
+first
+second 0
+third 1
+1[a,2[],b,]
+doc(one two(deep)) 11
+true 7
+7
+[6, 2, 3]
+2
+{"name":"a","size":1,"children":[{"name":"x","size":5,"children":[]}]}
+p(q) 10
+link

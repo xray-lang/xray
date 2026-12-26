@@ -1,0 +1,87 @@
+// A copy of a value of a type that contains itself has Arrays and Maps of its
+// own on every level. A function value and an end of a channel stay the same one.
+struct Tree {
+    key: i64
+    kids: Array<Tree>
+}
+struct Folder {
+    size: i64
+    entries: Map<string, Folder>
+}
+struct Step {
+    name: string
+    next: fn(i64) -> Array<Step>
+}
+struct Link {
+    id: i64
+    out: Sender<Link>?
+}
+enum Value { Num { n: i64 }, List { items: Array<Value> }, Dict { rows: Map<string, Value> } }
+
+fn chain(depth: i64) -> Tree {
+    var tree = Tree{ key: 0, kids: [] }
+    for (key in 1..=depth) { tree = Tree{ key: key, kids: [move tree] } }
+    return tree
+}
+fn total(tree: Tree) -> i64 {
+    var sum = tree.key
+    for (kid in tree.kids) { sum += total(kid) }
+    return sum
+}
+fn total_of(folder: Folder) -> i64 {
+    var sum = folder.size
+    for (name, inner in folder.entries) { sum += total_of(inner) }
+    return sum
+}
+fn value(v: Value) -> i64 {
+    return match (v) {
+        Value.Num { n } => n,
+        Value.List { items } => {
+            var sum = 0
+            for (item in items) { sum += value(item) }
+            sum
+        },
+        Value.Dict { rows } => {
+            var sum = 0
+            for (key, row in rows) { sum += value(row) }
+            sum
+        }
+    }
+}
+fn copies() {
+    var tree = chain(4)
+    const kept = copy tree
+    tree.kids[0].kids[0].kids[0].key = 100
+    tree.kids[0].kids.push(Tree{ key: 1000, kids: [] })
+    print(total(tree), total(kept))
+    var maybe: Tree? = copy kept
+    maybe!.kids[0].key = 50
+    print(total(maybe!), total(kept))
+
+    var top = Folder{ size: 1, entries: { "a": Folder{ size: 2, entries: { "b": Folder{ size: 3, entries: {} } } } } }
+    const saved = (copy top, 7)
+    top.entries["a"]!.entries["b"]!.size = 30
+    print(total_of(top), total_of(saved[0]))
+
+    var list = [Value.List{ items: [Value.Num{ n: 1 }, Value.Dict{ rows: { "x": Value.Num{ n: 2 } } }] }]
+    const before = copy list
+    list[0] = Value.Num{ n: 9 }
+    print(value(list[0]), value(before[0]))
+
+    const step = Step{ name: "one", next: (n: i64) => [] }
+    const same = copy step
+    print(same.name, len(same.next(1)))
+
+    const (tx, rx) = Channel<Link>(1)
+    const link = Link{ id: 1, out: tx }
+    const twin = copy link
+    _ = twin.out!.send(Link{ id: 2, out: null })
+    print(match (rx.tryRecv()) { Recv.Value { value } => value.id, _ => -1 }, link.id)
+
+    // A chain as long as this is copied and released without a frame per link.
+    var long = chain(100000)
+    const other = copy long
+    long.kids[0].key = -1
+    print(long.kids[0].key, other.kids[0].key)
+}
+copies()

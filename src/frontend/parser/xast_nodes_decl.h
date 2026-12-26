@@ -265,6 +265,7 @@ typedef struct ThisExprNode {
 
 typedef struct SuperCallNode {
     char *method_name;
+    XrNameSpan name_span;
     AstNode **arguments;
     XrCallArgAccess *arg_accesses;
     XrCallArgLabel *arg_labels;

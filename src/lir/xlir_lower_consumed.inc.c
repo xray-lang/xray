@@ -316,6 +316,20 @@ static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstru
     return true;
 }
 
+/* Puts each argument that needs one into an Array that leaves with the spawn.
+ * A scoped spawn has its group as the FIRST argument. */
+static bool lower_task_arguments(LowerFunction *f, uint32_t b, const XrXirInstruction *op, XrLirValue *arguments) {
+    Lower *c = f->owner;
+    const XrXirFunction *worker = &c->source->functions[op->immediate];
+    const uint32_t first = xr_xir_op_is_scoped_spawn(op->op);
+    for (uint32_t p = 0; p < worker->parameter_count; ++p) {
+        if (!lower_task_boxes(c, lower_type(c, worker->parameters[p]))) continue;
+        if (!lower_task_wrap(c, f->blocks[b], lower_array_row(c, worker->parameters[p]), lower_source(c),
+                lower_call_consumes(c, f->source, op, NULL, first + p), &arguments[first + p])) return false;
+    }
+    return true;
+}
+
 /* The entry block adopts each consumed formal before any other use. That
  * belongs to the declaration, not to an instruction of the body. */
 static bool lower_adopt_formals(LowerFunction *f) {

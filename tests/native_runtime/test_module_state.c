@@ -1259,10 +1259,10 @@ static void recursive_sum_state_identity(void) {
     const XrtValueImageType rows[] = {
         {.kind=XRT_VALUE_I64,.size=sizeof(int64_t),.alignment=alignof(int64_t)},
         {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(XrtManagedHeader *),.alignment=alignof(XrtManagedHeader *),
-            .owned_count=1,.element=3},
+            .owned_count=1,.element=3,.group_last=3},
         {.kind=XRT_VALUE_SUM,.size=sizeof(RecursiveValue),.alignment=alignof(RecursiveValue),
             .dynamic_owners=1,.field_count=2,.sum_tag_size=1,.sum_payload=offsetof(RecursiveValue,payload),
-            .variant_count=2}
+            .variant_count=2,.group_last=3}
     };
     const XrtValueImageSlot recursive_fields[] = {
         {.type=1,.offset=offsetof(RecursiveValue,payload)},

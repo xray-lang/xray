@@ -392,7 +392,7 @@ static XrHirId build_super(HirBuilder *b, const AstNode *syntax) {
     XrHirId node = open_node(b, XR_HIR_NODE_CALL, syntax);
     XrHirId callee = open_hidden(b, XR_HIR_NODE_SUPER, syntax);
     if (call->method_name) {
-        uint32_t member = member_row(b, call->method_name, (XrNameSpan){0, 0});
+        uint32_t member = member_row(b, call->method_name, call->name_span);
         node_at(b, callee)->member = member;
     }
     HirArguments arguments = {call->arguments, call->arg_accesses, call->arg_labels, call->arg_count};

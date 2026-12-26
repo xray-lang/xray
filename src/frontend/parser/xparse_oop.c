@@ -1564,6 +1564,7 @@ AstNode *xr_parse_super_expression(Parser *parser) {
     // 'super' keyword already consumed
 
     char *method_name = NULL;
+    XrNameSpan name_span = {0};
 
     // Check if super() or super.method()
     if (xr_parser_match(parser, TK_DOT)) {
@@ -1576,6 +1577,7 @@ AstNode *xr_parse_super_expression(Parser *parser) {
             method_name = xr_parser_token_string(parser, &parser->previous);
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
+        name_span = (XrNameSpan){parser->previous.line, parser->previous.column};
 
         // Parse parameter list
         do {
@@ -1629,6 +1631,7 @@ AstNode *xr_parse_super_expression(Parser *parser) {
     if (!xr_parser_healthy(parser) || !node) return NULL;
     node->column = column;
     node->as.super_call.arg_labels = labels.labels;
+    node->as.super_call.name_span = name_span;
     return node;
 }
 

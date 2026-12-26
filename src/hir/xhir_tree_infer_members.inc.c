@@ -554,8 +554,11 @@ static XrHirTypeId call_result(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
         XrHirMemberName *member = member_row(t, callee);
         XrHirDefId callable = member_to_run(t, base_of(t, call.target), member ? member->name : 0);
         HirBinder binder = binder_for(t, callable);
-        if (callable)
+        if (callable) {
+            if (member)
+                member_row(t, callee)->target = callable;
             return call_declared(t, node, callable, &binder, wanted);
+        }
         if (member || !base_of(t, call.target))
             break;
         infer_arguments(t, node, 0);

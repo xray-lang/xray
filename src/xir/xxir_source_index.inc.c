@@ -95,17 +95,15 @@ static bool source_view_index_set(SourceContext *ctx,SourceNode *node) {
 static bool source_fixed_index_set(SourceContext *ctx, SourceNode *node, SourceNode *receiver,
     XrXirType type) {
     bool field = source_is_member(ctx, receiver);
-    SourceNode *root = field ? source_member_access_form(ctx, receiver).object : receiver;
-    SourceName *symbol = root && source_is_name(root) ? visible_name(ctx,source_variable_form(ctx, root).name) :
-        field && root && source_is(root, XR_HIR_NODE_THIS) ? visible_name(ctx,"this") : NULL;
-    if (!symbol || (field && (symbol->construction || !xr_xir_type_is_struct(&ctx->types,symbol->type))))
-        return source_fail(ctx,receiver,XR_XIR_BAD_TYPE,symbol ? "E0353: only a `var`, or a field of one, can hold a fixed array that is changed" :
-            "E0353: only a `var`, or a field or element of one, can be changed here");
+    SourceName *symbol = source_is_name(receiver) ? visible_name(ctx,source_variable_form(ctx, receiver).name) : NULL;
+    if (!symbol && !field)
+        return source_fail(ctx,receiver,XR_XIR_BAD_TYPE,"E0353: only a `var`, or a field or element of one, can be changed here");
     SourceName binding = {0};
     SourceMemberPlace member = {0};
     if (field) {
         /* Prepare only the location. A selector or RHS may replace the complete record. */
-        if (!source_member_place(ctx,receiver,root,source_member_access_form(ctx, receiver).name,3,&member)) return false;
+        const SourceMemberAccessForm access = source_member_access_form(ctx, receiver);
+        if (!source_member_place(ctx,receiver,access.object,access.name,3,&member)) return false;
         if (member.type != type)
             return source_fail(ctx,receiver,XR_XIR_BAD_TYPE,"fixed array field type does not match its place");
         if (!source_query_expression(ctx,receiver,member.type)) return false;

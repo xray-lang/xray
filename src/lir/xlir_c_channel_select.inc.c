@@ -24,18 +24,18 @@ static void c_channel_select_instruction(LirC *c, const XrLirInstructionView *v,
     }
     for (uint32_t a = 0; a < arms && c_request_poll(c); ++a) {
         uint32_t operand = v->operands[a];
-        XrLirChannelArm kind = xr_lir_channel_select_arm(c->request->module, c_value_type(c, operand));
-        bool text = kind >= XR_LIR_SELECT_STRING_RECEIVE;
-        bool receive = kind == XR_LIR_SELECT_RECEIVE || kind == XR_LIR_SELECT_STRING_RECEIVE;
-        bool send = kind == XR_LIR_SELECT_SEND || kind == XR_LIR_SELECT_STRING_SEND;
+        const XrLirSelectArm arm = xr_lir_channel_select_arm(c->request->module, c_value_type(c, operand));
+        const bool scalar = xr_lir_channel_scalar(arm.message);
         c_format(c, "      arms[%" PRIu32 "] = (XrtChannelI64SelectArm){.kind=XRT_SELECT_%s_%s, .endpoint=", a,
-            text ? "STRING" : "I64", receive ? "RECEIVE" : send ? "SEND" : "CLOSED");
+            scalar ? "I64" : "OWNER", arm.kind == XR_LIR_SELECT_RECEIVE ? "RECEIVE" :
+            arm.kind == XR_LIR_SELECT_SEND ? "SEND" : "CLOSED");
         c_value(c, operand);
-        if (!receive) c_text(c, ".f0");
-        if (send) {
-            c_text(c, text ? ", .text=" : ", .value=");
+        if (arm.kind != XR_LIR_SELECT_RECEIVE) c_text(c, ".f0");
+        if (arm.kind == XR_LIR_SELECT_SEND) {
+            c_text(c, scalar ? ", .value=" : ", .owner=");
+            if (scalar) c_word_open(c, arm.message);
             c_value(c, operand);
-            c_text(c, ".f1");
+            c_text(c, scalar ? ".f1)" : ".f1");
         }
         c_text(c, "};\n");
     }
@@ -67,12 +67,14 @@ static void c_channel_select_instruction(LirC *c, const XrLirInstructionView *v,
     c_format(c, " = (%s){0};\n      ", c_type(c, v->type)); c_value(c, v->result);
     c_text(c, ".f0 = answer.arm;\n");
     for (uint32_t a = 0; a < arms && c_request_poll(c); ++a) {
-        XrLirType receiver = c_value_type(c, v->operands[a]);
-        if (receiver != XR_LIR_RECEIVER_I64 && receiver != XR_LIR_RECEIVER_STRING) continue;
+        const XrLirSelectArm arm = xr_lir_channel_select_arm(c->request->module, c_value_type(c, v->operands[a]));
+        if (arm.kind != XR_LIR_SELECT_RECEIVE) continue;
         c_format(c, "      if (answer.received && answer.arm == %" PRIu32 ") { ", a);
         c_value(c, v->result); c_format(c, ".f%" PRIu32 ".tag = 1; ", a + 1);
-        c_value(c, v->result); c_format(c, ".f%" PRIu32 ".payload = answer.%s; }\n", a + 1,
-            receiver == XR_LIR_RECEIVER_STRING ? "text" : "value");
+        c_value(c, v->result); c_format(c, ".f%" PRIu32 ".payload = ", a + 1);
+        if (xr_lir_channel_scalar(arm.message)) c_from_word(c, arm.message, "answer.value");
+        else c_text(c, "answer.owner");
+        c_text(c, "; }\n");
     }
     c_text(c, "    }\n");
 }

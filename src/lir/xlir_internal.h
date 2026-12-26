@@ -168,7 +168,10 @@ typedef struct XrLirTypeData {
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
     bool class_row; /* The fields of a class instance, which others can assign. */
     bool plain; /* A record, tuple, sum or optional without any reference in it. */
-    bool storage; /* The same kinds with an Array, Map, Set or Json container in them. */
+    /* The same kinds with an Array, Map, Set or Json container in them, and each
+     * type that contains itself, whose fields are known later than this. */
+    bool storage;
+    bool recursive; /* A struct or an enum that contains itself. Its fields may name later rows. */
 } XrLirTypeData;
 typedef struct XrLirDeclarationIndex {
     uint32_t *slots;
@@ -424,9 +427,14 @@ static inline bool xr_lir_internal_optional_i64_field(const XrLirModule *m, XrLi
     return xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
 }
-XR_FUNC XrLirStatus xr_lir_internal_recursive_array_sum(XrLirModule *, const XrLirRecordIdentity *,
-    XrLirRecordField *, uint32_t field_count, const XrLirSumVariant *, uint32_t variant_count, XrLirType *);
-XR_FUNC bool xr_lir_recursive_array_sum_type(const XrLirModule *, XrLirType);
+/* A struct or an enum that contains itself exists before the types that lead
+ * back to it. The declaration takes only the names of the fields, and the
+ * definition only their types, once every one of them is there. An enum passes
+ * its variants, a struct none. */
+XR_FUNC XrLirStatus xr_lir_internal_declare_recursive_type(XrLirModule *, const XrLirRecordIdentity *,
+    const XrLirRecordField *fields, uint32_t field_count, const XrLirSumVariant *variants, uint32_t variant_count,
+    XrLirType *);
+XR_FUNC XrLirStatus xr_lir_internal_define_recursive_type(XrLirModule *, XrLirType, const XrLirRecordField *fields);
 XR_FUNC bool xr_lir_state_owned_sum(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_internal_enum_tag_count(const XrLirModule *, XrLirType);
 XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *, const XrLirRecordIdentity *,
@@ -436,7 +444,7 @@ XR_FUNC XrLirStatus xr_lir_internal_json_scalar_type(XrLirModule *, XrLirType *)
  * what the field owns. */
 static inline bool xr_lir_enum_field(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    if (data && data->shape.kind == XR_LIR_TYPE_NULLABLE) {
+    while (data && data->shape.kind == XR_LIR_TYPE_NULLABLE && data->shape.element < type) {
         type = data->shape.element;
         data = xr_lir_internal_constructed_data(m, type);
     }
@@ -527,7 +535,6 @@ static inline bool xr_lir_array_of_rows(const XrLirModule *m, XrLirType element)
 }
 /* The one answer to what a payload of an enum, a field of a struct or a
  * field of a class keeps. */
-XR_FUNC bool xr_lir_sum_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
 XR_FUNC bool xr_lir_record_field_type(const XrLirModule *, const XrLirRecordField *, bool class_payload);
 /* The caller consumes Checked's allocation-cycle result before admitting this shape. */
 XR_FUNC bool xr_lir_scoped_class_ref_target(const XrLirModule *, const XrLirFunctionData *);
@@ -572,10 +579,6 @@ XR_FUNC bool xr_lir_internal_state_layout_valid(const XrLirModule *, const XrLir
 XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *, XrLirType, uint32_t *, uint32_t *);
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op);
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *, XrLirType);
-static inline bool xr_lir_invoke_array_ref_element(const XrLirModule *m, XrLirType element) {
-    return xr_lir_internal_array_family(element) < XR_LIR_ARRAY_VALUE_FAMILIES ||
-        (xr_lir_inline_array_ordinal(m, element) && xr_lir_internal_array_element(m, element));
-}
 /* Whether a failure of OP reaches its caller as the execution context's
  * status, so lowering may end its block with a failure edge. The result is
  * undefined on that edge. */

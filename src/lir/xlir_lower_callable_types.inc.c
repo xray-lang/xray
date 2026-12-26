@@ -76,9 +76,11 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
         .flags=(node->flags & XR_XIR_CALLABLE_NO_SUSPEND ? XR_LIR_CALLABLE_NO_SUSPEND : 0u) |
             (c_abi ? XR_LIR_CALLABLE_C_ABI : 0u) |
             (!c_abi && (node->flags & XR_XIR_CALLABLE_SENDABLE) ? XR_LIR_CALLABLE_SENDABLE : 0u)};
-    if (throws) {
+    if (good && throws) {
         shape.throws = true;
         shape.error_type = lower_type(c, node->element);
+        if (!xr_lir_error_carrier(c->module, shape.error_type))
+            good = lower_error_refused(c, node->element, "callable error other than an error enum");
     }
     if (good && !shape.result)
         good = lower_unsupported(c, "callable result physical type");

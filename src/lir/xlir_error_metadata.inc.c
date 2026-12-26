@@ -83,7 +83,11 @@ static bool lir_error_variants(const XrLirModule *m, XrLirType type, int depth, 
 
 static bool lir_error_value(const XrLirModule *m, XrLirType type, XrLirType element, int depth,
     LirErrorMetadata *metadata) {
-    if (type == XR_LIR_STRING || lir_pod_scalar(type) < XR_POD_SCALAR_COUNT ||
+    /* The rows of an Array of Arrays name the inner Array by a type of their own. */
+    const XrLirType inner = xr_lir_array_inner_element(m,type);
+    if (inner) return lir_error_value(m,XR_LIR_ARRAY,inner,depth,metadata);
+    type = xr_lir_array_item_type(m,type);
+    if (type == XR_LIR_STRING || type == XR_LIR_MAP_STRING_I64 || lir_pod_scalar(type) < XR_POD_SCALAR_COUNT ||
         xr_value_format_depth_exceeded(depth)) return true;
     if (type == XR_LIR_ARRAY) return lir_error_value(m,element,XR_LIR_TYPE_INVALID,depth+1,metadata);
     XrLirType payload = type;
@@ -91,8 +95,25 @@ static bool lir_error_value(const XrLirModule *m, XrLirType type, XrLirType elem
         return !xr_lir_class_storage(m,type) && lir_error_fields(m,payload,depth,metadata);
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m,type);
     if (!row) return false;
-    return row->shape.kind == XR_LIR_TYPE_RECORD ? lir_error_fields(m,type,depth,metadata) :
-        row->shape.kind == XR_LIR_TYPE_SUM && lir_error_variants(m,type,depth,metadata);
+    switch (row->shape.kind) {
+    case XR_LIR_TYPE_RECORD: return lir_error_fields(m,type,depth,metadata);
+    case XR_LIR_TYPE_SUM: return lir_error_variants(m,type,depth,metadata);
+    case XR_LIR_TYPE_NULLABLE:
+        return lir_error_value(m,row->shape.element,xr_lir_nullable_array_element(m,type),depth,metadata);
+    case XR_LIR_TYPE_SET: return lir_error_value(m,row->shape.element,XR_LIR_TYPE_INVALID,depth+1,metadata);
+    case XR_LIR_TYPE_MAP:
+        return lir_error_value(m,xr_lir_hash_key_type(m,type),XR_LIR_TYPE_INVALID,depth+1,metadata) &&
+            lir_error_value(m,row->shape.element,xr_lir_map_value_array(m,type),depth+1,metadata);
+    case XR_LIR_TYPE_TUPLE: {
+        const XrLirRecordField *fields;
+        uint32_t count;
+        if (xr_lir_aggregate_fields(m,type,&fields,&count) != XR_LIR_OK) return false;
+        for (uint32_t f=0; f<count; ++f)
+            if (!lir_error_value(m,fields[f].type,fields[f].array_element,depth+1,metadata)) return false;
+        return true;
+    }
+    default: return false;
+    }
 }
 /* After the header: the union's type key, tag width and member count; then
  * each member's LIR key; then each member record. */

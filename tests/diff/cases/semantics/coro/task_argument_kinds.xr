@@ -1,0 +1,170 @@
+// A task takes a value of every kind as an argument: numbers of every width,
+// tuples, structs, enums, nullable values and unions. It keeps the value that
+// the variable had when `go` ran, across its waits, and drops it when it ends,
+// fails or is cancelled.
+import sys
+
+struct Point {
+    x: i64
+    label: string
+}
+struct Pair { low: f64; high: f64 }
+enum Shape { Named { name: string, at: Point }, Empty }
+enum Level { Low, High }
+enum Fault { Bad { at: Point }, None }
+
+fn small(a: i8, b: u8, c: i16, d: u16, e: i32, f: u32, g: u64) -> i64 {
+    Task.yieldNow()
+    return (a as i64) + (b as i64) + (c as i64) + (d as i64) + (e as i64) + (f as i64) + (g as i64)
+}
+fn real(a: f32, b: f64, c: rune) -> string { return "${a} ${b} ${c}" }
+fn told(p: Point, q: Point?, r: Pair) -> string {
+    Task.yieldNow()
+    const first = "${p.label}${p.x}"
+    Task.yieldNow()
+    return "${first} ${q?.label ?? "none"} ${r.low + r.high}"
+}
+fn shaped(shape: Shape, level: Level, at: (i64, string)) -> string {
+    Task.yieldNow()
+    const (n, text) = at
+    const name = match (shape) { Shape.Named { name, at } => "${name}@${at.x}", Shape.Empty => "empty" }
+    return "${name} ${level == Level.High} ${n} ${text}"
+}
+fn maybe(text: string?, count: i64?, wide: u32?, value: i64 | string) -> string {
+    Task.yieldNow()
+    const kind = (value is string) ? "text" : "number"
+    return "${text ?? "no text"} ${count ?? -1} ${wide ?? 9} ${kind}"
+}
+fn plain(p: Point, xs: Array<Point>, n: i64, names: Map<string, i64>) -> i64 {
+    return p.x + len(xs) + n + names["a"]!
+}
+
+fn values() {
+    print(await go small(-1, 2, -300, 400, -50000, 4000000000, 7))
+    print(await go real(1.5, -2.25, '中'))
+    var p = Point{ x: 1, label: "p" }
+    const later = go told(p, null, Pair{ low: 0.5, high: 1.0 })
+    const both = go told(p, p, Pair{ low: 1.5, high: 2.0 })
+    p.label = "changed"
+    p.x = 100
+    print(await later, "|", await both, "|", p.label)
+    print(await go shaped(Shape.Named { name: "n", at: p }, Level.High, (4, "t")))
+    print(await go shaped(Shape.Empty, Level.Low, (5, "u")))
+    print(await go maybe("t", null, 3, "s"), "|", await go maybe(null, 8, null, 2))
+    print(await go plain(p, [p, p], 3, {"a": 1000}))
+    var tasks: Array<Task<string>> = []
+    for (i in 0..5) { tasks.push(go told(Point{ x: i, label: "k" }, null, Pair{ low: 0.0, high: 1.0 })) }
+    var out: Array<string> = []
+    for (task in tasks) { out.push(await task) }
+    print(out)
+}
+values()
+
+// A closure hands its captured values over in the same way.
+fn captured(p: Point, count: i64?, at: (i64, string), ratio: f64) {
+    const work = () => {
+        Task.yieldNow()
+        const (n, text) = at
+        return "${p.label} ${count ?? -1} ${n}${text} ${ratio}"
+    }
+    print(await go work(), "|", work())
+    const task = go fn(q: Point, k: u32) -> string { return "${q.label}${p.x + (k as i64)}" }(p, 7)
+    print(await task)
+}
+captured(Point{ x: 1, label: "c" }, 4, (2, "t"), 0.25)
+captured(Point{ x: 2, label: "d" }, null, (3, "u"), 0.5)
+
+// The worker of a parameter that it takes over receives the only reference.
+fn taken(p: move Point, xs: move Array<string>, more: Shape) -> string {
+    var own = p
+    own.label += "!"
+    Task.yieldNow()
+    const name = match (more) { Shape.Named { at } => at.label, Shape.Empty => "empty" }
+    return "${own.label} ${len(xs)} ${name}"
+}
+fn moved() {
+    const p = Point{ x: 1, label: "m" + "n" }
+    const xs = ["a", "b"]
+    print(await go taken(move p, move xs, Shape.Empty))
+    const q = Point{ x: 1, label: "k" + "l" }
+    print(await go taken(q, ["c"], Shape.Named { name: "z", at: q }), q.label)
+}
+moved()
+
+// An error leaves the worker while it still holds its arguments.
+fn failing(p: Point, at: (i64, string), n: i64) throws(Fault) -> Point {
+    if (n == 0) { throw Fault.None }
+    Task.yieldNow()
+    if (n == 1) { throw Fault.Bad { at: p } }
+    const (_, text) = at
+    return Point{ x: p.x + n, label: text }
+}
+fn failures() {
+    for (n in 0..3) {
+        const task = go failing(Point{ x: 40, label: "f" }, (n, "end"), n)
+        try {
+            const p = await task
+            print("ok", p.x, p.label)
+        } catch (e) {
+            match (e) { Fault.Bad { at } => print("bad", at.x, at.label), Fault.None => print("none") }
+        }
+    }
+}
+failures()
+
+// A cancelled task lets go of what it was given.
+fn waiting(p: Point, at: (i64, string), ready: Sender<i64>, more: Receiver<i64>) -> i64 {
+    const (n, text) = at
+    defer { print("leaves", p.label, n, text) }
+    _ = ready.send(1)
+    more.recv()
+    return p.x
+}
+fn stopped(cancel: bool) {
+    const (ready, seen) = Channel<i64>(1)
+    const (more, go_on) = Channel<i64>(1)
+    var task = go waiting(Point{ x: 9, label: "w" }, (1, "a" + "b"), ready, go_on)
+    seen.recv()
+    if (cancel) { task.cancel() } else { _ = more.send(1) }
+    print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", TaskResult.Success { value } => "done ${value}", _ => "failed" })
+}
+stopped(true)
+stopped(false)
+
+// The members of a scope and the body of a Thread take them as well.
+const total = Atomic<i64>(0)
+fn add(p: Point, extra: u16) { total.fetchAdd(p.x + (extra as i64)) }
+scope {
+    for (i in 0..4) { go add(Point{ x: i, label: "s" }, 10) }
+}
+print(total.load())
+fn threaded(p: Point, r: Pair, n: i32) -> string { return "${p.label} ${r.high} ${n}" }
+print(sys.Thread.spawn(threaded(Point{ x: 1, label: "t" }, Pair{ low: 0.0, high: 2.5 }, -4)).join())
+
+// Numbers of every width next to other values, at their limits, to a stored
+// function and to a worker that may fail.
+fn mixed(a: i8, s: string, b: u64, c: f32, ok: bool, xs: Array<i64>, r: rune) -> string {
+    Task.yieldNow()
+    return "${a} ${s} ${b} ${c} ${ok} ${xs} ${r}"
+}
+fn half(x: f64) throws(Fault) -> f64 {
+    Task.yieldNow()
+    if (x < 0.0) { throw Fault.None }
+    return x / 2.0
+}
+fn numbers() {
+    print(await go mixed(-128, "s", 18446744073709551615, -0.5, true, [1, 2], '世'))
+    const scale = (x: f64, n: i8) => {
+        Task.yieldNow()
+        return x * (n as f64)
+    }
+    print(await go scale(1.5, -2))
+    for (x in [5.0, -5.0]) {
+        const task = go half(x)
+        try {
+            const value = await task
+            print(value)
+        } catch (e) { print("negative") }
+    }
+}
+numbers()

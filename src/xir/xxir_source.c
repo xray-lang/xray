@@ -1802,6 +1802,11 @@ static bool source_function_call(SourceContext *ctx,SourceNode *node,SourceName 
         source_direct_call_signature(ctx,node,target->index,&prepared,reference_before) &&
         source_hir_call_group(ctx,prepared.signature,call_op,prepared.values,value);
 }
+/* Records the value of a callee that a call evaluated apart from its object. */
+static bool source_callee_recorded(SourceContext *ctx, SourceNode *callee, SourceValue value) {
+    return source_query_expression(ctx, callee, value.type) &&
+        source_root_query_record(ctx, value.id, ctx->query.expression_count - 1, true);
+}
 #include "xxir_source_task_call.inc.c"
 #include "xxir_source_thread.inc.c"
 #include "xxir_source_iterator_call.inc.c"
@@ -2065,9 +2070,7 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
             if (xr_xir_type_is_nominal(&ctx->types, receiver.type)) {
                 SourceName *member_method = source_method_find(ctx, receiver.type, member.name);
                 if (member_method) return source_method_call(ctx, node, receiver, NULL, member_method, value);
-                if (!source_struct_get_value(ctx, callee, receiver, &indirect) ||
-                    !source_query_expression(ctx, callee, indirect.type) ||
-                    !source_root_query_record(ctx,indirect.id,ctx->query.expression_count - 1,true)) return false;
+                if (!source_struct_get_value(ctx, callee, receiver, &indirect) || !source_callee_recorded(ctx, callee, indirect)) return false;
                 indirect_ready = true;
             }
         }
@@ -2842,6 +2845,7 @@ static bool expression_structural_body(SourceContext *ctx, SourceNode *node, Sou
     case XR_HIR_NODE_COPY: return source_copy(ctx,node,context,value);
     case XR_HIR_NODE_MOVE: return source_move(ctx,node,value);
     case XR_HIR_NODE_CALL:
+        if (source_is_super_method_call(ctx, node)) return source_super_method(ctx, node, value);
         if (source_is_super_call(ctx, node)) return source_class_super(ctx, node, value);
         if (source_is_construction(ctx, node)) return source_construction(ctx, node, context, value);
         return source_call(ctx, node, context, value);
@@ -3837,6 +3841,9 @@ static bool capture_children(SourceCaptureScan *scan, SourceNode *node) {
         return true;
     }
     case XR_HIR_NODE_THIS: return capture_name(scan, "this", node);
+    case XR_HIR_NODE_CALL:
+        if (source_is_super_method_call(scan->ctx, node) && !capture_name(scan, "this", node)) return false;
+        break;
     case XR_HIR_NODE_REFERENCE:
         if (node->row.count) break;
         /* fallthrough */

@@ -1,0 +1,10 @@
+// The object of a started method goes to the task like an argument.
+class Counter {
+    n: i64
+    init(n: i64) { this.n = n }
+    add(k: i64) -> i64 { this.n += k
+        return this.n }
+}
+const counter = Counter(3)
+const task = go counter.add(1)
+print(await task)

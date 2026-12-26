@@ -364,8 +364,8 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
                 home && home->type && home->type<=image->type_count) {
                 const XrtValueImageType *array=&image->types[home->type-1];
                 if (array->kind==XRT_VALUE_ARRAY_INLINE) {
-                    if (!array->element || (array->element >= home->type &&
-                        !xrt_value_image_recursive_array_pair(image, home->type - 1))) return false;
+                    if (!array->element || !xrt_value_image_dependency(image, home->type - 1, array->element))
+                        return false;
                     const XrtValueImageType *element = &image->types[array->element-1];
                     if (element->alignment > *alignment) *alignment = element->alignment;
                     stride = element->size;
@@ -1569,8 +1569,6 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
                 const XrLirHomeBinding *actual=rbc_value_binding(caller->code,from);
                 if (!actual || actual->type!=binding->type || binding->parameter!=parameter+1) return XR_RBC_INVALID;
                 RbcValueOrigin origin = rbc_value_origin(caller, from);
-                if (invoke && caller->image->types[binding->type - 1].kind == XRT_VALUE_STRING &&
-                    (origin.activation != caller || origin.value != actual->source)) return XR_RBC_INVALID;
                 rbc_value_lend(stack,child,parameter,origin);
                 continue;
             }
@@ -2131,8 +2129,9 @@ static XrtManagedStatus rbc_select_arm(const XrRbcModule *module, XrRbcStack *st
     RbcValueActivation *activation, uint32_t value, XrtChannelI64SelectArm *arm) {
     const XrtValueImage *image = activation->image;
     const XrLirValueHome *home = rbc_value_home(activation->code, value);
-    if (!home || !rbc_select_arm_kind(image, home->type, &arm->kind)) return XRT_MANAGED_ARGUMENT;
-    if (arm->kind == XRT_SELECT_I64_RECEIVE || arm->kind == XRT_SELECT_STRING_RECEIVE) {
+    uint32_t end;
+    if (!home || !rbc_select_arm_kind(image, home->type, &arm->kind, &end)) return XRT_MANAGED_ARGUMENT;
+    if (arm->kind == XRT_SELECT_I64_RECEIVE || arm->kind == XRT_SELECT_OWNER_RECEIVE) {
         const XrtManagedHeader *endpoint = NULL;
         XrtManagedStatus status = rbc_value_header(activation, value, &endpoint);
         arm->endpoint = (XrtManagedHeader *)endpoint;
@@ -2143,10 +2142,14 @@ static XrtManagedStatus rbc_select_arm(const XrRbcModule *module, XrRbcStack *st
     if (status != XRT_MANAGED_OK) return status;
     const XrtValueImageSlot *fields = image->slots + image->types[home->type - 1].first_field;
     memcpy(&arm->endpoint, payload.address + fields[0].offset, sizeof(arm->endpoint));
-    if (arm->kind == XRT_SELECT_STRING_SEND)
-        memcpy(&arm->text, payload.address + fields[1].offset, sizeof(arm->text));
-    else if (arm->kind == XRT_SELECT_I64_SEND)
-        memcpy(&arm->value, payload.address + fields[1].offset, sizeof(arm->value));
+    if (arm->kind == XRT_SELECT_OWNER_SEND)
+        memcpy(&arm->owner, payload.address + fields[1].offset, sizeof(arm->owner));
+    else if (arm->kind == XRT_SELECT_I64_SEND) {
+        uint64_t bits = 0;
+        if (!rbc_state_scalar_load(image->types[fields[1].type - 1].kind, payload.address + fields[1].offset, &bits))
+            return XRT_MANAGED_ARGUMENT;
+        arm->value = (int64_t)bits;
+    }
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus rbc_channel_select(const XrRbcModule *module, XrRbcStack *stack,
@@ -2201,9 +2204,11 @@ static XrtManagedStatus rbc_channel_select(const XrRbcModule *module, XrRbcStack
         const XrtValueImageType *option = &image->types[field->type - 1];
         uint8_t *value = out.address + field->offset;
         value[option->nullable_tag] = 1;
-        if (image->types[option->nullable_element-1].kind == XRT_VALUE_STRING)
-            memcpy(value + option->nullable_payload, &answer.text, sizeof(answer.text));
-        else memcpy(value + option->nullable_payload, &answer.value, sizeof(answer.value));
+        const XrtValueKind kind = image->types[option->nullable_element - 1].kind;
+        if (!xrt_value_kind_is_scalar(kind))
+            memcpy(value + option->nullable_payload, &answer.owner, sizeof(answer.owner));
+        else if (!rbc_state_scalar_store(kind, (uint64_t)answer.value, value + option->nullable_payload))
+            return XRT_MANAGED_ARGUMENT;
     }
     return XRT_MANAGED_OK;
 }

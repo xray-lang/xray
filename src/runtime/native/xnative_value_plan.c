@@ -53,12 +53,11 @@ struct XrtValuePlan {
     XrtValuePlan **dependencies;
     XrtValuePlanSpec view;
     XrtHashLayout hash;
-    /* A recursive Array handle borrows its element plan from the group
-     * owner. The sum keeps the handle alive with the same reference count. */
-    XrtValuePlan *group_owner;
-    XrtValuePlan *group_array;
+    /* The plans of a group live and end together. The first one counts the
+     * references of all and lists the others in the order of their addition. */
+    XrtValuePlan *group_owner, *group_next, *group_tail;
     /* Only a last-release metadata owner uses these continuation fields. */
-    XrtValuePlan *retirement_parent;
+    XrtValuePlan *retirement_parent, *retirement_member;
     size_t retirement_next;
 };
 _Static_assert(sizeof(XrtValuePlan) % alignof(XrtValueSlotSpec) == 0 &&
@@ -78,7 +77,8 @@ static bool extent_add(size_t *bytes, size_t count, size_t stride) {
     *bytes += count * stride;
     return true;
 }
-static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes, size_t *dependencies) {
+/* An open handle leaves room for the contents that it names later. */
+static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, bool open, size_t *bytes, size_t *dependencies) {
     *bytes = sizeof(XrtValuePlan);
     *dependencies = 0;
     if (!extent_add(bytes, spec->owned_count, sizeof(size_t)) ||
@@ -89,9 +89,10 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes,
         !extent_add(dependencies, spec->field_count, 1) || !extent_add(dependencies, spec->capture_count, 1) ||
         !extent_add(dependencies, spec->signature.parameter_count, 1) ||
         !extent_add(dependencies, spec->nullable.element != NULL, 1) ||
-        !extent_add(dependencies, spec->signature.result != NULL, 1) ||
+        !extent_add(dependencies, open || spec->signature.result != NULL, 1) ||
         !extent_add(dependencies, spec->entry.signature != NULL, 1) ||
-        !extent_add(dependencies, spec->element != NULL, 1) || !extent_add(dependencies, spec->key != NULL, 1) ||
+        !extent_add(dependencies, open || spec->element != NULL, 1) ||
+        !extent_add(dependencies, open || spec->key != NULL, 1) ||
         !extent_add(dependencies, spec->class_parent != NULL, 1) ||
         !extent_add(bytes, *dependencies, sizeof(XrtValuePlan *))) return XRT_MANAGED_OVERFLOW;
     for (size_t i = 0; i < spec->field_count + spec->capture_count; ++i) {
@@ -153,12 +154,16 @@ static bool function_array(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element && xrt_value_spec_function(&spec->element->view);
 }
 
+static bool handle_array(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element && xrt_value_kind_is_handle(spec->element->view.kind);
+}
+
 static bool record_checked_array(const XrtValuePlanSpec *spec) {
     if (spec->kind == XRT_VALUE_ARRAY_BOOL || spec->kind == XRT_VALUE_ARRAY_F64 ||
         spec->kind == XRT_VALUE_ARRAY_STRING) return true;
     return record_inline_scalar_array(spec) || record_map_array(spec) || function_array(spec) ||
-        (spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
-        spec->element->view.json_scalar && spec->element->view.sum.variant_count == XR_XIR_JSON_ARM_COUNT);
+        handle_array(spec) || (spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
+            spec->element->view.json_scalar && spec->element->view.sum.variant_count == XR_XIR_JSON_ARM_COUNT);
 }
 
 /* An Array whose rows are structs, tuples, enums or objects. */
@@ -208,12 +213,12 @@ static bool plan_storage(const XrtValuePlanSpec *spec) {
 static bool scalar_optional(const XrtValuePlan *plan) {
     if (plan->view.kind != XRT_VALUE_NULLABLE) return false;
     plan = nullable_leaf(plan);
-    return xrt_value_kind_is_scalar(plan->view.kind);
+    return xrt_value_kind_is_scalar(plan->view.kind) || plan->view.kind == XRT_VALUE_FIXED_INT;
 }
 
 /* An enum or an optional enum. Its active arm says what it owns. */
 static bool enum_field(const XrtValuePlanSpec *spec) {
-    if (spec->kind == XRT_VALUE_NULLABLE && spec->nullable.element) spec = &spec->nullable.element->view;
+    while (spec->kind == XRT_VALUE_NULLABLE && spec->nullable.element) spec = &spec->nullable.element->view;
     return spec->kind == XRT_VALUE_SUM && !spec->json_scalar;
 }
 /* The plan of a struct announces these fields with a flag. A row that has one
@@ -411,11 +416,8 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
         return storage && !spec->class_parent && !spec->element->view.field_count;
     }
     const XrtValuePlanSpec *payload = &spec->element->view;
-    for (size_t i = 0; i < payload->field_count; ++i) {
-        const XrtValueSlotSpec *field = &payload->fields[i];
-        if (field->type->view.kind == XRT_VALUE_FIXED_INT || xrt_value_kind_is_task_array(field->type->view.kind))
-            return false;
-    }
+    for (size_t i = 0; i < payload->field_count; ++i)
+        if (xrt_value_kind_is_task_array(payload->fields[i].type->view.kind)) return false;
     if (!spec->class_parent) return true;
     const XrtValuePlanSpec *parent = &spec->class_parent->view;
     if (parent->kind != XRT_VALUE_CLASS || parent->class_storage || parent->element == spec->element) return false;
@@ -448,7 +450,7 @@ static uint32_t spec_owner_depth(const XrtValuePlanSpec *spec) {
         spec->nullable.element->owner_depth + 1 : spec->kind == XRT_VALUE_ENVIRONMENT ?
         slot_owner_depth(spec->captures, spec->capture_count) : slot_owner_depth(spec->fields, spec->field_count);
 }
-static bool sum_valid(const XrtValuePlanSpec *spec, const XrtValuePlan *backedge) {
+static bool sum_valid(const XrtValuePlanSpec *spec) {
     const XrtValueSumSpec *sum = &spec->sum;
     if (!sum->variants || !sum->variant_count || sum->tag_offset) return false;
     if (sum->tag_size != 0 && sum->tag_size != 1 && sum->tag_size != 2 && sum->tag_size != 4) return false;
@@ -462,7 +464,7 @@ static bool sum_valid(const XrtValuePlanSpec *spec, const XrtValuePlan *backedge
         size_t end = payload;
         for (size_t f = 0; f < variant.field_count; ++f) {
             const XrtValueSlotSpec *slot = &spec->fields[fields + f];
-            const XrtValuePlan *type = slot->type ? slot->type : backedge;
+            const XrtValuePlan *type = slot->type;
             if (!type || type->class_payload_only || slot->name || slot->name_length || slot->flags) return false;
             const XrtValuePlanSpec *child = &type->view;
             if (!child->size || !child->alignment ||
@@ -545,7 +547,7 @@ static bool json_scalar_sum_valid(const XrtValuePlanSpec *spec) {
     return true;
 }
 
-static bool spec_valid(const XrtValuePlanSpec *spec, bool recursive_array, const XrtValuePlan *backedge) {
+static bool spec_valid(const XrtValuePlanSpec *spec) {
     if (!spec->alignment || spec->alignment > XR_ALIGNMENT_LIMIT || (spec->alignment & (spec->alignment - 1)) ||
         spec->size % spec->alignment || !lease_valid(spec->code) ||
         (spec->dynamic_owners && spec->kind != XRT_VALUE_SUM && spec->kind != XRT_VALUE_NULLABLE &&
@@ -580,11 +582,10 @@ static bool spec_valid(const XrtValuePlanSpec *spec, bool recursive_array, const
             (i && offset < spec->owned_offsets[i - 1])) return false;
     }
     if (spec->kind == XRT_VALUE_ARRAY_INLINE && (!spec->element || spec->element->class_payload_only ||
-        !spec->element->view.size ||
-        (!recursive_array && !xrt_value_plan_inline_array_element(&spec->element->view)))) return false;
+        !spec->element->view.size || !xrt_value_plan_inline_array_element(&spec->element->view))) return false;
     if (spec->kind == XRT_VALUE_CLASS && !class_payload_valid(spec)) return false;
     if (spec->kind == XRT_VALUE_SUM)
-        return sum_valid(spec, backedge) && (!spec->json_scalar || json_scalar_sum_valid(spec));
+        return sum_valid(spec) && (!spec->json_scalar || json_scalar_sum_valid(spec));
     if (pointer_kind(spec->kind))
         return spec->size == sizeof(XrtManagedHeader *) && spec->alignment == alignof(XrtManagedHeader *) &&
             spec->owned_count == 1 && !spec->owned_offsets[0] &&
@@ -613,25 +614,38 @@ static char *copy_name(char **next, const char *name, size_t length) {
     *next += length;
     return result;
 }
+static XrtValuePlan *plan_reference_owner(XrtValuePlan *plan) {
+    return plan && plan->group_owner ? plan->group_owner : plan;
+}
+XR_FUNCDEF bool xrt_value_plan_retain(XrtValuePlan *plan) {
+    XrtValuePlan *owner = plan_reference_owner(plan);
+    return owner && xr_signed_rc_retain(&owner->references);
+}
 static bool dependency_take(XrtValuePlan *plan, const XrtValuePlan *dependency) {
-    if (!dependency || dependency->group_owner == plan || plan->group_owner == dependency) return true;
+    if (!dependency || plan_reference_owner((XrtValuePlan *)dependency) == plan_reference_owner(plan)) return true;
     if (!xrt_value_plan_retain((XrtValuePlan *)dependency)) return false;
     plan->dependencies[plan->dependency_count++] = (XrtValuePlan *)dependency;
     return true;
 }
-static bool copy_dependencies(XrtValuePlan *plan, char *names) {
+static void copy_names(XrtValuePlan *plan, char *names) {
     XrtValuePlanSpec *view = &plan->view;
     XrtValueSlotSpec *fields = (XrtValueSlotSpec *)view->fields, *captures = (XrtValueSlotSpec *)view->captures;
     for (size_t i = 0; i < view->field_count + view->capture_count; ++i) {
         XrtValueSlotSpec *slot = i < view->field_count ? &fields[i] : &captures[i - view->field_count];
         slot->name = copy_name(&names, slot->name, slot->name_length);
-        if (!dependency_take(plan, slot->type)) return false;
     }
     XrtValueParameterSpec *parameters = (XrtValueParameterSpec *)view->signature.parameters;
-    for (size_t i = 0; i < view->signature.parameter_count; ++i) {
+    for (size_t i = 0; i < view->signature.parameter_count; ++i)
         parameters[i].name = copy_name(&names, parameters[i].name, parameters[i].name_length);
-        if (!dependency_take(plan, parameters[i].type)) return false;
-    }
+}
+static bool take_dependencies(XrtValuePlan *plan) {
+    const XrtValuePlanSpec *view = &plan->view;
+    for (size_t i = 0; i < view->field_count; ++i)
+        if (!dependency_take(plan, view->fields[i].type)) return false;
+    for (size_t i = 0; i < view->capture_count; ++i)
+        if (!dependency_take(plan, view->captures[i].type)) return false;
+    for (size_t i = 0; i < view->signature.parameter_count; ++i)
+        if (!dependency_take(plan, view->signature.parameters[i].type)) return false;
     return dependency_take(plan, view->nullable.element) && dependency_take(plan, view->signature.result) &&
         dependency_take(plan, view->entry.signature) && dependency_take(plan, view->element) &&
         dependency_take(plan, view->key) &&
@@ -645,10 +659,10 @@ XR_UNUSED static bool plan_vectors_present(const XrtValuePlanSpec *spec) {
         ((spec->signature.parameter_count != 0) == (spec->signature.parameters != NULL));
 }
 
-/* Allocate receiving rows privately. Facts and references are installed only
- * after all views used in validation have been materialized. */
+/* Allocate a receiving row privately, with names of its own. Facts and
+ * references follow once the views that they depend on exist. */
 static XrtManagedStatus plan_allocate(XrtBillingOwner *billing, const XrtValuePlanSpec *spec,
-    size_t bytes, size_t dependencies, XrtValuePlan **empty, char **names) {
+    size_t bytes, size_t dependencies, XrtValuePlan **empty) {
     if (!xrt_billing_owner_retain(billing)) return XRT_MANAGED_REFCOUNT;
     if (spec->code.retain && !spec->code.retain(spec->code.context)) {
         xrt_billing_owner_drop(billing);
@@ -669,14 +683,15 @@ static XrtManagedStatus plan_allocate(XrtBillingOwner *billing, const XrtValuePl
     plan->holds_storage = false;
     plan->class_payload_only = false;
     plan->owner_depth = 0;
-    plan->group_owner = NULL;
-    plan->group_array = NULL;
+    plan->group_owner = plan->group_next = NULL;
+    plan->group_tail = plan;
     plan->billing = billing;
     plan->allocation_bytes = bytes;
     plan->dependency_count = 0;
     plan->view = *spec;
     plan->hash = (XrtHashLayout){0};
     plan->retirement_parent = NULL;
+    plan->retirement_member = plan;
     plan->retirement_next = 0;
     unsigned char *next = (unsigned char *)(plan + 1);
     if (spec->owned_count) memcpy(next, spec->owned_offsets, spec->owned_count * sizeof(size_t));
@@ -697,7 +712,7 @@ static XrtManagedStatus plan_allocate(XrtBillingOwner *billing, const XrtValuePl
     next += spec->signature.parameter_count * sizeof(XrtValueParameterSpec);
     plan->dependencies = dependencies ? (XrtValuePlan **)next : NULL;
     next += dependencies * sizeof(XrtValuePlan *);
-    *names = (char *)next;
+    copy_names(plan, (char *)next);
     *empty = plan;
     return XRT_MANAGED_OK;
 }
@@ -714,30 +729,8 @@ static void plan_facts(XrtValuePlan *plan) {
     hash_layout_fill(plan);
 }
 
-/* Covers the two reciprocal rows of a recursive group as well. Neither
- * temporary plan escapes. */
-XR_FUNCDEF bool xrt_value_plan_admits(const XrtValuePlanSpec *spec,
-    const XrtValuePlanSpec *array) {
-    if (!plan_vectors_present(spec)) return false;
-    if (!array) return spec_valid(spec, false, NULL);
-    if (!plan_vectors_present(array) || array->kind != XRT_VALUE_ARRAY_INLINE || array->element ||
-        spec->kind != XRT_VALUE_SUM || !spec->dynamic_owners || spec->json_scalar ||
-        !spec->field_count) return false;
-    size_t variants = spec->sum.variant_count;
-    if (!variants || spec->sum.tag_size != (variants == 1 ? 0u : variants <= 256 ? 1u : variants <= 65536 ? 2u : 4u))
-        return false;
-    XrtValuePlan sum = {.view=*spec}, handle = {.view=*array};
-    handle.view.element = &sum;
-    if (!spec_valid(&handle.view, true, NULL)) return false;
-    bool recursive = false;
-    for (size_t n = 0; n < spec->field_count; ++n) {
-        const XrtValuePlan *field = spec->fields[n].type;
-        if (!field) recursive = true;
-        else if (!xrt_value_array_sum_field(field->view.kind) &&
-            !class_reference_array(&field->view) &&
-            (field->view.kind != XRT_VALUE_CLASS || field->view.class_storage)) return false;
-    }
-    return recursive && spec_valid(spec, false, &handle);
+XR_FUNCDEF bool xrt_value_plan_admits(const XrtValuePlanSpec *spec) {
+    return plan_vectors_present(spec) && spec_valid(spec);
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *billing, const XrtValuePlanSpec *spec, XrtValuePlan **empty) {
@@ -745,85 +738,82 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *billing, const X
     XRT_PROVEN(billing && empty && !*empty && plan_vectors_present(spec),
         "a value plan spec lists exactly its declared tables");
     size_t bytes = 0, dependencies = 0;
-    XrtManagedStatus status = plan_extent(spec, &bytes, &dependencies);
+    XrtManagedStatus status = plan_extent(spec, false, &bytes, &dependencies);
     if (status != XRT_MANAGED_OK) return status;
-    XRT_PROVEN(spec_valid(spec, false, NULL), "a value plan spec describes one valid layout");
+    XRT_PROVEN(spec_valid(spec), "a value plan spec describes one valid layout");
     if (spec_owner_depth(spec) > XRT_VALUE_OWNER_DEPTH_LIMIT) return XRT_MANAGED_LIMIT;
     XrtValuePlan *plan = NULL;
-    char *names = NULL;
-    status = plan_allocate(billing, spec, bytes, dependencies, &plan, &names);
+    status = plan_allocate(billing, spec, bytes, dependencies, &plan);
     if (status != XRT_MANAGED_OK) return status;
     plan_facts(plan);
-    if (!copy_dependencies(plan, names)) { xrt_value_plan_drop(plan); return XRT_MANAGED_REFCOUNT; }
+    if (!take_dependencies(plan)) { xrt_value_plan_drop(plan); return XRT_MANAGED_REFCOUNT; }
     XR_CHECK(plan->dependency_count == dependencies, "every ordinary receiving edge owns one reference");
     *empty = plan;
     return XRT_MANAGED_OK;
 }
 
-static XrtValuePlan *plan_reference_owner(XrtValuePlan *plan) {
-    return plan && plan->group_owner ? plan->group_owner : plan;
-}
-
-XR_FUNCDEF bool xrt_value_plan_retain(XrtValuePlan *plan) {
-    XrtValuePlan *owner = plan_reference_owner(plan);
-    return owner && xr_signed_rc_retain(&owner->references);
-}
-
-/* Admit a single finite layout cycle through a pointer-sized Array handle.
- * A null field plan names that handle within this private construction only. */
-XR_FUNCDEF XrtManagedStatus xrt_value_plan_recursive_array_sum_new(XrtBillingOwner *billing,
-    const XrtValuePlanSpec *spec, const XrtValuePlanSpec *array_spec,
-    XrtValuePlan **empty_sum, XrtValuePlan **empty_array) {
-    /* Recursive groups come from compiled code or verified bytecode images. */
-    XRT_PROVEN(billing && empty_sum && empty_array && empty_sum != empty_array && !*empty_sum && !*empty_array &&
-        plan_vectors_present(spec) && spec->kind == XRT_VALUE_SUM && spec->dynamic_owners &&
-        !spec->json_scalar && !spec->owned_count && !spec->code.context && !spec->code.retain && !spec->code.drop &&
-        plan_vectors_present(array_spec) && array_spec->kind == XRT_VALUE_ARRAY_INLINE && !array_spec->element &&
-        !array_spec->field_count && !array_spec->capture_count && !array_spec->signature.parameter_count &&
-        !array_spec->sum.variant_count && !array_spec->code.context && !array_spec->code.retain &&
-        !array_spec->code.drop, "a recursive group pairs one owning sum with its handle-free Array");
-    size_t variants = spec->sum.variant_count;
-    size_t tag_size = variants == 1 ? 0 : variants <= 256 ? 1 : variants <= 65536 ? 2 : 4;
-    XRT_PROVEN(variants && variants <= UINT32_MAX && spec->sum.tag_size == tag_size,
-        "a recursive sum has variants and the tag width they need");
-    (void)tag_size;
+XR_FUNCDEF XrtManagedStatus xrt_value_plan_group_add(XrtBillingOwner *billing, const XrtValuePlanSpec *spec,
+    XrtValuePlan *first, XrtValuePlan **empty) {
+    XRT_PROVEN(billing && empty && !*empty && plan_vectors_present(spec) && !(first && first->group_owner),
+        "a member of a group lists exactly its declared tables and names the first member");
     size_t bytes = 0, dependencies = 0;
-    XrtManagedStatus status = plan_extent(spec, &bytes, &dependencies);
+    XrtManagedStatus status = plan_extent(spec, xrt_value_kind_defers_contents(spec->kind), &bytes, &dependencies);
     if (status != XRT_MANAGED_OK) return status;
-    size_t backedges = 0;
-    for (size_t n = 0; n < spec->field_count; ++n) {
-        const XrtValuePlan *field = spec->fields[n].type;
-        if (!field) ++backedges;
-        else XRT_PROVEN(xrt_value_array_sum_field(field->view.kind) ||
-            class_reference_array(&field->view) ||
-            (field->view.kind == XRT_VALUE_CLASS && !field->view.class_storage),
-            "a recursive sum field has an admitted family");
+    if (first && !xrt_value_plan_retain(first)) return XRT_MANAGED_REFCOUNT;
+    XrtValuePlan *plan = NULL;
+    status = plan_allocate(billing, spec, bytes, dependencies, &plan);
+    if (status != XRT_MANAGED_OK) {
+        xrt_value_plan_drop(first);
+        return status;
     }
-    XRT_PROVEN(backedges, "a recursive sum refers back to its Array at least once");
-    XrtValuePlan *sum = NULL, *array = NULL;
-    char *names = NULL, *array_names = NULL;
-    status = plan_allocate(billing, spec, bytes, dependencies, &sum, &names);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtValuePlanSpec handle = *array_spec;
-    handle.element = sum;
-    XRT_PROVEN(spec_valid(&handle, true, NULL), "the recursive Array handle describes one valid layout");
-    status = plan_extent(&handle, &bytes, &dependencies);
-    if (status == XRT_MANAGED_OK) status = plan_allocate(billing, &handle, bytes, dependencies, &array, &array_names);
-    if (status == XRT_MANAGED_OK) {
-        sum->group_array = array;
-        array->group_owner = sum;
-        XrtValueSlotSpec *fields = (XrtValueSlotSpec *)sum->view.fields;
-        for (size_t n = 0; n < sum->view.field_count; ++n) if (!fields[n].type) fields[n].type = array;
-        XRT_PROVEN(spec_valid(&sum->view, false, NULL), "the closed recursive sum describes one valid layout");
-        plan_facts(array);
-        plan_facts(sum);
-        if (sum->owner_depth > XRT_VALUE_OWNER_DEPTH_LIMIT) status = XRT_MANAGED_LIMIT;
-        else if (!copy_dependencies(sum, names)) status = XRT_MANAGED_REFCOUNT;
+    if (first) {
+        plan->group_owner = first;
+        first->group_tail = first->group_tail->group_next = plan;
     }
-    if (status != XRT_MANAGED_OK) { xrt_value_plan_drop(sum); return status; }
-    XR_CHECK(xrt_value_plan_retain(array), "the completed group publishes two references");
-    *empty_sum = sum;
-    *empty_array = array;
+    *empty = plan;
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNCDEF void xrt_value_plan_group_complete(XrtValuePlan *plan, const XrtValuePlanSpec *spec) {
+    XrtValuePlanSpec *view = &plan->view;
+    XRT_PROVEN(xrt_value_kind_defers_contents(view->kind) && spec->kind == view->kind &&
+        spec->signature.parameter_count == view->signature.parameter_count, "a handle completes its own description");
+    view->element = spec->element;
+    view->key = spec->key;
+    view->signature.result = spec->signature.result;
+    XrtValueParameterSpec *parameters = (XrtValueParameterSpec *)view->signature.parameters;
+    for (size_t i = 0; i < view->signature.parameter_count; ++i)
+        parameters[i].type = spec->signature.parameters[i].type;
+}
+
+/* A handle that names everything it holds. */
+static bool handle_complete(const XrtValuePlanSpec *spec) {
+    for (size_t i = 0; i < spec->signature.parameter_count; ++i)
+        if (!spec->signature.parameters[i].type) return false;
+    return spec->kind == XRT_VALUE_FUNCTION ? spec->signature.result != NULL :
+        spec->element && (spec->kind != XRT_VALUE_MAP || spec->key);
+}
+
+/* What a handle holds decides only facts about the handle itself. So the
+ * members with their contents inside come first, each after those that it
+ * contains, and then the handles. */
+XR_FUNCDEF XrtManagedStatus xrt_value_plan_group_seal(XrtValuePlan *first) {
+    XRT_PROVEN(first && !first->group_owner, "a group is sealed through its first member");
+    for (XrtValuePlan *plan = first; plan; plan = plan->group_next) {
+        if (!xrt_value_kind_defers_contents(plan->view.kind)) continue;
+        if (!handle_complete(&plan->view)) return XRT_MANAGED_ARGUMENT;
+        plan->checked_leaf_owners = plan_has_checked_leaf_owners(&plan->view);
+        plan->holds_storage = plan_storage(&plan->view);
+    }
+    for (int handles = 0; handles < 2; ++handles)
+        for (XrtValuePlan *plan = first; plan; plan = plan->group_next) {
+            if (xrt_value_kind_defers_contents(plan->view.kind) != handles) continue;
+            if (!spec_valid(&plan->view)) return XRT_MANAGED_ARGUMENT;
+            plan_facts(plan);
+            if (plan->owner_depth > XRT_VALUE_OWNER_DEPTH_LIMIT) return XRT_MANAGED_LIMIT;
+        }
+    for (XrtValuePlan *plan = first; plan; plan = plan->group_next)
+        if (!take_dependencies(plan)) return XRT_MANAGED_REFCOUNT;
     return XRT_MANAGED_OK;
 }
 static bool plan_last(XrtValuePlan *plan) {
@@ -836,26 +826,27 @@ XR_FUNCDEF void xrt_value_plan_drop(XrtValuePlan *plan) {
     if (!plan || !plan_last(plan)) return;
     XrtValuePlan *current = plan;
     while (current) {
-        if (current->retirement_next < current->dependency_count) {
-            XrtValuePlan *child = plan_reference_owner(current->dependencies[current->retirement_next++]);
+        XrtValuePlan *member = current->retirement_member;
+        if (!member) {
+            XrtValuePlan *parent = current->retirement_parent;
+            for (member = current; member;) {
+                XrtValuePlan *next = member->group_next;
+                XrtBillingOwner *billing = member->billing;
+                XrtManagedLease code = member->view.code;
+                xrt_managed_metadata_free(billing, member, member->allocation_bytes);
+                if (code.drop) code.drop(code.context);
+                xrt_billing_owner_drop(billing);
+                member = next;
+            }
+            current = parent;
+        } else if (member->retirement_next < member->dependency_count) {
+            XrtValuePlan *child = plan_reference_owner(member->dependencies[member->retirement_next++]);
             if (plan_last(child)) {
                 child->retirement_parent = current;
                 current = child;
             }
         } else {
-            XrtValuePlan *parent = current->retirement_parent;
-            XrtBillingOwner *billing = current->billing;
-            XrtManagedLease code = current->view.code;
-            size_t bytes = current->allocation_bytes;
-            if (current->group_array) {
-                XrtValuePlan *array = current->group_array;
-                xrt_managed_metadata_free(billing, array, array->allocation_bytes);
-                xrt_billing_owner_drop(billing);
-            }
-            xrt_managed_metadata_free(billing, current, bytes);
-            if (code.drop) code.drop(code.context);
-            xrt_billing_owner_drop(billing);
-            current = parent;
+            current->retirement_member = member->group_next;
         }
     }
 }
@@ -877,8 +868,9 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *plan, XrtVal
     *view = plan->view;
     return XRT_MANAGED_OK;
 }
-XR_FUNCDEF bool xrt_value_plan_is_recursive_array_sum(const XrtValuePlan *plan) {
-    return plan && plan->group_array;
+XR_FUNCDEF const XrtValuePlan *xrt_value_plan_group(const XrtValuePlan *plan) {
+    if (!plan) return NULL;
+    return plan->group_owner ? plan->group_owner : plan->group_next ? plan : NULL;
 }
 XR_FUNCDEF bool xrt_value_plan_fixed_record(const XrtValuePlan *plan, XrtValuePlanSpec *view) {
     return xrt_value_plan_view(plan, view) == XRT_MANAGED_OK && view->kind == XRT_VALUE_RECORD &&
@@ -1402,9 +1394,6 @@ static const XrtValueSlotSpec *dynamic_owner_slots(const XrtValuePlanSpec *view,
 static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payload, OwnerCheck check) {
     const bool live = check != OWNER_CHECK_TAGS;
     const XrtValuePlanSpec *view = &plan->view;
-    if (live && plan->group_owner)
-        return owner_lent(payload_child(payload, 0), check) ||
-            xrt_array_backing_inline_matches(payload_child(payload, 0), view->element);
     if (live && view->json_scalar) return xrt_value_json_input_valid(plan, payload);
     if (!view->dynamic_owners) return true;
     if (view->kind == XRT_VALUE_NULLABLE) {
@@ -1452,15 +1441,8 @@ static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payl
         const bool leaf = live && !(pointer_kind(child->view.kind) && owner_lent(payload_child(inner, 0), check));
         if (leaf && child->view.kind == XRT_VALUE_CLASS &&
             !xrt_class_backing_assignable(payload_child(inner, 0), child)) return false;
-        if (leaf && plan->group_array) {
-            XrtValueKind kind = child->view.kind;
-            if (kind == XRT_VALUE_STRING && !xrt_backing_string_matches(payload_child(inner, 0))) return false;
-            if (xrt_value_kind_is_scalar_array(kind) &&
-                !xrt_backing_array_matches(payload_child(inner, 0), xrt_backing_array_kind_from_value(kind))) return false;
-            if (class_reference_array(&child->view) &&
-                !xrt_array_backing_inline_matches(payload_child(inner, 0), child->view.element)) return false;
-        } else if (leaf && child->view.kind == XRT_VALUE_ARRAY_STRING &&
-            !xrt_backing_array_matches(payload_child(inner, 0), XRT_BACKING_ARRAY_STRING)) return false;
+        if (leaf && (child->view.kind == XRT_VALUE_ARRAY_STRING || child->view.kind == XRT_VALUE_ARRAY_INLINE) &&
+            !class_leaf_matches(child, payload_child(inner, 0), false)) return false;
         /* Validate exact backing plans for the selected sum arm. */
         if (live && child->checked_leaf_owners && !aggregate_owners_match(child, inner, false, check)) return false;
     }

@@ -240,7 +240,7 @@ static bool lir_signature_matches(const XrLirModule *m, const XrLirFunctionData 
         return false;
     for (uint32_t i = 0; i < count; ++i) {
         const XrLirValueData *actual = &f->values[v->operands[i] - 1];
-        if (parameters[i] == XR_LIR_I64_REF && v->op == XR_LIR_CALL &&
+        if (parameters[i] == XR_LIR_I64_REF && (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) &&
             (actual->type == XR_LIR_I64_CELL || (actual->type == XR_LIR_STATE_REF &&
                 actual->state_reference.payload == XR_LIR_I64 && actual->state_reference.mutable))) continue;
         if (actual->type != parameters[i] && !xr_lir_callable_accepts(m, parameters[i], actual->type))
@@ -366,11 +366,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 shape.kind != XR_LIR_TYPE_TUPLE || xr_lir_aggregate_fields(m, v->type, &fields, &count) != XR_LIR_OK ||
                 count != arms + 1 || fields[0].type != XR_LIR_I64) return false;
             for (uint32_t i = 0; i < arms; ++i) {
-                XrLirChannelArm arm = xr_lir_channel_select_arm(m, f->values[v->operands[i] - 1].type);
-                XrLirType element = arm >= XR_LIR_SELECT_STRING_RECEIVE ? XR_LIR_STRING : XR_LIR_I64;
-                if (!arm || xr_lir_type_view(m, fields[i + 1].type, &shape) != XR_LIR_OK ||
-                    shape.kind != XR_LIR_TYPE_NULLABLE ||
-                    shape.element != element) return false;
+                const XrLirSelectArm arm = xr_lir_channel_select_arm(m, f->values[v->operands[i] - 1].type);
+                if (!arm.kind || xr_lir_type_view(m, fields[i + 1].type, &shape) != XR_LIR_OK ||
+                    shape.kind != XR_LIR_TYPE_NULLABLE || shape.element != arm.message ||
+                    xr_lir_nullable_array_element(m, fields[i + 1].type) != arm.array_element) return false;
             }
             return !timed || f->values[v->operands[arms] - 1].type == XR_LIR_I64;
         }
@@ -1366,7 +1365,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (xr_lir_net_argument_storage(m, actual->type) &&
                 ((v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) ||
                  (xr_lir_spawn_facts(v) & ~(uint32_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN)))) goto invalid;
-            if (actual->type == XR_LIR_I64) continue;
+            if (xr_lir_task_word_argument(actual->type)) continue;
             if (!mixed_parameters) goto invalid;
             if (xr_lir_task_callable_argument(m, actual->type)) {
                 XrLirCallableType signature;

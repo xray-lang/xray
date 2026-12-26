@@ -24,7 +24,6 @@ basic/byte_slice_fill_owner	stale-source	E0380: a value of this type has no such
 basic/byte_slice_get_unchecked	stale-source	E0380: a value of this type has no such member: `get`
 basic/byte_slice_mutation_owner	stale-source	E0353: only a MutSlice can be written through an index
 basic/class_set_u8_fields	stale-source	this form of method declaration is not supported
-basic/class_string_fields	stale-source	super.method() is not supported yet
 basic/comptime_block_struct_value	stale-source	E0352: this value has another type than this place needs
 basic/constructor_super_ref_out_call_plan	stale-source	this form of constructor parameter is not supported
 basic/defer_block_scope	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `BlockErr`)
