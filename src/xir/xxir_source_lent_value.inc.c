@@ -368,8 +368,20 @@ static bool source_large_refused(SourceContext *ctx, const XrHirLent *place, Sou
     return source_fail_at(ctx, (int)at.line, (int)at.column, XR_XIR_BAD_TYPE, message);
 }
 
-static bool source_copied_freely(SourceContext *ctx, const XrHirLent *place, XrHirId value, SourceKeeper keeper, XrXirType type) {
-    return xr_xir_type_inline_bytes(&ctx->types, type) <= XR_XIR_COPY_BYTES ||
+/* Whether the bytes of a value ask for a word before it is copied. A spread
+ * copies the parts of a tuple, so each of them counts alone. The elements that
+ * it takes out of a container do not count, as in any copy of a container. */
+static bool source_type_is_large(SourceContext *ctx, XrXirType type, bool elements) {
+    const XrXirTypeNode *node = elements ? xr_xir_type_node(&ctx->types, type) : NULL;
+    if (!elements) return xr_xir_type_inline_bytes(&ctx->types, type) > XR_XIR_COPY_BYTES;
+    for (uint32_t i = 0; node && node->kind == XR_XIR_TYPE_TUPLE && i < node->parameter_count; ++i)
+        if (xr_xir_type_inline_bytes(&ctx->types, node->parameters[i].type) > XR_XIR_COPY_BYTES) return true;
+    return false;
+}
+
+static bool source_copied_freely(SourceContext *ctx, const XrHirLent *place, XrHirId value, SourceKeeper keeper, XrXirType type,
+    bool elements) {
+    return !source_type_is_large(ctx, type, elements) ||
         source_large_refused(ctx, place, keeper, type, place->value == value);
 }
 
@@ -386,7 +398,7 @@ static bool source_handed_over(SourceContext *ctx, const SourceNode *argument, X
     /* A number that becomes a JSON value on the way holds no container. */
     if (!source_known_type(ctx, (const SourceNode *)&view->nodes[place.value - 1], &known)) return false;
     if (!source_type_has_container(ctx, type, 0) || (known.present && !source_type_has_container(ctx, known.type, 0)))
-        return source_copied_freely(ctx, &place, value, SOURCE_KEEPER_TAKER, known.present ? known.type : type);
+        return source_copied_freely(ctx, &place, value, SOURCE_KEEPER_TAKER, known.present ? known.type : type, false);
     if (known.present) type = known.type;
     if (xr_hir_tree_lent(view, place.value, &lent)) return source_lent_refused(ctx, &lent, SOURCE_KEEPER_TAKER, type);
     return source_second_refused(ctx, &place, SOURCE_KEEPER_TAKER, type);
@@ -417,7 +429,8 @@ static void source_enter_around(SourceContext *ctx, XrHirId node, XrXirType type
     }
 }
 
-/* `elements` asks for what a spread takes out of the value. */
+/* `elements` asks for what a spread takes out of the value. Those of a container
+ * can always be copied, and a tuple stands alone when a part of it does. */
 static bool source_lent_free(SourceContext *ctx, XrHirId value, SourceKeeper keeper, bool elements) {
     const XrHirTreeView *view = &ctx->tree->view;
     XrHirLent lent, place;
@@ -428,17 +441,17 @@ static bool source_lent_free(SourceContext *ctx, XrHirId value, SourceKeeper kee
         if (!(keeper == SOURCE_KEEPER_RESULT ? xr_hir_tree_left(view, value, &place) : xr_hir_tree_placed(view, value, &place)))
             return true;
         if (!source_known_type(ctx, (const SourceNode *)&view->nodes[place.value - 1], &known)) return false;
-        if (!known.present || elements || place.parts) return true;
+        if (!known.present || place.parts) return true;
         source_enter_around(ctx, value, known.type);
         return source_type_stands_alone(ctx, known.type) ? source_second_refused(ctx, &place, keeper, known.type) :
-            source_copied_freely(ctx, &place, value, keeper, known.type);
+            source_copied_freely(ctx, &place, value, keeper, known.type, elements);
     }
     if (!source_known_type(ctx, (const SourceNode *)&view->nodes[lent.value - 1], &known)) return false;
     if (!known.present) return true;
     source_enter_around(ctx, value, known.type);
     if (source_lent_type(ctx, known.type, elements || lent.parts ? SOURCE_LENT_ELEMENTS : SOURCE_LENT_WHOLE))
         return source_lent_refused(ctx, &lent, keeper, known.type);
-    return elements || lent.parts || source_copied_freely(ctx, &lent, value, keeper, known.type);
+    return lent.parts || source_copied_freely(ctx, &lent, value, keeper, known.type, elements);
 }
 
 /* A struct literal takes the fields that it does not name from the spread. */

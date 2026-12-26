@@ -1,0 +1,64 @@
+// A tuple that is spread into a new one gives its parts away with `move`, and a
+// `copy` or a new tuple needs nothing else. Small parts are free to take.
+move struct Handle { id: i64
+    log: Array<string> }
+struct Block { cells: [i64; 17] }
+fn handle(id: i64) -> Handle { return Handle{id: id, log: ["made ${id}"]} }
+fn block(cell: i64) -> Block { return Block{cells: [cell; 17]} }
+fn pair(id: i64) -> (Handle, i64) { return (handle(id), id) }
+
+fn moved() -> string {
+    const first = pair(1)
+    const both = (...(move first), 3)
+    return "${both[0].log} ${both[1]} ${both[2]}"
+}
+fn fromTemporaries() -> i64 {
+    const both = (...pair(2), ...(handle(3), 4))
+    return both[0].id + both[1] + both[2].id + both[3]
+}
+fn chosen(some: bool) -> i64 {
+    const first = pair(5)
+    const both = (...(some ? move first : pair(6)), 7)
+    return both[0].id
+}
+fn generic<T>(value: move T) -> (T, i64, i64) {
+    const first = (move value, 8)
+    return (...(move first), 9)
+}
+fn doubled<T: Copyable>(value: move T) -> (T, i64, T, i64) {
+    const first = (move value, 10)
+    return (...(copy first), ...(move first))
+}
+fn large() -> i64 {
+    const first = (block(11), 12)
+    const second = (...(copy first), 13)
+    const third = (...(move first), 14)
+    return second[0].cells[0] + third[0].cells[0]
+}
+fn containers() -> string {
+    var list = [1]
+    const first = (list, "a")
+    const both = (...first, 15)
+    list.push(2)
+    return "${list} ${first} ${both}"
+}
+fn arrays() -> string {
+    var blocks = [[16], [17]]
+    const more = [...blocks, [18]]
+    blocks[0].push(0)
+    return "${blocks} ${more}"
+}
+fn many() -> i64 {
+    const first = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+    const more = (...first, 18)
+    return more[0] + first[16] + more[17]
+}
+
+fn main() {
+    print(moved(), fromTemporaries(), chosen(true), chosen(false))
+    const kept = generic(handle(19))
+    print(kept[0].id, kept[1], kept[2], generic("b"))
+    print(doubled([20]), large(), containers(), arrays(), many())
+}
+
+main()

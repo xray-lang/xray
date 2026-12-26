@@ -1,0 +1,22 @@
+--> 10:22 E0397
+`pair` still has this value after this and a `Handle` cannot be copied; write `move pair` to give it away
+--> 14:22 E0397
+`pair` still has this value after this and a `Handle` cannot be copied; write `move pair` to give it away
+--> 17:74 E0397
+`pair` still has this value after this and a `Handle` cannot be copied; write `move pair` to give it away
+--> 20:22 E0397
+`pair` still has this value after this and a `Handle` cannot be copied; write `(move pair)!` to give it away
+--> 25:30 E0397
+`pair` still has this value after this and a `Handle` cannot be copied; write `move pair` to give it away
+--> 30:22 E0397
+this value stays where it is and a `Handle` cannot be copied; use `exchange` to leave another value there
+--> 34:22 E0397
+this value stays where it is and a `Handle` cannot be copied; use `exchange` to leave another value there
+--> 38:22 E0397
+`top` does not belong to this function alone and a `Handle` cannot be copied
+--> 43:28 E0397
+`pair` still has this value while the task runs and a `Handle` cannot be copied; write `move` and declare the parameter of the task `move`
+--> 48:16 E0397
+`pair` still has this value after this; write `move` to give it away, or `copy` to keep it
+--> 52:16 E0397
+`pair` still has this value after this; write `move` to give it away, or `copy` to keep it

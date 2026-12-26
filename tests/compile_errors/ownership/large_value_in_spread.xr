@@ -1,0 +1,25 @@
+// A spread copies every part of a tuple, so a part of more than 128 bytes needs
+// a word there. The bytes of the whole tuple do not count.
+struct Block { cells: [i64; 17] }
+fn fresh() -> Block { return Block{cells: [1; 17]} }
+
+fn own() -> i64 {
+    const pair = (fresh(), 2)
+    const both = (...pair, 3)
+    return both[0].cells[0] + pair[0].cells[0]
+}
+fn borrowed(pair: (Block, i64)) -> i64 {
+    const both = (...pair, 3)
+    return both[0].cells[0]
+}
+fn inside() -> i64 {
+    const deep = ((fresh(), 1), 2)
+    const both = (...deep, 3)
+    return both[1]
+}
+fn small() -> i64 {
+    const many = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
+    const more = (...many, 18)
+    return more[17]
+}
+print(own(), small())
