@@ -35,6 +35,10 @@
 #define XR_RBC_JUMP_MIN (-8388608)
 #define XR_RBC_JUMP_MAX 8388607
 
+/* The width of the integer that a conversion makes, 8, 16, 32 or 64, has this
+ * bit as well when the integer is signed. */
+#define XR_RBC_SIGNED_INTEGER 1u
+
 // A zero operand in a format is reserved and must be encoded as zero.
 #define XR_RBC_OPS(X)                                                                              \
     X(MOV, AB)                                                                                     \
@@ -78,7 +82,7 @@
     X(FGT, ABC)                                                                                    \
     X(FGE, ABC)                                                                                    \
     X(ITOF, AB)                                                                                     \
-    X(FTOI, AB)                                                                                     \
+    X(FTOI, ABS8)                                                                                   \
     X(ADDI, ABS8)                                                                                  \
     X(SUBI, ABS8)                                                                                  \
     X(LTI, ASBX)                                                                                   \

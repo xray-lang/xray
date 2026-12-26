@@ -227,7 +227,7 @@ set_tests_properties(f64_text_native PROPERTIES LABELS "unit;vm;lir;native;owner
 add_test(NAME f64_i64_native COMMAND ${XRAY_PYTHON} -X utf8
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_f64_i64_native.py
     --bit-driver $<TARGET_FILE:test_native_f64_i64_conversion>
-    --driver $<TARGET_FILE:lir_pipeline_eval> --source-driver $<TARGET_FILE:lir_c_run>
+    --driver $<TARGET_FILE:lir_pipeline_eval>
     --compiler "${CMAKE_C_COMPILER}" --cxx-compiler "${CMAKE_CXX_COMPILER}" --kind "${skeleton_provider_kind}"
     --source-root ${CMAKE_CURRENT_SOURCE_DIR} --include ${CMAKE_CURRENT_SOURCE_DIR}/include
     --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}

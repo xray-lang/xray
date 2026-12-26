@@ -109,8 +109,6 @@ KNOWN_DEFECTS = (
     Known("a conditional expression is refused between `?` and `:`",
           "fn f(a: bool, b: bool) -> i64 { return a ? b ? 1 : 2 : 3 }\nprint(f(true, false))\n", Outcome("ok", "", b"2\n"),
           "refused", "expected ':' in ternary expression"),
-    Known("a cast of f64 to itself has no implementation",
-          "print(1.5 as f64)\n", Outcome("ok", "", b"1.5\n"), "both-wrong", "has no admitted bytecode implementation: fcast"),
     Known("a closure cannot read a `ref` parameter of the function around it",
           "fn f(v: ref i64) { print([1].map((a) => a + v)) }\nvar n = 3\nf(ref n)\n", Outcome("ok", "", b"[4]\n"),
           "refused", "instruction type or signature mismatch"),

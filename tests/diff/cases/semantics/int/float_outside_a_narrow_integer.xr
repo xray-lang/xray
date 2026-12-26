@@ -1,0 +1,7 @@
+// death: E0422
+// What is left without the fraction has to be a value of the integer type.
+fn level(x: f64) -> u8 { return x as u8 }
+
+print(level(255.99))
+print(level(-0.99))
+print(level(256.0))

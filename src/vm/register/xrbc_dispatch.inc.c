@@ -364,7 +364,8 @@ XR_RBC_CASE(RUNE_IS_WHITESPACE) {
 }
 XR_RBC_CASE(FTOI) {
     uint64_t source = XR_RBC_REG(XR_RBC_B());
-    XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_f64_to_i64(xrt_exec_current(), source, XR_RBC_SOURCE());
+    XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_f64_to_integer(xrt_exec_current(), source,
+        XR_RBC_C() & ~XR_RBC_SIGNED_INTEGER, XR_RBC_C() & XR_RBC_SIGNED_INTEGER, XR_RBC_SOURCE());
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(DIV)

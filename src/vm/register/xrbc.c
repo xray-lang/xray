@@ -595,6 +595,11 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_ADDI: case XR_RBC_SUBI: case XR_RBC_MULI: case XR_RBC_REMI:
         if (a >= registers || b >= registers) return false;
         break;
+    case XR_RBC_FTOI: {
+        const uint32_t width = c & ~XR_RBC_SIGNED_INTEGER;
+        if (a >= registers || b >= registers || (width != 8 && width != 16 && width != 32 && width != 64)) return false;
+        break;
+    }
     case XR_RBC_ZEXT: case XR_RBC_SEXT:
         if (a >= registers || b >= registers || (c != 8 && c != 16 && c != 32)) return false;
         break;
@@ -606,7 +611,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_F32_NEG:
     case XR_RBC_I64_TO_F32: case XR_RBC_U64_TO_F32: case XR_RBC_U64_TO_F64:
     case XR_RBC_F64_TO_F32:
-    case XR_RBC_ITOF: case XR_RBC_FTOI: case XR_RBC_RUNE_FROM_I64:
+    case XR_RBC_ITOF: case XR_RBC_RUNE_FROM_I64:
     case XR_RBC_RUNE_IS_LETTER:
     case XR_RBC_RUNE_IS_NUMBER:
     case XR_RBC_RUNE_IS_ALPHANUMERIC:

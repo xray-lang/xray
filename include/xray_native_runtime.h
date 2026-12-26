@@ -126,11 +126,12 @@ XRAY_API uint64_t xrt_f64_divide(uint64_t left, uint64_t right);
 // equal; any quiet or signaling NaN operand is unordered.
 XRAY_API int32_t xrt_f64_compare(uint64_t left, uint64_t right);
 // Integer conversion uses that same default environment. Conversion to binary64
-// rounds to nearest with ties to even. Conversion to integer truncates toward
-// zero. NaN, infinity and out-of-range inputs terminate the active execution
-// with numeric conversion panic 422.
+// rounds to nearest with ties to even. Conversion to an integer of 8, 16, 32 or
+// 64 bits truncates toward zero, and the result has the bits of an unsigned
+// value of 64 bits. NaN, infinity and out-of-range inputs terminate the active
+// execution with numeric conversion panic 422.
 XRAY_API uint64_t xrt_i64_to_f64(int64_t value);
-XRAY_API int64_t xrt_f64_to_i64(XrtExec *exec, uint64_t bits, uint32_t source_id);
+XRAY_API int64_t xrt_f64_to_integer(XrtExec *exec, uint64_t bits, uint32_t width, bool is_signed, uint32_t source_id);
 
 // Define this strong external symbol once in the standalone program. The
 // descriptor, locations and path bytes remain immutable and image-owned.

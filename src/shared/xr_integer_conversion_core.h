@@ -47,5 +47,13 @@ XR_INTEGER_INLINE int64_t xr_integer_signed_from_bits(uint64_t bits) {
                                         : -INT64_C(1) - (int64_t) (UINT64_MAX - bits);
 }
 
+/* The binary64 values that lie next to an integer range, one on either side. A
+ * number strictly between them truncates to a member of the range, and NaN and
+ * the infinities are not between them. Below i64 the next number is 2048 away. */
+XR_INTEGER_INLINE void xr_integer_f64_neighbours(uint32_t width, bool is_signed, double *below, double *above) {
+    *above = 2.0 * (double) (UINT64_C(1) << (width - (is_signed ? 2u : 1u)));
+    *below = !is_signed ? -1.0 : width == 64u ? -9223372036854777856.0 : -*above - 1.0;
+}
+
 #undef XR_INTEGER_INLINE
 #endif  // XR_INTEGER_CONVERSION_CORE_H

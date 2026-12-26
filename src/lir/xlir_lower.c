@@ -1888,10 +1888,6 @@ static bool lower_call_edits(const LowerFunction *, const XrXirInstruction *, ui
 static void lower_path_liveness(LowerFunction *, uint32_t, const XrXirInstruction *);
 static void lower_way_end(LowerFunction *);
 
-static bool lower_narrow_scalar(XrXirType type) {
-    return type == XR_XIR_I8 || type == XR_XIR_I16 || type == XR_XIR_I32 ||
-        type == XR_XIR_U16 || type == XR_XIR_U32 || type == XR_XIR_F32;
-}
 #include "xlir_lower_string_length.inc.c"
 
 /* Checked XIR places the cleanup of temporary loans and owners after the
@@ -2694,14 +2690,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         XrLirType to = lower_type(c, op->type);
         bool from_integer = from >= XR_LIR_I8 && from <= XR_LIR_U64;
         bool to_integer = to >= XR_LIR_I8 && to <= XR_LIR_U64;
-        if (!(from_integer && (to_integer || to == XR_LIR_F32 || to == XR_LIR_F64)) &&
-            !(from == XR_LIR_F32 && (to == XR_LIR_I64 || to == XR_LIR_F64)) &&
-            !(from == XR_LIR_F64 && (to == XR_LIR_I64 || to == XR_LIR_F32 || to == XR_LIR_F64))) {
-            if ((source != XR_XIR_U32 && lower_narrow_scalar(source)) ||
-                (op->type != XR_XIR_U32 && lower_narrow_scalar(op->type)))
-                return lower_unsupported(c, "numeric conversion involving a narrow scalar");
+        const bool from_float = from == XR_LIR_F32 || from == XR_LIR_F64;
+        const bool to_float = to == XR_LIR_F32 || to == XR_LIR_F64;
+        if (!(from_integer || from_float) || !(to_integer || to_float))
             return lower_unsupported(c, "numeric conversion between these exact types");
-        }
     }
     if (op->op == XR_XIR_ENUM_GET && op->type == XR_XIR_ERROR) {
         XrXirType error = lower_task_result_error(c, f, op);
@@ -3875,7 +3867,7 @@ static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *o
             XrLirType to = lower_type(f->owner, op->type);
             if (from >= XR_LIR_I8 && from <= XR_LIR_U64 && to >= XR_LIR_I8 && to <= XR_LIR_U64)
                 return XR_LIR_INTCAST;
-            if ((from == XR_LIR_F32 || from == XR_LIR_F64) && to == XR_LIR_I64)
+            if ((from == XR_LIR_F32 || from == XR_LIR_F64) && to >= XR_LIR_I8 && to <= XR_LIR_U64)
                 return XR_LIR_FTOI;
             if (from >= XR_LIR_I8 && from <= XR_LIR_U64 && (to == XR_LIR_F32 || to == XR_LIR_F64))
                 return XR_LIR_ITOF;
@@ -4578,6 +4570,10 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
                 return false;
         if (!lower_overflow_check(f, b, op, operands)) return false;
         if (evaluated) return true;
+        if (op->op == XR_XIR_CONVERT_NUMBER && op->type == xr_xir_operand_type(f->source, op->args[0])) {
+            f->values[result] = operands[0];
+            return true;
+        }
         if (instruction.op == XR_LIR_DIV || instruction.op == XR_LIR_REM) {
             /* Split at the division itself. The narrowing cast belongs only
              * to the success path, even if the caller discards the result. */

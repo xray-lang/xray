@@ -25,6 +25,7 @@
 #include "xlir_pod.h"
 #include "shared/xnative_declaration.h"
 #include "shared/xerror_codes.h"
+#include "shared/xr_integer_conversion_core.h"
 #include "xlir_value_layout.h"
 #include "xlir_value_homes.h"
 #include "xlir_value_image.h"
@@ -1039,8 +1040,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             /* Every verified integer fits the exponent range of either target. */
             break;
         case XR_LIR_FTOI:
-            if (v->type != XR_LIR_I64 || c_value_type(c, v->operands[0]) != XR_LIR_F64) {
-                c_error(c, XR_LIR_C_UNSUPPORTED, "numeric conversion requires signed64 and binary64");
+            if (c_value_type(c, v->operands[0]) != XR_LIR_F64) {
+                c_error(c, XR_LIR_C_UNSUPPORTED, "conversion to an integer requires binary64");
                 break;
             }
             c->runtime_header = true;
@@ -1839,17 +1840,15 @@ static void c_float_conversion(LirC *c, const XrLirInstructionView *v) {
         c_text(c, ";\n");
     } else {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-        /* Only a value outside the exact endpoints, or NaN, needs the runtime,
-         * which reports it. Every other conversion is one host instruction. */
-        c_text(c, "    if (");
-        c_value(c, v->operands[0]); c_text(c, " >= -9223372036854775808.0 && ");
-        c_value(c, v->operands[0]); c_text(c, " < 9223372036854775808.0) {\n        ");
-        c_value(c, v->result); c_text(c, " = (int64_t)");
-        c_value(c, v->operands[0]); c_text(c, ";\n    } else {\n        uint64_t xrl_bits;\n        memcpy(&xrl_bits, &");
-        c_value(c, v->operands[0]); c_text(c, ", sizeof(xrl_bits));\n        ");
-        c_value(c, v->result);
-        c_format(c, " = xrt_f64_to_i64(%s, xrl_bits, UINT32_C(%" PRIu32 "));\n", c_exec(c), source);
-        c_text(c, "    }\n");
+        const bool is_signed = v->type <= XR_LIR_I64;
+        double below, above;
+        xr_integer_f64_neighbours(8u << (v->type - (is_signed ? XR_LIR_I8 : XR_LIR_U8)), is_signed, &below, &above);
+        c_text(c, "    if (!(");
+        c_value(c, v->operands[0]); c_format(c, " > %.1f && ", below);
+        c_value(c, v->operands[0]); c_format(c, " < %.1f))\n", above);
+        c_format(c, "        xrt_fatal_typed(%s, UINT32_C(422), UINT32_C(%" PRIu32 "));\n    ", c_exec(c), source);
+        c_value(c, v->result); c_format(c, " = (%s)", c_type(c, v->type));
+        c_value(c, v->operands[0]); c_text(c, ";\n");
     }
 }
 static void c_task_copy_result(LirC *c, uint32_t target, const char *kind, uint32_t site) {
