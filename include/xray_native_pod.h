@@ -53,7 +53,7 @@ XRAY_API XrtManagedHeader *xrt_native_pod_display_create(const XrtPodDisplay *, 
 #endif
 
 static inline bool xr_pod_scalar_layout(XrPodScalar scalar, XrPodLayout *output) {
-    static const uint8_t sizes[] = {0, 1, 1, 2, 4, 8, 1, 2, 4, 8, 4, 8, 8};
+    static const uint8_t sizes[] = {0, 1, 1, 2, 4, 8, 1, 2, 4, 8, 4, 8, 4};
     if (!output || (uint32_t)scalar >= XR_POD_SCALAR_COUNT) return false;
     uint32_t size = sizes[scalar];
     XrPodLayout layout = {size, size ? size : 1, size != 0};

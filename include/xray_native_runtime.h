@@ -196,7 +196,7 @@ typedef enum XrtProcessMode {
 // Invalid bindings, codes or ids violate host preconditions and abort.
 // Both standalone and embedded roots exit without guest cleanup or callbacks.
 XRT_API_NORET void xrt_fatal_arithmetic(XrtExec *exec, uint32_t code, uint32_t source_id);
-XRAY_API uint64_t xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_t source_id);
+XRAY_API uint32_t xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_t source_id);
 XRAY_API void xrt_native_rune_validate(XrtExec *exec, uint64_t value, uint32_t source_id);
 XRAY_API bool xrt_native_rune_is_whitespace(XrtExec *exec, uint64_t value, uint32_t source_id);
 XRAY_API bool xrt_native_rune_is_letter(XrtExec *exec, uint64_t value, uint32_t source_id);

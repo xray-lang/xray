@@ -22,8 +22,6 @@
 #include "shared/xr_text_kernel.h"
 #include <string.h>
 
-/* An Array keeps a rune in half the room that the value alone takes. */
-enum { FORMAT_PACKED_RUNE = XRT_VALUE_KIND_COUNT };
 static uint32_t format_leaf(const XrtValueImage *image, uint32_t kind) {
     return image->type_count + 1u + kind;
 }
@@ -32,8 +30,8 @@ static uint32_t format_kind(const XrtValueImage *image, uint32_t type) {
 }
 static uint32_t format_array_element(const XrtValueImage *image, const XrtValueImageType *type) {
     const XrtBackingArrayKind kind = xrt_backing_array_kind_from_value(type->kind);
-    return kind == XRT_BACKING_ARRAY_COUNT ? type->element : format_leaf(image,
-        kind == XRT_BACKING_ARRAY_RUNE ? (uint32_t)FORMAT_PACKED_RUNE : (uint32_t)xrt_backing_array_element_kind(kind));
+    return kind == XRT_BACKING_ARRAY_COUNT ? type->element :
+        format_leaf(image, (uint32_t)xrt_backing_array_element_kind(kind));
 }
 static const XrtManagedHeader *format_owner(const void *slot) {
     const XrtManagedHeader *owner = NULL;
@@ -80,17 +78,12 @@ static int format_scalar(uint32_t kind, const void *value, XrValueFormatView *vi
     FORMAT_INTEGER(XRT_VALUE_U64, uint64_t, XR_VALUE_FORMAT_UNSIGNED, unsigned_value)
     case XRT_VALUE_F32: return format_number(32, value, view);
     case XRT_VALUE_F64: return format_number(64, value, view);
-    case XRT_VALUE_RUNE: case FORMAT_PACKED_RUNE: {
-        uint32_t packed = 0;
-        uint64_t rune = 0;
-        if (kind == XRT_VALUE_RUNE) memcpy(&rune, value, sizeof(rune));
-        else {
-            memcpy(&packed, value, sizeof(packed));
-            rune = packed;
-        }
+    case XRT_VALUE_RUNE: {
+        uint32_t rune = 0;
+        memcpy(&rune, value, sizeof(rune));
         view->kind = XR_VALUE_FORMAT_BYTES;
         view->bytes = view->scalar_bytes;
-        view->size = rune <= UINT32_MAX ? xr_text_encode_rune((uint32_t)rune, view->scalar_bytes) : 0;
+        view->size = xr_text_encode_rune(rune, view->scalar_bytes);
         view->quote = '\'';
         return view->size != 0;
     }
@@ -134,7 +127,7 @@ static int format_read(const void *context, XrValueFormatNode node, XrValueForma
         return 1;
     }
     const uint32_t kind = format_kind(image, node.type);
-    if (kind == FORMAT_PACKED_RUNE || kind <= XRT_VALUE_STRING) return format_scalar(kind, node.value, view);
+    if (kind <= XRT_VALUE_STRING) return format_scalar(kind, node.value, view);
     const XrtValueImageType *type = &image->types[node.type - 1];
     if (kind == XRT_VALUE_TUPLE) {
         view->kind = XR_VALUE_FORMAT_TUPLE;

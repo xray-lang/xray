@@ -30,6 +30,7 @@ static inline uint64_t xrt_array_item_lane(const XrtArrayItem *item) {
     switch (item->kind) {
     case XRT_BACKING_ARRAY_U8: case XRT_BACKING_ARRAY_BOOL: return item->value.u8;
     case XRT_BACKING_ARRAY_U32: return item->value.u32;
+    case XRT_BACKING_ARRAY_RUNE: return item->value.rune;
     case XRT_BACKING_ARRAY_I8: return (uint64_t)(int64_t)item->value.i8;
     case XRT_BACKING_ARRAY_I16: return (uint64_t)(int64_t)item->value.i16;
     case XRT_BACKING_ARRAY_U16: return item->value.u16;
@@ -45,6 +46,7 @@ static inline void xrt_array_item_set_lane(XrtArrayItem *item, uint64_t lane) {
     case XRT_BACKING_ARRAY_U8: item->value.u8 = (uint8_t)lane; break;
     case XRT_BACKING_ARRAY_BOOL: item->value.u8 = lane <= 1 ? (uint8_t)lane : 0; break;
     case XRT_BACKING_ARRAY_U32: item->value.u32 = word; break;
+    case XRT_BACKING_ARRAY_RUNE: item->value.rune = word; break;
     case XRT_BACKING_ARRAY_I8: item->value.i8 = (int8_t)(uint8_t)lane; break;
     case XRT_BACKING_ARRAY_I16: item->value.i16 = (int16_t)(uint16_t)lane; break;
     case XRT_BACKING_ARRAY_U16: item->value.u16 = (uint16_t)lane; break;

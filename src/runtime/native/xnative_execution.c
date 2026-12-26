@@ -705,8 +705,6 @@ static bool error_array(XrtErrorCursor *cursor,const XrtErrorWalk *walk,uint32_t
     if (value && !xr_value_format_text(walk->sink,"[")) return false;
     for (int64_t n=0;n<shown;++n) {
         const uint8_t *at=array->elements+(size_t)n*stride;
-        uint64_t rune;
-        if (packed==XRT_BACKING_ARRAY_RUNE) { rune=error_scalar_bits(at,(uint32_t)stride); at=(const uint8_t *)&rune; }
         *cursor=names;
         if ((n && !xr_value_format_text(walk->sink,", ")) || !(row->kind==XRT_VALUE_ARRAY_INLINE ?
                 error_value(cursor,walk,row->element,at,depth+1) : error_leaf(walk,&leaf,at))) return false;
@@ -2469,7 +2467,7 @@ static XR_NORET void clock_fatal(XrtExec *exec, uint32_t kind, uint32_t source_i
     execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_HOST_CLOCK,
         .detail.clock=(XrtHostClockFailure){kind, source_id, reason}});
 }
-XRAY_API uint64_t xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_t source_id) {
+XRAY_API uint32_t xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_t source_id) {
     if (value < 0 || value > UINT32_MAX || !xr_text_rune_is_scalar((uint32_t)value))
         xrt_fatal_typed(exec, 422, source_id);
     return (uint32_t)value;

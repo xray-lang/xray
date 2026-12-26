@@ -36,7 +36,7 @@ static const XrtValueImageType types[] = {
     {.kind=XRT_VALUE_STRING,.size=8,.alignment=8,.owned_count=1},
     {.kind=XRT_VALUE_I64,.size=8,.alignment=8},
     {.kind=XRT_VALUE_BOOL,.size=1,.alignment=1},
-    {.kind=XRT_VALUE_RUNE,.size=8,.alignment=8},
+    {.kind=XRT_VALUE_RUNE,.size=4,.alignment=4},
     {.kind=XRT_VALUE_ARRAY_I64,.size=8,.alignment=8,.first_owned=1,.owned_count=1},
     {.kind=XRT_VALUE_ARRAY_STRING,.size=8,.alignment=8,.first_owned=2,.owned_count=1},
     {.kind=XRT_VALUE_ARRAY_U8,.size=8,.alignment=8,.first_owned=3,.owned_count=1},
@@ -450,7 +450,7 @@ static void compact_array_state(bool rune, bool mutable) {
     OK(xrt_managed_frame_enter(root,3,&frame));
     XrtBackingArrayKind kind = rune ? XRT_BACKING_ARRAY_RUNE : XRT_BACKING_ARRAY_BOOL;
     if (rune) {
-        OK(SLOT_INTO(frame, 0, xrt_array_backing_rune_create(&setup,(uint64_t[]){0x1f600},1,1, &slot_out)));
+        OK(SLOT_INTO(frame, 0, xrt_array_backing_rune_create(&setup,(uint32_t[]){0x1f600},1,1, &slot_out)));
         OK(SLOT_INTO(frame, 1, xrt_array_backing_u32_create(&setup,(uint32_t[]){0x1f600},1,1, &slot_out)));
     } else {
         OK(SLOT_INTO(frame, 0, xrt_array_backing_bool_create(&setup,(uint8_t[]){1},1,1, &slot_out)));
@@ -702,7 +702,7 @@ static void scalar_admission(void) {
     XrtModuleLayout *layout = layout_new(billing,(uint32_t[]){3,4,14,16,17},5,false);
     XrtModuleState *state = NULL; OK(xrt_module_state_new(layout,billing,&state)); OK(xrt_module_begin(state,0));
     uint8_t flag = 1; OK(xrt_module_initialize(state,0,&flag));
-    int64_t rune = 0x10ffff; OK(xrt_module_initialize(state,1,&rune));
+    uint32_t rune = 0x10ffff; OK(xrt_module_initialize(state,1,&rune));
     uint8_t nullable[2] = {0,77};
     OK(xrt_module_initialize(state,2,nullable)); uint8_t fixed[] = {1,2,3}; OK(xrt_module_initialize(state,3,fixed));
     int64_t tuple[] = {17,25}; OK(xrt_module_initialize(state,4,tuple)); OK(xrt_module_ready(state,0));

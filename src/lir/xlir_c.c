@@ -328,7 +328,7 @@ static const char *c_builtin_type(XrLirType type) {
     if (type == XR_LIR_TASK_GROUP) return "XrtTaskScope *";
     if (type == XR_LIR_I64_CELL) return "int64_t *";
     if (type == XR_LIR_I64_REF) return "XrlI64Ref";
-    if (type == XR_LIR_RUNE) return "uint64_t";
+    if (type == XR_LIR_RUNE) return "uint32_t";
     if (type == XR_LIR_ARRAY || type == XR_LIR_MAP_STRING_I64) return "XrtManagedHeader *";
     if (type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF ||
         type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF ||
@@ -3299,7 +3299,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     switch (v->op) {
         case XR_LIR_CONST:
             if (v->type == XR_LIR_RUNE)
-                c_format(c, "    v%" PRIu32 " = UINT64_C(%" PRIu64 ");\n", v->result, v->bits);
+                c_format(c, "    v%" PRIu32 " = UINT32_C(%" PRIu64 ");\n", v->result, v->bits);
             else if (v->type == XR_LIR_PTR)
                 c_format(c, "    v%" PRIu32 " = 0;\n", v->result);
             else if (v->type == XR_LIR_F64 || v->type == XR_LIR_F32) {
@@ -3708,8 +3708,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
             "struct XrtStringBacking;\n"
             "XRAY_API XrtManagedHeader *xrt_native_iterator_rune_new(const struct XrtStringBacking *, uint32_t);\n"
             "XRAY_API bool xrt_native_iterator_rune_has_next(XrtManagedHeader *, uint32_t);\n"
-            "XRAY_API uint64_t xrt_native_iterator_rune_next(XrtManagedHeader *, uint32_t);\n"
-            "XRAY_API uint64_t xrt_native_iterator_rune_nth(XrtManagedHeader *, int64_t, uint32_t);\n"
+            "XRAY_API uint32_t xrt_native_iterator_rune_next(XrtManagedHeader *, uint32_t);\n"
+            "XRAY_API uint32_t xrt_native_iterator_rune_nth(XrtManagedHeader *, int64_t, uint32_t);\n"
             "XRAY_API void xrt_native_iterator_rune_close(XrtManagedHeader *, uint32_t);\n");
     }
     if (c->callables) c_text(c,"#include \"xray_native_function.h\"\n");

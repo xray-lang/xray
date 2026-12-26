@@ -1268,8 +1268,6 @@ static XrtManagedStatus task_result_unwrap(const XrtManagedHeader *array, const 
         if (xrt_backing_array_element_kind((XrtBackingArrayKind)kind) != shape->kind) continue;
         if (!rows->length || !xrt_backing_array_matches(array, (XrtBackingArrayKind)kind) ||
             xrt_value_scalar_size(shape->kind) != shape->size) return XRT_MANAGED_ARGUMENT;
-        /* A rune is wider outside an Array. */
-        if (shape->kind == XRT_VALUE_RUNE) return xrt_array_backing_rune_at(rows, 0, empty);
         memcpy(empty, rows->elements, shape->size);
         return XRT_MANAGED_OK;
     }

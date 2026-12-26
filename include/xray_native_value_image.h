@@ -119,8 +119,8 @@ static inline size_t xrt_value_scalar_size(XrtValueKind kind) {
     switch (kind) {
     case XRT_VALUE_BOOL: case XRT_VALUE_I8: case XRT_VALUE_U8: return 1;
     case XRT_VALUE_I16: case XRT_VALUE_U16: return 2;
-    case XRT_VALUE_I32: case XRT_VALUE_U32: case XRT_VALUE_F32: return 4;
-    case XRT_VALUE_RUNE: case XRT_VALUE_I64: case XRT_VALUE_U64: case XRT_VALUE_F64: return 8;
+    case XRT_VALUE_I32: case XRT_VALUE_U32: case XRT_VALUE_F32: case XRT_VALUE_RUNE: return 4;
+    case XRT_VALUE_I64: case XRT_VALUE_U64: case XRT_VALUE_F64: return 8;
     default: return 0;
     }
 }

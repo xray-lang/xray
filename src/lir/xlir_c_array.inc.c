@@ -409,12 +409,12 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         if (c->status == XR_LIR_C_OK) c->array_frame_block = c->block;
         return;
     case XR_LIR_ARRAY_OP_GET:
-        if (element == XR_LIR_I1 || element == XR_LIR_RUNE) {
+        if (element == XR_LIR_I1) {
             c_text(c, "    { XrtArrayItem item = {0};\n    xrt_native_array_get(");
             c_value(c,v->operands[0]); c_format(c, ", %s, ", kind);
             c_value(c,v->operands[1]);
-            c_format(c, ", &item, UINT32_C(%" PRIu32 "));\n    v%" PRIu32 " = item.value.%s%s; }\n",
-                source, v->result, c_array_member(element), element == XR_LIR_I1 ? " != 0" : "");
+            c_format(c, ", &item, UINT32_C(%" PRIu32 "));\n    v%" PRIu32 " = item.value.%s != 0; }\n",
+                source, v->result, c_array_member(element));
             return;
         }
         if (element != XR_LIR_STRING) { c_array_scalar_get(c,v,source); return; }
