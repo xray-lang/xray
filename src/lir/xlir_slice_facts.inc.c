@@ -96,6 +96,22 @@ XR_FUNC XrLirStatus xr_lir_internal_slice_effects_set(XrLirModule *m, XrLirSlice
     if (m->failure != XR_LIR_OK) return m->failure;
     return lir_slice_facts_copy(view, &m->slice_facts);
 }
+/* The facts are taken before the bodies, because a call that returns a Slice
+ * needs them. A helper that a body declares later adds its own row here. */
+XR_FUNC XrLirStatus xr_lir_internal_slice_helper_add(XrLirModule *m, uint32_t function) {
+    if (!m || m->finished || !function || function != m->function_count) return XR_LIR_INVALID_ARGUMENT;
+    if (m->failure != XR_LIR_OK || !m->slice_facts) return m->failure;
+    XrLirSliceFactsView *view = &m->slice_facts->view;
+    if (view->function_count + 1 != function || (size_t)function + 1 > SIZE_MAX / sizeof(*view->functions))
+        return XR_LIR_INVALID_STATE;
+    XrLirSliceFunctionFact *rows = xr_realloc((void *)view->functions, ((size_t)function + 1) * sizeof(*rows));
+    if (!rows) return XR_LIR_OUT_OF_MEMORY;
+    rows[function] = (XrLirSliceFunctionFact){.function=function,
+        .parameter_count=m->functions[function - 1].parameter_count,.result_parameter=UINT32_MAX,.available=true};
+    view->functions = rows;
+    view->function_count = function;
+    return XR_LIR_OK;
+}
 XR_FUNC XrLirStatus xr_lir_slice_facts_create(const XrLirModule *m, XrLirSliceFacts **empty) {
     if (!xr_lir_module_is_readable(m) || !empty || *empty) return XR_LIR_INVALID_ARGUMENT;
     return m->slice_facts ? lir_slice_facts_copy(m->slice_facts->view, empty) : XR_LIR_OK;

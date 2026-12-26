@@ -6524,13 +6524,10 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         }
     }
     if (good && c.views && c.class_calls) good = lower_prepare_class_dispatch(&c);
-    if (good) good = lower_error_adapters(&c) && lower_task_workers(&c);
+    if (good) good = lower_error_adapters(&c) && lower_task_workers(&c) && lower_slice_effects(&c);
     for (uint32_t f = 0; f < source->function_count && good; ++f)
         if (c.active[f] && !lower_core_assertion(&c, f))
             good = lower_function(&c, f);
-    /* A body can declare the helpers of its channel messages, so the function
-     * directory is final only here. */
-    if (good) good = lower_slice_effects(&c);
     if (good && (local || exporting))
         entry = c.functions[selected];
     else if (good && !entry.id)

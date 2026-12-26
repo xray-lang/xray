@@ -215,6 +215,9 @@ struct XrLirModule {
  * artifact. Rebuilding copies them with actual function relocation; neither
  * backend supplies summaries or treats absent terms as an empty WRITE set. */
 XR_FUNC XrLirStatus xr_lir_internal_slice_effects_set(XrLirModule *, XrLirSliceFactsView);
+/* FUNCTION is the last one of the module. It only reads its arguments and gives
+ * back a value of its own. */
+XR_FUNC XrLirStatus xr_lir_internal_slice_helper_add(XrLirModule *, uint32_t function);
 XR_FUNC XrLirStatus xr_lir_internal_slice_effects_copy(XrLirModule *, const XrLirModule *,
     const XrLirFunction *functions, uint32_t count);
 XR_FUNC XrLirStatus xr_lir_internal_slice_function_fact(const XrLirModule *, uint32_t,

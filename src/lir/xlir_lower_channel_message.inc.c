@@ -70,6 +70,7 @@ static bool lower_channel_helper(Lower *c, const char *role, const XrLirType *pa
         .result=result,.kind=XR_LIR_FUNCTION_DEFINITION};
     const XrLirArrayShape shape = {array_result};
     if (!lower_build(c, xr_lir_declare_function(c->module, &spec, function)) ||
+        !lower_build(c, xr_lir_internal_slice_helper_add(c->module, function->id)) ||
         (array_result && !lower_build(c, xr_lir_set_array_result(c->module, *function, &shape))) ||
         !lower_build(c, xr_lir_define_function(c->module, *function)) ||
         !lower_build(c, xr_lir_add_block(c->module, *function, NULL, 0, entry)) ||
