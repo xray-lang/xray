@@ -94,7 +94,8 @@ XR_FUNC XrXirStatus xr_xir_typed_literal_check(const XrXirTypes *types,const XrX
     *output=literal;return XR_XIR_OK;
 }
 XR_FUNC XrXirInstruction xr_xir_typed_literal_instruction(const XrXirTypedLiteral *literal) {
-    XR_CHECK(literal && ((literal->kind==XR_XIR_TYPED_LITERAL_INTEGER && xr_xir_type_is_integer(literal->type)) ||
+    XR_CHECK(literal && ((literal->kind==XR_XIR_TYPED_LITERAL_INTEGER &&
+            (xr_xir_type_is_integer(literal->type) || xr_xir_type_is_parameter(literal->type))) ||
         (literal->kind==XR_XIR_TYPED_LITERAL_FLOAT && xr_xir_float_bits(literal->type))),"numeric HIR must be fully typed before lowering");
     int64_t payload=literal->bits<=INT64_MAX?(int64_t)literal->bits:-1-(int64_t)(UINT64_MAX-literal->bits);
     return (XrXirInstruction){literal->kind==XR_XIR_TYPED_LITERAL_INTEGER?XR_XIR_CONST_INT:XR_XIR_CONST_FLOAT,

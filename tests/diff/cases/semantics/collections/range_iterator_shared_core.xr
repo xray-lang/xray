@@ -6,7 +6,7 @@
 // range known to be non-empty); pulling an exhausted iterator is E0432 and is
 // covered by its own case.
 
-fn drain(r: Range) -> Array<i64> {
+fn drain(r: Range<i64>) -> Array<i64> {
     var out: Array<i64> = []
     var it = r.iterator()
     while (it.hasNext()) {
@@ -63,7 +63,7 @@ print(emptyCount)
 // `for (i in rangeVar)`: the static type is Range (a variable, not a literal
 // `a..b`), so this lowers through the counted len/index loop; the sum matches
 // the same range's toArray().
-fn forInSum(rng: Range) -> i64 {
+fn forInSum(rng: Range<i64>) -> i64 {
     var acc = 0
     for (i in rng) {
         acc = acc + i

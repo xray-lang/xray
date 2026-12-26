@@ -18,7 +18,7 @@ static bool source_escape_prepare(SourceContext *ctx) {
             const SourceLent part = body->root_capture_lent[c];
             ctx->function = f;
             captures[c] = source_type_once(ctx, held) ? XR_XIR_ESCAPE_CAPTURE_ONCE :
-                source_lent_type(&ctx->types, held, part) || (part == SOURCE_LENT_WHOLE &&
+                source_lent_type(ctx, held, part) || (part == SOURCE_LENT_WHOLE &&
                 xr_xir_type_inline_bytes(&ctx->types, held) > XR_XIR_COPY_BYTES) ? XR_XIR_ESCAPE_CAPTURE_LENT :
                 XR_XIR_ESCAPE_CAPTURE_FREE;
         }

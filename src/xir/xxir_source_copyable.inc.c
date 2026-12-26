@@ -49,7 +49,7 @@ static bool source_copyable_parameters(SourceContext *ctx, XrXirType type, bool 
 /* An error and the value of an Atomic are copied for whoever reads them. */
 static bool source_says_copyable(const XrXirConstraint *constraint) {
     return constraint->markers & (XR_XIR_CONSTRAINT_COPYABLE | XR_XIR_CONSTRAINT_ERROR | XR_XIR_CONSTRAINT_ATOMIC_VALUE |
-        XR_XIR_CONSTRAINT_ATOMIC_NUMBER | XR_XIR_CONSTRAINT_ATOMIC_BOOLEAN);
+        XR_XIR_CONSTRAINT_ATOMIC_NUMBER | XR_XIR_CONSTRAINT_ATOMIC_BOOLEAN | XR_XIR_CONSTRAINT_INTEGER);
 }
 /* Adds the promises to a list of constraints. The list may belong to the type
  * around a method, so the method gets a list of its own. */

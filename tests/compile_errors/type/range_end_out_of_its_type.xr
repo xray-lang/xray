@@ -1,0 +1,2 @@
+// Each end fits into the type that the place gives the range.
+const bytes: Range<u8> = 0..=256

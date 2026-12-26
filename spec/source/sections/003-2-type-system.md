@@ -139,6 +139,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `AtomicNumber` |
 | `AtomicValue` |
 | `Equal` |
+| `Integer` |
 
 **故意不提供的名字**
 
@@ -506,9 +507,9 @@ Map 的裸标识符键是变量值，不能把 `{name: value}` 当作命名字�
 
 任意精度整数。见 §14.8。
 
-#### 2.4.9 `Range`
+#### 2.4.9 `Range<T>`
 
-`Range` 表示整数区间，由 `a..b` 或 `a..=b` 产生：
+`Range<T>` 表示整数区间，由 `a..b` 或 `a..=b` 产生。`T` 是八种定宽整数之一，由两端决定（§3.9）：
 
 - `a..b` 是半开区间 `[a, b)`，不包含终点 `b`。
 - `a..=b` 是闭区间 `[a, b]`，包含终点 `b`。
@@ -1434,6 +1435,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `AtomicNumber` |
 | `AtomicValue` |
 | `Equal` |
+| `Integer` |
 
 **Deliberately absent names**
 
@@ -1814,9 +1816,9 @@ A bare Map key reads a variable; `{name: value}` is not named-field construction
 
 Arbitrary-precision integer. See §14.8.
 
-#### 2.4.9 `Range`
+#### 2.4.9 `Range<T>`
 
-`Range` represents an integer interval and is produced by `a..b` or `a..=b`:
+`Range<T>` represents an integer interval and is produced by `a..b` or `a..=b`. `T` is one of the eight fixed-width integers, and the two ends decide it (§3.9):
 
 - `a..b` is the half-open interval `[a, b)` and excludes `b`.
 - `a..=b` is the inclusive interval `[a, b]` and includes `b`.

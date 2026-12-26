@@ -1,0 +1,58 @@
+// `T: Integer` stands for one of the eight integer types. Its values calculate,
+// compare, convert and show like those of the type that is put in.
+
+fn total<T: Integer>(from: T, to: T) -> T {
+    var sum: T = 0
+    var at = from
+    while (at <= to) {
+        sum = sum + at * 2 - 1
+        at += 1
+    }
+    return sum
+}
+print(total(3 as u8, 5 as u8), total(1, 10), total(-3 as i16, 3 as i16))
+
+fn parts<T: Integer>(a: T, b: T) -> string {
+    const wide = a as i64
+    const pair = (a, b)
+    const bits = (a << 1) ^ (b & 3) | (a >> 1)
+    const back = (wide + 1) as T
+    const again = pair
+    return "${a}/${b} ${wide} ${bits} ${back} ${a < b} ${a == b} ${a != b} ${again[0]}"
+}
+print(parts(30 as u8, 7 as u8))
+print(parts(30 as i8, 7 as i8))
+print(parts(3000 as u16, 7 as u16))
+print(parts(-3000 as i16, 7 as i16))
+print(parts(300000 as u32, 7 as u32))
+print(parts(-300000 as i32, 7 as i32))
+print(parts(3000000000 as u64, 7 as u64))
+print(parts(-3000000000, 7))
+
+fn quotient<T: Integer>(a: T, b: T) -> (T, T) { return (a / b, a % b) }
+print(quotient(-7, 2), quotient(200 as u8, 7 as u8))
+
+fn away<T: Integer>(a: T) -> T {
+    if (a < 0) { return -a }
+    return a
+}
+print(away(-5 as i8), away(-9000000000), away(5 as u32))
+
+class Cell<T: Integer> {
+    const value: T
+    init(value: T) { this.value = value }
+    next() -> T { return this.value + 1 }
+    text() -> string { return "[${this.value}]" }
+}
+print(Cell(4 as u8).next(), Cell(-1).text(), Cell(18446744073709551615 as u64).text())
+
+// It also promises what every integer has: equality, a hash and a second value.
+fn often<T: Integer>(items: Array<T>) -> Map<T, i64> {
+    var seen: Map<T, i64> = {}
+    for (one in items) { seen[one] = (seen.get(one) ?? 0) + 1 }
+    return seen
+}
+print(often([1, 2, 1]), len(often([5 as u16, 5 as u16])))
+fn hold<K: Hashable & Copyable, V: Copyable>(key: K, value: V) -> Map<K, V> { return {copy key: copy value} }
+fn pass<T: Integer>(value: T) -> Map<T, T> { return hold(value, value) }
+print(pass(8 as i32))

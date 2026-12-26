@@ -1,0 +1,77 @@
+// A range counts in the type of its ends: from the first to the last number of
+// each integer type, stored or not, and never past either end.
+
+fn upTo(n: i32) -> i32 {
+    var total: i32 = 0
+    for (i in 0..n) { total += i }
+    return total
+}
+print("one narrow end", upTo(5))
+
+fn wider(from: i16, to: i64) -> i64 {
+    var total: i64 = 0
+    for (i in from..=to) { total += i }
+    return total
+}
+print("two widths", wider(-2, 4))
+
+const bytes: Range<u8> = 0..=255
+var seen = 0
+var last: u8 = 0
+for (b in bytes) {
+    seen += 1
+    last = b
+}
+print("every byte", seen, last, len(bytes), len(bytes.toArray()), bytes)
+
+const least: i8 = -128
+const most: i8 = 127
+var written = 0
+for (i in least..=most) { written += 1 }
+const small = least..=most
+for (i in small) { written += 1 }
+print("every i8", written, len(small), small.count(), small.contains(-128), small)
+
+const top: u64 = 18446744073709551615
+const high = 18446744073709551613..=top
+for (i in high) { print("u64", i) }
+print(len(high), high.contains(top), high.contains(0), high.toArray())
+
+print("limits", len(-9223372036854775808..=9223372036854775807), len(-9223372036854775808..-1),
+    len(-9223372036854775808..0), len((0 as u64)..top), len(-5..5), len(-5..=5), len(5..-5), len(5..5), len(5..=5))
+
+const n: u16 = 9
+const kept = 3..n
+print("kept", kept, kept.start, kept.end, kept.contains(8), kept.contains(9), len(kept))
+for (i in (n - 2)..n) { print("part", i) }
+
+// What the place asks for decides, and each end fits into it by itself.
+fn first(r: Range<i64>) -> i64 { return r.start }
+const k: i16 = 7
+print("widened", first(k..20), first(2..k))
+fn give(count: i32) -> Range<i32> { return 0..count }
+print("returned", give(4), Range<u32>(4, 6, true).toArray(), Range(1, 3, false))
+const several: Array<Range<u8>> = [0..3, 4..=5]
+var items = 0
+for (r in several) { for (i in r) { items += 1 } }
+print("several", items)
+fn some(maybe: Range<i8>?) {
+    if (maybe != null) { for (i in maybe) { print("maybe", i) } }
+}
+some(-1..=1)
+some(null)
+
+fn both<T: Integer>(from: T, to: T) -> Array<T> {
+    var out: Array<T> = []
+    for (at in from..to) { out.push(at) }
+    const all = from..=to
+    for (at in all) { out.push(at) }
+    return out
+}
+print("generic", both(253 as u8, 255 as u8), both(-1, 1), both(top - 1, top))
+fn count<T: Integer>(n: T) -> i64 {
+    var steps = 0
+    for (i in 0..n) { steps += 1 }
+    return steps
+}
+print("from zero", count(9 as u8), count(3))

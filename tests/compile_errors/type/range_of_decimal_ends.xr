@@ -1,0 +1,2 @@
+// A range counts by one, so its ends are integers.
+const whole = 0..2.5

@@ -1,0 +1,2 @@
+// `T` can be a type that does not fit an i64, or one that is smaller.
+fn plus<T: Integer>(a: T, b: i64) -> T { return a + b }

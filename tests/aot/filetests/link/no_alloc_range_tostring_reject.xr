@@ -1,4 +1,4 @@
-fn xray_no_alloc_range_tostring_reject(value: Range) -> string {
+fn xray_no_alloc_range_tostring_reject(value: Range<i64>) -> string {
     return value.toString()
 }
 

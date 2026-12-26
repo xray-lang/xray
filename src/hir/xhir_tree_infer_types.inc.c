@@ -119,6 +119,12 @@ static bool is_range(HirTyper *t, XrHirTypeId type) {
     return declared && declared != named && xr_hir_pool_definition(t->tree, type) == declared;
 }
 
+/* What a range of this type counts through, or zero when it is no range. */
+static XrHirTypeId range_element(HirTyper *t, XrHirTypeId type) {
+    const XrXirTypeNode *node = type != HIR_FREE && is_range(t, type) ? xr_hir_pool_node(t->tree, type) : NULL;
+    return node && node->nominal.argument_count == 1 ? xr_hir_type_id(node->nominal.arguments[0]) : 0;
+}
+
 static XrHirTypeId json_object(HirTyper *t) {
     return xr_hir_pool_pair(t->tree, XR_XIR_TYPE_MAP, scalar(XR_XIR_STRING), scalar(XR_XIR_JSON_VALUE));
 }

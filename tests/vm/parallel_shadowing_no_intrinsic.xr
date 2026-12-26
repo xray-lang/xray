@@ -1,5 +1,5 @@
 class FakeParallel {
-    forEach(range: Range, body: fn(i64)) {
+    forEach(range: Range<i64>, body: fn(i64)) {
         body(1)
         body(2)
     }

@@ -179,7 +179,7 @@ for ((i, c) in "hi".entries()) { print("${i}-${c}") }
 | `Map<K, V>` | key | (key, value) |
 | `JSON.Object` / Map | key | (key, value) |
 | `string` | `rune` | (index, rune) |
-| `Range`（`a..b`） | i64 | — |
+| `Range<T>`（`a..b`） | T | — |
 | 仅含无 payload 变体的具体 enum 类型 `E` | `E` 的实际值（声明顺序） | — |
 | 含 payload 变体的 enum 类型 `E` | **编译错误**；使用 `E.variants` | — |
 | `EnumVariants<E>` | `EnumVariant<E>` 描述符（声明顺序） | — |
@@ -617,7 +617,7 @@ Iteration source / yield mapping:
 | `Map<K, V>` | key | (key, value) |
 | `JSON.Object` / Map | key | (key, value) |
 | `string` | `rune` | (index, rune) |
-| `Range` (`a..b`) | i64 | — |
+| `Range<T>` (`a..b`) | T | — |
 | Concrete enum type `E` with unit-only variants | actual `E` values (declaration order) | — |
 | Enum type `E` containing a payload variant | **compile error**; use `E.variants` | — |
 | `EnumVariants<E>` | `EnumVariant<E>` descriptors (declaration order) | — |

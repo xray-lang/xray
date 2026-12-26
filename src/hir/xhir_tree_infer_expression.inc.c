@@ -356,7 +356,7 @@ static XrHirTypeId infer_index(HirTyper *t, XrHirId node) {
             xr_hir_type_id(place.parameters[at.value].type) : 0;
     }
     if (is_range(t, object))
-        return scalar(XR_XIR_I64);
+        return range_element(t, object);
     switch (place.kind) {
     case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_FIXED_ARRAY: case XR_XIR_TYPE_SLICE: case XR_XIR_TYPE_MUT_SLICE:
     case XR_XIR_TYPE_PTR: case XR_XIR_TYPE_MUT_PTR: return xr_hir_type_id(place.element);
@@ -575,9 +575,10 @@ static XrHirTypeId infer_kind(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
         set_outcomes(t, node, test_member(t, read, written_type(t, row.data)));
         return scalar(XR_XIR_BOOL);
     }
-    case XR_HIR_NODE_RANGE:
-        infer_children(t, node, 0, scalar(XR_XIR_I64));
-        return prelude_type(t, "Range", NULL, 0);
+    case XR_HIR_NODE_RANGE: {
+        const XrHirTypeId element = infer_ends(t, node, range_element(t, without_optional(t, wanted)));
+        return element ? prelude_type(t, "Range", &element, 1) : 0;
+    }
     case XR_HIR_NODE_REFERENCE: return infer_reference(t, node, wanted);
     case XR_HIR_NODE_THIS: return value_type(t, row.data);
     case XR_HIR_NODE_FIELD: {

@@ -25,9 +25,10 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
             ("AtomicNumber", "ATOMIC_NUMBER"),
             ("AtomicBoolean", "ATOMIC_BOOLEAN"),
             ("Copyable", "COPYABLE"),
+            ("Integer", "INTEGER"),
         )
         self.assertEqual([name for name, _ in expected], [row["name"] for row in rows])
-        self.assertEqual(5, len(rows))
+        self.assertEqual(6, len(rows))
         interfaces = inventory.collect_interfaces(ROOT)
         lines = (ROOT / "stdlib/prelude/builtin_symbols.def").read_text(
             encoding="utf-8").splitlines()
@@ -52,12 +53,12 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
             data = inventory.build_inventory(ROOT)
         rows = [entry for entry in data["items"]
                 if entry["category"] == "constraint-predicate"]
-        expected_order = ["AtomicBoolean", "AtomicNumber", "AtomicValue", "Copyable", "Equal"]
+        expected_order = ["AtomicBoolean", "AtomicNumber", "AtomicValue", "Copyable", "Equal", "Integer"]
         self.assertEqual(expected_order, [row["name"] for row in rows])
         collected = {row["name"]: row for row in inventory.collect_constraint_predicates(ROOT)}
         self.assertEqual(set(expected_order), set(collected))
         self.assertEqual([collected[name] for name in expected_order], rows)
-        self.assertEqual(5, len(rows))
+        self.assertEqual(6, len(rows))
 
     def test_the_inventory_reads_declarations_only(self) -> None:
         data = inventory.build_inventory(ROOT)

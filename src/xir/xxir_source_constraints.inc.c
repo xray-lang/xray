@@ -127,6 +127,7 @@ static uint32_t source_predicate_marker(SourceContext *ctx, const char *name) {
 #define XR_XIR_PREDICATE_ATOMIC_NUMBER XR_XIR_CONSTRAINT_ATOMIC_NUMBER
 #define XR_XIR_PREDICATE_ATOMIC_BOOLEAN XR_XIR_CONSTRAINT_ATOMIC_BOOLEAN
 #define XR_XIR_PREDICATE_COPYABLE XR_XIR_CONSTRAINT_COPYABLE
+#define XR_XIR_PREDICATE_INTEGER XR_XIR_CONSTRAINT_INTEGER
 #define XR_BUILTIN_PREDICATE(spelling, arity, identity) \
     if (source_text_same(ctx, NULL, name, spelling)) return XR_XIR_PREDICATE_##identity;
 #define XR_BUILTIN_IFACE(spelling, arity) \
@@ -137,6 +138,7 @@ static uint32_t source_predicate_marker(SourceContext *ctx, const char *name) {
 #undef XR_XIR_PREDICATE_ATOMIC_NUMBER
 #undef XR_XIR_PREDICATE_ATOMIC_BOOLEAN
 #undef XR_XIR_PREDICATE_COPYABLE
+#undef XR_XIR_PREDICATE_INTEGER
     return 0;
 }
 static bool source_written_constraints(SourceContext *ctx, SourceNode *node, SourceGenericParameterForm parameter,

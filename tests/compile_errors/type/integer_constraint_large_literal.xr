@@ -1,0 +1,2 @@
+// A number has to fit every type that `T` can be: 127 is the last one.
+fn plus<T: Integer>(a: T) -> T { return a + 128 }

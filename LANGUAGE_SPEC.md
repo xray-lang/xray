@@ -856,6 +856,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `AtomicNumber` |
 | `AtomicValue` |
 | `Equal` |
+| `Integer` |
 
 **Deliberately absent names**
 
@@ -1236,9 +1237,9 @@ A bare Map key reads a variable; `{name: value}` is not named-field construction
 
 Arbitrary-precision integer. See §14.8.
 
-#### 2.4.9 `Range`
+#### 2.4.9 `Range<T>`
 
-`Range` represents an integer interval and is produced by `a..b` or `a..=b`:
+`Range<T>` represents an integer interval and is produced by `a..b` or `a..=b`. `T` is one of the eight fixed-width integers, and the two ends decide it (§3.9):
 
 - `a..b` is the half-open interval `[a, b)` and excludes `b`.
 - `a..=b` is the inclusive interval `[a, b]` and includes `b`.
@@ -2474,11 +2475,18 @@ for (i in 0..n+1) { print(i) }   // endpoint binds first: 0..(n+1)
 ```
 <!-- /xr-source -->
 
-- Type: `Range` (i64 ranges only).
+- **The type is `Range<T>`, and the ends decide `T`**, which is one of the eight fixed-width integers:
+  - Two ends of the same type give that type. When one end consists of literals only, it takes the type of the other: with a `u8` named `n`, `0..n` is a `Range<u8>`.
+  - Two signed ends, or two unsigned ones, of different widths give the wider type.
+  - When both ends consist of literals only, the range is the `Range<T>` that its place asks for, and otherwise a `Range<i64>`.
+  - Where the place asks for a `Range<T>`, each end is checked against `T` by itself and can widen like any other integer.
+  - A signed end with an unsigned one, or an end that is a floating-point number, is refused with `E0324`; convert one of them with `as`.
+- A range that exists does not change its type: a `Range<i32>` is no `Range<i64>`.
+- The variable of a `for-in`, `start`, `end`, the argument of `contains` and the elements of `toArray()` have the type `T`; `len(range)` and `count()` are `i64`.
 - **Precedence (see §3.1)**: `..` / `..=` bind looser than every arithmetic operator (`* / % + - << >>`), so endpoints group first — `0..n+1` is `0..(n+1)` and `1..2*3` is `1..(2*3)`; they bind tighter than comparison and logical operators, so `0..n == 0..m` is `(0..n) == (0..m)`.
 - **Non-associative**: ranges do not chain; `a..b..c` is a syntax error. Parenthesize an endpoint if a nested range is intended.
 - `a..b` is the half-open interval `[a, b)`: `a` is included, `b` is not.
-- `a..=b` is the inclusive interval `[a, b]`: both endpoints are included.
+- `a..=b` is the inclusive interval `[a, b]`: both endpoints are included. The end can be the largest number of `T`, and no iteration steps past it: `0..=255` as a `Range<u8>` has exactly 256 numbers.
 - `for-in`, `Range.contains`, `len(range)`, `Range.toArray()`, and range patterns in `match` all use the corresponding endpoint semantics.
 - Primary uses: `for-in` loops, range checks in pattern matching.
 
@@ -3047,7 +3055,7 @@ Iteration source / yield mapping:
 | `Map<K, V>` | key | (key, value) |
 | `JSON.Object` / Map | key | (key, value) |
 | `string` | `rune` | (index, rune) |
-| `Range` (`a..b`) | i64 | — |
+| `Range<T>` (`a..b`) | T | — |
 | Concrete enum type `E` with unit-only variants | actual `E` values (declaration order) | — |
 | Enum type `E` containing a payload variant | **compile error**; use `E.variants` | — |
 | `EnumVariants<E>` | `EnumVariant<E>` descriptors (declaration order) | — |
@@ -4454,7 +4462,7 @@ fn describe(s: Shape) -> string {
 
 **Constraints**:
 
-- Interfaces may extend other interfaces (`extends`); generics (`interface Container<T>`) and constraints (`interface Stats<T: Numeric>`) are supported.
+- Interfaces may extend other interfaces (`extends`); generics (`interface Container<T>`) and constraints (`interface Stats<T: Integer>`) are supported.
 - Classes/structs use `implements I1, I2, ...` to declare implementation of one or more interfaces (**explicit**; structural implementation is not supported).
 - The implementing type **must** provide every interface member (matching name/parameters/return type for methods; matching name/type for properties).
 - **Return types in interface method declarations may be omitted** (default `()`).
@@ -6000,7 +6008,7 @@ b
 - **A type written in the signature is a promise.** When a parameter or the result of a function, a method or an interface method names `Array<T>`, `Set<T>`, `Map<K, V>`, a channel endpoint or `Task<T, E>`, or its error type names `T`, then that `T` is `Copyable` and need not say so. The same holds for `Queue<T>` when the parameter of that type is declared `Copyable`.
 - **A type written in the body is not.** When the signature does not mention it, `Array<T>` in a body is refused with `E0358`.
 - **A type says it in its declaration.** Type parameters of classes, structs, enums and interfaces take nothing from fields or methods. When one method alone needs it, that method says `where T: Copyable`.
-- `Error` and the three Atomic predicates entail `Copyable`.
+- `Error`, `Integer` and the three Atomic predicates entail `Copyable`.
 
 A `T` that a name, a field or an element already holds stays there when it is put somewhere else, so the program says what happens to it: `move x` gives the whole variable away, `copy x` keeps both, and `exchange(ref place, next)` leaves another value there. Without a word this is `E0397`, or `E0383` when the value is only borrowed (§2.14.3). A function that returns its own local, or a part of one, needs no word, because that place ends with the function.
 
@@ -6011,6 +6019,30 @@ fn twice<T>(x: T) -> (T, T) {
 }
 
 print(twice(1))
+```
+<!-- /xr-source -->
+
+**Integers: `Integer`**: `Integer` is a built-in predicate, exactly the eight fixed-width integers `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32` and `u64`; users cannot implement it. Values of a `T: Integer` take `+` `-` `*` `/` `%`, `&` `|` `^` `<<` `>>` and the comparisons among each other. They can be negated, converted from and to every numeric type with `as`, and written into a string interpolation. `Integer` entails `Equal`, `Hashable`, `Sendable` and `Copyable`, and like any other integer such a value needs no `copy` when it is put somewhere else.
+
+- An operator takes two values of the same `T`. A `T` with an `i64`, or two different type parameters, is `E0324`; write `as` to mix them.
+- A literal has to fit every type that `T` can be, so it is a number from `0` to `127`, and anything else is `E0352`; write `200 as T` for another one.
+- `~` and methods of `T` itself are not available, because the definition does not know how wide `T` is.
+
+<!-- xr-source:example generics-integer -->
+```xray @run
+fn sum<T: Integer>(values: Array<T>) -> T {
+    var total: T = 0
+    for (value in values) { total += value }
+    return total
+}
+
+fn below<T: Integer>(end: T) -> Range<T> { return 0..end }
+
+const small: Array<u8> = [1, 2, 3]
+print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
+```
+```output
+6 4 [0, 1, 2, 3]
 ```
 <!-- /xr-source -->
 
@@ -7708,17 +7740,17 @@ try! JSON.set(payload, path, "Ada", true)
 
 JSON scalars (`null`, `bool`, `i64`, `f64`, and `string`) widen implicitly with an explicit `JSON.Value` target. Structs, arrays and other composites still require explicit `JSON.value(...)` encoding. `{"name": "alice"}` is a Map literal; under `JSON.Object`, keys are strings and values use existing scalar widening into JSON.Value. Fixed-field typed decoding targets are structs.
 
-### 14.12 `Range`
+### 14.12 `Range<T>`
 
-`a..b` is the half-open interval `[a, b)`, while `a..=b` is the inclusive interval `[a, b]`. Both forms work in expressions, `for-in`, and range patterns in `match`.
+`a..b` is the half-open interval `[a, b)`, while `a..=b` is the inclusive interval `[a, b]`. Both forms work in expressions, `for-in`, and range patterns in `match`. `T` is one of the eight fixed-width integers; §3.9 says how the ends decide it.
 
-`Range(start: i64, end: i64, inclusive: bool)` also constructs a range. All three arguments are required; there are no defaults or step argument. `false` selects a half-open interval and `true` an inclusive interval; the internal step is always 1. `start` and `end` are public and read-only. A start greater than the endpoint still produces an empty range.
+`Range<T>(start: T, end: T, inclusive: bool)` also constructs a range. All three arguments are required; there are no defaults or step argument. `false` selects a half-open interval and `true` an inclusive interval; the step is always 1. `start` and `end` are public and read-only. A start greater than the endpoint still produces an empty range.
 
 | Member | Description |
 |--|--|
 | `start` / `end` | The start and the declared endpoint |
 | `contains(x)` | Tests membership using the range's half-open or inclusive semantics |
-| `toArray()` | Produces an independent `Array<i64>` in iteration order |
+| `toArray()` | Produces an independent `Array<T>` in iteration order |
 | `toString()` | Returns an `a..b` or `a..=b` string |
 | `iterator()` | iteration protocol; yields the same elements as `toArray()`, lazily |
 | `count()` / `len(range)` | Returns the number of elements in the range |

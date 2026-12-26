@@ -30,7 +30,7 @@ var empty = 5..5
 print(len(empty))
 print(empty.toString())
 
-fn mark(n: i64) -> Range {
+fn mark(n: i64) -> Range<i64> {
     print(n)
     return Range(-n, n, n > 1)
 }
@@ -41,7 +41,7 @@ print(low..=high)
 print(string(high..low))
 print(string(1..5) + "!", "empty=${10..10}")
 
-fn produce() -> Range {
+fn produce() -> Range<i64> {
     print("read")
     return 1..=3
 }
@@ -61,7 +61,7 @@ var full = low..=high
 for (i in full) { print(i); break }
 var almost = (high - 1)..high
 for (i in almost) { print(i) }
-fn first(r: Range) -> i64 {
+fn first(r: Range<i64>) -> i64 {
     for (i in r) { return i }
     return 8
 }

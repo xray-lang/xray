@@ -324,6 +324,13 @@ static bool function_in_prelude(const XrXirModule *module,uint32_t function) {
     return view->name && view->name_length==sizeof(XIR_PRELUDE_CANONICAL)-1 &&
         !memcmp(view->name,XIR_PRELUDE_CANONICAL,view->name_length);
 }
+/* Whether a type is an integer in one body, where a type parameter can stand for one. */
+static XrXirStatus integer_type(VerifyContext *context,XrXirType type) {
+    if (xr_xir_type_is_integer(type)) return XR_XIR_OK;
+    if (!xr_xir_type_is_parameter(type)) return XR_XIR_BAD_TYPE;
+    return xr_xir_compile_type_constraints(&context->remaining,context->module,context->location.function,type,
+        (XrXirConstraint){.markers=XR_XIR_CONSTRAINT_INTEGER});
+}
 static XrXirStatus instruction_shape(const XrXirFunction *function,
                                     const XrXirInstruction *op,XrXirStage stage,VerifyContext *context) {
     const XrXirModule *module=context->module;
@@ -430,12 +437,17 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         if (!signature || signature->parameter_count != op->args[1] || signature->result != op->type)
             return XR_XIR_BAD_TYPE;
     }
+    const bool any=(rule->result==RULE_NUMBER || rule->result==RULE_INTEGER) && xr_xir_type_is_parameter(op->type);
+    if (any) {
+        XrXirStatus status=integer_type(context,op->type);
+        if (status!=XR_XIR_OK) return status;
+    }
     if ((rule->result == RULE_UNIT && op->type != XR_XIR_UNIT) ||
         (rule->result == RULE_BOOL && op->type != XR_XIR_BOOL) ||
         (rule->result == RULE_I64 && op->type != XR_XIR_I64) ||
-        (rule->result == RULE_NUMBER && !xr_xir_type_is_number(op->type)) ||
+        (rule->result == RULE_NUMBER && !any && !xr_xir_type_is_number(op->type)) ||
         (rule->result == RULE_FLOAT && !xr_xir_float_bits(op->type)) ||
-        (rule->result == RULE_INTEGER && !xr_xir_type_is_integer(op->type)) ||
+        (rule->result == RULE_INTEGER && !any && !xr_xir_type_is_integer(op->type)) ||
         (rule->result == RULE_OWNED && (!xr_xir_type_is_owned(module->types, op->type) || !xr_xir_type_in_context(module, caller_id, op->type))) ||
         (rule->result == RULE_STRING && op->type != XR_XIR_STRING) ||
         (rule->result == RULE_RUNE && op->type != XR_XIR_RUNE) ||
@@ -468,7 +480,9 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     } else if (op->op == XR_XIR_CONST_RUNE) {
         if (!xr_xir_rune_payload_valid(op->immediate)) return XR_XIR_BAD_TYPE;
     } else if (op->op == XR_XIR_CONST_INT) {
-        if (!xr_xir_integer_payload_valid(op->type, op->immediate)) return XR_XIR_BAD_TYPE;
+        /* A number for a type parameter fits whatever integer type it stands for. */
+        if (any ? op->immediate < 0 || op->immediate > INT8_MAX : !xr_xir_integer_payload_valid(op->type, op->immediate))
+            return XR_XIR_BAD_TYPE;
     } else if (op->op == XR_XIR_CONST_FLOAT) {
         if (!xr_xir_float_constant_payload_valid(op->type, op->immediate)) return XR_XIR_BAD_TYPE;
     } else if (op->op == XR_XIR_OUTPUT) {
@@ -1321,11 +1335,15 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
     else if (op->op == XR_XIR_EQ_INT || op->op == XR_XIR_LT_INT ||
              (op->op >= XR_XIR_NE_INT && op->op <= XR_XIR_GE_INT)) {
         expected = xr_xir_operand_type(function, op->args[0]);
-        if (!xr_xir_type_is_integer(expected)) return XR_XIR_BAD_TYPE;
+        XrXirStatus status=integer_type(context,expected);
+        if (status!=XR_XIR_OK) return status;
     }
     if (op->op == XR_XIR_CONVERT_NUMBER || (op->op >= XR_XIR_EQ_FLOAT && op->op <= XR_XIR_GE_FLOAT)) {
         expected = xr_xir_operand_type(function, op->args[0]);
-        if (op->op == XR_XIR_CONVERT_NUMBER ? !xr_xir_type_is_number(expected) : !xr_xir_float_bits(expected))
+        if (op->op == XR_XIR_CONVERT_NUMBER && xr_xir_type_is_parameter(expected)) {
+            XrXirStatus status=integer_type(context,expected);
+            if (status!=XR_XIR_OK) return status;
+        } else if (op->op == XR_XIR_CONVERT_NUMBER ? !xr_xir_type_is_number(expected) : !xr_xir_float_bits(expected))
             return XR_XIR_BAD_TYPE;
     }
     if (op->op == XR_XIR_CLEANUP_EXIT || op->op == XR_XIR_CLEANUP_ABANDON) expected = XR_XIR_BOOL;
@@ -1354,7 +1372,8 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
     if (op->op == XR_XIR_INTEGER_TO_RUNE) expected = XR_XIR_I64;
     if (op->op == XR_XIR_TO_STRING) {
         expected = xr_xir_operand_type(function, op->args[0]);
-        XrXirStatus display=xir_display_type(&context->remaining,context->module->types,expected,NULL);
+        XrXirStatus display=xr_xir_type_is_parameter(expected) ? integer_type(context,expected) :
+            xir_display_type(&context->remaining,context->module->types,expected,NULL);
         if (display!=XR_XIR_OK) return display;
     }
     if (op->op == XR_XIR_LOCAL_NEW) expected = op->type;
@@ -1458,7 +1477,8 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
             }
             if ((op->op == XR_XIR_SHL_INT || op->op == XR_XIR_SHR_INT) && a == 1) {
                 operand_type = xr_xir_operand_type(function, op->args[1]);
-                if (!xr_xir_type_is_integer(operand_type)) return XR_XIR_BAD_TYPE;
+                XrXirStatus counted=integer_type(context,operand_type);
+                if (counted!=XR_XIR_OK) return counted;
             }
             if ((op->op == XR_XIR_STRING_INDEX_OF && a == 2) ||
                 ((op->op == XR_XIR_ITERATOR_NTH || op->op == XR_XIR_TASK_TIMEOUT) && a == 1)) operand_type = XR_XIR_I64;
