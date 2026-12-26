@@ -261,6 +261,18 @@ static int restriction_observation_compare(const void *left, const void *right) 
     return 0;
 }
 
+/* Whether VALUE lends a place that only ever holds storable functions: a module
+ * binding, a part of an aggregate, an object or a collection, or what a `ref`
+ * parameter named CAPTURES or later refers to. Every write to such a place is
+ * checked here, and a caller answers for what it lends. */
+static bool restriction_lends_stored(const XrXirFunction *function, uint32_t captures, uint32_t value) {
+    if (value < function->parameter_count) return value >= captures;
+    if (value - function->parameter_count >= function->instruction_count) return false;
+    const XrXirInstruction *op = &function->instructions[value - function->parameter_count];
+    XrXirPlaceKind kind = xr_xir_place_kind(function, op->op == XR_XIR_PLACE_BORROW ? op->args[0] : value);
+    return kind != XR_XIR_PLACE_NONE && kind != XR_XIR_PLACE_LOCAL;
+}
+
 static XrXirStatus restriction_call_actuals(void *context, const XirExecutionSite *site) {
     XirRestrictionSolver *solver = context;
     XirEscape *owner = &solver->builder->graph;
@@ -285,6 +297,8 @@ static XrXirStatus restriction_call_actuals(void *context, const XirExecutionSit
          * concrete callable sink is checked in that caller's namespace. */
         if ((uint32_t)declared >= XR_XIR_TYPE_PARAMETER_BASE &&
             (uint32_t)declared < XR_XIR_TYPE_PARAMETER_LIMIT) continue;
+        if (cell && restriction_lends_stored(&owner->module->functions[actual.function],
+                owner->functions[actual.function].captures, actual.value)) continue;
         XirStorageReference reference = {actual.function, actual.value, actual.environment};
         uint32_t value = UINT32_MAX;
         const char *reason = "a generic or stored value parameter";

@@ -1,0 +1,13 @@
+// A closure that a variable keeps may run during the call that borrows it.
+fn put(slot: ref fn(i64) -> i64, k: i64) {
+    slot = fn(x: i64) -> i64 { return x * k }
+}
+fn main() {
+    var f = fn(x: i64) -> i64 { return x }
+    f = fn(x: i64) -> i64 {
+        put(ref f, 3)
+        return x
+    }
+    print(f(1))
+}
+main()

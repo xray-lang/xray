@@ -1,0 +1,2 @@
+--> 4:5 E0398
+parameter 'next' cannot escape through a ref or stored place. Declare 'next: escaping fn(...)'

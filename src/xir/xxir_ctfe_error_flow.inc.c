@@ -33,7 +33,7 @@ static XrXirCtfeStatus ctfe_invoke_deliver(CtfeCallExecution *execution,CtfeCall
     CtfeOwnedState *state=&execution->owned;XrXirValue erased={0};const XrXirValue *received=value;
     XrXirCtfeStatus status=ctfe_value_type_admit(&parent->run,state,expected);
     if (status==XR_XIR_CTFE_OK && error) {
-        status=ctfe_value_graph_admit(&parent->run,state,value);
+        status=ctfe_value_held(&parent->run,state,value);
         if (status==XR_XIR_CTFE_OK) {
             XrXirValueAdmission admission=ctfe_value_admission(state);
             status=ctfe_value_status(xr_xir_error_erase(value,&admission,&erased));received=&erased;
@@ -53,7 +53,7 @@ static XrXirCtfeStatus ctfe_error_begin(CtfeCallExecution *execution,const XrXir
     if (native && xir_native_callable_verify(module,frame->function)!=XR_XIR_OK)
         return XR_XIR_CTFE_BAD_ARTIFACT;
     XrXirCtfeStatus status=ctfe_error_concrete(&frame->run,value,&concrete);
-    if (status==XR_XIR_CTFE_OK) status=ctfe_value_graph_admit(&frame->run,&execution->owned,&concrete);
+    if (status==XR_XIR_CTFE_OK) status=ctfe_value_held(&frame->run,&execution->owned,&concrete);
     if (status!=XR_XIR_CTFE_OK) return status;
     status=ctfe_value_status(xr_xir_value_copy(&concrete,&frame->returned));if (status!=XR_XIR_CTFE_OK) return status;
     frame->failed=true;return XR_XIR_CTFE_OK;

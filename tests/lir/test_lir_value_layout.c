@@ -726,6 +726,88 @@ static void throwing_callable_layouts(void) {
     CHECK(atomic_load(&owner.audit.final) == 1);
 }
 
+/* class Button { press: (fn(i64, move Button) -> Button)?; n: i64 } and
+ * class Wide extends Button { }. The function names the class that holds it, so
+ * the rows of both are one group, in which a parent comes before its class. */
+static void signature_names_its_holder(void) {
+    XrLirModule *module = NULL;
+    LIR(xr_lir_module_create(NULL, &module));
+    const XrLirRecordIdentity button = {.module="fixture", .module_length=7, .name="Button", .name_length=6};
+    const XrLirRecordIdentity wide = {.module="fixture", .module_length=7, .name="Wide", .name_length=4};
+    XrLirRecordField fields[] = {{.name="press", .name_length=5}, {.name="n", .name_length=1}};
+    XrLirType owner = 0, derived = 0, callable = 0, record = 0;
+    LIR(xr_lir_internal_declare_recursive_class(module, &button, fields, 2, 0, &owner));
+    LIR(xr_lir_internal_declare_recursive_class(module, &wide, fields, 2, owner, &derived));
+    const XrLirCallableParameter parameters[] = {{.type=XR_LIR_I64}, {.type=derived, .mode=XR_PARAM_MOVE}};
+    LIR(xr_lir_callable_type(module, &(XrLirCallableType){.result=owner, .parameters=parameters, .parameter_count=2},
+        &callable));
+    LIR(xr_lir_nullable_type(module, callable, &fields[0].type));
+    fields[1].type = XR_LIR_I64;
+    LIR(xr_lir_internal_define_recursive_type(module, owner, fields));
+    LIR(xr_lir_internal_define_recursive_type(module, derived, fields));
+    CHECK(xr_lir_class_payload(module, owner, &record));
+    LIR(xr_lir_module_finish(module, NULL));
+
+    Owner memory;
+    owner_new(&memory, SIZE_MAX);
+    const XrtBillingStats before = xrt_billing_owner_stats(memory.billing);
+    /* The function alone brings its classes along. */
+    const XrLirValueLayoutKey key = {callable, 0, 0};
+    XrLirValueLayouts *set = NULL;
+    LAYOUT(xr_lir_value_layouts_create(module, &key, 1, memory.billing, &set));
+    const size_t allocations = xrt_billing_owner_stats(memory.billing).allocations - before.allocations;
+    const XrtValuePlan *group = xrt_value_plan_group(get(set, callable));
+    CHECK(group && xrt_value_plan_group(get(set, owner)) == group && xrt_value_plan_group(get(set, derived)) == group &&
+        xrt_value_plan_group(get(set, record)) == group && !xrt_value_plan_group(get(set, XR_LIR_I64)));
+    XrtValuePlanSpec spec = view(get(set, callable));
+    CHECK(spec.signature.result == get(set, owner) && spec.signature.parameter_count == 2 &&
+        spec.signature.parameters[1].type == get(set, derived) && spec.signature.parameters[1].mode == XR_PARAM_MOVE);
+    spec = view(get(set, derived));
+    CHECK(spec.class_parent == get(set, owner) && spec.element != get(set, record));
+    CHECK(view(get(set, owner)).element == get(set, record));
+
+    XrLirValueImage *image = NULL;
+    LAYOUT(xr_lir_value_image_create(set, memory.billing, &image));
+    const XrtValueImage *rows = xr_lir_value_image_view(image);
+    const XrtValuePlan *plan = NULL;
+    uint32_t callable_id = 0, owner_id = 0, derived_id = 0, record_id = 0;
+    LAYOUT(xr_lir_value_layouts_lookup(set, key, &plan, &callable_id));
+    LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){owner, 0, 0}, &plan, &owner_id));
+    LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){derived, 0, 0}, &plan, &derived_id));
+    LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){record, 0, 0}, &plan, &record_id));
+    CHECK(owner_id < derived_id && owner_id < record_id && callable_id < record_id);
+    const XrtValueImageType *row = &rows->types[callable_id - 1];
+    CHECK(row->result == owner_id && rows->parameters[row->first_parameter + 1].type == derived_id);
+    CHECK(rows->types[owner_id - 1].element == record_id && rows->types[derived_id - 1].class_parent == owner_id);
+    CHECK(row->group_last && rows->types[owner_id - 1].group_last == row->group_last &&
+        rows->types[record_id - 1].group_last == row->group_last && record_id <= row->group_last);
+    CHECK(xrt_value_image_ordinary_class(rows, owner_id) && xrt_value_image_ordinary_class(rows, derived_id));
+
+    xr_lir_value_layouts_destroy(set);
+    set = NULL;
+    XrtValueImagePlans *bound = NULL;
+    MANAGED(xrt_value_image_bind(memory.billing, rows, (XrtManagedLease){0}, &bound));
+    const XrtValuePlan *held = NULL;
+    plan = NULL;
+    MANAGED(xrt_value_image_get(bound, callable_id, &plan));
+    MANAGED(xrt_value_image_get(bound, owner_id, &held));
+    CHECK(view(plan).signature.result == held && view(held).element && xrt_value_plan_group(plan) == xrt_value_plan_group(held));
+    xrt_value_image_drop(&bound);
+    xr_lir_value_image_destroy(image);
+    XrtBillingStats after = xrt_billing_owner_stats(memory.billing);
+    CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+    for (size_t allowed = 0; allowed < allocations; ++allowed) {
+        xrt_billing_owner_fail_after(memory.billing, allowed);
+        CHECK(xr_lir_value_layouts_create(module, &key, 1, memory.billing, &set) == XR_LIR_VALUE_LAYOUT_OOM && !set);
+        after = xrt_billing_owner_stats(memory.billing);
+        CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+    }
+    xrt_billing_owner_fail_after(memory.billing, SIZE_MAX);
+    xr_lir_module_destroy(module);
+    owner_drop(&memory);
+    CHECK(atomic_load(&memory.audit.final) == 1);
+}
+
 typedef struct MapOwnerRecord {
     int64_t marker;
     XrtManagedHeader *entries;
@@ -1115,6 +1197,7 @@ int main(int argc, char **argv) {
     (void)argv;
     CHECK(argc == 1);
     recursive_class_field_permissions();
+    signature_names_its_holder();
     opaque_storage_layout(XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE,
         "stdlib-module-v1:module=3:net:path=10:net/net.xr", "__TlsContextStorage");
     opaque_storage_layout(XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE,

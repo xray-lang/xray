@@ -1,0 +1,11 @@
+type Quiet = nosuspend fn() -> i64
+nosuspend fn first() -> i64 { return 7 }
+nosuspend fn second() -> i64 { return 8 }
+fn invoke(callback: nosuspend fn() -> i64) -> i64 { return callback() }
+fn replace(callback: ref Quiet) { callback = second }
+nosuspend fn probe() {
+    var callback: Quiet = first
+    replace(ref callback)
+    print(invoke(callback), callback())
+}
+probe()

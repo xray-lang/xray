@@ -374,14 +374,11 @@ static bool storage_occurrence_start(StorageOccurrenceQuery *query,
     return true;
 }
 
-/* The generations of one occurrence that can reach a point. None without a
- * remainder means that no feasible path reaches it, as in a branch on a
- * literal condition, so whatever the point does never runs. */
-static XrXirStatus storage_occurrence_reach(XirStorageFlow *flow, const XirStorageValuePoint *point,
-                                            uint32_t occurrence, uint32_t allocation,
-                                            uint32_t *ages) {
-    if (point->point != XIR_STORAGE_BEFORE && point->point != XIR_STORAGE_NORMAL)
-        return storage_reference_pending(flow, XIR_EXECUTION_REMAINDER_OPAQUE);
+/* The generations of one occurrence that can reach a point. The remainder says
+ * what else the value can be there. */
+static XrXirStatus storage_occurrence_find(XirStorageFlow *flow, const XirStorageValuePoint *point,
+                                           uint32_t occurrence, uint32_t allocation, uint32_t *ages,
+                                           uint32_t *remainder) {
     StorageOccurrenceQuery query = {.flow = flow,
                                     .function = point->function,
                                     .allocation = allocation,
@@ -390,13 +387,28 @@ static XrXirStatus storage_occurrence_reach(XirStorageFlow *flow, const XirStora
     for (uint32_t n = 0; n < query.count && storage_step(flow); ++n)
         if (!storage_occurrence_expand(&query, query.values[n]))
             break;
-    XrXirStatus status = flow->status;
-    if (status == XR_XIR_OK && query.remainder)
-        status = storage_reference_pending(flow, query.remainder);
-    if (status == XR_XIR_OK)
-        *ages = query.ages;
+    *ages = query.ages;
+    *remainder = query.remainder;
     xr_compile_resources_free(query.values);
     xr_compile_resources_free(query.index);
+    return flow->status;
+}
+
+/* As above for a value that is nothing else. No generation then means that no
+ * feasible path reaches the point, as in a branch on a literal condition, so
+ * whatever it does never runs. */
+static XrXirStatus storage_occurrence_reach(XirStorageFlow *flow, const XirStorageValuePoint *point,
+                                            uint32_t occurrence, uint32_t allocation,
+                                            uint32_t *ages) {
+    if (point->point != XIR_STORAGE_BEFORE && point->point != XIR_STORAGE_NORMAL)
+        return storage_reference_pending(flow, XIR_EXECUTION_REMAINDER_OPAQUE);
+    uint32_t found = 0, remainder = 0;
+    XrXirStatus status =
+        storage_occurrence_find(flow, point, occurrence, allocation, &found, &remainder);
+    if (status == XR_XIR_OK && remainder)
+        status = storage_reference_pending(flow, remainder);
+    if (status == XR_XIR_OK)
+        *ages = found;
     return status;
 }
 

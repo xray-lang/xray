@@ -38,7 +38,7 @@ static XrXirCtfeStatus ctfe_projection_step(ScalarRun *run,VmState *vm,CtfeOwned
     XrXirValue cell=ctfe_root_operand(run,root_id),result={0};
     status=ctfe_value_type_admit(run,&bounded,op->type);
 
-    if (status==XR_XIR_CTFE_OK && object) status=ctfe_value_graph_admit(run,&bounded,&cell);
+    if (status==XR_XIR_CTFE_OK && object) status=ctfe_value_held(run,&bounded,&cell);
     else if (status==XR_XIR_CTFE_OK && (!xr_xir_cell_in_domain(&cell,state->domain) || xr_xir_cell_module_storage(&cell))) status=XR_XIR_CTFE_NOT_SUPPORTED;
     uint64_t span=0;
     if (status==XR_XIR_CTFE_OK && !object)

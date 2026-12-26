@@ -24,6 +24,13 @@ static bool execution_callback_scalar(XrXirType type) {
         type == XR_XIR_F32 || type == XR_XIR_F64 || type == XR_XIR_STRING;
 }
 
+/* A value that a call returned, or that a field, an element or a written place
+ * holds, was checked to be storable there. An unknown callee that gets it can
+ * do no more with it than its function type says. */
+static bool execution_callback_stored(const XirExecutionSite *entry) {
+    return entry->entry_context == UINT32_MAX && entry->receiver_function == entry->function;
+}
+
 static XrXirStatus execution_callback_capture(void *context, const XirExecutionSite *capture) {
     ExecutionCallbackVisit *run = context;
     if (capture->kind == XIR_EXECUTION_FORMAL) {
@@ -45,15 +52,13 @@ static XrXirStatus execution_callback_capture(void *context, const XirExecutionS
         entry.remainder = entry.invocation_contract ? 0 : XIR_EXECUTION_REMAINDER_PARAMETER;
         return run->visit(run->context, &entry);
     }
-    if (capture->kind == XIR_EXECUTION_STORABLE) {
+    /* Only a stored value can bring a closure of another activation. */
+    bool argument = run->entry.entry_context == UINT32_MAX;
+    bool foreign = argument && capture->kind == XIR_EXECUTION_CALL &&
+        (capture->function != run->entry.function || capture->environment != XIR_EXECUTION_CURRENT_ENVIRONMENT);
+    if (capture->kind == XIR_EXECUTION_STORABLE || foreign) {
         XirExecutionSite entry = run->entry;
-        /* The place that supplied a callable for T was checked to be storable. */
-        entry.invocation_contract = xr_xir_type_is_parameter(capture->signature) &&
-            capture->receiver_function == entry.function && capture->environment == XIR_EXECUTION_CURRENT_ENVIRONMENT;
-        if (entry.invocation_contract) {
-            entry.receiver_function = capture->receiver_function;
-            entry.receiver_value = capture->receiver_value;
-        }
+        entry.invocation_contract = execution_callback_stored(&entry);
         entry.remainder = entry.invocation_contract ? 0 : XIR_EXECUTION_REMAINDER_OPAQUE;
         return run->visit(run->context, &entry);
     }
@@ -66,10 +71,19 @@ static XrXirStatus execution_callback_capture(void *context, const XirExecutionS
     entry.reference = capture->index;
     entry.capture_environment = capture->environment;
     entry.capture_count = callee->capture_count;
-    entry.argument_count = callee->parameters;
     entry.native_callable = callee->native_callable;
-    uint64_t provided = (uint64_t)capture->argument_count + run->provided_arguments;
-    entry.remainder = callee->parameters > provided ? XIR_EXECUTION_REMAINDER_PARAMETER : 0;
+    if (argument) {
+        /* No one can say what an unknown caller passes. The body of the closure
+         * was checked for every value of its declared parameters, and that call
+         * is checked against the same function type, so only what the closure
+         * captured is left to bind. */
+        entry.argument_count = callee->capture_count;
+        entry.remainder = capture->argument_count < callee->capture_count ? XIR_EXECUTION_REMAINDER_PARAMETER : 0;
+    } else {
+        uint64_t provided = (uint64_t)capture->argument_count + run->provided_arguments;
+        entry.argument_count = callee->parameters;
+        entry.remainder = callee->parameters > provided ? XIR_EXECUTION_REMAINDER_PARAMETER : 0;
+    }
     const EffectCheckCall *binding = &run->owner->call[capture->index];
     for (uint32_t p = 0; p < binding->count; ++p) {
         uint32_t node = run->owner->argument[binding->first + p];
@@ -79,7 +93,7 @@ static XrXirStatus execution_callback_capture(void *context, const XirExecutionS
         XrXirType payload = run->owner->node[node].payload;
         if (xr_xir_type_is_array(xir_execution_types(run->owner), payload))
             payload = xr_xir_array_element(xir_execution_types(run->owner), payload);
-        if (entry.entry_context != UINT32_MAX && execution_callback_scalar(payload)) continue;
+        if (execution_callback_scalar(payload)) continue;
         entry.remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
     }
     entry.unresolved = false;
@@ -123,7 +137,10 @@ static XrXirStatus execution_callback_arguments(void *context, const XirExecutio
                 execution_callback_capture, run, &complete, &remainder);
         }
         if (status != XR_XIR_OK && status != XR_XIR_UNRESOLVED) return status;
-        if (complete) continue;
+        /* The entry of the stored value stands for whatever its place held. */
+        if (status == XR_XIR_OK && execution_callback_stored(&run->entry))
+            remainder &= ~(uint32_t)XIR_EXECUTION_REMAINDER_STORABLE_ENVIRONMENT;
+        if (complete || (status == XR_XIR_OK && !remainder)) continue;
         entry = run->entry;
         entry.remainder = remainder ? remainder : XIR_EXECUTION_REMAINDER_STORAGE;
         status = run->visit(run->context, &entry);

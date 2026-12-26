@@ -1,0 +1,4 @@
+{
+  "line": 8,
+  "message": "a nosuspend function must not suspend: `probe` -> parameter `callback` of `invoke` -> `probe`, which calls a function value that may suspend"
+}

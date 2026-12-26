@@ -1085,6 +1085,12 @@ typedef enum OwnerCheck { OWNER_CHECK_TAGS, OWNER_CHECK_PRESENT, OWNER_CHECK_WHO
 XR_UNUSED static bool owner_lent(const XrtManagedHeader *owner, OwnerCheck check) {
     return !owner && check == OWNER_CHECK_PRESENT;
 }
+/* A function without an entry is the empty one that a lent function leaves. */
+static bool function_empty(const unsigned char *bytes) {
+    XrtFunction function;
+    memcpy(&function, bytes, sizeof(function));
+    return !function.entry && !function.owner;
+}
 /* The plan's leaves are already ordered in physical address order. Follow
  * each leaf's containing fields without walking or stacking owner-free
  * subtrees. An inactive Nullable consumes its entire null-owner range.
@@ -1121,7 +1127,8 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
                 if (payload_child(bytes, shape->owned_offsets[i])) return false;
             leaf += shape->owned_count;
         } else if (xrt_value_spec_function(shape)) {
-            if (class_field && !xrt_function_value_valid(shape, bytes)) return false;
+            if (class_field && !(check == OWNER_CHECK_PRESENT && function_empty(bytes)) &&
+                !xrt_function_value_valid(shape, bytes)) return false;
             ++leaf;
         } else {
             if ((check_leaf || xrt_value_kind_is_map_or_set(shape->kind) || record_checked_array_owner(shape) ||
@@ -1194,7 +1201,7 @@ XR_FUNCDEF bool xrt_value_row_valid(const XrtValuePlan *plan, const void *payloa
         count = variant.field_count;
     } else if (!xrt_value_kind_has_fields(view->kind)) {
         if (view->kind == XRT_VALUE_BOOL) return *bytes <= 1;
-        if (xrt_value_spec_function(view)) return xrt_function_value_valid(view, bytes);
+        if (xrt_value_spec_function(view)) return (lent && function_empty(bytes)) || xrt_function_value_valid(view, bytes);
         if (!pointer_kind(view->kind)) return true;
         const XrtManagedHeader *owner = payload_child(bytes, 0);
         if (!owner && lent) return true;
@@ -1211,7 +1218,8 @@ XR_UNUSED static bool class_field_valid(const XrtValuePlan *plan, const unsigned
     const XrtValuePlanSpec *member = &plan->view;
     if (pointer_kind(member->kind) && member->kind != XRT_VALUE_STRING)
         return class_leaf_matches(plan, payload_child(bytes, 0), true);
-    return xrt_value_row_valid(plan, bytes, check == OWNER_CHECK_PRESENT && member->kind != XRT_VALUE_STRING) &&
+    bool whole = member->kind == XRT_VALUE_STRING || xrt_value_spec_function(member);
+    return xrt_value_row_valid(plan, bytes, check == OWNER_CHECK_PRESENT && !whole) &&
         aggregate_owners_match(plan, bytes, true, check);
 }
 XR_UNUSED static bool class_row_valid(const XrtValuePlan *payload, const void *row) {

@@ -220,6 +220,21 @@ XR_FUNC XrXirStatus xir_effects_infer_lifetimes_input(const XrXirCompileContext 
     XirEffectInput input, XrXirEffects **output, XrXirDiagnostic *diagnostic);
 struct XirStorageFlow;
 struct XirViewNormalization;
+/* The value of a function that was evaluated while the program compiled. */
+typedef struct XirSettledValue {
+    uint32_t function;
+    XrXirType type;
+    int64_t bits;
+    const char *bytes; /* a string result only */
+    size_t length;
+} XirSettledValue;
+/* A result that one instruction gives. */
+static inline bool xir_settled_type(XrXirType type) {
+    return type == XR_XIR_UNIT || type == XR_XIR_BOOL || type == XR_XIR_RUNE || type == XR_XIR_STRING ||
+        xr_xir_type_is_integer(type) || xr_xir_float_bits(type);
+}
+/* Consumes nothing. The artifact is still private to its compilation. */
+XR_FUNC XrXirStatus xir_artifact_settle(XrXirArtifact *artifact, const XirSettledValue *value);
 /* Private construction preparation grants no artifact or execution authority. */
 typedef struct XrXirRootRefiner {
     void *context;

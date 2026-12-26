@@ -21,7 +21,7 @@ static XrXirCtfeStatus ctfe_error_concrete(ScalarRun *run,
 static XrXirCtfeStatus ctfe_error_value_step(ScalarRun *run,VmState *vm,CtfeOwnedState *state) {
     const XrXirInstruction *op=&run->function->instructions[vm->instruction];
     XrXirValue receiver=ctfe_nominal_operand(run,op->args[0]),result={0};
-    XrXirCtfeStatus status=ctfe_value_graph_admit(run,state,&receiver);if (status!=XR_XIR_CTFE_OK) return status;
+    XrXirCtfeStatus status=ctfe_value_held(run,state,&receiver);if (status!=XR_XIR_CTFE_OK) return status;
     if (op->op!=XR_XIR_ERROR_ERASE) {
         XrXirType type=op->op==XR_XIR_ERROR_IS?(XrXirType)op->immediate:op->type;
         status=ctfe_value_type_admit(run,state,type);if (status!=XR_XIR_CTFE_OK) return status;

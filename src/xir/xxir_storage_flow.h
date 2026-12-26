@@ -38,6 +38,9 @@ typedef struct XirStorageCrossFlow {
     /* UINT32_MAX denotes an ordinary relation. Other values index applications. */
     uint32_t application;
     XirStorageFlowBank bank;
+    /* A callee left the source behind its `ref` formal, where every write was
+     * checked to be storable. */
+    bool storable;
 } XirStorageCrossFlow;
 
 typedef struct XirStorageBinding {
@@ -98,6 +101,8 @@ typedef struct XirStorageUnknown {
     /* Contents unknowns participate in callable origins. Footprint unknowns
      * retain environment loans independently of callable identity. */
     XirStorageFlowBank bank;
+    /* An unresolved call may have written the place. No write is known. */
+    bool called;
 } XirStorageUnknown;
 
 typedef struct XirStorageExposureSeed { uint32_t function, value, application; } XirStorageExposureSeed;

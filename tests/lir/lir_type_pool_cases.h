@@ -211,6 +211,97 @@ static void type_pool_recursive_types(void) {
     xr_lir_module_destroy(source);
 }
 
+/* class Button { press: (fn(Wide) -> Button)?; n: i64 } and
+ * class Wide extends Button { more: fn(Wide) -> i64 }. */
+typedef struct ButtonRows { XrLirType button, wide; } ButtonRows;
+static ButtonRows button_declare(XrLirModule *m) {
+    static const XrLirRecordIdentity button = {.module="test",.module_length=4,.name="Button",.name_length=6};
+    static const XrLirRecordIdentity wide = {.module="test",.module_length=4,.name="Wide",.name_length=4};
+    const XrLirRecordField fields[] = {{.name="press",.name_length=5,.flags=XR_LIR_RECORD_MUTABLE},
+        {.name="n",.name_length=1}, {.name="more",.name_length=4}};
+    ButtonRows rows = {0};
+    OK(xr_lir_internal_declare_recursive_class(m, &button, fields, 2, 0, &rows.button));
+    OK(xr_lir_internal_declare_recursive_class(m, &wide, fields, 3, rows.button, &rows.wide));
+    return rows;
+}
+static XrLirStatus button_define(XrLirModule *m, ButtonRows rows, XrLirType inherited) {
+    const XrLirCallableParameter parameter = {.type=rows.wide};
+    XrLirRecordField fields[] = {{.type=0}, {.type=XR_LIR_I64}, {.type=0}};
+    XrLirType press = 0;
+    OK(xr_lir_callable_type(m, &(XrLirCallableType){.result=rows.button,.parameters=&parameter,.parameter_count=1},
+        &press));
+    OK(xr_lir_nullable_type(m, press, &fields[0].type));
+    OK(xr_lir_callable_type(m, &(XrLirCallableType){.result=XR_LIR_I64,.parameters=&parameter,.parameter_count=1},
+        &fields[2].type));
+    XrLirStatus status = xr_lir_internal_define_recursive_type(m, rows.button, fields);
+    fields[1].type = inherited;
+    return status == XR_LIR_OK ? xr_lir_internal_define_recursive_type(m, rows.wide, fields) : status;
+}
+static void button_check(const XrLirModule *m, ButtonRows rows) {
+    const XrLirRecordField *fields = NULL;
+    uint32_t count = 0;
+    XrLirType payload = 0;
+    XrLirCallableType press, more;
+    CHECK(xr_lir_class_parent(m, rows.wide) == rows.button && !xr_lir_class_parent(m, rows.button));
+    CHECK(xr_lir_class_payload(m, rows.wide, &payload));
+    OK(xr_lir_aggregate_fields(m, payload, &fields, &count));
+    XrLirTypeView optional;
+    CHECK(count == 3 && fields[0].flags == XR_LIR_RECORD_MUTABLE && !fields[1].flags);
+    OK(xr_lir_type_view(m, fields[0].type, &optional));
+    OK(xr_lir_callable_type_view(m, optional.element, &press));
+    OK(xr_lir_callable_type_view(m, fields[2].type, &more));
+    CHECK(press.result == rows.button && press.parameters[0].type == rows.wide && more.parameters[0].type == rows.wide);
+}
+static void type_pool_recursive_classes(void) {
+    XrLirModule *source = NULL, *target = NULL, *copy = NULL;
+    OK(xr_lir_module_create(NULL, &source));
+    const ButtonRows rows = button_declare(source), again = button_declare(source);
+    CHECK(rows.button != rows.wide && again.button == rows.button && again.wide == rows.wide);
+    OK(button_define(source, rows, XR_LIR_I64));
+    OK(button_define(source, again, XR_LIR_I64));
+    button_check(source, rows);
+    OK(xr_lir_module_finish(source, NULL));
+    OK(xr_lir_verify(source, NULL));
+
+    OK(xr_lir_module_create(NULL, &target));
+    XrLirType shift = 0;
+    ButtonRows received = {0};
+    OK(xr_lir_fixed_array_type(target, XR_LIR_U8, 11, &shift));
+    OK(xr_lir_import_type(target, source, rows.button, &received.button));
+    OK(xr_lir_import_type(target, source, rows.wide, &received.wide));
+    OK(xr_lir_module_finish(target, NULL));
+    CHECK(received.button != rows.button &&
+        xr_lir_constructed_type_count(target) == xr_lir_constructed_type_count(source) + 1);
+    button_check(target, received);
+    xr_lir_module_destroy(target);
+    OK(xr_lir_rebuild(source, &copy));
+    xr_lir_module_destroy(source);
+    OK(xr_lir_verify(copy, NULL));
+    button_check(copy, rows);
+    xr_lir_module_destroy(copy);
+
+    /* Every class of a finished module has its fields, and a derived class
+     * starts with those of its parent. */
+    for (unsigned wrong = 0; wrong < 2; ++wrong) {
+        source = NULL;
+        OK(xr_lir_module_create(NULL, &source));
+        const ButtonRows open = button_declare(source);
+        if (wrong) OK(button_define(source, open, XR_LIR_U64));
+        CHECK(xr_lir_module_finish(source, NULL) != XR_LIR_OK);
+        xr_lir_module_destroy(source);
+    }
+    source = NULL;
+    OK(xr_lir_module_create(NULL, &source));
+    const ButtonRows base = button_declare(source);
+    const XrLirRecordIdentity other = {.module="test",.module_length=4,.name="Other",.name_length=5};
+    const XrLirRecordField renamed[] = {{.name="push",.name_length=4,.flags=XR_LIR_RECORD_MUTABLE},
+        {.name="n",.name_length=1}};
+    XrLirType output = 0;
+    CHECK(xr_lir_internal_declare_recursive_class(source, &other, renamed, 2, base.button, &output) ==
+        XR_LIR_INVALID_ARGUMENT && !output);
+    xr_lir_module_destroy(source);
+}
+
 static void type_pool_calls_and_state(void) {
     for (unsigned wrong = 0; wrong < 2; ++wrong) {
         XrLirModule *m = type_pool_identity();

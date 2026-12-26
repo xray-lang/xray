@@ -1,0 +1,19 @@
+/* A class holds a function that takes the class or nothing. */
+class Button {
+    press: (fn(Button?)->i64)?
+    n: i64
+    init(n: i64) { this.press = null; this.n = n }
+}
+/* The function names a class that extends the one that holds it. */
+class Wide extends Button {
+    init(n: i64) { super(n) }
+}
+const button = Button(3)
+button.press = fn(other: Button?)->i64 { return other == null ? 0 : other!.n }
+print(button.press == null)
+print(button.press!(null))
+print(button.press!(button))
+print(button.press!(Wide(8)))
+const wide = Wide(5)
+wide.press = button.press
+print(wide.press!(wide))

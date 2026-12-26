@@ -1,0 +1,14 @@
+// The variable is kept at the start of a round. The round before wrote it.
+fn leaf(x: i64) {}
+fn forward(exec: fn(fn(i64)), run: fn(i64)) {
+    exec(run)
+}
+fn retain(f: escaping fn(i64)) {}
+fn bad(exec: fn(fn(i64)), callback: fn(i64)) {
+    var slot = leaf
+    for (i in 0..2) {
+        retain(slot)
+        forward(exec, fn(x) { slot = callback })
+    }
+}
+bad(fn(run) { run(1) }, leaf)

@@ -1,0 +1,11 @@
+class Button {
+    press: (fn(Button)->i64)?
+    n: i64
+    init(n: i64) { this.press = null; this.n = n }
+}
+fn main() {
+    const button = Button(1)
+    button.press = fn(other: Button)->i64 { return other.n + button.n }
+    print(button.n)
+}
+main()

@@ -1,1 +1,0 @@
-callback_function_values.xr:12:5: owned callable result transport is not supported by LIR lowering yet

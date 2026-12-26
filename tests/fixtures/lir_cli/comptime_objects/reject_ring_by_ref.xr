@@ -1,0 +1,12 @@
+class Node {
+    next: Array<Node> = Array<Node>()
+    n: i64 = 0
+}
+
+fn add(list: ref Array<Node>, node: Node) { list.push(node) }
+fn build() -> i64 {
+    var node = Node()
+    add(ref node.next, node)
+    return len(node.next)
+}
+print(comptime build())

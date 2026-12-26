@@ -1,0 +1,6 @@
+// Neither may a closure give its borrowed parameter back.
+fn run(use: fn(fn(i64) -> i64) -> fn(i64) -> i64) -> i64 {
+    const f = use(fn(x: i64) -> i64 { return x * 2 })
+    return f(1)
+}
+print(run(fn(f: fn(i64) -> i64) -> fn(i64) -> i64 { return f }))

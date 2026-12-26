@@ -349,7 +349,8 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, const Xr
     if (shape.kind == XR_LIR_TYPE_CLASS) {
         XrLirType parent = xr_lir_class_parent(module, type);
         *spec = (XrtValuePlanSpec){.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),
-            .owned_count=1,.element=dependency(set,shape.element),.class_parent=parent ? dependency(set,parent) : NULL,
+            .owned_count=1,.element=indirect_dependency(set,shape.element,0),
+            .class_parent=parent ? shaped_dependency(set,parent,0) : NULL,
             .class_storage=xr_lir_class_storage(module,type),.task_local_key=xr_lir_task_key_argument(module,type),
             .net_wrapper_storage=xr_lir_net_argument_storage(module,type),
             .context_snapshot=xr_lir_context_class(module,type)};
@@ -657,11 +658,18 @@ static bool row_defers_contents(const XrLirModule *module, const XrLirValueLayou
         xr_lir_type_view(module, key.type, &shape) != XR_LIR_OK)
         return key.type == XR_LIR_ARRAY && !key.environment_function;
     return shape.kind == XR_LIR_TYPE_MAP || shape.kind == XR_LIR_TYPE_SET || shape.kind == XR_LIR_TYPE_CALLABLE ||
-        shape.kind == XR_LIR_TYPE_SENDER || shape.kind == XR_LIR_TYPE_RECEIVER;
+        shape.kind == XR_LIR_TYPE_SENDER || shape.kind == XR_LIR_TYPE_RECEIVER || shape.kind == XR_LIR_TYPE_CLASS;
 }
+/* Whether the group can receive ROW now. A handle is there before its contents,
+ * but a class follows the class that it extends. */
 static XrLirValueLayoutStatus row_ready(const XrLirModule *module, const XrLirValueLayouts *set, size_t row, bool *ready) {
     size_t index = 0;
     *ready = false;
+    if (row_defers_contents(module, set, row)) {
+        XrLirType parent = xr_lir_class_parent(module, set->values[row].key.type);
+        *ready = !parent || dependency(set, parent);
+        return XR_LIR_VALUE_LAYOUT_OK;
+    }
     for (uint32_t n = 0; ; ++n) {
         XrLirValueLayoutStatus status = row_dependency(module, set, row, n, &index);
         if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
@@ -689,22 +697,21 @@ static XrLirValueLayoutStatus build_group(const XrLirModule *module, XrLirValueL
     const size_t end = set->values[last].next;
     XrtValuePlan *first = NULL;
     XrLirValueLayoutStatus status = XR_LIR_VALUE_LAYOUT_OK;
-    for (size_t row = set->open; row != end && status == XR_LIR_VALUE_LAYOUT_OK; row = set->values[row].next)
-        if (row_defers_contents(module, set, row)) status = group_add(module, set, row, &first);
-    for (bool waiting = true; waiting && status == XR_LIR_VALUE_LAYOUT_OK;) {
-        bool added = false;
-        waiting = false;
-        for (size_t row = set->open; row != end && status == XR_LIR_VALUE_LAYOUT_OK; row = set->values[row].next) {
-            if (set->values[row].plan) continue;
-            bool ready = false;
-            status = row_ready(module, set, row, &ready);
-            if (ready) status = group_add(module, set, row, &first);
-            added |= ready;
-            waiting |= !ready;
+    for (int contents = 0; contents < 2; ++contents)
+        for (bool waiting = true; waiting && status == XR_LIR_VALUE_LAYOUT_OK;) {
+            bool added = false;
+            waiting = false;
+            for (size_t row = set->open; row != end && status == XR_LIR_VALUE_LAYOUT_OK; row = set->values[row].next) {
+                if (set->values[row].plan || row_defers_contents(module, set, row) == contents) continue;
+                bool ready = false;
+                status = row_ready(module, set, row, &ready);
+                if (ready) status = group_add(module, set, row, &first);
+                added |= ready;
+                waiting |= !ready;
+            }
+            /* A value cannot contain itself without a handle in between. */
+            if (waiting && !added && status == XR_LIR_VALUE_LAYOUT_OK) status = XR_LIR_VALUE_LAYOUT_ARGUMENT;
         }
-        /* A value cannot contain itself without a handle in between. */
-        if (waiting && !added && status == XR_LIR_VALUE_LAYOUT_OK) status = XR_LIR_VALUE_LAYOUT_ARGUMENT;
-    }
     for (size_t row = set->open; row != end && status == XR_LIR_VALUE_LAYOUT_OK; row = set->values[row].next) {
         if (!row_defers_contents(module, set, row)) continue;
         RowSpec complete = {0};

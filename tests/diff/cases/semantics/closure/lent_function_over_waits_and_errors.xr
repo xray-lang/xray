@@ -1,0 +1,113 @@
+// A callee that waits, throws or is cancelled can be lent a function too. What
+// it stored until then is what the lender has afterwards.
+import time
+
+type Op = nosuspend fn(i64) -> i64
+
+enum Fault { Plain }
+
+struct Pair {
+    op: Op
+    n: f64
+}
+
+fn scaled(k: i64) -> Op {
+    return fn(x: i64) -> i64 { return x * k }
+}
+
+fn grow(slot: ref Op, n: i64) {
+    const old = slot
+    slot = fn(x: i64) -> i64 { return old(x) + n }
+    time.sleep(1)
+    const mid = slot
+    slot = fn(x: i64) -> i64 { return mid(x) * 2 }
+    time.sleep(1)
+}
+
+fn work(k: i64, times: i64) -> i64 {
+    var f = scaled(k)
+    for (n in 0..times) { grow(ref f, n) }
+    return f(1)
+}
+
+fn risky(slot: ref Op, total: ref f64, k: i64) throws(Fault) {
+    total += slot(1) as f64
+    slot = scaled(k)
+    if (k % 2 == 0) { throw Fault.Plain }
+    total += slot(1) as f64
+    slot = scaled(k * 10)
+}
+
+fn errors() {
+    var f = scaled(1)
+    var total = 0.0
+    var caught = 0
+    for (k in 2..6) {
+        try { risky(ref f, ref total, k) } catch (e) { caught += 1 }
+        print(k, f(1), total, caught)
+    }
+}
+
+fn parts() {
+    var pair = Pair{op: scaled(1), n: 0.0}
+    var many: Array<Op> = [scaled(1), scaled(2)]
+    try {
+        risky(ref pair.op, ref pair.n, 3)
+        risky(ref many[1], ref pair.n, 4)
+    } catch (e) { print("caught") }
+    print(pair.op(1), pair.n, many[0](1), many[1](1))
+}
+
+fn slow(slot: ref Op, k: i64) throws(Fault) {
+    slot = scaled(k)
+    time.sleep(1)
+    if (k == 7) { throw Fault.Plain }
+    grow(ref slot, 1)
+}
+
+fn both() {
+    var f = scaled(1)
+    for (k in 6..9) {
+        try { slow(ref f, k) } catch (e) { print("slow", k) }
+        print(f(1))
+    }
+}
+
+// Both functions that the task made end with it.
+fn stay(slot: ref Op, held: ref Array<i64>) {
+    slot = scaled(8)
+    held.push(8)
+    time.sleep(60000)
+    slot = scaled(9)
+    held.push(9)
+}
+
+fn leaves() {
+    var f = scaled(1)
+    var held: Array<i64> = []
+    defer { print("leaving", held) }
+    stay(ref f, ref held)
+}
+
+fn called(slot: ref Op) -> i64 {
+    return slot(1)
+}
+
+fn sums(times: i64) -> Iterator<i64> {
+    var f = scaled(1)
+    var total = 0.0
+    for (k in 1..times + 1) {
+        try { risky(ref f, ref total, k) } catch (e) { print("failed", total) }
+        yield called(ref f)
+    }
+}
+
+print(work(5, 3), work(6, 2))
+errors()
+parts()
+both()
+for (sum in sums(3)) { print(sum) }
+var waiting = go leaves()
+time.sleep(20)
+waiting.cancel()
+time.sleep(20)

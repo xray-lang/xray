@@ -321,11 +321,11 @@ static bool value_type_argument(const XrXirValue *value,const XrXirTypeArena *ar
 static bool value_header_valid(const XrXirValue *value) {
     if (!value || value->reserved) return false;
     XrXirType type = (XrXirType) value->type;
-    if (unit_value(value)) return true;
-    if (xr_xir_integer_payload_valid(type, value->payload) ||
-        xr_xir_float_payload_valid(type, value->payload) ||
-        (type == XR_XIR_RUNE && xr_xir_rune_payload_valid(value->payload)) ||
-        (type == XR_XIR_BOOL && (value->payload == 0 || value->payload == 1))) return true;
+    if ((uint32_t) type < XR_XIR_CONSTRUCTED_TYPE_BASE &&
+        (unit_value(value) || xr_xir_integer_payload_valid(type, value->payload) ||
+         xr_xir_float_payload_valid(type, value->payload) ||
+         (type == XR_XIR_RUNE && xr_xir_rune_payload_valid(value->payload)) ||
+         (type == XR_XIR_BOOL && (value->payload == 0 || value->payload == 1)))) return true;
     if (!owned_carrier_type(type)) return false;
     XirObject *object = object_pointer(value);
     if (!object || !value_object_kind_known(object->kind)) return false;
@@ -404,8 +404,8 @@ static bool cell_root_header_valid(const XirCell *cell) {
     }
     return true;
 }
-XR_FUNC bool xr_xir_value_valid(const XrXirValue *value) {
-    if (!value_header_valid(value)) return false;
+/* The object that a valid header names. */
+static bool value_object_valid(const XrXirValue *value) {
     if (!owned_carrier_type((XrXirType) value->type)) return true;
     XirObject *object = object_pointer(value);
     if (object->kind == XIR_OBJECT_JSON_VALUE) {
@@ -502,18 +502,13 @@ XR_FUNC bool xr_xir_value_valid(const XrXirValue *value) {
         const XirCell *cell = (const XirCell *)object;
         if (cell->projection_count) return cell_projection_valid(cell);
         if(!cell->initialized)return cell_empty_local(cell);
-        if (!cell_root_header_valid(cell)) return false;
-        const XrXirValue *content = &cell->value;
-        XrXirType element = xr_xir_cell_element(xr_xir_compile_type_arena_types(object->arena), object->type);
-        if (!cell->initialized || !value_header_valid(content) ||
-            (element==XR_XIR_UNIT ? !unit_value(content) :
-                !xr_xir_value_argument(content,object->arena,element))) return false;
-        if (owned_carrier_type(element) && !arena_free_carrier(element)) {
-            XirObject *child = object_pointer(content);
-            return child->kind != XIR_OBJECT_CELL;
-        }
+        /* The content is never another cell. */
+        return cell_root_header_valid(cell) && value_object_valid(&cell->value);
     }
     return true;
+}
+XR_FUNC bool xr_xir_value_valid(const XrXirValue *value) {
+    return value_header_valid(value) && value_object_valid(value);
 }
 XR_FUNC const XrXirTypeArena *xr_xir_value_arena(const XrXirValue *value) {
     return xr_xir_value_valid(value) && owned_carrier_type((XrXirType) value->type) ?

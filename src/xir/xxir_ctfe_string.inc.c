@@ -23,7 +23,7 @@ static XrXirCtfeStatus ctfe_argument_store(ScalarRun *run,uint32_t offset,
             /* A new descendant descriptor is not readable until its real loan
              * enters. Preparation authenticates it before any child executes. */
         } else {
-            XrXirCtfeStatus access=ctfe_value_graph_admit(run,state,value);if (access!=XR_XIR_CTFE_OK) return access;
+            XrXirCtfeStatus access=ctfe_value_held(run,state,value);if (access!=XR_XIR_CTFE_OK) return access;
         }
     }
     if (!snapshot) return ctfe_value_status(xr_xir_owned_slot_copy(run->frame,offset,

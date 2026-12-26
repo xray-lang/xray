@@ -241,7 +241,8 @@ static inline bool xrt_value_image_record_union(const XrtValueImage *image, uint
 
 static inline bool xrt_value_image_ordinary_class(const XrtValueImage *image, uint32_t id) {
     const XrtValueImageType *type = &image->types[id - 1];
-    return type->kind == XRT_VALUE_CLASS && !type->class_storage && type->element && type->element < id &&
+    return type->kind == XRT_VALUE_CLASS && !type->class_storage && type->element &&
+        xrt_value_image_dependency(image, id - 1, type->element) &&
         image->types[type->element - 1].kind == XRT_VALUE_RECORD &&
         type->size == sizeof(XrtManagedHeader *) && type->alignment == _Alignof(XrtManagedHeader *) &&
         type->owned_count == 1 && !type->dynamic_owners;

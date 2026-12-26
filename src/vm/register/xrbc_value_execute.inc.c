@@ -335,7 +335,8 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
             const XrLirValueHome *home=rbc_value_home(code,access.result);
             if (!image || !image->types || !home || !home->type || home->type>image->type_count) return false;
             const XrtValueImageType *type=&image->types[home->type-1];
-            if (type->kind!=XRT_VALUE_CLASS || !type->element || type->element>=home->type) return false;
+            if (type->kind != XRT_VALUE_CLASS || !type->element ||
+                !xrt_value_image_dependency(image, home->type - 1, type->element)) return false;
             const XrtValueImageType *row = &image->types[type->element-1];
             if (row->alignment > *alignment) *alignment = row->alignment;
             size_t bytes = row->size;

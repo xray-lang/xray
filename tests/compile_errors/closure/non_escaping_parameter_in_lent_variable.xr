@@ -1,0 +1,14 @@
+// A callee may keep what a lent variable holds, so the variable may not hold a
+// borrowed function at that time.
+fn zero(x: i64) -> i64 {
+    return 0
+}
+var kept = zero
+fn keep(slot: ref fn(i64) -> i64) {
+    kept = slot
+}
+fn use(change: fn(i64) -> i64) {
+    var f = change
+    keep(ref f)
+}
+use(zero)

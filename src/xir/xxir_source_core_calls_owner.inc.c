@@ -30,6 +30,16 @@ static bool query_call_core_name(SourceQueryCopy *copy,uint32_t target,const cha
     char next=xir_core_declaration_source[offset+bytes];
     return next=='('||next=='<';
 }
+/* A direct `assert` is one instruction, so its declaration names no source. */
+static bool query_call_core_instruction(SourceQueryCopy *copy,uint32_t target,const XrXirSourceQueryModule *module) {
+    const XrXirSourceDeclaration *callee=&copy->snapshot->view.declarations[target-1];
+    const XrXirSourceDeclarationSyntax *syntax=&copy->snapshot->syntax.declarations[target-1];
+    const XrFingerprint none={{0}};
+    return callee->native_identity==XR_CORE_BUILTIN_ASSERT&&!callee->range.line&&!callee->range.column&&
+        !callee->range.end_line&&!callee->range.end_column&&!syntax->name.line&&!syntax->name.column&&
+        !memcmp(&module->fingerprint,&none,sizeof(none))&&
+        query_call_text_equal(copy,module->identity,XIR_CORE_INSTRUCTION_MODULE);
+}
 static XrXirStatus query_call_core(SourceQueryCopy *copy,uint32_t target) {
     const XrXirSourceView *view=&copy->snapshot->view;
     if(!target||target>view->declaration_count)return XR_XIR_BAD_STRUCTURE;
@@ -43,11 +53,13 @@ static XrXirStatus query_call_core(SourceQueryCopy *copy,uint32_t target) {
     if(!descriptor||!query_call_text_equal(copy,callee->name,descriptor->source_name)||
         callee->parameter_count!=descriptor->max_arity||!callee->type.known||callee->type.type!=XR_XIR_UNIT||
         callee->type.generic_owner||callee->generic_parameter_count!=
-            (id==XR_CORE_BUILTIN_EXPECT_EQUAL?1u:id==XR_CORE_BUILTIN_EXPECT_THROWS?2u:0u)||
-        !query_call_core_name(copy,target,descriptor->source_name))
+            (id==XR_CORE_BUILTIN_EXPECT_EQUAL?1u:id==XR_CORE_BUILTIN_EXPECT_THROWS?2u:0u))
         return copy->status==XR_XIR_OK?XR_XIR_BAD_STRUCTURE:copy->status;
     const XrXirSourceQueryModule *module=&view->modules[callee->range.module];
     if(module->path)return XR_XIR_BAD_STRUCTURE;
+    if(query_call_core_instruction(copy,target,module))return XR_XIR_OK;
+    if(!query_call_core_name(copy,target,descriptor->source_name))
+        return copy->status==XR_XIR_OK?XR_XIR_BAD_STRUCTURE:copy->status;
     XrFingerprint expected={{0}};
     xr_module_source_fingerprint(xir_core_declaration_source,&expected);
     if(!((copy)->status == XR_XIR_OK))return copy->status;

@@ -68,6 +68,15 @@ static bool lower_class_parent_type(Lower *c, uint32_t declaration, XrXirType *p
     if (!*parent) return lower_unsupported(c, "class ancestry has no exact non-generic Checked instance");
     return true;
 }
+/* The class that TYPE extends, or zero. */
+static bool lower_class_base(Lower *c, XrXirType type, XrXirType *base) {
+    const XrXirNominalTable *table = c->source->types->nominals;
+    const uint32_t declaration = xr_xir_type_node(c->source->types, type)->nominal.declaration;
+    const uint32_t parent = !table || declaration >= table->count ? 0 : table->declarations ?
+        table->declarations[declaration].parent : table->identities[declaration].parent;
+    *base = 0;
+    return !parent || lower_class_parent_type(c, parent - 1, base);
+}
 static bool lower_class_description(Lower *c, XrXirType type, XrXirTypeDescription *description, XrXirType *base) {
     const XrXirArtifact *artifact = c->request->closed;
     if (!c->class_cycles) {
@@ -85,8 +94,7 @@ static bool lower_class_description(Lower *c, XrXirType type, XrXirTypeDescripti
     if (xr_xir_compile_type_description(xr_xir_compile_artifact_context(artifact), c->source->types,
         type, description) != XR_XIR_OK || description->nominal_kind != XR_XIR_NOMINAL_CLASS)
         return lower_unsupported(c, "class with unresolved Checked field types");
-    uint32_t parent = description->definition ? description->definition->parent : description->identity->parent;
-    return !parent || lower_class_parent_type(c, parent - 1, base);
+    return lower_class_base(c, type, base);
 }
 static bool lower_record_member(Lower *c, const XrXirTypeDescription *description,
     uint32_t index, XrXirFieldDescription *field) {

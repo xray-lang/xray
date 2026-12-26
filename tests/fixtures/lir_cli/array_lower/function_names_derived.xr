@@ -1,0 +1,23 @@
+/* A function names classes that extend the one that holds it. */
+class Base {
+    f: (fn(Wide)->i64)?
+    n: i64
+    init(n: i64) { this.f = null; this.n = n }
+    ask(w: Wide)->i64 { return this.f == null ? -1 : this.f!(w) }
+}
+class Wide extends Base {
+    label: string
+    init(n: i64, label: string) { super(n); this.label = label }
+}
+class Deep extends Wide {
+    g: (fn(Base, Array<Deep>)->Deep?)?
+    init(n: i64) { super(n, "deep"); this.g = null }
+}
+const w = Wide(4, "wide")
+const b = Base(1)
+b.f = fn(x: Wide)->i64 { return x.n * 10 + len(x.label) }
+w.f = b.f
+print(b.ask(w), w.ask(w))
+const d = Deep(7)
+d.g = fn(x: Base, all: Array<Deep>)->Deep? { return len(all) > x.n ? all[0] : null }
+print(b.ask(d), d.g!(b, []) == null, d.g!(b, [d, d])!.n)

@@ -195,6 +195,8 @@ struct SourceContext {
     SourceMaterialization *materializations,*materialization_tail;
     uint32_t materialization_begin,materialization_count;
     uint32_t comptime_capacity,comptime_count,comptime_matched;
+    /* Checking asked for a result as a constant before it was known. */
+    bool comptime_demanded;
     const SourceExpression *active_expression;
     XrXirSourceDebugPoint debug_point;
     uint32_t debug_function;
@@ -222,7 +224,8 @@ struct SourceContext {
     uint32_t thread_module, thread_declaration, thread_members[2];
     SourceChannelDeclaration channel_constructor, sender, receiver;
     uint32_t iterator_module, iterator_declaration, iterator_members[3];
-    uint32_t query_module_capacity, array_module, array_declaration, array_members[XR_NATIVE_OPERATION_COUNT], length_declaration;
+    uint32_t query_module_capacity, array_module, array_declaration, array_members[XR_NATIVE_OPERATION_COUNT];
+    uint32_t intrinsic_declarations[XR_CORE_BUILTIN_ID_LIMIT];
     uint32_t string_module, string_declaration, string_members[24], string_static_members[4];
     SourceHashDeclarations map_declarations, set_declarations;
 };

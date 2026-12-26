@@ -73,7 +73,7 @@ static bool storage_cell_environment_index(XirStorageFlow *flow) {
     memset(index->unresolved, 0, flow->view.function_count * sizeof(*index->unresolved));
     index->use_count = 0;
     for (uint32_t s = 0; s < flow->site_count && storage_step(flow); ++s) {
-        if (!flow->sites[s].active)
+        if (!flow->sites[s].active || flow->sites[s].site.kind == XIR_EXECUTION_PASSED_RUN)
             continue;
         XirExecutionSite site = flow->sites[s].site;
         for (uint32_t p = 0; p < site.argument_count && storage_step(flow); ++p) {
