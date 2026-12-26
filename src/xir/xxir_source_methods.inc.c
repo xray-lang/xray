@@ -220,6 +220,10 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
     if (!source_method_receiver_imported(ctx, node, receiver.type, identity)) return false;
     if (identity->method_kind == XR_XIR_STATIC_METHOD)
         return source_static_method_refused(ctx, node, receiver.type, method->name);
+    if (!reference_receiver && xr_xir_type_is_cell(&ctx->types, ctx->functions[method->index].parameters[0]) &&
+        !xr_xir_type_is_cell(&ctx->types, receiver.type))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE,
+            "E0353: this method changes the value that it is called on, and nothing keeps this one; give it a `var` name first");
     if(source_class_virtual_method(ctx,method)) {
         if(source_call_expr_form(ctx, node).type_arg_count)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a method that can be overridden takes no type arguments");
         if(identity->member_access && ctx->identities[ctx->function].nominal_owner!=identity->nominal_owner)

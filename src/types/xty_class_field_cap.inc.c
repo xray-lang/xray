@@ -32,7 +32,8 @@ static XrXirStatus class_field_leaf(XrXirCompileContext *budget,const XrXirTypes
     /* An Array field retains its separately admitted backing store, including
      * owned function handles. This grants no callable invocation authority. */
     if (node->kind==XR_XIR_TYPE_ARRAY) {
-        if (node->element==XR_XIR_BOOL || node->element==XR_XIR_RUNE || xr_xir_type_is_number(node->element) || node->element==XR_XIR_STRING) return XR_XIR_OK;
+        if (node->element==XR_XIR_BOOL || node->element==XR_XIR_RUNE || xr_xir_type_is_number(node->element) ||
+            node->element==XR_XIR_STRING || node->element==XR_XIR_JSON_VALUE) return XR_XIR_OK;
         const XrXirTypeNode *element=xr_xir_type_node(types,node->element);
         return element && !element->parameter_span && (element->kind==XR_XIR_TYPE_NOMINAL ||
             element->kind==XR_XIR_TYPE_NULLABLE || element->kind==XR_XIR_TYPE_ARRAY ||

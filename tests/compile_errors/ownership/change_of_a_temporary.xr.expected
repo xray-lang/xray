@@ -1,0 +1,6 @@
+--> 7:12 E0353
+this method changes the value that it is called on, and nothing keeps this one; give it a `var` name first
+--> 8:17 E0353
+this method changes the value that it is called on, and nothing keeps this one; give it a `var` name first
+--> 9:5 E0353
+nothing keeps this value, so a change to it is lost; give it a `var` name first

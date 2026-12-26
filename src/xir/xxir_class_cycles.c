@@ -116,7 +116,10 @@ static uint32_t class_cycle_edge_count(const ClassCycleWalk *walk, uint32_t inde
                 native == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE) &&
             !parent && !fields && !node->nominal.field_count &&
             xir_native_nominal_identity(types, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + index), native)) return 0;
-        if (!native && node->nominal.field_count == fields && (!fields || node->nominal.fields)) return fields;
+        /* An enum names all that it holds, whoever declares it. */
+        const XrXirNominalKind kind = definition ? definition->kind : identity->kind;
+        if ((!native || kind == XR_XIR_NOMINAL_ENUM) && node->nominal.field_count == fields &&
+            (!fields || node->nominal.fields)) return fields;
         break;
     }
     default:
