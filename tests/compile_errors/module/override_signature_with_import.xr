@@ -1,0 +1,8 @@
+// The report names this file and not the module that is imported.
+import time
+
+class Base { add(k: i64) -> i64 { return k } }
+class Top extends Base {
+    override add(k: string) -> i64 { return 1 }
+}
+print(Top().add("a"), time.monotonic() > 0)

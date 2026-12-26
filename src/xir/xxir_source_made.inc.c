@@ -10,7 +10,8 @@ static SourceMade *source_make_node(SourceContext *ctx, XrHirNodeKind kind, Sour
     SourceMade *made = source_alloc(ctx, 1, sizeof(*made));
     SourceNode **children = count ? source_alloc(ctx, count, sizeof(*children)) : NULL;
     if (!made || (count && !children)) return NULL;
-    *made = (SourceMade){.node = {{.kind = kind, .flags = SOURCE_MADE, .count = count}}, .span = at, .children = children};
+    *made = (SourceMade){.node = {{.kind = kind, .flags = SOURCE_MADE, .count = count}}, .span = at, .module = ctx->module,
+        .children = children};
     return made;
 }
 /* A row that differs from one that exists. */
@@ -18,6 +19,7 @@ static SourceMade *source_make_like(SourceContext *ctx, const SourceNode *like, 
     SourceMade *made = source_make_node(ctx, (XrHirNodeKind)like->row.kind, source_span(ctx, like), count);
     if (!made) return NULL;
     const SourceMade *original = source_made(like);
+    made->module = source_node_module(ctx, like);
     made->node.row = like->row;
     made->node.row.flags |= SOURCE_MADE;
     made->node.row.count = count;
@@ -49,8 +51,10 @@ static SourceNode *source_make_integer(SourceContext *ctx, uint64_t bits) {
 }
 static SourceNode *source_make_around(SourceContext *ctx, XrHirNodeKind kind, SourceNode *held) {
     SourceMade *made = source_make_node(ctx, kind, source_start(ctx, held), 1);
-    if (made) made->children[0] = held;
-    return (SourceNode *)made;
+    if (!made) return NULL;
+    made->module = source_node_module(ctx, held);
+    made->children[0] = held;
+    return &made->node;
 }
 static SourceNode *source_make_statement(SourceContext *ctx, SourceNode *expression) {
     return source_make_around(ctx, XR_HIR_NODE_EVALUATE, expression);
@@ -89,7 +93,8 @@ static SourceTypeRef *source_make_type(SourceContext *ctx, const char *name, Sou
     SourceMadeType *made = source_alloc(ctx, 1, sizeof(*made));
     const SourceSpan span = source_span(ctx, at);
     if (made) *made = (SourceMadeType){.type = {{.kind = XR_HIR_SYNTAX_NAMED, .flags = SOURCE_MADE, .count = (uint32_t)count,
-        .line = (uint32_t)span.line, .column = (uint32_t)span.column}}, .name = name, .children = arguments};
+        .line = (uint32_t)span.line, .column = (uint32_t)span.column}}, .module = source_node_module(ctx, at),
+        .name = name, .children = arguments};
     return (SourceTypeRef *)made;
 }
 static SourceGenericParameter *source_make_type_parameter(SourceContext *ctx, const char *name) {

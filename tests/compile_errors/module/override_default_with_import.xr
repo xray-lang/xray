@@ -1,0 +1,8 @@
+// The report names this file and not the module that is imported.
+import time
+
+class Base { greet(name: string = "base") -> string { return name } }
+class Child extends Base {
+    override greet(name: string = "child") -> string { return name }
+}
+print(Child().greet(), time.monotonic() > 0)

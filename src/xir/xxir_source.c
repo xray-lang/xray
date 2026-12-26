@@ -482,27 +482,40 @@ static void source_fail_text(SourceContext *ctx, const SourceNode *node, const X
     const char *name = member || !strncmp(message, "E0351: ", 7) ? source_unknown_name(ctx, node, written, member) : NULL;
     snprintf(text, sizeof(ctx->diagnostic.message), "%s%s%.80s%s", message, name ? ": `" : "", name ? name : "", name ? "`" : "");
 }
+/* The report names the module that NODE is written in. A check of the whole
+ * program meets nodes of every module and need not enter one to refuse it. */
 static bool source_fail(SourceContext *ctx, SourceNode *node, XrXirStatus status, const char *message) {
     if (ctx->diagnostic.status == XR_XIR_OK) {
         if (ctx->mistakes) ctx->failed_statement = source_statement_here(ctx);
         ctx->failed_name = 0;
-        const XrHirTypeSyntax *written = !node && ctx->type_reference ? &ctx->type_reference->row : NULL;
+        const SourceTypeRef *type = node ? NULL : ctx->type_reference;
+        const XrHirTypeSyntax *written = type ? &type->row : NULL;
         if (!node && ctx->type_scope.active) node = ctx->type_scope.node;
         if (!node && !written && source_mistake_status(status)) node = source_place_here(ctx);
         ctx->diagnostic.status = status;
-        ctx->diagnostic.module = ctx->module;
+        ctx->diagnostic.module = type ? source_type_module(ctx, type) : node ? source_node_module(ctx, node) : ctx->module;
         ctx->diagnostic.line = written ? (int) written->line : node ? source_span(ctx, node).line : 0;
         ctx->diagnostic.column = written ? (int) written->column : node ? source_span(ctx, node).column : 0;
         if (message) source_fail_text(ctx, node, written, message);
     }
     return false;
 }
+/* Fails at a position in the module that is being built. */
 static bool source_fail_at(SourceContext *ctx, int line, int column, XrXirStatus status, const char *message) {
     if (ctx->diagnostic.status == XR_XIR_OK) {
         source_fail(ctx, NULL, status, message);
+        ctx->diagnostic.module = ctx->module;
         ctx->diagnostic.line = line;
         ctx->diagnostic.column = column;
     }
+    return false;
+}
+/* Fails at a node, moved to line and column of its text when they are known. */
+static bool source_fail_position(SourceContext *ctx, SourceNode *node, int line, int column, XrXirStatus status,
+    const char *message) {
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    source_fail(ctx, node, status, message);
+    if (line > 0) { ctx->diagnostic.line = line; ctx->diagnostic.column = column; }
     return false;
 }
 /* Poll at declaration, function and bounded traversal boundaries. Memory
@@ -1040,10 +1053,11 @@ static bool source_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type)
         const SourceNode *owner = ctx->type_scope.active ? ctx->type_scope.node : ctx->bodies[ctx->function].node;
         const XrXirSourceRange *site = &ctx->debug_point.range;
         bool current_site = ctx->debug_function == ctx->function && site->module == ctx->module;
-        int line = ref && source_type_ref_form(ctx, ref).line ? source_type_ref_form(ctx, ref).line : owner ? source_span(ctx, owner).line : current_site ? site->line : 0;
-        int column = ref && source_type_ref_form(ctx, ref).line ? source_type_ref_form(ctx, ref).column : owner ? source_span(ctx, owner).column : current_site ? site->column : 0;
+        const bool written = ref && source_type_ref_form(ctx, ref).line;
+        int line = written ? source_type_ref_form(ctx, ref).line : owner ? source_span(ctx, owner).line : current_site ? site->line : 0;
+        int column = written ? source_type_ref_form(ctx, ref).column : owner ? source_span(ctx, owner).column : current_site ? site->column : 0;
         if (line) {
-            ctx->diagnostic.module = ctx->module;
+            ctx->diagnostic.module = written ? source_type_module(ctx, ref) : owner ? source_node_module(ctx, owner) : ctx->module;
             ctx->diagnostic.line = line;
             ctx->diagnostic.column = column;
         }

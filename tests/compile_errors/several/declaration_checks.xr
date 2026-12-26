@@ -1,0 +1,17 @@
+// A mistake that only the finished declarations show is reported in this file
+// and does not hide the next one.
+import time
+
+struct Chain { next: Chain }
+struct Table { rows: Map<Array<i64>, i64> }
+interface Reads { read() -> i64 }
+class Twice implements Reads, Reads {
+    read() -> i64 { return 1 }
+}
+class Without implements Reads {
+    write() -> i64 { return 1 }
+}
+class Other implements Reads {
+    read() -> string { return "" }
+}
+print(Twice().read(), Without().write(), Other().read(), time.monotonic() > 0)

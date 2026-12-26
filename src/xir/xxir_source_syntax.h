@@ -364,11 +364,12 @@ typedef bool (*SourceTypeRefFn)(const SourceTypeRef *type, void *owner);
 typedef struct SourceMade {
     SourceNode node;
     SourceSpan span;
+    uint32_t module;                   /* whose text the span is in */
     SourceNode **children;             /* as many as the row counts */
     const char *name;                  /* of a member or a definition */
     const XrHirDefinition *definition; /* in place of the one that the row names */
     uint64_t bits;                     /* of an integer */
 } SourceMade;
-typedef struct SourceMadeType { SourceTypeRef type; const char *name; SourceTypeRef **children; } SourceMadeType;
+typedef struct SourceMadeType { SourceTypeRef type; uint32_t module; const char *name; SourceTypeRef **children; } SourceMadeType;
 typedef struct SourceMadeParameter { SourceGenericParameter parameter; const char *name; } SourceMadeParameter;
 #endif // XXIR_SOURCE_SYNTAX_H

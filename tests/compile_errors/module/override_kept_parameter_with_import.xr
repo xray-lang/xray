@@ -1,0 +1,11 @@
+// The report names this file and not the module that is imported.
+import time
+
+class Parent {
+    put(callback: escaping fn() -> i64) { print(callback()) }
+}
+class Child extends Parent {
+    override put(callback: fn() -> i64) { print(callback()) }
+}
+Child().put(fn() -> i64 { return 1 })
+print(time.monotonic() > 0)
