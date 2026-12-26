@@ -1008,6 +1008,8 @@ fn drain(first: string?) {
 
 **N-11.1（函数体边界）** 每个函数体（具名函数、方法、闭包）拥有独立的流图：外层的收窄事实**不**进入闭包体，闭包体内的事实也不流出。闭包内需要收窄时在闭包内重新检查。
 
+**N-11.2（`defer` 体）** `defer` 体在作用域结束时才运行，所以只沿用登记处已知、到那时仍成立的事实：`const` 绑定和整个函数里都没有被改写的参数保留收窄，`var` 不保留。体内的事实不流出。
+
 <!-- xr-source:example narrowing-invalidation -->
 ```xray @id=narrowing-invalidation
 fn f(a: string?) {
@@ -2329,6 +2331,8 @@ fn drain(first: string?) {
 5. an ordinary function call does **not** invalidate narrowing — N-1 / N-2 guarantee a narrowable subject cannot be written by a callee.
 
 **N-11.1 (function-body boundary)** Every function body — named function, method, or closure — owns its flow graph: facts from the enclosing body do **not** enter a closure body, and facts inside a closure do not escape it. Re-check inside the closure when narrowing is needed there.
+
+**N-11.2 (`defer` bodies)** A `defer` body runs when its scope ends, so it keeps only the facts that are known where it is registered and still hold then: a `const` binding, and a parameter that nothing in the function writes, stay narrowed; a `var` does not. Facts inside the body do not escape it.
 
 <!-- xr-source:example narrowing-invalidation -->
 ```xray @id=narrowing-invalidation

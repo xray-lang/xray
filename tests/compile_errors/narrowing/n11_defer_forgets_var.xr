@@ -1,0 +1,10 @@
+// A `var` may have another value when the `defer` body runs.
+fn show(n: i64?) {
+    var m = n
+    if (m != null) {
+        defer { print(m + 1) }
+        m = null
+    }
+}
+
+show(1)

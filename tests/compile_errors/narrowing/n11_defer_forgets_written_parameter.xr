@@ -1,0 +1,9 @@
+// The function writes the lent name after it registers the `defer` body.
+fn take(n: ref i64?) {
+    if (n == null) { return }
+    defer { print(n + 1) }
+    n = null
+}
+
+var held: i64? = 1
+take(ref held)

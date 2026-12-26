@@ -140,12 +140,13 @@ static void throws(HirTyper *t, XrHirTypeId error) {
 }
 
 /* Reads a body in a place of its own and tells what it was like there. */
-static HirPlace visit_body(HirTyper *t, XrHirId region, XrHirId body, XrHirTypeId result, XrHirTypeId yielded) {
+static HirPlace visit_body(HirTyper *t, XrHirId region, XrHirId body, XrHirTypeId result, XrHirTypeId yielded,
+    uint32_t facts) {
     HirPlace outer = t->here;
     uint32_t mark = t->fact_count;
     t->here = (HirPlace){.module = outer.module, .owner = outer.owner, .region = region,
         .region_last = last_inside(t, region), .result = result, .yielded = yielded, .returned = HIR_FREE,
-        .thrown = scalar(XR_XIR_NEVER)};
+        .thrown = scalar(XR_XIR_NEVER), .facts = facts};
     visit(t, body);
     HirPlace inner = t->here;
     t->here = outer;
@@ -170,7 +171,7 @@ static HirPlace visit_function(HirTyper *t, XrHirId node, XrHirTypeId result) {
     (void)infer_child(t, node, 1, HIR_FREE);
     t->here = outer;
     t->here.owner = node_at(t, node)->data;
-    HirPlace inner = visit_body(t, node, child_of(t, node, 0), generates ? 0 : result, yielded);
+    HirPlace inner = visit_body(t, node, child_of(t, node, 0), generates ? 0 : result, yielded, 0);
     t->here.owner = outer.owner;
     return inner;
 }
@@ -567,7 +568,12 @@ static void visit(HirTyper *t, XrHirId node) {
     case XR_HIR_NODE_TASK_SCOPE: visit_task_scope(t, node); break;
     case XR_HIR_NODE_SELECT: visit_select(t, node); break;
     case XR_HIR_NODE_DESTRUCTURE: visit_destructure(t, node); break;
-    case XR_HIR_NODE_DEFER: (void)visit_body(t, node, child_of(t, node, 0), 0, 0); break;
+    case XR_HIR_NODE_DEFER: {
+        uint32_t mark = t->fact_count;
+        (void)visit_body(t, node, child_of(t, node, 0), 0, 0, lasting_facts(t));
+        t->fact_count = mark;
+        break;
+    }
     case XR_HIR_NODE_FUNCTION: visit_declared_function(t, node); break;
     case XR_HIR_NODE_MEMBER: (void)initial_error(t, row.data); break;
     case XR_HIR_NODE_TYPE:
