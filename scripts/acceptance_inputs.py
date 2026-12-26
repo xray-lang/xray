@@ -126,6 +126,37 @@ _ARRAY_RUNTIME = {
 }
 
 
+# The corpus runs every fixture file by itself, without arguments. The expectations
+# of a case with one of these keys hold only in its own test, so the corpus runs the
+# program without them. An earlier revision is read with these lists too: keep a key
+# that the tables dropped until the revision to compare with no longer uses it.
+_FIXTURE_EXCLUDED = {
+    "directory_link",  # The test first makes a link that the program reads.
+    "lowering_error",  # Neither backend can lower the program yet.
+    "native_lowering_error",  # Only the VM has this result. The native build is refused.
+    "source_error",  # The checker refuses the program.
+    "stdlib_module",  # The program compiles only at the end of the source of that module.
+    "temp_directories",  # The test counts what is left in a temporary directory of its own.
+}
+_VARIANT_EXCLUDED = {
+    "arguments",  # The program prints arguments that the test passes.
+    "directory",  # The program starts in a directory that is deleted or has no text name.
+    "stdout_posix_utf8",  # The output differs between platforms.
+    "stdout_windows_utf8",  # The output differs between platforms.
+    "unset_env",  # The program reads variables that the test removes.
+}
+
+
+def _expects(catalog: Path, name: str, spec: dict, required: set, optional: set, excluded: set) -> bool:
+    """Tell whether the corpus can check a case. Ignoring an unlisted key would lose its expectations unnoticed."""
+    if not required <= spec.keys():
+        return False
+    unknown = spec.keys() - required - optional - excluded
+    if unknown:
+        raise ValueError(f"unknown fixture key in {catalog}: {name}: {', '.join(sorted(unknown))}")
+    return not excluded & spec.keys()
+
+
 def _fixtures(root: Path) -> dict[str, dict]:
     """Attach exact runtime expectations for the checkout being measured."""
     result = {}
@@ -142,7 +173,7 @@ def _fixtures(root: Path) -> dict[str, dict]:
                 # Fixture variants share an input. Use only the corpus worker count
                 # and leave other registered variants to their dedicated tests.
                 required = {"exit", "source", "stdout_utf8", "stderr_utf8", "set_env"}
-                if (not required <= spec.keys() <= required | {"c_count"}
+                if (not _expects(catalog, name, spec, required, {"c_count"}, _VARIANT_EXCLUDED)
                         or spec["set_env"] != {"XRAY_WORKERS": "2"}):
                     continue
                 file = spec["source"]
@@ -151,9 +182,9 @@ def _fixtures(root: Path) -> dict[str, dict]:
                 name = file[:-3]
                 spec = dict(exit=spec["exit"], stdout=spec["stdout_utf8"], stderr=spec["stderr_utf8"],
                             set_env=spec["set_env"])
-            fields = {"exit", "stdout", "stderr"}
+            required = {"exit", "stdout", "stderr"}
             optional = {"c_count", "set_env", "trace", "whole_module"}
-            if not isinstance(spec, dict) or not fields <= spec.keys() <= fields | optional:
+            if not isinstance(spec, dict) or not _expects(catalog, name, spec, required, optional, _FIXTURE_EXCLUDED):
                 continue
             env = spec.get("set_env", {})
             if set(env) - {"XRAY_WORKERS"}:
