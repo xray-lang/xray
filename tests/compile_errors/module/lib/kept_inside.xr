@@ -1,0 +1,4 @@
+// Nothing with these names leaves this module.
+class Hidden { size() -> i64 { return 1 } }
+interface Asked { ask() -> i64 }
+export fn made() -> i64 { return Hidden().size() }

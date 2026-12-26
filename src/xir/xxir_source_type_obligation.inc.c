@@ -300,14 +300,6 @@ static bool source_obligation_message(SourceContext *ctx, const XrXirProofContex
     message[text.used] = 0;
     return explained && text.used > prefix;
 }
-/* Fails at node, moved to line and column when they are known. */
-static bool source_fail_position(SourceContext *ctx, SourceNode *node, int line, int column, XrXirStatus status,
-    const char *message) {
-    if (ctx->diagnostic.status != XR_XIR_OK) return false;
-    source_fail(ctx, node, status, message);
-    if (line > 0) { ctx->diagnostic.line = line; ctx->diagnostic.column = column; }
-    return false;
-}
 /* The written parameter list of a declared function or method. */
 static SourceParameter **source_obligation_params(const SourceContext *ctx, SourceNode *node, uint32_t *count, SourceTypeRef **result) {
     *count = 0; *result = NULL;
@@ -569,6 +561,6 @@ static bool source_type_check_failure(SourceContext *ctx, XrXirDiagnostic locati
         source_obligation_message(ctx, &proof, op->type, 0, NULL, message, sizeof(message));
     ctx->function = saved;
     if (!explained) { ctx->module = saved_module; return false; }
-    source_fail_position(ctx, NULL, range.line, range.column, status, message);
+    source_fail_at(ctx, range.line, range.column, status, message);
     return true;
 }

@@ -81,6 +81,27 @@ static SourceSpan source_span(const SourceContext *ctx, const SourceNode *node) 
     const XrHirSpan *span = &ctx->tree->view.spans[source_row_ordinal(ctx, node)];
     return (SourceSpan){(int)span->line, (int)span->column, (int)span->end_line, (int)span->end_column};
 }
+/* The module whose text has a node. One that is written nowhere is about the
+ * module that is being built. */
+static uint32_t source_node_module(const SourceContext *ctx, const SourceNode *node) {
+    const SourceMade *made = source_made(node);
+    if (made) return made->span.line ? made->module : ctx->module;
+    const XrHirTreeView *view = &ctx->tree->view;
+    const XrHirId id = source_row_ordinal(ctx, node) + 1;
+    for (uint32_t m = 0; m < view->module_count; ++m)
+        if (id >= view->modules[m].first_node && id - view->modules[m].first_node < view->modules[m].node_count) return m;
+    XR_DCHECK(false, "a written node belongs to a module");
+    return ctx->module;
+}
+static uint32_t source_type_module(const SourceContext *ctx, const SourceTypeRef *type) {
+    if (type->row.flags & SOURCE_MADE) return ((const SourceMadeType *)type)->module;
+    const XrHirTreeView *view = &ctx->tree->view;
+    const XrHirSyntaxId id = (XrHirSyntaxId)(&type->row - view->types) + 1;
+    for (uint32_t m = 0; m < view->module_count; ++m)
+        if (id >= view->modules[m].first_type && id - view->modules[m].first_type < view->modules[m].type_count) return m;
+    XR_DCHECK(false, "a written type belongs to a module");
+    return ctx->module;
+}
 /* Where a value starts in the text. A word like `copy` is written there. */
 static XrHirSpan source_value_start(const SourceContext *ctx, XrHirId value) {
     const XrHirTreeView *view = &ctx->tree->view;

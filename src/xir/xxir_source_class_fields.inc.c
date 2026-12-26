@@ -34,13 +34,20 @@ static bool source_class_parent_open(SourceContext *ctx,SourceName *symbol,const
         base->flags&XR_XIR_NOMINAL_SENDABLE?"a Sendable class cannot be extended yet":NULL;
     return !reason || source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,reason);
 }
+static SourceTypeScope source_class_scope(const SourceName *symbol,const SourceClassDeclForm *syntax) {
+    return (SourceTypeScope){true,symbol->node,syntax->type_params,(uint32_t)syntax->type_param_count,
+        syntax->type_param_count?symbol->declaration:0,0};
+}
 static SourceName *source_class_parent(SourceContext *ctx,SourceName *symbol,SourceClassDeclForm *syntax) {
     if(!syntax->super_name)return NULL;
     SourceName *parent=NULL;
+    const SourceTypeScope saved=ctx->type_scope;
+    ctx->type_scope=source_class_scope(symbol,syntax);
     if(syntax->super_module) {
         SourceName *module=visible_name(ctx,syntax->super_module);
         if(module && module->kind==SOURCE_MODULE)parent=imported_declaration(ctx,module,syntax->super_name);
     } else parent=source_nominal_name(ctx,syntax->super_name);
+    ctx->type_scope=saved;
     if(!parent || parent->kind!=SOURCE_NOMINAL || parent->index>=ctx->nominals.count) {
         char message[256];
         snprintf(message,sizeof(message),"E0351: there is no class with this name here to extend: `%.80s`",syntax->super_name);
@@ -105,8 +112,7 @@ static bool source_nominal_field_rows(SourceContext *ctx,SourceFieldFrame frame,
     XrXirNominalDeclaration *record=(XrXirNominalDeclaration *)&ctx->nominals.declarations[symbol->index];
     record->fields=build.fields;record->field_count=total;ctx->nominal_members[symbol->index]=build.members;
     SourceTypeScope saved=ctx->type_scope;
-    ctx->type_scope=(SourceTypeScope){true,symbol->node,syntax.type_params,(uint32_t)syntax.type_param_count,
-        syntax.type_param_count?symbol->declaration:0,0};
+    ctx->type_scope=source_class_scope(symbol,&syntax);
     bool ok=source_field_build_rows(ctx,&build);ctx->type_scope=saved;
     if(!ok)return false;
     XrXirTypeNode *type=(XrXirTypeNode *)&ctx->types.nodes[(uint32_t)symbol->type-XR_XIR_CONSTRUCTED_TYPE_BASE];

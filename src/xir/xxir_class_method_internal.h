@@ -78,8 +78,14 @@ XR_FUNC XrXirStatus xir_compile_class_method_declared_no_suspend(const XrXirModu
     const XirClassMethodIndex *index, uint32_t slot, bool *output, XrCompileRequestControl *control);
 XR_FUNC XrXirStatus xir_compile_class_dispatch_externally_open(const XrXirModule *module,
     XrXirType static_receiver, bool *output, XrCompileRequestControl *control);
+/* The declaration that does not fit: a function, or a class. FIELD is its
+ * position in the class when one field is the reason. What does not apply is
+ * UINT32_MAX. */
+typedef struct XirClassDeclarationSite {
+    uint32_t function, nominal, field;
+} XirClassDeclarationSite;
+#define XIR_CLASS_DECLARATION_SITE_NONE ((XirClassDeclarationSite){UINT32_MAX, UINT32_MAX, UINT32_MAX})
 XR_FUNC XrXirStatus xir_compile_class_declarations_verify(const XrXirModule *module,
-    const XirClassMethodIndex *index,
-    XrXirDiagnostic *location,XrCompileRequestControl *control);
+    const XirClassMethodIndex *index, XirClassDeclarationSite *site, XrCompileRequestControl *control);
 
 #endif // XXIR_CLASS_METHOD_INTERNAL_H

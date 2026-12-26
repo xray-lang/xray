@@ -1,0 +1,5 @@
+// The module that `override_in_an_imported_module` imports.
+class Base { add(k: i64) -> i64 { return k } }
+export class Top extends Base {
+    override add(k: string) -> i64 { return 1 }
+}

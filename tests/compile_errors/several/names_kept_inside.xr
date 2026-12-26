@@ -1,0 +1,16 @@
+// Each declaration that uses a name its module does not export is reported,
+// and what comes after them is still read.
+import "./lib/kept_inside" as inside
+import time
+
+class Child extends inside.Hidden { }
+class Answer implements inside.Asked { ask() -> i64 { return 1 } }
+interface More extends inside.Asked { more() -> i64 }
+class Holder<T: inside.Asked> { count: i64 = 1 }
+class Methods {
+    count: i64 = 1
+    take<T: inside.Asked>(value: T) -> i64 { return 1 }
+}
+fn ask<T: inside.Asked>(value: T) -> i64 { return 1 }
+fn wrong() -> i64 { return "text" }
+print(wrong(), inside.made(), time.monotonic() > 0)

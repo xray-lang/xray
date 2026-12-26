@@ -1,0 +1,14 @@
+--> 5:16
+field `next` makes `Chain` contain itself by value
+
+--> 6:16 E0375
+needs a Hashable key: `Array<i64>` is not Hashable
+
+--> 8:7
+the class names the same interface twice
+
+--> 11:7 E0367
+explicit implementation is missing a method
+
+--> 15:5 E0367
+Class 'Other' method 'read' does not match signature required by interface 'Reads'

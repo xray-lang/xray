@@ -1,0 +1,29 @@
+// Each override with a mistake is reported in this file, and what comes after
+// them is still read.
+import time
+
+class Base {
+    add(k: i64) -> i64 { return k }
+    greet(name: string = "base") -> string { return name }
+    put(callback: escaping fn() -> i64) { print(callback()) }
+    unsafe fn read() -> i64 { return 1 }
+}
+class Signature extends Base {
+    override add(k: string) -> i64 { return 1 }
+}
+class Default extends Base {
+    override greet(name: string = "child") -> string { return name }
+}
+class Kept extends Base {
+    override put(callback: fn() -> i64) { print(callback()) }
+}
+class Unsafe extends Base {
+    override read() -> i64 { return 2 }
+}
+fn wrong() -> i64 { return "text" }
+class Last {
+    value: i64
+    init() { this.value = 1 }
+    last() -> i64 { return "last" }
+}
+print(Signature().add("a"), Default().greet(), Unsafe().read(), wrong(), Last().last(), time.monotonic() > 0)

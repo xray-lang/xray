@@ -368,12 +368,9 @@ static bool source_ref_parameter_type(SourceContext *ctx, const SourceParameter 
     XrXirType element, XrXirType *physical) {
     const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, element);
     if (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) {
-        if (ctx->diagnostic.status == XR_XIR_OK) {
-            source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "a ref parameter cannot be a Slice or a MutSlice");
-            ctx->diagnostic.line = source_parameter_form(ctx, parameter).line;
-            ctx->diagnostic.column = source_parameter_form(ctx, parameter).column;
-        }
-        return false;
+        const SourceParameterForm written = source_parameter_form(ctx, parameter);
+        return source_fail_position(ctx, (SourceNode *)parameter, written.line, written.column, XR_XIR_BAD_TYPE,
+            "a ref parameter cannot be a Slice or a MutSlice");
     }
     return source_cell_type(ctx, element, physical);
 }

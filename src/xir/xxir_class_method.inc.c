@@ -484,7 +484,7 @@ XR_FUNC XrXirStatus xir_compile_class_dispatch_externally_open(const XrXirModule
 }
 
 static XrXirStatus class_declaration_fields(const XirClassMethodRead *input,uint32_t d,
-    XrCompileRequestControl *control) {
+    XirClassDeclarationSite *site,XrCompileRequestControl *control) {
     const XirMetadataDomain *domain=input->domain;const XrXirNominalTable *table=domain->types->nominals;
     uint32_t parent=class_method_parent(table,d),steps=0;
     if(!parent)return XR_XIR_OK;
@@ -497,15 +497,16 @@ static XrXirStatus class_declaration_fields(const XirClassMethodRead *input,uint
             XrXirLiteral name=table->declarations?table->declarations[d].fields[field].name:table->identities[d].fields[field].name;
             uint32_t found=UINT32_MAX;
             (void)class_method_index_find(input,parent,&(XirClassMethodSignature){.name=name.bytes,.name_length=name.length},&found);
-            if(found!=UINT32_MAX)return XR_XIR_BAD_TYPE;
+            if(found!=UINT32_MAX) {site->field=field;return XR_XIR_BAD_TYPE;}
         }
         parent=class_method_parent(table,parent-1);
     }
     return XR_XIR_OK;
 }
 XR_FUNC XrXirStatus xir_compile_class_declarations_verify(const XrXirModule *module,
-    const XirClassMethodIndex *index,XrXirDiagnostic *location,XrCompileRequestControl *control) {
-    if(location)*location=(XrXirDiagnostic){.function=UINT32_MAX,.block=UINT32_MAX,.instruction=UINT32_MAX};
+    const XirClassMethodIndex *index,XirClassDeclarationSite *site,XrCompileRequestControl *control) {
+    if(!site)return XR_XIR_BAD_STRUCTURE;
+    *site=XIR_CLASS_DECLARATION_SITE_NONE;
     XrXirStatus status=xir_receive_poll(control);if(status!=XR_XIR_OK)return status;
     if(!module || !module->functions)return XR_XIR_BAD_STRUCTURE;
     const XrXirNominalTable *table=module->types?module->types->nominals:NULL;
@@ -519,12 +520,15 @@ XR_FUNC XrXirStatus xir_compile_class_declarations_verify(const XrXirModule *mod
     XirClassMethodRead input={&domain,module,class_method_module_header,index};uint32_t steps=0;
     for(uint32_t d=0;d<table->count;++d) {
         status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
+        site->nominal=d;
         status=class_declaration_parent(module,d);
-        if(status==XR_XIR_OK)status=class_declaration_fields(&input,d,control);
+        if(status==XR_XIR_OK)status=class_declaration_fields(&input,d,site,control);
         if(status!=XR_XIR_OK)return status;
     }
+    site->nominal=UINT32_MAX;
     for(uint32_t f=0;f<module->function_count;++f) {
         status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
+        site->function=f;
         const XrXirFunctionIdentity *identity=&module->declarations->functions[f];
         if(!identity->nominal_owner || identity->nominal_owner>table->count) {
             if(identity->promises&XR_XIR_FUNCTION_OVERRIDE)return XR_XIR_BAD_TYPE;
@@ -533,7 +537,6 @@ XR_FUNC XrXirStatus xir_compile_class_declarations_verify(const XrXirModule *mod
         uint32_t d=identity->nominal_owner-1;
         if(!(identity->promises&XR_XIR_FUNCTION_OVERRIDE) &&
             (!class_method_parent(table,d) || (identity->method_kind!=XR_XIR_READ_METHOD && identity->method_kind!=XR_XIR_STATIC_METHOD)))continue;
-        if(location)location->function=f;
         uint32_t kind=table->declarations?table->declarations[d].kind:table->identities[d].kind;
         if(kind!=XR_XIR_NOMINAL_CLASS || (identity->method_kind!=XR_XIR_READ_METHOD && identity->method_kind!=XR_XIR_STATIC_METHOD))
             return XR_XIR_BAD_TYPE;
@@ -545,6 +548,6 @@ XR_FUNC XrXirStatus xir_compile_class_declarations_verify(const XrXirModule *mod
         }
         status=class_declaration_method(&input,f,control);if(status!=XR_XIR_OK)return status;
     }
-    if(location)*location=(XrXirDiagnostic){.function=UINT32_MAX,.block=UINT32_MAX,.instruction=UINT32_MAX};
+    *site=XIR_CLASS_DECLARATION_SITE_NONE;
     return XR_XIR_OK;
 }

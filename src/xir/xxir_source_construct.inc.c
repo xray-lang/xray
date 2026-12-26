@@ -936,6 +936,9 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
     ctx->declarations_building = true;
     bool declarations_ready = source_query_modules(ctx) && source_items_prepare(ctx) && collect_declarations(ctx);
     ctx->declarations_building = false;
+    /* No function is being built until the first body begins. What a check of
+     * the declarations refuses is not about the one that was read last. */
+    ctx->module = ctx->function = (uint32_t)ctx->graph->entry_index;
     uint32_t first_implicit_stage,last_implicit_stage;
     if (declarations_ready && (!ctx->core_factory || source_core_contract(ctx)) &&
         source_implementations_bind(ctx) && source_generator_named_factories(ctx) &&

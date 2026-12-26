@@ -1,0 +1,10 @@
+// The report names this file, where the field is, and not the module of the
+// class that has the method.
+import time
+import { Open } from "./lib/greeter"
+
+class Child extends Open {
+    greet: i64 = 2
+}
+
+print(Child().greet, time.monotonic() > 0)

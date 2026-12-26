@@ -1,0 +1,5 @@
+// The module that `field_named_like_method_in_an_imported_module` imports.
+class Base { size() -> i64 { return 1 } }
+export class Top extends Base {
+    size: i64 = 2
+}

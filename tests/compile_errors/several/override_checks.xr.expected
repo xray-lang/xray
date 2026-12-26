@@ -1,0 +1,17 @@
+--> 12:14 E0374
+the class does not fit the class it extends
+
+--> 15:14 E0374
+an override cannot redefine default arguments
+
+--> 18:14
+whether this function may keep a parameter after the call must be the same as in the required signature
+
+--> 21:14
+override 'read' must be unsafe exactly when the method it overrides is
+
+--> 23:28 E0352
+this value has another type than this place needs
+
+--> 27:28 E0352
+this value has another type than this place needs
