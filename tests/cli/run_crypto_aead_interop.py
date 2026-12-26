@@ -17,9 +17,9 @@ import json
 import os
 from pathlib import Path
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest import proc
 
 KEYS = ["my-secret-key", "key", "secret-key-123", "密钥", "", "k" * 100]
@@ -176,7 +176,7 @@ def main() -> int:
 
     root, binary = args.root.resolve(), args.binary.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="crypto-aead-", dir=args.output.resolve()))
+    work = attempt_folder("crypto-aead-", args.output.resolve())
     source = work / "encrypt.xr"
     source.write_text(PROGRAM, encoding="utf-8")
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1", XRAY_BACKTRACE="0")
@@ -223,4 +223,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_attempt(main))

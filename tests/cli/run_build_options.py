@@ -6,10 +6,10 @@ import os
 from pathlib import Path
 import re
 import sys
-import tempfile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest import proc
 
 
@@ -20,7 +20,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="run-", dir=args.output))
+    work = attempt_folder("run-", args.output)
     source = work / "main.xr"
     source.write_bytes(b"print(42)\n")
     config_root = work / "private-config"
@@ -118,4 +118,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_attempt(main))

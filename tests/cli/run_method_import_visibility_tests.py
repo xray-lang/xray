@@ -10,8 +10,10 @@ import argparse
 import os
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 
 PARENT = """export class P {
     init() {}
@@ -104,7 +106,7 @@ def main() -> None:
     args = parser.parse_args()
     binary = args.binary.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="method-import-", dir=args.output.resolve()))
+    work = attempt_folder("method-import-", args.output.resolve())
     environment = dict(os.environ, NO_COLOR="1", XRAY_BACKTRACE="0")
     if os.name == "nt":
         environment["PATH"] = str(binary.parent) + os.pathsep + environment.get("PATH", "")
@@ -154,4 +156,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

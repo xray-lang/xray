@@ -7,12 +7,12 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lir'))
 from test_lir_carriers_native import _f64_profile, _f64_reject, _f64_options
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments, native_c11_options,
                                 native_sanitizer_flags)
 
@@ -154,7 +154,7 @@ def main():
     if args.asan:
         sanitizer_flags.append('/Zi' if args.kind == 'msvc' else '-g')
     args.work.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix='conversion-', dir=args.work)).resolve()
+    work = attempt_folder('conversion-', args.work).resolve()
     records, products, inputs = [], [], {}
 
     def run(name, command, exit=0, stdout=b'', stderr=b''):
@@ -283,7 +283,8 @@ def main():
     result.update(state='PASS',sourcePrograms=len(inputs),modes=4,publicClients=2,publicRangeVectors=len(ranges),
         products=products,sourceSHA256={p:hashlib.sha256(data).hexdigest() for p,data in inputs.items()},
         boundary='Build closure only; official installed/moved component qualification is separate.')
-    (work/'result.json').write_text(json.dumps(result,indent=2)+'\n', encoding="utf-8");print(work)
+    (work/'result.json').write_text(json.dumps(result,indent=2)+'\n', encoding="utf-8")
 
 
-if __name__ == '__main__':main()
+if __name__ == '__main__':
+    raise SystemExit(run_attempt(main))

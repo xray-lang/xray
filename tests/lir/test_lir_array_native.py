@@ -8,12 +8,11 @@ import platform
 import re
 import subprocess
 import sys
-import tempfile
 import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.toolchain import add_native_sanitizers, archive_link_arguments, native_sanitizer_flags
-from xraytest.artifacts import complete_native_artifacts
+from xraytest.artifacts import attempt_folder, run_attempt
 from lir_slice_native_observer import slice_boundary_observer_source
 from lir_header_edge_native_observer import header_edge_observer_source, header_edge_paranoid
 from lir_array_forward_native_observer import array_forward_observer_source
@@ -336,7 +335,7 @@ def main():
         print('Using the serial Array runner because its MSVC setup may depend on the shared directory.',
               file=sys.stderr, flush=True)
     args.work.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix='array-native-', dir=args.work))
+    work = attempt_folder('array-native-', args.work)
     range_panic = b'[Uncaught Panic] E0422: numeric conversion is out of range\n'
     uninitialized = b'[Uncaught Panic] E0505: module value read before its initializer ran\n'
     duplicate = (b'[Uncaught Panic] E0434: duplicate key "x" in Map literal '
@@ -392,9 +391,8 @@ def main():
         for name, answer in cases:
             record['cases'][name] = run_case(args, name, answer, work, run_serial)
     (work / 'result.json').write_text(json.dumps(record, indent=2), encoding='utf-8')
-    complete_native_artifacts(work)
     print(json.dumps(record), flush=True)
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

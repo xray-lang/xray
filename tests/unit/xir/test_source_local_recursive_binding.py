@@ -1,6 +1,9 @@
 """Execute the original functional demo and preserve conservative self-binding refusals."""
 from pathlib import Path
-import argparse, json, os, re, subprocess, sys, tempfile
+import argparse, json, os, re, subprocess, sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 
 EXPECTED = (b"counter: 1, 2, 3\ntwice(addOne, 5) = 7\ndoubleThenAdd(5) = 20\n"
             b"triple(7) = 21\nquadruple(7) = 28\nsum of even squares: 220\n"
@@ -15,7 +18,7 @@ def main():
     args = parser.parse_args()
     sys.path.insert(0, str(args.root / "scripts"))
     from xray_process import run_child
-    output = Path(tempfile.mkdtemp(prefix="xray-local-recursive-"))
+    output = attempt_folder("xray-local-recursive-")
     records = []
     def run(name, command):
         stdout, stderr = output / (name + ".stdout"), output / (name + ".stderr")
@@ -46,7 +49,7 @@ def main():
         assert code == 0 and not err and executable.is_file(), (code, out, err, output)
         code, out, err = run("native", [executable])
         assert code == 0 and out == EXPECTED and not err, (code, out, err, output)
-    print("complete functional Source/VM/C, conservative self-binding negatives" + ("/MSVC native" if args.native else "") + " PASS " + str(output))
+    print("complete functional Source/VM/C, conservative self-binding negatives" + ("/MSVC native" if args.native else "") + " PASS")
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

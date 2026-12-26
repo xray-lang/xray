@@ -5,9 +5,9 @@ import argparse
 import hashlib
 import json
 import os
-import tempfile
 
 from test_lir_test_role_startup import invoke
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.native_suite import native_suite_command
 from xraytest.toolchain import add_native_sanitizers
 
@@ -426,7 +426,7 @@ def main():
     parser.add_argument("--migrated-json", action="store_true")
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix="suite-", dir=args.work.resolve()))
+    root = attempt_folder("suite-", args.work.resolve())
     if args.migrated_json:
         check_original_catalogs(args, root, migrated_json=True)
         return
@@ -473,8 +473,8 @@ def main():
     check_original_catalogs(args, root)
     check_frozen_testing_demo(args, root / "frozen-testing-demo")
     check_deadline_actions(args, root / "deadline-actions")
-    print(f"Executed VM and generated C suite catalogs for LF, CRLF, TestFailure, a guest panic, Crypto, Text, OS, Datetime and JSON. Artifacts at {root}")
+    print("Executed VM and generated C suite catalogs for LF, CRLF, TestFailure, a guest panic, Crypto, Text, OS, Datetime and JSON")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

@@ -7,9 +7,9 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.toolchain import archive_link_arguments, install_native_runtime, native_c11_options
 
 OFFSET_FAILURE = b'[Uncaught Panic] E0422: numeric conversion is out of range\n'
@@ -31,12 +31,13 @@ def header_clients(build, logs, libraries):
         assert system_libraries == ['ws2_32.lib', 'advapi32.lib', 'userenv.lib'], libraries
         libraries = libraries[:-3]
     assert len(libraries) == 1 and all(p.is_absolute() and p.is_file() and p.name in ("xray_native_runtime.lib", "libxray_native_runtime.a") for p in libraries), libraries
-    prefix = Path(tempfile.mkdtemp(prefix='native install with spaces-', dir=logs))
+    prefix = attempt_folder('native install with spaces-', logs) / 'installed'
+    prefix.mkdir()
     runtime = install_native_runtime(build, prefix, logs)
     original = libraries[0]
     installed = runtime / original.name
     assert installed.is_file() and hashlib.sha256(installed.read_bytes()).digest() == hashlib.sha256(original.read_bytes()).digest(), installed
-    moved = prefix.with_name(prefix.name + '-moved'); prefix.rename(moved)
+    moved = prefix.with_name('moved'); prefix.rename(moved)
     runtime = moved / runtime.relative_to(prefix)
     libraries = [runtime / original.name]
     include = runtime / 'include'
@@ -350,4 +351,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

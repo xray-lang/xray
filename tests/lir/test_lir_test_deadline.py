@@ -4,9 +4,9 @@ import argparse
 import os
 from pathlib import Path
 import re
-import tempfile
 
 from test_lir_test_role_startup import invoke
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.lir_refusal import paranoid_build, require_refusal
 from xraytest.native_suite import compile_command
 from xraytest.toolchain import add_native_sanitizers
@@ -76,7 +76,7 @@ def main():
     parser.add_argument("--tsan", action="store_true")
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="timed-", dir=args.work.resolve()))
+    work = attempt_folder("timed-", args.work.resolve())
     programs = args.source_root / "tests/lir/programs"
     run_pair(args, work / "automatic", programs / "test-role-deadline-automatic.xr", "automatic", b":5:5-7:6")
     acyclic = work / "acyclic.xr"
@@ -137,4 +137,4 @@ fn expires() {
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

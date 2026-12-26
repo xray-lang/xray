@@ -5,7 +5,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 
 
 MAX_INPUT = 4096
@@ -48,7 +50,7 @@ def main():
     from xray_process import run_child
 
     args.output.mkdir(parents=True, exist_ok=True)
-    output = Path(tempfile.mkdtemp(prefix="replay-", dir=args.output.resolve()))
+    output = attempt_folder("replay-", args.output.resolve())
     env = dict(os.environ, NO_COLOR="1")
     corpus = root / "tests/fuzz/corpus/stdlib_data"
     runner = args.vm_runner.resolve()
@@ -85,4 +87,4 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_attempt(main))

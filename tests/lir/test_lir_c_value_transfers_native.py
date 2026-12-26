@@ -4,7 +4,10 @@ import argparse
 import json
 import os
 import subprocess
-import tempfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 
 
 def run(argv, work):
@@ -165,7 +168,7 @@ def main():
     parser.add_argument('--lld-no-tail-merge', action='store_true')
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix='value-transfers-', dir=args.work)).resolve()
+    root = attempt_folder('value-transfers-', args.work).resolve()
     runtime = '/MDd' if args.msvc_runtime == 'MultiThreadedDebugDLL' else '/MD' if args.msvc_runtime == 'MultiThreadedDLL' else '/MTd' if args.msvc_runtime == 'MultiThreadedDebug' else '/MT'
     flags = ['/nologo', '/std:c11', '/W4', '/WX', '/utf-8', runtime]
     if args.compiler.stem.lower() != 'clang-cl':
@@ -229,4 +232,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

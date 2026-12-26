@@ -7,13 +7,13 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from test_lir_c_native import run
 from lir_consumed_native_observer import consumed_observer_source
 from test_lir_carriers_native import _f64_profile, _f64_reject
 from test_lir_fixed_c_native import fixed_c_cases
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.diagnostics import fixture_stderr
 from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments, native_c11_options,
                                 native_runtime_link_inputs, native_sanitizer_flags)
@@ -50,7 +50,7 @@ def main():
     args = parser.parse_args()
     args.runtime_archives, args.runtime_system_libraries = native_runtime_link_inputs(args.library)
     args.work.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix='lir-runtime-', dir=args.work))
+    root = attempt_folder('lir-runtime-', args.work)
     header = args.include / 'xray_native_runtime.h'
     identity = {'libraries': [{'path': str(p), 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()} for p in args.runtime_archives],
                 'systemLibraries': args.runtime_system_libraries,
@@ -367,8 +367,8 @@ def main():
     identity['buffered-flush'] = 'exit 74 at the real generated call, no post-entry/exit callbacks'
     identity['buffered-broken-pipe'] = 'exit 74, empty diagnostic'
     (root / 'result.json').write_text(json.dumps(identity, indent=2) + '\n', encoding='utf-8')
-    print('real generated-C/runtime checks PASS: ' + str(root), flush=True)
+    print('real generated-C/runtime checks PASS', flush=True)
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

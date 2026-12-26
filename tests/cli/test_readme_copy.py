@@ -1,6 +1,9 @@
 """Complete EN/CN README task examples through current VM, C and formatter."""
 from pathlib import Path
-import argparse, hashlib, json, os, sys, tempfile
+import argparse, hashlib, json, os, sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -12,7 +15,7 @@ def main():
     from xray_process import run_child
     from run_smoke import readme_blocks
     args.output.mkdir(parents=True,exist_ok=True)
-    out=Path(tempfile.mkdtemp(prefix='run-',dir=args.output));commands=[];inputs=[]
+    out=attempt_folder('run-', args.output);commands=[];inputs=[]
     environment=dict(os.environ,XRAY_STDLIB_PATH=str(root/'stdlib'),NO_COLOR='1',PYTHONUTF8='1')
     def run(name,argv,expected=None):
         argv=list(map(str,argv));stdout,stderr=out/(name+'.stdout'),out/(name+'.stderr')
@@ -39,4 +42,5 @@ def main():
     (out/'result.json').write_text(json.dumps(dict(state='PASS',inputs=inputs,commands=commands),indent=2)+'\n', encoding="utf-8")
     print('Complete English/Chinese README copy/task examples: VM/native21LF and format roundtrip PASS')
 
-if __name__=='__main__':main()
+if __name__=='__main__':
+    raise SystemExit(run_attempt(main))

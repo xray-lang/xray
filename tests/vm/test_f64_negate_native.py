@@ -6,12 +6,12 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lir'))
 from test_lir_carriers_native import _f64_profile, _f64_reject, _f64_options
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.toolchain import add_native_sanitizers, native_sanitizer_flags
 
 
@@ -27,7 +27,7 @@ def main():
     if args.asan:
         sanitizer_flags.append('/Zi' if args.kind == 'msvc' else '-g')
     args.work.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix='fneg-', dir=args.work)).resolve()
+    work = attempt_folder('fneg-', args.work).resolve()
     records = []
 
     def supported(flags, command, product):
@@ -37,7 +37,6 @@ def main():
         rejected = _f64_reject(command,work,profile['expectedGuard'],product)
         (work / 'result.json').write_text(json.dumps({'state': 'UNSUPPORTED_TARGET_REJECTED',
             'profile': profile, 'rejection': rejected, 'payloadVectorsExecuted': 0},indent=2) + '\n', encoding="utf-8")
-        print(work)
         return False
 
     def run(name, command):
@@ -152,8 +151,7 @@ int main(void) {
         'vectors': len(rows), 'roundingModes': 1, 'controlCases': 1,
         'files': [{'path': str(p), 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()} for p in files]},
         indent=2) + '\n', encoding="utf-8")
-    print(work)
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

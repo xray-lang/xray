@@ -6,13 +6,13 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lir'))
 from test_lir_carriers_native import _f64_profile, _f64_reject, _f64_options
 from test_lir_owned_string import frame_observer_source
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments, native_c11_options,
                                 native_sanitizer_flags)
 
@@ -138,7 +138,7 @@ def main():
     if args.asan:
         sanitizer_flags.append('/Zi' if args.kind == 'msvc' else '-g')
     args.work.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix='text-', dir=args.work)).resolve()
+    work = attempt_folder('text-', args.work).resolve()
     records = []
 
     def run(name, command, folder=work):
@@ -285,8 +285,7 @@ def main():
                   typedSpillModes=spill_modes, typedSpillSourceSHA256=hashlib.sha256(spill_before).hexdigest(),
                   boundary='Public clients use this build closure; official installed/moved component is separate.')
     (work / 'result.json').write_text(json.dumps(result, indent=2) + '\n', encoding="utf-8")
-    print(work)
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

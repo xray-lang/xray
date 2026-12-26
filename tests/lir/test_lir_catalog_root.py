@@ -7,10 +7,10 @@ from pathlib import Path
 import re
 import shutil
 import struct
-import tempfile
 
 from test_lir_pipeline_eval import compile_command
 from test_lir_test_role_startup import invoke
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.toolchain import add_native_sanitizers
 
 
@@ -2274,12 +2274,12 @@ def main():
     args = parser.parse_args()
     require(OPTIMIZED_GROUPS <= groups.keys(), sorted(OPTIMIZED_GROUPS - groups.keys()))
     args.work.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix=f"catalog-root-{args.group}-", dir=args.work)).resolve()
+    work = attempt_folder(f"catalog-root-{args.group}-", args.work).resolve()
     for name in groups if args.group == "all" else (args.group,):
         args.optimize = name in OPTIMIZED_GROUPS
         groups[name](args, work)
-    print(f"Catalog root execution controls passed in {work}")
+    print("Catalog root execution controls passed")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

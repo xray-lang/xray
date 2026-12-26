@@ -5,7 +5,9 @@ import hashlib
 import json
 import os
 import sys
-import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 
 
 def main():
@@ -19,7 +21,7 @@ def main():
     from xray_process import run_child
 
     args.output.mkdir(parents=True, exist_ok=True)
-    out = Path(tempfile.mkdtemp(prefix='run-', dir=args.output))
+    out = attempt_folder('run-', args.output)
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / 'stdlib'), NO_COLOR='1')
     record = dict(state='RUNNING', commands=[], inputs=[])
 
@@ -88,4 +90,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

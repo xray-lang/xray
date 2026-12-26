@@ -8,12 +8,12 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lir'))
 from test_lir_carriers_native import _f64_profile, _f64_reject, _f64_options
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments, native_runtime_link_inputs,
                                 native_sanitizer_flags)
 
@@ -142,7 +142,7 @@ def main():
         sanitizer_flags.append('/Zi' if args.kind == 'msvc' else '-g')
     args.runtime_archives, args.runtime_system_libraries = native_runtime_link_inputs(args.library)
     args.work.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix='family-', dir=args.work)).resolve()
+    work = attempt_folder('family-', args.work).resolve()
     commands = []
 
     def run(name, command, folder=work):
@@ -199,7 +199,7 @@ def main():
                                work, profile['expectedGuard'], obj)
         (work / 'result.json').write_text(json.dumps({'state': 'UNSUPPORTED_TARGET_REJECTED',
             'profile': profile, 'rejection': rejected, 'nativePayloadVectorsExecuted': 0}, indent=2) + '\n', encoding="utf-8")
-        print(work);return
+        return
     artifacts = []
 
     def build_run(folder, sources, include, libraries, cpp=False, expected=b''):
@@ -265,8 +265,7 @@ def main():
         'systemLibraries': args.runtime_system_libraries,
         'distribution': 'Build closure moved for cold public C11/C++17 consumers; no cmake installation or official SDK claim.',
         'negativeControls': negative}, indent=2) + '\n', encoding="utf-8")
-    print(work)
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

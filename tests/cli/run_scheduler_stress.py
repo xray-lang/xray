@@ -34,6 +34,7 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest import lir_refusal, proc
 from xraytest.build_limits import native_build_seconds
 from xraytest.diagnostics import fixture_stderr
@@ -146,7 +147,7 @@ def main() -> int:
             case.configure(root, specs[case.key])
 
     args.output.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="scheduler-stress-", dir=args.output.resolve()))
+    work = attempt_folder("scheduler-stress-", args.output.resolve())
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1", XRAY_BACKTRACE="0")
     environment.pop("XRAY_WORKERS", None)
     environment.pop("XRAY_SCHEDULER_SEED", None)
@@ -329,4 +330,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_attempt(main))

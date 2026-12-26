@@ -6,9 +6,9 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.toolchain import add_native_sanitizers, native_sanitizer_flags
 
 
@@ -109,7 +109,7 @@ def main():
             sanitizer_flags.append('-g')
     include = Path(__file__).resolve().parents[2] / 'include'
     args.work.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix='lir-c-', dir=args.work))
+    root = attempt_folder('lir-c-', args.work)
     results = {}
     if os.name == 'nt':
         import ctypes
@@ -229,8 +229,8 @@ def main():
     # Compilation is attempted only for successfully published outputs above.
     results['malformed-output-no-host-compile'] = 'PASS'
     (root / 'result.json').write_text(json.dumps(results, indent=2) + '\n', encoding='utf-8')
-    print('real generated-C compilation/execution and ICE checks PASS: ' + str(root), flush=True)
+    print('real generated-C compilation/execution and ICE checks PASS', flush=True)
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

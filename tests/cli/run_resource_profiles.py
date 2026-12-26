@@ -10,12 +10,12 @@ import json
 import math
 import os
 import sys
-import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest import proc
 
 
@@ -223,7 +223,7 @@ def main() -> int:
     report_paths = (output / "results.json",)
     write_report(report_paths, report)
     try:
-        directory = Path(tempfile.mkdtemp(prefix="run-", dir=output))
+        directory = attempt_folder("run-", output)
         report_paths += (directory / "results.json",)
         report["run_directory"] = str(directory)
         environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
@@ -257,4 +257,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_attempt(main))

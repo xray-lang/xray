@@ -6,9 +6,9 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.toolchain import archive_link_arguments
 
 
@@ -249,7 +249,7 @@ def main():
     parser.add_argument('--lld-no-tail-merge', action='store_true')
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix='managed-strings-', dir=args.work)).resolve()
+    root = attempt_folder('managed-strings-', args.work).resolve()
     programs = Path(__file__).resolve().parent / 'programs'
     flags, gnu_flags, link_flags = [], [], []
     if args.kind == 'msvc':
@@ -468,4 +468,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

@@ -5,9 +5,9 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.toolchain import add_native_sanitizers, archive_link_arguments, native_sanitizer_flags
 
 
@@ -24,7 +24,7 @@ def main():
     if args.asan:
         sanitizer_flags.append('/Zi' if args.kind == 'msvc' else '-g')
     args.work.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix='equality-', dir=args.work)).resolve()
+    work = attempt_folder('equality-', args.work).resolve()
     records = []
 
     def run(name, command):
@@ -92,8 +92,7 @@ int main(void) {
         'vectors': 8, 'wholeSourceStdoutHex': '320a',
         'files': [{'path': str(p), 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()} for p in files]},
         indent=2) + '\n', encoding="utf-8")
-    print(work)
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

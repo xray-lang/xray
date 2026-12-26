@@ -7,11 +7,10 @@ import json
 import os
 from pathlib import Path
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc
-from xraytest.artifacts import complete_native_artifacts
+from xraytest.artifacts import attempt_folder, run_attempt
 
 
 def main() -> None:
@@ -35,7 +34,7 @@ def main() -> None:
         parser.error("unknown environment cases: " + ", ".join(sorted(unknown)))
 
     args.output.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="host-environment-", dir=args.output.resolve()))
+    work = attempt_folder("host-environment-", args.output.resolve())
     tool_env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
     failures = []
     records = []
@@ -121,9 +120,8 @@ def main() -> None:
         for failure in failures:
             print(repr(failure), file=sys.stderr)
         raise SystemExit(f"{len(failures)} environment checks failed; artifacts: {work}")
-    complete_native_artifacts(work)
     print(f"Hosted environment exits, stdout and stderr match on VM and native; artifacts: {work}")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_attempt(main))

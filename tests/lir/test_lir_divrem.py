@@ -4,8 +4,8 @@ import argparse
 import hashlib
 import json
 import subprocess
-import tempfile
 from test_lir_pipeline_eval import compile_command
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.toolchain import add_native_sanitizers
 
 
@@ -103,7 +103,7 @@ def main():
     add_native_sanitizers(p)
     args = p.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix='divrem-', dir=args.work))
+    root = attempt_folder('divrem-', args.work)
     cases = dict(ORIGINAL_CASES)
     program = 'fn q(n:i64,d:i64)->i64{return n/d}\nfn r(n:i64,d:i64)->i64{return n%d}\n'
     definitions = program
@@ -193,8 +193,8 @@ def main():
               'smallOptimizedRbcPrograms': len(small_programs),
               'largeOptimizedRbc': 'PASS'}
     (root / 'result.json').write_text(json.dumps(result, indent=2) + '\n', encoding='ascii')
-    print('Dynamic division regression checks PASS, including complete optimized RBC matrix: ' + str(root), flush=True)
+    print('Dynamic division regression checks PASS, including complete optimized RBC matrix', flush=True)
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

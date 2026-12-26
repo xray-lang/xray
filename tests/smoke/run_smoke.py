@@ -14,6 +14,7 @@ from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest import lir_refusal, proc
 from xraytest.native_suite import native_suite_command
 from xraytest.overflow import overflow_checks
@@ -414,7 +415,7 @@ def main() -> int:
                           encoding="utf-8")
         print(f"smoke: FAIL manifest: {error}", file=sys.stderr)
         return 1
-    log_root = Path(tempfile.mkdtemp(prefix="run-", dir=output))
+    log_root = attempt_folder("run-", output)
     results = []
     suite_driver = args.suite_vm.resolve()
     compile_native = partial(native_suite_command, args, optimize=False)
@@ -457,4 +458,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_attempt(main))

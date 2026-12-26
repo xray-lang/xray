@@ -7,12 +7,11 @@ import re
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments,
                                 native_runtime_link_inputs, native_sanitizer_flags)
-from xraytest.artifacts import complete_native_artifacts
+from xraytest.artifacts import attempt_folder, run_attempt
 
 
 def run(command, cwd):
@@ -715,7 +714,7 @@ def main():
         args.sanitizer_flags.append('/Zi' if args.kind == 'msvc' else '-g')
     args.runtime_archives, args.runtime_system_libraries = native_runtime_link_inputs(args.library)
     args.work.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix='lir-carriers-', dir=args.work))
+    root = attempt_folder('lir-carriers-', args.work)
     inputs = {'i8': ['-128', '-1', '127'], 'u16': ['32768', '65535', '0'], 'u64': [],
               'ptr': ['0', '1', '2'], 'ptr-output': ['0', '1', '2']}
     answers = {'i8': [-128, -1, 127, -128], 'u16': [32768, 65535, 0, 65535],
@@ -823,9 +822,8 @@ def main():
     _f32_arithmetic_cases(args, root, results)
     _integer_float_cases(args, root, results)
     _map_literal_cases(args, root, results)
-    complete_native_artifacts(root)
     print('Typed carriers and explicit target frontiers passed across separate native TUs', flush=True)
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

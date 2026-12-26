@@ -5,12 +5,12 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lir'))
 from test_lir_pipeline_eval import MODES, check_receipt, compile_command
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.toolchain import add_native_sanitizers
 
 
@@ -63,7 +63,7 @@ def main():
     add_native_sanitizers(parser)
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix='spill-cfg-', dir=args.work)).resolve()
+    root = attempt_folder('spill-cfg-', args.work).resolve()
     rows = []
 
     def run(folder, label, command, expected=None):
@@ -107,8 +107,8 @@ def main():
                          'RBCEntries': 2, 'nativeEntries': 2, 'state': 'PASS'})
             assert source.read_bytes() == program
     (root / 'result.json').write_text(json.dumps({'state': 'PASS', 'rows': rows}, indent=2) + '\n', encoding='utf-8')
-    print('Complete typed-spill CFG checks PASS: ' + str(root), flush=True)
+    print('Complete typed-spill CFG checks PASS', flush=True)
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_attempt(main))

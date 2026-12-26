@@ -23,6 +23,8 @@ if identity["commit"] != sys.argv[1] or identity["buildProfile"] != "Release":
 Path("/results/compiler.json").write_bytes(encoded(cli))
 PY
 
+# The logs of a passing smoke run are part of the uploaded evidence.
+export XRAY_TEST_KEEP_OUTPUT=1
 python3 -B /tools/tests/smoke/run_smoke.py --root /xray --binary /xray/build/xray \
   --suite-vm /xray/build/tests/lir/lir_test_suite_vm --compiler /usr/bin/clang-18 \
   --kind gnu --include /xray/include --library /xray/build/src/runtime/native/libxray_native_runtime.a \
