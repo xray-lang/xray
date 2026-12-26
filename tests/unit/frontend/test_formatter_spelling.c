@@ -135,6 +135,7 @@ TEST(declarations_keep_their_shape) {
                "import { x as x, y } from io\n",
                "fn f([a, b]: Array<i64>, x: i64, (c, d): (i64, i64)) {\n    print(a)\n}\n",
                "var [a, , b] = c\nvar [d, _, e] = f\nvar (g, _) = h\nvar (i,) = j\n",
+               "var [a, ,] = b\nvar [, c, , ,] = d\nvar [,] = e\nvar [, f] = g\n",
                "class A {\n    f(x = 1, y: i64 = 2) {\n    }\n}\n",
                "interface A {\n    operator len() throws(E) -> i64\n    length() -> i64\n}\n",
                "class A {\n    operator len() -> i64 {\n        return 1\n    }\n\n"

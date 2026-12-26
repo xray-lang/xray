@@ -186,15 +186,21 @@ XR_FUNC void xfmt_emit_pattern(XrFmtContext *ctx, XrDestructurePattern *pattern)
             }
             break;
 
-        case PATTERN_ARRAY:
+        case PATTERN_ARRAY: {
+            int count = pattern->as.array.element_count;
             xfmt_write_char(ctx, '[');
-            for (int i = 0; xfmt_healthy(ctx) && (i < pattern->as.array.element_count); i++) {
+            for (int i = 0; xfmt_healthy(ctx) && (i < count); i++) {
                 if (i > 0)
                     xfmt_write_str(ctx, ", ");
                 xfmt_emit_pattern(ctx, pattern->as.array.elements[i]);
             }
+            /* The last comma of a list ends an element. Without one, a place that
+             * is left empty there would no longer count. */
+            if (count > 0 && pattern->as.array.elements[count - 1] && pattern->as.array.elements[count - 1]->is_hole)
+                xfmt_write_char(ctx, ',');
             xfmt_write_char(ctx, ']');
             break;
+        }
 
         case PATTERN_TUPLE:
             xfmt_write_char(ctx, '(');
