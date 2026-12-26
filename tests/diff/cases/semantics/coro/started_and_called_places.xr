@@ -1,0 +1,174 @@
+// A function that is started and also called may be of any sort and stand
+// anywhere: it captures, calls itself, takes values over, belongs to a class,
+// reads module variables or throws one of several errors. Its caller may be a
+// task, a member of a scope or a function that never waits by itself.
+import time
+
+enum Fault {
+    Text { why: string },
+    Plain
+}
+enum Lost {
+    Gone { names: Array<string> }
+}
+
+fn why(e: Fault) -> string { return match (e) { Fault.Text { why } => why, Fault.Plain => "plain" } }
+
+fn read(n: i64) throws(Fault) -> string {
+    Task.yieldNow()
+    if (n > 5) { throw Fault.Text { why: "read ${n}" } }
+    return "s${n}"
+}
+
+fn show(text: fn() throws(Fault) -> string) {
+    try { print(text()) } catch (e: Fault) { print("failed:", why(e)) }
+}
+
+// The function captures a string.
+fn captured(prefix: string) {
+    const start = "${prefix}!"
+    fn inner(n: i64) throws(Fault) -> string {
+        Task.yieldNow()
+        if (n > 5) { throw Fault.Text { why: "${start} inner ${n}" } }
+        return "${start}${n}"
+    }
+    for (n in [1, 8]) {
+        show(() => { return inner(n) })
+        try { print(await go inner(n)) } catch (e: Fault) { print("failed:", why(e)) }
+        show(() => { return "called ${inner(n)}" })
+    }
+}
+
+// Each second level is a task that waits for the next one.
+fn deep(n: i64, last: i64) throws(Fault) -> string {
+    const own = "<${n}"
+    if (n == 0) { return read(last) }
+    const inner = n % 2 == 0 ? await go deep(n - 1, last) : deep(n - 1, last)
+    return "${own}${inner}>"
+}
+
+// The array belongs to the function, or to its error, or to the result.
+fn extend(names: move Array<string>, n: i64) throws(Lost) -> Array<string> {
+    Task.yieldNow()
+    if (n > 5) { throw Lost.Gone { names: names } }
+    names.push("n${n}")
+    return names
+}
+fn extended(n: i64) {
+    try { print(extend(["called"], n)) } catch (e: Lost) { print("lost", match (e) { Lost.Gone { names } => names }) }
+    try { print(await go extend(["started"], n)) } catch (e: Lost) { print("lost", match (e) { Lost.Gone { names } => names }) }
+}
+
+class Reader {
+    static make(n: i64, tag: string) throws(Fault) -> string { return "${tag}:${read(n)}" }
+}
+
+const names = ["zero", "one", "two"]
+fn named(n: i64) throws(Fault) -> string {
+    Task.yieldNow()
+    if (n >= len(names)) { throw Fault.Text { why: "no ${n} in ${len(names)}" } }
+    return names[n]
+}
+
+fn either(n: i64) throws(Fault | Lost) -> string {
+    Task.yieldNow()
+    if (n == 1) { throw Fault.Plain }
+    if (n == 2) { throw Lost.Gone { names: ["a", "b"] } }
+    return "either ${n}"
+}
+fn eithers(n: i64, started: bool) {
+    try {
+        print(started ? await go either(n) : either(n))
+    } catch (e: Fault) {
+        print("fault", why(e))
+    } catch (e: Lost) {
+        print("lost", match (e) { Lost.Gone { names } => names })
+    }
+}
+
+// Declares an error that it never throws.
+fn calm() throws(Fault) -> string { Task.yieldNow(); return "calm" }
+
+// Does not wait.
+fn quick(n: i64) throws(Fault) -> string {
+    if (n > 5) { throw Fault.Text { why: "quick ${n}" } }
+    return "q${n}"
+}
+
+fn through(f: fn(i64) throws(Fault) -> string, n: i64) throws(Fault) -> string { return f(n) }
+fn showValue(f: fn(i64) throws(Fault) -> string, n: i64) {
+    show(() => { return "value ${through(f, n)}" })
+}
+
+fn apply(f: sendable fn(i64) -> string, n: i64) throws(Fault) -> string {
+    Task.yieldNow()
+    if (n > 5) { throw Fault.Text { why: f(n) } }
+    return f(n)
+}
+
+fn sum(n: i64) throws(Fault) -> string {
+    const label = "sum ${n}"
+    scope {
+        const first = go read(1)
+        const second = go read(2)
+        const direct = read(n)
+        return "${label}: ${await first} ${await second} ${direct}"
+    }
+}
+
+captured("k")
+show(() => { return deep(4, 2) })
+show(() => { return await go deep(5, 2) })
+show(() => { return deep(4, 9) })
+show(() => { return await go deep(5, 9) })
+extended(1)
+extended(7)
+for (n in [2, 6]) {
+    show(() => { return Reader.make(n, "called") })
+    show(() => { return await go Reader.make(n, "started") })
+    show(() => { return named(n) })
+    show(() => { return await go named(n) })
+    show(() => { return quick(n) })
+    show(() => { return await go quick(n) })
+    for (f in [read, named, quick]) { showValue(f, n) }
+    show(() => { return sum(n) })
+    show(() => { return await go sum(n) })
+}
+for (n in [0, 1, 2]) { eithers(n, false); eithers(n, true) }
+show(calm)
+show(() => { return "${await go calm()} ${calm()}" })
+const mark = "mark"
+const marked: sendable fn(i64) -> string = (n: i64) => { return "${mark} ${n}" }
+for (n in [1, 6]) {
+    show(() => { return apply(marked, n) })
+    show(() => { return await go apply(marked, n) })
+}
+print((try? read(3)) ?? "none", (try? read(6)) ?? "none", try! read(4))
+print(Task.all([go read(1), go read(2)]), Task.first([go read(3)]))
+print(Task.timeout(go read(5), 60000))
+
+// The caller is stopped while it waits for the called function. What the two
+// hold is given back.
+fn slow(ms: i64) throws(Fault) -> Array<string> {
+    const own = ["slow", "${ms}"]
+    time.sleep(ms)
+    if (ms == 2) { throw Fault.Text { why: "slow ${ms}" } }
+    return own
+}
+fn waiting(ready: Sender<bool>) throws(Fault) -> string {
+    const own = "waiting ${len(names)}"
+    _ = ready.send(true)
+    const got = slow(86400000)
+    return "${own} ${got}"
+}
+fn stopped() {
+    const (ready, begun) = Channel<bool>(1)
+    var task = go waiting(ready)
+    _ = begun.recv()
+    task.cancel()
+    print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
+}
+stopped()
+show(() => { return "${await go slow(1)} ${slow(0)}" })
+show(() => { return "${await go slow(2)}" })
+show(() => { return "${slow(2)}" })

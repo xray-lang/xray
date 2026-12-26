@@ -524,7 +524,7 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
         return true;
     }
     if (callee->error_type) {
-        if (worker->callable || !rbc_task_error_row(module, callee->error_type)) return false;
+        if (!rbc_task_error_row(module, callee->error_type)) return false;
         if (image->types[callee->error_type - 1].field_count) {
             if (!callee->task_error_literal || rbc_error_literal_type(module, callee->task_error_literal - 1,
                     callee->task_error_key, true) != callee->error_type) return false;

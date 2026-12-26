@@ -13,6 +13,8 @@
   "test_role_step_error": {"exit": 1, "stdout": "", "stderr": "[Uncaught Error] TestFailure.Failed(\"sum\", 5, 5)\n"},
   "step_error_uncaught": {"exit": 1, "stdout": "1\n", "stderr": "[Uncaught Error] Fault.Text(\"two\")\n"},
   "step_error_uncaught_unit": {"exit": 1, "stdout": "1\n", "stderr": "[Uncaught Error] Fault.B\n"},
+  "started_step_uncaught_call": {"exit": 1, "stdout": "s2 s1\n", "stderr": "[Uncaught Error] Fault.Low(\"why own 9\")\n"},
+  "started_step_uncaught_value": {"exit": 1, "stdout": "s2 s1 s3\n", "stderr": "[Uncaught Error] Fault.Low(\"why own 9\")\n"},
   "wide_step_error": {"exit": 0, "stdout": "one\ntwo\n", "stderr": ""},
   "await_i64": {"exit": 0, "stdout": "42\nb failed\n", "stderr": ""},
   "await_result": {"exit": 0, "stdout": "42\nerror\n", "stderr": ""},

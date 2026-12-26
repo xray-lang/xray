@@ -1,0 +1,17 @@
+// The error of a call as a function value ends the program with its text, although
+// the same function also runs as a task.
+enum Fault {
+    Low { why: string }
+}
+
+fn read(n: i64) throws(Fault) -> string {
+    const own = "own ${n}"
+    Task.yieldNow()
+    if (n > 5) { throw Fault.Low { why: "why ${own}" } }
+    return "s${n}"
+}
+fn through(f: fn(i64) throws(Fault) -> string, n: i64) throws(Fault) -> string { return f(n) }
+
+print(through(read, 2), await go read(1), read(3))
+print(through(read, 9))
+print("unreachable")

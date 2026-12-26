@@ -1,0 +1,121 @@
+// One function may be started with `go`, called by name and called as a
+// function value. It waits and may fail, and delivers every kind of result in
+// all three ways. The errors have no fields.
+enum Miss {
+    Low,
+    High
+}
+
+struct Point {
+    x: i64
+    label: string
+}
+
+enum Shape {
+    Dot,
+    Named { name: string, at: Point }
+}
+
+final class Badge implements Sendable {
+    const text: string
+    init(text: string) { this.text = text }
+}
+
+// Fails before it waits, or after.
+fn check(n: i64) throws(Miss) {
+    if (n < 0) { throw Miss.Low }
+    Task.yieldNow()
+    if (n > 9) { throw Miss.High }
+}
+fn count(n: i64) throws(Miss) -> i64 { check(n); return n * 2 }
+fn even(n: i64) throws(Miss) -> bool { check(n); return n % 2 == 0 }
+fn half(n: i64) throws(Miss) -> f64 { check(n); return (n as f64) / 2.0 }
+fn small(n: i64) throws(Miss) -> u8 { check(n); return n as u8 }
+fn text(n: i64) throws(Miss) -> string { check(n); return "text ${n}" }
+fn numbers(n: i64) throws(Miss) -> Array<i64> { check(n); return [n, n + 1] }
+fn words(n: i64) throws(Miss) -> Array<string> { check(n); return ["w${n}", "end"] }
+fn points(n: i64) throws(Miss) -> Array<Point> { check(n); return [Point{ x: n, label: "p${n}" }] }
+fn point(n: i64) throws(Miss) -> Point { check(n); return Point{ x: n, label: "p${n}" } }
+fn shape(n: i64) throws(Miss) -> Shape {
+    check(n)
+    return n == 0 ? Shape.Dot : Shape.Named { name: "s${n}", at: Point{ x: n, label: "in" } }
+}
+fn badge(n: i64) throws(Miss) -> Badge { check(n); return Badge("badge ${n}") }
+fn table(n: i64) throws(Miss) -> Map<string, i64> { check(n); return { "k${n}": n } }
+fn maybeText(n: i64) throws(Miss) -> string? { check(n); return n == 0 ? null : "some ${n}" }
+fn maybeCount(n: i64) throws(Miss) -> i64? { check(n); return n == 0 ? null : n }
+fn pair(n: i64) throws(Miss) -> (string, i64) { check(n); return ("left ${n}", n) }
+
+fn viaUnit(f: fn(i64) throws(Miss), n: i64) throws(Miss) { f(n) }
+fn via<T>(f: fn(i64) throws(Miss) -> T, n: i64) throws(Miss) -> T { return f(n) }
+
+fn describe(s: Shape) -> string {
+    return match (s) { Shape.Dot => "dot", Shape.Named { name, at } => "${name} at ${at.x} ${at.label}" }
+}
+fn joined(p: (string, i64)) -> string {
+    const (left, right) = p
+    return "${left}/${right}"
+}
+
+// Whatever happens, the caller still has its own values afterwards.
+fn attempt(way: string, n: i64, run: fn() throws(Miss) -> string) {
+    const own = "${way} ${n}"
+    const held = [own, "held"]
+    try {
+        const got = run()
+        print(own, got)
+    } catch (e: Miss) {
+        print(own, match (e) { Miss.Low => "low", Miss.High => "high" })
+    }
+    if (len(held) != 2 || held[0] != own) { print("lost", own) }
+}
+
+for (n in [0, 3, -1, 12]) {
+    attempt("unit called", n, () => { check(n); return "done" })
+    attempt("unit started", n, () => { await go check(n); return "done" })
+    attempt("unit value", n, () => { viaUnit(check, n); return "done" })
+    attempt("i64 called", n, () => { return "${count(n)}" })
+    attempt("i64 started", n, () => { return "${await go count(n)}" })
+    attempt("i64 value", n, () => { return "${via(count, n)}" })
+    attempt("bool called", n, () => { return "${even(n)}" })
+    attempt("bool started", n, () => { return "${await go even(n)}" })
+    attempt("bool value", n, () => { return "${via(even, n)}" })
+    attempt("f64 called", n, () => { return "${half(n)}" })
+    attempt("f64 started", n, () => { return "${await go half(n)}" })
+    attempt("f64 value", n, () => { return "${via(half, n)}" })
+    attempt("u8 called", n, () => { return "${small(n)}" })
+    attempt("u8 started", n, () => { return "${await go small(n)}" })
+    attempt("u8 value", n, () => { return "${via(small, n)}" })
+    attempt("string called", n, () => { return text(n) })
+    attempt("string started", n, () => { return await go text(n) })
+    attempt("string value", n, () => { return via(text, n) })
+    attempt("numbers called", n, () => { return "${numbers(n)}" })
+    attempt("numbers started", n, () => { return "${await go numbers(n)}" })
+    attempt("numbers value", n, () => { return "${via(numbers, n)}" })
+    attempt("words called", n, () => { return "${words(n)}" })
+    attempt("words started", n, () => { return "${await go words(n)}" })
+    attempt("words value", n, () => { return "${via(words, n)}" })
+    attempt("points called", n, () => { return points(n)[0].label })
+    attempt("points started", n, () => { return (await go points(n))[0].label })
+    attempt("points value", n, () => { return via(points, n)[0].label })
+    attempt("struct called", n, () => { return point(n).label })
+    attempt("struct started", n, () => { return (await go point(n)).label })
+    attempt("struct value", n, () => { return via(point, n).label })
+    attempt("enum called", n, () => { return describe(shape(n)) })
+    attempt("enum started", n, () => { return describe(await go shape(n)) })
+    attempt("enum value", n, () => { return describe(via(shape, n)) })
+    attempt("class called", n, () => { return badge(n).text })
+    attempt("class started", n, () => { return (await go badge(n)).text })
+    attempt("map called", n, () => { return "${table(n)}" })
+    attempt("map started", n, () => { return "${await go table(n)}" })
+    attempt("map value", n, () => { return "${via(table, n)}" })
+    attempt("string? called", n, () => { return maybeText(n) ?? "none" })
+    attempt("string? started", n, () => { return (await go maybeText(n)) ?? "none" })
+    attempt("string? value", n, () => { return via(maybeText, n) ?? "none" })
+    attempt("i64? called", n, () => { return "${maybeCount(n) ?? -7}" })
+    attempt("i64? started", n, () => { return "${(await go maybeCount(n)) ?? -7}" })
+    attempt("i64? value", n, () => { return "${via(maybeCount, n) ?? -7}" })
+    attempt("tuple called", n, () => { return joined(pair(n)) })
+    attempt("tuple started", n, () => { return joined(await go pair(n)) })
+    attempt("tuple value", n, () => { return joined(via(pair, n)) })
+}

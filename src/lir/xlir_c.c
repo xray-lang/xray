@@ -50,7 +50,7 @@ typedef struct LirCConstructedType {
 
 enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TASK_WORKER = 4u,
     LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u, LIR_C_TASK_CALLER = 64u, LIR_C_CHANNEL_WAIT = 128u,
-    LIR_C_CALLED_FROM_ROOT = 256u, LIR_C_NONROOT_USE = 512u, LIR_C_REPORT_NAME = 1024u,
+    LIR_C_CALLED_FROM_ROOT = 256u, LIR_C_NONROOT_USE = 512u, LIR_C_REPORT_NAME = 1024u, LIR_C_CALLED_BY_NAME = 2048u,
     LIR_C_COMPACT_STEP = 4096u, LIR_C_COMPACT_READY_LEAF = 8192u,
     LIR_C_TASK_SPLIT = 65536u,
     LIR_C_DIRECT_RESULT_TARGET = 131072u,
@@ -985,7 +985,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_SHL: case XR_LIR_SHR:
         case XR_LIR_NEG: case XR_LIR_ICMP: case XR_LIR_INTCAST:
         case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
+            break;
         case XR_LIR_RETURN_ERROR:
+            if (c->view.task_error_literal)
+                c->used_literals[c->view.task_error_literal - 1] |= C_LITERAL_ERROR_METADATA;
             break;
         case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN: case XR_LIR_STRING_DECODE:
             c->runtime = true;
@@ -1176,6 +1179,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_CALL: case XR_LIR_INVOKE:
             c_visit(c, v->callee);
+            c->seen[v->callee - 1] |= LIR_C_CALLED_BY_NAME;
             if (c_runtime_call(c, v) && c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX)
                     c_error(c, XR_LIR_C_UNSUPPORTED, "source map cannot represent another nonzero ID");
@@ -1230,10 +1234,7 @@ static void c_admit(LirC *c) {
         }
         if (!c_request_poll(c))
             return;
-        if (c->view.task_error_literal) {
-            c->error_metadata = true;
-            c->used_literals[c->view.task_error_literal - 1] |= C_LITERAL_ERROR_METADATA;
-        }
+        c->error_metadata |= c->view.task_error_literal != 0;
         c_view_admit_signature(c);
         c_array_admit_shapes(c);
         if (!lir_definition_cell_captures(c->request->module,c->function,&c->view)) {
@@ -2592,13 +2593,20 @@ static void c_step_stage(LirC *c, uint32_t row) {
         c_format(c, "        xrl_result_out->staged_drop = xrl_drop_%" PRIu32 ";\n", row);
 }
 
+/* A step that no task runs always has storage of its call. */
+static void c_step_storage_check(LirC *c) {
+    if (c_started_step(c, c->function.id)) return;
+    c_text(c, "    if (!xrl_result_out)");
+    c_managed_leave(c, "XRT_MANAGED_ARGUMENT", 0);
+}
+
 /* An immediate completed value goes directly to the caller's real home. */
 static void c_step_staged_return(LirC *c, uint32_t value) {
     const uint32_t row = c_step_owning_row(c, value);
     c_format(c, "    { %s incoming = ", c_type(c, c->view.result));
     c_value(c,value);
-    c_text(c, ";\n      if (!xrl_result_out)");
-    c_managed_leave(c, "XRT_MANAGED_ARGUMENT", 0);
+    c_text(c, ";\n");
+    c_step_storage_check(c);
     if (row) {
         c_text(c,
             "      if (xrl_result_out->landing) {\n"
@@ -2612,6 +2620,49 @@ static void c_step_staged_return(LirC *c, uint32_t value) {
     c_text(c,"      }\n      xrl_result_out->ready = true;\n");
     c_values_leave(c,0);
     c_text(c, "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}}; }\n");
+}
+
+/* Leaves the result in the storage of the call. */
+static void c_step_storage_return(LirC *c, const XrLirInstructionView *v) {
+    if (c->view.result == XR_LIR_UNIT) {
+        c_step_storage_check(c);
+        c_text(c, "    xrl_result_out->ready = true;\n");
+        c_values_leave(c, 0);
+        c_text(c, "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}};\n");
+        return;
+    }
+    const uint32_t value = v->operands[0];
+    if (c_step_stages_result(c, c->function.id)) {
+        c_step_staged_return(c, value);
+        return;
+    }
+    if (c_direct_class_result(c->request->module, c->view.result)) {
+        c_direct_class_step_return(c, value);
+        return;
+    }
+    c_text(c, "    { XrlDirectStepResult xrl_returned = {.value=");
+    c_value(c, value);
+    if (c_step_i64_pair(c->request->module, c->view.result)) {
+        c_text(c, ".f0, .second=");
+        c_value(c, value);
+        c_text(c, ".f1");
+    } else {
+        const bool tuple = c_direct_step_tuple(c->request->module, c->view.result);
+        const char *prefix = tuple ? ".f0" : "";
+        c_format(c, "%s.payload, .present=", prefix);
+        c_value(c, value);
+        c_format(c, "%s.tag", prefix);
+        if (tuple) {
+            c_text(c, ", .ok=");
+            c_value(c, value);
+            c_text(c, ".f1");
+        }
+    }
+    c_text(c, ", .ready=true};\n");
+    c_step_storage_check(c);
+    c_values_leave(c, 0);
+    c_text(c, "      *xrl_result_out = xrl_returned;\n"
+        "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}}; }\n");
 }
 
 /* Moves a staged outcome into the value that receives it. The slot is empty
@@ -2697,8 +2748,7 @@ static void c_direct_error_return(LirC *c, uint32_t value) {
     const bool tagged = type >= XR_LIR_TYPE_COUNT &&
         c->request->module->types[type - XR_LIR_TYPE_COUNT].variant_count > 1;
     c_text(c, tagged ? "; uint32_t ordinal = incoming.tag;\n" : "; uint32_t ordinal = 0;\n");
-    c_text(c, "      if (!xrl_result_out)");
-    c_managed_leave(c, "XRT_MANAGED_ARGUMENT", 0);
+    c_step_storage_check(c);
     c_step_stage(c, c_step_owning_row(c, value));
     c_text(c, "      xrl_result_out->ready = true;\n");
     c_values_leave(c, 0);
@@ -3131,8 +3181,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
      * value is the variant ordinal; its caller or observer rebuilds E. */
     if (v->op == XR_LIR_RETURN_ERROR && c_task_step(c, c->function.id)) {
         if (c_direct_payload_error_step(c, c->function.id)) {
+            const bool started = c_started_step(c, c->function.id);
+            if (started) c_text(c, "    if (xrl_result_out) {\n");
             c_direct_error_return(c, v->operands[0]);
-            return;
+            if (!started) return;
+            c_text(c, "    }\n");
         }
         /* A spawned step has no caller to land a payload in. Its task takes a
          * copy, as it does from a worker that never waits. */
@@ -3165,50 +3218,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_RET && c_task_step(c, c->function.id)) {
         if (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) return;
         if (c_direct_step_result_target(c, c->function.id)) {
-            if (c->view.result == XR_LIR_UNIT) {
-                c_text(c,"    if (!xrl_result_out)");
-                c_managed_leave(c, "XRT_MANAGED_ARGUMENT", 0);
-                c_text(c,
-                    "    xrl_result_out->ready = true;\n");
-                c_values_leave(c,0);
-                c_text(c,"    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}};\n");
-                return;
-            }
-            if (c_step_stages_result(c, c->function.id)) {
-                c_step_staged_return(c, v->operands[0]);
-                return;
-            }
-            if (c_direct_class_result(c->request->module, c->view.result)) {
-                c_direct_class_step_return(c, v->operands[0]);
-                return;
-            }
-            if (c_step_i64_pair(c->request->module,c->view.result)) {
-                c_text(c,"    { XrlDirectStepResult xrl_returned = {.value=");
-                c_value(c,v->operands[0]); c_text(c,".f0, .second="); c_value(c,v->operands[0]);
-                c_text(c,".f1, .ready=true};\n");
-                c_text(c,"      if (!xrl_result_out)");
-                c_managed_leave(c, "XRT_MANAGED_ARGUMENT", 0);
-                c_values_leave(c,0);
-                c_text(c,
-                    "      *xrl_result_out = xrl_returned; return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}}; }\n");
-                return;
-            }
-            bool tuple = c_direct_step_tuple(c->request->module, c->view.result);
-            const char *prefix = tuple ? ".f0" : "";
-            c_text(c, "    { XrlDirectStepResult xrl_returned = { .value=");
-            c_value(c, v->operands[0]); c_format(c, "%s.payload, .present=", prefix);
-            c_value(c, v->operands[0]); c_format(c, "%s.tag", prefix);
-            if (tuple) {
-                c_text(c, ", .ok="); c_value(c, v->operands[0]); c_text(c, ".f1");
-            }
-            c_text(c, ", .ready=true};\n");
-            c_text(c, "      if (!xrl_result_out)");
-            c_managed_leave(c, "XRT_MANAGED_ARGUMENT", 0);
-            c_values_leave(c, 0);
-            c_text(c,
-                "      *xrl_result_out = xrl_returned;\n"
-                "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}}; }\n");
-            return;
+            const bool started = c_started_step(c, c->function.id);
+            if (started) c_text(c, "    if (xrl_result_out) {\n");
+            c_step_storage_return(c, v);
+            if (!started) return;
+            c_text(c, "    }\n");
         }
         const char *owner_kind = c_step_owner_kind(c, c->view.result);
         if (owner_kind) {

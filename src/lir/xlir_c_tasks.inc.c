@@ -264,7 +264,22 @@ static bool c_private_direct_step(const LirC *c, uint32_t id) {
 static bool c_stored_step(const LirC *c, uint32_t id) {
     const XrLirFunctionData *f = &c->request->module->functions[id - 1];
     return f->closure.callable && c->callable_used && c->callable_used[id - 1] &&
-        !f->initializer_module && (c->seen[id - 1] & LIR_C_TASK_BODY) && c_direct_read_step(c, id);
+        !f->initializer_module && !f->generator && (c->seen[id - 1] & LIR_C_TASK_BODY);
+}
+
+/* A step that a task runs. */
+static bool c_started_step(const LirC *c, uint32_t id) {
+    return (c->seen[id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) != 0;
+}
+
+/* A step whose callers can lend it storage for an outcome. The same step may
+ * run as a task, which has no caller: it then finds no storage and leaves its
+ * outcome in the result of the task. */
+static bool c_called_step(const LirC *c, uint32_t id) {
+    if (c_private_direct_step(c, id) || c_stored_step(c, id)) return true;
+    const uint32_t roles = c->seen[id - 1];
+    return (roles & LIR_C_TASK_BODY) && (roles & LIR_C_CALLED_BY_NAME) && c_started_step(c, id) &&
+        !c->request->module->functions[id - 1].generator;
 }
 
 /* A step whose error is one word and whose result has a transfer that such an
@@ -279,11 +294,11 @@ static bool c_word_error_step(const LirC *c, uint32_t id) {
 }
 
 /* A direct caller and one through a function value receive the whole error
- * value in the storage of the call. Spawned tasks have no such destination. */
+ * value in the storage of the call. */
 static bool c_direct_payload_error_step(const LirC *c, uint32_t id) {
     const XrLirModule *m = c->request->module;
     const XrLirFunctionData *f = &m->functions[id - 1];
-    if ((!c_private_direct_step(c, id) && !c_stored_step(c, id)) || c_word_error_step(c, id) ||
+    if (!c_called_step(c, id) || c_word_error_step(c, id) ||
         (f->error != XR_LIR_ERASED_ERROR && !c_step_inline_shape(c, f->error))) return false;
     return f->result == XR_LIR_UNIT || (f->result >= XR_LIR_I1 && f->result <= XR_LIR_F64) || f->result == XR_LIR_RUNE ||
         c_managed_leaf(c, f->result) || c_direct_class_result(m, f->result) ||
@@ -530,6 +545,10 @@ static void c_task_calls(LirC *c) {
     for (uint32_t n = 0; n < c->closure_count && c_request_poll(c); ++n) {
         uint32_t id = c->closure[n];
         const XrLirFunctionData *f = &c->request->module->functions[id - 1];
+        /* The start of a body that never waits names its error even if the
+         * body throws none. */
+        if (f->task_error_literal && c_started_step(c, id) && !c_task_step(c, id))
+            c->used_literals[f->task_error_literal - 1] |= C_LITERAL_ERROR_METADATA;
         if (c_compact_recursive_step(c, id, f)) {
             c->seen[id - 1] |= LIR_C_COMPACT_STEP;
             if (c_compact_leaf_returns(f, f->entry, C_COMPACT_LEAF_BLOCKS))
@@ -1445,14 +1464,15 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     }
     if (c_task_step(c, c->function.id)) {
         c_text(c, "    return "); c_fresh_step_call(c, c->function.id);
-        if (count && c_step_struct_arguments(c, c->function.id)) {
+        const bool fields = c_step_struct_arguments(c, c->function.id);
+        if (fields && count) {
             c_format(c, ", &(XrlStepArgs%u){", c->function.id);
             for (uint32_t p = 0; p < count; ++p) {
                 c_format(c, "%s.p%u=", p ? ", " : "", p);
                 c_task_read_argument(c, mixed, p);
             }
             c_text(c, "}");
-        } else c_text(c, count ? ", args" : "");
+        } else c_text(c, fields ? ", NULL" : count ? ", args" : "");
         c_format(c, "%s);\n}\n", has_state ? ", xrt_native_worker_state()" : "");
         return;
     }
