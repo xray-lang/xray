@@ -784,6 +784,7 @@ static void await_assertion_dispatch(void) {
         "enum Failure { Bad }\n"
         "fn crash() throws(Failure) -> i64 { throw Failure.Bad }\n"
         "var task = go crash()\n"
+        "fn restart() { task = go crash() }\n"
         "print(try! await task)\n");
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered out = {0};

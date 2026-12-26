@@ -295,6 +295,11 @@
     "stdout": "",
     "stderr": ""
   },
+  "_method_value_state": {
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
   "dynamic_cross_module": {
     "exit": 0,
     "stdout": "base\nchild\n",

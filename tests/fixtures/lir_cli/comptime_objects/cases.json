@@ -27,15 +27,17 @@
   "reject_ring_by_ref": {
     "source_error": ":12:7: error: `comptime` cannot run this: it only computes from values known while compiling"
   },
-  "reject_text_const": {
-    "source_error": ":3:7: error: `comptime` cannot run this: it only computes from values known while compiling"
-  },
   "reject_variable": {
     "source_error": ":3:7: error: `comptime` cannot run this: it only computes from values known while compiling"
   },
   "shared": {
     "exit": 0,
     "stdout": "10 55\n",
+    "stderr": ""
+  },
+  "text_const": {
+    "exit": 0,
+    "stdout": "text\n",
     "stderr": ""
   }
 }

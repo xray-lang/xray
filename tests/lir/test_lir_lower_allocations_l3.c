@@ -104,7 +104,7 @@ int main(void) {
 
     /* Keep ARRAY_NEW as the failure site. A module slot of this type would
      * instead fail during slot admission, before the array is lowered. */
-    fixture = source_fixture("fn run(){const runes=[\"abc\".runes()]\nprint(len(runes))}\nrun()\n");
+    fixture = source_fixture("fn run(){const held:Array<Ptr<u8>>=[]\nprint(len(held))}\nrun()\n");
     attempts = 0;
     CHECK(run(&fixture) == XR_LIR_UNSUPPORTED);
     size_t rejected_attempts = attempts;

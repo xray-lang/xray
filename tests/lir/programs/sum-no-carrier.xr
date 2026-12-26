@@ -2,13 +2,13 @@
 // only constructed variant has an empty payload.
 enum Payload {
     Empty,
-    Running { work: Iterator<i64> },
+    Raw { places: Array<Ptr<u8>> },
 }
 
 fn tag(n: Payload) -> i64 {
     return match (n) {
         Payload.Empty => 0,
-        Payload.Running { work } => 1,
+        Payload.Raw { places } => 1,
     }
 }
 

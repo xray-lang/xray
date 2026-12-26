@@ -30,7 +30,7 @@
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_nullable_unit_elements": {
-    "diagnostic": ":2:5: an Array element of this type is not supported by LIR lowering yet",
+    "diagnostic": ":32:7: an Array element of this type is not supported by LIR lowering yet",
     "entry": "tests/unit/xir/p11_ctfe_reference/fixtures/nullable_unit.xr",
     "origin": "entry"
   },

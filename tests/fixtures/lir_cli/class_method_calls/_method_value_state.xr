@@ -1,0 +1,15 @@
+// One method changes a variable of its module, and the override does not.
+var total = 0
+export class Counter {
+    n: i64
+    init(n: i64) { this.n = n }
+    add(k: i64) -> i64 {
+        total += k
+        return this.n + total
+    }
+}
+export class Other extends Counter {
+    init(n: i64) { super(n) }
+    override add(k: i64) -> i64 { return this.n - k }
+}
+export fn changed() -> i64 { return total }
