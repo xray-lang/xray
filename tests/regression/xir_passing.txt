@@ -173,7 +173,7 @@
 03_operators/0330_bitwise.xr::test_xor_swap
 03_operators/0330_bitwise.xr::test_xor_zero
 03_operators/0332_int_bits_methods.xr::test_int_bits
-03_operators/0332_int_bits_methods.xr::test_int_overflow_predicates
+03_operators/0332_int_bits_methods.xr::test_int_checked_methods_at_the_edges
 03_operators/0332_int_bits_methods.xr::test_int_wrapping_matches_operators
 03_operators/0365_precedence.xr::test_and_before_or
 03_operators/0365_precedence.xr::test_arithmetic_then_compare

@@ -224,7 +224,7 @@ static bool source_integer_checked_result(SourceContext *ctx,SourceValue overflo
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_PHI,nullable,{0},{0},0,{0}},inputs,4,value);
 }
 typedef enum SourceIntegerControl { SOURCE_INTEGER_ORDINARY, SOURCE_INTEGER_CHECKED,
-    SOURCE_INTEGER_SATURATING, SOURCE_INTEGER_OVERFLOW, SOURCE_INTEGER_OVERFLOWING } SourceIntegerControl;
+    SOURCE_INTEGER_SATURATING, SOURCE_INTEGER_OVERFLOWING } SourceIntegerControl;
 static XrXirOp source_integer_control_operation(XrNativeOperation operation,SourceIntegerControl *mode) {
     switch (operation) {
     case XR_NATIVE_OPERATION_INTEGER_CHECKED_ADD: *mode=SOURCE_INTEGER_CHECKED; return XR_XIR_ADD_INT;
@@ -236,9 +236,6 @@ static XrXirOp source_integer_control_operation(XrNativeOperation operation,Sour
     case XR_NATIVE_OPERATION_INTEGER_OVERFLOWING_ADD: *mode=SOURCE_INTEGER_OVERFLOWING; return XR_XIR_ADD_INT;
     case XR_NATIVE_OPERATION_INTEGER_OVERFLOWING_SUB: *mode=SOURCE_INTEGER_OVERFLOWING; return XR_XIR_SUB_INT;
     case XR_NATIVE_OPERATION_INTEGER_OVERFLOWING_MUL: *mode=SOURCE_INTEGER_OVERFLOWING; return XR_XIR_MUL_INT;
-    case XR_NATIVE_OPERATION_INTEGER_ADD_OVERFLOWS: *mode=SOURCE_INTEGER_OVERFLOW; return XR_XIR_ADD_INT;
-    case XR_NATIVE_OPERATION_INTEGER_SUB_OVERFLOWS: *mode=SOURCE_INTEGER_OVERFLOW; return XR_XIR_SUB_INT;
-    case XR_NATIVE_OPERATION_INTEGER_MUL_OVERFLOWS: *mode=SOURCE_INTEGER_OVERFLOW; return XR_XIR_MUL_INT;
     default: return XR_XIR_INVALID;
     }
 }
@@ -289,8 +286,7 @@ static bool source_integer_call(SourceContext *ctx,SourceNode *node,
     /* These take an operand of the receiver's type and wrap at its width. */
     bool own=source_integer_own_operation(member->operation);
     if ((!unary && !extreme && !bits && operation == XR_XIR_INVALID) ||
-        ((absolute || extreme || control==SOURCE_INTEGER_OVERFLOW) &&
-            receiver.type != XR_XIR_I64) ||
+        ((absolute || extreme) && receiver.type != XR_XIR_I64) ||
         call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0355: this integer method does not take these arguments");
     if (!bits && !own && !source_primitive_member_reference(ctx,call.callee,native,member)) return false;
@@ -317,7 +313,6 @@ static bool source_integer_call(SourceContext *ctx,SourceNode *node,
         if (!source_bits_binary(ctx,operation,receiver,other,value)) return false;
     } else {
         if (!source_integer_overflowing(ctx,operation,receiver,other,&computed,&overflow)) return false;
-        if (control==SOURCE_INTEGER_OVERFLOW) { *value=overflow; return true; }
         if (control==SOURCE_INTEGER_CHECKED) {
             if (!source_integer_checked_result(ctx,overflow,computed,value)) return false;
         } else if (control==SOURCE_INTEGER_OVERFLOWING) {

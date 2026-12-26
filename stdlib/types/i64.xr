@@ -40,12 +40,6 @@ class i64 {
     overflowingSub(other: Self) -> (Self, bool)
     @native("integer_overflowing_mul", builtin)
     overflowingMul(other: Self) -> (Self, bool)
-    @native("integer_add_overflows", builtin)
-    addOverflows(other: i64) -> bool
-    @native("integer_sub_overflows", builtin)
-    subOverflows(other: i64) -> bool
-    @native("integer_mul_overflows", builtin)
-    mulOverflows(other: i64) -> bool
     @native("integer_popcount", builtin)
     popcount() -> i64
     @native("integer_leading_zeros", builtin)

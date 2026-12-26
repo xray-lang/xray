@@ -226,7 +226,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                            "isSuperset"},
                    "i64": {"parse", "toHex"}, "f64": {"parse"}, "bool": {"parse"}}
         cases = (("Map", 10, 13, "struct"), ("Set", 11, 15, "struct"),
-                 ("i64", 12, 29, "class"), ("f64", 13, 4, "class"),
+                 ("i64", 12, 26, "class"), ("f64", 13, 4, "class"),
                  ("bool", 14, 3, "class"), ("rune", 15, 6, "class"))
         for name, identity, member_count, kind in cases:
             with self.subTest(name=name):

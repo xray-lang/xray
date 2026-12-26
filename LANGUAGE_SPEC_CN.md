@@ -7356,7 +7356,6 @@ old true
 | `saturatingAdd(other)` / `saturatingSub(other)` / `saturatingMul(other)` | `(Self) -> Self` | 溢出饱和到该类型的边界 |
 | `wrappingAdd(other)` / `wrappingSub(other)` / `wrappingMul(other)` | `(Self) -> Self` | 显式二补码环绕 |
 | `overflowingAdd(other)` / `overflowingSub(other)` / `overflowingMul(other)` | `(Self) -> (Self, bool)` | 环绕后的值，以及是否溢出 |
-| `addOverflows(other)` / `subOverflows(other)` / `mulOverflows(other)` | `(i64) -> bool` | 仅报告有符号溢出（要结果用 `checked*`） |
 | `popcount()` | `() -> i64` | 二补码位表示中置位的个数 |
 | `leadingZeros()` / `trailingZeros()` | `() -> i64` | 前导/后缀零比特数（`0` 返回 `64`） |
 | `byteswap()` | `() -> Self` | 反转字节序 |
