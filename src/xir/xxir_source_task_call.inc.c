@@ -149,7 +149,9 @@ static bool source_spawn_value(SourceContext *ctx, SourceSpawn *spawn, SourceVal
             XrXirType actual=capture<parameters ? ctx->functions[ctx->function].parameters[capture] :
                 body->recipes[capture-parameters].instruction.type;
             if (actual!=type) return source_fail(ctx,site,XR_XIR_BAD_TYPE,"go capture type disagrees with its declaration");
-            if (!source_started_capture(ctx,site,*target,p,body->recipes[id-parameters].root.object)) return false;
+            /* The report is about the function, not about what starts it. */
+            if (!source_started_capture(ctx,call ? call : spawn->callee,*target,p,
+                    body->recipes[id-parameters].root.object)) return false;
             storage.values[p]=(SourceValue){.id=capture,.type=actual};
         }
         else {
