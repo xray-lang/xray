@@ -168,6 +168,7 @@ typedef struct XrLirTypeData {
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
     bool class_row; /* The fields of a class instance, which others can assign. */
     bool plain; /* A record, tuple, sum or optional without any reference in it. */
+    bool storage; /* The same kinds with an Array, Map, Set or Json container in them. */
 } XrLirTypeData;
 typedef struct XrLirDeclarationIndex {
     uint32_t *slots;
@@ -248,6 +249,19 @@ XR_FUNC XrLirStatus xr_lir_internal_task_result_type(XrLirModule *, XrLirType er
 XR_FUNC bool xr_lir_internal_task_result(const XrLirModule *, XrLirType);
 XR_FUNC XrLirType xr_lir_internal_task_result_error(const XrLirModule *, XrLirType);
 XR_FUNC XrLirType xr_lir_internal_task_error_projection(const XrLirModule *, const XrLirFunctionData *, uint32_t);
+XR_FUNC bool xr_lir_internal_operand_retires(const XrLirModule *, const XrLirFunctionData *,
+    const XrLirInstructionView *, uint32_t operand);
+/* The type of what a PART with these operands stands for, or invalid. */
+XR_FUNC XrLirType xr_lir_internal_part(const XrLirModule *, const XrLirFunctionData *, const XrLirInstructionView *);
+/* Whether a value of this type lies in its own storage, not behind a pointer. */
+XR_FUNC bool xr_lir_internal_part_inline(const XrLirModule *, XrLirType);
+/* Whether every value that another one can reach is the same after the operation. */
+XR_FUNC bool xr_lir_internal_part_quiet(const XrLirModule *, const XrLirInstructionView *);
+/* Whether V reads a value that stays in the one it takes as operand zero. */
+XR_FUNC bool xr_lir_internal_lends(const XrLirModule *, const XrLirInstructionView *);
+/* Every part is taken apart in its block before its value can change. */
+XR_FUNC XrLirStatus xr_lir_internal_parts_verify(const XrLirModule *, const XrLirFunctionData *, uint32_t function,
+    XrLirDiagnostic *);
 XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_timeout_union(const XrLirModule *, XrLirType, uint32_t *business_arm);
 /* Whether a TASK_TIMEOUT hands over an I64 value. Its typed form instead takes
@@ -650,6 +664,17 @@ static inline bool xr_lir_invoke_string_array_enum(const XrLirModule *m, XrLirTy
 static inline bool xr_lir_internal_plain_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
     return row && row->plain;
+}
+/* Whether a value of this type is a container or holds one inline. */
+static inline bool xr_lir_internal_storage_type(const XrLirModule *m, XrLirType type) {
+    if (type == XR_LIR_ARRAY || type == XR_LIR_MAP_STRING_I64 || type == XR_LIR_JSON_CONTAINER) return true;
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    return row && (row->storage || row->shape.kind == XR_LIR_TYPE_MAP || row->shape.kind == XR_LIR_TYPE_SET);
+}
+/* A retain that also gives the value containers of its own. */
+static inline bool xr_lir_internal_separates(const XrLirInstructionView *v) {
+    return (v->op == XR_LIR_ARRAY_RETAIN || v->op == XR_LIR_MAP_RETAIN || v->op == XR_LIR_VALUE_RETAIN) &&
+        v->bits == XR_LIR_RETAIN_SEPARATE;
 }
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.

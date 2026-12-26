@@ -16,8 +16,8 @@ static bool source_copy_result_type(SourceContext *ctx,XrXirType input,XrXirType
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=node->element},output);
 }
 static bool source_copy_position(SourceContext *ctx,SourceNode *node) {
-    XrHirLent lent;
-    if(node && xr_hir_tree_lent(&ctx->tree->view,source_row_ordinal(ctx,node)+1,&lent))return true;
+    XrHirLent place;
+    if(node && xr_hir_tree_placed(&ctx->tree->view,source_row_ordinal(ctx,node)+1,&place))return true;
     for(uint32_t depth=0;node && depth<128;++depth) {
         if(source_is_name(node) || source_is(node, XR_HIR_NODE_THIS))return true;
         if(source_is_member(ctx, node))node=source_member_access_form(ctx, node).object;
@@ -36,7 +36,11 @@ static bool source_copy_type(SourceContext *ctx,SourceNode *node,XrXirType type)
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
     XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     status=xr_xir_compile_type_storage_prove(&ctx->compile,&proof,type);
-    return status==XR_XIR_OK || source_fail(ctx,node,status,"copy requires an ordinary copyable value");
+    if(status==XR_XIR_OK)status=xr_xir_compile_type_markers_prove(&ctx->compile,&proof,type,XR_XIR_CONSTRAINT_COPYABLE);
+    char message[sizeof(ctx->diagnostic.message)];
+    const bool explained=status==XR_XIR_BAD_TYPE && source_obligation_message(ctx,&proof,type,XR_XIR_CONSTRAINT_COPYABLE,
+        "E0358: `copy` needs a Copyable value",message,sizeof(message));
+    return status==XR_XIR_OK || source_fail(ctx,node,status,explained?message:"copy requires an ordinary copyable value");
 }
 static bool source_copy_range_type(SourceContext *ctx,SourceNode *node,XrXirType array,XrXirType *view) {
     XrXirType element=xr_xir_array_element(&ctx->types,array);
@@ -90,5 +94,5 @@ static bool source_copy(SourceContext *ctx,SourceNode *node,SourceExpectedType e
     if (result!=input.type)
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RANGE_COPY,result,{input.id},{0},0,{0}},value);
     if(input.type==XR_XIR_UNIT){*value=input;return true;}
-    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,input.type,{input.id},{0},0,{0}},value);
+    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,input.type,{input.id},{0},XR_XIR_COPY_SEPARATE,{0}},value);
 }

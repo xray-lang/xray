@@ -9,6 +9,7 @@
  * KEY CONCEPT:
  *   Source names are resolved before lowering and never rediscovered at runtime.
  */
+#include "../types/xty_inline_bytes.h"
 #include "xxir_type_layout.h"
 #include "xxir_nominal_access.h"
 #include "xxir_overflow.h"
@@ -893,6 +894,7 @@ static bool source_hir_tuple_type(SourceContext *ctx,const XrXirCallableParamete
     return status==XR_XIR_OK||source_fail(ctx,NULL,status,reason?reason:"Tuple receiving type is invalid");
 }
 static bool source_applied_fields(SourceContext *ctx);
+static bool source_applied_fields_all(SourceContext *ctx);
 #include "xxir_source_native.inc.c"
 #include "xxir_source_json.inc.c"
 #include "xxir_source_hash_type.inc.c"
@@ -1741,6 +1743,7 @@ static bool source_native_instruction(const XrNativeEntry *entry, XrXirInstructi
     static const struct { const char *symbol; XrXirOp op; int64_t immediate; } instructions[] = {
         {"string_replace_first", XR_XIR_STRING_REPLACE, 0}, {"string_replace_every", XR_XIR_STRING_REPLACE, 1},
         {"json_of_array", XR_XIR_JSON_VALUE_INJECT, 0}, {"json_of_object", XR_XIR_JSON_VALUE_INJECT, 0},
+        {"json_again", XR_XIR_COPY, XR_XIR_COPY_SHARED},
         {"json_kind", XR_XIR_ENUM_TAG, 0}, {"json_bool", XR_XIR_ENUM_GET, XR_XIR_JSON_BOOL_ARM},
         {"json_i64", XR_XIR_ENUM_GET, XR_XIR_JSON_I64_ARM}, {"json_f64", XR_XIR_ENUM_GET, XR_XIR_JSON_F64_ARM},
         {"json_string", XR_XIR_ENUM_GET, XR_XIR_JSON_STRING_ARM}, {"json_array", XR_XIR_ENUM_GET, XR_XIR_JSON_ARRAY_ARM},
@@ -2225,6 +2228,7 @@ static bool source_logic(SourceContext *ctx, SourceNode *node, SourceValue *valu
     body->recipes[branch].instruction.targets[1] = conjunction ? join : rhs;
     return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, typed.type, {place.id, 0}, {0}, 0, {0}}, value);
 }
+#include "xxir_source_condition.inc.c"
 #include "xxir_source_nullable.inc.c"
 #include "xxir_source_optional_chain.inc.c"
 #include "xxir_source_try_optional.inc.c"
@@ -2446,15 +2450,12 @@ static bool source_conditional_arm(SourceContext *ctx, const SourceNode *node, S
 }
 static bool source_conditional(SourceContext *ctx, SourceNode *node, SourceExpectedType expected, SourceValue *value) {
     const SourceTernaryForm form = source_ternary_form(ctx, node);
-    SourceValue condition, yes, no;
-    XrXirTypedBoolean typed;
-    if (!source_context_or_known(ctx, node, &expected) || !expression(ctx, form.condition, &condition) ||
-        !source_boolean_check(ctx,node,form.condition,XR_XIR_TYPED_BOOLEAN_CONDITIONAL,&condition,&typed)) return false;
+    SourceValue yes, no;
+    SourceBranchEnd *otherwise = NULL;
     SourceFunction *body = &ctx->bodies[ctx->function];
-    if (!body->block_count && !begin_block(ctx)) return false;
-    uint32_t branch = body->count, yes_block = body->block_count;
-    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {condition.id}, {0}, 0, {0}}, NULL) ||
-        !begin_block(ctx) || !source_conditional_arm(ctx, node, form.true_expr, expected, &yes)) return false;
+    if (!source_context_or_known(ctx, node, &expected) ||
+        !source_condition(ctx, node, form.condition, XR_XIR_TYPED_BOOLEAN_CONDITIONAL, &otherwise) ||
+        !source_conditional_arm(ctx, node, form.true_expr, expected, &yes)) return false;
     uint32_t yes_end = body->current_block.identity, yes_jump = body->count;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {0}, 0, {0}}, NULL)) return false;
     uint32_t no_block = body->block_count;
@@ -2472,7 +2473,7 @@ static bool source_conditional(SourceContext *ctx, SourceNode *node, SourceExpec
     }
     uint32_t join = body->block_count;
     if (!begin_block(ctx)) return false;
-    body->recipes[branch].instruction.targets[0] = yes_block; body->recipes[branch].instruction.targets[1] = no_block;
+    source_branch_arrive(ctx, otherwise, no_block);
     body->recipes[yes_jump].instruction.targets[0] = join; body->recipes[no_jump].instruction.targets[0] = join;
     if (yes.type == XR_XIR_UNIT) { *value = (SourceValue) {.id=0, .type=XR_XIR_UNIT,.place={0}}; return true; }
     SourceValue inputs[] = {{.id=yes_end, .type=XR_XIR_UNIT,.place={0}}, yes, {.id=no_end, .type=XR_XIR_UNIT,.place={0}}, no};
@@ -2926,18 +2927,14 @@ static bool scoped_statement(SourceContext *ctx, SourceNode *node) {
     --ctx->depth; ctx->locals = saved; ctx->scope = scope;source_hir_scope_leave(ctx,typed_scope);return result;
 }
 static bool source_if(SourceContext *ctx, SourceNode *node) {
-    SourceValue condition;
-    SourceFullExpression enclosing=ctx->bodies[ctx->function].expression;
-    if (!source_full_expression(ctx,source_if_stmt_form(ctx, node).condition,enclosing,true) ||
-        !expression(ctx, source_if_stmt_form(ctx, node).condition, &condition)) return false;
-    XrXirTypedBoolean typed;
-    if (!source_boolean_check(ctx,node,source_if_stmt_form(ctx, node).condition,XR_XIR_TYPED_BOOLEAN_IF,&condition,&typed) ||
-        !source_full_expression(ctx,source_if_stmt_form(ctx, node).condition,enclosing,false)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
-    if (!body->block_count && !begin_block(ctx)) return false;
-    uint32_t branch = body->count, yes = body->block_count;
-    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {condition.id, 0}, {0}, 0, {0}}, NULL) ||
-        !begin_block(ctx) || !scoped_statement(ctx, source_if_stmt_form(ctx, node).then_branch)) return false;
+    SourceFullExpression enclosing=body->expression;
+    SourceNode *condition=source_if_stmt_form(ctx, node).condition;
+    SourceBranchEnd *otherwise = NULL;
+    if (!source_full_expression(ctx,condition,enclosing,true) ||
+        !source_condition(ctx,node,condition,XR_XIR_TYPED_BOOLEAN_IF,&otherwise) ||
+        !source_full_expression(ctx,condition,enclosing,false) ||
+        !scoped_statement(ctx, source_if_stmt_form(ctx, node).then_branch)) return false;
     uint32_t yes_jump = UINT32_MAX, no_jump = UINT32_MAX;
     if (!ctx->returned) {
         yes_jump = body->count;
@@ -2950,7 +2947,7 @@ static bool source_if(SourceContext *ctx, SourceNode *node) {
         no_jump = body->count;
         if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {0}, 0, {0}}, NULL)) return false;
     }
-    body->recipes[branch].instruction.targets[0] = yes; body->recipes[branch].instruction.targets[1] = no;
+    source_branch_arrive(ctx, otherwise, no);
     ctx->returned = yes_jump == UINT32_MAX && no_jump == UINT32_MAX;
     if (!ctx->returned) {
         uint32_t join = body->block_count;
@@ -3103,19 +3100,17 @@ static bool source_loop(SourceContext *ctx, SourceNode *node, SourceNode *condit
     if (!body->block_count && !begin_block(ctx)) return false;
     uint32_t condition_block = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {condition_block, 0}, 0, {0}}, NULL) || !begin_block(ctx)) return false;
-    SourceValue condition;
-    SourceFullExpression enclosing={0};
+    SourceBranchEnd *otherwise = NULL;
     if (condition_node) {
-        enclosing=body->expression;
+        const SourceFullExpression enclosing=body->expression;
         if (!source_full_expression(ctx,condition_node,enclosing,true) ||
-            !expression(ctx, condition_node, &condition)) return false;
+            !source_condition(ctx,node,condition_node,XR_XIR_TYPED_BOOLEAN_LOOP,&otherwise) ||
+            !source_full_expression(ctx,condition_node,enclosing,false)) return false;
+    } else {
+        SourceValue always;
+        if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_BOOL, XR_XIR_BOOL, {0}, {0}, 1, {0}}, &always) ||
+            !source_branch_test(ctx, always, true, &otherwise)) return false;
     }
-    else if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_BOOL, XR_XIR_BOOL, {0}, {0}, 1, {0}}, &condition)) return false;
-    XrXirTypedBoolean typed;
-    if (!source_boolean_check(ctx,node,condition_node,XR_XIR_TYPED_BOOLEAN_LOOP,&condition,&typed)) return false;
-    if (condition_node && !source_full_expression(ctx,condition_node,enclosing,false)) return false;
-    uint32_t branch = body->count, entry = body->block_count;
-    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {condition.id, 0}, {entry, 0}, 0, {0}}, NULL) || !begin_block(ctx)) return false;
     SourceLoop loop = {.parent=ctx->loop,.frontier=body->frontier,.lexical_scope=body->typed_scope,
         .label=source_loop_label(ctx, node)};
     ctx->loop = &loop;
@@ -3130,7 +3125,7 @@ static bool source_loop(SourceContext *ctx, SourceNode *node, SourceNode *condit
     } else if (!check_dead_step(ctx, step)) return false;
     uint32_t exit = body->block_count;
     if (!begin_block(ctx)) return false;
-    body->recipes[branch].instruction.targets[1] = exit;
+    source_branch_arrive(ctx, otherwise, exit);
     return patch_exits(ctx, loop.breaks, exit);
 }
 static bool source_for(SourceContext *ctx, SourceNode *node) {
@@ -3412,6 +3407,7 @@ static bool source_resolved_identity(SourceContext *ctx, const XrModuleSpec *spe
 #include "xxir_source_entry.inc.c"
 
 #include "xxir_source_internal_storage.inc.c"
+#include "xxir_source_copyable.inc.c"
 static bool collect_declarations(SourceContext *ctx) {
     uint32_t count = (uint32_t) ctx->graph->spec_count, functions = count + (ctx->linkage_kind == XR_XIR_PROGRAM), slots = 0, nominals = 0, interfaces = 0;
     uint32_t readers = ctx->repl_tail ? 1u : 0u, function_values=0;
@@ -3604,7 +3600,8 @@ static bool collect_declarations(SourceContext *ctx) {
     }
     if (slot!=ctx->slot_count) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"module slot inventory mismatch");
     if (!source_type_selections_bind(ctx)) return false;
-    if (!source_nominal_methods(ctx, &function) || !source_class_stage_declarations(ctx,&function) || !source_struct_default_functions(ctx, &function) || !source_struct_constructors(ctx, &function) || !source_argument_functions(ctx, &function) || function>ctx->first_closure ||
+    if (!source_nominal_methods(ctx, &function) || !source_class_stage_declarations(ctx,&function) || !source_struct_default_functions(ctx, &function) || !source_struct_constructors(ctx, &function) || !source_signatures_copyable(ctx, function) ||
+        !source_argument_functions(ctx, &function) || function>ctx->first_closure ||
         ctx->first_closure-function!=ctx->nested_default_count)
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "field initializer function inventory mismatch");
     ctx->next_nested_default=function;
@@ -4205,6 +4202,7 @@ static bool source_function_body(SourceContext *ctx, uint32_t f) {
 #include "xxir_source_lent_value.inc.c"
 static bool build_bodies(SourceContext *ctx) {
     uint32_t count = (uint32_t) ctx->graph->spec_count;
+    if (!source_applied_fields_all(ctx)) return false;
     for (int t = 0; t < ctx->graph->topo_count; ++t) {
         if (!source_request_poll(ctx, NULL)) return false;
         ctx->module = ctx->function = (uint32_t) ctx->graph->topo_order[t];

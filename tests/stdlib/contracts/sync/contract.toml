@@ -14,6 +14,7 @@ legacy_public_surface = [
 intentional_semantic_changes = [
   "synchronization primitive classes are composed in stdlib/sync/sync.xr over scheduler-backed native bodies",
   "primitives are explicitly imported from sync rather than exposed as prelude bare names",
+  "WorkQueue and ResultGroup are gone: a bounded channel feeds a fixed number of tasks, and parallel.reduce adds up a batch",
 ]
 known_legacy_bugs = [
   "earlier prelude exposed these primitives as bare global names",
@@ -25,7 +26,7 @@ benchmark_suite = "stdlib/sync"
 [[legacy_behavior]]
 id = "primitive-classes"
 classification = "required"
-new_behavior = "Semaphore/CountdownLatch/EventCount/WorkQueue/ResultGroup behave identically on VM and AOT"
+new_behavior = "Semaphore/CountdownLatch/EventCount behave identically on VM and AOT"
 
 [[legacy_behavior]]
 id = "explicit-import"

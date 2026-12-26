@@ -1,5 +1,5 @@
 {
   "module": "url",
-  "summary": "URL parsing and construction",
-  "lead": "URL parsing and construction by RFC 3986. parse and resolve write the scheme and the host in lower case and throw UrlError with a UTF-8 byte offset for a control character, a malformed host or a bad port. hasUserinfo tells whether the authority names a user, even an empty one. parseQuery throws for a malformed percent escape and for text that is not UTF-8."
+  "summary": "URL parsing, query parameters and percent encoding",
+  "lead": "`Url.parse(text)` splits a URL or a relative reference by RFC 3986 into an immutable value. Its parts are fields: `scheme` without the colon, `username`, `password`, `host`, `port` as a number, `path`, `query` and `fragment`. A part that is not there is null, except that `scheme` and `host` are empty text then. `withPath`, `withQuery` and `withFragment` give a new value, `resolve(relative)` resolves a reference, `origin()` is the scheme, the host and the port, and `toString()` is the text, which reads back as an equal `Url`.\n\n`params()` reads the query into a new `QueryParams`, which keeps the order and repeated names: `get`, `getAll`, `hasKey`, `set`, `add`, `delete`, `entries`, `len` and `toString`. `QueryParams.parse(text)` reads a query on its own.\n\n`encode` and `decode` handle percent escapes; `encodeForm` and `decodeForm` also write a space as `+`. The functions that read throw `UrlError` with a UTF-8 byte offset; `decodeLossy` and `decodeFormLossy` keep a malformed escape and never throw."
 }

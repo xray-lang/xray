@@ -122,7 +122,6 @@ XR_RBC_VALUE_OP(ATOMIC_NEW, atomic)
 XR_RBC_VALUE_OP(ATOMIC_LOAD, atomic)
 XR_RBC_VALUE_OP(ATOMIC_STORE, atomic)
 XR_RBC_VALUE_OP(ATOMIC_FETCH_ADD, atomic)
-XR_RBC_VALUE_OP(ATOMIC_FETCH_SUB, atomic)
 XR_RBC_VALUE_OP(ATOMIC_SWAP, atomic)
 XR_RBC_VALUE_OP(ATOMIC_TOGGLE, atomic)
 XR_RBC_VALUE_OP(ATOMIC_COMPARE_EXCHANGE, atomic)
@@ -169,10 +168,11 @@ XR_RBC_VALUE_OP(BUFFER_PTR_OFFSET, buffer_pointer_make)
 XR_RBC_VALUE_OP(BUFFER_PTR_LOAD, buffer_pointer_load)
 XR_RBC_VALUE_OP(BUFFER_PTR_STORE, buffer_pointer_store)
 XR_RBC_VALUE_OP(BUFFER_PTR_COPY, buffer_pointer_copy)
-/* first/count carries start, count, workers, the finished items and the
- * callback. result receives how many items have run. */
+/* first/count carries start, count, workers, the size of a block, how many
+ * blocks hold one more, the finished items and the callback. result receives
+ * how many items have run. */
 XR_RBC_VALUE_OP(PARALLEL_RANGE, parallel_batch)
-/* first/count carries start, count, workers, the callback and the borrowed
+/* first/count carries the same without the finished items, then the borrowed
  * Array that gets the results; index names its ownership event. */
 XR_RBC_VALUE_OP(PARALLEL_FILL, parallel_batch)
 /* source is the wanted worker count, result the lanes that it gives. */
@@ -196,3 +196,9 @@ XR_RBC_VALUE_OP(FIXED_SET, lent_item)
  * home, or the one variant of the fieldless error to other's, and window
  * receives one for the error. */
 XR_RBC_VALUE_OP(STRING_DECODE, string_decode)
+/* result receives the address of a part of source and owns nothing: the field
+ * that index counts, the item of an Array at the index in other, or the
+ * payload of an optional or all that a reference names. */
+XR_RBC_VALUE_OP(PART_FIELD, part_field)
+XR_RBC_VALUE_OP(PART_ITEM, part_item)
+XR_RBC_VALUE_OP(PART_WHOLE, part_whole)

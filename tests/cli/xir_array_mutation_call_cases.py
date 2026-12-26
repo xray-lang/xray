@@ -2,8 +2,8 @@
 
 CASES = [
  ('mutation',
-  'fn prepend<T>(xs:ref Array<T>,value:move T){xs.unshift(...(value,))}\n'
-  'fn grow<T>(xs:ref Array<T>,n:i64,value:move T)->Array<T>{return xs.resize(...(n,value))}\n'
+  'fn prepend<T>(xs:ref Array<T>,value:move T){xs.unshift(...(move value,))}\n'
+  'fn grow<T>(xs:ref Array<T>,n:i64,value:move T)->Array<T>{return xs.resize(...(n,move value))}\n'
   'export fn inspect()->bool{var xs:Array<i8>=[1,2,3];const old=xs;'
   'const last=xs.pop(...());const first=xs.shift(...());prepend<i8>(ref xs,4);'
   'const backwards=xs.reverse(...());const larger=grow<i8>(ref xs,4,5);'

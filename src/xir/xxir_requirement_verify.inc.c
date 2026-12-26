@@ -83,7 +83,7 @@ static bool requirement_origin(const XrXirModule *module, uint32_t function, uin
     const XrXirFunction *from = &source->functions[origin];
     if (!from->instructions || instruction >= from->instruction_count) return false;
     const XrXirInstruction *op = &from->instructions[instruction];
-    return op->op == XR_XIR_CALL_REQUIREMENT || ((op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE ||
+    return xr_xir_op_is_requirement(op->op) || ((op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE ||
         op->op == XR_XIR_FUNCTION_REF) && op->immediate >= 0 && op->immediate <= UINT32_MAX &&
         xir_type_selection_applies(source->declarations, (uint32_t)op->immediate));
 }
@@ -91,11 +91,11 @@ static bool requirement_origin(const XrXirModule *module, uint32_t function, uin
 static XrXirStatus requirement_application(const XrXirModule *module, uint32_t caller,
     const XrXirInstruction *op, XrXirInterfaceApplication *application) {
     const XrXirInterfaceTable *table = module->types ? module->types->interfaces : NULL;
-    if (!table || !table->declarations || op->targets[0] >= table->count || op->immediate)
+    if (!table || !table->declarations || xr_xir_required_interface(op) >= table->count)
         return XR_XIR_BAD_STRUCTURE;
-    const XrXirInterfaceDeclaration *declaration = &table->declarations[op->targets[0]];
-    if (op->targets[1] >= declaration->method_count) return XR_XIR_BAD_STRUCTURE;
-    const XrXirInterfaceMethod *method = &declaration->methods[op->targets[1]];
+    const XrXirInterfaceDeclaration *declaration = &table->declarations[xr_xir_required_interface(op)];
+    if (xr_xir_required_member(op) >= declaration->method_count) return XR_XIR_BAD_STRUCTURE;
+    const XrXirInterfaceMethod *method = &declaration->methods[xr_xir_required_member(op)];
     if (declaration->parameter_count > 65536 || method->own_parameter_count > 65536 - declaration->parameter_count)
         return XR_XIR_BAD_STRUCTURE;
     uint32_t total = declaration->parameter_count + method->own_parameter_count;
@@ -104,7 +104,7 @@ static XrXirStatus requirement_application(const XrXirModule *module, uint32_t c
     if (op->type_arguments[0] > count || op->type_arguments[1] > count - op->type_arguments[0] ||
         op->type_arguments[1] != total ||
         (!op->type_arguments[1] && op->type_arguments[0])) return XR_XIR_BAD_STRUCTURE;
-    *application = (XrXirInterfaceApplication) {op->targets[0],
+    *application = (XrXirInterfaceApplication) {xr_xir_required_interface(op),
         declaration->parameter_count ? generic->arguments + op->type_arguments[0] : NULL, declaration->parameter_count};
     return XR_XIR_OK;
 }
@@ -115,7 +115,7 @@ static XrXirStatus requirement_shape(const XrXirFunction *function,
     XrXirInterfaceApplication application = {0};
     XrXirStatus status = requirement_application(module, caller, op, &application);
     if (status != XR_XIR_OK) return status;
-    const XrXirInterfaceMethod *method = &module->types->interfaces->declarations[application.declaration].methods[op->targets[1]];
+    const XrXirInterfaceMethod *method = &module->types->interfaces->declarations[application.declaration].methods[xr_xir_required_member(op)];
     const XrXirTypeNode *signature = xr_xir_callable_signature(module->types, method->signature);
     if (!signature || method->receiver || signature->parameter_count == UINT32_MAX ||
         op->args[1] != signature->parameter_count + 1 || !op->args[1]) return XR_XIR_BAD_TYPE;
@@ -130,7 +130,7 @@ static XrXirStatus requirement_shape(const XrXirFunction *function,
     const XrXirType *arguments = total ? module->generics[caller].arguments + op->type_arguments[0] : NULL;
     for (uint32_t a = 0; a < method->own_parameter_count && status == XR_XIR_OK; ++a) {
         XrXirConstraintUse use = {module,
-            {XR_XIR_CONTEXT_INTERFACE_METHOD, application.declaration, op->targets[1]},
+            {XR_XIR_CONTEXT_INTERFACE_METHOD, application.declaration, xr_xir_required_member(op)},
             application.argument_count + a, arguments, total};
         status = xr_xir_compile_constraints_prove(remaining, &context, &use);
     }

@@ -11,5 +11,5 @@ unsafe {
     block.push(7)
 }
 var outputs: Array<Array<u8>> = []
-outputs.push(block)
+outputs.push(copy block)
 print(readSlot(outputs, 0))

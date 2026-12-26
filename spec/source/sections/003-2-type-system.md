@@ -688,7 +688,7 @@ fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)        // tuple destructure
 
 // 泛型
-fn pair<A, B>(a: move A, b: move B) -> (A, B) { return (a, b) }
+fn pair<A, B>(a: move A, b: move B) -> (A, B) { return (move a, move b) }
 var p2 = pair(1, "x")             // (i64, string)
 ```
 <!-- /xr-source -->
@@ -1037,6 +1037,8 @@ fn f(a: string?) {
 
 Array / Map / Set / string、可复制 struct、enum、tuple 和匿名记录按值复制。复制获得独立的逻辑值；实现允许共享不可变存储或采用 COW，但经一个副本修改值语义部分不得污染其他副本。调用返回的 Array 也遵守同一合同，不要求调用方分析被调方函数体以证明其存储唯一。
 
+`copy x` 在求值处立即给出一份：结果里的每个 Array / Map / Set 都有自己的存储，嵌套再深也一样。它的耗时和内存随数据量增长，之后第一次写入不再复制。字符串不可变，仍可共享；class 实例、通道等有身份的值仍是同一个。用 `=` 取得的快照相反：建立它不随数据量增长，到第一次写入时两份才分开。
+
 class 实例和同步对象具有身份。复制其引用仍指向同一个对象；递归复制聚合时在这个身份边界停止。因而复制含 class 元素的 Array 不复制 class 对象，修改对象状态可经其他引用观察到；替换某个 Array 元素则仅影响该数组的逻辑值。
 
 `const` 固定绑定及其值语义部分，不冻结整个可达图。`const xs = [Counter()]` 禁止经 `xs` 改写或追加数组元素，但不冻结 Counter 的身份状态。写入或 `ref` 的路径经过对象时，是否可写从该对象的字段开始判断，因此 `xs[0].log.push(x)` 合法。对象方法与同步 API 仍受各自合同控制。是否能跨执行共享由完整类型的 Sendable 性质决定，不能由 `const` 或底层原子引用计数推导。
@@ -1056,7 +1058,7 @@ class 实例和同步对象具有身份。复制其引用仍指向同一个对�
 
 #### 2.14.3 普通复制与存储共享
 
-拥有一个值的绑定不写任何词就可以给出逻辑副本：`var b = a`、返回本函数自己的 Array、把它存入另一个合法容器或聚合，均不建立对源数组可变存储的语言级别名。它们不会把源绑定标为永久 `ESCAPED`，也不要求其他副本先结束存活期才能修改源值。底层存储的唯一性只可用于省略分离或复制的优化。
+拥有一个值的绑定不写任何词就可以给出逻辑副本（超过 128 字节的值除外，见下文）：`var b = a`、返回本函数自己的 Array、把它存入另一个合法容器或聚合，均不建立对源数组可变存储的语言级别名。它们不会把源绑定标为永久 `ESCAPED`，也不要求其他副本先结束存活期才能修改源值。底层存储的唯一性只可用于省略分离或复制的优化。
 
 <!-- xr-source:example 003-2-type-system-example-033 -->
 ```xray
@@ -1080,7 +1082,7 @@ print(len(a))               // 4
 | `copy x` | 得到自己的一份 |
 | 参数声明为 `move` | 由调用方交出自己的值，函数拥有它（§5.2.4） |
 
-数、bool、string、函数值、class 引用，以及只含这些的聚合可以直接保存。对象拥有自己的字段，读 `store.items` 得到快照，不用写。函数、方法和计算属性返回的值归调用方。数组模式的 `..rest` 是新数组，只有元素是借来的。
+数、bool、string、函数值、class 引用，以及只含这些、不超过 128 字节的聚合可以直接保存。对象拥有自己的字段，读 `store.items` 得到快照，不用写。函数、方法和计算属性返回的值归调用方。数组模式的 `..rest` 是新数组，只有元素是借来的。
 
 <!-- xr-source:example types-lent-container -->
 ```xray @id=types-lent-container @error=E0383
@@ -1129,6 +1131,74 @@ main()
 ```
 <!-- /xr-source -->
 
+**大的值要写明怎么保存。** 每次复制都要把值本身占的字节全部搬一遍，所以超过 **128 字节**的值不会不写任何词就多出一份。名字、字段、元素、模式绑定或 `map.get(key)` 里已有的这种值，再给它起一个名字，存入变量、字段、元素或新建的值，解构，交给 `move` 参数、任务、`provide` 或 `yield`，都要写明意图；借来的这种值也不能直接返回，或由逃逸闭包使用。否则报 `E0330`：
+
+| 写法 | 含义 |
+|--|--|
+| `const name = ref x` | 就地使用，不复制（§5.1.4） |
+| `move x` | 交出本函数的变量 |
+| `copy x` | 得到自己的一份 |
+| `Grid{...x}` | 逐个字段得到一份，可以同时改几个字段。容器字段是快照 |
+
+读字段和元素、原地修改、传给普通参数或 `ref` 参数、返回本函数自己的变量，以及直接使用字面量、构造和调用的结果，都不受这条规则限制。值里有容器又是借来的，仍先按上一条报 `E0383`。
+
+字节数按下表计算。它是语言规则，在所有目标平台上相同，与编译器实际怎样存放无关：
+
+| 类型 | 字节数 |
+|--|--|
+| `bool`、`i8`、`u8` | 1 |
+| `i16`、`u16` | 2 |
+| `i32`、`u32`、`f32`、`rune` | 4 |
+| `i64`、`u64`、`isize`、`usize`、`f64` | 8 |
+| `[T; n]` | `n` 个 `T` |
+| struct、tuple | 全部字段之和，包括私有字段，不计对齐留下的空隙。写了 `align(n)` 的 struct 向上取到 `n` 的倍数 |
+| enum、union、`T?` | 最大的一种情况加 1 |
+| 其他类型，如 string、容器、class、接口、函数值、通道、任务 | 8，不计它所指的内容 |
+
+<!-- xr-source:example types-large-value -->
+```xray @id=types-large-value @error=E0330
+struct Grid { cells: [i64; 17] }
+
+fn main() {
+    var a = Grid{cells: [1; 17]}
+    const b = a                 // error: 136 字节，写 ref a、move a 或 copy a
+    a.cells[0] = 5
+    print(b.cells[0])
+}
+
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example types-large-value-kept -->
+```xray @id=types-large-value-kept @run
+struct Grid { cells: [i64; 17] }
+
+fn sum(grid: Grid) -> i64 {    // 普通参数只是借用
+    var total = 0
+    for (i in 0..len(grid.cells)) { total += grid.cells[i] }
+    return total
+}
+
+fn main() {
+    var a = Grid{cells: [1; 17]}
+    const view = ref a          // 就地使用
+    print(sum(view), view.cells[3])
+    const b = copy a            // 另一份
+    a.cells[0] = 5
+    const c = Grid{...a}        // 也是另一份
+    const d = move a            // a 从这里起不能再用
+    print(b.cells[0], c.cells[0], sum(d))
+}
+
+main()
+```
+```output
+17 1
+1 5 21
+```
+<!-- /xr-source -->
+
 复制必须取得可独立释放的结果责任；失败不得发布部分初始化的结果。自赋值、读取自身元素后写回或追加均须维持这一责任，不能因物理共享造成重复释放或使用已释放存储。求值顺序遵循 §3.0 E2/E5；复制或自动移动优化不能改变既定错误、析构或外部副作用顺序。
 
 #### 2.14.4 place 借用与捕获
@@ -1141,11 +1211,11 @@ main()
 
 `Slice` 共享借用与 `MutSlice` 独占借用遵循 §2.4.2；class 字段借用还须保活对象，并在编译期按字段判断冲突。底层 backing 共享不能成为取消这些规则的理由。反过来，普通 Array 逻辑副本不因共享 backing 自动成为借用。
 
-普通闭包的外层 `var` 捕获共享 cell，`const` 与可复制非视图的普通 READ 参数按值捕获；逃逸闭包不能使用借来的容器（§2.14.3）。共享 cell 的身份不能伪装成不可逃逸的临时 loan；其存储和释放责任必须显式保留。被共享 cell 捕获的变量不能产生视图。视图捕获与借用回调的准入遵循 §2.4.2 的显式合同，不能从被调方实现或实参语法形状猜测。
+普通闭包的外层 `var` 捕获共享 cell，`const` 与可复制非视图的普通 READ 参数按值捕获；逃逸闭包不能使用借来的容器和借来的大值（§2.14.3）。共享 cell 的身份不能伪装成不可逃逸的临时 loan；其存储和释放责任必须显式保留。被共享 cell 捕获的变量不能产生视图。视图捕获与借用回调的准入遵循 §2.4.2 的显式合同，不能从被调方实现或实参语法形状猜测。
 
 #### 2.14.5 消费与尚未准入的表面
 
-消费参数或值类型的消费 receiver 转移持有权和最终析构责任，适用于可复制类型（包括 Array）与不可复制资源；class 方法不声明 receiver 模式。调用是否取得持有权由声明模式决定，不由具体 ABI 决定。默认模式下，可复制值仍可保留逻辑副本供调用后使用；显式 `move x` 则保证转移而不复制，源绑定失效，重新初始化前不可再用。未被所有相关路径重新初始化的循环再次消费也必须拒绝。READ 与 `ref` 参数本身是借用，不能被消费。被拒绝的操作不能把有效源状态错误地标为已消费。
+消费参数或值类型的消费 receiver 转移持有权和最终析构责任，适用于可复制类型（包括 Array）与不可复制资源；class 方法不声明 receiver 模式。调用是否取得持有权由声明模式决定，不由具体 ABI 决定。把已有的容器交给消费参数时必须写 `move` 或 `copy`（§5.2.4），不含容器的可复制值直接传，调用后仍可使用；`move x` 保证转移而不复制，源绑定失效，重新初始化前不可再用。未被所有相关路径重新初始化的循环再次消费也必须拒绝。READ 与 `ref` 参数本身是借用，不能被消费。被拒绝的操作不能把有效源状态错误地标为已消费。
 
 独立的 `move x` 仅接受当前函数的已初始化局部变量、局部常量或消费参数绑定；不接受字段、索引、调用结果、模块绑定或 READ/ref 参数，也不能穿过活动借用。非平凡值均可显式移动，平凡标量也允许，编译器可提示其没有收益。`copy array` 使用前缀表达式拼写，普通 Array 复制仍保留逻辑副本。通用 type-position `const T` 已删除，不产生类型身份或转换。当前声明族的实现资格见 §17；这些语言规则不授予尚未完成的消费、视图或资源入口。
 
@@ -1924,7 +1994,7 @@ fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)        // tuple destructure
 
 // Generic
-fn pair<A, B>(a: move A, b: move B) -> (A, B) { return (a, b) }
+fn pair<A, B>(a: move A, b: move B) -> (A, B) { return (move a, move b) }
 var p2 = pair(1, "x")             // (i64, string)
 ```
 <!-- /xr-source -->
@@ -2289,6 +2359,8 @@ This section defines language contracts determined by declared types, parameter 
 
 Array / Map / Set / string, copyable structs, enums, tuples, and anonymous records copy by value. A copy is a distinct logical value. Implementations may share immutable storage or use COW, but mutation of value-semantic components through one copy must not change another. An Array returned by a call obeys the same contract; callers need not inspect the callee body to prove storage uniqueness.
 
+`copy x` makes its value where it is evaluated: every Array / Map / Set in the result has storage of its own, however deep it lies. Its time and memory grow with the data, and the first write afterwards copies nothing. Strings never change and may still be shared, and class instances, channels and other values with an identity stay the same ones. A snapshot taken with `=` is the opposite: taking it does not depend on the amount of data, and the two values part at the first write.
+
 Class instances and synchronized objects have identity. A copied reference still names the same object; recursive aggregate copying stops at that boundary. Copying an Array of class elements therefore does not copy the class objects. Object-state mutation may be visible through other references, while replacing an Array element affects only that array's logical value.
 
 `const` fixes the binding and its value-semantic components, not the entire reachable graph. `const xs = [Counter()]` prevents replacing or appending array elements through `xs` but does not freeze Counter's identity state. When the path of a write or a `ref` goes through an object, whether it may change is decided from that object's field on, so `xs[0].log.push(x)` is allowed. Object methods and synchronized APIs retain their own contracts. Sharing across execution boundaries depends on the complete type's Sendable property; neither `const` nor atomic reference counting proves it.
@@ -2332,7 +2404,7 @@ print(len(a))               // 4
 | `copy x` | A value of its own |
 | a parameter declared `move` | The caller gives its value away, and the function owns it (§5.2.4) |
 
-Numbers, bool, string, function values, class references and aggregates of only these can be kept directly. An object owns its fields: reading `store.items` gives a snapshot without a word. The caller owns what a function, a method or a computed property returns. The `..rest` of an array pattern is a new array, and only its elements are borrowed.
+Numbers, bool, string, function values, class references and aggregates of only these that take no more than 128 bytes can be kept directly. An object owns its fields: reading `store.items` gives a snapshot without a word. The caller owns what a function, a method or a computed property returns. The `..rest` of an array pattern is a new array, and only its elements are borrowed.
 
 <!-- xr-source:example types-lent-container -->
 ```xray @id=types-lent-container @error=E0383
@@ -2381,6 +2453,74 @@ main()
 ```
 <!-- /xr-source -->
 
+**A large value is kept with a word.** Each copy moves all the bytes that the value itself takes, so a value of more than **128 bytes** never gets a second one without a word. When a name, a field, an element, a pattern binding or `map.get(key)` has such a value already, giving it another name, storing it in a variable, a field, an element or a new value, taking it apart, and handing it to a `move` parameter, a task, `provide` or `yield` say what is meant. A borrowed one cannot simply be returned or used by an escaping closure either. Anything else is `E0330`:
+
+| Form | Meaning |
+|--|--|
+| `const name = ref x` | use it in place, without a copy (§5.1.4) |
+| `move x` | give the variable of this function away |
+| `copy x` | get a value of its own |
+| `Grid{...x}` | get one field by field, possibly with some fields changed. Container fields are snapshots |
+
+Reading a field or an element, changing the value in place, passing it to an ordinary or a `ref` parameter, returning a variable of the function itself, and using a literal or the result of a constructor or a call directly are not limited by this rule. A borrowed value that also has a container is still `E0383`, as above.
+
+The bytes are counted with this table. It is a rule of the language, the same on every target, and says nothing about how the compiler lays a value out:
+
+| Type | Size in bytes |
+|--|--|
+| `bool`, `i8`, `u8` | 1 |
+| `i16`, `u16` | 2 |
+| `i32`, `u32`, `f32`, `rune` | 4 |
+| `i64`, `u64`, `isize`, `usize`, `f64` | 8 |
+| `[T; n]` | `n` times `T` |
+| struct, tuple | the sum of all fields, private ones included, without the gaps that alignment leaves. A struct with `align(n)` is rounded up to a multiple of `n` |
+| enum, union, `T?` | the largest case plus 1 |
+| any other type, such as string, a container, a class, an interface, a function value, a channel or a task | 8, without what it refers to |
+
+<!-- xr-source:example types-large-value -->
+```xray @id=types-large-value @error=E0330
+struct Grid { cells: [i64; 17] }
+
+fn main() {
+    var a = Grid{cells: [1; 17]}
+    const b = a                 // error: 136 bytes; write ref a, move a or copy a
+    a.cells[0] = 5
+    print(b.cells[0])
+}
+
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example types-large-value-kept -->
+```xray @id=types-large-value-kept @run
+struct Grid { cells: [i64; 17] }
+
+fn sum(grid: Grid) -> i64 {    // an ordinary parameter only borrows
+    var total = 0
+    for (i in 0..len(grid.cells)) { total += grid.cells[i] }
+    return total
+}
+
+fn main() {
+    var a = Grid{cells: [1; 17]}
+    const view = ref a          // used in place
+    print(sum(view), view.cells[3])
+    const b = copy a            // a second one
+    a.cells[0] = 5
+    const c = Grid{...a}        // a second one as well
+    const d = move a            // a is gone from here on
+    print(b.cells[0], c.cells[0], sum(d))
+}
+
+main()
+```
+```output
+17 1
+1 5 21
+```
+<!-- /xr-source -->
+
 A copy must acquire independently releasable result ownership; failure must not publish a partially initialized result. Self-assignment and reading an element before replacing or appending it must preserve this responsibility, without double release or access to freed storage caused by physical sharing. Evaluation follows §3.0 E2/E5. Copy or automatic-move optimizations must not change the established order of errors, destruction, or external side effects.
 
 #### 2.14.4 Place borrows and captures
@@ -2393,11 +2533,11 @@ Every `ref` argument and `ref` receiver in one call must be pairwise non-overlap
 
 Shared `Slice` and exclusive `MutSlice` borrows follow §2.4.2. Class-field borrows additionally retain the object, and their conflicts are decided by field at compile time. Sharing a backing store cannot remove these rules. Conversely, ordinary Array logical copies do not become borrows merely because they share backing storage.
 
-Ordinary closures capture outer `var` bindings through shared cells; `const` and ordinary READ parameters of copyable non-view types are captured by value, and an escaping closure cannot use a borrowed container (§2.14.3). Shared-cell identity must not be disguised as a temporary non-escaping loan; its storage and release responsibilities remain explicit. Variables captured through shared cells cannot produce views. View captures and borrowing callbacks require the explicit contracts in §2.4.2, not guesses from a callee body or argument syntax.
+Ordinary closures capture outer `var` bindings through shared cells; `const` and ordinary READ parameters of copyable non-view types are captured by value, and an escaping closure cannot use a borrowed container or a large borrowed value (§2.14.3). Shared-cell identity must not be disguised as a temporary non-escaping loan; its storage and release responsibilities remain explicit. Variables captured through shared cells cannot produce views. View captures and borrowing callbacks require the explicit contracts in §2.4.2, not guesses from a callee body or argument syntax.
 
 #### 2.14.5 Consumption and unadmitted surfaces
 
-A consuming parameter or value-type receiver transfers ownership and final destruction responsibility for copyable types, including Array, as well as noncopyable resources. Class methods do not declare receiver modes. The declaration determines ownership acquisition, independently of the concrete ABI. In the default mode, a copyable argument may retain a logical copy for later caller use; explicit `move x` guarantees transfer without copying and invalidates the source binding until reinitialization. Consuming it again in a loop without reinitialization on every relevant path must be rejected. READ and `ref` parameters are borrows and cannot themselves be consumed. A rejected operation must not incorrectly mark a valid source as consumed.
+A consuming parameter or value-type receiver transfers ownership and final destruction responsibility for copyable types, including Array, as well as noncopyable resources. Class methods do not declare receiver modes. The declaration determines ownership acquisition, independently of the concrete ABI. A container that exists already is handed to a consuming parameter with `move` or `copy` (§5.2.4), while a copyable value without one is passed as it is and stays usable; `move x` guarantees transfer without copying and invalidates the source binding until reinitialization. Consuming it again in a loop without reinitialization on every relevant path must be rejected. READ and `ref` parameters are borrows and cannot themselves be consumed. A rejected operation must not incorrectly mark a valid source as consumed.
 
 Standalone `move x` accepts only an initialized local variable, local constant or consuming parameter binding of the current function. Fields, indexes, call results, module bindings and READ/ref parameters are not valid sources, and an active borrow prevents transfer. All nontrivial values may be explicitly moved; trivial scalars are also allowed, with an optional no-benefit diagnostic. `copy array` uses prefix-expression syntax, and ordinary Array copying retains a logical copy. The general type-position `const T` form is removed and creates no type identity or conversion. See §17 for current declaration-family qualification: these language rules do not admit unfinished consumption, view or resource entry points.
 

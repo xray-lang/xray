@@ -86,7 +86,7 @@ export class ProbeCell<T> {
     value: T
 
     init(v: move T) {
-        this.value = v
+        this.value = move v
     }
 
     map<U>(body: fn(T) -> U) -> U {

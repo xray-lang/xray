@@ -4,5 +4,5 @@ export class Leaf {
 }
 export class Box<T> {
   value: T
-  init(value: move T) { this.value = value }
+  init(value: move T) { this.value = move value }
 }

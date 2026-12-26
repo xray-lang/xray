@@ -53,7 +53,7 @@ static inline int64_t xrt_overflow_wrap(uint32_t type, uint64_t bits) {
     case XRT_OVERFLOW_U8: return (int64_t)(bits & UINT64_C(0xff));
     case XRT_OVERFLOW_U16: return (int64_t)(bits & UINT64_C(0xffff));
     case XRT_OVERFLOW_U32: return (int64_t)(bits & UINT64_C(0xffffffff));
-    default: return bits >> 63 ? -(int64_t)(~bits) - 1 : (int64_t)bits;
+    default: return (int64_t)bits;
     }
 }
 static inline bool xrt_overflow_multiply(uint32_t type, int64_t left, int64_t right) {

@@ -106,6 +106,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
                 rbc_lir_aggregate_type(c->input, c->view.result)) return true;
             if (rbc_lir_owned_spawn(c, &instruction) ||
                 instruction.op == XR_LIR_CALL_NATIVE ||
+                instruction.op == XR_LIR_PART ||
                 instruction.op == XR_LIR_TASK_LOCAL_POP ||
                 instruction.op == XR_LIR_PARALLEL_LANES ||
                 rbc_lir_scalar_ref_call(c,&instruction)) return true;
@@ -482,7 +483,7 @@ static bool rbc_lir_array_event_metadata(RbcLirCompiler *c,XrRbcValueAccess *acc
     bool set = access->index == XR_LIR_ARRAY_OP_SET && type->kind == XRT_VALUE_ARRAY_INLINE &&
         type->element && (xrt_value_image_json_scalar_shape(image, type->element - 1) ||
             xrt_value_image_nested_array_element(image, type->element - 1) ||
-            (type->element < binding->type &&
+            ((type->element < binding->type || xrt_value_image_recursive_array_pair(image, binding->type - 1)) &&
                 (xrt_value_kind_is_map_or_set(image->types[type->element - 1].kind) ||
                 xrt_value_kind_is_handle(image->types[type->element - 1].kind) ||
                 xrt_value_image_array_row_set(image, type->element - 1))));
@@ -696,7 +697,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         if (!rbc_lir_value_arguments(c, i->operands + 2, 1, &access.first)) return false;
         break;
     case XR_LIR_ATOMIC_FETCH_ADD: access.operation=XR_RBC_VALUE_ATOMIC_FETCH_ADD; access.index=(uint32_t)i->bits; break;
-    case XR_LIR_ATOMIC_FETCH_SUB: access.operation=XR_RBC_VALUE_ATOMIC_FETCH_SUB; access.index=(uint32_t)i->bits; break;
     case XR_LIR_ATOMIC_SWAP: access.operation=XR_RBC_VALUE_ATOMIC_SWAP; access.index=(uint32_t)i->bits; break;
     case XR_LIR_ATOMIC_NEW: access.operation=XR_RBC_VALUE_ATOMIC_NEW; break;
     case XR_LIR_GENERATOR_NEW:
@@ -715,7 +715,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access = (XrRbcValueAccess){.operation=fill ? XR_RBC_VALUE_PARALLEL_FILL : XR_RBC_VALUE_PARALLEL_RANGE,
             .result=i->result, .count=i->operand_count};
         if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
-        if (fill) access.index = rbc_lir_callable_event(c, XR_LIR_OWNERSHIP_ARRAY_OPERATION, i->operands[4]);
+        if (fill) access.index = rbc_lir_callable_event(c, XR_LIR_OWNERSHIP_ARRAY_OPERATION, i->operands[xr_lir_batch_callback(i->op) + 1]);
         XR_CHECK(!fill || access.index, "the ownership plan names the Array that a batch extends");
         break;
     }
@@ -788,7 +788,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         break;
     case XR_LIR_VALUE_RETAIN:
     case XR_LIR_MAP_RETAIN: case XR_LIR_ARRAY_RETAIN:
-    case XR_LIR_STRING_RETAIN: access.operation = XR_RBC_VALUE_COPY; break;
+    case XR_LIR_STRING_RETAIN:
+        access.operation = XR_RBC_VALUE_COPY;
+        access.index = xr_lir_internal_separates(i);
+        break;
     case XR_LIR_PARAMETER_ADOPT: access.operation = XR_RBC_VALUE_PARAMETER_ADOPT; break;
     case XR_LIR_CLASS_ADOPT:
         /* Retaining retag into the union's nominal class row. */
@@ -946,9 +949,14 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         break;
     }
     case XR_LIR_FIXED_ARRAY_GET: case XR_LIR_FIXED_ARRAY_UPDATE:
-        if (!xr_lir_inline_ref_payload(c->input,rbc_lir_value_type(c,access.source))) return true;
+        if (!xr_lir_inline_ref_payload(c->input,rbc_lir_value_type(c,access.source)) &&
+            !rbc_lir_borrowed_field(c,access.source)) return true;
         access.operation=i->op==XR_LIR_FIXED_ARRAY_GET ? XR_RBC_VALUE_FIXED_GET : XR_RBC_VALUE_FIXED_SET;
         if (i->op==XR_LIR_FIXED_ARRAY_UPDATE) access.window=i->operands[2];
+        break;
+    case XR_LIR_PART:
+        access.operation=i->operand_count==2 ? XR_RBC_VALUE_PART_ITEM : i->bits ? XR_RBC_VALUE_PART_FIELD : XR_RBC_VALUE_PART_WHOLE;
+        access.index=i->bits ? (uint32_t)i->bits-1 : 0;
         break;
     case XR_LIR_CALL_INTRINSIC: {
         uint32_t string_role=xr_lir_string_role(c->input,i);

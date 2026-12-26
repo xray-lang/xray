@@ -11,7 +11,7 @@ fn getFirst<T>(arr: Array<T>) -> T? {
 fn swap<T>(arr: ref Array<T>, i: i64, j: i64) {
     var temp = copy arr[i]
     arr[i] = copy arr[j]
-    arr[j] = temp
+    arr[j] = move temp
 }
 fn contains<T>(arr: Array<T>, target: T) -> bool {
     for (item in arr) {

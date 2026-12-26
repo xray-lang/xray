@@ -303,6 +303,13 @@ static bool waits(HirTyper *t, XrHirDefId field) {
     return default_runs(t, field) && !xr_xir_type_is_parameter(xr_hir_type_of(value_type(t, field)));
 }
 
+/* Whether a type parameter is a part of the type. Nothing says that there can
+ * be two values of it, so a name for one has to give it away. */
+static bool has_parameter(HirTyper *t, XrHirTypeId type) {
+    const XrXirTypeNode *node = xr_xir_type_node(t->tree->view.pool, xr_hir_type_of(type));
+    return xr_xir_type_is_parameter(xr_hir_type_of(type)) || (node && node->parameter_span);
+}
+
 /* `const gN: T? = ` the field, or null when the object does not have it. */
 static void put_given(HirTyper *t, HirReader *reader, XrHirDefId field, uint32_t ordinal) {
     HirForm *form = &reader->form;
@@ -356,9 +363,10 @@ static void put_field(HirTyper *t, HirReader *reader, XrHirDefId field, uint32_t
         put(t, form, " ? ");
     }
     if (given) {
-        put(t, form, "g");
+        const bool forced = !xr_hir_pool_is(t->tree, type, XR_XIR_TYPE_NULLABLE), given_away = has_parameter(t, type);
+        put(t, form, given_away ? forced ? "(move g" : "move g" : "g");
         put_number(t, form, ordinal);
-        put(t, form, xr_hir_pool_is(t->tree, type, XR_XIR_TYPE_NULLABLE) ? "" : "!");
+        put(t, form, forced ? given_away ? ")!" : "!" : "");
     } else {
         put_field_call(t, reader, field, ordinal);
     }
@@ -396,7 +404,7 @@ static void put_object(HirTyper *t, HirReader *reader) {
             put(t, form, text_at(t, name));
             put(t, form, ": ");
         }
-        put(t, form, "v");
+        put(t, form, !constructed && has_parameter(t, value_type(t, at)) ? "move v" : "v");
         put_number(t, form, ordinal_of(t, definition, name));
         any = true;
     }

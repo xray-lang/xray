@@ -2,6 +2,7 @@
 // Test: url module encode/decode (RFC 3986)
 
 import url
+import { UrlError } from url
 
 // ============================================================
 // 第一部分：URL 编码测试
@@ -63,43 +64,43 @@ fn test_encode_percent() {
 @test
 fn test_decode_no_change() {
     // 普通字符串不变
-    var decoded = url.decode("hello")
+    var decoded = try! url.decode("hello")
     expectEqual(decoded, "hello")
 }
 
 @test
 fn test_decode_percent_20() {
     // %20 解码为空格
-    var decoded = url.decode("hello%20world")
+    var decoded = try! url.decode("hello%20world")
     expectEqual(decoded, "hello world")
 }
 
 @test
 fn test_decode_plus_sign() {
     // RFC 3986 decode: '+' stays as '+' (use decodeForm for form data)
-    var decoded = url.decode("hello+world")
+    var decoded = try! url.decode("hello+world")
     expectEqual(decoded, "hello+world")
 }
 
 @test
 fn test_decode_special_chars() {
     // 特殊字符解码
-    var decoded = url.decode("a%3D1%26b%3D2")
+    var decoded = try! url.decode("a%3D1%26b%3D2")
     expectEqual(decoded, "a=1&b=2")
 }
 
 @test
 fn test_decode_chinese() {
     // 中文字符解码
-    var decoded = url.decode("%E4%BD%A0%E5%A5%BD")
+    var decoded = try! url.decode("%E4%BD%A0%E5%A5%BD")
     expectEqual(decoded, "你好")
 }
 
 @test
 fn test_decode_mixed_case() {
     // 大小写十六进制都能解码
-    var decoded1 = url.decode("%2f")
-    var decoded2 = url.decode("%2F")
+    var decoded1 = try! url.decode("%2f")
+    var decoded2 = try! url.decode("%2F")
     expectEqual(decoded1, "/")
     expectEqual(decoded2, "/")
 }
@@ -113,7 +114,7 @@ fn test_roundtrip_simple() {
     // 简单字符串往返
     var original = "hello world"
     var encoded = url.encode(original)
-    var decoded = url.decode(encoded)
+    var decoded = try! url.decode(encoded)
     expectEqual(decoded, original)
 }
 
@@ -122,7 +123,7 @@ fn test_roundtrip_special() {
     // 特殊字符往返
     var original = "a=1&b=2"
     var encoded = url.encode(original)
-    var decoded = url.decode(encoded)
+    var decoded = try! url.decode(encoded)
     expectEqual(decoded, original)
 }
 
@@ -131,6 +132,41 @@ fn test_roundtrip_unicode() {
     // Unicode 字符往返
     var original = "你好世界"
     var encoded = url.encode(original)
-    var decoded = url.decode(encoded)
+    var decoded = try! url.decode(encoded)
     expectEqual(decoded, original)
+}
+
+// ============================================================
+// 第四部分：不合法的转义
+// ============================================================
+
+fn decodeError(text: string) -> string {
+    try {
+        return "value " + url.decode(text)
+    } catch (e: UrlError) {
+        return match (e) {
+            UrlError.InvalidPercentEncoding { byteOffset: at } => "escape ${at}",
+            UrlError.InvalidUtf8 { byteOffset: at } => "utf8 ${at}",
+            UrlError.InvalidHost { byteOffset: at } => "host ${at}",
+            UrlError.InvalidPort { byteOffset: at } => "port ${at}",
+            UrlError.InvalidCharacter { byteOffset: at } => "character ${at}",
+        }
+    }
+}
+
+@test
+fn test_decode_malformed_is_typed_error() {
+    expectEqual(decodeError("ab%zz"), "escape 2")
+    expectEqual(decodeError("é%4"), "escape 2")
+    expectEqual(decodeError("%"), "escape 0")
+    expectEqual(decodeError("a%FF"), "utf8 0")
+    expectEqual(decodeError("a%41"), "value aA")
+}
+
+@test
+fn test_decode_lossy_keeps_malformed() {
+    // 不合法的转义保持原文，不是 UTF-8 的字节变成 U+FFFD
+    expectEqual(url.decodeLossy("ab%zz%41"), "ab%zzA")
+    expectEqual(url.decodeLossy("a%FF+"), "a\u{FFFD}+")
+    expectEqual(url.decodeFormLossy("a%FF+%"), "a\u{FFFD} %")
 }

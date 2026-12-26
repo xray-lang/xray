@@ -912,7 +912,7 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
         source_class_implicit_stages_prepare(ctx,first_implicit_stage,last_implicit_stage) &&
         source_binding_readers(ctx) && source_history_graph_commit(ctx) &&
         source_instance_literals_finish(ctx) && source_materialization_finish(ctx) && source_check_record_alignments(ctx) &&
-        source_applied_fields_finish(ctx) && source_class_carriers(ctx) && source_local_errors_finish(ctx) &&
+        source_applied_fields_all(ctx) && source_class_carriers(ctx) && source_local_errors_finish(ctx) &&
         source_class_implicit_stages_check(ctx,first_implicit_stage,last_implicit_stage) &&
         source_parameter_names_finish(ctx) && source_typed_body_finish(ctx) && source_effect_prepare(ctx) && source_construction_ready(ctx) && source_semantic_prepare(ctx) && source_view_prepare(ctx) && source_borrow_calls(ctx)) {
         source_release_retired_arrays(ctx);

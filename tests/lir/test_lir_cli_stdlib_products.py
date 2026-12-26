@@ -23,7 +23,6 @@ def main():
         "sync": {
             "sync_cache_padded": b"42\nhot\n",
             "sync_fence_alias": b"1\nnamespace-ok\nnamed-ok\n42\nok\n",
-            "sync_result_group_partial_batch": None,
         },
         "parallel": {
             "parallel_for_each_vm_batch": b"1000\n",

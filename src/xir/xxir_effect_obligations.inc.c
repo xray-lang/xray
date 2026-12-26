@@ -198,7 +198,7 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
                 op == XR_XIR_FUNCTION_REF || op == XR_XIR_CLASS_METHOD_REF ||
                 op==XR_XIR_GENERATOR_NEW || op==XR_XIR_ITERATOR_HAS_NEXT || (op==XR_XIR_ITERATOR_NEXT || op==XR_XIR_ITERATOR_NTH || op==XR_XIR_ITERATOR_CLOSE) ||
                 (module->declarations->slot_count && (op==XR_XIR_CALL || op==XR_XIR_INVOKE ||
-                    op==XR_XIR_CALL_INDIRECT || op==XR_XIR_INVOKE_INDIRECT || op==XR_XIR_CALL_REQUIREMENT))) present = true;
+                    op==XR_XIR_CALL_INDIRECT || op==XR_XIR_INVOKE_INDIRECT || xr_xir_op_is_requirement(op)))) present = true;
         }
     }
     if (!present) return output && require_owned ? xir_effects_infer_lifetimes_input(remaining,input,output,diagnostic) : XR_XIR_OK;

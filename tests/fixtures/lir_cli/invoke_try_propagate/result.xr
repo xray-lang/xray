@@ -3,8 +3,8 @@ fn decode<T: JSON.Decodable>(fallback: move T, fail: bool = false) throws(JSON.P
     return fallback
 }
 
-fn relay<T: JSON.Decodable>(value: T, fail: bool = false) throws(JSON.ParseError) -> T {
-    return decode<T>(value, fail: fail)
+fn relay<T: JSON.Decodable>(value: move T, fail: bool = false) throws(JSON.ParseError) -> T {
+    return decode<T>(move value, fail: fail)
 }
 
 fn relayFloat(value: f64) throws(JSON.ParseError) -> f64 {

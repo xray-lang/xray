@@ -1,0 +1,7 @@
+// A field of a type needs the promise where the type is declared.
+class Shelf<T> {
+    items: Array<T>
+    init(items: move Array<T>) { this.items = move items }
+}
+
+print(len(Shelf<i64>([1]).items))

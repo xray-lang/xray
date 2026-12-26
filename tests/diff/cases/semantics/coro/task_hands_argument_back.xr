@@ -1,0 +1,46 @@
+// anchor: canonical-task-hands-argument-back
+// A task whose function returns the argument that it was given, unchanged or
+// edited, after a wait or not, from `go`, from a scope and on a thread.
+import time
+
+fn same(xs: move Array<i64>) -> Array<i64> { return xs }
+fn longer(xs: move Array<string>, more: string) -> Array<string> {
+    xs.push(more)
+    xs[0] = xs[0] + more
+    return xs
+}
+fn text(n: i64, s: move string) -> string { return s }
+fn table(m: move Map<string, i64>, n: i64) -> Map<string, i64> {
+    for (i in 0..n) { m["k${i}"] = i }
+    return m
+}
+fn later(xs: move Array<i64>, ms: i64) -> Array<i64> {
+    time.sleep(ms)
+    xs.push(ms)
+    return xs
+}
+fn chosen(a: move Array<i64>, b: move Array<i64>, first: bool) -> Array<i64> {
+    if (first) { return a }
+    return b
+}
+fn nested(xs: move Array<Array<i64>>) -> Array<Array<i64>> {
+    xs[0].push(9)
+    return xs
+}
+
+fn main() {
+    const kept = [1, 2]
+    print(await go same(copy kept), kept)
+    print(await go longer(["a", "b"], "c"))
+    print(await go text(3, "x" + "y"))
+    print(await go table({"a": 1}, 2))
+    print(await go later([5], 1))
+    print(await go chosen([1], [2], true), await go chosen([1], [2], false))
+    print(await go nested([[1], [2]]))
+    scope {
+        const one = go same([7, 8])
+        print(await one)
+    }
+    for (i in 0..3) { print(await go same([i, i])) }
+}
+main()

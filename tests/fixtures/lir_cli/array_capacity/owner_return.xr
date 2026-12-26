@@ -1,24 +1,23 @@
-fn update(values: Array<i64>, i: i64) -> Array<i64> {
+fn update(values: move Array<i64>, i: i64) -> Array<i64> {
     // Keep a non-inlined owner return across the back edge.
-    if (i == -1) { return copy values }
-    if (i == -2) { return copy values }
-    if (i == -3) { return copy values }
-    if (i == -4) { return copy values }
-    if (i == -5) { return copy values }
-    if (i == -6) { return copy values }
-    if (i == -7) { return copy values }
-    if (i == -8) { return copy values }
-    if (i == -9) { return copy values }
-    var result = copy values
-    result[0] = i
-    return result
+    if (i == -1) { return values }
+    if (i == -2) { return values }
+    if (i == -3) { return values }
+    if (i == -4) { return values }
+    if (i == -5) { return values }
+    if (i == -6) { return values }
+    if (i == -7) { return values }
+    if (i == -8) { return values }
+    if (i == -9) { return values }
+    values[0] = i
+    return values
 }
 
 fn last(count: i64) -> i64 {
     var values = Array<i64>(1, 17)
     var i = 0
     while (i < count) {
-        values = update(values, i)
+        values = update(move values, i)
         i += 1
     }
     return values[0]
@@ -32,7 +31,7 @@ fn combined(first: bool, count: i64) -> i64 {
         total += left[0]
     }
     const right = Array<i64>(count, 42)
-    const changed = update(right, 42)
+    const changed = update(move right, 42)
     return total + changed[0]
 }
 

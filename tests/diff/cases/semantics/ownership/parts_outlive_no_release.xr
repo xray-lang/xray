@@ -1,0 +1,54 @@
+// A value taken out of another one is read while the other one is still there,
+// also when the read only starts a copy of something that lies deeper.
+enum Bad { No, Text { t: string } }
+enum Other { Late { at: Array<i64> } }
+struct Spot {
+    line: i64
+    name: string
+    tags: Array<string>
+}
+enum Failure {
+    At { spot: Spot, note: string },
+    Both { left: Spot, right: Spot, note: string },
+}
+const PRIMES: [u64; 8] = [2, 3, 5, 7, 11, 13, 17, 19]
+var bytes: [u8; 40] = [1; 40]
+
+fn other(e: Other) throws(Bad | Other) { throw copy e }
+fn at(n: i64) throws(Failure) -> i64 {
+    const spot = Spot{ line: n, name: "s${n}", tags: ["a", "b${n}"] }
+    if (n == 1) { throw Failure.At { spot: spot, note: "one" } }
+    if (n == 2) { throw Failure.Both { left: spot, right: Spot{ line: 9, name: "r", tags: [] }, note: "two" } }
+    return spot.line
+}
+fn told(n: i64) -> string {
+    try { return "${at(n)}" } catch (e) {
+        return match (e) {
+            Failure.At { spot, note } => "${note} ${spot.line} ${spot.name} ${len(spot.tags)} ${spot.tags[1]}",
+            Failure.Both { left, right, note } =>
+                "${note} ${left.tags[0]} ${right.line} ${left.name} ${len(right.tags)}",
+        }
+    }
+}
+// No value of these functions is counted, and the table is read in place.
+fn prime(i: i64) -> u64 { return PRIMES[i] }
+fn primes() -> u64 {
+    var sum = 0 as u64
+    for (i in 0..8) { sum += PRIMES[i] }
+    return sum
+}
+fn mark(i: i64) -> i64 {
+    const before = bytes[i] as i64
+    bytes[i] = 7
+    return before * 10 + (bytes[i] as i64)
+}
+
+for (n in 0..2) {
+    try { other(Other.Late { at: [1, 2, n] }) } catch (e: Bad) { print("bad") } catch (e: Other) {
+        print(match (e) { Other.Late { at } => len(at) + at[2] })
+    }
+}
+print(told(0))
+print(told(1))
+print(told(2))
+print(prime(0), prime(7), primes(), mark(3), mark(3))

@@ -1,0 +1,27 @@
+// A part of a value cannot be given away with `move`, and neither can a name
+// that the function does not own.
+struct Row {
+    cells: Array<i64>
+    count: i64
+}
+class Store {
+    rows: Array<Array<i64>> = []
+}
+fn consume(xs: move Array<i64>) -> i64 { return len(xs) }
+const shared: Array<i64> = [1]
+
+fn field() {
+    const row = Row{ cells: [1], count: 1 }
+    consume(row.cells)
+}
+fn element(store: Store) { consume(store.rows[0]) }
+fn found() {
+    const byName: Map<string, Array<i64>> = {"a": [1]}
+    consume(byName.get("a")!)
+}
+fn moduleName() { consume(shared) }
+fn closure() {
+    const xs = [1]
+    const run = () => { consume(xs) }
+    run()
+}

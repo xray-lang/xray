@@ -1,6 +1,6 @@
 fn collect(seed: JSON.Value) -> Array<JSON.Value> {
     var values: Array<JSON.Value> = []
-    values.push(seed)
+    values.push(copy seed)
     values.push(JSON.value(values))
     var i: i64 = 0
     while (i < 9) {

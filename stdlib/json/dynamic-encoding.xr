@@ -60,8 +60,8 @@ fn jsonWriteDocument(value: JSON.Value, indent: i64) throws(EncodeError) -> stri
             const kind = jsonKind(next)
             if (kind >= 5) {
                 output.push((kind == 5 ? 91 : 123) as u8)
-                if (depth == len(containers)) { containers.push(next) }
-                else { containers[depth] = next }
+                if (depth == len(containers)) { containers.push(null) }
+                containers[depth] = next
                 putNumber(ref offsets, depth, 0)
                 if (kind == 5) {
                     putNumber(ref keyStarts, depth, -1)

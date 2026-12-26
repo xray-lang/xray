@@ -165,25 +165,23 @@ static void callback_loan_across_failure_edge(void) {
 static void loan_delays_handing_over(void) {
     Text printed = held_program(
         "fn five() -> i64 { return 5 }\n"
-        "fn total(a: Array<i64>) -> i64 {\n"
+        "fn total(a: string) -> i64 {\n"
         "    var t = 0\n"
-        "    for (var i = 0; i < len(a); i++) { t += a[i] * a[i]; if (t > 1000000) { t = 0 } }\n"
+        "    for (var i = 0; i < len(a); i++) { t += i * len(a); if (t > 1000000) { t = 0 } }\n"
         "    return t\n"
         "}\n"
-        "fn grown(b: Array<i64>) -> i64 {\n"
-        "    var c = copy b\n"
-        "    for (var i = 0; i < 40; i++) { c.push(i); if (len(c) > 1000) { c.pop() } }\n"
+        "fn grown(b: string) -> i64 {\n"
+        "    var c = b\n"
+        "    for (var i = 0; i < 40; i++) { c += \"ab\"; if (len(c) > 1000) { c = \"\" } }\n"
         "    return len(c)\n"
         "}\n"
-        "fn pair(a: Array<i64>, v: i64, f: fn() -> i64) -> i64 { return a[0] * 1000 + v + f() }\n"
+        "fn pair(a: string, v: i64, f: fn() -> i64) -> i64 { return len(a) * 1000 + v + f() }\n"
         "fn during(n: i64, f: fn() -> i64) -> i64 {\n"
-        "    var x: Array<i64> = [n, 2]\n"
-        "    x[0] = n + 1\n"
+        "    const x = \"n=${n + 1}\"\n"
         "    return pair(x, grown(x), f)\n"
         "}\n"
         "fn after(n: i64, f: fn() -> i64) -> i64 {\n"
-        "    var x: Array<i64> = [n, 2]\n"
-        "    x[0] = n + 1\n"
+        "    const x = \"n=${n + 1}\"\n"
         "    const read = total(x)\n"
         "    return read + grown(x) + f()\n"
         "}\n"
@@ -192,7 +190,7 @@ static void loan_delays_handing_over(void) {
     for (unsigned n = 0; n < sizeof(names) / sizeof(names[0]); ++n) {
         char *body = function_text(&printed, names[n]);
         CHECK(strstr(body, "fail_br ") && strstr(body, "_grown$consume\"("));
-        CHECK(occurrences(body, "array_retain ") == (n ? 0u : 1u));
+        CHECK(occurrences(body, "string_retain ") == (n ? 0u : 1u));
         free(body);
     }
     free(printed.bytes);
@@ -318,10 +316,10 @@ static uint32_t calls_after_inlining(const char *text, const char *name) {
  * their calls. */
 static void inlined_managed_calls(void) {
     CHECK(calls_after_inlining(
-        "fn mark(f: Array<i64>, p: i64, n: i64) -> Array<i64> {\n    var g = copy f\n    var m = p * p\n"
+        "fn mark(f: move Array<i64>, p: i64, n: i64) -> Array<i64> {\n    var g = move f\n    var m = p * p\n"
         "    while (m <= n) { g[m] = 0; m = m + p }\n    return g\n}\n"
         "fn main() {\n    var a: Array<i64> = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]\n    var p = 2\n"
-        "    while (p < 4) { a = mark(a, p, 9); p = p + 1 }\n    print(a[4])\n}\nmain()\n", "f2_main") == 0);
+        "    while (p < 4) { a = mark(move a, p, 9); p = p + 1 }\n    print(a[4])\n}\nmain()\n", "f2_main") == 0);
     CHECK(calls_after_inlining(
         "fn total(a: Array<i64>) -> i64 {\n    var t = 0\n    var i = 0\n"
         "    while (i < len(a)) { t = t + a[i]; i = i + 1 }\n    return t\n}\n"
@@ -374,32 +372,32 @@ static uint32_t landing_of(const char *text, const char *name) {
     source_fixture_free(&source);
     return landing;
 }
-/* A consumed Array or String that the body only holds, reads, updates or
- * appends to and returns on every path, or a consumed Map changed through
- * one Cell and returned from it, lives in its caller's result landing. Any
+/* A `move` Array or a consumed String that the body only holds, reads,
+ * updates or appends to and returns on every path, or a `move` Map changed
+ * through one Cell and returned from it, lives in its caller's result landing. Any
  * other use of it, a path that returns another value, or a dropped formal
  * keeps it adopted. */
 static void landing_formals(void) {
-    const char *call = "fn main() {\n    var a: Array<i64> = [1, 2, 3]\n    a = f(a, 1)\n    print(a[0])\n}\nmain()\n";
+    const char *call = "fn main() {\n    var a: Array<i64> = [1, 2, 3]\n    a = f(move a, 1)\n    print(a[0])\n}\nmain()\n";
     char text[2048];
-    snprintf(text, sizeof(text), "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = copy a\n"
+    snprintf(text, sizeof(text), "fn f(a: move Array<i64>, i: i64) -> Array<i64> {\n    var b = move a\n"
         "    b[i] = b[i] + 1\n    b.push(i)\n    return b\n}\n%s", call);
-    CHECK(landing_of(text, "f1_f$consume") == 1);
-    snprintf(text, sizeof(text), "fn f(n: i64, a: Array<i64>) -> Array<i64> {\n    var b = copy a\n"
+    CHECK(landing_of(text, "f1_f") == 1);
+    snprintf(text, sizeof(text), "fn f(n: i64, a: move Array<i64>) -> Array<i64> {\n    var b = move a\n"
         "    var i = 0\n    while (i < len(b)) { b[i] = b[i] * n; i = i + 1 }\n"
         "    if (n > 2) { return b }\n    b.push(n)\n    return b\n}\n"
-        "fn main() {\n    var a: Array<i64> = [1, 2, 3]\n    a = f(3, a)\n    print(a[0])\n}\nmain()\n");
-    CHECK(landing_of(text, "f1_f$consume") == 2);
+        "fn main() {\n    var a: Array<i64> = [1, 2, 3]\n    a = f(3, move a)\n    print(a[0])\n}\nmain()\n");
+    CHECK(landing_of(text, "f1_f") == 2);
     snprintf(text, sizeof(text), "fn g(a: Array<i64>) -> i64 { return len(a) }\n"
-        "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = copy a\n"
+        "fn f(a: move Array<i64>, i: i64) -> Array<i64> {\n    var b = move a\n"
         "    b[i] = g(b)\n    return b\n}\n%s", call);
-    CHECK(landing_of(text, "f2_f$consume") == 0);
-    snprintf(text, sizeof(text), "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = copy a\n"
+    CHECK(landing_of(text, "f2_f") == 0);
+    snprintf(text, sizeof(text), "fn f(a: move Array<i64>, i: i64) -> Array<i64> {\n    var b = move a\n"
         "    if (i > 0) { return [i] }\n    return b\n}\n%s", call);
-    CHECK(landing_of(text, "f1_f$consume") == 0);
-    snprintf(text, sizeof(text), "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = copy a\n"
+    CHECK(landing_of(text, "f1_f") == 0);
+    snprintf(text, sizeof(text), "fn f(a: move Array<i64>, i: i64) -> Array<i64> {\n    var b = move a\n"
         "    b = [i]\n    return b\n}\n%s", call);
-    CHECK(landing_of(text, "f1_f$consume") == 0);
+    CHECK(landing_of(text, "f1_f") == 0);
     /* A consumed String appended to on one held chain and returned lands the
      * same way; reading it elsewhere, returning another String or rebinding
      * it keeps it adopted. */
@@ -424,47 +422,48 @@ static void landing_formals(void) {
     /* A consumed Map bound to one Cell, changed through it and returned
      * read from it lands; a read kept from before a later change, a read
      * used for anything but the return, or a rebound Cell keeps it adopted. */
-    const char *map_call = "fn main() {\n    var m = {\"a\": 1}\n    m = f(m, 2)\n    print(m[\"a\"])\n}\nmain()\n";
-    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = copy m\n"
+    const char *map_call = "fn main() {\n    var m = {\"a\": 1}\n    m = f(move m, 2)\n    print(m[\"a\"])\n}\nmain()\n";
+    snprintf(text, sizeof(text), "fn f(m: move Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = move m\n"
         "    if (n > 3) { t.set(\"b\", n)\n        return t }\n    t.set(\"a\", n)\n    t.delete(\"c\")\n"
         "    return t\n}\n%s", map_call);
-    CHECK(landing_of(text, "f1_f$consume") == 1);
-    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = copy m\n"
+    CHECK(landing_of(text, "f1_f") == 1);
+    snprintf(text, sizeof(text), "fn f(m: move Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = move m\n"
         "    const before = t\n    t.set(\"a\", n)\n    return before\n}\n%s", map_call);
-    CHECK(landing_of(text, "f1_f$consume") == 0);
-    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = copy m\n"
+    CHECK(landing_of(text, "f1_f") == 0);
+    snprintf(text, sizeof(text), "fn f(m: move Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = move m\n"
         "    t.set(\"a\", t[\"a\"] + n)\n    return t\n}\n%s", map_call);
-    CHECK(landing_of(text, "f1_f$consume") == 0);
-    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = copy m\n"
+    CHECK(landing_of(text, "f1_f") == 0);
+    snprintf(text, sizeof(text), "fn f(m: move Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = move m\n"
         "    t = {\"z\": n}\n    t.set(\"a\", n)\n    return t\n}\n%s", map_call);
-    CHECK(landing_of(text, "f1_f$consume") == 0);
+    CHECK(landing_of(text, "f1_f") == 0);
 }
 
-/* String and Map formals that the body binds and returns are consumed like
- * Array ones: the twin adopts each formal by its own type, the adopts lead
- * its entry block, and a caller that no longer needs its argument hands the
- * one reference over, while one that still reads it passes a copy. */
+/* A function that binds or returns its String formals has a consuming twin
+ * that adopts each of them, the adopts lead its entry block, and a caller that
+ * no longer needs its argument hands the one reference over, while one that
+ * still reads it passes a copy. A `move` formal is adopted by the function
+ * itself, by its own type. */
 static void consumed_string_map_formals(void) {
     Text printed = held_program(
         "fn tag(s: string, n: i64) -> string {\n    var t = s\n    t += \"x\"\n    return t\n}\n"
-        "fn put(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = copy m\n    t.set(\"k\", n)\n"
+        "fn put(m: move Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = move m\n    t.set(\"k\", n)\n"
         "    return t\n}\n"
-        "fn both(s: string, a: Array<i64>) -> i64 {\n    var t = s\n    var b = copy a\n    t += \"y\"\n"
-        "    b.push(len(t))\n    return len(b)\n}\n"
+        "fn both(s: string, n: i64, a: string) -> i64 {\n    var t = s\n    var b = a\n    t += \"y\"\n"
+        "    b += \"${len(t) + n}\"\n    return len(b)\n}\n"
         "fn main() {\n    var s = \"a\"\n    s = tag(s, 1)\n    const kept = tag(s, 2)\n    print(s)\n"
-        "    print(kept)\n    var m = {\"k\": 0}\n    m = put(m, 3)\n    print(m[\"k\"])\n"
-        "    var a: Array<i64> = [1]\n    print(both(s, a))\n}\nmain()\n");
+        "    print(kept)\n    var m = {\"k\": 0}\n    m = put(move m, 3)\n    print(m[\"k\"])\n"
+        "    var a = \"b\"\n    print(both(s, 1, a))\n}\nmain()\n");
     char *tag = function_text(&printed, "tag$consume\"(%0: string consumed, %1: i64) -> string");
     CHECK(strstr(tag, "^b0:\n    %2 = adopt string %0\n    %3 = string_hold string %2\n"));
     CHECK(strstr(tag, "string_held_append unit %3, %4\n    string_drop unit %4\n"
         "    %5 = string_unhold string %3\n    ret %5") && !strstr(tag, "fail_status") &&
         !strstr(tag, "string_retain"));
-    char *put = function_text(&printed, "put$consume\"(%0: map_string_i64 consumed, %1: i64)");
+    char *put = function_text(&printed, "put(%0: map_string_i64 consumed, %1: i64)");
     CHECK(strstr(put, "^b0:\n    %2 = adopt map_string_i64 %0\n"));
-    char *both = function_text(&printed, "both$consume\"(%0: string consumed, %1: array consumed)");
-    CHECK(strstr(both, "^b0:\n    %2 = adopt string %0\n    %3 = adopt array %1\n"));
+    char *both = function_text(&printed, "both$consume\"(%0: string consumed, %1: i64, %2: string consumed)");
+    CHECK(strstr(both, "^b0:\n    %3 = adopt string %0\n    %4 = adopt string %2\n"));
     char *main_body = function_text(&printed, "main()");
-    CHECK(occurrences(main_body, "call @\"f1_tag$consume\"") == 2 && occurrences(main_body, "call @\"f2_put$consume\"") == 1);
+    CHECK(occurrences(main_body, "call @\"f1_tag$consume\"") == 2 && occurrences(main_body, "call @f2_put(") == 1);
     /* Only the call followed by another read of its argument copies it. */
     CHECK(occurrences(main_body, "string_retain") == 1);
     free(tag); free(put); free(both); free(main_body); free(printed.bytes);

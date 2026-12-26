@@ -5,7 +5,7 @@ export fn swap_ends<T>(items: ref Array<T>) {
     const last = len(items) - 1
     const held = copy items[0]
     items[0] = copy items[last]
-    items[last] = held
+    items[last] = move held
 }
 export struct Gauge {
     level: i64

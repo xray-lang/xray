@@ -51,6 +51,27 @@ RBC_VALUE_STEP(inline_checked) {
 RBC_VALUE_STEP(lent_item) {
     return rbc_value_step_done(stack, rbc_value_lent_item(stack, activation, *access, source), pc, source);
 }
+RBC_VALUE_STEP(part_field) {
+    return rbc_value_step_done(stack, rbc_value_part_field(module, stack, activation, *access), pc, source);
+}
+RBC_VALUE_STEP(part_item) {
+    return rbc_value_step_done(stack, rbc_value_part_item(module, stack, activation, *access, source), pc, source);
+}
+RBC_VALUE_STEP(part_whole) {
+    return rbc_value_step_done(stack, rbc_value_part_whole(module, stack, activation, *access, source), pc, source);
+}
+/* The containers in RESULT get storage of their own. */
+static XrtManagedStatus rbc_value_separate(const XrRbcModule *module, XrRbcStack *stack, RbcValueOrigin result,
+    uint32_t source) {
+    RbcValuePayload value;
+    const XrtBackingTypes *types = NULL;
+    const XrtValuePlan *plan = NULL;
+    XrtManagedStatus status = rbc_value_payload(module, stack, result, &value);
+    if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(xrt_value_root_current(source), &types);
+    if (status == XRT_MANAGED_OK)
+        status = rbc_value_image_plan(module, stack, rbc_value_home(result.activation->code, result.value)->type, &plan);
+    return status == XRT_MANAGED_OK ? xrt_value_separate(types, plan, value.address) : status;
+}
 RBC_VALUE_STEP(copy) {
     RbcValueOrigin result = {activation, access->result};
     const XrLirValueHome *from = rbc_value_home(activation->code, access->source);
@@ -60,10 +81,13 @@ RBC_VALUE_STEP(copy) {
         const void *address = field ? (const void *)(uintptr_t)field->bits : NULL;
         XrtManagedStatus status = address ? rbc_value_inline_replace(module, stack, result, address) :
             XRT_MANAGED_ARGUMENT;
+        if (status == XRT_MANAGED_OK && access->index) status = rbc_value_separate(module, stack, result, source);
         return rbc_value_step_done(stack, status, pc, source);
     }
-    return rbc_value_step_done(stack, rbc_value_replace(module, stack, activation, result,
-        rbc_value_origin(activation, access->source), true), pc, source);
+    XrtManagedStatus status = rbc_value_replace(module, stack, activation, result,
+        rbc_value_origin(activation, access->source), true);
+    if (status == XRT_MANAGED_OK && access->index) status = rbc_value_separate(module, stack, result, source);
+    return rbc_value_step_done(stack, status, pc, source);
 }
 RBC_VALUE_STEP(move) {
     return rbc_value_step_done(stack, rbc_value_replace(module, stack, activation,

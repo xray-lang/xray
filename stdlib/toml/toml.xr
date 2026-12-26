@@ -1,41 +1,74 @@
 // toml - pure-Xray TOML 1.0 parser and writer.
 //
-// TOML is an L4 format module: user-facing parse/stringify semantics live here.
-// The C side only anchors `import toml` and project/tooling config continues to
-// use the low-level `src/base/xtoml` parser.
-//
 // The parser scans the UTF-8 bytes of the document. Every delimiter of the
 // grammar is ASCII, so a cut at a delimiter never splits a character.
 
-import io
-import { IoError } from io
 import math
 
-const TOML_MAX_DEPTH = 256
+const MAX_DEPTH = 256
 
-export class TomlDateTime {
-    raw: string
+// Problem - What is wrong with a document, or with a value to be written.
+export enum Problem {
+    SyntaxError,
+    InvalidKey,
+    InvalidValue,
+    InvalidNumber,
+    InvalidEscape,
+    UnterminatedString,
+    DuplicateKey,
+    TableConflict
+}
 
-    init(raw: string) {
-        this.raw = raw
-    }
+// TomlError - The first mistake in a document. Lines and columns count from 1,
+// columns in characters. An error of stringify has no place and says 0:0.
+export enum TomlError {
+    At { problem: Problem, line: i64, column: i64, message: string }
+}
 
-    toString() -> string {
-        var s = this.raw
-        if (s.endsWith("Z") || s.endsWith("z")) {
-            s = s.slice(0, len(s) - 1)
-        }
-        var dot = s.indexOf(".")
-        if (dot >= 0) { s = s.slice(0, dot) }
-        return try! (try! s.replace("T", " ")).replace("t", " ")
-    }
+// TomlPathError - Nothing stands at a path, or a value of another type does.
+export enum TomlPathError {
+    NotFound { path: string },
+    TypeMismatch { path: string }
+}
 
-    toISOString() -> string {
-        return this.raw
+// Diagnostic - One mistake that parseReport found. The fields are those of
+// TomlError.At.
+export final class Diagnostic {
+    const problem: Problem
+    const line: i64
+    const column: i64
+    const message: string
+
+    init(problem: Problem, line: i64, column: i64, message: string) {
+        this.problem = problem
+        this.line = line
+        this.column = column
+        this.message = message
     }
 }
 
-export final class TomlFloat {
+// Report - The accepted statements of a document and every mistake in it.
+export final class Report {
+    const value: Value
+    const diagnostics: Array<Diagnostic>
+
+    init(value: move Value, diagnostics: move Array<Diagnostic>) {
+        this.value = value
+        this.diagnostics = diagnostics
+    }
+}
+
+// DateTime - A date, a time or both, as the document spells it.
+export final class DateTime implements Sendable, Stringable {
+    const raw: string
+
+    init(raw: string) { this.raw = raw }
+
+    toString() -> string { return this.raw }
+}
+
+// WrittenFloat - A number and the way the document spells it.
+export final class WrittenFloat implements Sendable, Stringable {
     const value: f64
     const text: string
 
@@ -47,129 +80,61 @@ export final class TomlFloat {
     toString() -> string { return this.text }
 }
 
-export enum TomlValue {
+// Readable - The types that read and require give: bool, i64, f64, string,
+// DateTime, Array<u8>, Array<Value> and Value.
+export interface Readable {}
+
+// Writable - The types that value takes: bool, numbers except u64, string,
+// DateTime, Value, and arrays and string maps of these.
+export interface Writable {}
+
+// Value - One value of a document. A path names it from the root: a string
+// selects a key of a table, and an integer an element of an array.
+export enum Value {
     Bool { value: bool },
     Int { value: i64 },
-    Float { value: TomlFloat },
+    Float { value: WrittenFloat },
     String { value: string },
     DateTime { raw: string },
-    Array { items: Array<TomlValue> },
-    Table { keys: Array<string>, values: Array<TomlValue> }
-}
+    Array { items: Array<Value> },
+    Table { keys: Array<string>, values: Array<Value> }
 
-export class TomlArray {
-    private items: Array<TomlValue>
-
-    init() { this.items = [] }
-
-    push(value: TomlValue) { this.items.push(value) }
-
-    at(index: i64) -> TomlValue? {
-        if (index < 0 || index >= len(this.items)) { return null }
-        return this.items[index]
+    // read - The value at a path as T, or null if there is none or it has
+    // another type. Without a path it is this value.
+    read<T: Readable>(...path: string | i64) -> T? {
+        return _at<T>(this, path, (found: Value) => _readAs<T>(found))
     }
 
-    len() -> i64 { return len(this.items) }
-
-    finish() -> TomlValue { return TomlValue.Array { items: copy this.items } }
-}
-
-class TomlTableEntry {
-    const key: string
-    const value: TomlValue
-
-    init(key: string, value: move TomlValue) {
-        this.key = key
-        this.value = value
-    }
-}
-
-export class TomlTable {
-    private entries: Array<TomlTableEntry>
-
-    init() { this.entries = [] }
-
-    get(key: string) -> TomlValue? {
-        for (entry in this.entries) {
-            if (entry.key == key) { return entry.value }
-        }
-        return null
+    // require - The value at a path as T, or an error that names the path.
+    require<T: Readable>(...path: string | i64) throws(TomlPathError) -> T {
+        if (!_leads(this, path)) { throw TomlPathError.NotFound { path: _pathText(path) } }
+        const out = _at<T>(this, path, (found: Value) => _readAs<T>(found))
+        if (out == null) { throw TomlPathError.TypeMismatch { path: _pathText(path) } }
+        return out!
     }
 
-    set(key: string, value: TomlValue) {
-        for (var i = 0; i < len(this.entries); i++) {
-            if (this.entries[i].key != key) { continue }
-            var updated: Array<TomlTableEntry> = []
-            for (var j = 0; j < len(this.entries); j++) {
-                if (i == j) { updated.push(TomlTableEntry(key, value)) }
-                else { updated.push(this.entries[j]) }
-            }
-            this.entries = updated
-            return
-        }
-        this.entries.push(TomlTableEntry(key, value))
+    // hasPath - Whether a value stands at the path.
+    hasPath(...path: string | i64) -> bool { return _leads(this, path) }
+
+    // write - Put a value at a path. Everything before the last part has to be
+    // there. A key that is not in its table is added at the end.
+    ref write(path: Array<string | i64>, value: Value) throws(TomlPathError) {
+        _checkEdit(this, path)
+        _writeAt(ref this, path, 0, copy value)
     }
 
-    containsKey(key: string) -> bool { return this.get(key) != null }
+    // remove - Take the value at a path out, and say whether there was one.
+    ref remove(...path: string | i64) throws(TomlPathError) -> bool {
+        _checkEdit(this, path, removes: true)
+        if (!_leads(this, path)) { return false }
+        _removeAt(ref this, path, 0)
+        return true
+    }
 
+    // keys - The keys of a table in the order of the document, and none for
+    // another value.
     keys() -> Array<string> {
-        var keys: Array<string> = []
-        for (entry in this.entries) { keys.push(entry.key) }
-        return keys
-    }
-
-    finish() -> TomlValue {
-        var keys: Array<string> = []
-        var values: Array<TomlValue> = []
-        for (entry in this.entries) {
-            keys.push(entry.key)
-            values.push(entry.value)
-        }
-        return TomlValue.Table { keys: keys, values: values }
-    }
-}
-
-export enum TomlErrorKind {
-    SyntaxError,
-    InvalidKey,
-    InvalidValue,
-    InvalidNumber,
-    InvalidEscape,
-    UnterminatedString,
-    DuplicateKey,
-    TableConflict
-}
-
-export class TomlDiagnostic {
-    kind: TomlErrorKind
-    line: i64
-    column: i64
-    message: string
-
-    init(kind: TomlErrorKind, line: i64, column: i64, message: string) {
-        this.kind = kind
-        this.line = line
-        this.column = column
-        this.message = message
-    }
-}
-
-// parse stops at the first mistake. The fields are those of TomlDiagnostic.
-export enum TomlError {
-    Parse { kind: TomlErrorKind, line: i64, column: i64, message: string }
-}
-
-export class TomlParseReport {
-    const data: TomlValue
-    errors: Array<TomlDiagnostic>
-    lines: i64
-    keys: i64
-
-    init(data: move TomlValue, errors: move Array<TomlDiagnostic>, lines: i64, keys: i64) {
-        this.data = data
-        this.errors = errors
-        this.lines = lines
-        this.keys = keys
+        return match (this) { Value.Table { keys, values } => copy keys, _ => [] }
     }
 }
 
@@ -210,7 +175,7 @@ fn _textOf(src: Slice<u8>, start: i64, end: i64) -> string {
 
 // Draft nodes name their children by index. Parsing can extend a previously
 // opened table without making the final value own a mutable or cyclic graph.
-class TomlDraftEntry {
+class DraftEntry {
     const key: string
     const node: i64
 
@@ -220,20 +185,20 @@ class TomlDraftEntry {
     }
 }
 
-class TomlDraftNode {
-    const seed: TomlValue
+class DraftNode {
+    const seed: Value
     const depth: i64
     // Written as a value: an inline table or an array that later keys and
     // headers may not add to.
     const closed: bool
-    entries: Array<TomlDraftEntry>
+    entries: Array<DraftEntry>
     // A [header] named this table.
     declared: bool
     // The table whose dotted keys created or extended this one, or -1. Only
     // further dotted keys of the same table may add to it.
     dottedFrom: i64
 
-    init(seed: move TomlValue, depth: i64, closed: bool) {
+    init(seed: move Value, depth: i64, closed: bool) {
         this.seed = seed
         this.depth = depth
         this.closed = closed
@@ -243,17 +208,17 @@ class TomlDraftNode {
     }
 }
 
-fn _emptyTable() -> TomlValue { return TomlValue.Table { keys: [], values: [] } }
+fn _emptyTable() -> Value { return Value.Table { keys: [], values: [] } }
 
-fn _emptyArray() -> TomlValue { return TomlValue.Array { items: [] } }
+fn _emptyArray() -> Value { return Value.Array { items: [] } }
 
-fn _float(value: f64, text: string) -> TomlValue {
-    return TomlValue.Float { value: TomlFloat(value, text) }
+fn _float(value: f64, text: string) -> Value {
+    return Value.Float { value: WrittenFloat(value, text) }
 }
 
 // A place in the document. lineStart turns the offset into a column only when
 // a diagnostic needs it.
-struct TomlMark {
+struct Mark {
     pos: i64
     line: i64
     lineStart: i64
@@ -261,7 +226,7 @@ struct TomlMark {
 
 // Every named child of a table, found by parent and name. Rows with the same
 // hash are chained from `heads`.
-final class TomlNames {
+final class Names {
     heads: Array<i64>
     next: Array<i64>
     parents: Array<i64>
@@ -284,7 +249,7 @@ fn _nameHash(parent: i64, key: string) -> i64 {
     return hash
 }
 
-fn _growNames(names: TomlNames) {
+fn _growNames(names: Names) {
     const size = len(names.heads) == 0 ? 16 : len(names.heads) * 2
     names.heads = []
     for (var i = 0; i < size; i++) { names.heads.push(-1) }
@@ -295,7 +260,7 @@ fn _growNames(names: TomlNames) {
     }
 }
 
-fn _addName(names: TomlNames, parent: i64, key: string, node: i64) {
+fn _addName(names: Names, parent: i64, key: string, node: i64) {
     if (len(names.keys) >= len(names.heads)) { _growNames(names) }
     const slot = _nameHash(parent, key) & (len(names.heads) - 1)
     names.next.push(names.heads[slot])
@@ -305,7 +270,7 @@ fn _addName(names: TomlNames, parent: i64, key: string, node: i64) {
     names.nodes.push(node)
 }
 
-fn _findName(names: TomlNames, parent: i64, key: string) -> i64? {
+fn _findName(names: Names, parent: i64, key: string) -> i64? {
     if (len(names.heads) == 0) { return null }
     var row = names.heads[_nameHash(parent, key) & (len(names.heads) - 1)]
     while (row >= 0) {
@@ -315,29 +280,27 @@ fn _findName(names: TomlNames, parent: i64, key: string) -> i64? {
     return null
 }
 
-final class TomlParser {
+final class Parser {
     pos: i64
     line: i64
     lineStart: i64
-    nodes: Array<TomlDraftNode>
-    names: TomlNames
+    nodes: Array<DraftNode>
+    names: Names
     current: i64
-    errors: Array<TomlDiagnostic>
-    keyCount: i64
+    diagnostics: Array<Diagnostic>
 
     init() {
         this.pos = 0
         this.line = 1
         this.lineStart = 0
-        this.nodes = [TomlDraftNode(_emptyTable(), 0, false)]
+        this.nodes = [DraftNode(_emptyTable(), 0, false)]
         this.current = 0
-        this.errors = []
-        this.names = TomlNames()
-        this.keyCount = 0
+        this.diagnostics = []
+        this.names = Names()
     }
 
-    here() -> TomlMark {
-        return TomlMark{ pos: this.pos, line: this.line, lineStart: this.lineStart }
+    here() -> Mark {
+        return Mark{ pos: this.pos, line: this.line, lineStart: this.lineStart }
     }
 
     // Step over a line feed, or the pair of a carriage return and a line feed.
@@ -349,38 +312,38 @@ final class TomlParser {
 
     record(error: TomlError) {
         match (error) {
-            TomlError.Parse { kind, line, column, message } => {
-                this.errors.push(TomlDiagnostic(kind, line, column, message))
+            TomlError.At { problem, line, column, message } => {
+                this.diagnostics.push(Diagnostic(problem, line, column, message))
             },
         }
     }
 }
 
-fn _errorAt(src: Slice<u8>, at: TomlMark, kind: TomlErrorKind, message: string) -> TomlError {
+fn _errorAt(src: Slice<u8>, at: Mark, problem: Problem, message: string) -> TomlError {
     var column = 1
     for (var i = at.lineStart; i < at.pos && i < len(src); i++) {
         if (((src[i] as i64) & 0xC0) != 0x80) { column++ }
     }
-    return TomlError.Parse { kind: kind, line: at.line, column: column, message: message }
+    return TomlError.At { problem: problem, line: at.line, column: column, message: message }
 }
 
-fn _errorHere(src: Slice<u8>, parser: TomlParser, kind: TomlErrorKind, message: string) -> TomlError {
-    return _errorAt(src, parser.here(), kind, message)
+fn _errorHere(src: Slice<u8>, parser: Parser, problem: Problem, message: string) -> TomlError {
+    return _errorAt(src, parser.here(), problem, message)
 }
 
-fn _expected(src: Slice<u8>, parser: TomlParser, expected: string) -> TomlError {
+fn _expected(src: Slice<u8>, parser: Parser, expected: string) -> TomlError {
     const start = parser.pos
     const lead = _byteAt(src, start)
     if (lead < 0) {
-        return _errorHere(src, parser, TomlErrorKind.SyntaxError, "Expected ${expected} but reached end of input")
+        return _errorHere(src, parser, Problem.SyntaxError, "Expected ${expected} but reached end of input")
     }
     if (lead == 10 || lead == 13) {
-        return _errorHere(src, parser, TomlErrorKind.SyntaxError, "Expected ${expected} but the line ended")
+        return _errorHere(src, parser, Problem.SyntaxError, "Expected ${expected} but the line ended")
     }
     var end = start + 1
     while ((_byteAt(src, end) & 0xC0) == 0x80 && end < len(src)) { end++ }
     const found = _textOf(src, start, end)
-    return _errorHere(src, parser, TomlErrorKind.SyntaxError, "Expected ${expected} but got '${found}'")
+    return _errorHere(src, parser, Problem.SyntaxError, "Expected ${expected} but got '${found}'")
 }
 
 // The width of the line break at this offset, or 0. A carriage return alone
@@ -392,23 +355,23 @@ fn _newlineWidth(src: Slice<u8>, at: i64) -> i64 {
     return 0
 }
 
-fn _skipBlanks(src: Slice<u8>, parser: TomlParser) {
+fn _skipBlanks(src: Slice<u8>, parser: Parser) {
     while (parser.pos < len(src) && (src[parser.pos] == 32 || src[parser.pos] == 9)) {
         parser.pos = parser.pos + 1
     }
 }
 
-fn _skipComment(src: Slice<u8>, parser: TomlParser) throws(TomlError) {
+fn _skipComment(src: Slice<u8>, parser: Parser) throws(TomlError) {
     if (_byteAt(src, parser.pos) != 35) { return }
     while (parser.pos < len(src) && _newlineWidth(src, parser.pos) == 0) {
         if (_isControl(src[parser.pos] as i64)) {
-            throw _errorHere(src, parser, TomlErrorKind.SyntaxError, "Control character in a comment")
+            throw _errorHere(src, parser, Problem.SyntaxError, "Control character in a comment")
         }
         parser.pos = parser.pos + 1
     }
 }
 
-fn _skipBlankLines(src: Slice<u8>, parser: TomlParser) throws(TomlError) {
+fn _skipBlankLines(src: Slice<u8>, parser: Parser) throws(TomlError) {
     while (true) {
         _skipBlanks(src, parser)
         _skipComment(src, parser)
@@ -419,39 +382,39 @@ fn _skipBlankLines(src: Slice<u8>, parser: TomlParser) throws(TomlError) {
 }
 
 // A key, a value or a header ends its line.
-fn _finishLine(src: Slice<u8>, parser: TomlParser, after: string) throws(TomlError) {
+fn _finishLine(src: Slice<u8>, parser: Parser, after: string) throws(TomlError) {
     _skipBlanks(src, parser)
     _skipComment(src, parser)
     if (parser.pos < len(src) && _newlineWidth(src, parser.pos) == 0) {
-        throw _errorHere(src, parser, TomlErrorKind.SyntaxError, "Unexpected text after ${after}")
+        throw _errorHere(src, parser, Problem.SyntaxError, "Unexpected text after ${after}")
     }
 }
 
 // ===== Strings =====
 
-fn _hexEscape(src: Slice<u8>, parser: TomlParser, start: TomlMark, digits: i64) throws(TomlError) -> string {
+fn _hexEscape(src: Slice<u8>, parser: Parser, start: Mark, digits: i64) throws(TomlError) -> string {
     var code = 0
     for (var i = 0; i < digits; i++) {
         const digit = _digitValue(_byteAt(src, parser.pos))
         if (digit < 0) {
-            throw _errorAt(src, start, TomlErrorKind.InvalidEscape, "Expected ${digits} hexadecimal digits")
+            throw _errorAt(src, start, Problem.InvalidEscape, "Expected ${digits} hexadecimal digits")
         }
         code = code * 16 + digit
         parser.pos = parser.pos + 1
     }
     if (code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) {
-        throw _errorAt(src, start, TomlErrorKind.InvalidEscape, "Escape does not name a Unicode scalar value")
+        throw _errorAt(src, start, Problem.InvalidEscape, "Escape does not name a Unicode scalar value")
     }
     return string.fromRune(rune(code))
 }
 
 // A backslash that ends its line removes every blank and line break up to the
 // next visible character.
-fn _skipLineContinuation(src: Slice<u8>, parser: TomlParser, start: TomlMark) throws(TomlError) {
+fn _skipLineContinuation(src: Slice<u8>, parser: Parser, start: Mark) throws(TomlError) {
     _skipBlanks(src, parser)
     var width = _newlineWidth(src, parser.pos)
     if (width == 0) {
-        throw _errorAt(src, start, TomlErrorKind.InvalidEscape, "Invalid escape in a string")
+        throw _errorAt(src, start, Problem.InvalidEscape, "Invalid escape in a string")
     }
     while (width != 0) {
         parser.newline(width)
@@ -460,7 +423,7 @@ fn _skipLineContinuation(src: Slice<u8>, parser: TomlParser, start: TomlMark) th
     }
 }
 
-fn _escapeSequence(src: Slice<u8>, parser: TomlParser, multiline: bool) throws(TomlError) -> string {
+fn _escapeSequence(src: Slice<u8>, parser: Parser, multiline: bool) throws(TomlError) -> string {
     const start = parser.here()
     const c = _byteAt(src, parser.pos + 1)
     if (multiline && (c == 32 || c == 9 || c == 10 || c == 13)) {
@@ -479,12 +442,12 @@ fn _escapeSequence(src: Slice<u8>, parser: TomlParser, multiline: bool) throws(T
     if (c == 34) { return "\"" }
     if (c == 92) { return "\\" }
     parser.pos = start.pos + 1
-    throw _errorAt(src, start, TomlErrorKind.InvalidEscape, "Invalid escape in a string")
+    throw _errorAt(src, start, Problem.InvalidEscape, "Invalid escape in a string")
 }
 
 // Read a quoted string, basic when the delimiter is '"' and literal when it is
 // "'". Text between escapes is copied in one piece.
-fn _parseQuoted(src: Slice<u8>, parser: TomlParser) throws(TomlError) -> string {
+fn _parseQuoted(src: Slice<u8>, parser: Parser) throws(TomlError) -> string {
     const start = parser.here()
     const quote = src[parser.pos] as i64
     const multiline = _byteAt(src, parser.pos + 1) == quote && _byteAt(src, parser.pos + 2) == quote
@@ -526,16 +489,16 @@ fn _parseQuoted(src: Slice<u8>, parser: TomlParser) throws(TomlError) -> string 
             continue
         }
         if (_isControl(c)) {
-            throw _errorHere(src, parser, TomlErrorKind.SyntaxError, "Control character in a string")
+            throw _errorHere(src, parser, Problem.SyntaxError, "Control character in a string")
         }
         parser.pos = parser.pos + 1
     }
-    throw _errorAt(src, start, TomlErrorKind.UnterminatedString, "Unterminated string")
+    throw _errorAt(src, start, Problem.UnterminatedString, "Unterminated string")
 }
 
 // ===== Keys =====
 
-fn _parseKeyPath(src: Slice<u8>, parser: TomlParser) throws(TomlError) -> Array<string> {
+fn _parseKeyPath(src: Slice<u8>, parser: Parser) throws(TomlError) -> Array<string> {
     var keys: Array<string> = []
     while (true) {
         _skipBlanks(src, parser)
@@ -543,13 +506,13 @@ fn _parseKeyPath(src: Slice<u8>, parser: TomlParser) throws(TomlError) -> Array<
         const c = _byteAt(src, start)
         if (c == 34 || c == 39) {
             if (_byteAt(src, start + 1) == c && _byteAt(src, start + 2) == c) {
-                throw _errorHere(src, parser, TomlErrorKind.InvalidKey, "A key cannot be a multi-line string")
+                throw _errorHere(src, parser, Problem.InvalidKey, "A key cannot be a multi-line string")
             }
             keys.push(_parseQuoted(src, parser))
         } else {
             while (_isBareKeyByte(_byteAt(src, parser.pos))) { parser.pos = parser.pos + 1 }
             if (parser.pos == start) {
-                throw _errorHere(src, parser, TomlErrorKind.InvalidKey, "Expected key name")
+                throw _errorHere(src, parser, Problem.InvalidKey, "Expected key name")
             }
             keys.push(_textOf(src, start, parser.pos))
         }
@@ -560,46 +523,46 @@ fn _parseKeyPath(src: Slice<u8>, parser: TomlParser) throws(TomlError) -> Array<
     return keys
 }
 
-fn _child(parser: TomlParser, parent: i64, key: string) -> i64? {
+fn _named(parser: Parser, parent: i64, key: string) -> i64? {
     return _findName(parser.names, parent, key)
 }
 
-fn _addNode(src: Slice<u8>, parser: TomlParser, value: TomlValue, depth: i64, closed: bool) throws(TomlError) -> i64 {
-    if (depth > TOML_MAX_DEPTH) {
-        throw _errorHere(src, parser, TomlErrorKind.InvalidValue, "Maximum TOML depth exceeded")
+fn _addNode(src: Slice<u8>, parser: Parser, value: move Value, depth: i64, closed: bool) throws(TomlError) -> i64 {
+    if (depth > MAX_DEPTH) {
+        throw _errorHere(src, parser, Problem.InvalidValue, "Maximum TOML depth exceeded")
     }
     const index = len(parser.nodes)
-    parser.nodes.push(TomlDraftNode(value, depth, closed))
+    parser.nodes.push(DraftNode(move value, depth, closed))
     return index
 }
 
-fn _addChild(parser: TomlParser, parent: i64, key: string, child: i64) {
+fn _addChild(parser: Parser, parent: i64, key: string, child: i64) {
     const row = parser.nodes[parent]
     _addName(parser.names, parent, key, child)
-    row.entries.push(TomlDraftEntry(key, child))
+    row.entries.push(DraftEntry(key, child))
 }
 
-fn _addItem(parser: TomlParser, array: i64, child: i64) {
+fn _addItem(parser: Parser, array: i64, child: i64) {
     const row = parser.nodes[array]
-    row.entries.push(TomlDraftEntry("", child))
+    row.entries.push(DraftEntry("", child))
 }
 
 // The table that holds the last part of a dotted key written in `root`. The
 // tables the earlier parts name belong to `root` from here on.
-fn _dottedParent(src: Slice<u8>, parser: TomlParser, root: i64, keys: Array<string>, at: TomlMark)
+fn _dottedParent(src: Slice<u8>, parser: Parser, root: i64, keys: Array<string>, at: Mark)
     throws(TomlError) -> i64 {
     var current = root
     for (var i = 0; i < len(keys) - 1; i++) {
-        const existing = _child(parser, current, keys[i])
+        const existing = _named(parser, current, keys[i])
         var next = existing ?? -1
         if (existing == null) {
             next = _addNode(src, parser, _emptyTable(), parser.nodes[current].depth + 1, false)
             _addChild(parser, current, keys[i], next)
         }
         const row = parser.nodes[next]
-        if (!isTable(row.seed) || row.closed || row.declared ||
+        if (!_isTable(row.seed) || row.closed || row.declared ||
             (row.dottedFrom >= 0 && row.dottedFrom != root)) {
-            throw _errorAt(src, at, TomlErrorKind.TableConflict, "Key '${keys[i]}' cannot be extended here")
+            throw _errorAt(src, at, Problem.TableConflict, "Key '${keys[i]}' cannot be extended here")
         }
         row.dottedFrom = root
         current = next
@@ -607,23 +570,22 @@ fn _dottedParent(src: Slice<u8>, parser: TomlParser, root: i64, keys: Array<stri
     return current
 }
 
-fn _bindValue(src: Slice<u8>, parser: TomlParser, parent: i64, key: string, node: i64, at: TomlMark)
+fn _bindValue(src: Slice<u8>, parser: Parser, parent: i64, key: string, node: i64, at: Mark)
     throws(TomlError) {
-    if (_child(parser, parent, key) != null) {
-        throw _errorAt(src, at, TomlErrorKind.DuplicateKey, "Duplicate key")
+    if (_named(parser, parent, key) != null) {
+        throw _errorAt(src, at, Problem.DuplicateKey, "Duplicate key")
     }
     _addChild(parser, parent, key, node)
-    parser.keyCount = parser.keyCount + 1
 }
 
 // ===== Headers =====
 
 // The table that holds the last part of a header. An array of tables on the
 // way stands for its newest table.
-fn _headerParent(src: Slice<u8>, parser: TomlParser, keys: Array<string>, at: TomlMark) throws(TomlError) -> i64 {
+fn _headerParent(src: Slice<u8>, parser: Parser, keys: Array<string>, at: Mark) throws(TomlError) -> i64 {
     var current = 0
     for (var i = 0; i < len(keys) - 1; i++) {
-        const existing = _child(parser, current, keys[i])
+        const existing = _named(parser, current, keys[i])
         if (existing == null) {
             const child = _addNode(src, parser, _emptyTable(), parser.nodes[current].depth + 1, false)
             _addChild(parser, current, keys[i], child)
@@ -632,7 +594,7 @@ fn _headerParent(src: Slice<u8>, parser: TomlParser, keys: Array<string>, at: To
         }
         const row = parser.nodes[existing!]
         if (row.closed || !_isContainer(row.seed)) {
-            throw _errorAt(src, at, TomlErrorKind.TableConflict, "Key '${keys[i]}' is not an open table")
+            throw _errorAt(src, at, Problem.TableConflict, "Key '${keys[i]}' is not an open table")
         }
         current = existing!
         if (_isArray(row.seed)) { current = row.entries[len(row.entries) - 1].node }
@@ -640,10 +602,10 @@ fn _headerParent(src: Slice<u8>, parser: TomlParser, keys: Array<string>, at: To
     return current
 }
 
-fn _openTable(src: Slice<u8>, parser: TomlParser, keys: Array<string>, at: TomlMark) throws(TomlError) -> i64 {
+fn _openTable(src: Slice<u8>, parser: Parser, keys: Array<string>, at: Mark) throws(TomlError) -> i64 {
     const parent = _headerParent(src, parser, keys, at)
     const key = keys[len(keys) - 1]
-    const existing = _child(parser, parent, key)
+    const existing = _named(parser, parent, key)
     var table = existing ?? -1
     if (existing == null) {
         table = _addNode(src, parser, _emptyTable(), parser.nodes[parent].depth + 1, false)
@@ -651,19 +613,19 @@ fn _openTable(src: Slice<u8>, parser: TomlParser, keys: Array<string>, at: TomlM
     }
     const row = parser.nodes[table]
     if (row.declared) {
-        throw _errorAt(src, at, TomlErrorKind.DuplicateKey, "Table '${key}' is already defined")
+        throw _errorAt(src, at, Problem.DuplicateKey, "Table '${key}' is already defined")
     }
-    if (!isTable(row.seed) || row.closed || row.dottedFrom >= 0) {
-        throw _errorAt(src, at, TomlErrorKind.TableConflict, "Key '${key}' is already defined")
+    if (!_isTable(row.seed) || row.closed || row.dottedFrom >= 0) {
+        throw _errorAt(src, at, Problem.TableConflict, "Key '${key}' is already defined")
     }
     row.declared = true
     return table
 }
 
-fn _appendTable(src: Slice<u8>, parser: TomlParser, keys: Array<string>, at: TomlMark) throws(TomlError) -> i64 {
+fn _appendTable(src: Slice<u8>, parser: Parser, keys: Array<string>, at: Mark) throws(TomlError) -> i64 {
     const parent = _headerParent(src, parser, keys, at)
     const key = keys[len(keys) - 1]
-    const existing = _child(parser, parent, key)
+    const existing = _named(parser, parent, key)
     var array = existing ?? -1
     if (existing == null) {
         array = _addNode(src, parser, _emptyArray(), parser.nodes[parent].depth + 1, false)
@@ -671,14 +633,14 @@ fn _appendTable(src: Slice<u8>, parser: TomlParser, keys: Array<string>, at: Tom
     }
     const row = parser.nodes[array]
     if (!_isArray(row.seed) || row.closed) {
-        throw _errorAt(src, at, TomlErrorKind.TableConflict, "Key '${key}' is not an array of tables")
+        throw _errorAt(src, at, Problem.TableConflict, "Key '${key}' is not an array of tables")
     }
     const child = _addNode(src, parser, _emptyTable(), row.depth + 1, false)
     _addItem(parser, array, child)
     return child
 }
 
-fn _parseHeader(src: Slice<u8>, parser: TomlParser) throws(TomlError) {
+fn _parseHeader(src: Slice<u8>, parser: Parser) throws(TomlError) {
     const start = parser.here()
     const arrayTable = _byteAt(src, parser.pos + 1) == 91
     // A rejected header leaves its keys in a table that nothing refers to,
@@ -735,7 +697,7 @@ fn _prefixedInteger(token: Slice<u8>, base: i64) -> i64? {
 
 // null when the token is not a number of the TOML grammar or an integer
 // outside the i64 range.
-fn _number(token: Slice<u8>) -> TomlValue? {
+fn _number(token: Slice<u8>) -> Value? {
     const sign = _byteAt(token, 0)
     const first = (sign == 43 || sign == 45) ? 1 : 0
     if (first == 0 && sign == 48) {
@@ -744,7 +706,7 @@ fn _number(token: Slice<u8>) -> TomlValue? {
         if (base != 0) {
             const value = _prefixedInteger(token, base)
             if (value == null) { return null }
-            return TomlValue.Int { value: value! }
+            return Value.Int { value: value! }
         }
     }
 
@@ -770,7 +732,7 @@ fn _number(token: Slice<u8>) -> TomlValue? {
     if (end == whole) {
         const value = i64.tryParse(digits)
         if (value == null) { return null }
-        return TomlValue.Int { value: value! }
+        return Value.Int { value: value! }
     }
     const value = f64.tryParse(digits)
     if (value == null) { return null }
@@ -841,20 +803,20 @@ fn _isDateTime(token: Slice<u8>) -> bool {
 }
 
 // The value of one token without quotes and brackets, or null.
-fn _literal(token: Slice<u8>) -> TomlValue? {
+fn _literal(token: Slice<u8>) -> Value? {
     const word = _textOf(token, 0, len(token))
     if (_startsDate(token) || _startsTime(token)) {
         if (!_isDateTime(token)) { return null }
-        return TomlValue.DateTime { raw: word }
+        return Value.DateTime { raw: word }
     }
-    if (word == "true" || word == "false") { return TomlValue.Bool { value: word == "true" } }
+    if (word == "true" || word == "false") { return Value.Bool { value: word == "true" } }
     if (word == "inf" || word == "+inf") { return _float(math.INF, "inf") }
     if (word == "-inf") { return _float(-math.INF, "-inf") }
     if (word == "nan" || word == "+nan" || word == "-nan") { return _float(math.NAN, "nan") }
     return _number(token)
 }
 
-fn _parseLiteral(src: Slice<u8>, parser: TomlParser) throws(TomlError) -> TomlValue {
+fn _parseLiteral(src: Slice<u8>, parser: Parser) throws(TomlError) -> Value {
     const start = parser.pos
     var end = start
     while (_isLiteralByte(_byteAt(src, end))) { end++ }
@@ -869,12 +831,12 @@ fn _parseLiteral(src: Slice<u8>, parser: TomlParser) throws(TomlError) -> TomlVa
     if (value == null) {
         const word = _textOf(src, start, end)
         if (dated || _startsTime(src[start:end])) {
-            throw _errorHere(src, parser, TomlErrorKind.InvalidValue, "Invalid date or time '${word}'")
+            throw _errorHere(src, parser, Problem.InvalidValue, "Invalid date or time '${word}'")
         }
         const lead = src[start] as i64
         const numeric = _isDigit(lead) || lead == 43 || lead == 45 || lead == 46
-        if (numeric) { throw _errorHere(src, parser, TomlErrorKind.InvalidNumber, "Invalid number '${word}'") }
-        throw _errorHere(src, parser, TomlErrorKind.InvalidValue, "Invalid value '${word}'")
+        if (numeric) { throw _errorHere(src, parser, Problem.InvalidNumber, "Invalid number '${word}'") }
+        throw _errorHere(src, parser, Problem.InvalidValue, "Invalid value '${word}'")
     }
     parser.pos = end
     return value!
@@ -882,20 +844,20 @@ fn _parseLiteral(src: Slice<u8>, parser: TomlParser) throws(TomlError) -> TomlVa
 
 // ===== Values =====
 
-fn _isContainer(value: TomlValue) -> bool { return isTable(value) || _isArray(value) }
+fn _isContainer(value: Value) -> bool { return _isTable(value) || _isArray(value) }
 
 // Read a scalar, or only the opening bracket of a container.
-fn _beginValue(src: Slice<u8>, parser: TomlParser, depth: i64) throws(TomlError) -> i64 {
+fn _beginValue(src: Slice<u8>, parser: Parser, depth: i64) throws(TomlError) -> i64 {
     _skipBlanks(src, parser)
     const c = _byteAt(src, parser.pos)
     if (c == 91 || c == 123) {
         const value = c == 91 ? _emptyArray() : _emptyTable()
-        const node = _addNode(src, parser, value, depth, true)
+        const node = _addNode(src, parser, move value, depth, true)
         parser.pos = parser.pos + 1
         return node
     }
     if (c == 34 || c == 39) {
-        return _addNode(src, parser, TomlValue.String { value: _parseQuoted(src, parser) }, depth, true)
+        return _addNode(src, parser, Value.String { value: _parseQuoted(src, parser) }, depth, true)
     }
     return _addNode(src, parser, _parseLiteral(src, parser), depth, true)
 }
@@ -904,7 +866,7 @@ const EXPECT_ITEM = 0
 const EXPECT_SEPARATOR = 1
 const AFTER_COMMA = 2
 
-fn _parseMember(src: Slice<u8>, parser: TomlParser, table: i64) throws(TomlError) -> i64 {
+fn _parseMember(src: Slice<u8>, parser: Parser, table: i64) throws(TomlError) -> i64 {
     const start = parser.here()
     const keys = _parseKeyPath(src, parser)
     if (_byteAt(src, parser.pos) != 61) { throw _expected(src, parser, "'='") }
@@ -917,7 +879,7 @@ fn _parseMember(src: Slice<u8>, parser: TomlParser, table: i64) throws(TomlError
 
 // Finish the containers inside one value. Each keeps its delimiter state while
 // its child is read, so nesting does not use the call stack.
-fn _finishValue(src: Slice<u8>, parser: TomlParser, root: i64) throws(TomlError) {
+fn _finishValue(src: Slice<u8>, parser: Parser, root: i64) throws(TomlError) {
     if (!_isContainer(parser.nodes[root].seed)) { return }
     var stack: Array<i64> = [root]
     var states: Array<i64> = [EXPECT_ITEM]
@@ -932,7 +894,7 @@ fn _finishValue(src: Slice<u8>, parser: TomlParser, root: i64) throws(TomlError)
         const next = _byteAt(src, parser.pos)
         if (next == (array ? 93 : 125)) {
             if (!array && states[top] == AFTER_COMMA) {
-                throw _errorHere(src, parser, TomlErrorKind.SyntaxError, "Trailing comma in an inline table")
+                throw _errorHere(src, parser, Problem.SyntaxError, "Trailing comma in an inline table")
             }
             parser.pos = parser.pos + 1
             stack.pop()
@@ -962,7 +924,7 @@ fn _finishValue(src: Slice<u8>, parser: TomlParser, root: i64) throws(TomlError)
     }
 }
 
-fn _parseAssignment(src: Slice<u8>, parser: TomlParser) throws(TomlError) {
+fn _parseAssignment(src: Slice<u8>, parser: Parser) throws(TomlError) {
     const start = parser.here()
     const keys = _parseKeyPath(src, parser)
     if (_byteAt(src, parser.pos) != 61) { throw _expected(src, parser, "'='") }
@@ -977,7 +939,7 @@ fn _parseAssignment(src: Slice<u8>, parser: TomlParser) throws(TomlError) {
     _bindValue(src, parser, parent, keys[len(keys) - 1], value, start)
 }
 
-fn _parseStatement(src: Slice<u8>, parser: TomlParser) throws(TomlError) {
+fn _parseStatement(src: Slice<u8>, parser: Parser) throws(TomlError) {
     _skipBlankLines(src, parser)
     if (parser.pos >= len(src)) { return }
     if (src[parser.pos] == 91) { _parseHeader(src, parser) }
@@ -986,31 +948,32 @@ fn _parseStatement(src: Slice<u8>, parser: TomlParser) throws(TomlError) {
 
 // ===== Final value =====
 
-fn _freezeNode(row: TomlDraftNode, order: Array<i64>, finished: Array<TomlValue>) -> TomlValue {
+// Each finished value is taken once, by the node that holds it.
+fn _freezeNode(row: DraftNode, order: Array<i64>, finished: ref Array<Value>) -> Value {
     match (row.seed) {
-        TomlValue.Array { items } => {
-            var children: Array<TomlValue> = []
-            for (entry in row.entries) { children.push(finished[order[entry.node]]) }
-            return TomlValue.Array { items: children }
+        Value.Array { items } => {
+            var children: Array<Value> = []
+            for (entry in row.entries) { children.push(exchange(ref finished[order[entry.node]], _nothing())) }
+            return Value.Array { items: children }
         },
-        TomlValue.Table { keys, values } => {
+        Value.Table { keys, values } => {
             var names: Array<string> = []
-            var children: Array<TomlValue> = []
+            var children: Array<Value> = []
             for (entry in row.entries) {
                 names.push(entry.key)
-                children.push(finished[order[entry.node]])
+                children.push(exchange(ref finished[order[entry.node]], _nothing()))
             }
-            return TomlValue.Table { keys: names, values: children }
+            return Value.Table { keys: names, values: children }
         },
         _ => { return row.seed },
     }
 }
 
-fn _freeze(parser: TomlParser) -> TomlValue {
+fn _freeze(parser: Parser) -> Value {
     var stack: Array<i64> = [0]
     var nextChild: Array<i64> = [0]
     var order = Array<i64>(len(parser.nodes))
-    var finished: Array<TomlValue> = []
+    var finished: Array<Value> = []
     while (len(stack) > 0) {
         const top = len(stack) - 1
         const node = stack[top]
@@ -1023,26 +986,26 @@ fn _freeze(parser: TomlParser) -> TomlValue {
             continue
         }
         order[node] = len(finished)
-        finished.push(_freezeNode(row, order, finished))
+        finished.push(_freezeNode(row, order, ref finished))
         stack.pop()
         nextChild.pop()
     }
-    return finished[order[0]]
+    return finished.pop()!
 }
 
-// parse accepts exactly one TOML 1.0 document and raises the first mistake.
-export fn parse(data: string) throws(TomlError) -> TomlValue {
-    const src = data.bytes()
-    const parser = TomlParser()
+// parse - Read one TOML 1.0 document and raise its first mistake.
+export fn parse(text: string) throws(TomlError) -> Value {
+    const src = text.bytes()
+    const parser = Parser()
     while (parser.pos < len(src)) { _parseStatement(src, parser) }
     return _freeze(parser)
 }
 
-// parseReport records each mistake and goes on with the next line. The data
-// holds the statements that were accepted.
-export fn parseReport(data: string) -> TomlParseReport {
-    const src = data.bytes()
-    const parser = TomlParser()
+// parseReport - Read a document, record each mistake and go on with the next
+// line. The value holds the statements that were accepted.
+export fn parseReport(text: string) -> Report {
+    const src = text.bytes()
+    const parser = Parser()
     while (parser.pos < len(src)) {
         try {
             _parseStatement(src, parser)
@@ -1051,7 +1014,19 @@ export fn parseReport(data: string) -> TomlParseReport {
             while (parser.pos < len(src) && src[parser.pos] != 10) { parser.pos = parser.pos + 1 }
         }
     }
-    return TomlParseReport(_freeze(parser), parser.errors, parser.line, parser.keyCount)
+    return Report(_freeze(parser), exchange(ref parser.diagnostics, []))
+}
+
+// stringify - Write a table as a document that parse accepts.
+export fn stringify(value: Value) throws(TomlError) -> string {
+    if (!_isTable(value)) { throw _writeError(Problem.InvalidValue, "A TOML document is a table") }
+    return _tableText(value, "", 0)
+}
+
+// ===== Writing =====
+
+fn _writeError(problem: Problem, message: string) -> TomlError {
+    return TomlError.At { problem: problem, line: 0, column: 0, message: message }
 }
 
 const HEX_DIGITS = "0123456789ABCDEF"
@@ -1088,16 +1063,20 @@ fn _writeKey(key: string) -> string {
     return len(src) == 0 ? _escapeString(key) : key
 }
 
-fn _isArray(value: TomlValue) -> bool {
-    return match (value) { TomlValue.Array { items } => true, _ => false }
+fn _isArray(value: Value) -> bool {
+    return match (value) { Value.Array { items } => true, _ => false }
 }
 
-fn _isArrayOfTables(value: TomlValue) -> bool {
+fn _isTable(value: Value) -> bool {
+    return match (value) { Value.Table { keys, values } => true, _ => false }
+}
+
+fn _isArrayOfTables(value: Value) -> bool {
     match (value) {
-        TomlValue.Array { items } => {
+        Value.Array { items } => {
             if (len(items) == 0) { return false }
             for (item in items) {
-                if (!isTable(item)) { return false }
+                if (!_isTable(item)) { return false }
             }
             return true
         },
@@ -1105,25 +1084,50 @@ fn _isArrayOfTables(value: TomlValue) -> bool {
     }
 }
 
-fn _isFloat(value: TomlValue?) -> bool {
-    if (value == null) { return false }
-    return match (value!) { TomlValue.Float { value: number } => true, _ => false }
+fn _spells(text: string, number: f64) -> bool {
+    const read = _literal(text.bytes())
+    if (read == null) { return false }
+    return match (read!) {
+        Value.Float { value: found } => found.value == number || (math.isNaN(found.value) && math.isNaN(number)),
+        _ => false,
+    }
 }
 
-// A caller can put any text into a float or a date. Text that is not one is
-// written in another way, so parse accepts what stringify wrote.
-fn _valueText(value: TomlValue, depth: i64 = 0) -> string {
-    if (depth > TOML_MAX_DEPTH) { return "\"\"" }
+// A program can put any keys and values into a table. What parse would refuse
+// is refused here too.
+fn _checkTable(keys: Array<string>, values: Array<Value>) throws(TomlError) {
+    if (len(keys) != len(values)) {
+        throw _writeError(Problem.InvalidValue, "A table needs one value for each key")
+    }
+    if (len(keys) < 2) { return }
+    var seen: Set<string> = Set()
+    for (key in keys) {
+        if (seen.contains(key)) { throw _writeError(Problem.DuplicateKey, "Duplicate key ${_writeKey(key)}") }
+        seen.add(key)
+    }
+}
+
+fn _checkDepth(depth: i64) throws(TomlError) {
+    if (depth > MAX_DEPTH) { throw _writeError(Problem.InvalidValue, "Maximum TOML depth exceeded") }
+}
+
+fn _valueText(value: Value, depth: i64) throws(TomlError) -> string {
+    _checkDepth(depth)
     match (value) {
-        TomlValue.String { value: content } => { return _escapeString(content) },
-        TomlValue.Bool { value: flag } => { return string(flag) },
-        TomlValue.Int { value: number } => { return string(number) },
-        TomlValue.Float { value: number } => {
-            const spelled = number.text
-            return _isFloat(_literal(spelled.bytes())) ? spelled : string(number.value)
+        Value.String { value: content } => { return _escapeString(content) },
+        Value.Bool { value: flag } => { return string(flag) },
+        Value.Int { value: number } => { return string(number) },
+        Value.Float { value: number } => {
+            // A program can give a text that is no TOML float, or another number.
+            return _spells(number.text, number.value) ? number.text : string(number.value)
         },
-        TomlValue.DateTime { raw } => { return _isDateTime(raw.bytes()) ? raw : _escapeString(raw) },
-        TomlValue.Array { items } => {
+        Value.DateTime { raw } => {
+            if (!_isDateTime(raw.bytes())) {
+                throw _writeError(Problem.InvalidValue, "Invalid date or time '${raw}'")
+            }
+            return raw
+        },
+        Value.Array { items } => {
             var out = "["
             for (var i = 0; i < len(items); i++) {
                 if (i > 0) { out += ", " }
@@ -1131,8 +1135,8 @@ fn _valueText(value: TomlValue, depth: i64 = 0) -> string {
             }
             return out + "]"
         },
-        TomlValue.Table { keys, values } => {
-            if (len(keys) != len(values)) { return "{}" }
+        Value.Table { keys, values } => {
+            _checkTable(keys, values)
             var out = "{"
             for (var i = 0; i < len(keys); i++) {
                 if (i > 0) { out += ", " }
@@ -1143,43 +1147,32 @@ fn _valueText(value: TomlValue, depth: i64 = 0) -> string {
     }
 }
 
-fn _tablePrefix(prefix: string, key: string) -> string {
-    if (len(prefix) == 0) { return key }
-    return prefix + "." + key
-}
-
-fn _arrayTableText(arr: TomlValue, prefix: string, depth: i64) -> string {
-    var out = ""
-    for (var i = 0; i < length(arr); i++) {
-        var value = at(arr, i)!
-        if (isTable(value)) {
-            out += "\n[["
-            out += prefix
-            out += "]]\n"
-            out += _tableText(value, prefix, depth + 1)
-        }
-    }
-    return out
-}
-
-fn _tableText(obj: TomlValue, prefix: string, depth: i64 = 0) -> string {
-    if (depth > TOML_MAX_DEPTH) { return "" }
-    match (obj) {
-        TomlValue.Table { keys, values } => {
-            if (len(keys) != len(values)) { return "" }
+fn _tableText(table: Value, prefix: string, depth: i64) throws(TomlError) -> string {
+    _checkDepth(depth)
+    match (table) {
+        Value.Table { keys, values } => {
+            _checkTable(keys, values)
             var out = ""
             var sections = ""
             for (var i = 0; i < len(keys); i++) {
-                const key = keys[i]
+                const name = _writeKey(keys[i])
                 const value = ref values[i]
-                if (isTable(value)) {
-                    const path = _tablePrefix(prefix, _writeKey(key))
+                const path = len(prefix) == 0 ? name : prefix + "." + name
+                if (_isTable(value)) {
                     sections += "\n[" + path + "]\n"
                     sections += _tableText(value, path, depth + 1)
                 } else if (_isArrayOfTables(value)) {
-                    sections += _arrayTableText(value, _tablePrefix(prefix, _writeKey(key)), depth)
+                    match (value) {
+                        Value.Array { items } => {
+                            for (item in items) {
+                                sections += "\n[[" + path + "]]\n"
+                                sections += _tableText(item, path, depth + 2)
+                            }
+                        },
+                        _ => {},
+                    }
                 } else {
-                    out += _writeKey(key) + " = " + _valueText(value) + "\n"
+                    out += name + " = " + _valueText(value, depth + 1) + "\n"
                 }
             }
             return out + sections
@@ -1188,55 +1181,39 @@ fn _tableText(obj: TomlValue, prefix: string, depth: i64 = 0) -> string {
     }
 }
 
-export fn stringify(value: TomlValue) -> string {
-    if (isTable(value)) { return _tableText(value, "") }
-    return _valueText(value)
+// ===== Paths =====
+
+fn _itemsOf(value: move Value) -> Array<Value> {
+    return match (value) { Value.Array { items } => items, _ => [] }
 }
 
-export fn parseFile(path: Path) throws(IoError | TomlError) -> TomlValue {
-    return parse(io.readFile(path))
+fn _valuesOf(value: move Value) -> Array<Value> {
+    return match (value) { Value.Table { keys, values } => values, _ => [] }
 }
 
-export fn writeFile(path: Path, value: TomlValue) throws(IoError) {
-    io.writeFile(path, stringify(value))
+// The place of a key that has a value, or -1.
+fn _keyIndex(keys: Array<string>, values: Array<Value>, key: string) -> i64 {
+    for (var i = 0; i < len(keys) && i < len(values); i++) {
+        if (keys[i] == key) { return i }
+    }
+    return -1
 }
 
-export fn newTable() -> TomlTable {
-    return TomlTable()
-}
-
-export fn newArray() -> TomlArray {
-    return TomlArray()
-}
-
-export fn tableSet(table: TomlTable, key: string, value: TomlValue) {
-    table.set(key, value)
-}
-
-export fn arrayPush(array: TomlArray, value: TomlValue) {
-    array.push(value)
-}
-
-export fn boolValue(value: bool) -> TomlValue { return TomlValue.Bool { value: value } }
-
-export fn intValue(value: i64) -> TomlValue { return TomlValue.Int { value: value } }
-
-export fn floatValue(value: f64) -> TomlValue { return TomlValue.Float { value: TomlFloat(value) } }
-
-export fn stringValue(value: string) -> TomlValue { return TomlValue.String { value: value } }
-
-export fn dateTimeValue(value: string) -> TomlValue { return TomlValue.DateTime { raw: value } }
-
-export fn arrayValue(value: TomlArray) -> TomlValue { return value.finish() }
-
-export fn tableValue(value: TomlTable) -> TomlValue { return value.finish() }
-
-export fn get(value: TomlValue, key: string) -> TomlValue? {
+// What `read` makes of the value at the rest of a path, or null if no value
+// stands there.
+fn _at<R>(value: Value, path: Array<string | i64>, read: fn(Value) -> R?, step: i64 = 0) -> R? {
+    if (step == len(path)) { return read(value) }
+    const part = path[step]
     match (value) {
-        TomlValue.Table { keys, values } => {
-            if (len(keys) != len(values)) { return null }
-            for (var i = 0; i < len(keys); i++) {
-                if (keys[i] == key) { return copy values[i] }
+        Value.Table { keys, values } => {
+            if (part is string) {
+                const at = _keyIndex(keys, values, part)
+                if (at >= 0) { return _at<R>(values[at], path, read, step + 1) }
+            }
+        },
+        Value.Array { items } => {
+            if (part is i64) {
+                if (part >= 0 && part < len(items)) { return _at<R>(items[part], path, read, step + 1) }
             }
         },
         _ => {},
@@ -1244,45 +1221,222 @@ export fn get(value: TomlValue, key: string) -> TomlValue? {
     return null
 }
 
-export fn at(value: TomlValue, index: i64) -> TomlValue? {
+fn _leads(value: Value, path: Array<string | i64>) -> bool {
+    return _at<bool>(value, path, (found: Value) => true) ?? false
+}
+
+// The first `count` parts of a path as a document would name them:
+// `servers[0].name`.
+fn _pathText(path: Array<string | i64>, count: i64? = null) -> string {
+    const end = count ?? len(path)
+    var out = ""
+    for (var i = 0; i < end; i++) {
+        const part = path[i]
+        if (part is string) { out += (i == 0 ? "" : ".") + _writeKey(part) }
+        else { out += "[${part}]" }
+    }
+    return out
+}
+
+// Whether the edit of a path has a container for every part. The last part may
+// be a new key, and for a removal also an element that is not there.
+fn _checkEdit(value: Value, path: Array<string | i64>, removes: bool = false, step: i64 = 0) throws(TomlPathError) {
+    if (len(path) == 0) { throw TomlPathError.NotFound { path: "" } }
+    if (step == len(path)) { return }
+    const part = path[step]
+    const last = step == len(path) - 1
     match (value) {
-        TomlValue.Array { items } => {
-            if (index >= 0 && index < len(items)) { return copy items[index] }
+        Value.Table { keys, values } => {
+            if (part is string) {
+                if (last) { return }
+                const at = _keyIndex(keys, values, part)
+                if (at < 0) { throw TomlPathError.NotFound { path: _pathText(path, step + 1) } }
+                _checkEdit(values[at], path, removes, step + 1)
+                return
+            }
+        },
+        Value.Array { items } => {
+            if (part is i64) {
+                if (last && removes) { return }
+                if (part < 0 || part >= len(items)) {
+                    throw TomlPathError.NotFound { path: _pathText(path, step + 1) }
+                }
+                _checkEdit(items[part], path, removes, step + 1)
+                return
+            }
         },
         _ => {},
     }
-    return null
+    throw TomlPathError.TypeMismatch { path: _pathText(path, step) }
 }
 
-export fn length(value: TomlValue) -> i64 {
-    return match (value) { TomlValue.Array { items } => len(items), _ => 0 }
+fn _nothing() -> Value { return Value.Bool { value: false } }
+
+// The container leaves its place for the edit, so that its elements stay where
+// they are.
+fn _writeAt(place: ref Value, path: Array<string | i64>, step: i64, value: move Value) {
+    if (step == len(path)) {
+        place = value
+        return
+    }
+    const part = path[step]
+    if (part is string) {
+        var keys = place.keys()
+        var values = _valuesOf(exchange(ref place, _nothing()))
+        const at = _keyIndex(keys, values, part)
+        if (at < 0) {
+            keys.push(part)
+            values.push(move value)
+        } else {
+            _writeAt(ref values[at], path, step + 1, move value)
+        }
+        place = Value.Table { keys: keys, values: values }
+    } else {
+        var items = _itemsOf(exchange(ref place, _nothing()))
+        _writeAt(ref items[part], path, step + 1, move value)
+        place = Value.Array { items: items }
+    }
 }
 
-export fn asBool(value: TomlValue) -> bool? {
-    match (value) { TomlValue.Bool { value: flag } => { return flag }, _ => {} }
-    return null
+fn _without<T>(items: ref Array<T>, at: i64) {
+    for (i in at..len(items) - 1) { items.swap(i, i + 1) }
+    items.pop()
 }
 
-export fn asInt(value: TomlValue) -> i64? {
-    match (value) { TomlValue.Int { value: number } => { return number }, _ => {} }
-    return null
+fn _removeAt(place: ref Value, path: Array<string | i64>, step: i64) {
+    const part = path[step]
+    const last = step == len(path) - 1
+    if (part is string) {
+        var keys = place.keys()
+        var values = _valuesOf(exchange(ref place, _nothing()))
+        const at = _keyIndex(keys, values, part)
+        if (last) {
+            _without(ref keys, at)
+            _without(ref values, at)
+        } else {
+            _removeAt(ref values[at], path, step + 1)
+        }
+        place = Value.Table { keys: keys, values: values }
+    } else {
+        var items = _itemsOf(exchange(ref place, _nothing()))
+        if (last) { _without(ref items, part) } else { _removeAt(ref items[part], path, step + 1) }
+        place = Value.Array { items: items }
+    }
 }
 
-export fn asFloat(value: TomlValue) -> f64? {
-    match (value) { TomlValue.Float { value: number } => { return number.value }, _ => {} }
-    return null
+// ===== Values of a chosen type =====
+
+@by_type
+nosuspend fn _readAs<T: Readable>(from: Value) -> T? { return null }
+
+@by_type(_readAs, bool)
+nosuspend fn _readBool(from: Value) -> bool? {
+    return match (from) { Value.Bool { value: flag } => flag, _ => null }
 }
 
-export fn asString(value: TomlValue) -> string? {
-    match (value) { TomlValue.String { value: content } => { return content }, _ => {} }
-    return null
+@by_type(_readAs, i64)
+nosuspend fn _readInt(from: Value) -> i64? {
+    return match (from) { Value.Int { value: number } => number, _ => null }
 }
 
-export fn asDateTime(value: TomlValue) -> TomlDateTime? {
-    match (value) { TomlValue.DateTime { raw } => { return TomlDateTime(raw) }, _ => {} }
-    return null
+@by_type(_readAs, f64)
+nosuspend fn _readFloat(from: Value) -> f64? {
+    return match (from) { Value.Float { value: number } => number.value, _ => null }
 }
 
-export fn isTable(value: TomlValue) -> bool {
-    return match (value) { TomlValue.Table { keys, values } => true, _ => false }
+@by_type(_readAs, string)
+nosuspend fn _readString(from: Value) -> string? {
+    return match (from) { Value.String { value: content } => content, _ => null }
+}
+
+@by_type(_readAs, DateTime)
+nosuspend fn _readDateTime(from: Value) -> DateTime? {
+    return match (from) { Value.DateTime { raw } => DateTime(raw), _ => null }
+}
+
+// TOML has no bytes of its own. They are an array of integers from 0 to 255.
+@by_type(_readAs, Array<u8>)
+nosuspend fn _readBytes(from: Value) -> Array<u8>? {
+    match (from) {
+        Value.Array { items } => {
+            var out: Array<u8> = []
+            for (item in items) {
+                const number = _readInt(item) ?? -1
+                if (number < 0 || number > 255) { return null }
+                out.push(number as u8)
+            }
+            return out
+        },
+        _ => { return null },
+    }
+}
+
+@by_type(_readAs, Array<Value>)
+nosuspend fn _readItems(from: Value) -> Array<Value>? {
+    return match (from) { Value.Array { items } => copy items, _ => null }
+}
+
+@by_type(_readAs, Value)
+nosuspend fn _readValue(from: Value) -> Value? { return copy from }
+
+// value - The TOML value of a plain one. An array becomes an array, and a map
+// a table.
+@by_type
+export nosuspend fn value<T: Writable>(from: T) -> Value { return _nothing() }
+
+@by_type(value, Value)
+nosuspend fn _fromValue(from: Value) -> Value { return copy from }
+
+@by_type(value, bool)
+nosuspend fn _fromBool(from: bool) -> Value { return Value.Bool { value: from } }
+
+@by_type(value, i64)
+nosuspend fn _fromI64(from: i64) -> Value { return Value.Int { value: from } }
+
+@by_type(value, i32)
+nosuspend fn _fromI32(from: i32) -> Value { return Value.Int { value: from as i64 } }
+
+@by_type(value, i16)
+nosuspend fn _fromI16(from: i16) -> Value { return Value.Int { value: from as i64 } }
+
+@by_type(value, i8)
+nosuspend fn _fromI8(from: i8) -> Value { return Value.Int { value: from as i64 } }
+
+@by_type(value, u32)
+nosuspend fn _fromU32(from: u32) -> Value { return Value.Int { value: from as i64 } }
+
+@by_type(value, u16)
+nosuspend fn _fromU16(from: u16) -> Value { return Value.Int { value: from as i64 } }
+
+@by_type(value, u8)
+nosuspend fn _fromU8(from: u8) -> Value { return Value.Int { value: from as i64 } }
+
+@by_type(value, f64)
+nosuspend fn _fromF64(from: f64) -> Value { return Value.Float { value: WrittenFloat(from) } }
+
+@by_type(value, f32)
+nosuspend fn _fromF32(from: f32) -> Value { return Value.Float { value: WrittenFloat(from as f64) } }
+
+@by_type(value, string)
+nosuspend fn _fromString(from: string) -> Value { return Value.String { value: from } }
+
+@by_type(value, DateTime)
+nosuspend fn _fromDateTime(from: DateTime) -> Value { return Value.DateTime { raw: from.raw } }
+
+@by_type(value, Array<Value>)
+nosuspend fn _fromItems(from: Array<Value>) -> Value { return Value.Array { items: copy from } }
+
+@by_type(value, Array<E>)
+nosuspend fn _fromArray<E: Writable>(from: Array<E>) -> Value {
+    var items: Array<Value> = []
+    for (item in from) { items.push(value<E>(item)) }
+    return Value.Array { items: items }
+}
+
+@by_type(value, Map<string, V>)
+nosuspend fn _fromMap<V: Writable>(from: Map<string, V>) -> Value {
+    const keys = from.keys()
+    var values: Array<Value> = []
+    for (key in keys) { values.push(value<V>(from[key])) }
+    return Value.Table { keys: keys, values: values }
 }

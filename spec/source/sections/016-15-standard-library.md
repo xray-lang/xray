@@ -49,7 +49,7 @@ order: 016
 | `net` | TCP / UDP / TLS socket + DNS | `listen` `dial` `accept` `readInto` `readBytes` `writeBytes` `copy` `copyBidirectional` `setDeadline` `lastError` `lookup` `TlsClientContext` `TlsServerContext` `NetConn` `NetListener` |
 | `http` | HTTP / HTTPS 客户端 + 服务端 + HTTP/2 | `request` `h2Request` `listen` `router` `routeHandler` `requestText` `responseText` `parseResponseText` |
 | `ws` | WebSocket | `connect` `serve` `send` `recv` `recvTimeout` `close` `parseFrame` `parseUrl` `parseUpgradeRequest` `clientHandshakeRequest` |
-| `url` | URL 解析与构造 | `URL` `QueryParams` `parse` `format` `parseQuery` `encode` `decode` |
+| `url` | URL 解析、查询参数与百分号编码 | `Url` `QueryParams` `encode` `encodeForm` `decode` `decodeForm` `decodeLossy` `decodeFormLossy` |
 
 > DNS 查询通过 `net.lookup(host)` 完成；没有独立的 `dns` 模块。
 
@@ -78,7 +78,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 | 模块 | 主题 |
 |--|--|
 | `yaml` | YAML |
-| `toml` | TOML |
+| `toml` | TOML，见 §15.16 |
 | `xml` | XML |
 | `csv` | CSV |
 | `base64` | Base64 编/解 |
@@ -148,6 +148,15 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 每次调用是一个批次，返回前所有回调都已结束。回调是同步的：不能挂起、抛错或启动任务。批次本身是挂起点（§10.4），因此不能在 `nosuspend` 函数、`parallel` 的回调和 `sys.Os*` 锁的回调里调用。
 
+一个批次的各项按次序分成块。`parallel.Options(workers, chunkSize)` 的两项分开决定：`workers` 是最多用几个执行单元，0 表示用全部；`chunkSize` 是每块几项，必须为正，否则抛出 `ParallelError.NonPositiveChunkSize`。
+
+- 省略 `chunkSize` 时，不超过 256 项的批次每项一块，更多项分成 256 块，`N % 256` 个靠前的块各多一项。指定 `chunkSize` 时，每块恰好这么多项，只有末块可以更少，块数没有上限。
+- 分块只取决于项数和 `chunkSize`，与执行单元的个数、机器和负载无关。
+- 一块由一个执行单元从头到尾依次执行，中间不插入别的块。空闲的执行单元继续领取尚未开始的块。
+- `reduce` 从每块的第一项开始依次合并，再从 `initial` 开始按块的次序合并各块的结果。`initial` 只用一次。因此结果只随项数和 `chunkSize` 变化，浮点数的舍入也是如此。空区间返回 `initial`。
+
+少数几项占去大部分时间时，减小 `chunkSize`。每项很短而项数很多时，默认的分块已经合适。
+
 - 调用者有待处理的取消请求时，批次停止开始新的回调，等已经开始的回调结束，然后开始取消展开。停止的时机属于实现，与区间的长度无关。空批次也检查一次。所有回调都已完成的批次照常返回，不因为之后才到的请求改变结果。
 - 回调里的 `Task.isCancelled()` 说的是等待批次的任务，与执行回调的线程无关。耗时长的回调可以据此提前结束。
 - 批次被取消后，`mapInto` 的输出数组为空，`Plan` 可以继续使用。
@@ -193,6 +202,45 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 `"std/path/posix"` 和 `"std/path/windows"` 提供 `PosixPath` 和 `WindowsPath`，规则固定，与宿主无关，方法与 `Path` 相同，另有固定的 `sep`、`delimiter` 常量。它们不能隐式传给 IO。它们没有当前目录，所以是 `resolve(base)`：`base` 必须是绝对路径，结果可空；Windows 上需要另一个盘的当前目录时为 null。普通 Windows 路径识别两种分隔符；verbatim 前缀只认反斜杠，device 前缀两种都认；这两类前缀的 `normalize` 保持原文。残缺的 UNC、share 或保留前缀不是绝对路径。
 
 `"std/path/logical"` 的 `LogicalPath` 是与平台无关的相对组件序列，只能由 `LogicalPath.from(raw)` 得到。空串合法；根、空组件、`.`、`..`、反斜杠和 NUL 得到 null；冒号可以出现。`join(...parts)` 以空值为单位元。`toNative(root)` 把它接到宿主绝对路径 `root` 下，逐个检查宿主能否表示这些组件，不能时为 null，不改字符。Windows 拒绝 drive 和 ADS 注入、禁用字符、结尾的点或空格，以及保留设备名。它不检查文件是否存在，不证明符号链接、junction 或重命名之后仍在 `root` 内，不是沙箱。
+
+### 15.15 URL
+
+`Url` 是一个 URL 或相对引用的不可变值，按 RFC 3986 拆开，实现 `Sendable`、`Hashable` 和 `Stringable`，只能由 `Url.parse(text)` 得到。各部分在解析时已经存好，是 `const` 字段：
+
+| 字段 | 内容 |
+|---|---|
+| `scheme` | 小写，不含冒号；相对引用没有，为空串 |
+| `username`、`password` | 原文，没写时为 null。`http://@h/` 的 `username` 是空串 |
+| `host` | 小写，IP 字面量保留方括号；没有主机部分时为空串 |
+| `port` | `i64?`，没写或只写了冒号时为 null |
+| `path` | 原文；有主机部分时至少是 `/` |
+| `query`、`fragment` | 原文，不含 `?` 和 `#`；没有时为 null，与空串不同 |
+
+`//` 之后才是主机部分，所以 `mailto:x@y`、`urn:a:b` 和相对引用的 `path` 就是 scheme 之后的全部文本。`toString()` 的文本读回后得到相等的 `Url`；`equals` 等同于比较这份文本，`hash` 与它一致。端口写成十进制数，空的用户名、查询和片段都保留。
+
+`withPath`、`withQuery`、`withFragment` 给出换了一个部分的新值，后两个传 null 表示去掉。会结束这个部分的字符和控制字符写成百分号转义，其余照原样，所以换上的文本不会漏进别的部分。`resolve(relative)` 按 RFC 3986 §5.2 把引用接到这个 URL 上，并去掉点段。`origin()` 是 scheme、主机和端口，没有主机部分时为空串。
+
+`params()` 按表单编码读出 `query`，每次给出一份新的 `QueryParams`。`QueryParams` 保持顺序，允许重名和空名：`get`、`getAll`、`hasKey`、`set`、`add`、`delete`、`entries`、`len`，`toString()` 写回表单编码。`QueryParams.parse(text)` 读单独的查询文本，开头的一个 `?` 会跳过。
+
+`Url.parse`、`resolve`、`params`、`QueryParams.parse`、`decode` 和 `decodeForm` 遇到错误抛 `UrlError`，带 UTF-8 字节偏移，从各自读的那段文本开头算起。`decodeLossy`、`decodeFormLossy` 不报错：不合法的转义保持原文，不是 UTF-8 的字节变成 U+FFFD。`encodeForm`、`decodeForm` 用 `+` 表示空格，`encode`、`decode` 不用。
+### 15.16 TOML
+
+`toml.parse(text)` 按 TOML 1.0 读出一份文档，遇到第一处错误就抛 `TomlError.At { problem, line, column, message }`；行和列从 1 数，列按字符数。`toml.parseReport(text)` 不抛错：`Report` 的 `value` 是已接受的语句，`diagnostics` 是全部错误，字段与 `TomlError.At` 相同。
+
+文档是一个 `toml.Value`，它的变体是 `Bool`、`Int`、`Float`、`String`、`DateTime`、`Array` 和 `Table`。路径从这个值开始指明其中一个值，字符串选表的键，整数选数组的元素：
+
+| 方法 | 结果 |
+|---|---|
+| `read<T>(...path)` | 该处的值；没有或是别的类型时为 null，不做换算 |
+| `require<T>(...path)` | 同上，但抛 `TomlPathError.NotFound` 或 `TypeMismatch`，带路径文本，如 `server."a b"[0]` |
+| `hasPath(...path)` | 该处是否有值 |
+| `write(path, value)` | 替换该处的值；表里没有的键加在末尾。前面各段必须存在 |
+| `remove(...path)` | 去掉该处的值，返回原来有没有 |
+| `keys()` | 表的键，按文档顺序；其余值为空数组 |
+
+`T` 是 `bool`、`i64`、`f64`、`string`、`toml.DateTime`、`Array<u8>`（0 到 255 的整数数组）、`Array<toml.Value>` 或 `toml.Value`，写别的类型是编译错误。泛型函数写 `T: toml.Readable` 可以转交这个类型。`read` 和 `require` 不带路径时读这个值自己。`write` 和 `remove` 的接收者须是可写的位置，不影响共享同一份内容的其他值；空路径、越界的元素和缺少的中间段是 `NotFound`，中间段不是容器是 `TypeMismatch`。
+
+`toml.value(x)` 从普通值得到 `toml.Value`：`bool`、除 `u64` 外的数、`string`、`toml.DateTime`、`toml.Value`，以及它们的 `Array` 和 `Map<string, …>`，对应的约束是 `toml.Writable`。`toml.stringify(value)` 把一个表写成文档，读回后得到同样的值，只是子表排在普通键之后；写不出这样的文档时抛 `TomlError`，行列都是 0。`toml.DateTime` 和 `toml.WrittenFloat` 保留文档里的写法。本模块不读写文件，写 `toml.parse(io.readFile(path))`。
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -241,7 +289,7 @@ Only `exists`, `isFile`, `isDir` and `isSymlink` answer with a bool, which is `f
 | `net` | TCP / UDP / TLS sockets + DNS | `listen` `dial` `accept` `readInto` `readBytes` `writeBytes` `copy` `copyBidirectional` `setDeadline` `lastError` `lookup` `TlsClientContext` `TlsServerContext` `NetConn` `NetListener` |
 | `http` | HTTP / HTTPS client + server + HTTP/2 | `request` `h2Request` `listen` `router` `routeHandler` `requestText` `responseText` `parseResponseText` |
 | `ws` | WebSocket | `connect` `serve` `send` `recv` `recvTimeout` `close` `parseFrame` `parseUrl` `parseUpgradeRequest` `clientHandshakeRequest` |
-| `url` | URL parsing and construction | `URL` `QueryParams` `parse` `format` `parseQuery` `encode` `decode` |
+| `url` | URL parsing, query parameters and percent encoding | `Url` `QueryParams` `encode` `encodeForm` `decode` `decodeForm` `decodeLossy` `decodeFormLossy` |
 
 > DNS lookups go through `net.lookup(host)`; there is no standalone `dns` module.
 
@@ -270,7 +318,7 @@ If you handle the upgrade yourself, pass any frame bytes already read as the fin
 | Module | Topic |
 |--|--|
 | `yaml` | YAML |
-| `toml` | TOML |
+| `toml` | TOML, see §15.16 |
 | `xml` | XML |
 | `csv` | CSV |
 | `base64` | Base64 encode / decode |
@@ -340,6 +388,15 @@ Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` 
 
 Each call is one batch, and every callback has ended when it returns. A callback is synchronous: it cannot suspend, throw or start tasks. The batch itself is a suspension point (§10.4), so a `nosuspend` function, a callback of `parallel` and a callback of a `sys.Os*` lock cannot make one.
 
+The items of a batch form blocks in their order. The two parts of `parallel.Options(workers, chunkSize)` decide separate things: `workers` is the most lanes to use, where 0 means all of them; `chunkSize` is how many items form a block, and a size that is not positive throws `ParallelError.NonPositiveChunkSize`.
+
+- Without a `chunkSize`, up to 256 items are blocks of their own. More items form 256 blocks, the first `N % 256` of them one item longer. With a `chunkSize`, every block has exactly that many items and only the last one may have fewer, and there is no limit on the number of blocks.
+- The blocks depend on the number of items and on `chunkSize` alone, not on the number of lanes, the machine or the load.
+- One lane runs a block from its first item to its last with no other block between them. A free lane goes on with a block that has not started.
+- `reduce` folds each block from its first item and then folds the block results into `initial` in the order of the blocks. `initial` is used once. The result therefore varies only with the number of items and `chunkSize`, and so does the rounding of floating-point numbers. An empty range gives `initial`.
+
+Use a smaller `chunkSize` when a few items take most of the time. The default suits many short items.
+
 - Once the caller has a pending cancellation request, the batch stops starting callbacks, waits for the ones that have started and then starts cancellation unwinding. When it stops is an implementation property and does not depend on the length of the range. An empty batch checks once too. A batch whose callbacks have all ended returns as usual; a later request does not change its result.
 - `Task.isCancelled()` in a callback is about the task that waits for the batch, whichever thread runs the callback. A long callback may end early on that account.
 - After a cancelled batch, the output of `mapInto` is empty and a `Plan` can be used again.
@@ -385,4 +442,43 @@ Their functionality has either moved into other modules (see the per-section not
 `"std/path/posix"` and `"std/path/windows"` have `PosixPath` and `WindowsPath`, whose rules are fixed and do not depend on the host. Their methods are those of `Path`, and the modules also export fixed `sep` and `delimiter` constants. There is no implicit conversion for IO. They have no current directory, so they have `resolve(base)`: `base` must be absolute and the result is nullable, for example when a Windows path needs the current directory of another drive. Ordinary Windows paths accept both separators; verbatim scans only backslash, while device paths scan both, and `normalize` keeps the text of both. Incomplete UNC, share and reserved prefixes are not absolute.
 
 A `LogicalPath` of `"std/path/logical"` is a relative sequence of components that does not depend on the platform. Only `LogicalPath.from(raw)` makes one. Empty input is legal; roots, empty components, `.`, `..`, backslash and NUL give null; a colon is permitted. The empty value is the identity of `join(...parts)`. `toNative(root)` puts it below the absolute host path `root`, and gives null when the host cannot represent a component; it substitutes no character. Windows refuses drive and ADS injection, forbidden characters, a trailing dot or space and reserved device names. Mapping does not check existence, does not establish containment through symlinks, junctions or renames, and is not a sandbox.
+
+### 15.15 URL
+
+A `Url` is the immutable value of a URL or a relative reference, split by RFC 3986. It implements `Sendable`, `Hashable` and `Stringable`, and only `Url.parse(text)` makes one. Its parts are `const` fields that parsing has already stored:
+
+| Field | Content |
+|---|---|
+| `scheme` | In lower case, without the colon; empty in a relative reference |
+| `username`, `password` | As written, null when absent. `http://@h/` has an empty `username` |
+| `host` | In lower case; an IP literal keeps its brackets; empty without an authority |
+| `port` | `i64?`, null when absent or when only the colon is there |
+| `path` | As written; at least `/` after an authority |
+| `query`, `fragment` | As written, without `?` and `#`; null when absent, which differs from empty text |
+
+An authority follows `//` only, so the `path` of `mailto:x@y`, of `urn:a:b` and of a relative reference is all the text after the scheme. The text of `toString()` reads back as an equal `Url`; `equals` agrees with comparing that text, and `hash` agrees with it. The port is written as a decimal number, and an empty user name, query or fragment stays.
+
+`withPath`, `withQuery` and `withFragment` give a new value with another part, and null removes a query or a fragment. A character that would end the part, and a control character, is written as a percent escape and the rest stays as it is, so the text cannot reach into another part. `resolve(relative)` resolves a reference against this URL by RFC 3986 §5.2 and removes dot segments. `origin()` is the scheme, the host and the port, and empty text without an authority.
+
+`params()` reads the `query` as form encoding and gives a new `QueryParams` each time. `QueryParams` keeps the order and allows repeated and empty names: `get`, `getAll`, `hasKey`, `set`, `add`, `delete`, `entries` and `len`; `toString()` writes the form encoding. `QueryParams.parse(text)` reads a query on its own and skips one leading `?`.
+
+`Url.parse`, `resolve`, `params`, `QueryParams.parse`, `decode` and `decodeForm` throw a `UrlError` with an offset in UTF-8 bytes from the start of the text that each of them reads. `decodeLossy` and `decodeFormLossy` report nothing: a malformed escape stays as it is, and bytes that are not UTF-8 become U+FFFD. `encodeForm` and `decodeForm` use `+` for a space, `encode` and `decode` do not.
+### 15.16 TOML
+
+`toml.parse(text)` reads a document by TOML 1.0 and throws `TomlError.At { problem, line, column, message }` for its first mistake. Lines and columns count from 1, columns in characters. `toml.parseReport(text)` does not throw: the `value` of its `Report` holds the accepted statements, and `diagnostics` every mistake with the fields of `TomlError.At`.
+
+A document is a `toml.Value`, whose variants are `Bool`, `Int`, `Float`, `String`, `DateTime`, `Array` and `Table`. A path starts at that value and names one inside it. A string selects a key of a table, and an integer an element of an array:
+
+| Method | Result |
+|---|---|
+| `read<T>(...path)` | The value there; null if there is none or it has another type. Nothing is converted |
+| `require<T>(...path)` | The same, but throws `TomlPathError.NotFound` or `TypeMismatch` with the text of the path, such as `server."a b"[0]` |
+| `hasPath(...path)` | Whether a value is there |
+| `write(path, value)` | Replaces the value there; a key that the table does not have goes to its end. Every earlier part has to exist |
+| `remove(...path)` | Takes the value out, and tells whether there was one |
+| `keys()` | The keys of a table in the order of the document; an empty array for another value |
+
+`T` is `bool`, `i64`, `f64`, `string`, `toml.DateTime`, `Array<u8>` (an array of integers from 0 to 255), `Array<toml.Value>` or `toml.Value`, and another type is a compile error. A generic function passes its type on with `T: toml.Readable`. Without a path `read` and `require` read the value itself. The receiver of `write` and `remove` is a writable place, and other values that share its content do not change. An empty path, an element out of range and a missing earlier part are `NotFound`; an earlier part that is no container is a `TypeMismatch`.
+
+`toml.value(x)` makes a `toml.Value` from a plain value: `bool`, a number except `u64`, `string`, `toml.DateTime`, `toml.Value`, and an `Array` or a `Map<string, …>` of these. Its constraint is `toml.Writable`. `toml.stringify(value)` writes a table as a document that reads back as the same value, except that tables come after the plain keys. It throws a `TomlError` at line and column 0 when there is no such document. A `toml.DateTime` and a `toml.WrittenFloat` keep the spelling of the document. The module reads and writes no files: write `toml.parse(io.readFile(path))`.
 <!-- /xr-spec:en -->

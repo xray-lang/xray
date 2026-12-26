@@ -382,8 +382,8 @@ static void unsupported_terminators(const char *programs) {
 
 static void class_layout_sources(void) {
     XrLirLowered output = lower_text(
-        "class Box<T>{value:T; init(value:move T){this.value=value}}\n"
-        "class Pair<A,B>{first:A;second:B;init(a:move A,b:move B){this.first=a;this.second=b}}\n"
+        "class Box<T>{value:T; init(value:move T){this.value=move value}}\n"
+        "class Pair<A,B>{first:A;second:B;init(a:move A,b:move B){this.first=move a;this.second=move b}}\n"
         "var number=Box(42)\nvar word=Box(\"hello\")\nvar pair=Pair(\"year\",2026)\n"
         "print(number.value)\nprint(word.value)\nprint(pair.first)\nprint(pair.second)\n");
     XrLirStateLayout state = {0};
@@ -1733,7 +1733,7 @@ static void class_method_evaluation_control(void) {
     SourceFixture f = source_fixture(
         "class Probe{n:i64;init(n:i64){this.n=n} method()->i64{return this.n}}\n"
         "fn read(v:Probe)->i64{return v.method()}\n"
-        "fn make<T>()->i64{return comptime {const v:Array<T>=[];len(v)+42}}\n"
+        "fn make<T:Copyable>()->i64{return comptime {const v:Array<T>=[];len(v)+42}}\n"
         "export fn run()->i64{return make<i8>()+make<string>()-42+read(Probe(40))}\n"
         "print(run())\n");
     const XrXirConstruction *original = f.source.checked->construction;

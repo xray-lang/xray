@@ -15,15 +15,15 @@ export fn pack(left: string, first: i64, last: i64, right: string) -> string {
     print(first, last, left, right)
     return tag(left + right)
 }
-export fn identity<T>(value: T) -> T {
+export fn identity<T: Copyable>(value: T) -> T {
     const copied = copy value
     return copied
 }
-fn requireSendable<T:Sendable>(value:T) -> T { return identity<T>(value) }
-export fn forward<T:Sendable>(value:T) -> T { return requireSendable<T>(value) }
-export fn first<T,U>(left:T,right:U)->T { return copy left }
+fn requireSendable<T:Sendable & Copyable>(value:T) -> T { return identity<T>(value) }
+export fn forward<T:Sendable & Copyable>(value:T) -> T { return requireSendable<T>(value) }
+export fn first<T: Copyable,U>(left:T,right:U)->T { return copy left }
 
-export fn pause<T>(value:T)->T { Task.yieldNow(); return copy value }
+export fn pause<T: Copyable>(value:T)->T { Task.yieldNow(); return copy value }
 
 export fn invoke<A,B>(callback:fn(A)->B,value:A)->B { return callback(value) }
 export fn keep<A,B>(callback: escaping fn(A)->B)->fn(A)->B {
@@ -34,7 +34,7 @@ export fn nested<A,B>(transform: escaping fn(escaping fn(A)->B)->fn(A)->B,callba
     const apply = invoke<fn(A)->B,fn(A)->B>
     return apply(transform, callback)
 }
-export fn frozen<T:Sendable>(value:T)->fn()->T {
+export fn frozen<T:Sendable & Copyable>(value:T)->fn()->T {
     var stored = copy value
     const read = fn()->T { Task.yieldNow(); return requireSendable<T>(stored) }
     stored = copy value
@@ -74,11 +74,11 @@ export struct Complete {
 }
 export struct GenericRecord<T> { value:T }
 
-export struct GenericDefault<T> { value:T; identity:fn(T)->T=fn(x:T)->T{return copy x}; label:string="generic" }
-export struct GenericEmpty<T>{identity:fn(T)->T=fn(x:T)->T{return copy x};count:i64}
-export struct GenericNested<T>{inner:GenericEmpty<T>}
+export struct GenericDefault<T: Copyable> { value:T; identity:fn(T)->T=fn(x:T)->T{return copy x}; label:string="generic" }
+export struct GenericEmpty<T: Copyable>{identity:fn(T)->T=fn(x:T)->T{return copy x};count:i64}
+export struct GenericNested<T: Copyable>{inner:GenericEmpty<T>}
 
-export struct ReadBox<T> {
+export struct ReadBox<T: Copyable> {
     value:T
     private fetch()->T{return copy this.value}
     protected relay(other:ReadBox<T>)->T{return other.fetch()}
@@ -89,7 +89,7 @@ export struct ReadBox<T> {
 }
 export struct MethodSecret { private hidden:i64=97; private fetch()->i64{return this.hidden}; get()->i64{return this.fetch()} }
 
-export struct Construct<T> {
+export struct Construct<T: Copyable> {
     private const value:T
     copy:T
     const label:string
@@ -145,8 +145,8 @@ export fn argumentExplicit()->string { return argumentStep("explicit",1) }
 fn argumentDefault()->string { Task.yieldNow(); return argumentStep("default",2) }
 export fn argumentCall(first:string,second:string=argumentDefault())->string { return first+second }
 export fn argumentCount()->i64 { return argumentOrder.load() }
-export fn argumentIdentity<T>(value:T,identity:fn(T)->T=fn(item:T)->T { return copy item })->T { return identity(value) }
-export struct ArgumentBox<T> {
+export fn argumentIdentity<T: Copyable>(value:T,identity:fn(T)->T=fn(item:T)->T { return copy item })->T { return identity(value) }
+export struct ArgumentBox<T: Copyable> {
     const value:T
     const label:string
     init(value,label:string=argumentDefault()) { this.value=copy value; this.label=label }
@@ -165,7 +165,7 @@ export fn argumentFailure(first:string,second:i64=argumentFault())->i64 {
     return second
 }
 
-export struct StaticFactory<T> {
+export struct StaticFactory<T: Copyable> {
     const value:T
     private init(value) { this.value=copy value }
     static failure(first:string, second:i64=argumentFault())->i64 {
@@ -181,35 +181,35 @@ export struct StaticFactory<T> {
 
 export struct MethodBox<T> {
     value:T
-    private hidden<U>(value:U)->U { return copy value }
-    bound<U>()->fn(U)->U { return this.hidden<U> }
-    map<U>(value:U, transform:fn(T,U)->U=fn(outer:T,item:U)->U { return copy item })->U {
+    private hidden<U: Copyable>(value:U)->U { return copy value }
+    bound<U: Copyable>()->fn(U)->U { return this.hidden<U> }
+    map<U: Copyable>(value:U, transform:fn(T,U)->U=fn(outer:T,item:U)->U { return copy item })->U {
         return transform(this.value,value)
     }
-    static choose<U>(outer:T,value:U)->U { return copy value }
+    static choose<U: Copyable>(outer:T,value:U)->U { return copy value }
 }
 
 export enum Event<T:Sendable> { Empty, Data { value:T, label:string } }
 fn raiseError<E:Error>(error:E) throws(E)->i64 { throw copy error }
 fn eraseError<E:Error>(error:E)->Error { return copy error }
-export fn failEvent<T:Sendable>(value:T) throws(Error)->i64 {
+export fn failEvent<T:Sendable & Copyable>(value:T) throws(Error)->i64 {
     const error:Error=eraseError<Event<T>>(Event<T>.Data { value:copy value, label:"owned" })
     Task.yieldNow()
     return raiseError<Error>(eraseError<Error>(error))
 }
-export fn event<T:Sendable>(v:T)->Event<T> { return Event<T>.Data { label:"owned", value:copy v } }
-export fn eventValue<T:Sendable>(v:Event<T>,fallback:T)->T {
+export fn event<T:Sendable & Copyable>(v:T)->Event<T> { return Event<T>.Data { label:"owned", value:copy v } }
+export fn eventValue<T:Sendable & Copyable>(v:Event<T>,fallback:T)->T {
     return match(v) { Event.Data { value } => copy value, Event.Empty => copy fallback, }
 }
 
-fn conditionalIdentity<T:Sendable>(value:T)->T { return copy value }
-export struct ConditionalBox<T> {
+fn conditionalIdentity<T:Sendable & Copyable>(value:T)->T { return copy value }
+export struct ConditionalBox<T: Copyable> {
     value:T
     checked()->T where T:Sendable { return conditionalIdentity<T>(this.value) }
     captured()->fn()->T where T:Sendable {
         return fn()->T { return conditionalIdentity<T>(this.value) }
     }
-    static forward<U>(value:U,transform:fn(U)->U=fn(item:U)->U{return conditionalIdentity<U>(item)})->U where T:Sendable,U:Sendable {
+    static forward<U: Copyable>(value:U,transform:fn(U)->U=fn(item:U)->U{return conditionalIdentity<U>(item)})->U where T:Sendable,U:Sendable {
         return transform(value)
     }
     raise() throws(T)->i64 where T:Error { throw copy this.value }

@@ -34,8 +34,8 @@ static bool source_requirement_helper_body(SourceContext *ctx, SourceNode *site,
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         arguments[p] = (SourceValue){.id=p,.type=function->parameters[p],.place={0}};
     }
-    XrXirInstruction call = {XR_XIR_CALL_REQUIREMENT,function->result,{0},
-        {request->selected.application.declaration,request->selected.member},0,{0}};
+    XrXirInstruction call = {XR_XIR_CALL_REQUIREMENT,function->result,{0},{0},
+        xr_xir_requirement(request->selected.application.declaration,request->selected.member),{0}};
     SourceValue result;
     if (!source_type_arguments(ctx,site,request->substitution.types,
             request->substitution.count,&call) ||

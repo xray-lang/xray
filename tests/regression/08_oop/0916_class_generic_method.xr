@@ -5,7 +5,7 @@
 
 class Cell<T> {
     value: T
-    init(value: move T) { this.value = value }
+    init(value: move T) { this.value = move value }
     map<U>(f: fn(T) -> U) -> Cell<U> { return Cell<U>(f(this.value)) }
     with<U>(other: U) -> string { return "${this.value}|${other}" }
 }

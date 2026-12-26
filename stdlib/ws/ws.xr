@@ -10,7 +10,7 @@ import base64
 import net
 import { DialOptions, NetConn, NetError, NetListener } from net
 import time
-import { parse as parseLocator } from url
+import { Url } from url
 
 const _GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 const _OP_CONTINUATION = 0
@@ -500,29 +500,21 @@ export fn parseUpgradeResponse(
 // no meaning in one, and userinfo is refused rather than dropped.
 export fn parseUrl(url: string) -> WsUrl? {
     if (!_visible(url) || url.indexOf("#") >= 0) { return null }
-    const parsed = try? parseLocator(url)
+    const parsed = try? Url.parse(url)
     if (parsed == null) { return null }
     const parts = parsed!
 
-    const secure = parts.protocol == "wss:"
-    if (!secure && parts.protocol != "ws:") { return null }
-    // Without the two slashes the text has no authority.
-    if (!url.slice(len(parts.protocol)).startsWith("//") || parts.hasUserinfo) { return null }
+    const secure = parts.scheme == "wss"
+    if ((!secure && parts.scheme != "ws") || parts.username != null) { return null }
 
-    var host = parts.hostname
+    var host = parts.host
     const literal = host.startsWith("[")
     if (literal) { host = host.slice(1, len(host) - 1) }
     if (!_validHost(host) || (!literal && host.indexOf(":") >= 0)) { return null }
 
-    var port = secure ? 443 : 80
-    if (len(parts.port) > 0) {
-        // The URL parser has already bounded the decimal digits by 65535.
-        port = 0
-        const digits = parts.port
-        for (digit in digits.runes()) { port = port * 10 + (digit.toUInt32() as i64) - 48 }
-        if (port == 0) { return null }
-    }
-    return WsUrl(secure, host, port, parts.pathname + parts.search)
+    const port = parts.port ?? (secure ? 443 : 80)
+    if (port == 0) { return null }
+    return WsUrl(secure, host, port, parts.query == null ? parts.path : "${parts.path}?${parts.query!}")
 }
 
 export fn isValidCloseCode(code: i64) -> bool {
@@ -599,7 +591,7 @@ fn _decodeFrame(buffer: Array<u8>, start: i64, span: i64) -> ParsedFrame {
         if (masked) { b = b ^ (raw[maskStart + (i % 4)] as i64) }
         payload[i] = b as u8
     }
-    return ParsedFrame((first & 128) != 0, (first & 64) != 0, first & 15, masked, payload, span)
+    return ParsedFrame((first & 128) != 0, (first & 64) != 0, first & 15, masked, move payload, span)
 }
 
 // One final frame. A control opcode limits the payload to 125 bytes.
@@ -781,6 +773,13 @@ fn _frameSpan(buffer: Array<u8>, start: i64, expectMasked: bool, enforceMask: bo
     return offset + payloadLen
 }
 
+// A message that takes the bytes read from the peer without copying them.
+fn _received(bytes: move Array<u8>, binary: bool) -> WsMessage {
+    const message = WsMessage(null, binary)
+    message.data = move bytes
+    return message
+}
+
 // A WebSocket connection. Wraps a net connection plus the read buffer and the
 // fragmentation and close state needed to reassemble messages.
 export final class WsConn {
@@ -950,7 +949,7 @@ export final class WsConn {
                     if (!binary && !_isValidUtf8(whole)) {
                         return this._fail(_WS_CLOSE_INVALID_DATA, "invalid utf8")
                     }
-                    return WsMessage(whole, binary, null)
+                    return _received(move whole, binary)
                 }
                 continue
             }
@@ -967,7 +966,7 @@ export final class WsConn {
             if (!binary && !_isValidUtf8(payload)) {
                 return this._fail(_WS_CLOSE_INVALID_DATA, "invalid utf8")
             }
-            return WsMessage(payload, binary, null)
+            return _received(move payload, binary)
         }
         return null
     }

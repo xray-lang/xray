@@ -13,8 +13,10 @@ static bool source_escape_prepare(SourceContext *ctx) {
         for (uint32_t p = 0; p < physical; ++p) names[p] = source_physical_name(ctx, f, p);
         for (uint32_t c = 0; lent && c < body->root_capture_count && c < physical; ++c) {
             const XrXirType type = ctx->functions[f].parameters[c];
-            lent[c] = source_lent_type(&ctx->types, xr_xir_type_is_cell(&ctx->types, type) ?
-                xr_xir_cell_element(&ctx->types, type) : type, body->root_capture_lent[c]);
+            const XrXirType held = xr_xir_type_is_cell(&ctx->types, type) ? xr_xir_cell_element(&ctx->types, type) : type;
+            const SourceLent part = body->root_capture_lent[c];
+            lent[c] = source_lent_type(&ctx->types, held, part) || (part == SOURCE_LENT_WHOLE &&
+                xr_xir_type_inline_bytes(&ctx->types, held) > XR_XIR_COPY_BYTES);
         }
         declarations[f] = (XrXirEscapeDeclaration){names, lent};
     }

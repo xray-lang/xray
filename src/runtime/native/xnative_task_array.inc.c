@@ -219,6 +219,21 @@ XRAY_API XrtManagedStatus xrt_native_task_array_create_checked(
     if (status != XRT_MANAGED_OK) xrt_managed_abort(&pending);
     return status;
 }
+XR_FUNCDEF bool xrt_task_array_owner(const XrtManagedHeader *owner) { return task_array_domain(owner) != NULL; }
+XR_FUNCDEF XrtManagedStatus xrt_task_array_copy_create(const XrtManagedHeader *owner, XrtManagedHeader **empty) {
+    XrtScheduler *s = xrt_execution_tasks();
+    const XrtArrayBacking *source = task_array_backing(s,owner);
+    XRT_PROVEN(source && empty && !*empty, "a repeated Task Array belongs to its scheduler");
+    XrtManagedPending pending = {0};
+    XrtManagedStatus status = xrt_managed_prepare(task_array_domain(owner)->ops,
+        sizeof(*source) + source->capacity * sizeof(XrtTaskHandle), &pending);
+    if (status != XRT_MANAGED_OK) return status;
+    for (size_t i=0; i<source->length && status==XRT_MANAGED_OK; ++i)
+        status=task_array_append_row(s,(XrtArrayBacking *)pending.value,task_array_row(source,i));
+    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending,empty);
+    if (status != XRT_MANAGED_OK) xrt_managed_abort(&pending);
+    return status;
+}
 typedef struct TaskArrayEdit {
     XrtScheduler *scheduler;
     const XrtArrayBacking *source;

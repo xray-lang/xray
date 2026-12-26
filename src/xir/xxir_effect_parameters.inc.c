@@ -64,7 +64,7 @@ static XrXirStatus effect_parameters_current(const XrXirCompileContext *work,
                 continue;
             }
             if (binding->family==XR_XIR_EFFECT_BINDING_REQUIREMENT) {
-                if (call->op!=XR_XIR_CALL_REQUIREMENT) return XR_XIR_BAD_STRUCTURE;
+                if (!xr_xir_op_is_requirement(call->op)) return XR_XIR_BAD_STRUCTURE;
                 continue;
             }
             const XrXirFunctionEffectContract *callee = &effect_contracts_read(effects)[call->immediate];

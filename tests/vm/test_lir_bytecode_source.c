@@ -828,8 +828,8 @@ static void owner_call_kinds(void) {
  * also passes its Array to another call, so its formal is not a landing formal. */
 static void owner_transfers(void) {
     XrRbcProgram *program = callable(
-        "fn touch(a:Array<i64>,i:i64)->Array<i64> {\n"
-        "    var b=copy a\n"
+        "fn touch(a:move Array<i64>,i:i64)->Array<i64> {\n"
+        "    var b=move a\n"
         "    b[i]=b[i]+1+total(b,\"\")-total(b,\"\")\n"
         "    return b\n"
         "}\n"
@@ -858,7 +858,7 @@ static void owner_transfers(void) {
         "    var a:Array<i64>=[1,2,3,4]\n"
         "    var r=0\n"
         "    while (r<n) {\n"
-        "        a=touch(a,r%4)\n"
+        "        a=touch(move a,r%4)\n"
         "        r=r+1\n"
         "    }\n"
         "    const s=grow(n)\n"
@@ -986,15 +986,15 @@ static void held_view_parallel_copy(void) {
     xr_rbc_program_destroy(program);
 }
 
-/* A consumed formal that is only held, updated or appended to and returned
- * lives in its caller's result landing: the body has no adopt word and
+/* A formal the function owns that is only held, updated or appended to and
+ * returned lives in its caller's result landing: the body has no adopt word and
  * returns nothing.
  * The caller either shares the slot or first moves the argument there; a
  * shared Array still copies on write and a full one still grows. */
 static void landing_formals(void) {
     XrRbcProgram *program = callable(
-        "fn bump(a:Array<i64>,i:i64)->Array<i64> {\n"
-        "    var b=copy a\n"
+        "fn bump(a:move Array<i64>,i:i64)->Array<i64> {\n"
+        "    var b=move a\n"
         "    b[i]=b[i]+1\n"
         "    b.push(i)\n"
         "    return b\n"
@@ -1003,12 +1003,12 @@ static void landing_formals(void) {
         "    var a:Array<i64>=[1,2,3,4]\n"
         "    var r=0\n"
         "    while (r<n) {\n"
-        "        a=bump(a,r%4)\n"
+        "        a=bump(move a,r%4)\n"
         "        r=r+1\n"
         "    }\n"
         "    const keep=a\n"
-        "    const c=bump(a,0)\n"
-        "    const d=bump(c,1)\n"
+        "    var c=bump(move a,0)\n"
+        "    const d=bump(move c,1)\n"
         "    return len(d)*10000+d[0]*1000+d[1]*100+keep[0]*10+len(keep)-n\n"
         "}\nrun(3)\n");
     const XrRbcModule *module = xr_rbc_program_view(program);
@@ -1021,7 +1021,7 @@ static void landing_formals(void) {
             returns += op == XR_RBC_OWNER_RETURN;
         }
     CHECK(adopts == 0 && holds >= 1 && returns >= 2);
-    /* n=3: a=[2,3,4,4,0,1,2], keep shares it; c and d copy on their write. */
+    /* n=3: a=[2,3,4,4,0,1,2], keep shares it, so c copies on its write. */
     CHECK(run(program, 3) == 9 * 10000 + 3 * 1000 + 4 * 100 + 2 * 10 + 7 - 3);
     CHECK(run(program, 8) == 14 * 10000 + 4 * 1000 + 5 * 100 + 3 * 10 + 12 - 8);
     xr_rbc_program_destroy(program);
@@ -1074,8 +1074,8 @@ static void landing_formals(void) {
      * landing, so no adopt and no binding words remain, and a Map the caller
      * still shares copies before it changes. */
     program = callable(
-        "fn put(m:Map<string,i64>,n:i64)->Map<string,i64> {\n"
-        "    var t=copy m\n"
+        "fn put(m:move Map<string,i64>,n:i64)->Map<string,i64> {\n"
+        "    var t=move m\n"
         "    if (n>5) { t.delete(\"b\")\n        return t }\n"
         "    t.set(\"a\",n)\n"
         "    t.set(\"b\",n*2)\n"
@@ -1085,12 +1085,12 @@ static void landing_formals(void) {
         "    var m={\"a\":0}\n"
         "    var r=0\n"
         "    while (r<n) {\n"
-        "        m=put(m,r)\n"
+        "        m=put(move m,r)\n"
         "        r=r+1\n"
         "    }\n"
         "    const keep=m\n"
-        "    const c=put(m,9)\n"
-        "    return len(c)*1000+len(keep)*100+m[\"a\"]*10-n\n"
+        "    const c=put(move m,9)\n"
+        "    return len(c)*1000+len(keep)*100+keep[\"a\"]*10-n\n"
         "}\nrun(3)\n");
     module = xr_rbc_program_view(program);
     adopts = 0; accesses = 0;
@@ -1400,8 +1400,8 @@ static void dispatch_replicas(void) {
      * inside it, so the two back edges are one loop nest and must not share
      * a copy. */
     program = callable_inlined(
-        "fn mark(flags:Array<i64>,p:i64,n:i64)->Array<i64> {\n"
-        "    var f=copy flags\n"
+        "fn mark(flags:move Array<i64>,p:i64,n:i64)->Array<i64> {\n"
+        "    var f=move flags\n"
         "    var m=p*p\n"
         "    while (m<=n) {\n"
         "        f[m]=0\n"
@@ -1421,7 +1421,7 @@ static void dispatch_replicas(void) {
         "    while (p<=n) {\n"
         "        if (flags[p]==1) {\n"
         "            c=c+1\n"
-        "            flags=mark(flags,p,n)\n"
+        "            flags=mark(move flags,p,n)\n"
         "        }\n"
         "        p=p+1\n"
         "    }\n"
@@ -1442,19 +1442,19 @@ static void dispatch_replicas(void) {
  * with owners of its own still enters its Frame. */
 static void owner_call_reuse(void) {
     XrRbcProgram *program = callable(
-        "fn deep(a:Array<i64>,d:i64)->Array<i64> {\n"
-        "    var b=copy a\n"
-        "    if (d>0) { b=deep(b,d-1) }\n"
+        "fn deep(a:move Array<i64>,d:i64)->Array<i64> {\n"
+        "    var b=move a\n"
+        "    if (d>0) { b=deep(move b,d-1) }\n"
         "    b[d%len(b)]=b[d%len(b)]+d\n"
         "    return b\n"
         "}\n"
-        "fn wide(a:Array<i64>,p1:i64,p2:i64,p3:i64,p4:i64,p5:i64,p6:i64,p7:i64,p8:i64,p9:i64)->Array<i64> {\n"
-        "    var b=copy a\n"
+        "fn wide(a:move Array<i64>,p1:i64,p2:i64,p3:i64,p4:i64,p5:i64,p6:i64,p7:i64,p8:i64,p9:i64)->Array<i64> {\n"
+        "    var b=move a\n"
         "    b[0]=b[0]+p1+p2+p3+p4+p5+p6+p7+p8+p9\n"
         "    return b\n"
         "}\n"
-        "fn named(a:Array<i64>,n:i64)->Array<i64> {\n"
-        "    var b=copy a\n"
+        "fn named(a:move Array<i64>,n:i64)->Array<i64> {\n"
+        "    var b=move a\n"
         "    const s=\"k\"+\"v\"\n"
         "    b[1]=b[1]+len(s)*n\n"
         "    return b\n"
@@ -1463,9 +1463,9 @@ static void owner_call_reuse(void) {
         "    var a:Array<i64>=[0,0,0]\n"
         "    var r=0\n"
         "    while (r<n) {\n"
-        "        a=deep(a,r%5)\n"
-        "        a=wide(a,1,2,3,4,5,6,7,8,r)\n"
-        "        a=named(a,r)\n"
+        "        a=deep(move a,r%5)\n"
+        "        a=wide(move a,1,2,3,4,5,6,7,8,r)\n"
+        "        a=named(move a,r)\n"
         "        r=r+1\n"
         "    }\n"
         "    return a[0]*1000000+a[1]*1000+a[2]\n"

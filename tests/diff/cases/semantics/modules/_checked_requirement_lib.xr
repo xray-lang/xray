@@ -1,0 +1,6 @@
+export enum Failure { Empty, Refused { why: string } }
+export interface Reader<T> { read(at: i64) throws(Failure) -> T }
+export fn first<T, R: Reader<T>>(reader: R) throws(Failure) -> T { return reader.read(0) }
+export fn firstOr<T: Copyable, R: Reader<T>>(reader: R, other: T) -> T {
+    try { return reader.read(0) } catch (e: Failure) { return copy other }
+}

@@ -1,0 +1,18 @@
+--> 46:30 E0330
+`a` takes 129 bytes as a `Over`, and no more than 128 are copied without a word; write `ref a` to use it in place, or `copy a` or `Over{...a}` for a second one
+--> 48:51 E0330
+`a` takes 129 bytes as a `TwoHalvesAndBool`, and no more than 128 are copied without a word; write `ref a` to use it in place, or `copy a` or `TwoHalvesAndBool{...a}` for a second one
+--> 59:15 E0330
+`a` takes 129 bytes as a `MixedAndByte`, and no more than 128 are copied without a word; write `ref a` to use it in place, `move a` to give it away, or `copy a` or `MixedAndByte{...a}` for a second one
+--> 63:38 E0330
+`a` takes 192 bytes as a `LaneOver`, and no more than 128 are copied without a word; write `ref a` to use it in place, or `copy a` or `LaneOver{...a}` for a second one
+--> 65:40 E0330
+`a` takes 129 bytes as a `ShapeOver`, and no more than 128 are copied without a word; write `ref a` to use it in place, or `copy a` for a second one
+--> 66:35 E0330
+`a` takes 129 bytes as a `Edge?`, and no more than 128 are copied without a word; write `ref a` to use it in place, or `copy a` for a second one
+--> 67:38 E0330
+`a` takes 129 bytes as a `i64 | Edge`, and no more than 128 are copied without a word; write `ref a` to use it in place, or `copy a` for a second one
+--> 68:39 E0330
+`a` takes 129 bytes as a `(Edge, bool)`, and no more than 128 are copied without a word; write `ref a` to use it in place, or `copy a` for a second one
+--> 71:40 E0330
+`a` takes 136 bytes as a `[i64; 17]`, and no more than 128 are copied without a word; write `ref a` to use it in place, or `copy a` for a second one

@@ -1,5 +1,5 @@
 // Types that another module encodes.
-export struct Pair<A, B> { left: A; right: B; many: Array<A> }
+export struct Pair<A: Copyable, B> { left: A; right: B; many: Array<A> }
 export enum Level { Low, High }
 @derive(JSON)
 export class Entry {

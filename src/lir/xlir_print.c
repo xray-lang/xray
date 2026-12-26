@@ -226,12 +226,13 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         lir_print_text(p, " ");
         lir_print_type(p, m, displayed);
         if (v->op == XR_LIR_SCOPE_BEGIN && v->bits) lir_print_text(p, " isolated");
+        if (xr_lir_internal_separates(v)) lir_print_text(p, " separate");
         lir_print_text(p, " ");
         if (v->op == XR_LIR_CALL_NATIVE) {
             lir_print_format(p, "#%" PRIu64 ", ", v->bits);
             lir_print_values(p, v->operands, v->operand_count);
         }
-        else if (v->op == XR_LIR_RUNE_IS) {
+        else if (v->op == XR_LIR_RUNE_IS || (v->op == XR_LIR_PART && v->bits)) {
             lir_print_format(p, "#%" PRIu64 ", ", v->bits);
             lir_print_values(p, v->operands, v->operand_count);
         }

@@ -77,9 +77,11 @@ XRAY_API bool xrt_native_class_is(const XrtManagedHeader *, const XrtValueImage 
  * row further from the header. */
 XRAY_API unsigned char *xrt_native_class_fields(const XrtManagedHeader *);
 /* Runs a batch from the length of the Array at output on and adds one row per
- * finished item. The library has reserved count rows. */
+ * finished item. The library has reserved count rows. The items form blocks as
+ * in xrt_native_parallel_range. */
 XRAY_API void xrt_native_parallel_fill(const struct XrtPlace *output, XrtBackingArrayKind, int64_t start,
-    int64_t count, int64_t workers, XrtFunction body, XrtNativeBatchLane, uint32_t source_id);
+    int64_t count, int64_t workers, int64_t size, int64_t longer, XrtFunction body, XrtNativeBatchLane,
+    uint32_t source_id);
 /* The class with this type ID, bound for the current execution. */
 XRAY_API XrtBoundClass xrt_native_bound_class(const XrtValueImage *, uint32_t type, uint32_t source_id);
 /* Records what main received. A program that calls host functions
@@ -139,6 +141,11 @@ XRAY_API XrtManagedHeader *xrt_native_string_slice_create(XrtExec *, const XrtMa
  * exact admitted Tuple bytes and their backing owners are live until return. */
 XRAY_API XrtManagedHeader *xrt_native_value_display_create(const XrtValueImage *, uint32_t type,
     const void *bytes, uint32_t source_id);
+/* `copy` in the source. The container in the slot, or every container in the
+ * value, gets storage of its own as deep as containers hold containers. The
+ * value holds its references already. TYPE names it in the image. */
+XRAY_API void xrt_native_owner_separate(XrtManagedHeader **slot, uint32_t source_id);
+XRAY_API void xrt_native_value_separate(const XrtValueImage *, uint32_t type, void *value, uint32_t source_id);
 /* An append takes the source owner if it can reuse it, and otherwise
  * returns a new owner. The caller finishes the MOVE with
  * xrt_managed_home_finish_move. The borrowed suffix
@@ -210,9 +217,9 @@ XRAY_API XrtManagedHeader *xrt_native_atomic_f64_new(uint64_t bits, uint32_t sou
 XRAY_API uint64_t xrt_native_atomic_f64_load(XrtManagedHeader *, uint32_t ordering, uint32_t source_id);
 XRAY_API void xrt_native_atomic_f64_store(XrtManagedHeader *, uint64_t, uint32_t ordering, uint32_t source_id);
 XRAY_API uint64_t xrt_native_atomic_f64_swap(XrtManagedHeader *, uint64_t, uint32_t ordering, uint32_t source_id);
-/* Try one add/sub CAS against *observed. A mismatch updates it to the next input
+/* Try one add CAS against *observed. A mismatch updates it to the next input
  * and checks pending cancellation. Only a successful attempt modifies the cell. */
-XRAY_API bool xrt_native_atomic_f64_attempt(XrtManagedHeader *, uint64_t *observed, uint64_t operand, bool subtract,
+XRAY_API bool xrt_native_atomic_f64_attempt(XrtManagedHeader *, uint64_t *observed, uint64_t operand,
     uint32_t ordering, uint32_t source_id);
 
 XRAY_API XrtManagedHeader *xrt_native_atomic_bool_new(bool value, uint32_t source_id);
@@ -226,7 +233,7 @@ XRAY_API bool xrt_native_atomic_compare_exchange(XrtManagedHeader *, XrtValueKin
     uint64_t desired, uint32_t ordering, uint32_t source_id);
 
 typedef enum XrtAtomicI64Rmw {
-    XRT_ATOMIC_I64_ADD, XRT_ATOMIC_I64_SUB, XRT_ATOMIC_I64_EXCHANGE
+    XRT_ATOMIC_I64_ADD, XRT_ATOMIC_I64_EXCHANGE
 } XrtAtomicI64Rmw;
 XRAY_API int64_t xrt_native_atomic_i64_rmw(XrtManagedHeader *, int64_t operand, XrtAtomicI64Rmw,
     uint32_t ordering, uint32_t source_id);

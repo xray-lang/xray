@@ -671,7 +671,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_set(XrtPlace bind
     XrtValuePlanSpec shape;
     const XrtRuntimeTypeSpec *layout = array_inline_type(ops, &shape);
     if (!row || layout->code.context != element || (uintptr_t)row % shape.alignment || shape.json_scalar ||
-        shape.kind == XRT_VALUE_CLASS || array_inline_owner_row(&shape) || xrt_value_plan_is_recursive_array_sum(element))
+        shape.kind == XRT_VALUE_CLASS || array_inline_owner_row(&shape))
         return XRT_MANAGED_ARGUMENT;
     if (shape.kind == XRT_VALUE_SUM && !xrt_value_row_valid(element, row, true)) return XRT_MANAGED_ARGUMENT;
     XRT_PROVEN(xrt_value_row_valid(element, row, true), "an aggregate replacement is a value of the Array's element");
@@ -692,6 +692,15 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace binding
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, ops, (InlineArrayEdit){.layout=layout,
         .row=&item, .row_owner=item, .setting=true, .nested=true, .index=index});
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_copy_create(const XrtArrayBacking *source, XrtManagedHeader **empty) {
+    const XrtRuntimeTypeSpec *layout =
+        xrt_managed_producer_spec(&source->managed, array_element_retain, array_element_drop);
+    XRT_PROVEN(layout && empty && !*empty, "a repeated Array has inline rows");
+    /* No row has this index, so the copy keeps them all. */
+    const InlineArrayEdit copy = {.layout=layout, .source=(XrtArrayBacking *)source, .index=-1, .setting=true};
+    return inline_array_edit_create((XrtManagedOps *)source->managed.ops, &copy, empty);
 }
 
 /* The Array of a place after others stop sharing it. A shared one gives way to

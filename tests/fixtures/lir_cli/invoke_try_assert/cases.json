@@ -492,9 +492,9 @@
       "XRAY_WORKERS": "2"
     },
     "c_count": {
-      "xrt_native_parallel_fill(&p4, XRT_BACKING_ARRAY_U8,": 1,
-      "xrt_native_parallel_fill(&p4, XRT_BACKING_ARRAY_U64,": 1,
-      "xrt_native_parallel_fill(&p4, XRT_BACKING_ARRAY_F64,": 1
+      "xrt_native_parallel_fill(&p6, XRT_BACKING_ARRAY_U8,": 1,
+      "xrt_native_parallel_fill(&p6, XRT_BACKING_ARRAY_U64,": 1,
+      "xrt_native_parallel_fill(&p6, XRT_BACKING_ARRAY_F64,": 1
     }
   },
   "parallel_map_strings": {
@@ -505,7 +505,7 @@
       "XRAY_WORKERS": "2"
     },
     "c_count": {
-      "xrt_native_parallel_fill(&p4, XRT_BACKING_ARRAY_STRING,": 1
+      "xrt_native_parallel_fill(&p6, XRT_BACKING_ARRAY_STRING,": 1
     }
   },
   "parallel_map_string_panic": {

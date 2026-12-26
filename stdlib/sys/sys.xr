@@ -317,7 +317,7 @@ fn _threadLocalPruneDeadFlags(values: ref Map<i64, bool>) {
 
 // No code of the caller runs and nothing waits while _lock is held, so it is
 // taken without a trace in the word that says what this thread holds.
-export class ThreadLocal<T, E: Error> {
+export class ThreadLocal<T: Copyable, E: Error> {
     _lock: OsMutex
     _values: Map<i64, T>
     _initializing: Map<i64, bool>
@@ -345,7 +345,7 @@ export class ThreadLocal<T, E: Error> {
             defer { this._lock._release() }
             _threadLocalPruneDeadSlots(ref this._values)
             if (this._values.containsKey(key)) {
-                return this._values[key]
+                return copy this._values[key]
             }
             _threadLocalPruneDeadFlags(ref this._initializing)
             if (this._initializing.containsKey(key)) {
@@ -357,20 +357,14 @@ export class ThreadLocal<T, E: Error> {
 
         var init = this._init
         var value = init()
-        var result = value
-        {
-            this._lock._acquire()
-            defer { this._lock._release() }
-            _threadLocalPruneDeadSlots(ref this._values)
-            _threadLocalPruneDeadFlags(ref this._initializing)
-            if (!this._values.containsKey(key)) {
-                this._values.set(key, value)
-            }
-            result = this._values[key]
-            this._initializing.delete(key)
-            armed = false
-        }
-        return result
+        this._lock._acquire()
+        defer { this._lock._release() }
+        _threadLocalPruneDeadSlots(ref this._values)
+        _threadLocalPruneDeadFlags(ref this._initializing)
+        if (!this._values.containsKey(key)) { this._values.set(key, move value) }
+        this._initializing.delete(key)
+        armed = false
+        return copy this._values[key]
     }
 
     set(value: move T) {
@@ -379,9 +373,9 @@ export class ThreadLocal<T, E: Error> {
         defer { this._lock._release() }
         _threadLocalPruneDeadSlots(ref this._values)
         if (this._values.containsKey(key)) {
-            this._values[key] = value
+            this._values[key] = move value
         } else {
-            this._values.set(key, value)
+            this._values.set(key, move value)
         }
         this._initializing.delete(key)
     }

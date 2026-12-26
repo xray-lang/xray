@@ -30,6 +30,7 @@ XR_FUNC XrXirStatus xr_xir_typed_boolean_check(const XrXirTypes *types,const XrX
     case XR_XIR_TYPED_BOOLEAN_CONDITIONAL:message="E0376: the condition of `?:` must be a bool";break;
     case XR_XIR_TYPED_BOOLEAN_IF:message="E0376: the condition of `if` must be a bool";break;
     case XR_XIR_TYPED_BOOLEAN_LOOP:message="E0376: the condition of a loop must be a bool";break;
+    case XR_XIR_TYPED_BOOLEAN_GUARD:message="E0376: the guard of a match arm must be a bool";break;
     default:return boolean_failure(reason,XR_XIR_BAD_STRUCTURE,"unknown boolean operator");
     }
     if(input->operand!=XR_XIR_BOOL)return boolean_failure(reason,XR_XIR_BAD_TYPE,message);

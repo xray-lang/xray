@@ -65,7 +65,8 @@ NOT_REDUCED = ("twin-error", "timeout")
 
 PANIC = re.compile(rb"\[Uncaught Panic\] (E\d{4})")
 POSITION = re.compile(r"^.*?\.xr:(\d+):(\d+)(-\d+:\d+)?: ")
-C_ERROR = re.compile(r"\berror(?: C\d+)?: (.*)")
+# MSVC names a warning that /WX stops at on the line after the error.
+C_ERROR = re.compile(r"\berror(?: C\d+)?: (?!the following warning is treated as an error)(.*)|\bwarning (C\d+: .*)")
 # A build with internal checks aborts where a release build reports the refusal.
 REJECTED = re.compile(rb"compiler defect: Checked program rejected by LIR\r?\nprogram: [^\n]*\n([^\n]*)\n")
 
@@ -110,6 +111,9 @@ KNOWN_DEFECTS = (
           "refused", "expected ':' in ternary expression"),
     Known("a cast of f64 to itself has no implementation",
           "print(1.5 as f64)\n", Outcome("ok", "", b"1.5\n"), "both-wrong", "has no admitted bytecode implementation: fcast"),
+    Known("a closure cannot read a `ref` parameter of the function around it",
+          "fn f(v: ref i64) { print([1].map((a) => a + v)) }\nvar n = 3\nf(ref n)\n", Outcome("ok", "", b"[4]\n"),
+          "refused", "instruction type or signature mismatch"),
     Known("an unused product of two equal products cannot be compiled",
           'fn f(v: i64) {\n    const w = (v * v) * (v * v)\n    print("x")\n}\nf(1)\n', Outcome("ok", "", b"x\n"),
           "refused", "value numbering failed", tolerated=True),
@@ -185,7 +189,7 @@ class Harness:
         first = lines[0] if lines else f"exit {status} without a message"
         located = POSITION.match(first)
         if first.startswith("native compile failed") and (cause := C_ERROR.search(message)):
-            return Outcome("error", f"native compile failed: {cause.group(1)}", output)
+            return Outcome("error", f"native compile failed: {cause.group(1) or cause.group(2)}", output)
         # A located message without any output is the compiler talking.
         kind = "refused" if (located or first.startswith("error: ")) and not output else "error"
         # Numbers name places inside one program, so they would split a class.
@@ -205,6 +209,8 @@ class Harness:
         vm = self.classify(*self.execute([str(self.xray), "run", str(source)], stem))
         command = [str(self.xray), "build", "--native", str(source), "-o", str(artifact)]
         native = self.classify(*self.execute(command, stem))
+        if native.kind == "timeout":
+            native = Outcome("timeout", "compile")
         if native.kind == "ok":
             native = self.classify(*self.execute([str(artifact)], stem))
             artifact.unlink(missing_ok=True)

@@ -280,6 +280,7 @@ enum {
     XR_HIR_DEF_LANGUAGE = 1u << 25,     /* a name of the language that no library declares */
     XR_HIR_DEF_OPTIONAL = 1u << 26,     /* PARAMETER: a call may leave it out; FIELD of a checked module: has a default */
     XR_HIR_DEF_DERIVES_JSON = 1u << 27, /* CLASS, STRUCT */
+    XR_HIR_DEF_MOVED = 1u << 27,        /* BINDING, PARAMETER: some `move` gives its value away */
     XR_HIR_DEF_GONE = 1u << 28,         /* IMPORT: withdrawn, the other module has no such name */
     XR_HIR_DEF_BORROWED = 1u << 29,     /* BINDING: written `= ref place`, stands for that place */
     XR_HIR_DEF_LENT = 1u << 30          /* BINDING: names a part of a value that the function does not own */
@@ -649,6 +650,15 @@ typedef struct XrHirLent {
  * between values does when one of them is. What an object holds is not
  * borrowed, because the object keeps it. */
 XR_FUNC bool xr_hir_tree_lent(const XrHirTreeView *view, XrHirId expression, XrHirLent *output);
+/* The same for a value that stays where it is after it is read, whoever owns
+ * it: that of a variable, or a part of one or of an object. */
+XR_FUNC bool xr_hir_tree_placed(const XrHirTreeView *view, XrHirId expression, XrHirLent *output);
+/* The same for a value that is still in its place when the function has
+ * returned, so not that of a variable which nobody else uses. */
+XR_FUNC bool xr_hir_tree_left(const XrHirTreeView *view, XrHirId expression, XrHirLent *output);
+/* Whether `value` is just another name for what `name` gets, and one of the two
+ * is given away with `move`. The two names then need a value each. */
+XR_FUNC bool xr_hir_tree_shares_moved(const XrHirTreeView *view, XrHirDefId name, XrHirId value);
 XR_FUNC void xr_hir_tree_free(XrHirTree *tree);
 XR_FUNC const XrHirTreeView *xr_hir_tree_view(const XrHirTree *tree);
 /* The node a syntax node became, or zero. Parentheses share the node inside. */

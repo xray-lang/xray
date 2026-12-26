@@ -26,6 +26,42 @@
     "stdout_utf8": "true\n",
     "stderr_utf8": ""
   },
+  "blocks_stay_whole_w1": {
+    "source": "blocks_stay_whole.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 0,
+    "stdout_utf8": "true\n",
+    "stderr_utf8": ""
+  },
+  "blocks_stay_whole_w2": {
+    "source": "blocks_stay_whole.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "true\n",
+    "stderr_utf8": ""
+  },
+  "blocks_stay_whole_w4": {
+    "source": "blocks_stay_whole.xr",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 0,
+    "stdout_utf8": "true\n",
+    "stderr_utf8": ""
+  },
+  "blocks_stay_whole_w8": {
+    "source": "blocks_stay_whole.xr",
+    "set_env": {
+      "XRAY_WORKERS": "8"
+    },
+    "exit": 0,
+    "stdout_utf8": "true\n",
+    "stderr_utf8": ""
+  },
   "float_order_w1": {
     "source": "float_order.xr",
     "set_env": {

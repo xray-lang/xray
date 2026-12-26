@@ -12,6 +12,7 @@
  */
 #include "xxir_escape.h"
 #include "../types/xcompile_memory.h"
+#include "../types/xty_inline_bytes.h"
 #include "../types/xty_pool.h"
 #include "xxir_view_types_internal.h"
 #include "xxir_lifetime.h"
@@ -253,14 +254,14 @@ static const char *escape_argument_reason(XirEscape *owner, uint32_t f,
     const XrXirTypeNode *signature = NULL;
     if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT)
         signature = xr_xir_callable_signature(owner->module->types, xr_xir_operand_type(body, (uint32_t)op->immediate));
-    if (op->op == XR_XIR_CALL_REQUIREMENT) {
+    if (xr_xir_op_is_requirement(op->op)) {
         const XrXirInterfaceTable *table = owner->module->types ? owner->module->types->interfaces : NULL;
         if (!ordinal) return "an interface receiver";
         --ordinal;
-        if (table && op->targets[0] < table->count &&
-            op->targets[1] < table->declarations[op->targets[0]].method_count)
+        if (table && xr_xir_required_interface(op) < table->count &&
+            xr_xir_required_member(op) < table->declarations[xr_xir_required_interface(op)].method_count)
             signature = xr_xir_callable_signature(owner->module->types,
-                table->declarations[op->targets[0]].methods[op->targets[1]].signature);
+                table->declarations[xr_xir_required_interface(op)].methods[xr_xir_required_member(op)].signature);
     }
     if (!signature || ordinal >= signature->parameter_count) return "an unknown callee";
     if (xr_xir_type_is_cell(owner->module->types, signature->parameters[ordinal].type)) return NULL;
@@ -329,9 +330,15 @@ static XrXirStatus escape_reject_origin(XirEscape *owner, uint32_t f, uint32_t i
         snprintf(diagnostic->message, sizeof(diagnostic->message),
             "E0398: parameter '%s' cannot escape through %s. Declare '%s: escaping fn(...)'", name, reason, name);
     } else {
+        const uint32_t bytes = xr_xir_type_inline_bytes(owner->module->types, owner->nodes[origin].type);
+        char size[96] = "is only borrowed here";
+        if (bytes > XR_XIR_COPY_BYTES) {
+            diagnostic->code = XR_ERR_ANALYZE_LARGE_COPY;
+            snprintf(size, sizeof(size), "takes %u bytes and is only borrowed here", bytes);
+        }
         snprintf(diagnostic->message, sizeof(diagnostic->message),
-            "E0383: this function value uses %s%s%s is only borrowed here, so it cannot escape through %s; "
-            "let it use a `copy`", name ? "`" : "", name ? name : "a value that", name ? "`, which" : "", reason);
+            "E0%u: this function value uses %s%s%s %s, so it cannot escape through %s; let it use a `copy`",
+            diagnostic->code, name ? "`" : "", name ? name : "a value that", name ? "`, which" : "", size, reason);
     }
     return XR_XIR_BAD_TYPE;
 }
@@ -400,7 +407,7 @@ static XrXirStatus escape_record_uses(XirEscape *owner, uint32_t f, uint32_t i, 
     default: break;
     }
     bool call = op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE || op->op == XR_XIR_CALL_INDIRECT ||
-        op->op == XR_XIR_INVOKE_INDIRECT || op->op == XR_XIR_CALL_REQUIREMENT ||
+        op->op == XR_XIR_INVOKE_INDIRECT || xr_xir_op_is_requirement(op->op) ||
         op->op == XR_XIR_FUNCTION_REF ||
         xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_GENERATOR_NEW;
     bool store = op->op == XR_XIR_ARRAY_NEW || op->op == XR_XIR_ARRAY_SET || op->op == XR_XIR_MAP_NEW || op->op == XR_XIR_MAP_LITERAL ||
@@ -537,7 +544,7 @@ static bool escape_observe_points(XrXirEscapeBuilder *builder, uint32_t f, uint3
     if ((op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) &&
         !escape_observation(builder, f, i, (uint32_t)op->immediate, XIR_STORAGE_BEFORE)) return false;
     bool call = xr_xir_op_references_function(op->op) || op->op == XR_XIR_CALL_INDIRECT ||
-        op->op == XR_XIR_INVOKE_INDIRECT || op->op == XR_XIR_CALL_REQUIREMENT;
+        op->op == XR_XIR_INVOKE_INDIRECT || xr_xir_op_is_requirement(op->op);
     if (call) for (uint32_t p = 0; p < op->args[1]; ++p)
         if (!escape_observation(builder, f, i, owner->module->functions[f].operands[op->args[0] + p],
             XIR_STORAGE_BEFORE)) return false;

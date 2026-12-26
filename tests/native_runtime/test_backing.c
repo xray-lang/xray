@@ -1378,6 +1378,7 @@ static void map_retirement_and_lifetimes(void) {
 #include "backing_place_cases.h"
 #include "backing_map_literal_cases.h"
 #include "backing_array_inline_cases.h"
+#include "backing_copy_cases.h"
 #include "backing_json_array_cases.h"
 #include "backing_hash_cases.h"
 typedef struct EditCancellation {
@@ -1462,6 +1463,7 @@ int main(int argc, char **argv) {
     rune_arrays();
     string_arrays();
     inline_array_rows();
+    values_get_storage_of_their_own();
     construction_failures();
     array_cut_moves_scalars_down();
     array_reserve_preserves_snapshots();

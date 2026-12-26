@@ -55,7 +55,7 @@ var named = go(name: "worker-1") worker(1, channel)
 ```
 <!-- /xr-source -->
 
-**按声明传值**：可复制且 Sendable 的实参形成拥有式逻辑副本，无需额外复制标记。不可复制且 Sendable 的资源仅按消费参数接管；可选 `move resource` 标记同一转移，不是 `go` 的选项。Task 结果必须可复制且 Sendable，资源不成为 Task 结果：
+**按声明传值**：可复制且 Sendable 的实参形成拥有式逻辑副本，无需额外复制标记；形参声明为 `move` 时，已有的容器按 §5.2.4 写 `move` 或 `copy`。不可复制且 Sendable 的资源仅按消费参数接管；可选 `move resource` 标记同一转移，不是 `go` 的选项。Task 结果必须可复制且 Sendable，资源不成为 Task 结果：
 
 <!-- xr-source:example coro-move-argument -->
 ```xray @id=coro-move-argument @check
@@ -743,7 +743,7 @@ var named = go(name: "worker-1") worker(1, channel)
 ```
 <!-- /xr-source -->
 
-**Pass according to the declaration**: copyable Sendable arguments retain owned logical copies, without an additional copying marker. A noncopyable Sendable resource transfers only to a consuming parameter; optional `move resource` marks that same transfer, not a `go` option. Task results must be copyable and Sendable; resources are not Task results:
+**Pass according to the declaration**: copyable Sendable arguments retain owned logical copies, without an additional copying marker; for a `move` parameter, a container that exists already takes `move` or `copy` as §5.2.4 says. A noncopyable Sendable resource transfers only to a consuming parameter; optional `move resource` marks that same transfer, not a `go` option. Task results must be copyable and Sendable; resources are not Task results:
 
 <!-- xr-source:example coro-move-argument -->
 ```xray @id=coro-move-argument @check

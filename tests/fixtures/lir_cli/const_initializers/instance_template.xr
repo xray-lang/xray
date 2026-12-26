@@ -1,4 +1,4 @@
-fn path<T>() -> string {
+fn path<T: Copyable>() -> string {
     return comptime {
         const items: Array<T> = []
         const version = len(items) + 2

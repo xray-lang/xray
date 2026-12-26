@@ -113,19 +113,20 @@ TEST(generated_parallel_exports_preserve_effects) {
                   "options?: Options) throws(ParallelError): A");
 }
 
-TEST(generated_methods_use_def_overlay) {
+TEST(generated_exports_carry_their_comments) {
     const XlspModuleInfo *url = xlsp_stdlib_find_module("url");
     ASSERT(url != NULL);
 
-    const XlspSymbolInfo *parse = xlsp_stdlib_find_symbol(url, "parse");
-    ASSERT(parse != NULL);
-    ASSERT(parse->kind == XLSP_SYM_FUNCTION);
-    ASSERT_STR_EQ(parse->signature, "fn(url: string) throws(UrlError): URL");
-    ASSERT(strstr(parse->documentation, "URL handle") != NULL);
+    const XlspSymbolInfo *decode = xlsp_stdlib_find_symbol(url, "decode");
+    ASSERT(decode != NULL);
+    ASSERT(decode->kind == XLSP_SYM_FUNCTION);
+    ASSERT_STR_EQ(decode->signature, "fn(text: string) throws(UrlError): string");
+    ASSERT_STR_EQ(decode->documentation, "Read the escapes of a text.");
 
-    const XlspSymbolInfo *join = xlsp_stdlib_find_symbol(url, "join");
-    ASSERT(join != NULL);
-    ASSERT_STR_EQ(join->signature, "fn(...parts: string): string");
+    const XlspSymbolInfo *type = xlsp_stdlib_find_symbol(url, "Url");
+    ASSERT(type != NULL);
+    ASSERT(type->kind == XLSP_SYM_CLASS);
+    ASSERT_STR_EQ(type->documentation, "A URL, or a reference that is relative to one.");
 }
 
 TEST(generated_handle_types_surface_as_classes) {
@@ -144,7 +145,7 @@ int main(void) {
     RUN_TEST(generated_encoding_types_track_pure_module_exports);
     RUN_TEST(generated_throwing_pure_exports_preserve_signatures);
     RUN_TEST(generated_parallel_exports_preserve_effects);
-    RUN_TEST(generated_methods_use_def_overlay);
+    RUN_TEST(generated_exports_carry_their_comments);
     RUN_TEST(generated_handle_types_surface_as_classes);
 
     printf("\n%d tests passed, %d tests failed\n", tests_passed, tests_failed);

@@ -1444,7 +1444,7 @@ static void method_root_replay(const XrXirSourceRequest *request) {
 
 static void class_method_index_evaluation(const XrXirSourceRequest *request) {
     static const char text[] =
-        "fn make<T>()->i64{return comptime {const v:Array<T>=[];len(v)+42}}\n"
+        "fn make<T:Copyable>()->i64{return comptime {const v:Array<T>=[];len(v)+42}}\n"
         "export fn run()->i64{return make<i8>()+make<string>()-42}\n";
     XrXirSourceResult source = {0};
     CHECK(text_check(request,NULL,text,sizeof(text)-1,text_limits(),&source) == XR_XIR_OK);
@@ -1588,10 +1588,10 @@ static void source_generic_requirement_authority(const XrXirArtifact *specialize
 
 static void exported_requirement_proof(const XrXirSourceRequest *request) {
     static const char text[] =
-        "interface Mapper<A> { map<U:Sendable>(seed:A,value:U)->U }\n"
+        "interface Mapper<A> { map<U:Sendable&Copyable>(seed:A,value:U)->U }\n"
         "struct Adapter<X,Y> implements Mapper<X> { seed:X; label:Y; "
-        "map<V:Sendable>(seed:X,value:V)->V{return copy value} }\n"
-        "fn apply<A,T:Mapper<A>,U:Sendable>(mapper:T,seed:A,value:U)->U{return mapper.map<U>(seed,value)}\n"
+        "map<V:Sendable&Copyable>(seed:X,value:V)->V{return copy value} }\n"
+        "fn apply<A,T:Mapper<A>,U:Sendable&Copyable>(mapper:T,seed:A,value:U)->U{return mapper.map<U>(seed,value)}\n"
         "export fn number()->i64{return apply<i64,Adapter<i64,string>,i64>(Adapter<i64,string>{seed:0,label:\"a\"},0,41)}\n"
         "export fn word()->string{return apply<i64,Adapter<i64,string>,string>(Adapter<i64,string>{seed:0,label:\"b\"},0,\"mapped\")}\n";
     XrXirSourceResult source = {0};
@@ -1656,7 +1656,7 @@ int main(int argc,char **argv) {
         text_allocations(&request,repeated,sizeof(repeated)-1,repeated_argument_facts);
         text_allocations(&request,scoped_names,sizeof(scoped_names)-1,scoped_name_facts);
         static const char fixed[] =
-            "fn change(a:[i64;17])->[i64;17]{var b=a;b[16]=-42;return b}\n"
+            "fn change(a:[i64;17])->[i64;17]{var b=copy a;b[16]=-42;return b}\n"
             "fn folded()->i64{const a:[i64;17]=[1;17];const b=change(a);return a[16]+b[16]+len(b)}\n"
             "print(comptime folded())\n"
             "const saved=comptime change([1;17])\nprint(saved[16])\n";

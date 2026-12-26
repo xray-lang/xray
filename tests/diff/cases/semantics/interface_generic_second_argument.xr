@@ -6,7 +6,7 @@
 
 enum Refused { Closed }
 
-interface Source<T> {
+interface Source<T: Copyable> {
     all() -> Array<Map<string, T>>
     pair() -> (Map<string, T>, T)
     total(m: Map<string, T>) -> i64

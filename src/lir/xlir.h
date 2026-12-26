@@ -196,6 +196,9 @@ enum { XR_LIR_RELEASE_DELIVERED = 1 };
 /* NULLABLE_UNWRAP bits: the producer proves the value present, so the
  * unwrap is no failure point; the backends still check it. */
 enum { XR_LIR_UNWRAP_PRESENT = 1 };
+/* The bits of a retain whose result shares no container with its operand. Every
+ * Array, Map and Set in the value gets storage of its own there and then. */
+enum { XR_LIR_RETAIN_SEPARATE = 1 };
 
 typedef enum XrLirOp {
     XR_LIR_OP_INVALID,
@@ -232,6 +235,11 @@ static inline bool xr_lir_atomic_op(XrLirOp op) {
 /* A batch, as opposed to the question how many lanes one may have. */
 static inline bool xr_lir_parallel_batch(XrLirOp op) {
     return op == XR_LIR_PARALLEL_RANGE || op == XR_LIR_PARALLEL_FILL;
+}
+/* The operand with the callback of a batch. Words come before it, and the
+ * Array that a fill extends behind it. */
+static inline uint32_t xr_lir_batch_callback(XrLirOp op) {
+    return op == XR_LIR_PARALLEL_FILL ? 5 : 6;
 }
 static inline bool xr_lir_generator_op(XrLirOp op) {
     return (op >= XR_LIR_GENERATOR_NEW && op <= XR_LIR_ITERATOR_CLOSE) ||

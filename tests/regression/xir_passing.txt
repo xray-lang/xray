@@ -1440,6 +1440,8 @@
 10_stdlib/1406_crypto_aead.xr::test_tampering_anywhere_is_refused
 10_stdlib/1406_crypto_aead.xr::test_two_encryptions_of_one_plaintext_differ
 10_stdlib/1410_url_encode.xr::test_decode_chinese
+10_stdlib/1410_url_encode.xr::test_decode_lossy_keeps_malformed
+10_stdlib/1410_url_encode.xr::test_decode_malformed_is_typed_error
 10_stdlib/1410_url_encode.xr::test_decode_mixed_case
 10_stdlib/1410_url_encode.xr::test_decode_no_change
 10_stdlib/1410_url_encode.xr::test_decode_percent_20
@@ -1458,12 +1460,11 @@
 10_stdlib/1411_url_parse.xr::test_decode_form_plus
 10_stdlib/1411_url_parse.xr::test_encode_decode_consistency
 10_stdlib/1411_url_parse.xr::test_encode_form_space
+10_stdlib/1411_url_parse.xr::test_equals_and_hash_follow_the_text
 10_stdlib/1411_url_parse.xr::test_format_roundtrip
 10_stdlib/1411_url_parse.xr::test_format_with_userinfo
-10_stdlib/1411_url_parse.xr::test_join_paths
-10_stdlib/1411_url_parse.xr::test_join_single
-10_stdlib/1411_url_parse.xr::test_join_skips_empty_segments
-10_stdlib/1411_url_parse.xr::test_join_trailing_slash
+10_stdlib/1411_url_parse.xr::test_params_reads_the_query
+10_stdlib/1411_url_parse.xr::test_parse_empty_parts_are_not_missing
 10_stdlib/1411_url_parse.xr::test_parse_full_url
 10_stdlib/1411_url_parse.xr::test_parse_hash_only
 10_stdlib/1411_url_parse.xr::test_parse_http_url
@@ -1483,6 +1484,7 @@
 10_stdlib/1411_url_parse.xr::test_parse_with_query
 10_stdlib/1411_url_parse.xr::test_query_encode
 10_stdlib/1411_url_parse.xr::test_query_encode_form_values
+10_stdlib/1411_url_parse.xr::test_query_has_key_and_delete
 10_stdlib/1411_url_parse.xr::test_query_invalid_percent_is_typed_error
 10_stdlib/1411_url_parse.xr::test_query_preserves_duplicates_and_set_position
 10_stdlib/1411_url_parse.xr::test_resolve_absolute_path
@@ -1492,6 +1494,8 @@
 10_stdlib/1411_url_parse.xr::test_resolve_network_path_keeps_base_scheme
 10_stdlib/1411_url_parse.xr::test_resolve_query_only_replaces_base_query
 10_stdlib/1411_url_parse.xr::test_resolve_relative_path
+10_stdlib/1411_url_parse.xr::test_with_part_cannot_leave_its_part
+10_stdlib/1411_url_parse.xr::test_with_part_makes_another_url
 10_stdlib/1420_datetime_basic.xr::test_create_full_date
 10_stdlib/1420_datetime_basic.xr::test_create_unix_epoch
 10_stdlib/1420_datetime_basic.xr::test_create_year_month
@@ -1622,7 +1626,6 @@
 11_coroutine/1157_select_after_scope_cancel.xr::test_scope_cancel_wakes_blocked_select_after
 11_coroutine/1161_multiple_task_awaiters.xr::test_multiple_task_awaiters
 11_coroutine/1163_channel_send_opcode_preserves_receiver.xr::test_chan_send_preserves_receiver
-11_coroutine/1165_result_group_native.xr::test_result_group_native
 11_coroutine/1166_countdown_latch_native.xr::test_countdown_latch_wait_reset_and_close
 11_coroutine/1167_channel_explicit_transfer.xr::test_channel_send_copy_preserves_source
 11_coroutine/1167_channel_explicit_transfer.xr::test_channel_send_helper_move_transfers_owned_param

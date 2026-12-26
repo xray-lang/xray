@@ -249,11 +249,11 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_PARALLEL_RANGE: case XR_RBC_VALUE_PARALLEL_FILL: {
         const bool fill = access.operation == XR_RBC_VALUE_PARALLEL_FILL;
-        const uint32_t *args = code->arguments + access.first, callback = fill ? 3 : 4;
+        const uint32_t *args = code->arguments + access.first, callback = xr_rbc_batch_callback(access.operation);
         for (uint32_t p = 0; p < callback; ++p)
             if (!rbc_value_flow_bits(state, code, args[p])) return false;
         return rbc_value_flow_read(state, code, args[callback], &incoming) &&
-            (fill ? rbc_value_flow_binding(state, code, args[4], true) :
+            (fill ? rbc_value_flow_binding(state, code, args[callback + 1], true) :
                 rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}}));
     }
     case XR_RBC_VALUE_CHANNEL_SELECT:
@@ -263,7 +263,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT: case XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT:
     case XR_RBC_VALUE_CHANNEL_SEND: case XR_RBC_VALUE_CHANNEL_RECV: case XR_RBC_VALUE_CHANNEL_RECV_OR:
     case XR_RBC_VALUE_ATOMIC_TOGGLE: case XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE:
-    case XR_RBC_VALUE_ATOMIC_FETCH_ADD: case XR_RBC_VALUE_ATOMIC_FETCH_SUB: case XR_RBC_VALUE_ATOMIC_SWAP:
+    case XR_RBC_VALUE_ATOMIC_FETCH_ADD: case XR_RBC_VALUE_ATOMIC_SWAP:
     case XR_RBC_VALUE_ATOMIC_NEW: case XR_RBC_VALUE_ATOMIC_LOAD: case XR_RBC_VALUE_ATOMIC_STORE:
     case XR_RBC_VALUE_GENERATOR_YIELD: case XR_RBC_VALUE_ITERATOR_HAS_NEXT: case XR_RBC_VALUE_ITERATOR_NEXT:
     case XR_RBC_VALUE_ITERATOR_NTH: case XR_RBC_VALUE_ITERATOR_CLOSE:
@@ -627,6 +627,14 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             (access.operation == XR_RBC_VALUE_FIXED_GET ?
                 rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}}) :
                 rbc_value_flow_bits(state,code,access.window));
+    case XR_RBC_VALUE_PART_FIELD: case XR_RBC_VALUE_PART_ITEM: case XR_RBC_VALUE_PART_WHOLE: {
+        const XrLirValueHome *whole=rbc_value_home(code,access.source);
+        const bool stored=(!whole || !whole->type) && !rbc_value_binding(code,access.source);
+        return (stored ? rbc_value_flow_reference(state,code,access.source,
+                rbc_value_kind(state->module,code,access.result),false) : rbc_value_flow_host(state,code,access.source)) &&
+            (!access.other || rbc_value_flow_bits(state,code,access.other)) &&
+            rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
+    }
     case XR_RBC_VALUE_NULLABLE_UNWRAP:
         return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_taken(state,code,access.result);
     case XR_RBC_VALUE_PROTECTED_I64_CALL:

@@ -228,7 +228,6 @@ XR_LIR_OP(ATOMIC_NEW, "atomic_new", 1)
 XR_LIR_OP(ATOMIC_LOAD, "atomic_load", 1)
 XR_LIR_OP(ATOMIC_STORE, "atomic_store", 2)
 XR_LIR_OP(ATOMIC_FETCH_ADD, "atomic_fetch_add", 2)
-XR_LIR_OP(ATOMIC_FETCH_SUB, "atomic_fetch_sub", 2)
 XR_LIR_OP(ATOMIC_SWAP, "atomic_swap", 2)
 XR_LIR_OP(ATOMIC_TOGGLE, "atomic_toggle", 1)
 XR_LIR_OP(ATOMIC_COMPARE_EXCHANGE, "atomic_compare_exchange", 3)
@@ -288,11 +287,13 @@ XR_LIR_OP(RUNE_IS, "rune_is", 1)
  * the element type of an Array. */
 XR_LIR_OP(OWNER_EMPTY, "owner_empty", 0)
 
-/* Runs a callback for the items of a batch from the last operand but one on, and
- * gives how many have run. Fewer than the count mean that the batch stopped. */
-XR_LIR_OP(PARALLEL_RANGE, "parallel_range", 5)
+/* Runs a callback for the items of a batch: the first item, the count, the
+ * workers, the size of a block, how many blocks hold one more, and how many
+ * items have run. Gives how many have run now. Fewer than the count mean that
+ * the batch stopped. */
+XR_LIR_OP(PARALLEL_RANGE, "parallel_range", 7)
 /* The same with one result per item, which goes behind the rows of an Array. */
-XR_LIR_OP(PARALLEL_FILL, "parallel_fill", 5)
+XR_LIR_OP(PARALLEL_FILL, "parallel_fill", 7)
 /* How many lanes a batch with this worker count may have. */
 XR_LIR_OP(PARALLEL_LANES, "parallel_lanes", 1)
 /* The u8 status of the failure point just before it; only the FAIL_BR right
@@ -328,3 +329,8 @@ XR_LIR_OP(VALUE_CELL_DROP, "value_cell_drop", 1)
 XR_LIR_OP(PROTECTED_SLOT_NEW, "protected_slot_new", 1)
 XR_LIR_OP(PROTECTED_SLOT_READ, "protected_slot_read", 1)
 XR_LIR_OP(PROTECTED_I64_CALL, "protected_i64_call", 2)
+/* Stands for a part of operand zero where it lies, without a copy. Bits is
+ * the one-based field of a record, an object, a record behind a reference or
+ * a sum, counted through all its variants. Zero is the element that operand
+ * one selects, the payload of an optional, or all that a reference names. */
+XR_LIR_OP(PART, "part", -1)

@@ -1418,7 +1418,7 @@ fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)        // tuple destructure
 
 // Generic
-fn pair<A, B>(a: move A, b: move B) -> (A, B) { return (a, b) }
+fn pair<A, B>(a: move A, b: move B) -> (A, B) { return (move a, move b) }
 var p2 = pair(1, "x")             // (i64, string)
 ```
 <!-- /xr-source -->
@@ -1783,6 +1783,8 @@ This section defines language contracts determined by declared types, parameter 
 
 Array / Map / Set / string, copyable structs, enums, tuples, and anonymous records copy by value. A copy is a distinct logical value. Implementations may share immutable storage or use COW, but mutation of value-semantic components through one copy must not change another. An Array returned by a call obeys the same contract; callers need not inspect the callee body to prove storage uniqueness.
 
+`copy x` makes its value where it is evaluated: every Array / Map / Set in the result has storage of its own, however deep it lies. Its time and memory grow with the data, and the first write afterwards copies nothing. Strings never change and may still be shared, and class instances, channels and other values with an identity stay the same ones. A snapshot taken with `=` is the opposite: taking it does not depend on the amount of data, and the two values part at the first write.
+
 Class instances and synchronized objects have identity. A copied reference still names the same object; recursive aggregate copying stops at that boundary. Copying an Array of class elements therefore does not copy the class objects. Object-state mutation may be visible through other references, while replacing an Array element affects only that array's logical value.
 
 `const` fixes the binding and its value-semantic components, not the entire reachable graph. `const xs = [Counter()]` prevents replacing or appending array elements through `xs` but does not freeze Counter's identity state. When the path of a write or a `ref` goes through an object, whether it may change is decided from that object's field on, so `xs[0].log.push(x)` is allowed. Object methods and synchronized APIs retain their own contracts. Sharing across execution boundaries depends on the complete type's Sendable property; neither `const` nor atomic reference counting proves it.
@@ -1826,7 +1828,7 @@ print(len(a))               // 4
 | `copy x` | A value of its own |
 | a parameter declared `move` | The caller gives its value away, and the function owns it (§5.2.4) |
 
-Numbers, bool, string, function values, class references and aggregates of only these can be kept directly. An object owns its fields: reading `store.items` gives a snapshot without a word. The caller owns what a function, a method or a computed property returns. The `..rest` of an array pattern is a new array, and only its elements are borrowed.
+Numbers, bool, string, function values, class references and aggregates of only these that take no more than 128 bytes can be kept directly. An object owns its fields: reading `store.items` gives a snapshot without a word. The caller owns what a function, a method or a computed property returns. The `..rest` of an array pattern is a new array, and only its elements are borrowed.
 
 <!-- xr-source:example types-lent-container -->
 ```xray @error=E0383
@@ -1875,6 +1877,74 @@ main()
 ```
 <!-- /xr-source -->
 
+**A large value is kept with a word.** Each copy moves all the bytes that the value itself takes, so a value of more than **128 bytes** never gets a second one without a word. When a name, a field, an element, a pattern binding or `map.get(key)` has such a value already, giving it another name, storing it in a variable, a field, an element or a new value, taking it apart, and handing it to a `move` parameter, a task, `provide` or `yield` say what is meant. A borrowed one cannot simply be returned or used by an escaping closure either. Anything else is `E0330`:
+
+| Form | Meaning |
+|--|--|
+| `const name = ref x` | use it in place, without a copy (§5.1.4) |
+| `move x` | give the variable of this function away |
+| `copy x` | get a value of its own |
+| `Grid{...x}` | get one field by field, possibly with some fields changed. Container fields are snapshots |
+
+Reading a field or an element, changing the value in place, passing it to an ordinary or a `ref` parameter, returning a variable of the function itself, and using a literal or the result of a constructor or a call directly are not limited by this rule. A borrowed value that also has a container is still `E0383`, as above.
+
+The bytes are counted with this table. It is a rule of the language, the same on every target, and says nothing about how the compiler lays a value out:
+
+| Type | Size in bytes |
+|--|--|
+| `bool`, `i8`, `u8` | 1 |
+| `i16`, `u16` | 2 |
+| `i32`, `u32`, `f32`, `rune` | 4 |
+| `i64`, `u64`, `isize`, `usize`, `f64` | 8 |
+| `[T; n]` | `n` times `T` |
+| struct, tuple | the sum of all fields, private ones included, without the gaps that alignment leaves. A struct with `align(n)` is rounded up to a multiple of `n` |
+| enum, union, `T?` | the largest case plus 1 |
+| any other type, such as string, a container, a class, an interface, a function value, a channel or a task | 8, without what it refers to |
+
+<!-- xr-source:example types-large-value -->
+```xray @error=E0330
+struct Grid { cells: [i64; 17] }
+
+fn main() {
+    var a = Grid{cells: [1; 17]}
+    const b = a                 // error: 136 bytes; write ref a, move a or copy a
+    a.cells[0] = 5
+    print(b.cells[0])
+}
+
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example types-large-value-kept -->
+```xray @run
+struct Grid { cells: [i64; 17] }
+
+fn sum(grid: Grid) -> i64 {    // an ordinary parameter only borrows
+    var total = 0
+    for (i in 0..len(grid.cells)) { total += grid.cells[i] }
+    return total
+}
+
+fn main() {
+    var a = Grid{cells: [1; 17]}
+    const view = ref a          // used in place
+    print(sum(view), view.cells[3])
+    const b = copy a            // a second one
+    a.cells[0] = 5
+    const c = Grid{...a}        // a second one as well
+    const d = move a            // a is gone from here on
+    print(b.cells[0], c.cells[0], sum(d))
+}
+
+main()
+```
+```output
+17 1
+1 5 21
+```
+<!-- /xr-source -->
+
 A copy must acquire independently releasable result ownership; failure must not publish a partially initialized result. Self-assignment and reading an element before replacing or appending it must preserve this responsibility, without double release or access to freed storage caused by physical sharing. Evaluation follows §3.0 E2/E5. Copy or automatic-move optimizations must not change the established order of errors, destruction, or external side effects.
 
 #### 2.14.4 Place borrows and captures
@@ -1887,11 +1957,11 @@ Every `ref` argument and `ref` receiver in one call must be pairwise non-overlap
 
 Shared `Slice` and exclusive `MutSlice` borrows follow §2.4.2. Class-field borrows additionally retain the object, and their conflicts are decided by field at compile time. Sharing a backing store cannot remove these rules. Conversely, ordinary Array logical copies do not become borrows merely because they share backing storage.
 
-Ordinary closures capture outer `var` bindings through shared cells; `const` and ordinary READ parameters of copyable non-view types are captured by value, and an escaping closure cannot use a borrowed container (§2.14.3). Shared-cell identity must not be disguised as a temporary non-escaping loan; its storage and release responsibilities remain explicit. Variables captured through shared cells cannot produce views. View captures and borrowing callbacks require the explicit contracts in §2.4.2, not guesses from a callee body or argument syntax.
+Ordinary closures capture outer `var` bindings through shared cells; `const` and ordinary READ parameters of copyable non-view types are captured by value, and an escaping closure cannot use a borrowed container or a large borrowed value (§2.14.3). Shared-cell identity must not be disguised as a temporary non-escaping loan; its storage and release responsibilities remain explicit. Variables captured through shared cells cannot produce views. View captures and borrowing callbacks require the explicit contracts in §2.4.2, not guesses from a callee body or argument syntax.
 
 #### 2.14.5 Consumption and unadmitted surfaces
 
-A consuming parameter or value-type receiver transfers ownership and final destruction responsibility for copyable types, including Array, as well as noncopyable resources. Class methods do not declare receiver modes. The declaration determines ownership acquisition, independently of the concrete ABI. In the default mode, a copyable argument may retain a logical copy for later caller use; explicit `move x` guarantees transfer without copying and invalidates the source binding until reinitialization. Consuming it again in a loop without reinitialization on every relevant path must be rejected. READ and `ref` parameters are borrows and cannot themselves be consumed. A rejected operation must not incorrectly mark a valid source as consumed.
+A consuming parameter or value-type receiver transfers ownership and final destruction responsibility for copyable types, including Array, as well as noncopyable resources. Class methods do not declare receiver modes. The declaration determines ownership acquisition, independently of the concrete ABI. A container that exists already is handed to a consuming parameter with `move` or `copy` (§5.2.4), while a copyable value without one is passed as it is and stays usable; `move x` guarantees transfer without copying and invalidates the source binding until reinitialization. Consuming it again in a loop without reinitialization on every relevant path must be rejected. READ and `ref` parameters are borrows and cannot themselves be consumed. A rejected operation must not incorrectly mark a valid source as consumed.
 
 Standalone `move x` accepts only an initialized local variable, local constant or consuming parameter binding of the current function. Fields, indexes, call results, module bindings and READ/ref parameters are not valid sources, and an active borrow prevents transfer. All nontrivial values may be explicitly moved; trivial scalars are also allowed, with an optional no-benefit diagnostic. `copy array` uses prefix-expression syntax, and ordinary Array copying retains a logical copy. The general type-position `const T` form is removed and creates no type identity or conversion. See §17 for current declaration-family qualification: these language rules do not admit unfinished consumption, view or resource entry points.
 
@@ -3547,9 +3617,69 @@ translate(ref point, 1.0, 2.0)
 
 | Parameter mode | Semantics |
 |--|--|
-| none (READ) | The parameter binding cannot be rebound and its value-semantic components are read-only; a value without a container can be saved or returned directly, and one with a container needs `copy` (§2.14.3) |
+| none (READ) | The parameter binding cannot be rebound and its value-semantic components are read-only; a value without a container that takes no more than 128 bytes can be saved or returned directly, and any other needs `copy` (§2.14.3) |
 | `ref` | Exclusive writable place borrow; mutations write back to the caller, and the call site must write `ref place` |
-| `move` | The callee acquires ownership and final destruction responsibility; the parameter binding may be rebound and its value-semantic components mutated. A copyable argument may retain a logical copy in the default mode; explicit `move value` guarantees transfer and invalidates the source binding |
+| `move` | The callee acquires ownership and final destruction responsibility; the parameter binding may be rebound and its value-semantic components mutated. A container that exists already is handed to it with `move` or `copy`, see below |
+
+**Handing a container to a `move` parameter takes a word.** When the argument has a place already (a variable, a parameter, a field, an element, the result of `map.get(key)`, or a conditional expression with one of these in a branch) and the value has an Array / Map / Set / `JSON.Value` in it (decided as in §2.14.3), write one of these:
+
+| Form | Meaning |
+|--|--|
+| `move x` | Gives away a local variable or a `move` parameter of this function; `x` cannot be used again until it is assigned. Write `(move x)!` when `x` may be null |
+| `copy x` | Hands over another value, and `x` stays usable. It also works for fields, elements, module variables and variables of the function around a closure |
+| `exchange(ref x, next)` | Takes the value out of the place and leaves `next` there (§13) |
+
+None of them is `E0397`; when `x` is only borrowed (§2.14.3) it is `E0383`, and `copy` is the way. A value of more than 128 bytes takes `move` or `copy` too when it has no container, and none of them is `E0330`. A literal and the result of a constructor or a call have no place yet and are passed as they are. Functions, methods (including `push`, `set` and the sends of a channel), constructors, interface methods, function values and `go` all follow this rule.
+
+<!-- xr-source:example decl-fn-hand-over -->
+```xray @error=E0397
+fn total(rows: move Array<i64>) -> i64 {
+    var sum = 0
+    for (row in rows) { sum += row }
+    return sum
+}
+
+fn main() {
+    const rows = [1, 2]
+    print(total(rows))          // error: write move rows or copy rows
+    print(rows)
+}
+
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example decl-fn-hand-over-words -->
+```xray @run
+class Batch {
+    rows: Array<string> = []
+}
+
+fn send(rows: move Array<string>) -> i64 {
+    rows.push("end")
+    return len(rows)
+}
+
+fn main() {
+    const rows = ["a"]
+    print(send(copy rows), rows)                // rows stays usable
+    print(send(move rows))                      // rows is given away, not copied
+
+    const batch = Batch()
+    batch.rows.push("b")
+    print(send(exchange(ref batch.rows, [])))   // takes the field's value and leaves an empty array
+    print(len(batch.rows), send(["c"]))         // a literal is passed as it is
+}
+
+main()
+```
+```output
+2 ["a"]
+2
+2
+0 2
+```
+<!-- /xr-source -->
 
 A READ Array parameter cannot be indexed for writing, passed as a receiver to `push`, or rebound. `var own = copy xs` gives a copy that can be mutated without changing the original argument. Saving a copyable value does not permit a borrow to escape; views and noncopyable resources cannot thereby become ordinary owned copies. A READ class parameter also cannot be rebound, but may invoke methods that mutate the same object. READ does not mean that the entire reachable graph is immutable.
 
@@ -4969,7 +5099,7 @@ The compiler analyzes upvalues:
 
 #### XIR source closure admission
 
-Ordinary closures capture according to the binding: local const and ordinary read parameters of copyable, non-view types produce logical value copies; local var retains one shared cell. Only lexically used free bindings are collected, once per binding. Shadowing, invisibility before initialization and for-header scope obey ordinary name resolution. Free variables needed by nested closures pass through each enclosing closure. An escaping closure cannot use a borrowed container; let it use a `copy` with a name of its own (`E0383`, §2.14.3). Module names continue to use module state and authority rules rather than local environment snapshots.
+Ordinary closures capture according to the binding: local const and ordinary read parameters of copyable, non-view types produce logical value copies; local var retains one shared cell. Only lexically used free bindings are collected, once per binding. Shadowing, invisibility before initialization and for-header scope obey ordinary name resolution. Free variables needed by nested closures pass through each enclosing closure. An escaping closure cannot use a borrowed container (`E0383`) or a large borrowed value (`E0330`); let it use a `copy` with a name of its own (§2.14.3). Module names continue to use module state and authority rules rather than local environment snapshots.
 
 The XIR source producer admits fn expressions and arrow closures with explicitly typed parameters. An omitted return annotation infers one exact type from return expressions at definition; all returns must agree and a non-unit result must cover every path. No parameter, constraint or effect is inferred from an invocation target or one instantiation. A closure cannot declare first-class generic parameters of its own. Enclosing type parameters and frozen constraints belong to its private implementation, specialized and rechecked with capture types on Checked before sealing.
 
@@ -4977,7 +5107,7 @@ Immutable value captures and ordinary var shared cells are admitted; unused exte
 
 ### 7.3 Ownership and `move`
 
-Assignment, parameters and returns preserve logical copies of owned copyable values, and a borrowed container is kept with `copy` (§2.14.3). Copies of identity types refer to the same identity. `move x` guarantees transfer without copying and makes the source binding unavailable. Permitted source positions and loan restrictions are specified in §2.14.5, and parameter modes in §5.2.4.
+Assignment, parameters and returns preserve logical copies of owned copyable values, and a borrowed container or a large value is kept with `copy` (§2.14.3). Copies of identity types refer to the same identity. `move x` guarantees transfer without copying and makes the source binding unavailable. Permitted source positions and loan restrictions are specified in §2.14.5, and parameter modes in §5.2.4.
 
 The compiler may move implicitly at the last owning use on every path. An implicit move and explicit `move` have the same observable result, with release timing governed by §16.8. Implementation qualification for these optimizations and the complete syntax is specified in §17.
 
@@ -5703,8 +5833,8 @@ var b = identity("hello")               // T inferred as string
 // Generic class
 class Box<T> {
     value: T
-    init(v: move T) { this.value = v }
-    get() -> T { return this.value }
+    init(v: move T) { this.value = move v }
+    get() -> T where T: Copyable { return copy this.value }
 }
 
 var b1 = Box<i64>(42)
@@ -5715,7 +5845,7 @@ class Pair<K, V> {
     key: K
     value: V
     init(k: move K, v: move V) {
-        this.key = k; this.value = v
+        this.key = move k; this.value = move v
     }
 }
 
@@ -5777,6 +5907,53 @@ separate admission; unimplemented operations reject explicitly. See §17.33.
 **Closed Atomic type predicates (frozen 2026-10-05; implementation pending)**: canonical prelude `AtomicValue` is exactly `{i64, f64, bool}`, `AtomicNumber` exactly `{i64, f64}`, and `AtomicBoolean` exactly `{bool}`. Number/Boolean entail Value, and Value entails Sendable. They grant no extra interface, member, reflection or construction permission, or implicit Equal proof. Users cannot implement these canonical predicates; visible same-named user declarations resolve normally and acquire no built-in identity.
 
 Type uses, construction and common methods of `Atomic<T: AtomicValue>` require a Value proof at definition time. Method `where T: AtomicNumber` governs add/sub/fetchAdd/fetchSub; `where T: AtomicBoolean` governs toggle without restricting the other methods. Reuse existing `<T: C>`, `&`, and method-where syntax rather than introducing union constraints. Unused definitions with unconstrained `T` reject too. Instantiation and description queries cannot supply missing proofs. Specialize Checked content and reverify it; ordinary instances exist before Program sealing.
+
+**Second values: `Copyable`**: `Copyable` is a built-in predicate, not an interface that users can implement. A plain `T` does not promise that there can be two of its value: a body may move, hand over or drop a `T`, and keeping a second one takes `T: Copyable` and the word `copy`. The declaration alone decides, not the types that a program puts there, so a program that only uses `i64` is refused with `E0358` too. Every concrete type is `Copyable`; copying a class value gives a reference to the same object (§2.14.1).
+
+<!-- xr-source:example generics-copyable -->
+```xray @run
+struct Slot<T> {
+    value: T
+    // only moves, so no constraint
+    replace(next: move T) -> T { return exchange(ref this.value, move next) }
+    // this method takes a second value and asks for it here
+    peek() -> T where T: Copyable { return copy this.value }
+}
+
+// Array<T> in the signature promises that T is copyable
+fn doubled<T>(xs: Array<T>) -> Array<T> {
+    var all: Array<T> = []
+    for (x in xs) {
+        all.push(copy x)
+        all.push(copy x)
+    }
+    return all
+}
+
+fn twice<T: Copyable>(x: T) -> (T, T) { return (copy x, copy x) }
+
+var slot = Slot<string>{value: "a"}
+print(slot.replace("b"), slot.peek())
+print(doubled([1, 2]), twice(3))
+```
+<!-- /xr-source -->
+
+- **A type written in the signature is a promise.** When a parameter or the result of a function, a method or an interface method names `Array<T>`, `Set<T>`, `Map<K, V>`, a channel endpoint or `Task<T, E>`, or its error type names `T`, then that `T` is `Copyable` and need not say so. The same holds for `Queue<T>` when the parameter of that type is declared `Copyable`.
+- **A type written in the body is not.** When the signature does not mention it, `Array<T>` in a body is refused with `E0358`.
+- **A type says it in its declaration.** Type parameters of classes, structs, enums and interfaces take nothing from fields or methods. When one method alone needs it, that method says `where T: Copyable`.
+- `Error` and the three Atomic predicates entail `Copyable`.
+
+A `T` that a name, a field or an element already holds stays there when it is put somewhere else, so the program says what happens to it: `move x` gives the whole variable away, `copy x` keeps both, and `exchange(ref place, next)` leaves another value there. Without a word this is `E0397`, or `E0383` when the value is only borrowed (§2.14.3). A function that returns its own local, or a part of one, needs no word, because that place ends with the function.
+
+<!-- xr-source:example generics-copyable-missing -->
+```xray @error=E0358
+fn twice<T>(x: T) -> (T, T) {
+    return (copy x, copy x)     // error: nothing says that T is Copyable
+}
+
+print(twice(1))
+```
+<!-- /xr-source -->
 
 **Built-in constraint interfaces**:
 
@@ -5978,7 +6155,7 @@ Because of monomorphization, every concrete instantiation has its own class/func
 
 <!-- xr-source:example generics-type-identity -->
 ```xray
-class Container<T> {
+class Container<T: Copyable> {
     items: Array<T>
 }
 var c = Container<i64>()
@@ -6058,7 +6235,7 @@ var named = go(name: "worker-1") worker(1, channel)
 ```
 <!-- /xr-source -->
 
-**Pass according to the declaration**: copyable Sendable arguments retain owned logical copies, without an additional copying marker. A noncopyable Sendable resource transfers only to a consuming parameter; optional `move resource` marks that same transfer, not a `go` option. Task results must be copyable and Sendable; resources are not Task results:
+**Pass according to the declaration**: copyable Sendable arguments retain owned logical copies, without an additional copying marker; for a `move` parameter, a container that exists already takes `move` or `copy` as §5.2.4 says. A noncopyable Sendable resource transfers only to a consuming parameter; optional `move resource` marks that same transfer, not a `go` option. Task results must be copyable and Sendable; resources are not Task results:
 
 <!-- xr-source:example coro-move-argument -->
 ```xray @check
@@ -7296,7 +7473,7 @@ print(a[0], a[1])           // head head
 ```
 <!-- /xr-source -->
 
-A method that puts a value into a container takes it over: `push`, `unshift` and `set`, the key and the value of `Map.set`, `Set.add`, and the three sends of a channel (§10). `xs.push(move row)` hands over the value that `row` has, and `row` cannot be used again until it is assigned (`E0396`). `xs.push(copy row)` stores another value and leaves `row` as it is. A value that was just made, such as a literal or the result of a call, needs no word. A parameter that is only lent to the function and a variable around a closure cannot be handed over (`E0397`); use `copy`.
+A method that puts a value into a container takes it over: `push`, `unshift` and `set`, the key and the value of `Map.set`, `Set.add`, and the three sends of a channel (§10). `xs.push(move row)` hands over the value that `row` has, and `row` cannot be used again until it is assigned (`E0396`). `xs.push(copy row)` stores another value and leaves `row` as it is. A value that was just made, such as a literal or the result of a call, needs no word. A container that exists already without either word is an error; §5.2.4 has the rule.
 
 <!-- xr-source:example array-push-move -->
 ```xray @run
@@ -7555,7 +7732,7 @@ The three terminal outcomes of `TaskResult<T, E>` are `Success(T)`, `Error(E)`, 
 
 ### 14.18 Thread and Synchronization Handles
 
-`Thread<T>` is a prelude handle type with the `done` field and the `join()` method. After importing `sys`, start an OS thread with `sys.Thread.spawn(body)`; as with `go`, the body is a function value with no parameters or a direct call, and it captures only what a task may. The body runs on a thread of its own to its end: it may neither suspend nor throw, and like a task it inherits the `ContextKey` bindings in force where it is spawned. `join()` blocks without suspending, so a `defer` or code that must not suspend may join; it returns a copy of the body's result, raises the body's panic, and may be called again. A Thread is not awaited and is never detached: the end of the program waits for every thread. Import `CountdownLatch`, `EventCount`, `ResultGroup`, `Semaphore`, and `WorkQueue` from `sync`; import `Logger` from `log`; and import connection and listener types from `net`.
+`Thread<T>` is a prelude handle type with the `done` field and the `join()` method. After importing `sys`, start an OS thread with `sys.Thread.spawn(body)`; as with `go`, the body is a function value with no parameters or a direct call, and it captures only what a task may. The body runs on a thread of its own to its end: it may neither suspend nor throw, and like a task it inherits the `ContextKey` bindings in force where it is spawned. `join()` blocks without suspending, so a `defer` or code that must not suspend may join; it returns a copy of the body's result, raises the body's panic, and may be called again. A Thread is not awaited and is never detached: the end of the program waits for every thread. Import `CountdownLatch`, `EventCount` and `Semaphore` from `sync`; import `Logger` from `log`; and import connection and listener types from `net`.
 
 ### 14.19 `Atomic<T>` Methods
 
@@ -7623,7 +7800,7 @@ Only `exists`, `isFile`, `isDir` and `isSymlink` answer with a bool, which is `f
 | `net` | TCP / UDP / TLS sockets + DNS | `listen` `dial` `accept` `readInto` `readBytes` `writeBytes` `copy` `copyBidirectional` `setDeadline` `lastError` `lookup` `TlsClientContext` `TlsServerContext` `NetConn` `NetListener` |
 | `http` | HTTP / HTTPS client + server + HTTP/2 | `request` `h2Request` `listen` `router` `routeHandler` `requestText` `responseText` `parseResponseText` |
 | `ws` | WebSocket | `connect` `serve` `send` `recv` `recvTimeout` `close` `parseFrame` `parseUrl` `parseUpgradeRequest` `clientHandshakeRequest` |
-| `url` | URL parsing and construction | `URL` `QueryParams` `parse` `format` `parseQuery` `encode` `decode` |
+| `url` | URL parsing, query parameters and percent encoding | `Url` `QueryParams` `encode` `encodeForm` `decode` `decodeForm` `decodeLossy` `decodeFormLossy` |
 
 > DNS lookups go through `net.lookup(host)`; there is no standalone `dns` module.
 
@@ -7652,7 +7829,7 @@ If you handle the upgrade yourself, pass any frame bytes already read as the fin
 | Module | Topic |
 |--|--|
 | `yaml` | YAML |
-| `toml` | TOML |
+| `toml` | TOML, see §15.16 |
 | `xml` | XML |
 | `csv` | CSV |
 | `base64` | Base64 encode / decode |
@@ -7722,6 +7899,15 @@ Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` 
 
 Each call is one batch, and every callback has ended when it returns. A callback is synchronous: it cannot suspend, throw or start tasks. The batch itself is a suspension point (§10.4), so a `nosuspend` function, a callback of `parallel` and a callback of a `sys.Os*` lock cannot make one.
 
+The items of a batch form blocks in their order. The two parts of `parallel.Options(workers, chunkSize)` decide separate things: `workers` is the most lanes to use, where 0 means all of them; `chunkSize` is how many items form a block, and a size that is not positive throws `ParallelError.NonPositiveChunkSize`.
+
+- Without a `chunkSize`, up to 256 items are blocks of their own. More items form 256 blocks, the first `N % 256` of them one item longer. With a `chunkSize`, every block has exactly that many items and only the last one may have fewer, and there is no limit on the number of blocks.
+- The blocks depend on the number of items and on `chunkSize` alone, not on the number of lanes, the machine or the load.
+- One lane runs a block from its first item to its last with no other block between them. A free lane goes on with a block that has not started.
+- `reduce` folds each block from its first item and then folds the block results into `initial` in the order of the blocks. `initial` is used once. The result therefore varies only with the number of items and `chunkSize`, and so does the rounding of floating-point numbers. An empty range gives `initial`.
+
+Use a smaller `chunkSize` when a few items take most of the time. The default suits many short items.
+
 - Once the caller has a pending cancellation request, the batch stops starting callbacks, waits for the ones that have started and then starts cancellation unwinding. When it stops is an implementation property and does not depend on the length of the range. An empty batch checks once too. A batch whose callbacks have all ended returns as usual; a later request does not change its result.
 - `Task.isCancelled()` in a callback is about the task that waits for the batch, whichever thread runs the callback. A long callback may end early on that account.
 - After a cancelled batch, the output of `mapInto` is empty and a `Plan` can be used again.
@@ -7767,6 +7953,45 @@ Their functionality has either moved into other modules (see the per-section not
 `"std/path/posix"` and `"std/path/windows"` have `PosixPath` and `WindowsPath`, whose rules are fixed and do not depend on the host. Their methods are those of `Path`, and the modules also export fixed `sep` and `delimiter` constants. There is no implicit conversion for IO. They have no current directory, so they have `resolve(base)`: `base` must be absolute and the result is nullable, for example when a Windows path needs the current directory of another drive. Ordinary Windows paths accept both separators; verbatim scans only backslash, while device paths scan both, and `normalize` keeps the text of both. Incomplete UNC, share and reserved prefixes are not absolute.
 
 A `LogicalPath` of `"std/path/logical"` is a relative sequence of components that does not depend on the platform. Only `LogicalPath.from(raw)` makes one. Empty input is legal; roots, empty components, `.`, `..`, backslash and NUL give null; a colon is permitted. The empty value is the identity of `join(...parts)`. `toNative(root)` puts it below the absolute host path `root`, and gives null when the host cannot represent a component; it substitutes no character. Windows refuses drive and ADS injection, forbidden characters, a trailing dot or space and reserved device names. Mapping does not check existence, does not establish containment through symlinks, junctions or renames, and is not a sandbox.
+
+### 15.15 URL
+
+A `Url` is the immutable value of a URL or a relative reference, split by RFC 3986. It implements `Sendable`, `Hashable` and `Stringable`, and only `Url.parse(text)` makes one. Its parts are `const` fields that parsing has already stored:
+
+| Field | Content |
+|---|---|
+| `scheme` | In lower case, without the colon; empty in a relative reference |
+| `username`, `password` | As written, null when absent. `http://@h/` has an empty `username` |
+| `host` | In lower case; an IP literal keeps its brackets; empty without an authority |
+| `port` | `i64?`, null when absent or when only the colon is there |
+| `path` | As written; at least `/` after an authority |
+| `query`, `fragment` | As written, without `?` and `#`; null when absent, which differs from empty text |
+
+An authority follows `//` only, so the `path` of `mailto:x@y`, of `urn:a:b` and of a relative reference is all the text after the scheme. The text of `toString()` reads back as an equal `Url`; `equals` agrees with comparing that text, and `hash` agrees with it. The port is written as a decimal number, and an empty user name, query or fragment stays.
+
+`withPath`, `withQuery` and `withFragment` give a new value with another part, and null removes a query or a fragment. A character that would end the part, and a control character, is written as a percent escape and the rest stays as it is, so the text cannot reach into another part. `resolve(relative)` resolves a reference against this URL by RFC 3986 §5.2 and removes dot segments. `origin()` is the scheme, the host and the port, and empty text without an authority.
+
+`params()` reads the `query` as form encoding and gives a new `QueryParams` each time. `QueryParams` keeps the order and allows repeated and empty names: `get`, `getAll`, `hasKey`, `set`, `add`, `delete`, `entries` and `len`; `toString()` writes the form encoding. `QueryParams.parse(text)` reads a query on its own and skips one leading `?`.
+
+`Url.parse`, `resolve`, `params`, `QueryParams.parse`, `decode` and `decodeForm` throw a `UrlError` with an offset in UTF-8 bytes from the start of the text that each of them reads. `decodeLossy` and `decodeFormLossy` report nothing: a malformed escape stays as it is, and bytes that are not UTF-8 become U+FFFD. `encodeForm` and `decodeForm` use `+` for a space, `encode` and `decode` do not.
+### 15.16 TOML
+
+`toml.parse(text)` reads a document by TOML 1.0 and throws `TomlError.At { problem, line, column, message }` for its first mistake. Lines and columns count from 1, columns in characters. `toml.parseReport(text)` does not throw: the `value` of its `Report` holds the accepted statements, and `diagnostics` every mistake with the fields of `TomlError.At`.
+
+A document is a `toml.Value`, whose variants are `Bool`, `Int`, `Float`, `String`, `DateTime`, `Array` and `Table`. A path starts at that value and names one inside it. A string selects a key of a table, and an integer an element of an array:
+
+| Method | Result |
+|---|---|
+| `read<T>(...path)` | The value there; null if there is none or it has another type. Nothing is converted |
+| `require<T>(...path)` | The same, but throws `TomlPathError.NotFound` or `TypeMismatch` with the text of the path, such as `server."a b"[0]` |
+| `hasPath(...path)` | Whether a value is there |
+| `write(path, value)` | Replaces the value there; a key that the table does not have goes to its end. Every earlier part has to exist |
+| `remove(...path)` | Takes the value out, and tells whether there was one |
+| `keys()` | The keys of a table in the order of the document; an empty array for another value |
+
+`T` is `bool`, `i64`, `f64`, `string`, `toml.DateTime`, `Array<u8>` (an array of integers from 0 to 255), `Array<toml.Value>` or `toml.Value`, and another type is a compile error. A generic function passes its type on with `T: toml.Readable`. Without a path `read` and `require` read the value itself. The receiver of `write` and `remove` is a writable place, and other values that share its content do not change. An empty path, an element out of range and a missing earlier part are `NotFound`; an earlier part that is no container is a `TypeMismatch`.
+
+`toml.value(x)` makes a `toml.Value` from a plain value: `bool`, a number except `u64`, `string`, `toml.DateTime`, `toml.Value`, and an `Array` or a `Map<string, …>` of these. Its constraint is `toml.Writable`. `toml.stringify(value)` writes a table as a document that reads back as the same value, except that tables come after the plain keys. It throws a `TomlError` at line and column 0 when there is no such document. A `toml.DateTime` and a `toml.WrittenFloat` keep the spelling of the document. The module reads and writes no files: write `toml.parse(io.readFile(path))`.
 
 ---
 
@@ -9345,6 +9570,7 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 | `E0327` | `XR_ERR_NAMED_ARGUMENT_BINDING` | Invalid named argument binding (unknown name, duplicate, order, rest or indirect call) |
 | `E0328` | `XR_ERR_ANALYZE_UNION_AMBIGUOUS` | a numeric literal fits several union members of its own numeric family; annotate the value with one member type (see §2.6) |
 | `E0329` | `XR_ERR_ANALYZE_UNION_CONVERSION` | implicit conversion between union types, including subset to superset; rebuild it with `match` (see §2.6) |
+| `E0330` | `XR_ERR_ANALYZE_LARGE_COPY` | a value of more than 128 bytes would get a second one without a word; write `ref`, `move`, `copy` or a struct spread (see §2.14.3) |
 
 #### Error-signature diagnostics
 
@@ -9397,7 +9623,7 @@ The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freesta
 | `E0380` | `XR_ERR_ANALYZE_UNKNOWN_FIELD` | reading or setting a field / member the type does not declare |
 | `E0381` | `XR_ERR_ANALYZE_MISSING_FIELD` | aggregate literal omits a required field |
 | `E0382` | `XR_ERR_ANALYZE_BORROW_CONFLICT` | borrow conflict, including owner invalidation, overlapping `ref` paths in one call, a callee reaching a lent module binding and container access through another path during reference iteration, with qualification of path overlap and reference iteration in §17 |
-| `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | a borrow escapes its owner's scope, or a borrowed container is kept without `copy` (new name, return, field, container, escaping closure capture, execution boundary) |
+| `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | a borrow escapes its owner's scope, or a borrowed container is kept or handed over without `copy` (new name, return, field, container, `move` parameter, escaping closure capture, execution boundary) |
 | `E0384` | `XR_ERR_ANALYZE_BORROW_SOURCE` | the borrow source is not a stable, uniquely inferable owner (temporary owner, multi-source return, borrowed from a local) |
 | `E0385` | `XR_ERR_ANALYZE_GENERATOR_SUSPEND` | Legacy analyzer prohibition on generator scheduling; current Checked generators use the independent frame/consumer wait rules of §3.16.2 and actual admission limits of §17.39 |
 | `E0386` | `XR_ERR_ANALYZE_GENERATOR_DEFER` | Legacy analyzer prohibition on generator defer; current Checked generators use the registered-cleanup and close rules of §3.16.3 instead |
@@ -9411,7 +9637,7 @@ The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freesta
 | `E0394` | `XR_ERR_ANALYZE_WEAK_FIELD` | Invalid weak field type or execution domain |
 | `E0395` | `XR_ERR_ANALYZE_DEFER_CONTROL` | a defer body exits its function with `return`, or crosses the cleanup boundary with `break` / `continue` |
 | `E0396` | `XR_ERR_ANALYZE_BINDING_STATE` | Read of a moved or possibly moved binding |
-| `E0397` | `XR_ERR_ANALYZE_MOVE_CAPABILITY` | Move capability or constraint violation |
+| `E0397` | `XR_ERR_ANALYZE_MOVE_CAPABILITY` | Move capability or constraint violation, or a container or a value of a type parameter that stays where it is and is also put elsewhere, without `move` or `copy` |
 | `E0398` | `XR_ERR_ANALYZE_FUNCTION_ESCAPE` | A non-escaping function parameter or capturing closure crosses its invocation |
 | `E0399` | `XR_ERR_ANALYZE_UNION_TYPE_PARAMETER` | a union member carries a type parameter; use a named enum in generic code (see §2.6) |
 

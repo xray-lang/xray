@@ -313,7 +313,7 @@ class InventoryTraceTest(unittest.TestCase):
             if row.module == "sync" and row.kind == "type" and row.xray_body
         }
         self.assertTrue(
-            {"CountdownLatch", "EventCount", "ResultGroup", "Semaphore", "WorkQueue"}
+            {"CountdownLatch", "EventCount", "Semaphore"}
             <= source_classes
         )
         self.assertTrue(any(module.name == "sync" for module in modules))

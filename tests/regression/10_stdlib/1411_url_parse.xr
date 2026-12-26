@@ -1,75 +1,88 @@
 // 1411_url_parse.xr
-// Test: url module - parse, format, QueryParams,
-//       encodeForm, decodeForm, resolve, join, userinfo, IPv6
+// Test: url module - Url, QueryParams, encodeForm, decodeForm, resolve,
+//       userinfo, IPv6
 
 import url
-import { UrlError } from url
+import { QueryParams, Url, UrlError } from url
 
 // ============================================================
-// Part 1: URL Parsing (structural object fields)
+// Part 1: the parts of a URL
 // ============================================================
 
 @test
 fn test_parse_full_url() {
-    var r = try! url.parse("https://example.com:8080/path/to/page?foo=bar#section")
-    expectEqual(r.protocol, "https:")
-    expectEqual(r.hostname, "example.com")
-    expectEqual(r.port, "8080")
-    expectEqual(r.pathname, "/path/to/page")
-    expectEqual(r.search, "?foo=bar")
-    expectEqual(r.hash, "#section")
-    expectEqual(r.host, "example.com:8080")
-    expectEqual(r.origin, "https://example.com:8080")
+    const r = try! Url.parse("https://example.com:8080/path/to/page?foo=bar#section")
+    expectEqual(r.scheme, "https")
+    expectEqual(r.host, "example.com")
+    expectEqual(r.port, 8080)
+    expectEqual(r.path, "/path/to/page")
+    expectEqual(r.query, "foo=bar")
+    expectEqual(r.fragment, "section")
+    expectEqual(r.origin(), "https://example.com:8080")
 }
 
 @test
 fn test_parse_http_url() {
-    var r = try! url.parse("http://www.example.org/index.html")
-    expectEqual(r.protocol, "http:")
-    expectEqual(r.hostname, "www.example.org")
-    expectEqual(r.pathname, "/index.html")
-    expectEqual(r.port, "")
+    const r = try! Url.parse("http://www.example.org/index.html")
+    expectEqual(r.scheme, "http")
+    expectEqual(r.host, "www.example.org")
+    expectEqual(r.path, "/index.html")
+    expect(r.port == null)
+    expect(r.query == null)
+    expect(r.fragment == null)
+    expect(r.username == null)
+    expect(r.password == null)
 }
 
 @test
 fn test_parse_with_query() {
-    var r = try! url.parse("https://api.example.com/search?q=hello&limit=10")
-    expectEqual(r.hostname, "api.example.com")
-    expectEqual(r.search, "?q=hello&limit=10")
+    const r = try! Url.parse("https://api.example.com/search?q=hello&limit=10")
+    expectEqual(r.host, "api.example.com")
+    expectEqual(r.query, "q=hello&limit=10")
 }
 
 @test
 fn test_parse_localhost() {
-    var r = try! url.parse("https://localhost")
-    expectEqual(r.hostname, "localhost")
-    expectEqual(r.pathname, "/")
+    const r = try! Url.parse("https://localhost")
+    expectEqual(r.host, "localhost")
+    expectEqual(r.path, "/")
 }
 
 @test
 fn test_parse_ip_with_port() {
-    var r = try! url.parse("http://127.0.0.1:3000/api/v1/users")
-    expectEqual(r.hostname, "127.0.0.1")
-    expectEqual(r.port, "3000")
-    expectEqual(r.pathname, "/api/v1/users")
+    const r = try! Url.parse("http://127.0.0.1:3000/api/v1/users")
+    expectEqual(r.host, "127.0.0.1")
+    expectEqual(r.port, 3000)
+    expectEqual(r.path, "/api/v1/users")
 }
 
 @test
 fn test_parse_no_path() {
-    var r = try! url.parse("https://example.com")
-    expectEqual(r.hostname, "example.com")
-    expectEqual(r.pathname, "/")
+    const r = try! Url.parse("https://example.com")
+    expectEqual(r.host, "example.com")
+    expectEqual(r.path, "/")
 }
 
 @test
 fn test_parse_hash_only() {
-    var r = try! url.parse("https://example.com#top")
-    expectEqual(r.hash, "#top")
+    const r = try! Url.parse("https://example.com#top")
+    expectEqual(r.fragment, "top")
 }
 
 @test
 fn test_parse_query_only() {
-    var r = try! url.parse("https://example.com?key=value")
-    expectEqual(r.search, "?key=value")
+    const r = try! Url.parse("https://example.com?key=value")
+    expectEqual(r.query, "key=value")
+}
+
+@test
+fn test_parse_empty_parts_are_not_missing() {
+    const r = try! Url.parse("http://@h/?#")
+    expectEqual(r.username, "")
+    expect(r.password == null)
+    expectEqual(r.query, "")
+    expectEqual(r.fragment, "")
+    expectEqual(r.toString(), "http://@h/?#")
 }
 
 // ============================================================
@@ -78,20 +91,20 @@ fn test_parse_query_only() {
 
 @test
 fn test_parse_userinfo() {
-    var r = try! url.parse("http://user:pass@example.com:8080/path")
+    const r = try! Url.parse("http://user:pass@example.com:8080/path")
     expectEqual(r.username, "user")
     expectEqual(r.password, "pass")
-    expectEqual(r.hostname, "example.com")
-    expectEqual(r.port, "8080")
-    expectEqual(r.pathname, "/path")
+    expectEqual(r.host, "example.com")
+    expectEqual(r.port, 8080)
+    expectEqual(r.path, "/path")
 }
 
 @test
 fn test_parse_username_only() {
-    var r = try! url.parse("http://admin@example.com/")
+    const r = try! Url.parse("http://admin@example.com/")
     expectEqual(r.username, "admin")
-    expectEqual(r.password, "")
-    expectEqual(r.hostname, "example.com")
+    expect(r.password == null)
+    expectEqual(r.host, "example.com")
 }
 
 // ============================================================
@@ -100,67 +113,92 @@ fn test_parse_username_only() {
 
 @test
 fn test_parse_ipv6() {
-    var r = try! url.parse("http://[::1]:8080/path")
-    expectEqual(r.hostname, "[::1]")
-    expectEqual(r.port, "8080")
-    expectEqual(r.pathname, "/path")
+    const r = try! Url.parse("http://[::1]:8080/path")
+    expectEqual(r.host, "[::1]")
+    expectEqual(r.port, 8080)
+    expectEqual(r.path, "/path")
 }
 
 @test
 fn test_parse_ipv6_no_port() {
-    var r = try! url.parse("http://[2001:db8::1]/")
-    expectEqual(r.hostname, "[2001:db8::1]")
-    expectEqual(r.port, "")
+    const r = try! Url.parse("http://[2001:db8::1]/")
+    expectEqual(r.host, "[2001:db8::1]")
+    expect(r.port == null)
 }
 
 // ============================================================
-// Part 4: format (round-trip)
+// Part 4: the text, equality and changed copies
 // ============================================================
 
 @test
 fn test_format_roundtrip() {
-    var orig = "https://example.com:8080/path?q=1#top"
-    var r = try! url.parse(orig)
-    var rebuilt = url.format(r)
-    expectEqual(rebuilt, orig)
+    const orig = "https://example.com:8080/path?q=1#top"
+    expectEqual((try! Url.parse(orig)).toString(), orig)
 }
 
 @test
 fn test_format_with_userinfo() {
-    var orig = "http://user:pass@example.com/path"
-    var r = try! url.parse(orig)
-    var rebuilt = url.format(r)
-    expectEqual(rebuilt, orig)
+    const orig = "http://user:pass@example.com/path"
+    expectEqual((try! Url.parse(orig)).toString(), orig)
+}
+
+@test
+fn test_equals_and_hash_follow_the_text() {
+    const a = try! Url.parse("HTTP://H:080/a")
+    const b = try! Url.parse("http://h:80/a")
+    expect(a.equals(b))
+    expectEqual(a.hash(), b.hash())
+    expect(!a.equals(try! Url.parse("http://h/a")))
+    expect(!a.equals(try! Url.parse("http://h:80/a?")))
+}
+
+@test
+fn test_with_part_makes_another_url() {
+    const page = try! Url.parse("https://h/a?x=1#top")
+    expectEqual(page.withPath("/b").toString(), "https://h/b?x=1#top")
+    expectEqual(page.withQuery("y=2").toString(), "https://h/a?y=2#top")
+    expectEqual(page.withQuery(null).toString(), "https://h/a#top")
+    expectEqual(page.withFragment(null).withQuery("").toString(), "https://h/a?")
+    expectEqual(page.toString(), "https://h/a?x=1#top")
+}
+
+@test
+fn test_with_part_cannot_leave_its_part() {
+    const page = try! Url.parse("https://h/a")
+    expectEqual(page.withPath("/b?c#d\r\n").toString(), "https://h/b%3Fc%23d%0D%0A")
+    expectEqual(page.withPath("b").path, "/b")
+    expectEqual(page.withQuery("a?b#c").query, "a?b%23c")
+    expectEqual(page.withFragment("a?b#c").fragment, "a?b#c")
 }
 
 // ============================================================
-// Part 5: QueryParams parse / encode
+// Part 5: QueryParams
 // ============================================================
 
 @test
 fn test_parse_query() {
-    var q = try! url.parseQuery("foo=bar&baz=qux")
+    const q = try! QueryParams.parse("foo=bar&baz=qux")
     expectEqual(q.get("foo")!, "bar")
     expectEqual(q.get("baz")!, "qux")
 }
 
 @test
 fn test_parse_query_with_leading_question() {
-    var q = try! url.parseQuery("?name=hello&count=10")
+    const q = try! QueryParams.parse("?name=hello&count=10")
     expectEqual(q.get("name")!, "hello")
     expectEqual(q.get("count")!, "10")
 }
 
 @test
 fn test_parse_query_encoded() {
-    var q = try! url.parseQuery("msg=hello+world&key=a%26b")
+    const q = try! QueryParams.parse("msg=hello+world&key=a%26b")
     expectEqual(q.get("msg")!, "hello world")
     expectEqual(q.get("key")!, "a&b")
 }
 
 @test
 fn test_parse_query_empty_flag_and_empty_pairs() {
-    var q = try! url.parseQuery("?empty=&flag&msg=hello+world&&=skip")
+    const q = try! QueryParams.parse("?empty=&flag&msg=hello+world&&=skip")
     expectEqual(q.get("empty")!, "")
     expectEqual(q.get("flag")!, "")
     expectEqual(q.get("msg")!, "hello world")
@@ -169,37 +207,62 @@ fn test_parse_query_empty_flag_and_empty_pairs() {
 
 @test
 fn test_query_encode() {
-    var q = try! url.parseQuery("a=1&b=2")
-    expectEqual(q.encode(), "a=1&b=2")
+    const q = try! QueryParams.parse("a=1&b=2")
+    expectEqual(q.toString(), "a=1&b=2")
 }
 
 @test
 fn test_query_encode_form_values() {
-    var q = try! url.parseQuery("msg=hello+world&key=a%26b&flag")
-    expectEqual(q.encode(), "msg=hello+world&key=a%26b&flag=")
+    const q = try! QueryParams.parse("msg=hello+world&key=a%26b&flag")
+    expectEqual(q.toString(), "msg=hello+world&key=a%26b&flag=")
 }
 
 @test
 fn test_query_preserves_duplicates_and_set_position() {
-    var q = try! url.parseQuery("a=1&b=2&a=3")
+    var q = try! QueryParams.parse("a=1&b=2&a=3")
     expectEqual(q.getAll("a"), ["1", "3"])
-    var before = q.entries()
+    const before = q.entries()
     expectEqual(len(before), 3)
     expectEqual(before[0][0] + "=" + before[0][1], "a=1")
     expectEqual(before[1][0] + "=" + before[1][1], "b=2")
     expectEqual(before[2][0] + "=" + before[2][1], "a=3")
     q.set("a", "9")
-    var after = q.entries()
+    const after = q.entries()
     expectEqual(len(after), 2)
     expectEqual(after[0][0] + "=" + after[0][1], "a=9")
     expectEqual(after[1][0] + "=" + after[1][1], "b=2")
 }
 
 @test
+fn test_query_has_key_and_delete() {
+    var q = try! QueryParams.parse("a=1&b=&a=3")
+    expect(q.hasKey("b"))
+    expect(!q.hasKey("B"))
+    expect(q.delete("a"))
+    expect(!q.delete("a"))
+    expect(!q.hasKey("a"))
+    expectEqual(q.toString(), "b=")
+    expectEqual(q.len(), 1)
+}
+
+@test
+fn test_params_reads_the_query() {
+    const page = try! Url.parse("http://h/?a=1&b=x+y")
+    var params = try! page.params()
+    expectEqual(params.get("b")!, "x y")
+    params.set("a", "2")
+    expectEqual(page.query, "a=1&b=x+y")
+    expectEqual(page.withQuery(params.toString()).toString(), "http://h/?a=2&b=x+y")
+    // The '?' that starts the query is not part of it, but a second one is.
+    expect((try! (try! Url.parse("http://h/??a=1")).params()).hasKey("?a"))
+    expectEqual((try! (try! Url.parse("http://h/")).params()).len(), 0)
+}
+
+@test
 fn test_query_invalid_percent_is_typed_error() {
     var offset = -1
     try {
-        url.parseQuery("ok=1&bad=%GG")
+        QueryParams.parse("ok=1&bad=%GG")
     } catch (e: UrlError) {
         offset = match (e) {
             UrlError.InvalidPercentEncoding { byteOffset: at } => at,
@@ -216,7 +279,7 @@ fn test_query_invalid_percent_is_typed_error() {
 // plus the byte offset of a bad port; -1 when it parsed.
 fn parseErrorOffset(text: string) -> i64 {
     try {
-        url.parse(text)
+        _ = Url.parse(text)
     } catch (e: UrlError) {
         return match (e) {
             UrlError.InvalidHost { byteOffset: at } => at,
@@ -252,87 +315,56 @@ fn test_encode_form_space() {
 
 @test
 fn test_decode_form_plus() {
-    expectEqual(url.decodeForm("hello+world"), "hello world")
+    expectEqual(try! url.decodeForm("hello+world"), "hello world")
 }
 
 @test
 fn test_encode_decode_consistency() {
     // RFC 3986: encode uses %20 for space, decode does NOT treat + as space
     expectEqual(url.encode("a b"), "a%20b")
-    expectEqual(url.decode("a+b"), "a+b")  // + stays as +
-    expectEqual(url.decode("a%20b"), "a b")
+    expectEqual(try! url.decode("a+b"), "a+b")  // + stays as +
+    expectEqual(try! url.decode("a%20b"), "a b")
 }
 
 // ============================================================
 // Part 7: resolve
 // ============================================================
 
+fn resolved(base: string, reference: string) -> string {
+    return (try! (try! Url.parse(base)).resolve(reference)).toString()
+}
+
 @test
 fn test_resolve_absolute_path() {
-    var result = try! url.resolve("https://example.com/a/b/c", "/new/path")
-    expectEqual(result, "https://example.com/new/path")
+    expectEqual(resolved("https://example.com/a/b/c", "/new/path"), "https://example.com/new/path")
 }
 
 @test
 fn test_resolve_relative_path() {
-    var result = try! url.resolve("https://example.com/a/b/c", "d.html")
-    expectEqual(result, "https://example.com/a/b/d.html")
+    expectEqual(resolved("https://example.com/a/b/c", "d.html"), "https://example.com/a/b/d.html")
 }
 
 @test
 fn test_resolve_absolute_url() {
-    var result = try! url.resolve("https://example.com/a", "http://other.com/b")
-    expectEqual(result, "http://other.com/b")
+    expectEqual(resolved("https://example.com/a", "http://other.com/b"), "http://other.com/b")
 }
 
 @test
 fn test_resolve_query_only_replaces_base_query() {
-    var result = try! url.resolve("https://example.com/a/b/c?old=1#top", "?new=2")
-    expectEqual(result, "https://example.com/a/b/c?new=2")
+    expectEqual(resolved("https://example.com/a/b/c?old=1#top", "?new=2"), "https://example.com/a/b/c?new=2")
 }
 
 @test
 fn test_resolve_fragment_only_preserves_base_query() {
-    var result = try! url.resolve("https://example.com/a/b/c?old=1", "#frag")
-    expectEqual(result, "https://example.com/a/b/c?old=1#frag")
+    expectEqual(resolved("https://example.com/a/b/c?old=1", "#frag"), "https://example.com/a/b/c?old=1#frag")
 }
 
 @test
 fn test_resolve_network_path_keeps_base_scheme() {
-    var result = try! url.resolve("https://example.com/a/b/c", "//cdn.example.com/lib.js")
-    expectEqual(result, "https://cdn.example.com/lib.js")
+    expectEqual(resolved("https://example.com/a/b/c", "//cdn.example.com/lib.js"), "https://cdn.example.com/lib.js")
 }
 
 @test
 fn test_resolve_dot_segments() {
-    var result = try! url.resolve("https://example.com/a/b/c", "../d/./e")
-    expectEqual(result, "https://example.com/a/d/e")
-}
-
-// ============================================================
-// Part 8: join
-// ============================================================
-
-@test
-fn test_join_paths() {
-    var result = url.join("/api", "v1", "users")
-    expectEqual(result, "/api/v1/users")
-}
-
-@test
-fn test_join_trailing_slash() {
-    var result = url.join("/api/", "/v1/", "/users")
-    expectEqual(result, "/api/v1/users")
-}
-
-@test
-fn test_join_skips_empty_segments() {
-    var result = url.join("", "/api/", "", "v1", "/users")
-    expectEqual(result, "/api/v1/users")
-}
-
-@test
-fn test_join_single() {
-    var result = url.join("/path")
-    expectEqual(result, "/path")
+    expectEqual(resolved("https://example.com/a/b/c", "../d/./e"), "https://example.com/a/d/e")
 }

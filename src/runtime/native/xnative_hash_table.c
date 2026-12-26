@@ -672,6 +672,21 @@ static XrtManagedStatus hash_edit_copy(XrtManagedOps *ops, HashEdit *edit, XrtMa
     if (status == XRT_MANAGED_OK) edit->removed = update->operation == XRT_MAP_UPDATE_REMOVE;
     return status;
 }
+XR_FUNCDEF XrtManagedStatus xrt_hash_copy_create(const XrtManagedHeader *owner, XrtManagedHeader **empty) {
+    const XrtHashBacking *source = (const XrtHashBacking *)owner;
+    const XrtHashLayout *layout = hash_layout(owner);
+    XrtManagedPending pending = {0};
+    XrtManagedStatus status = hash_prepare((XrtManagedOps *)owner->ops, layout, source->capacity, &pending);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtHashBacking *table = (XrtHashBacking *)pending.value;
+    for (size_t p = 0; p < source->order_count && status == XRT_MANAGED_OK; ++p) {
+        const size_t entry = hash_row(source, layout, p)->order;
+        if (!entry) continue;
+        XrtHashRow *row = hash_row(source, layout, entry - 1);
+        status = hash_build_append(table, layout, row->key.bits, row->hash, hash_value(row));
+    }
+    return hash_finish(&pending, layout, status, empty);
+}
 static XrtManagedStatus hash_edit_detach(XrtPlaceUpdate *held, HashEdit *edit, const XrtHashResolver *resolver) {
     const XrtHashUpdate *update = edit->update;
     const XrtHashLayout *layout = hash_layout(&edit->source->managed);

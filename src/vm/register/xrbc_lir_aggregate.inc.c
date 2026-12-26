@@ -87,7 +87,7 @@ static bool rbc_lir_aggregate_homes(RbcLirCompiler *c) {
     for (uint32_t id = 1; id <= c->view.value_count; ++id) {
         XrLirType type = XR_LIR_TYPE_INVALID;
         xr_lir_value_type(c->input, (XrLirValue){c->input, c->function.id, id}, &type);
-        count += rbc_lir_aggregate_type(c->input, type);
+        count += rbc_lir_aggregate_type(c->input, type) && !rbc_lir_borrowed_field(c, id);
     }
     if (!count) return true;
     uint32_t parameters = 0;
@@ -116,7 +116,7 @@ static bool rbc_lir_aggregate_homes(RbcLirCompiler *c) {
     for (uint32_t id = 1; id <= c->view.value_count; ++id) {
         XrLirType type = XR_LIR_TYPE_INVALID;
         xr_lir_value_type(c->input, (XrLirValue){c->input, c->function.id, id}, &type);
-        if (!rbc_lir_aggregate_type(c->input, type)) continue;
+        if (!rbc_lir_aggregate_type(c->input, type) || rbc_lir_borrowed_field(c, id)) continue;
         uint32_t ordinal = rbc_lir_aggregate_ordinal(c, type);
         XrRbcAggregateLayout layout;
         if (ordinal >= module->aggregate_type_count ||

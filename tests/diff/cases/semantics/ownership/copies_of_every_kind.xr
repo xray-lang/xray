@@ -1,0 +1,81 @@
+// A copy of any value and the value it came from change apart from each other.
+struct Row { xs: Array<i64>; name: string }
+enum Slot { Full { rows: Array<Row> }, Empty }
+fn viaGeneric<T: Copyable>(x: T) -> T { return copy x }
+var a = [1, 2, 3]
+var b = copy a
+b[0] = 10
+print(a, b)
+var nested = [[1], [2, 3]]
+var other = copy nested
+other[1].push(4)
+other[0][0] = 7
+print(nested, other)
+var words = ["a", "b"]
+var more = copy words
+more.push("c")
+print(words, more)
+var flags = [true, false]
+var flips = copy flags
+flips[0] = false
+print(flags, flips)
+var reals = [1.5, 2.5]
+var twice = copy reals
+twice[1] = 5.0
+print(reals, twice)
+var bytes: Array<u8> = [1, 2]
+var longer = copy bytes
+longer.push(3)
+print(bytes, longer)
+var counts: Map<string, i64> = {"a": 1}
+var again = copy counts
+again["a"] = 2
+again["b"] = 3
+print(counts["a"], again["a"], len(counts), len(again))
+var byId: Map<i64, Array<string>> = {1: ["x"]}
+var ids = copy byId
+ids[1].push("y")
+print(len(byId[1]), len(ids[1]))
+var set = Set<i64>()
+set.add(1)
+var bigger = copy set
+bigger.add(2)
+print(len(set), len(bigger))
+var row = Row{ xs: [1], name: "r" }
+var twin = copy row
+twin.xs.push(2)
+print(len(row.xs), len(twin.xs))
+var slot = Slot.Full{ rows: [Row{ xs: [1], name: "s" }] }
+var full = copy slot
+print(match (full) { Slot.Full { rows } => len(rows), Slot.Empty => 0, })
+var maybe: Array<i64>? = [1]
+var sure = copy maybe
+sure!.push(2)
+print(len(maybe!), len(sure!))
+var pair = ([1], {"k": [2]})
+const (firsts, seconds) = copy pair
+var own = firsts
+own.push(5)
+print(len(pair[0]), len(own), len(seconds))
+var g = viaGeneric(nested)
+g[0].push(1)
+print(nested, g)
+var inner: Array<JSON.Value> = [1, "z"]
+var j: Array<JSON.Value> = [1, "x", JSON.value(inner)]
+var k = copy j
+k[0] = 9
+print(try! JSON.stringify(j), try! JSON.stringify(k))
+var fields: Map<string, JSON.Value> = {"a": JSON.value(inner)}
+var o = copy fields
+o["b"] = 1
+print(try! JSON.stringify(fields), try! JSON.stringify(copy o))
+var tree: JSON.Value = try! JSON.parseValue("{\"a\":[1,{\"b\":[2]}]}")
+var same = copy tree
+print(try! JSON.stringify(same))
+fn change(xs: move Array<i64>) -> i64 { xs.push(1)
+    return len(xs) }
+print(change(copy a), len(a))
+const none: Array<i64> = []
+var empty = copy none
+empty.push(1)
+print(len(none), len(empty))

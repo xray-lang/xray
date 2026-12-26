@@ -9,26 +9,26 @@ export fn forEach<T: Hashable>(xs: Set<T>, callback: fn(value: T)) -> () {
 // @member union
 export fn unite<T: Hashable>(xs: Set<T>, other: Set<T>) -> Set<T> {
     var out = copy xs
-    for (value in other) { out.add(value) }
+    for (value in other) { out.add(copy value) }
     return out
 }
 
 export fn intersection<T: Hashable>(xs: Set<T>, other: Set<T>) -> Set<T> {
     var out = Set<T>()
-    for (value in xs) { if (other.contains(value)) { out.add(value) } }
+    for (value in xs) { if (other.contains(value)) { out.add(copy value) } }
     return out
 }
 
 export fn difference<T: Hashable>(xs: Set<T>, other: Set<T>) -> Set<T> {
     var out = Set<T>()
-    for (value in xs) { if (!other.contains(value)) { out.add(value) } }
+    for (value in xs) { if (!other.contains(value)) { out.add(copy value) } }
     return out
 }
 
 export fn symmetricDifference<T: Hashable>(xs: Set<T>, other: Set<T>) -> Set<T> {
     var out = Set<T>()
-    for (value in xs) { if (!other.contains(value)) { out.add(value) } }
-    for (value in other) { if (!xs.contains(value)) { out.add(value) } }
+    for (value in xs) { if (!other.contains(value)) { out.add(copy value) } }
+    for (value in other) { if (!xs.contains(value)) { out.add(copy value) } }
     return out
 }
 

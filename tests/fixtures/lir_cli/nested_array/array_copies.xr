@@ -25,7 +25,7 @@ fn exercise() {
     print(extended[4][0])
     var layers: Array<Array<Array<i64>>> = [[[], [17]], rows]
     const previous = layers
-    layers.push(extended)
+    layers.push(move extended)
     print(len(previous))
     print(len(layers))
     print(layers[0][1][0])

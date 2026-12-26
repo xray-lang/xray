@@ -1,0 +1,13 @@
+// A send takes its message over, in a statement and in an arm of `select`.
+fn main() {
+    const (tx, _) = Channel<Array<i64>>(1)
+    const xs = [1]
+    _ = tx.send(xs)
+    _ = tx.trySend(xs)
+    _ = tx.sendTimeout(xs, 5)
+    select { xs to tx => {} closed tx => {} _ => {} }
+}
+fn each(tx: Sender<Array<i64>>, rows: Array<Array<i64>>) {
+    for (row in rows) { _ = tx.send(row) }
+}
+main()

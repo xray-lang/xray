@@ -150,12 +150,12 @@ static XrXirStatus local_error_call(LocalErrorCfg *cfg,const XrXirInstruction *o
         if (op->immediate<0 || (uint64_t)op->immediate>=cfg->values) return XR_XIR_BAD_STRUCTURE;
         *output=xr_xir_callable_error(cfg->input->types,cfg->types[(uint32_t)op->immediate]);
         return *output==XR_XIR_UNIT?XR_XIR_BAD_TYPE:XR_XIR_OK;
-    } else if (op->op==XR_XIR_CALL_REQUIREMENT) {
+    } else if (xr_xir_op_is_requirement(op->op)) {
         const XrXirInterfaceTable *table=cfg->input->types->interfaces;
-        if (!table || !table->declarations || op->targets[0]>=table->count) return XR_XIR_BAD_STRUCTURE;
-        const XrXirInterfaceDeclaration *owner=&table->declarations[op->targets[0]];
-        if (op->targets[1]>=owner->method_count) return XR_XIR_BAD_STRUCTURE;
-        XrXirType error=xr_xir_callable_error(cfg->input->types,owner->methods[op->targets[1]].signature);
+        if (!table || !table->declarations || xr_xir_required_interface(op)>=table->count) return XR_XIR_BAD_STRUCTURE;
+        const XrXirInterfaceDeclaration *owner=&table->declarations[xr_xir_required_interface(op)];
+        if (xr_xir_required_member(op)>=owner->method_count) return XR_XIR_BAD_STRUCTURE;
+        XrXirType error=xr_xir_callable_error(cfg->input->types,owner->methods[xr_xir_required_member(op)].signature);
         if (error==XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
         return local_error_substitute(cfg,op,error,output);
     } else if (op->op==XR_XIR_SCOPE_JOIN) {

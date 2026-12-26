@@ -1,4 +1,4 @@
-interface Source<T> {
+interface Source<T: Copyable> {
     get() -> Map<string, T>
 }
 

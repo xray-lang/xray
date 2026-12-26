@@ -19,7 +19,7 @@ SEEDS = (
      b"try! csv.parseReport(data, maxRecords: 2048)",
      b"print(len(result.document.rows))\nprint(len(result.diagnostics))\n", b"3\n0\n"),
     ("01_toml_basic.toml", b"import toml\n", b"toml.parseReport(data)",
-     b"print(result.keys)\nprint(len(result.errors))\n", b"3\n0\n"),
+     b"print(result.value.read<i64>(\"pkg\", \"nums\", 1))\nprint(len(result.diagnostics))\n", b"2\n0\n"),
     ("02_xml_basic.xml", b"import xml\n", b"xml.parseReport(data)",
      b"print(result.doc != null)\nprint(len(result.diagnostics))\n", b"true\n0\n"),
     # The seed holds two documents: the first is the value, the second a mistake.

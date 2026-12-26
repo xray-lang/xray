@@ -28,6 +28,7 @@
 #include "base/xsigned_rc.h"
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_hash_table.h"
+#include "runtime/native/xnative_value_copy.h"
 #include "runtime/native/xnative_value_format.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_stack.h"
@@ -2067,20 +2068,22 @@ static XrtManagedStatus rbc_parallel_batch(const XrRbcModule *module, XrRbcStack
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
     const bool fill = access.operation == XR_RBC_VALUE_PARALLEL_FILL;
     const uint32_t *args = activation->code->arguments + access.first;
-    int64_t words[4] = {0};
-    for (uint32_t p = 0; p < (fill ? 3u : 4u); ++p)
+    const uint32_t callback = xr_rbc_batch_callback(access.operation);
+    int64_t words[6] = {0};
+    XR_CHECK(callback <= sizeof(words) / sizeof(words[0]), "a batch has room for its words");
+    for (uint32_t p = 0; p < callback; ++p)
         memcpy(&words[p], &rbc_value_register(stack, activation, args[p])->bits, sizeof(words[p]));
     RbcBatch batch = {.start=words[0], .source=source, .kind=fill ? xrt_backing_array_kind_from_value(
-        rbc_value_type_kind(activation, args[4])) : XRT_BACKING_ARRAY_COUNT,
+        rbc_value_type_kind(activation, args[callback + 1])) : XRT_BACKING_ARRAY_COUNT,
         .literals=xrt_native_values_literals(xrt_value_root_current(source))};
-    XrtBatchRequest request = {.count=(uint64_t)words[1], .done=(uint64_t)words[3], .workers=words[2],
-        .lane=rbc_batch_lane, .context=&batch};
-    XrtManagedStatus status = rbc_batch_callback(module, stack, activation, args[fill ? 3 : 4], &batch);
+    XrtBatchRequest request = {.count=(uint64_t)words[1], .done=(uint64_t)words[5], .workers=words[2],
+        .size=(uint64_t)words[3], .longer=(uint64_t)words[4], .lane=rbc_batch_lane, .context=&batch};
+    XrtManagedStatus status = rbc_batch_callback(module, stack, activation, args[callback], &batch);
     request.captures = batch.call.binding.owner;
     if (status == XRT_MANAGED_OK && fill) {
         XrtExternalOwner external = {0};
         XrtPlace output;
-        status = rbc_value_binding_place(module, stack, rbc_value_origin(activation, args[4]), &external, &output, source);
+        status = rbc_value_binding_place(module, stack, rbc_value_origin(activation, args[callback + 1]), &external, &output, source);
         if (status == XRT_MANAGED_OK) status = xrt_parallel_fill(&output, batch.kind, &request, &batch.output);
     } else if (status == XRT_MANAGED_OK) {
         status = xrt_sched_batch(xrt_execution_tasks(), &request);

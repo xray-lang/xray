@@ -130,13 +130,15 @@ static uint64_t mix_instruction(MeaningDump *d, uint64_t hash, uint32_t function
         hash = mix_function(d, hash, args[0]);
         args[0] = 0;
         break;
-    case XR_XIR_CALL_REQUIREMENT: {
+    case XR_XIR_CALL_REQUIREMENT: case XR_XIR_INVOKE_REQUIREMENT: {
         const XrXirInterfaceTable *table = d->module->types ? d->module->types->interfaces : NULL;
-        if (table && targets[0] < table->count) {
-            const XrXirInterfaceDeclaration *interface = &table->declarations[targets[0]];
+        const uint32_t owner = xr_xir_required_interface(op);
+        if (table && owner < table->count) {
+            const XrXirInterfaceDeclaration *interface = &table->declarations[owner];
             hash = mix_text(mix_text(hash, interface->module.bytes, interface->module.length), interface->name.bytes,
                 interface->name.length);
-            targets[0] = 0;
+            hash = mix_number(hash, xr_xir_required_member(op));
+            numbered = false;
         }
         break;
     }

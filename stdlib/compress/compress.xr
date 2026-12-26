@@ -284,7 +284,7 @@ fn buildHuffman(lengths: Array<i64>, n: i64) throws(CompressionError) -> Huffman
     }
     // An all-zero vector is a code with no symbols, which only a distance tree
     // for a literal-only block may be.
-    if (counts[0] == n) { return Huffman(counts, Array<i64>(0, 0)) }
+    if (counts[0] == n) { return Huffman(move counts, Array<i64>(0, 0)) }
 
     // Reject an over-subscribed code: at every length the codes available must
     // cover the codes used.
@@ -306,7 +306,7 @@ fn buildHuffman(lengths: Array<i64>, n: i64) throws(CompressionError) -> Huffman
             offsets[lengths[symbol]] = offsets[lengths[symbol]] + 1
         }
     }
-    return Huffman(counts, symbols)
+    return Huffman(move counts, move symbols)
 }
 
 // The fixed literal/length and distance code lengths of RFC 1951 3.2.6.
@@ -789,7 +789,7 @@ class Inflater {
 
 fn inflateRaw(src: Slice<u8>, limit: i64) throws(CompressionError) -> Array<u8> {
     var owned = copy src[0:len(src)]
-    var decoder = Inflater(owned, limit)
+    var decoder = Inflater(move owned, limit)
     return (move decoder).run()
 }
 
@@ -810,7 +810,7 @@ fn inflatePrefix(src: Slice<u8>, limit: i64) throws(CompressionError) -> Inflate
     var decoder = Inflater(copy src[0:len(src)], limit)
     var out = decoder.run()
     // Whole bytes still buffered were read ahead of the final block's end.
-    return InflatedPrefix(out, decoder.pos - decoder.bitCount / 8)
+    return InflatedPrefix(move out, decoder.pos - decoder.bitCount / 8)
 }
 // ── Container framing ───────────────────────────────────────────────────────
 //

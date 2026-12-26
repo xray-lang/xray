@@ -1921,8 +1921,15 @@ static XrRbcStatus rbc_value_return(const XrRbcModule *module, XrRbcStack *stack
     } else if (depth == 1 && (activation->places[access.source].flags & XR_RBC_PLACE_FUNCTION)) {
         status=rbc_value_function_return(module,stack,activation,access.source);
     } else if (home && home->landing) {
-        /* The landing chain returns where its call placed it. */
-        if (depth<=1 || !activation->receiving_call || !activation->previous ||
+        /* The landing chain returns where its call placed it. A task has no
+         * caller, so its chain ran in the record of the argument. */
+        if (depth==1) {
+            RbcTaskArgument *argument=activation->task_arguments ?
+                &activation->task_arguments[activation->code->homes->landing_parameter-1] : NULL;
+            if (!argument || !argument->owner || !stack->value_result || *stack->value_result) return XR_RBC_INVALID;
+            *stack->value_result=argument->owner;
+            argument->owner=NULL;
+        } else if (!activation->receiving_call || !activation->previous ||
             activation->previous->depth!=depth-1) return XR_RBC_INVALID;
     } else if (home && (home->owner_count || (activation->places[access.source].flags & XR_RBC_PLACE_FUNCTION) ||
         (activation->places[access.source].flags & XR_RBC_PLACE_INLINE))) {
@@ -2081,6 +2088,7 @@ static XrtManagedStatus rbc_value_native_call(const XrRbcModule *module, XrRbcSt
 #include "xrbc_value_lent_execute.inc.c"
 #include "xrbc_value_inline_execute.inc.c"
 #include "xrbc_value_array_execute.inc.c"
+#include "xrbc_value_part_execute.inc.c"
 #include "xrbc_value_cell_execute.inc.c"
 #include "xrbc_value_slice_execute.inc.c"
 static uint32_t rbc_value_source(const XrRbcModule *module, const XrRbcStack *stack, size_t pc) {
@@ -2485,13 +2493,12 @@ static XrtManagedStatus rbc_value_atomic(const XrRbcModule *module, XrRbcStack *
             if (access.operation == XR_RBC_VALUE_ATOMIC_SWAP) previous = xrt_native_atomic_f64_swap(cell,bits,access.index,source);
             else {
                 previous = xrt_native_atomic_f64_load(cell,XR_ORDER_RELAXED,source);
-                while (!xrt_native_atomic_f64_attempt(cell,&previous,bits,
-                    access.operation == XR_RBC_VALUE_ATOMIC_FETCH_SUB,access.index,source)) {}
+                while (!xrt_native_atomic_f64_attempt(cell,&previous,bits,access.index,source)) {}
             }
         } else if (flag) previous = xrt_native_atomic_bool_swap(cell,bits != 0,access.index,source);
         else {
-            XrtAtomicI64Rmw op = access.operation == XR_RBC_VALUE_ATOMIC_FETCH_ADD ? XRT_ATOMIC_I64_ADD :
-                access.operation == XR_RBC_VALUE_ATOMIC_FETCH_SUB ? XRT_ATOMIC_I64_SUB : XRT_ATOMIC_I64_EXCHANGE;
+            const XrtAtomicI64Rmw op = access.operation == XR_RBC_VALUE_ATOMIC_FETCH_ADD ? XRT_ATOMIC_I64_ADD :
+                XRT_ATOMIC_I64_EXCHANGE;
             previous = (uint64_t)xrt_native_atomic_i64_rmw(cell,value,op,access.index,source);
         }
     }

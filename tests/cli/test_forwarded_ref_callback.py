@@ -15,7 +15,7 @@ def main(binary, fixture):
         shutil.copyfile(fixture, directory / fixture.name)
         source.write_text('''import { run } from "./ref_closure_generic_context"
 fn apply<T>(f:fn(ref T)->i64, x:ref T, seed:move T)->i64 {
-    x = seed
+    x = move seed
     return f(ref x)
 }
 fn exercise()->i64 {

@@ -19,6 +19,7 @@
 #include "xlir_owner_elide.h"
 #include "xlir_array_hold.h"
 #include "xlir_value_number.h"
+#include "xlir_part.h"
 #include "xlir_inline.h"
 #include "xlir_array.h"
 #include "xlir_cell.h"
@@ -316,6 +317,7 @@ static bool lower_map_borrow(LowerFunction *, uint32_t, XrLirValue *);
 static bool lower_view_store(LowerFunction *, uint32_t, XrLirValue);
 static bool lower_value(LowerFunction *, uint32_t, XrLirValue *);
 static bool lower_literal(const LowerFunction *, uint32_t);
+static bool lower_separates(const Lower *, const XrXirInstruction *);
 static bool lower_owner_drop(LowerFunction *, uint32_t, XrLirValue *);
 static bool lower_error_report(Lower *, XrLirType, uint64_t *literal);
 static bool lower_owned_cell(const Lower *, uint32_t function, uint32_t value);
@@ -2081,22 +2083,6 @@ static bool lower_call_consumes(const Lower *c, const XrXirFunction *f, const Xr
         lower_formal_adopted(c, method ? method->callee - 1 : (uint32_t)call->immediate, false, a - group);
 }
 
-static bool lower_invoke_local_owner(const Lower *c, const XrXirFunction *f,
-    const XrXirInstruction *call) {
-    /* Recoverable terminators share landing blocks but only calls carry an
-     * argument slice in the function operand table. */
-    if (call->op != XR_XIR_INVOKE && call->op != XR_XIR_INVOKE_INDIRECT) return false;
-    const LowerClassCall *method = lower_invoke_method(c, f, call);
-    uint32_t count = call->args[1] + (method != NULL);
-    for (uint32_t a = 0; a < count; ++a) {
-        uint32_t argument = lower_invoke_argument(f, call, method, a);
-        XrXirType type = xr_xir_operand_type(f, argument);
-        if (argument >= f->parameter_count && !xr_lir_function_owner_type(c->module, lower_type(c, type)) &&
-            lower_invoke_owner_parameter(c, type)) return true;
-    }
-    return false;
-}
-
 /* Closed XIR verifies each marker's unique predecessor and recoverable error. */
 static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirInstruction *call) {
     const LowerClassCall *method = lower_invoke_method(c, f, call);
@@ -2109,9 +2095,6 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         return false;
     const XrXirFunction *callee = indirect ? NULL : &c->source->functions[target];
     XrXirType error = indirect ? signature->element : callee->error_type;
-    /* An empty error bound uses the ordinary CALL result path. This includes
-     * declaration defaults and function calls evaluated inside the arguments. */
-    bool empty_error = lower_empty_error(error);
     if ((!indirect && !callee->block_count && !xir_strict_utf8_callable(c->source, target)) ||
         !xr_lir_internal_invoke_result_type(c->module, lower_type(c, call->type)) ||
         call->type != (indirect ? signature->result : callee->result) ||
@@ -2183,7 +2166,6 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     }
     if (!lower_term(c,f,call->targets[0]) || !lower_term(c,f,call->targets[1])) return false;
     const XrXirBlock *normal = &f->blocks[call->targets[0]], *failure = &f->blocks[call->targets[1]];
-    if (empty_error && lower_invoke_local_owner(c, f, call)) return false;
     uint32_t origin = (uint32_t)(call - f->instructions);
     const XrXirInstruction *first = &f->instructions[normal->first];
     if (call->type != XR_XIR_UNIT &&
@@ -4078,8 +4060,8 @@ static XrLirOp lower_atomic_op(XrXirOp op) {
     case XR_XIR_ATOMIC_NEW: return XR_LIR_ATOMIC_NEW;
     case XR_XIR_ATOMIC_LOAD: return XR_LIR_ATOMIC_LOAD;
     case XR_XIR_ATOMIC_STORE: return XR_LIR_ATOMIC_STORE;
-    case XR_XIR_ATOMIC_ADD: case XR_XIR_ATOMIC_FETCH_ADD: return XR_LIR_ATOMIC_FETCH_ADD;
-    case XR_XIR_ATOMIC_SUB: case XR_XIR_ATOMIC_FETCH_SUB: return XR_LIR_ATOMIC_FETCH_SUB;
+    case XR_XIR_ATOMIC_ADD: case XR_XIR_ATOMIC_FETCH_ADD:
+    case XR_XIR_ATOMIC_SUB: case XR_XIR_ATOMIC_FETCH_SUB: return XR_LIR_ATOMIC_FETCH_ADD;
     case XR_XIR_ATOMIC_SWAP: return XR_LIR_ATOMIC_SWAP;
     case XR_XIR_ATOMIC_TOGGLE: return XR_LIR_ATOMIC_TOGGLE;
     case XR_XIR_ATOMIC_COMPARE_EXCHANGE: return XR_LIR_ATOMIC_COMPARE_EXCHANGE;
@@ -4106,6 +4088,14 @@ static bool lower_atomic(LowerFunction *f, uint32_t block, uint32_t instruction,
     uint64_t bits = (uint32_t)order;
     for (uint32_t a = 0; a < count; ++a)
         if (!lower_value(f, operands[a], &args[a])) return false;
+    if (op->op == XR_XIR_ATOMIC_SUB || op->op == XR_XIR_ATOMIC_FETCH_SUB) {
+        const XrLirType number = lower_value_type(f, args[1]);
+        const XrLirInstruction negate = {.op=number == XR_LIR_F64 ? XR_LIR_FNEG : XR_LIR_NEG, .type=number,
+            .operands=&args[1], .operand_count=1, .source=lower_source(c)};
+        XrLirValue negated = {0};
+        if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &negate, &negated))) return false;
+        args[1] = negated;
+    }
     XrLirInstruction call = {.op=physical, .type=lower_type(c,op->type), .operands=args,
         .operand_count=count, .bits=bits, .source=lower_source(c)};
     if (call.type == XR_LIR_UNIT) return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[block], &call));
@@ -4446,7 +4436,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     if (op->op == XR_XIR_COPY &&
         !lower_managed_type(f->owner, lower_type(c, op->type)))
         return lower_value(f, op->args[0], &f->values[result]);
-    if (op->op == XR_XIR_COPY && op->type == xr_xir_operand_type(f->source, op->args[0])) {
+    if (op->op == XR_XIR_COPY && !lower_separates(c, op) && op->type == xr_xir_operand_type(f->source, op->args[0])) {
         XrLirValue owner = {0};
         if (!lower_value(f, op->args[0], &owner)) return false;
         if (lower_same_value(f, b, i, op->args[0], owner, result)) return true;
@@ -4558,7 +4548,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             physical_input == XR_XIR_I64 ? XR_LIR_STRING_I64 :
             physical_input == XR_XIR_F64 ? XR_LIR_STRING_F64 :
             physical_input == XR_XIR_RUNE ? XR_LIR_STRING_RUNE : XR_LIR_STRING_RETAIN,
-            .type=lower_type(c, op->type), .operands=args, .operand_count=count, .source=lower_source(c)};
+            .type=lower_type(c, op->type), .bits=lower_separates(c, op) ? XR_LIR_RETAIN_SEPARATE : 0,
+            .operands=args, .operand_count=count, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &owned, &f->values[result]));
     }
     const bool evaluated = xr_xir_op_can_overflow(op->op) && (op->immediate & XR_XIR_WRITTEN_EVALUATED);
@@ -5899,7 +5890,7 @@ static bool lower_constructor_fields_supported(Lower *c, uint32_t index) {
 }
 
 static bool lower_parallel_body(Lower *c, XrLirFunction function, XrLirOp operation) {
-    XrLirValue arguments[5], result;
+    XrLirValue arguments[7], result;
     const XrLirType type = c->module->functions[function.id - 1].result;
     const uint32_t count = c->module->functions[function.id - 1].parameter_count;
     XR_CHECK(count <= sizeof(arguments) / sizeof(arguments[0]), "the library declares the primitives of a batch");
@@ -6178,19 +6169,24 @@ static bool lower_inline(Lower *c, XrLirFunction *entry) {
 }
 
 /* Repeated pure integer work and held reads inside a block share one result,
- * so both backends execute every equivalent spelling of an expression once. */
+ * so both backends execute every equivalent spelling of an expression once.
+ * What a block then only takes apart is read where it lies. */
 static bool lower_number(Lower *c, XrLirFunction *entry) {
-    XrLirModule *numbered = NULL;
+    XrLirModule *numbered = NULL, *result = NULL;
     XrLirStatus status = xr_lir_value_number(c->module, &numbered);
+    if (status == XR_LIR_OK) status = xr_lir_part_reads(numbered, &result);
+    if (result) xr_lir_module_destroy(numbered);
+    else result = numbered;
     if (status != XR_LIR_OK) {
+        xr_lir_module_destroy(result);
         c->instruction = UINT32_MAX;
         lower_error(c, status, "value numbering failed");
         return false;
     }
     XR_DCHECK(entry->module == c->module, "the entry belongs to the numbered module");
     xr_lir_module_destroy(c->module);
-    c->module = numbered;
-    entry->module = numbered;
+    c->module = result;
+    entry->module = result;
     return true;
 }
 

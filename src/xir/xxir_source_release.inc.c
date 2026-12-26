@@ -207,9 +207,9 @@ static bool source_release_takes(const SourceReleases *r, const XrXirInstruction
         const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types, source_recipe_type(ctx, callee));
         return signature && argument < signature->parameter_count && signature->parameters[argument].mode == XR_PARAM_MOVE;
     }
-    if (op->op == XR_XIR_CALL_REQUIREMENT) {
+    if (xr_xir_op_is_requirement(op->op)) {
         const XrXirTypeNode *signature = argument ? xr_xir_callable_signature(&ctx->types,
-            ctx->types.interfaces->declarations[op->targets[0]].methods[op->targets[1]].signature) : NULL;
+            ctx->types.interfaces->declarations[xr_xir_required_interface(op)].methods[xr_xir_required_member(op)].signature) : NULL;
         return signature && signature->parameters[argument - 1].mode == XR_PARAM_MOVE;
     }
     if (op->op != XR_XIR_CALL && op->op != XR_XIR_INVOKE && !xr_xir_op_is_spawn(op->op)) return false;

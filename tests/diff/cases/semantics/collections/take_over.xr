@@ -9,7 +9,7 @@ fn rows() {
     rows.push(move row)
     row = [3]
     rows.push(copy row)
-    rows.push(row)
+    rows.push(copy row)
     row.push(4)
     rows.set(0, move row)
     print(len(rows), rows)
@@ -142,7 +142,7 @@ fn front() {
     rows.unshift(move row)
     print(rows)
     row = [4]
-    rows.unshift(row)
+    rows.unshift(copy row)
     row.push(5)
     print(rows, row)
 }

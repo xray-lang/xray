@@ -2,7 +2,7 @@ class Box<T> {
     value: T
 
     init(value: move T) {
-        this.value = value
+        this.value = move value
     }
 }
 
@@ -11,8 +11,8 @@ class Pair<A, B> {
     second: B
 
     init(first: move A, second: move B) {
-        this.first = first
-        this.second = second
+        this.first = move first
+        this.second = move second
     }
 }
 

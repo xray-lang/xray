@@ -229,6 +229,14 @@ static bool lir_plain_shape(const XrLirModule *m, XrLirTypeView shape, const XrL
     return true;
 }
 
+static bool lir_storage_shape(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields, uint32_t count) {
+    if (shape.kind == XR_LIR_TYPE_NULLABLE) return xr_lir_internal_storage_type(m, shape.element);
+    if (shape.kind != XR_LIR_TYPE_RECORD && shape.kind != XR_LIR_TYPE_TUPLE && shape.kind != XR_LIR_TYPE_SUM) return false;
+    for (uint32_t f = 0; f < count; ++f)
+        if (xr_lir_internal_storage_type(m, fields[f].type)) return true;
+    return false;
+}
+
 static bool lir_tuple_shape(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields,
     uint32_t ordinal, XrLirTypeLayout *output) {
     if (shape.element || !fields || !shape.count || shape.count > 65535) return false;
@@ -677,7 +685,8 @@ XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
             m->type_index[lir_type_slot(m, type.shape, &type.callable, type.cell_element, type.fields,
                 &type.record, type.variants)] != n + 1 ||
             /* Reads the fields, so it follows the checks that they are there. */
-            lir_plain_shape(m, type.shape, type.fields, lir_row_fields(&type)) != type.plain) return false;
+            lir_plain_shape(m, type.shape, type.fields, lir_row_fields(&type)) != type.plain ||
+            lir_storage_shape(m, type.shape, type.fields, lir_row_fields(&type)) != type.storage) return false;
     }
     return lir_record_declarations_valid(m);
 }
@@ -837,8 +846,9 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             xr_free(owned_variants);
             goto nominal_copy_failed;
         }
-        bool plain = lir_plain_shape(m, shape, owned_fields, field_count);
-        m->types[m->type_count] = (XrLirTypeData){.shape=shape, .layout=layout, .callable=received, .plain=plain,
+        const bool plain = lir_plain_shape(m, shape, owned_fields, field_count);
+        const bool storage = lir_storage_shape(m, shape, owned_fields, field_count);
+        m->types[m->type_count] = (XrLirTypeData){.shape=shape, .layout=layout, .callable=received, .plain=plain, .storage=storage,
             .cell_element=cell_element, .class_parent=class_parent, .fields=owned_fields,
             .variants=owned_variants, .variant_count=shape.kind==XR_LIR_TYPE_SUM ? shape.count : 0,
             .record=owned_record,
@@ -1151,9 +1161,17 @@ XR_FUNC bool xr_lir_context_class(const XrLirModule *m,XrLirType type) {
     const XrLirRecordField *chain = lir_role_field(m, type, XR_LIR_TYPE_ROLE_CONTEXT, &identity);
     return chain && chain->type == XR_LIR_I64 && chain->flags == XR_LIR_RECORD_PRIVATE;
 }
+static bool lir_shared_class(const XrLirModule *, XrLirType, uint32_t);
 /* An Atomic or a channel endpoint in a field is a handle that tasks may share;
  * the field itself is as fixed as the others. An Array or Map in a field is a
  * value: a task that edits what it read edits a copy of its own. */
+static bool lir_shared_field(const XrLirModule *m, XrLirType field, uint32_t depth) {
+    XrLirTypeView shape;
+    if (xr_lir_type_view(m, field, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_NULLABLE) field = shape.element;
+    return (field >= XR_LIR_I1 && field <= XR_LIR_F64) || field == XR_LIR_RUNE || field == XR_LIR_STRING ||
+        field == XR_LIR_ARRAY || xr_lir_map_value_type(m, field) || xr_lir_runtime_handle(m, field) ||
+        lir_shared_class(m, field, depth);
+}
 static bool lir_shared_class(const XrLirModule *m, XrLirType type, uint32_t depth) {
     enum { SHARED_CLASS_DEPTH = 8 };
     XrLirType payload;
@@ -1162,14 +1180,8 @@ static bool lir_shared_class(const XrLirModule *m, XrLirType type, uint32_t dept
     if (depth == SHARED_CLASS_DEPTH || type < XR_LIR_TYPE_COUNT || !xr_lir_class_payload(m, type, &payload) ||
         xr_lir_class_parent(m, type) || xr_lir_class_storage(m, type) ||
         xr_lir_aggregate_fields(m, payload, &fields, &count) != XR_LIR_OK) return false;
-    for (uint32_t i = 0; i < count; ++i) {
-        XrLirType field = fields[i].type;
-        if ((fields[i].flags & XR_LIR_RECORD_MUTABLE) ||
-            ((field < XR_LIR_I1 || field > XR_LIR_F64) && field != XR_LIR_RUNE && field != XR_LIR_STRING &&
-                field != XR_LIR_ARRAY && !xr_lir_map_value_type(m, field) &&
-                !xr_lir_runtime_handle(m, field) &&
-                !lir_shared_class(m, field, depth + 1))) return false;
-    }
+    for (uint32_t i = 0; i < count; ++i)
+        if ((fields[i].flags & XR_LIR_RECORD_MUTABLE) || !lir_shared_field(m, fields[i].type, depth + 1)) return false;
     return true;
 }
 XR_FUNC bool xr_lir_shared_class(const XrLirModule *m, XrLirType type) {

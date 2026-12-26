@@ -1324,10 +1324,10 @@ static void c_task_frame(LirC *c) {
         bool entry_value = c_task_value_parameter(c, id);
         bool scalar = (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE ||
             xr_lir_internal_enum_tag_count(c->request->module,type) != 0;
-        /* A field borrowed from a sum is read in this step from the home of
-         * the sum, which the step keeps. */
-        bool sum_field = !c->task_live[id].spilled && c->homes && c->homes->values[id].borrow_source;
-        if (!c_task_callable_parameter(c,id) && !local_value_cell && !local_cell && !local_home && !local_row && !optional_i64 && !plain_row && !sum_field &&
+        /* A field borrowed from a sum, and a part of any value, is read in
+         * this step from the home of the whole, which the step keeps. */
+        bool lent = !c->task_live[id].spilled && c->homes && c->homes->values[id].borrow_source;
+        if (!c_task_callable_parameter(c,id) && !local_value_cell && !local_cell && !local_home && !local_row && !optional_i64 && !plain_row && !lent &&
             !c_step_i64_pair(c->request->module,type) &&
             !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only && !static_callable &&
             !error_value && !state && !managed_leaf && !active_ref && !entry_value && type != XR_LIR_TASK_GROUP &&
@@ -1500,6 +1500,9 @@ static void c_task_worker(LirC *c, bool may_suspend) {
         return;
     }
     const char *owner_kind = c_task_owner_kind(c->view.result);
+    /* The argument that the body hands back: it goes in and out through the
+     * landing of the result. */
+    const uint32_t landing = xr_lir_landing_formal(c->request->module, c->function.id, NULL);
     bool step = may_suspend || mixed;
     const char *failed = step ? "return (XrtTaskStep){.failed=true};" : "return (XrtTaskResult){0};";
     if (typed) c_format(c, "    %s worker_error = {0};\n", c_type(c, c->view.error));
@@ -1511,6 +1514,11 @@ static void c_task_worker(LirC *c, bool may_suspend) {
         c_text(c, "    XrtManagedStatus status = xrt_managed_frame_enter_payload(root, &spec, &landing, &storage);\n");
         c_text(c, "    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, 0);\n");
         c_text(c, "    XrtManagedHeader **slots = storage;\n    ");
+        if (landing) {
+            c_text(c, "xrt_managed_home_store(slots, ");
+            c_task_read_mixed_argument(c, landing - 1);
+            c_text(c, ");\n    ");
+        }
     } else if (typed) {
         if (c->view.result != XR_LIR_UNIT) c_format(c, "    %s value = 0;\n", c_type(c, c->view.result));
         c_text(c, "    ");
@@ -1524,6 +1532,7 @@ static void c_task_worker(LirC *c, bool may_suspend) {
         separated = true;
     }
     for (uint32_t a = 0; a < count; ++a) {
+        if (a + 1 == landing) continue;
         if (separated) c_text(c, ", ");
         if (mixed) c_task_read_mixed_argument(c, a);
         else c_format(c, "args[%" PRIu32 "]", a);
@@ -2206,7 +2215,7 @@ static bool c_scalar_worker(const XrLirFunctionData *f, bool atomic) {
             case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR: case XR_LIR_ICMP:
             case XR_LIR_INTCAST: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET: break;
             case XR_LIR_ATOMIC_LOAD: case XR_LIR_ATOMIC_STORE:
-            case XR_LIR_ATOMIC_FETCH_ADD: case XR_LIR_ATOMIC_FETCH_SUB: case XR_LIR_ATOMIC_SWAP:
+            case XR_LIR_ATOMIC_FETCH_ADD: case XR_LIR_ATOMIC_SWAP:
                 if (!atomic) return false;
                 break;
             case XR_LIR_VALUE_RETAIN: case XR_LIR_VALUE_DROP:

@@ -33,12 +33,12 @@ class Desk {
     shelf: Shelf?
     init(shelf: Shelf?) { this.shelf = shelf }
 }
-final class Keep<T> {
+final class Keep<T: Copyable> {
     value: T
     list: Array<T>
-    init(value: move T) { this.value = value; this.list = [] }
+    init(value: move T) { this.value = move value; this.list = [] }
 }
-struct Two<T> { keep: Keep<T>; n: i64 }
+struct Two<T: Copyable> { keep: Keep<T>; n: i64 }
 const kept = Doc(9)
 const docs: Array<Doc> = [Doc(1), Doc(2)]
 var log = ""
@@ -52,7 +52,7 @@ fn may(lines: ref Array<string>, bad: bool) throws(Bad) {
     lines.push("may")
     if (bad) { throw Bad.No }
 }
-fn append<T>(xs: ref Array<T>, x: T) { xs.push(x) }
+fn append<T>(xs: ref Array<T>, x: move T) { xs.push(move x) }
 fn all() -> Array<Doc> { return [kept] }
 fn one() -> Doc { return kept }
 
@@ -75,9 +75,9 @@ fn optional(maybe: Maybe, doc: Doc?, desk: Desk) {
     desk.shelf!.first.lines.push("deep")
 }
 fn generic<T>(twos: Array<Two<T>>, x: move T) {
-    twos[0].keep.list.push(x)
-    twos[len(twos) - 1].keep.value = x
-    append(ref twos[0].keep.list, x)
+    twos[0].keep.list.push(copy x)
+    twos[len(twos) - 1].keep.value = copy x
+    append(ref twos[0].keep.list, move x)
 }
 fn thrown(read: Array<Doc>) throws(Bad) {
     may(ref read[1].lines, false)

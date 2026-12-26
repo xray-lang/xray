@@ -1,4 +1,4 @@
-import { Semaphore, CountdownLatch, EventCount, WorkQueue, ResultGroup } from sync
+import { Semaphore, CountdownLatch, EventCount } from sync
 // RwLock<T> as a pure-Xray generic class: a coroutine-aware reader/writer entry
 // gate, a write/read gate (Semaphore), and a short non-suspendable Atomic
 // spinlock guarding the reader count. The reader-release cleanup runs in a

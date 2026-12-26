@@ -11,7 +11,7 @@ class Snapshot {
 class Builder {
     private items: Array<Tree>
     init() { this.items = [] }
-    append(tree: Tree) { this.items.push(tree) }
+    append(tree: Tree) { this.items.push(copy tree) }
     snapshot() -> Snapshot {
         return Snapshot(Tree.Branch { children: copy this.items })
     }

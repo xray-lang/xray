@@ -18,7 +18,7 @@ class P { code: i64 = 16 }
 class Q { code: i64 = 17 }
 class R { code: i64 = 18 }
 
-class Slot<Row, Column> {
+class Slot<Row: Copyable, Column: Copyable> {
     tag: Row
     item: Column
 
@@ -27,11 +27,11 @@ class Slot<Row, Column> {
         this.item = copy item
     }
 
-    read() -> Column { return this.item }
+    read() -> Column { return copy this.item }
 }
 
 // Fold in order and read the first slot again after constructing the last.
-fn row<T>(tag: T, weight: i64) -> i64 {
+fn row<T: Copyable>(tag: T, weight: i64) -> i64 {
     const first = Slot<T, A>(tag, A())
     var sum = first.read().code
     sum = sum * 2 + Slot<T, B>(tag, B()).read().code

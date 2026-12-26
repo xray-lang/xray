@@ -150,8 +150,6 @@ typedef enum {
     XR_TCELL,               /* Single-slot mutable capture cell (32B) */
     XR_TTASK,               /* Lightweight GC-managed coroutine handle */
     XR_TATOMIC,             /* Atomic<T> shared primitive wrapper (system heap) */
-    XR_TWORKQUEUE,          /* WorkQueue<T> shared sharded queue (system heap) */
-    XR_TRESULTGROUP,        /* ResultGroup shared scalar reducer (system heap) */
     XR_TBOOLMAP,            /* AOT-only Map<bool,scalar> 2-slot direct store; boxes as
                              * XR_TAG_MAP (value heap_type stays XR_TMAP) and is
                              * discriminated from a generic map by this hdr.type */

@@ -1,0 +1,22 @@
+--> 13:13 E0397
+`xs` still has this value after the call; write `move` to give it away, or `copy` to keep it
+--> 17:17 E0397
+`xs` still has this value after the call; write `move` to give it away, or `copy` to keep it
+--> 22:7 E0397
+`xs` still has this value after the call; write `move` to give it away, or `copy` to keep it
+--> 27:15 E0397
+`xs` still has this value after the call; write `move` to give it away, or `copy` to keep it
+--> 31:17 E0397
+`rows` still has this value after the call; write `move` to give it away, or `copy` to keep it
+--> 35:15 E0397
+`xs` still has this value after the call; write `move` to give it away, or `copy` to keep it
+--> 39:26 E0397
+`xs` still has this value after the call; write `move` to give it away, or `copy` to keep it
+--> 43:16 E0397
+`arguments` still has this value after the call; write `move` to give it away, or `copy` to keep it
+--> 47:20 E0397
+`xs` still has this value after the call; write `move` to give it away, or `copy` to keep it
+--> 49:46 E0397
+`xs` still has this value after the call; write `(move xs)!` to give it away, or `copy` to keep it
+--> 50:41 E0397
+`xs` still has this value after the call; write `move` to give it away, or `copy` to keep it

@@ -45,6 +45,7 @@ struct XrtValuePlan {
     bool checked_leaf_owners;
     bool class_payload_only;
     bool collection_union;
+    bool holds_storage;
     /* Nesting of dynamic sums and nullable gates, including this plan. */
     uint32_t owner_depth;
     XrtBillingOwner *billing;
@@ -194,6 +195,14 @@ static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
                 xrt_value_kind_is_map_or_set(spec->fields[i].type->view.kind) ||
                 record_checked_array_owner(&spec->fields[i].type->view)) return true;
     }
+    return false;
+}
+static bool plan_storage(const XrtValuePlanSpec *spec) {
+    if (xrt_value_kind_is_array(spec->kind) || xrt_value_kind_is_map_or_set(spec->kind) ||
+        spec->kind == XRT_VALUE_MAP_STRING_I64 || spec->kind == XRT_VALUE_JSON_CONTAINER) return true;
+    if (spec->kind == XRT_VALUE_NULLABLE) return spec->nullable.element->holds_storage;
+    if (!xrt_value_kind_has_fields(spec->kind) && spec->kind != XRT_VALUE_SUM) return false;
+    for (size_t i = 0; i < spec->field_count; ++i) if (spec->fields[i].type->holds_storage) return true;
     return false;
 }
 static bool scalar_optional(const XrtValuePlan *plan) {
@@ -657,6 +666,7 @@ static XrtManagedStatus plan_allocate(XrtBillingOwner *billing, const XrtValuePl
     atomic_init(&plan->native_entry, NULL);
     plan->checked_leaf_owners = false;
     plan->collection_union = false;
+    plan->holds_storage = false;
     plan->class_payload_only = false;
     plan->owner_depth = 0;
     plan->group_owner = NULL;
@@ -696,6 +706,7 @@ static void plan_facts(XrtValuePlan *plan) {
     const XrtValuePlanSpec *spec = &plan->view;
     plan->checked_leaf_owners = plan_has_checked_leaf_owners(spec);
     plan->collection_union = xrt_value_plan_collection_union(spec);
+    plan->holds_storage = plan_storage(spec);
     /* Class construction checks these tags before publishing the payload. The
      * bare row cannot be embedded through a transport that omits that check. */
     plan->class_payload_only = plan_has_class_only_fields(spec);
@@ -860,6 +871,7 @@ XR_FUNCDEF bool xrt_value_plan_matches_native_entry(const XrtValuePlan *plan, co
         atomic_load_explicit(&plan->native_entry, memory_order_acquire) == entry;
 }
 
+XR_FUNCDEF bool xrt_value_plan_holds_storage(const XrtValuePlan *plan) { return plan->holds_storage; }
 XR_FUNCDEF XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *plan, XrtValuePlanSpec *view) {
     XRT_PROVEN(plan && view, "a plan view names its plan and output");
     *view = plan->view;
