@@ -708,33 +708,18 @@ static const XlspSymbolInfo g_xlsp_stdlib_ws_symbols[] = {
 
 // xml module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_xml_symbols[] = {
-    {"tag", XLSP_SYM_FUNCTION, "fn(node: XmlNode): string?", "", NULL, 0},
-    {"qualifiedName", XLSP_SYM_FUNCTION, "fn(node: XmlNode): XmlName?", "", NULL, 0},
-    {"attributes", XLSP_SYM_FUNCTION, "fn(node: XmlNode): Array<XmlAttribute>", "", NULL, 0},
-    {"attr", XLSP_SYM_FUNCTION, "fn(node: XmlNode, key: string): string?", "", NULL, 0},
-    {"namespace", XLSP_SYM_FUNCTION, "fn(node: XmlNode, prefix: string): string?", "", NULL, 0},
-    {"children", XLSP_SYM_FUNCTION, "fn(node: XmlNode): Array<XmlNode>", "", NULL, 0},
-    {"nodeText", XLSP_SYM_FUNCTION, "fn(node: XmlNode): string?", "", NULL, 0},
-    {"textContent", XLSP_SYM_FUNCTION, "fn(node: XmlNode): string", "", NULL, 0},
-    {"parse", XLSP_SYM_FUNCTION, "fn(data: string, preserveWhitespace?: bool, preserveComments?: bool, preserveCData?: bool, validateEntities?: bool) throws(XmlError): XmlNode", "", NULL, 0},
-    {"parseReport", XLSP_SYM_FUNCTION, "fn(data: string, preserveWhitespace?: bool, preserveComments?: bool, preserveCData?: bool, validateEntities?: bool): XmlParseReport", "", NULL, 0},
-    {"parseFile", XLSP_SYM_FUNCTION, "fn(path: Path, preserveWhitespace?: bool, preserveComments?: bool, preserveCData?: bool, validateEntities?: bool) throws(XmlError): XmlNode", "", NULL, 0},
-    {"stringify", XLSP_SYM_FUNCTION, "fn(node: XmlNode, indent?: i64, declaration?: bool, encoding?: string) throws(XmlError): string", "Write a node as XML text. An indent above 0 puts each node on a", NULL, 0},
-    {"writeFile", XLSP_SYM_FUNCTION, "fn(path: Path, node: XmlNode, indent?: i64, declaration?: bool, encoding?: string) throws(IoError | XmlError): ()", "", NULL, 0},
-    {"document", XLSP_SYM_FUNCTION, "fn(children?: Array<XmlNode>?): XmlNode", "", NULL, 0},
-    {"element", XLSP_SYM_FUNCTION, "fn(tag: string, attrs?: Array<XmlAttribute>?, children?: Array<XmlNode>?): XmlNode", "", NULL, 0},
-    {"text", XLSP_SYM_FUNCTION, "fn(content: string): XmlNode", "", NULL, 0},
-    {"comment", XLSP_SYM_FUNCTION, "fn(content: string): XmlNode", "", NULL, 0},
-    {"cdata", XLSP_SYM_FUNCTION, "fn(content: string): XmlNode", "", NULL, 0},
-    {"XmlName", XLSP_SYM_CLASS, "type XmlName", "Class type", NULL, 0},
-    {"XmlAttribute", XLSP_SYM_CLASS, "type XmlAttribute", "Class type", NULL, 0},
-    {"XmlNode", XLSP_SYM_CLASS, "type XmlNode", "Enum type", NULL, 0},
-    {"XmlErrorKind", XLSP_SYM_CLASS, "type XmlErrorKind", "Enum type", NULL, 0},
-    {"XmlDiagnostic", XLSP_SYM_CLASS, "type XmlDiagnostic", "Class type", NULL, 0},
-    {"XmlError", XLSP_SYM_CLASS, "type XmlError", "Enum type", NULL, 0},
-    {"XmlParseReport", XLSP_SYM_CLASS, "type XmlParseReport", "Class type", NULL, 0},
+    {"parse", XLSP_SYM_FUNCTION, "fn(text: string, preserveWhitespace?: bool, preserveComments?: bool, preserveCData?: bool, validateEntities?: bool, maxDepth?: i64) throws(XmlError): Node", "Read one document and give its root element, or throw its first", NULL, 0},
+    {"parseReport", XLSP_SYM_FUNCTION, "fn(text: string, preserveWhitespace?: bool, preserveComments?: bool, preserveCData?: bool, validateEntities?: bool, maxDepth?: i64): Report", "Read a document, record each mistake, step over it and go on.", NULL, 0},
+    {"stringify", XLSP_SYM_FUNCTION, "fn(node: Node, indent?: i64, declaration?: bool, encoding?: string) throws(XmlError): string", "Write a node. A declaration needs a document or an element after", NULL, 0},
+    {"Problem", XLSP_SYM_CLASS, "type Problem", "What is wrong with a document, or with a node to be written.", NULL, 0},
+    {"XmlError", XLSP_SYM_CLASS, "type XmlError", "The first mistake in a document. Lines and columns count from 1,", NULL, 0},
+    {"Diagnostic", XLSP_SYM_CLASS, "type Diagnostic", "One mistake that parseReport found. The fields are those of", NULL, 0},
+    {"Report", XLSP_SYM_CLASS, "type Report", "What is left of a document without its mistakes, and every mistake.", NULL, 0},
+    {"Name", XLSP_SYM_CLASS, "type Name", "The name of an element or an attribute: svg:rect has the prefix svg", NULL, 0},
+    {"Attribute", XLSP_SYM_CLASS, "type Attribute", "One attribute of an element, made from its name as a document", NULL, 0},
+    {"Node", XLSP_SYM_CLASS, "type Node", "One node of a document. parse gives the root element; a Document adds", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_XML_SYMBOL_COUNT 25
+#define GEN_XLSP_STDLIB_XML_SYMBOL_COUNT 10
 
 // yaml module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_yaml_symbols[] = {

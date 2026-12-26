@@ -238,7 +238,7 @@
   "xml_strict_diagnostic": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0446: try! failed: XmlError.Parse(XmlDiagnostic(kind: XmlErrorKind.MismatchedTag, line: 2, column: 15, message: \"Mismatched closing tag\"))\n"
+    "stderr": "[Uncaught Panic] E0446: try! failed: XmlError.At(Problem.MismatchedTag, 2, 15, \"Mismatched closing tag\")\n"
   },
   "checked_generic_callback_state": {
     "exit": 0,
