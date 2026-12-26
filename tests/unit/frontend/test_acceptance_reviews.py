@@ -129,6 +129,16 @@ class Comparison(unittest.TestCase):
         new["vm"] = dict(new["vm"], first_diagnostic="case.xr:9:9: error: E0333: elsewhere")
         self.assertIn("case.xr: lost backend agreement", self.check(old, new))
 
+    def test_rewritten_refusal_may_gain_a_number_but_not_lose_it(self):
+        old = dict(refused("case.xr:1:2: error: this form is not supported"), sha256=digest(b"case"))
+        new = refused("case.xr:3:2: error: E0333: unknown field")
+        self.assertEqual(self.check(old, new), [])
+        numbered = dict(new, sha256=digest(b"case"))
+        self.assertIn("case.xr: lost backend agreement",
+                      self.check(numbered, refused("case.xr:1:2: error: this form is not supported")))
+        new["build"] = dict(new["build"], first_diagnostic="case.xr:9:9: error: E0333: elsewhere")
+        self.assertIn("case.xr: lost backend agreement", self.check(old, new))
+
     def test_failing_program_needs_the_exit_status_in_its_review(self):
         base, old = observation(), dict(observation(), id="old.xr", path="old.xr")
         for before in ([old], [old, base]):
