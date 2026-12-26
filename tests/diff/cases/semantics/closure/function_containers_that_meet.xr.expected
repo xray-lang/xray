@@ -1,0 +1,41 @@
+rows 1 20 1
+turned 20 2
+deep 2 20
+made 1
+made 105
+made 20
+spread 128
+pair 1
+pair 40
+row a 1
+row b 22
+both 1 20
+table a 1
+table b 22
+found 20
+pairs x 21
+pairs y 4
+inner p 1
+inner r 20
+array true 1
+tuple true 23
+map true 1
+nested true 1
+maybe true 2
+kept true 20
+array false 20
+tuple false 6
+map false 20
+nested false 20
+maybe false 20
+kept false 1
+match 0 1
+match 1 22
+match 2 102
+match 3 40
+returns 0 1
+returns 1 20
+returns 2 104
+returns true 7 20
+returns false 27 2
+returns 1 20

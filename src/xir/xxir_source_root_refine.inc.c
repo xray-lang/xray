@@ -27,7 +27,8 @@ static bool source_root_reference(SourceContext *ctx, uint32_t f, uint32_t i,
                 !!(mask&XR_XIR_CALLABLE_ROOT_UNRESOLVED),!!(mask&XR_XIR_CALLABLE_ROOT_PINNED)};facts=&contextual;
         } else return source_fail(ctx,NULL,status,"authentic reference context is unavailable");
     }
-    const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types,op->type);
+    /* Not the refined type: the result of a target that keeps its own is there again. */
+    const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types,ctx->bodies[f].root_values[i].declared);
     if (!facts || !signature) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"inferred reference lost its authentic target");
     XrXirTypeNode refined = *signature;
     refined.flags &= ~XR_XIR_CALLABLE_ROOT_MASK;
@@ -145,7 +146,7 @@ static bool source_root_results(SourceContext *ctx, uint32_t f, bool *changed) {
         if (op->op != XR_XIR_RETURN) continue;
         XrXirType type = source_root_operand(ctx,f,op->args[0]);
         if (result == XR_XIR_UNIT) result = type;
-        else if (!source_root_join_type(ctx,result,type,&result)) return false;
+        else if (!source_root_join(ctx,f,body->parameter_count + i,result,type,&result)) return false;
     }
     if (body->result != result) { body->result = result; *changed = true; }
     return true;
@@ -154,7 +155,15 @@ static bool source_root_results(SourceContext *ctx, uint32_t f, bool *changed) {
  * parameters have no such edge and therefore keep their declared upper bound. */
 typedef struct SourceRootCaptureEdge { uint32_t function, instruction, next; } SourceRootCaptureEdge;
 typedef struct SourceRootSlotEdge { uint32_t function, value, next; } SourceRootSlotEdge;
+typedef struct SourceRootFrozen { uint32_t function, value; } SourceRootFrozen;
+/* What still has to be frozen, and the module variables that were followed. */
+typedef struct SourceRootFreeze {
+    SourceRootFrozen *pending;
+    uint32_t count;
+    bool *slots;
+} SourceRootFreeze;
 struct SourceRootFlow {
+    SourceRootFreeze freeze;
     uint32_t *capture_heads;
     SourceRootCaptureEdge *captures;
     uint32_t *slot_heads;
@@ -205,6 +214,13 @@ static bool source_root_prepare(SourceContext *ctx) {
     for (uint32_t f = 0; f < ctx->function_count; ++f) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         flow->capture_heads[f] = UINT32_MAX;
+        /* A generator and its factory have one list of parameter types, so the
+         * types are kept before either of the two is refined. */
+        SourceFunction *body = &ctx->bodies[f];
+        if (!body->root_values || !body->root_capture_count) continue;
+        body->root_capture_types = source_alloc(ctx,body->root_capture_count,sizeof(*body->root_capture_types));
+        if (!body->root_capture_types || !source_copy_bytes(ctx,NULL,body->root_capture_types,
+            ctx->functions[f].parameters,body->root_capture_count*sizeof(*body->root_capture_types))) return false;
     }
     uint32_t at = 0;
     for (uint32_t f = 0; f < ctx->function_count; ++f)
@@ -227,6 +243,8 @@ static bool source_root_prepare(SourceContext *ctx) {
         XrXirType *parameters = (XrXirType *)ctx->functions[f].parameters;
         for (uint32_t p = 0; p < ctx->bodies[f].root_capture_count; ++p)
             if (ctx->bodies[f].root_captures[p] && !source_root_bottom_type(ctx,parameters[p],0,&parameters[p])) return false;
+        if (ctx->bodies[f].refines_result &&
+            !source_root_bottom_type(ctx,ctx->functions[f].result,0,&ctx->functions[f].result)) return false;
     }
     return true;
 }
@@ -246,7 +264,7 @@ static bool source_root_captures(SourceContext *ctx, bool *changed) {
                 const XrXirInstruction *reference = &caller->instructions[edge.instruction];
                 XrXirType actual = source_root_operand(ctx,edge.function,caller->operands[reference->args[0] + p]);
                 if (common == XR_XIR_UNIT) common = actual;
-                else if (!source_root_capture_join(ctx,common,actual,0,&common)) return false;
+                else if (!source_root_join(ctx,edge.function,caller->parameter_count + edge.instruction,common,actual,&common)) return false;
             }
             if (common != XR_XIR_UNIT && parameters[p] != common) { parameters[p] = common; *changed = true; }
         }
@@ -297,6 +315,7 @@ static XrXirStatus source_root_refine(void *opaque, const XrXirEffects *effects,
                 status = xir_effects_construction_types(&ctx->compile,effects,f,&ctx->types,&ctx->functions[f]);
         if (status == XR_XIR_OK) status = xir_effects_construction_close(&ctx->compile,effects,ctx->request);
         if (status != XR_XIR_OK) {source_fail(ctx,NULL,status,"the functions these values may call could not be determined"); goto failure;}
+        if (!again && !source_root_settle(ctx,&again)) goto failure;
         if (again) *changed = true;
     }
     if (!source_effect_sync(ctx,effects,changed) || !source_root_query_sync(ctx)) goto failure;

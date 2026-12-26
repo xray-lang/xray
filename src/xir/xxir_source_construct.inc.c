@@ -950,7 +950,8 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
         if (!source_quiescent_storage(ctx)){xr_xir_typed_body_end(ctx->typed_body);return;}
         XrXirDeclarations declarations;
         XrXirModule built = source_module_view(ctx,&declarations);
-        XrXirDiagnostic location = {0};
+        /* The refinement names its own place and leaves this one empty. */
+        XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
         XrXirRootRefiner refiner=source_semantic_refiner(ctx);
         XrXirStatus status = xr_xir_compile_check_refined_v2(&ctx->compile, &built, &ctx->target, ctx->construction, &refiner, ctx->request, &ctx->semantic_prepare, &output->checked, &location);
 #if XR_XIR_PARANOID

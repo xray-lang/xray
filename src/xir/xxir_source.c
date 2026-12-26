@@ -332,6 +332,7 @@ typedef struct SourceFunction {
     uint32_t debug_binding_count, debug_binding_capacity;
     SourceRootValue *root_values;
     bool *root_captures; uint32_t root_capture_count;
+    XrXirType *root_capture_types; /* what they were given, before refinement */
     const char **root_capture_names;
     SourceLent *root_capture_lent; /* what a caller of the function around it lends */
     XrXirEffectParameter *effect_parameters;

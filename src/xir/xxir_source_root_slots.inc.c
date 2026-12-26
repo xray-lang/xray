@@ -97,14 +97,13 @@ static bool source_root_slots(SourceContext *ctx, bool *changed) {
             SourceRootSlotEdge edge = flow->slots[e];
             XrXirType type = source_root_operand(ctx,edge.function,source_root_join_origin(ctx,edge.function,edge.value));
             if (common == XR_XIR_UNIT) common = type;
-            else if (!source_root_join_type(ctx,common,type,&common)) return false;
+            else if (!source_root_join(ctx,edge.function,edge.value,common,type,&common)) return false;
         }
         if (common == XR_XIR_UNIT) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"inferred slot has no initializer identity");
         for (uint32_t e = flow->slot_heads[slot]; e != UINT32_MAX; e = flow->slots[e].next) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             SourceRootSlotEdge edge = flow->slots[e];
-            if (!source_root_copy_bound(ctx,edge.function,edge.value,common,changed))
-                return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"slot input cannot share its inferred bound");
+            if (!source_root_copy_bound(ctx,edge.function,edge.value,common,changed)) return false;
         }
         if (ctx->slots[slot].type != common || name->type != common) {
             ctx->slots[slot].type = common; name->type = common; *changed = true;

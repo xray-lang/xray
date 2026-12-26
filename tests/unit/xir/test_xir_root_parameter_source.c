@@ -49,6 +49,8 @@ static const RootParameterSourceOracle rps_capture_oracles[]={
     "fn one()->i64{return 1}\nfn two()->i64{return 2}\n" \
     "fn show(f:fn()->i64){print(f())}\n" \
     "fn sum(a:Array<fn()->i64>)->i64{return a[0]()+a[1]()}\n"
+/* The same with a function that only the main program can run. */
+#define RPS_MEET RPS_FLOW "var step=2\nfn moves()->i64{return 10*step}\n"
 static const RootParameterSourceOracle rps_flow_oracles[]={
     {"flow-loop.xr",RPS_FLOW "for(f in [one,two]){show(()=>{return f()})}\n",false,false,0,"1\n2\n",4},
     {"flow-loop-local.xr",RPS_FLOW "fn run(){for(f in [one,two]){show(()=>{return f()})}}\nrun()\n",false,false,0,"1\n2\n",4},
@@ -63,7 +65,24 @@ static const RootParameterSourceOracle rps_flow_oracles[]={
     {"flow-written-type-module.xr",RPS_FLOW "const a=[one,two]\nprint(sum(a))\nvar b:Array<fn()->i64>=[]\nb.push(a[1])\n",
      false,false,0,"3\n",2},
     {"flow-written-type-result.xr",RPS_FLOW "fn run(){const make=()=>{return [one,two]}\nprint(sum(make()))}\nrun()\n",
-     false,false,0,"3\n",2}
+     false,false,0,"3\n",2},
+    {"meet-rows.xr",RPS_MEET "fn run(){const rows=[[one],[moves,one]]\nprint(rows[1][0]())}\nrun()\n",false,false,0,"20\n",3},
+    {"meet-tuples.xr",RPS_MEET "fn run(){for((f,n) in [(one,1),(moves,2)]){print(f()+n)}}\nrun()\n",false,false,0,"2\n22\n",5},
+    {"meet-map.xr",RPS_MEET "fn run(){const m={\"a\":[one],\"b\":[moves]}\nprint(m[\"b\"]![0]())}\nrun()\n",false,false,0,"20\n",3},
+    {"meet-condition.xr",RPS_MEET "fn run(b:bool){const row=b ? [one] : [moves]\nprint(row[0]())}\nrun(true)\nrun(false)\n",
+     false,false,0,"1\n20\n",5},
+    {"meet-match.xr",RPS_MEET "fn run(n:i64){const row=match(n){0=>[one],_=>match(n){1=>[two],_=>[moves]}}\nprint(row[0]())}\n"
+     "run(0)\nrun(1)\nrun(2)\n",false,false,0,"1\n2\n20\n",7},
+    {"meet-returns.xr",RPS_MEET "fn run(b:bool){const make=()=>{if(b){return [one]}\nreturn [moves]}\nprint(make()[0]())}\n"
+     "run(true)\nrun(false)\n",false,false,0,"1\n20\n",5},
+    {"meet-captured.xr",RPS_MEET "fn run(b:bool){const a=[one]\nconst c=[moves]\nshow(()=>{const row=b?a:c\nreturn row[0]()})}\n"
+     "run(true)\nrun(false)\n",false,false,0,"1\n20\n",5},
+    {"meet-module.xr",RPS_MEET "const a=[one]\nconst c=[moves]\nconst rows=[a,c]\nshow(()=>{return rows[0][0]()+rows[1][0]()})\n",
+     false,false,0,"21\n",3},
+    {"meet-closures.xr",RPS_MEET "fn run(b:bool){const make=b ? (()=>[one]) : (()=>[moves])\nshow(()=>{return make()[0]()})}\n"
+     "run(true)\nrun(false)\n",false,false,0,"1\n20\n",5},
+    {"meet-frozen.xr",RPS_MEET "fn run(b:bool){const make=()=>{if(b){return [one]}\nreturn [moves]}\n"
+     "const rows=[make(),[two]]\nprint(sum([...rows[0],...rows[1]]))}\nrun(true)\nrun(false)\n",false,false,0,"3\n22\n",5}
 };
 
 static void rps_write(const RootParameterSourceOracle *oracle) {
