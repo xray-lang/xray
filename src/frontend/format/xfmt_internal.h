@@ -12,7 +12,7 @@
  *   It is now split into thematic modules:
  *
  *       xfmt.c         entry / config / init / public API
- *       xfmt_trivia.c  leading / trailing comment output
+ *       xfmt_comments.c  puts the comments of the source into the output
  *       xfmt_type.c    type, generic-args, destructure-pattern, op strings
  *       xfmt_expr.c    expression-shaped AST nodes
  *       xfmt_stmt.c    statement / control-flow / program
@@ -42,6 +42,8 @@ typedef struct XrFmtContext {
     const XrFmtConfig *config;
     XrCompileState *state;
     XrFmtStatus local_status;
+    const char *source;    /* text of the program, or NULL when it is not known */
+    int refused_line;
 } XrFmtContext;
 
 XR_FUNC bool xfmt_healthy(const XrFmtContext *ctx);
@@ -89,17 +91,14 @@ XR_FUNC void xfmt_rollback(XrFmtContext *ctx, const XfmtSnapshot *snap);
 XR_FUNC bool xfmt_fits_on_line(XrFmtContext *ctx, const XfmtSnapshot *snap);
 
 // ---------------------------------------------------------------------------
-// Trivia (defined in xfmt_trivia.c)
+// Comments (defined in xfmt_comments.c)
 // ---------------------------------------------------------------------------
 
-XR_FUNC void xfmt_write_leading_comments(XrFmtContext *ctx, XrTrivia *trivia);
-XR_FUNC void xfmt_write_inline_block_comments(XrFmtContext *ctx, XrTrivia *trivia);
-
-// L-06: emit a single inline trailing comment by rewinding the
-// just-written terminating newline and re-emitting it after the
-// comment body. Caller must invoke this AFTER the node's content
-// (and its terminating newline, if any) has been written.
-XR_FUNC void xfmt_write_trailing_comment(XrFmtContext *ctx, XrTrivia *trivia);
+// The emitters write no comments. This puts every comment of ctx->source into
+// the finished output, or refuses the output when a comment would be missing,
+// repeated, changed or out of order.
+XR_FUNC void xfmt_write_comments(XrFmtContext *ctx);
+XR_FUNC void xfmt_refuse_comments(XrFmtContext *ctx, int line);
 
 // ---------------------------------------------------------------------------
 // Type / generic / destructure-pattern / operator-string helpers
@@ -132,6 +131,8 @@ XR_FUNC void xfmt_emit_block(XrFmtContext *ctx, AstNode *node);
 XR_FUNC void xfmt_emit_program(XrFmtContext *ctx, AstNode *node);
 
 // xfmt_decl.c
+/* `var name: T = value`, without the indent and the line end. */
+XR_FUNC void xfmt_emit_binding(XrFmtContext *ctx, const VarDeclNode *decl);
 XR_FUNC void xfmt_emit_var_decl(XrFmtContext *ctx, AstNode *node);
 XR_FUNC void xfmt_emit_destructure_decl(XrFmtContext *ctx, AstNode *node);
 XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node);

@@ -151,6 +151,9 @@ typedef struct ProgramNode {
     int capacity;
     struct XrArena *arena;
     bool owns_arena;
+    /* The text that was parsed, kept in the arena for tools that write source
+     * again; the tree itself has no comments. NULL in an ordinary compilation. */
+    const char *source;
 } ProgramNode;
 
 // Block node

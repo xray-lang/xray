@@ -8,176 +8,172 @@
  */
 #include "xtype_ref.h"
 #include "xast.h"
+#include "../../base/xchecks.h"
 
-static void tref_append(char *buf, int *pos, int cap, const char *s) {
-    if (!s) return;
-    while (*pos < cap - 1) {
+typedef struct TypeWriter {
+    XrCompileState *state;
+    const XrTypeRefSink *sink;
+} TypeWriter;
 
-        char c = *s++;
-        if (!c) return;
+static void put_type(const TypeWriter *w, const XrTypeRef *t);
 
-        buf[(*pos)++] = c;
+static bool healthy(const TypeWriter *w) {
+    return xr_compile_state_status(w->state) == XR_COMPILE_RESOURCE_OK;
+}
+
+static void put(const TypeWriter *w, const char *text) {
+    if (!text) return;
+    size_t length = 0;
+    while (text[length]) ++length;
+    w->sink->text(w->sink->user, text, length);
+}
+
+static void put_types(const TypeWriter *w, XrTypeRef *const *types, int count) {
+    for (int i = 0; i < count && healthy(w); ++i) {
+        if (i > 0) put(w, ", ");
+        put_type(w, types[i]);
     }
 }
 
-static void tref_to_str_impl(XrCompileState *state, const XrTypeRef *t, char *buf, int *pos, int cap) {
-    if (*pos >= cap - 1 || xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return;
+/* Without parentheses the result type of a function takes the rest of the union. */
+static void put_union(const TypeWriter *w, XrTypeRef *const *types, int count) {
+    for (int i = 0; i < count && healthy(w); ++i) {
+        bool grouped = types[i] && types[i]->kind == XR_TREF_FUNCTION;
+        if (i > 0) put(w, " | ");
+        if (grouped) put(w, "(");
+        put_type(w, types[i]);
+        if (grouped) put(w, ")");
+    }
+}
+
+static void put_borrow_origins(const TypeWriter *w, const XrTypeRef *t) {
+    if (t->borrow_origin_syntax != XR_BORROW_ORIGIN_EXPLICIT_SET || t->borrow_origin_count <= 0) return;
+    put(w, " from ");
+    for (int i = 0; i < t->borrow_origin_count; ++i) {
+        const AstBorrowOriginRef *origin = &t->borrow_origins[i];
+        if (i > 0) put(w, " | ");
+        if (origin->kind == AST_BORROW_ORIGIN_RECEIVER) put(w, "this");
+        else if (origin->kind == AST_BORROW_ORIGIN_STATIC) put(w, "static");
+        else put(w, origin->name ? origin->name : "<error>");
+    }
+}
+
+static void put_function(const TypeWriter *w, const XrTypeRef *t) {
+    if (t->parameter_escaping) put(w, "escaping ");
+    if (t->callable_root == XR_CALLABLE_ROOT_MAIN) put(w, "main ");
+    if (t->callable_root == XR_CALLABLE_ROOT_SENDABLE) put(w, "sendable ");
+    if (t->callable_root == XR_CALLABLE_ROOT_PINNED) put(w, "pinned ");
+    if (t->requires_nosuspend) put(w, "nosuspend ");
+    put(w, "fn(");
+    int count = t->nchildren > 0 ? t->nchildren - 1 : 0;
+    for (int i = 0; i < count && healthy(w); ++i) {
+        XrParamMode mode = t->function_param_modes ? t->function_param_modes[i] : XR_PARAM_READ;
+        if (i > 0) put(w, ", ");
+        if (t->function_param_names && t->function_param_names[i]) {
+            put(w, t->function_param_names[i]);
+            put(w, ": ");
+        }
+        if (mode != XR_PARAM_READ) {
+            put(w, xr_param_mode_label(mode));
+            put(w, " ");
+        }
+        if (t->function_rest && i + 1 == count) put(w, "...");
+        put_type(w, t->children[i]);
+    }
+    put(w, ")");
+    if (t->throws_clause.type) {
+        put(w, " throws(");
+        put_type(w, t->throws_clause.type);
+        put(w, ")");
+    }
+    /* A unit return is spelled by omission: `fn(A)`, not `fn(A) -> ()`. */
+    const XrTypeRef *result = t->nchildren > 0 ? t->children[t->nchildren - 1] : NULL;
+    if (!result || result->kind == XR_TREF_UNIT) return;
+    put(w, " -> ");
+    put_type(w, result);
+    put_borrow_origins(w, t);
+}
+
+static void put_fixed_array(const TypeWriter *w, const XrTypeRef *t) {
+    put(w, "[");
+    if (t->nchildren > 0) put_type(w, t->children[0]);
+    else put(w, "unknown");
+    put(w, "; ");
+    if (t->fixed_length_expr && w->sink->length) {
+        w->sink->length(w->sink->user, t->fixed_length_expr);
+    } else if (t->fixed_length > 0) {
+        char digits[16];
+        size_t at = sizeof(digits);
+        for (unsigned length = (unsigned) t->fixed_length; length; length /= 10)
+            digits[--at] = (char) ('0' + length % 10);
+        w->sink->text(w->sink->user, digits + at, sizeof(digits) - at);
+    } else {
+        put(w, "?");
+    }
+    put(w, "]");
+}
+
+static void put_type(const TypeWriter *w, const XrTypeRef *t) {
+    if (!healthy(w)) return;
     if (!t) {
-        do { tref_append(buf, pos, cap, "?"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
+        put(w, "?");
         return;
     }
     switch ((XrTypeRefKind) t->kind) {
         case XR_TREF_SCALAR: {
-            const char *source_name = xr_scalar_rep_name(t->scalar_rep);
-            do { tref_append(buf, pos, cap, source_name ? source_name : "<scalar?>"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
+            const char *name = xr_scalar_rep_name(t->scalar_rep);
+            put(w, name ? name : "<scalar?>");
             break;
         }
-        case XR_TREF_STRING:
-            do { tref_append(buf, pos, cap, "string"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            break;
-        case XR_TREF_BOOL:
-            do { tref_append(buf, pos, cap, "bool"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            break;
-        case XR_TREF_RUNE:
-            do { tref_append(buf, pos, cap, "rune"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            break;
-        case XR_TREF_UNIT:
-            do { tref_append(buf, pos, cap, "()"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            break;
-        case XR_TREF_NULL:
-            do { tref_append(buf, pos, cap, "null"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            break;
-        case XR_TREF_ERROR:
-            do { tref_append(buf, pos, cap, "<error>"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            break;
-
+        case XR_TREF_STRING: put(w, "string"); break;
+        case XR_TREF_BOOL: put(w, "bool"); break;
+        case XR_TREF_RUNE: put(w, "rune"); break;
+        case XR_TREF_UNIT: put(w, "()"); break;
+        case XR_TREF_NULL: put(w, "null"); break;
+        case XR_TREF_ERROR: put(w, "<error>"); break;
         case XR_TREF_NAMED:
-            do { tref_append(buf, pos, cap, t->name ? t->name : "?"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            break;
-
+        case XR_TREF_TYPE_PARAM: put(w, t->name ? t->name : "?"); break;
         case XR_TREF_GENERIC:
-            do { tref_append(buf, pos, cap, t->name ? t->name : "?"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            do { tref_append(buf, pos, cap, "<"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            for (int i = 0; i < t->nchildren && *pos < cap - 1 && xr_compile_state_status(state) == XR_COMPILE_RESOURCE_OK; i++) {
-                if (i > 0)
-                    do { tref_append(buf, pos, cap, ", "); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-                do { tref_to_str_impl(state, t->children[i], buf, pos, cap); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            }
-            do { tref_append(buf, pos, cap, ">"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
+            put(w, t->name ? t->name : "?");
+            put(w, "<");
+            put_types(w, t->children, t->nchildren);
+            put(w, ">");
             break;
-
         case XR_TREF_OPTIONAL: {
-            bool grouped = t->children[0] &&
-                (t->children[0]->kind == XR_TREF_FUNCTION || t->children[0]->kind == XR_TREF_UNION);
-            if (grouped) tref_append(buf, pos, cap, "(");
-            do { tref_to_str_impl(state, t->children[0], buf, pos, cap); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            if (grouped) tref_append(buf, pos, cap, ")");
-            do { tref_append(buf, pos, cap, "?"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
+            const XrTypeRef *inner = t->children[0];
+            bool grouped = inner && (inner->kind == XR_TREF_FUNCTION || inner->kind == XR_TREF_UNION);
+            if (grouped) put(w, "(");
+            put_type(w, inner);
+            put(w, grouped ? ")?" : "?");
             break;
         }
-
-        case XR_TREF_UNION:
-            for (int i = 0; i < t->nchildren && *pos < cap - 1 && xr_compile_state_status(state) == XR_COMPILE_RESOURCE_OK; i++) {
-                if (i > 0)
-                    do { tref_append(buf, pos, cap, " | "); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-                do { tref_to_str_impl(state, t->children[i], buf, pos, cap); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            }
-            break;
-
-        case XR_TREF_FUNCTION: {
-            if (t->parameter_escaping) tref_append(buf, pos, cap, "escaping ");
-            if (t->callable_root == XR_CALLABLE_ROOT_MAIN) tref_append(buf, pos, cap, "main ");
-            if (t->callable_root == XR_CALLABLE_ROOT_SENDABLE) tref_append(buf, pos, cap, "sendable ");
-            if (t->callable_root == XR_CALLABLE_ROOT_PINNED) tref_append(buf, pos, cap, "pinned ");
-            if (t->requires_nosuspend) tref_append(buf, pos, cap, "nosuspend ");
-            do { tref_append(buf, pos, cap, "fn("); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            int nparam = t->nchildren > 0 ? t->nchildren - 1 : 0;
-            for (int i = 0; i < nparam && *pos < cap - 1 && xr_compile_state_status(state) == XR_COMPILE_RESOURCE_OK; i++) {
-                if (i > 0)
-                    do { tref_append(buf, pos, cap, ", "); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-                XrParamMode mode =
-                    t->function_param_modes ? t->function_param_modes[i] : XR_PARAM_READ;
-                if (t->function_param_names && t->function_param_names[i]) {
-                    do { tref_append(buf, pos, cap, t->function_param_names[i]); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-                    do { tref_append(buf, pos, cap, ": "); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-                }
-                if (mode != XR_PARAM_READ) {
-                    do { tref_append(buf, pos, cap, xr_param_mode_label(mode)); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-                    do { tref_append(buf, pos, cap, " "); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-                }
-                if (t->function_rest && i + 1 == nparam) tref_append(buf, pos, cap, "...");
-                do { tref_to_str_impl(state, t->children[i], buf, pos, cap); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            }
-            do { tref_append(buf, pos, cap, ")"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            if (t->throws_clause.type) {
-                tref_append(buf, pos, cap, " throws(");
-                tref_to_str_impl(state, t->throws_clause.type, buf, pos, cap);
-                tref_append(buf, pos, cap, ")");
-            }
-            /* A unit return is spelled by omission: `fn(A)`, not `fn(A) -> ()`. */
-            XrTypeRef *fn_ret = t->nchildren > 0 ? t->children[t->nchildren - 1] : NULL;
-            if (fn_ret && fn_ret->kind != XR_TREF_UNIT) {
-                do { tref_append(buf, pos, cap, " -> "); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-                do { tref_to_str_impl(state, fn_ret, buf, pos, cap); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-                if (t->borrow_origin_syntax == XR_BORROW_ORIGIN_EXPLICIT_SET &&
-                    t->borrow_origin_count > 0) {
-                    do { tref_append(buf, pos, cap, " from "); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-                    for (int i = 0; i < t->borrow_origin_count && *pos < cap - 1 && xr_compile_state_status(state) == XR_COMPILE_RESOURCE_OK; i++) {
-                        if (i > 0)
-                            do { tref_append(buf, pos, cap, " | "); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-                        const AstBorrowOriginRef *origin = &t->borrow_origins[i];
-                        if (origin->kind == AST_BORROW_ORIGIN_RECEIVER)
-                            do { tref_append(buf, pos, cap, "this"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-                        else if (origin->kind == AST_BORROW_ORIGIN_STATIC)
-                            do { tref_append(buf, pos, cap, "static"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-                        else
-                            do { tref_append(buf, pos, cap, origin->name ? origin->name : "<error>"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-                    }
-                }
-            }
-            break;
-        }
-
+        case XR_TREF_UNION: put_union(w, t->children, t->nchildren); break;
+        case XR_TREF_FUNCTION: put_function(w, t); break;
         case XR_TREF_TUPLE:
-            do { tref_append(buf, pos, cap, "("); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            for (int i = 0; i < t->nchildren && *pos < cap - 1 && xr_compile_state_status(state) == XR_COMPILE_RESOURCE_OK; i++) {
-                if (i > 0)
-                    do { tref_append(buf, pos, cap, ", "); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-                do { tref_to_str_impl(state, t->children[i], buf, pos, cap); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            }
-            do { tref_append(buf, pos, cap, ")"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
+            put(w, "(");
+            put_types(w, t->children, t->nchildren);
+            /* `(T)` only groups; one element needs its comma. */
+            put(w, t->nchildren == 1 ? ",)" : ")");
             break;
-
-        case XR_TREF_FIXED_ARRAY: {
-            char lenbuf[16];
-            do { tref_append(buf, pos, cap, "["); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            if (t->nchildren > 0)
-                do { tref_to_str_impl(state, t->children[0], buf, pos, cap); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            else
-                do { tref_append(buf, pos, cap, "unknown"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            do { tref_append(buf, pos, cap, "; "); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            if (t->fixed_length > 0) {
-                unsigned length = (unsigned) t->fixed_length, digits = 0;
-                do {
-
-                    lenbuf[digits++] = (char) ('0' + length % 10);
-                    length /= 10;
-                } while (length);
-                while (digits && *pos < cap - 1) {
-
-                    buf[(*pos)++] = lenbuf[--digits];
-                }
-            } else {
-                do { tref_append(buf, pos, cap, "?"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            }
-            do { tref_append(buf, pos, cap, "]"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            break;
-        }
-
-        case XR_TREF_TYPE_PARAM:
-            do { tref_append(buf, pos, cap, t->name ? t->name : "?"); if (xr_compile_state_status(state) != XR_COMPILE_RESOURCE_OK) return; } while (0);
-            break;
+        case XR_TREF_FIXED_ARRAY: put_fixed_array(w, t); break;
     }
+}
+
+XR_FUNC void xr_compile_tref_write(XrCompileState *state, const XrTypeRef *t, const XrTypeRefSink *sink) {
+    XR_DCHECK(sink && sink->text, "xr_compile_tref_write: missing sink");
+    TypeWriter writer = {state, sink};
+    put_type(&writer, t);
+}
+
+typedef struct TextBuffer {
+    char *bytes;
+    int length, capacity;
+} TextBuffer;
+
+static void buffer_text(void *user, const char *bytes, size_t length) {
+    TextBuffer *buffer = user;
+    for (size_t i = 0; i < length && buffer->length < buffer->capacity - 1; ++i)
+        buffer->bytes[buffer->length++] = bytes[i];
 }
 
 XR_FUNC int xr_compile_tref_to_string_buf(XrCompileState *state, const XrTypeRef *t,
@@ -187,9 +183,8 @@ XR_FUNC int xr_compile_tref_to_string_buf(XrCompileState *state, const XrTypeRef
         xr_compile_state_fail(state, XR_COMPILE_RESOURCE_BAD_ARGUMENT);
         return -1;
     }
-    int pos = 0;
-    tref_to_str_impl(state, t, buf, &pos, cap);
-
-    buf[pos] = '\0';
-    return pos;
+    TextBuffer buffer = {buf, 0, cap};
+    xr_compile_tref_write(state, t, &(XrTypeRefSink) {&buffer, buffer_text, NULL});
+    buf[buffer.length] = '\0';
+    return buffer.length;
 }

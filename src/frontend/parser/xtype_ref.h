@@ -186,6 +186,18 @@ static inline const char *xr_tref_head_name(const XrTypeRef *t) {
  * The string is arena-allocated and valid for the current parse. */
 XR_FUNC const char *xr_tref_to_string(struct XrCompilerSession *session, const XrTypeRef *t);
 
+/* Where the spelling of a type goes, piece by piece. `length` writes the
+ * expression of a fixed array's length; without it such a type shows the
+ * literal length, or `?` when the length has to be computed. */
+typedef struct XrTypeRefSink {
+    void *user;
+    void (*text)(void *user, const char *bytes, size_t length);
+    void (*length)(void *user, struct AstNode *expression);
+} XrTypeRefSink;
+
+/* Write the source spelling of a type. Stops early when the state fails. */
+XR_FUNC void xr_compile_tref_write(XrCompileState *state, const XrTypeRef *t, const XrTypeRefSink *sink);
+
 /* Write into a caller buffer using the mandatory shared compile state.
  * Returns the byte count excluding NUL, or -1 with the sticky failure preserved.
  * On failure the buffer may be partially written; only a nonnegative return

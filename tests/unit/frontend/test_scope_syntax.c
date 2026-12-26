@@ -17,12 +17,12 @@ static const AstNode *scope_node(const AstNode *program) {
 static void roundtrip(XrCompileResources *resources,const char *text,uint8_t mode) {
     XrCompilerSession *session=NULL;CHECK(xr_compile_session_new(resources,&session)==XR_COMPILE_RESOURCE_OK);
     AstNode *first=NULL,*second=NULL;XrFmtOutput out={0},again={0};
-    CHECK(xr_compile_parse(session,text,&first)==XR_PARSE_OK);
+    CHECK(xr_compile_parse_with_trivia(session,text,"scope.xr",NULL,&first)==XR_PARSE_OK);
     const AstNode *scope=scope_node(first);CHECK(scope->as.scope_block.scope_mode==mode);
     char before[256],after[256];CHECK(xr_ast_node_signature(scope,before,sizeof(before)));
     CHECK(xr_compile_format_ast(xr_compile_session_compile_state(session),first,NULL,&out)==XR_FMT_OK);
     CHECK(out.text && !strstr(out.text,"linked"));
-    CHECK(xr_compile_parse(session,out.text,&second)==XR_PARSE_OK);
+    CHECK(xr_compile_parse_with_trivia(session,out.text,"scope.xr",NULL,&second)==XR_PARSE_OK);
     scope=scope_node(second);CHECK(scope->as.scope_block.scope_mode==mode);
     CHECK(xr_ast_node_signature(scope,after,sizeof(after)) && !strcmp(before,after));
     CHECK(xr_compile_format_ast(xr_compile_session_compile_state(session),second,NULL,&again)==XR_FMT_OK);

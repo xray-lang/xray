@@ -43,6 +43,7 @@ static void observe_free(void *memory) {
 #define xr_free(p) observe_free(p)
 #include "base/xcompile_resources.c"
 #include "frontend/format/xfmt.c"
+#include "frontend/format/xfmt_comments.c"
 
 static const XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY,0,true};
 static const char source[] =
@@ -113,7 +114,7 @@ static void output_and_foreign(void) {
     CHECK(xr_compile_session_new(a,&sa)==XR_COMPILE_RESOURCE_OK);
     CHECK(xr_compile_session_new(b,&sb)==XR_COMPILE_RESOURCE_OK);
     CHECK(xr_compile_parse_with_trivia(sa,"const x = 1\n","a.xr",NULL,&ast)==XR_PARSE_OK);
-    XrFmtOutput output={(char *)(uintptr_t)1,99}, empty={0};
+    XrFmtOutput output={.text=(char *)(uintptr_t)1,.length=99}, empty={0};
     CHECK(xr_compile_format_ast(xr_compile_session_compile_state(sa),ast,NULL,&output)==XR_FMT_BAD_ARGUMENT);
     CHECK(output.text==(char *)(uintptr_t)1 && output.length==99);
     uint64_t before=b->stats.allocated_bytes;
@@ -236,23 +237,106 @@ static void scratch_local_limit(void) {
     CHECK(!xfmt_alloc_array(&ctx,0,SIZE_MAX) && !xfmt_length(&ctx,"ignored"));
     CHECK(xr_compile_state_status(state)==XR_COMPILE_RESOURCE_OK && physical==held);
     xr_compile_state_free(ctx.output);CHECK(physical==baseline);
-    ctx=(XrFmtContext){0};ctx.state=state;ctx.config=&xfmt_default_config;
-    xfmt_write_str(&ctx,"kept");original=ctx.output;held=physical;
-    XrFmtContext clone={0};clone.state=state;clone.config=&xfmt_default_config;
-    xfmt_write_str(&clone,"partial");CHECK(physical>held);
-    xfmt_write_fmt(&clone,"%s",text);CHECK(clone.local_status==XR_FMT_BUDGET);
-    fmt_publish_clone(&ctx,&clone);
-    CHECK(ctx.local_status==XR_FMT_BUDGET && !xfmt_healthy(&ctx));
-    CHECK(ctx.output==original && ctx.length==4 && !memcmp(ctx.output,"kept",5));
-    CHECK(!clone.output && !clone.length && !clone.capacity && physical==held);
-    CHECK(xr_compile_state_status(state)==XR_COMPILE_RESOURCE_OK);
-    xr_compile_state_free(ctx.output);CHECK(physical==baseline);
     xr_compile_state_release(state);xr_compile_resources_release(resources);CHECK(!physical);
-    puts("scratch 1023 accepted/1024 local limit; clone refusal preserves original and frees temporary owner PASS");
+    puts("scratch 1023 accepted/1024 local limit PASS");
+}
+
+/* What the check says of `result` as the formatted text of `text`. */
+static XrFmtStatus check_comments(const char *text, const char *plain, const char *result, int *line) {
+    XrCompileResources *resources = NULL;
+    XrCompileState *state = NULL;
+    CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
+    CHECK(xr_compile_state_new(resources, &state) == XR_COMPILE_RESOURCE_OK);
+    XrArena arena = {0};
+    XrArenaBacking backing;
+    CHECK(xr_compiler_arena_state_backing(state, &backing) == XR_ARENA_OK);
+    CHECK(xr_arena_open(&arena, 1024, &backing) == XR_ARENA_OK);
+    XrFmtContext ctx = {.state = state, .config = &xfmt_default_config};
+    XfmtWeave w = {.ctx = &ctx};
+    read_text(&ctx, &arena, text, &w.source);
+    read_text(&ctx, &arena, plain, &w.plain);
+    CHECK(xfmt_healthy(&ctx));
+    check_result(&w, &arena, result);
+    CHECK(xr_compile_state_status(state) == XR_COMPILE_RESOURCE_OK);
+    XrFmtStatus status = ctx.local_status;
+    *line = ctx.refused_line;
+    free_text(&w.source);
+    free_text(&w.plain);
+    xr_arena_destroy(&arena);
+    xr_compile_state_release(state);
+    xr_compile_resources_release(resources);
+    CHECK(!physical);
+    return status;
+}
+
+static void comment_guard(void) {
+    static const char text[] = "a() // one\n/* two */ b()\n// three\n";
+    static const char plain[] = "a()\nb()\n";
+    static const struct { const char *result; int line; } cases[] = {
+        {"a()  // one\n/* two */ b()\n// three\n", 0},
+        {"a()  // one  \n/* two */\nb()\n\n  // three", 0},
+        {"a()  // one\n/* two */ b()\n", 3},                     /* the last is missing */
+        {"a()\n/* two */ b()\n// three\n", 1},                  /* the first is missing */
+        {"a()  // one\nb()\n// three\n", 2},                    /* the middle is missing */
+        {"a()  // one\n/* two */ /* two */ b()\n// three\n", 3}, /* one is repeated */
+        {"a()  // one\n// three\nb()\n/* two */\n", 2},         /* out of order */
+        {"a()  // One\n/* two */ b()\n// three\n", 1},          /* changed */
+        {"a()  // one\n// two \nb()\n// three\n", 2},           /* another kind */
+        {"a()  // one\n/* two */ b()\n// three\n// four\n", 1}, /* added */
+        {"a()  // one\n/* two */\n// three\nb()\n", 0},         /* moved, still in order */
+        {"a()  // one\n/* two */ b\n// three\n", 1},            /* code is missing */
+        {"a()  // one /* two */ b()\n// three\n", 1},            /* code inside a comment */
+        {"a()  // one\n/* two */ b()\n/* three\n", 3},           /* not closed */
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        int line = 0;
+        XrFmtStatus status = check_comments(text, plain, cases[i].result, &line);
+        if (status != (cases[i].line ? XR_FMT_COMMENTS_DIFFER : XR_FMT_OK) || line != cases[i].line) {
+            fprintf(stderr, "comment guard case %zu: status=%d line=%d\n", i, (int) status, line);
+            exit(1);
+        }
+    }
+    puts("missing, repeated, changed, moved and added comments are refused PASS");
+}
+
+/* A syntax that the formatter does not know is written as a comment, so the
+ * result has one that the source does not. Nothing is returned. */
+static void refused_output(void) {
+    reset();
+    XrCompileResources *resources = NULL;
+    XrCompilerSession *session = NULL;
+    AstNode *ast = NULL;
+    CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
+    CHECK(xr_compile_session_new(resources, &session) == XR_COMPILE_RESOURCE_OK);
+    CHECK(xr_compile_parse_with_trivia(session, "print(1)\nprint(2) // kept\n", "refused.xr", NULL, &ast) == XR_PARSE_OK);
+    AstNode *statement = ast->as.program.statements[0];
+    AstNodeType known = statement->type;
+    XrFmtOutput out = {0};
+    statement->type = (AstNodeType) 9999;
+    CHECK(xr_compile_format_ast(xr_compile_session_compile_state(session), ast, NULL, &out) == XR_FMT_COMMENTS_DIFFER);
+    CHECK(!out.text && !out.length && out.refused_line == 2);
+    statement->type = known;
+    out = (XrFmtOutput) {0};
+    /* The refusal belongs to that result; the owner still formats. */
+    CHECK(xr_compile_format_ast(xr_compile_session_compile_state(session), ast, NULL, &out) == XR_FMT_OK);
+    CHECK(!strcmp(out.text, "print(1)\nprint(2)  // kept\n"));
+    xr_compile_format_output_free(&out);
+    /* Without its text a program cannot show that its comments are kept. */
+    const char *kept = ast->as.program.source;
+    ast->as.program.source = NULL;
+    CHECK(xr_compile_format_ast(xr_compile_session_compile_state(session), ast, NULL, &out) == XR_FMT_BAD_ARGUMENT);
+    CHECK(!out.text);
+    ast->as.program.source = kept;
+    xr_program_destroy(ast);
+    xr_compile_session_free(session);
+    xr_compile_resources_release(resources);
+    CHECK(!physical);
+    puts("a refused result returns no text PASS");
 }
 
 int main(void) {
     scalar_output();scratch_local_limit();
+    reset();comment_guard();refused_output();
     scratch_faults_and_depth();
     reset();output_and_foreign();reset();growth_and_types();
     XrCompileResourceStats baseline={0};reset();CHECK(pipeline(&limits,&baseline,SIZE_MAX)==XR_FMT_OK);

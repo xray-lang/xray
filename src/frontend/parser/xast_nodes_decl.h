@@ -47,7 +47,6 @@ typedef struct XrParamNode {
 /* A written modifier carries its own location, separate from the declaration name. */
 typedef struct XrFunctionModifierSyntax {
     XrNameSpan span;
-    struct XrTrivia *comments;
 } XrFunctionModifierSyntax;
 
 /* Modifiers directly before 'fn', in their one accepted order. A zero span

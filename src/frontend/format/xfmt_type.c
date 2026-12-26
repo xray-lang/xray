@@ -13,9 +13,7 @@
  */
 
 #include "xfmt_internal.h"
-#include <limits.h>
 #include "../parser/xtype_ref.h"
-#include <string.h>
 
 // ----------------------------------------------------------------------------
 // Operator strings
@@ -95,23 +93,11 @@ const char *xfmt_compound_op(XrTokenType type) {
 // Type
 // ----------------------------------------------------------------------------
 
-static void fmt_type_text(XrFmtContext *ctx, XrTypeRef *type) {
-    if (!xfmt_healthy(ctx)) return;
-    if (!type || !xfmt_healthy(ctx)) return;
-    size_t capacity = 256;
-    void *scratch = NULL;
-    while ( xfmt_healthy(ctx)) {
-        if (xr_compile_state_resize(ctx->state, &scratch, capacity) != XR_COMPILE_RESOURCE_OK) break;
-        int length = xr_compile_tref_to_string_buf(ctx->state, type, scratch, (int)capacity);
-        if (length < 0 || !xfmt_healthy(ctx)) break;
-        if ((size_t)length < capacity - 1) {
-            xfmt_write_bytes(ctx, scratch, (size_t)length);
-            break;
-        }
-        if (capacity > INT_MAX / 2u) { xfmt_fail(ctx, XR_COMPILE_RESOURCE_OVERFLOW); break; }
-        capacity *= 2;
-    }
-    xr_compile_state_free(scratch);
+static void type_text(void *user, const char *bytes, size_t length) {
+    xfmt_write_bytes(user, bytes, length);
+}
+static void type_length(void *user, AstNode *expression) {
+    xfmt_emit_expression(user, expression);
 }
 XR_FUNC void xfmt_emit_throws_clause(XrFmtContext *ctx, const XrThrowsClause *clause) {
     if (!xfmt_healthy(ctx) || !clause->type) return;
@@ -120,9 +106,8 @@ XR_FUNC void xfmt_emit_throws_clause(XrFmtContext *ctx, const XrThrowsClause *cl
     xfmt_write_char(ctx, ')');
 }
 XR_FUNC void xfmt_emit_type(XrFmtContext *ctx, XrTypeRef *type) {
-    if (!xfmt_healthy(ctx))
-        return;
-    fmt_type_text(ctx, type);
+    if (!xfmt_healthy(ctx) || !type) return;
+    xr_compile_tref_write(ctx->state, type, &(XrTypeRefSink) {ctx, type_text, type_length});
 }
 XR_FUNC void xfmt_emit_param_annotation(XrFmtContext *ctx, XrParamMode mode, XrTypeRef *tref) {
     if (!xfmt_healthy(ctx)) return;

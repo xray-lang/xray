@@ -58,7 +58,7 @@ static XrCompileResourceStatus pipeline(const XrCompileResourceLimits *limits, X
     status = xr_compile_session_resource_status(session);
     if (status == XR_COMPILE_RESOURCE_OK) {
         CHECK(parsed == XR_PARSE_OK && program && program->as.program.owns_arena);
-        CHECK(program->leading_comments && program->as.program.count == 3);
+        CHECK(program->as.program.source && program->as.program.count == 3);
     } else {
         CHECK(!program && (parsed == XR_PARSE_MEMORY_LIMIT || parsed == XR_PARSE_OUT_OF_MEMORY));
         size_t calls_before_retry = attempt_count;
@@ -72,8 +72,7 @@ done:
     xr_compile_session_free(session);
     xr_compile_resources_release(resources);
     if (program) {
-        CHECK(program->leading_comments->length == 16);
-        CHECK(!memcmp(program->leading_comments->start, " retained trivia", 16));
+        CHECK(program->as.program.source != source && !strcmp(program->as.program.source, source));
         CHECK(program->as.program.statements[1]->type == AST_CONST_DECL);
         xr_program_destroy(program);
     }

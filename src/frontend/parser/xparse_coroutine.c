@@ -495,7 +495,6 @@ static bool select_starts_closed_arm(Parser *parser) {
     Scanner lookahead;
     if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner, sizeof(lookahead)) !=
         XR_COMPILE_RESOURCE_OK) return false;
-    lookahead.collect_trivia = false;
     Token token = xr_scanner_scan(&lookahead);
     if (select_direction_word(parser, &token)) {
         // Both "closed from rx" and "closed from => ..." are legal if a

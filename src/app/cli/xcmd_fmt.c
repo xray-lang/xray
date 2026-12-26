@@ -124,6 +124,12 @@ static void fmt_file(FmtWork *work, const char *path) {
         goto cleanup;
     }
     XrFmtStatus formatted=xr_compile_format_ast(xr_compile_session_compile_state(session),ast,&work->config,&output);
+    if(formatted==XR_FMT_COMMENTS_DIFFER) {
+        fprintf(stderr,"xray fmt: %s:%d: formatting would lose or change a comment; the file is unchanged\n",
+            path,output.refused_line);
+        fmt_failure(work,XR_CLI_EXIT_FAIL,false);
+        goto cleanup;
+    }
     if(formatted!=XR_FMT_OK) {
         fprintf(stderr,"xray fmt: %s: formatter status=%u\n",path,(unsigned)formatted);
         bool refused=formatted==XR_FMT_BUDGET || formatted==XR_FMT_MEMORY_LIMIT || formatted==XR_FMT_OVERFLOW ||

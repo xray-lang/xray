@@ -182,100 +182,10 @@ XR_FUNC bool xfmt_fits_on_line(XrFmtContext *ctx, const XfmtSnapshot *snapshot) 
     return xfmt_healthy(ctx) && ctx->column <= ctx->config->max_line_length;
 }
 
-static bool fmt_trailing_comment(XrFmtContext *ctx, const char *bytes, size_t begin, size_t end,
-                                  size_t *code_width, size_t *comment) {
-    bool in_double = false, in_single = false;
-    size_t pos = begin;
-    while (pos < end) {
-        if (!xfmt_healthy(ctx)) return false;
-        char c = bytes[pos];
-        if (in_double || in_single) {
-            if (c == '\\' && pos + 1 < end) { pos += 2; continue; }
-            if (in_double && c == '"') in_double = false;
-            if (in_single && c == '\'') in_single = false;
-            ++pos;
-        } else if (c == '"') { in_double = true; ++pos; }
-        else if (c == '\'') { in_single = true; ++pos; }
-        else if (c == '/' && pos + 1 < end) {
-            if (!xfmt_healthy(ctx)) return false;
-            char next = bytes[pos + 1];
-            if (next == '/') {
-                size_t code_end = pos;
-                while (code_end > begin) {
-                    if (!xfmt_healthy(ctx)) return false;
-                    if (bytes[code_end - 1] != ' ') break;
-                    --code_end;
-                }
-                if (code_end == begin) return false;
-                *code_width = code_end - begin; *comment = pos;
-                return true;
-            }
-            if (next == '*') {
-                pos += 2;
-                while (pos + 1 < end) {
-                    if (!xfmt_healthy(ctx)) return false;
-                    if (bytes[pos] == '*' && bytes[pos + 1] == '/') break;
-                    ++pos;
-                }
-                if (pos + 1 < end) pos += 2;
-            } else ++pos;
-        } else ++pos;
-    }
-    return false;
-}
-typedef struct XfmtLine { size_t begin, end, width, comment; bool trailing; } XfmtLine;
-
-static void fmt_publish_clone(XrFmtContext *ctx, XrFmtContext *out) {
-    if (ctx->local_status == XR_FMT_OK) ctx->local_status = out->local_status;
-    if (xfmt_healthy(ctx)) {
-        xr_compile_state_free(ctx->output);
-        ctx->output = out->output; ctx->length = out->length; ctx->capacity = out->capacity;
-    } else xr_compile_state_free(out->output);
-    out->output = NULL; out->length = 0; out->capacity = 0;
-}
-static void fmt_align_comments(XrFmtContext *ctx) {
-    if (!ctx->length || !xfmt_healthy(ctx)) return;
-    size_t count = 1;
-    for (size_t i = 0; i < ctx->length; ++i) {
-        if (!xfmt_healthy(ctx)) return;
-        if (ctx->output[i] == '\n') ++count;
-    }
-    XfmtLine *lines = xfmt_alloc_array(ctx, count, sizeof(*lines));
-    if (!lines) return;
-    size_t begin = 0, used = 0;
-    for (size_t i = 0; i <= ctx->length && xfmt_healthy(ctx); ++i) {
-        if (i == ctx->length || ctx->output[i] == '\n') {
-            XfmtLine line = {begin,i,0,0,false};
-            line.trailing = fmt_trailing_comment(ctx, ctx->output, begin, i, &line.width, &line.comment);
-            if (xr_compile_state_copy(ctx->state, &lines[used], &line, sizeof(line)) != XR_COMPILE_RESOURCE_OK) break;
-            ++used; begin = i + 1;
-        }
-    }
-    XrFmtContext out = {0};
-    out.state = ctx->state; out.config = ctx->config;
-    for (size_t i = 0; i < used && xfmt_healthy(&out);) {
-        if (!lines[i].trailing) {
-            xfmt_write_bytes(&out, ctx->output + lines[i].begin, lines[i].end - lines[i].begin);
-            if (lines[i].end < ctx->length) xfmt_write_bytes(&out, "\n", 1);
-            ++i;
-            continue;
-        }
-        size_t j = i + 1, width = lines[i].width;
-        while (j < used && xfmt_healthy(&out) && lines[j].trailing) {
-            if (lines[j].width > width) width = lines[j].width;
-            ++j;
-        }
-        for (size_t k = i; k < j && xfmt_healthy(&out); ++k) {
-            xfmt_write_bytes(&out, ctx->output + lines[k].begin, lines[k].width);
-            size_t padding = width - lines[k].width + 2;
-            for (size_t p = 0; p < padding && xfmt_healthy(&out); ++p) xfmt_write_bytes(&out, " ", 1);
-            xfmt_write_bytes(&out, ctx->output + lines[k].comment, lines[k].end - lines[k].comment);
-            if (lines[k].end < ctx->length) xfmt_write_bytes(&out, "\n", 1);
-        }
-        i = j;
-    }
-    xr_compile_state_free(lines);
-    fmt_publish_clone(ctx, &out);
+XR_FUNC void xfmt_refuse_comments(XrFmtContext *ctx, int line) {
+    if (!xfmt_healthy(ctx)) return;
+    ctx->local_status = XR_FMT_COMMENTS_DIFFER;
+    ctx->refused_line = line;
 }
 XR_FUNC void xfmt_node(XrFmtContext *ctx, AstNode *node) {
     if (!node || !xfmt_healthy(ctx)) return;
@@ -300,10 +210,12 @@ XR_FUNC XrFmtStatus xr_compile_format_ast(XrCompileState *state, AstNode *ast,
     const XrFmtConfig *config, XrFmtOutput *output) {
     if (!state || !ast || !output || output->text || output->length) return XR_FMT_BAD_ARGUMENT;
     if (fmt_status(state) != XR_FMT_OK) return fmt_status(state);
-    if (ast->type == AST_PROGRAM && ast->as.program.arena &&
-        !xr_compiler_arena_matches_state(ast->as.program.arena, state)) return XR_FMT_BAD_ARGUMENT;
+    if (ast->type == AST_PROGRAM && (!ast->as.program.source ||
+        (ast->as.program.arena && !xr_compiler_arena_matches_state(ast->as.program.arena, state))))
+        return XR_FMT_BAD_ARGUMENT;
     XrFmtContext ctx = {0};
     ctx.state = state; ctx.config = &ctx.configuration; ctx.line_start = 1;
+    if (ast->type == AST_PROGRAM) ctx.source = ast->as.program.source;
     if (xr_compile_state_copy(state, &ctx.configuration, config ? config : &xfmt_default_config,
         sizeof(ctx.configuration)) != XR_COMPILE_RESOURCE_OK) return fmt_status(state);
     if (ctx.config->indent_size < 0 || ctx.config->max_line_length < 0) return XR_FMT_BAD_ARGUMENT;
@@ -311,10 +223,11 @@ XR_FUNC XrFmtStatus xr_compile_format_ast(XrCompileState *state, AstNode *ast,
     xfmt_node(&ctx, ast);
     if (xfmt_healthy(&ctx) && config && config->trailing_newline && ctx.length &&
         ctx.output[ctx.length - 1] != '\n') xfmt_write_char(&ctx, '\n');
-    if (xfmt_healthy(&ctx) && config && config->align_trailing_comments) fmt_align_comments(&ctx);
+    xfmt_write_comments(&ctx);
     XrFmtStatus status = ctx.local_status != XR_FMT_OK ? ctx.local_status : fmt_status(state);
-    if (status == XR_FMT_OK) *output = (XrFmtOutput){ctx.output,ctx.length};
+    if (status == XR_FMT_OK) *output = (XrFmtOutput){.text = ctx.output, .length = ctx.length};
     else xr_compile_state_free(ctx.output);
+    if (status == XR_FMT_COMMENTS_DIFFER) output->refused_line = ctx.refused_line;
     return status;
 }
 XR_FUNC void xr_compile_format_output_free(XrFmtOutput *output) {

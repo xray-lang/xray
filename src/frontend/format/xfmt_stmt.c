@@ -9,8 +9,7 @@
  *
  * KEY CONCEPT:
  *   xfmt_emit_statement() is the per-node statement dispatcher. It
- *   handles leading-comment output, then routes to the appropriate
- *   helper. Declarations route to xfmt_decl.c; expressions to
+ *   routes to the appropriate helper. Declarations route to xfmt_decl.c; expressions to
  *   xfmt_expr.c. xfmt_emit_program() handles top-level node-level
  *   blank-line layout.
  */
@@ -138,13 +137,7 @@ static void fmt_for_stmt(XrFmtContext *ctx, AstNode *node) {
         int old_line_start = ctx->line_start;
         ctx->line_start = 0;
         if (f->initializer->type == AST_VAR_DECL || f->initializer->type == AST_CONST_DECL) {
-            VarDeclNode *decl = &f->initializer->as.var_decl;
-            xfmt_write_str(ctx, decl->is_const ? "const " : "var ");
-            xfmt_write_str(ctx, decl->name);
-            if (decl->initializer) {
-                xfmt_write_str(ctx, decl->borrows ? " = ref " : " = ");
-                xfmt_emit_expression(ctx, decl->initializer);
-            }
+            xfmt_emit_binding(ctx, &f->initializer->as.var_decl);
         } else {
             xfmt_emit_unvalued(ctx, f->initializer);
         }
@@ -365,15 +358,30 @@ XR_FUNC void xfmt_emit_block(XrFmtContext *ctx, AstNode *node) {
     xfmt_write_char(ctx, '}');
 }
 
+static bool is_digit(char c) { return c >= '0' && c <= '9'; }
+static bool is_name_byte(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || is_digit(c);
+}
+
+/* A line that ends in `a.b` or `A<T>` takes a `{` on the next line as the start
+ * of a literal of that type, so the semicolon between the statements stays. */
+static void separate_from_block(XrFmtContext *ctx) {
+    size_t end = ctx->length;
+    while (end && ctx->output[end - 1] == '\n') --end;
+    if (!xfmt_healthy(ctx) || !end) return;
+    size_t name = end;
+    while (name && is_name_byte(ctx->output[name - 1])) --name;
+    bool path = name && name < end && ctx->output[name - 1] == '.' && !is_digit(ctx->output[name]);
+    if (!path && ctx->output[end - 1] != '>') return;
+    ctx->length = end;
+    xfmt_write_char(ctx, ';');
+    xfmt_write_newline(ctx);
+}
+
 XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
     if (!xfmt_healthy(ctx)) return;
     if (!node)
         return;
-
-    // Output leading comments
-    if (node->leading_comments) {
-        xfmt_write_leading_comments(ctx, node->leading_comments);
-    }
 
     switch (node->type) {
         case AST_VAR_DECL:
@@ -639,6 +647,7 @@ XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
             /* A bare block in statement position owns its own indent; the
              * control-flow callers of xfmt_emit_block have already written
              * theirs along with the `if (...) ` / `while (...) ` prefix. */
+            separate_from_block(ctx);
             xfmt_write_indent(ctx);
             xfmt_emit_block(ctx, node);
             xfmt_write_newline(ctx);
@@ -668,13 +677,6 @@ XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
             xfmt_write_newline(ctx);
             break;
     }
-
-    // L-06: every statement variant terminates in a newline; if the
-    // parser captured an inline trailing comment for this node, splice
-    // it in before the newline.
-    if (node->trailing_comments) {
-        xfmt_write_trailing_comment(ctx, node->trailing_comments);
-    }
 }
 
 XR_FUNC void xfmt_scope(XrFmtContext *ctx, AstNode *node) {
@@ -697,11 +699,6 @@ XR_FUNC void xfmt_emit_program(XrFmtContext *ctx, AstNode *node) {
     if (!xfmt_healthy(ctx)) return;
     if (!node || node->type != AST_PROGRAM)
         return;
-
-    // Output file-level leading comments
-    if (node->leading_comments) {
-        xfmt_write_leading_comments(ctx, node->leading_comments);
-    }
 
     ProgramNode *prog = &node->as.program;
     int last_was_decl = 0;

@@ -5,30 +5,13 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * test_formatter_comments.c - Phase 1 formatter comment fidelity
+ * test_formatter_comments.c - Every comment stays, wherever it stands
  *
  * KEY CONCEPT:
- *   End-to-end check that the parser+formatter pipeline preserves
- *   leading and trailing comments through a round-trip:
- *
- *     source -> xr_parse_with_trivia -> xfmt_format_ast -> output
- *
- *   The contract under test:
- *
- *     1. A line comment that lives on a line BEFORE a statement
- *        re-appears as a leading comment on the same statement, on
- *        its own line, with the original indentation level.
- *     2. An inline comment on the SAME line as a statement re-emerges
- *        as a trailing comment after the statement body, before the
- *        terminating newline (L-06).
- *     3. Formatting is idempotent: format(format(x)) == format(x).
- *
- *   We also verify a few negative cases that would silently break if
- *   the lexer / parser regressed:
- *
- *     - a comment after a newline NEVER attaches as trailing to the
- *       preceding statement;
- *     - a multi-line block comment NEVER attaches as trailing.
+ *   A comment may stand between any two tokens. Formatting keeps every one,
+ *   in order and next to the code it stood next to: at the end of a line, on
+ *   lines of its own before what it introduces, or before a closing bracket.
+ *   Formatting the result again changes nothing.
  */
 
 #include "../test_framework.h"
@@ -81,6 +64,28 @@ static char *parse_and_format(const char *source) {
     char *out = fixture_format(ast, NULL);
     xr_program_destroy(ast);
     return out;
+}
+
+// The formatted text is exactly `expected`, and formatting it again keeps it.
+static void check_format_with(const char *source, const char *expected, const XrFmtConfig *config) {
+    setup();
+    const char *text = source;
+    char *kept = NULL;
+    for (int round = 0; round < 2; ++round) {
+        AstNode *ast = fixture_parse(g_session, text, "<test>");
+        ASSERT_NOT_NULL(ast);
+        char *out = fixture_format(ast, config);
+        xr_program_destroy(ast);
+        ASSERT_NOT_NULL(out);
+        ASSERT_STR_EQ(out, expected);
+        xr_compile_resources_free(kept);
+        text = kept = out;
+    }
+    xr_compile_resources_free(kept);
+    teardown();
+}
+static void check_format(const char *source, const char *expected) {
+    check_format_with(source, expected, NULL);
 }
 
 // strstr() but takes a length-bounded haystack for safety.
@@ -240,8 +245,307 @@ TEST(conditional_method_requirements_round_trip) {
     teardown();
 }
 
+/* ====================================================================== */
+/* One test for each place                                                 */
+/* ====================================================================== */
+
+TEST(comments_of_enum_variants_and_methods) {
+    check_format("enum Shape {\n"
+                 "    // Dot has no size.\n"
+                 "    Dot, // trailing dot\n"
+                 "    // Line has one.\n"
+                 "    Line { size: i64 } // trailing line\n"
+                 "\n"
+                 "    // area - What it covers.\n"
+                 "    area() -> i64 { return 0 }\n"
+                 "\n"
+                 "    // Second comment.\n"
+                 "    name() -> string { return \"s\" } // after\n"
+                 "    // Last words.\n"
+                 "}\n",
+                 "enum Shape {\n"
+                 "    // Dot has no size.\n"
+                 "    Dot,  // trailing dot\n"
+                 "    // Line has one.\n"
+                 "    Line { size: i64 }  // trailing line\n"
+                 "\n"
+                 "    // area - What it covers.\n"
+                 "    area() -> i64 {\n"
+                 "        return 0\n"
+                 "    }\n"
+                 "\n"
+                 "    // Second comment.\n"
+                 "    name() -> string {\n"
+                 "        return \"s\"\n"
+                 "    }  // after\n"
+                 "    // Last words.\n"
+                 "}\n");
+}
+
+TEST(comments_of_plain_enum_values) {
+    check_format("enum Level { // by urgency\n"
+                 "    // least\n"
+                 "    Low, /* low */\n"
+                 "    High // high\n"
+                 "    // no more levels\n"
+                 "}\n",
+                 "enum Level {  // by urgency\n"
+                 "    // least\n"
+                 "    Low,  /* low */\n"
+                 "    High  // high\n"
+                 "    // no more levels\n"
+                 "}\n");
+}
+
+TEST(comments_of_interface_members) {
+    check_format("interface Named { // role\n"
+                 "    // name - The name.\n"
+                 "    name() -> string // t\n"
+                 "    // End.\n"
+                 "}\n",
+                 "interface Named {  // role\n"
+                 "    // name - The name.\n"
+                 "    name() -> string  // t\n"
+                 "    // End.\n"
+                 "}\n");
+}
+
+TEST(comments_of_class_members) {
+    check_format("class C {\n"
+                 "    // field\n"
+                 "    x: i64 = 0 // tx\n"
+                 "    // method\n"
+                 "    get() -> i64 { return 1 } // tm\n"
+                 "    // end of class\n"
+                 "}\n",
+                 "class C {\n"
+                 "    // field\n"
+                 "    x: i64 = 0  // tx\n"
+                 "\n"
+                 "    // method\n"
+                 "    get() -> i64 {\n"
+                 "        return 1\n"
+                 "    }  // tm\n"
+                 "    // end of class\n"
+                 "}\n");
+}
+
+TEST(members_keep_the_order_that_their_comments_describe) {
+    check_format("class C {\n"
+                 "    // Reading.\n"
+                 "    get() -> i64 { return this.x }\n"
+                 "    // Storage.\n"
+                 "    x: i64 = 0\n"
+                 "}\n",
+                 "class C {\n"
+                 "    // Reading.\n"
+                 "    get() -> i64 {\n"
+                 "        return this.x\n"
+                 "    }\n"
+                 "\n"
+                 "    // Storage.\n"
+                 "    x: i64 = 0\n"
+                 "}\n");
+}
+
+TEST(comments_of_match_arms) {
+    check_format("fn f(n: i64) -> i64 {\n"
+                 "    match (n) { // by value\n"
+                 "        // one\n"
+                 "        1 => { return 1 }, // t1\n"
+                 "        // rest\n"
+                 "        _ => { return 2 }\n"
+                 "        // end match\n"
+                 "    }\n"
+                 "}\n",
+                 "fn f(n: i64) -> i64 {\n"
+                 "    match (n) {  // by value\n"
+                 "        // one\n"
+                 "        1 => {\n"
+                 "            return 1\n"
+                 "        },  // t1\n"
+                 "        // rest\n"
+                 "        _ => {\n"
+                 "            return 2\n"
+                 "        },\n"
+                 "        // end match\n"
+                 "    }\n"
+                 "}\n");
+}
+
+TEST(comments_around_blocks) {
+    check_format("fn f(a: bool) { // body\n"
+                 "    if (a) { // yes\n"
+                 "        print(1)\n"
+                 "        // end of yes\n"
+                 "    }\n"
+                 "    // otherwise\n"
+                 "    else {\n"
+                 "        // nothing to do\n"
+                 "    } // end if\n"
+                 "    // end of body\n"
+                 "}\n",
+                 "fn f(a: bool) {  // body\n"
+                 "    if (a) {  // yes\n"
+                 "        print(1)\n"
+                 "        // end of yes\n"
+                 "    }\n"
+                 "    // otherwise\n"
+                 "    else {\n"
+                 "        // nothing to do\n"
+                 "    }  // end if\n"
+                 "    // end of body\n"
+                 "}\n");
+}
+
+TEST(comment_before_an_opening_brace_moves_inside) {
+    check_format("fn f() // why\n"
+                 "{ // first\n"
+                 "    print(1)\n"
+                 "}\n",
+                 "fn f() {  // why\n"
+                 "    // first\n"
+                 "    print(1)\n"
+                 "}\n");
+}
+
+TEST(comments_of_list_elements) {
+    check_format("var a = [1, // one\n"
+                 "    2, // two\n"
+                 "    // the last\n"
+                 "    3]\n"
+                 "f(1, // first\n"
+                 "  2)\n",
+                 "var a = [\n"
+                 "    1,  // one\n"
+                 "    2,  // two\n"
+                 "    // the last\n"
+                 "    3\n"
+                 "]\n"
+                 "f(\n"
+                 "    1,  // first\n"
+                 "    2\n"
+                 ")\n");
+}
+
+TEST(comments_inside_an_expression) {
+    check_format("fn f(a: bool, b: bool) -> bool {\n"
+                 "    return a || // left\n"
+                 "        // right\n"
+                 "        b\n"
+                 "}\n"
+                 "var n = xs.map(f) // each\n"
+                 "    .filter(g) // some\n"
+                 "var m = 1 /* and */ + 2\n",
+                 "fn f(a: bool, b: bool) -> bool {\n"
+                 "    return a ||  // left\n"
+                 "        // right\n"
+                 "        b\n"
+                 "}\n"
+                 "\n"
+                 "var n = xs.map(f)  // each\n"
+                 "    .filter(g)  // some\n"
+                 "var m = 1 /* and */ + 2\n");
+}
+
+TEST(comments_inside_a_template_string) {
+    check_format("var s = \"a ${ x /* the x */ } b // no comment\" // c\n",
+                 "var s = \"a ${x /* the x */} b // no comment\"  // c\n");
+}
+
+TEST(comments_at_the_ends_of_a_file) {
+    check_format("// only this\n", "// only this\n");
+    check_format("/* first */ print(1)\n\n// tail\n// expect: 1\n",
+                 "/* first */ print(1)\n// tail\n// expect: 1\n");
+    check_format("print(1) // no line end", "print(1)  // no line end\n");
+}
+
+TEST(text_of_a_comment_is_kept) {
+    check_format("//no space\n"
+                 "///  doc\t \r\n"
+                 "/* two\n"
+                 "     lines */\n"
+                 "/**/print(\"// text\") // a // b /* c\n",
+                 "//no space\n"
+                 "///  doc\n"
+                 "/* two\n"
+                 "     lines */\n"
+                 "/**/ print(\"// text\")  // a // b /* c\n");
+}
+
+TEST(aligned_comments_keep_strings_apart) {
+    XrFmtConfig config = xfmt_default_config;
+    config.align_trailing_comments = 1;
+    check_format_with("var a = 1 // one\n"
+                      "var long = \"x // y\" // two\n"
+                      "\n"
+                      "var c = 3 // three\n"
+                      "print(c)\n"
+                      "print(a) // four\n",
+                      "var a = 1            // one\n"
+                      "var long = \"x // y\"  // two\n"
+                      "var c = 3            // three\n"
+                      "print(c)\n"
+                      "print(a)  // four\n",
+                      &config);
+}
+
+/* Code that the formatter once dropped or changed. */
+TEST(parts_of_a_program_are_kept) {
+    check_format("const N = 4\n"
+                 "class Node {\n"
+                 "    weak parent: Node?\n"
+                 "    private weak next: Node?\n"
+                 "}\n"
+                 "fn f(a: [u8; N * 2], b: fn([u8; N]) -> (i64,)) -> (i64,) {\n"
+                 "    for (var i: u8 = 0; i < 3; i++) { print(i) }\n"
+                 "    var c = Color.Red; { print(c) }\n"
+                 "    return (1,)\n"
+                 "}\n"
+                 "enum Color implements Named, Shown { Red }\n"
+                 "type Either = (fn() -> i64) | bool\n",
+                 "const N = 4\n"
+                 "\n"
+                 "class Node {\n"
+                 "    weak parent: Node?\n"
+                 "    private weak next: Node?\n"
+                 "}\n"
+                 "\n"
+                 "fn f(a: [u8; N * 2], b: fn([u8; N]) -> (i64,)) -> (i64,) {\n"
+                 "    for (var i: u8 = 0; i < 3; i++) {\n"
+                 "        print(i)\n"
+                 "    }\n"
+                 "    var c = Color.Red;\n"
+                 "    {\n"
+                 "        print(c)\n"
+                 "    }\n"
+                 "    return (1,)\n"
+                 "}\n"
+                 "\n"
+                 "enum Color implements Named, Shown {\n"
+                 "    Red\n"
+                 "}\n"
+                 "\n"
+                 "type Either = (fn() -> i64) | bool\n");
+}
+
 TEST_MAIN_BEGIN()
-RUN_TEST_SUITE("Formatter comment fidelity (L-06 / F)");
+RUN_TEST_SUITE("Formatter comments");
+RUN_TEST(comments_of_enum_variants_and_methods);
+RUN_TEST(comments_of_plain_enum_values);
+RUN_TEST(comments_of_interface_members);
+RUN_TEST(comments_of_class_members);
+RUN_TEST(members_keep_the_order_that_their_comments_describe);
+RUN_TEST(comments_of_match_arms);
+RUN_TEST(comments_around_blocks);
+RUN_TEST(comment_before_an_opening_brace_moves_inside);
+RUN_TEST(comments_of_list_elements);
+RUN_TEST(comments_inside_an_expression);
+RUN_TEST(comments_inside_a_template_string);
+RUN_TEST(comments_at_the_ends_of_a_file);
+RUN_TEST(text_of_a_comment_is_kept);
+RUN_TEST(aligned_comments_keep_strings_apart);
+RUN_TEST(parts_of_a_program_are_kept);
 RUN_TEST(override_modifier_round_trip);
 RUN_TEST(conditional_method_requirements_round_trip);
 RUN_TEST(leading_line_comment_preserved);

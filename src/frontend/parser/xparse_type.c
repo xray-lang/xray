@@ -42,13 +42,11 @@ static bool consume_gt_in_generic(Parser *parser) {
         parser->previous = parser->current;
         parser->previous.type = TK_GT;
         parser->previous.length = 1;
-        parser->previous.trailing_trivia = NULL;
         parser->current.type = remainder;
         parser->current.start++;
         parser->current.column++;
         parser->current.length--;
         parser->current.has_leading_space = false;
-        parser->current.leading_trivia = NULL;
         return true;
     }
 

@@ -49,13 +49,22 @@ extern XrFmtConfig xfmt_default_config;
 
 typedef enum XrFmtStatus {
     XR_FMT_OK, XR_FMT_BAD_ARGUMENT, XR_FMT_BUDGET, XR_FMT_OUT_OF_MEMORY,
-    XR_FMT_MEMORY_LIMIT, XR_FMT_OVERFLOW, XR_FMT_CANCELLED, XR_FMT_DEADLINE, XR_FMT_CLOCK_FAILURE
+    XR_FMT_MEMORY_LIMIT, XR_FMT_OVERFLOW, XR_FMT_CANCELLED, XR_FMT_DEADLINE, XR_FMT_CLOCK_FAILURE,
+    /* The result would not have exactly the comments of the source, in order. */
+    XR_FMT_COMMENTS_DIFFER
 } XrFmtStatus;
-typedef struct XrFmtOutput { char *text; size_t length; } XrFmtOutput;
+typedef struct XrFmtOutput {
+    char *text;
+    size_t length;
+    int refused_line;    /* XR_FMT_COMMENTS_DIFFER: source line of the first comment at fault */
+} XrFmtOutput;
 
 /* Synchronously borrows syntax and configuration. Only success publishes an
  * independent memory allocation into an empty output. A program arena must
- * belong to the exact state; borrowed non-program nodes remain caller-owned. */
+ * belong to the exact state; borrowed non-program nodes remain caller-owned.
+ * Comments come from the source text that a program keeps when it is parsed
+ * for tools, and a program without it is refused as a bad argument. Other
+ * nodes are formatted without comments. */
 XR_FUNC XrFmtStatus xr_compile_format_ast(XrCompileState *state, AstNode *ast,
     const XrFmtConfig *config, XrFmtOutput *output);
 /* Unconditional physical cleanup; no admission or allocation. */

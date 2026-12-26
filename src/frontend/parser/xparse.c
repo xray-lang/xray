@@ -362,7 +362,6 @@ bool xr_parser_check_modified_fn(Parser *parser) {
     Scanner lookahead;
     if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner,
                               sizeof(lookahead)) != XR_COMPILE_RESOURCE_OK) return false;
-    lookahead.collect_trivia = false;
     Token next;
     do {
         next = xr_scanner_scan(&lookahead);
@@ -422,15 +421,8 @@ bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers) 
             return false;
         }
         syntax->span = (XrNameSpan){parser->current.line, parser->current.column};
-        syntax->comments = parser->current.trailing_trivia;
-        parser->current.trailing_trivia = NULL;
         xr_parser_advance(parser);
         if (!xr_parser_healthy(parser)) return false;
-        if (syntax->comments)
-            syntax->comments->next = parser->current.leading_trivia;
-        else
-            syntax->comments = parser->current.leading_trivia;
-        parser->current.leading_trivia = NULL;
     }
     xr_parser_advance(parser);
     return xr_parser_healthy(parser);
@@ -1377,7 +1369,6 @@ static bool parser_starts_provide(Parser *parser) {
     Scanner lookahead;
     if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner,
             sizeof(lookahead)) != XR_COMPILE_RESOURCE_OK) return false;
-    lookahead.collect_trivia = false;
     Token open = xr_scanner_scan(&lookahead);
     if (open.type != TK_LPAREN || open.line != parser->current.line) return false;
     int depth = 1;
@@ -1399,7 +1390,6 @@ static bool parser_starts_retired_provide(Parser *parser) {
     Scanner lookahead;
     if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner,
             sizeof(lookahead)) != XR_COMPILE_RESOURCE_OK) return false;
-    lookahead.collect_trivia = false;
     Token key = xr_scanner_scan(&lookahead);
     if (key.type != TK_NAME || key.line != parser->current.line) return false;
     Token equals = xr_scanner_scan(&lookahead);
@@ -2138,27 +2128,10 @@ AstNode *xr_parse_block(Parser *parser) {
 
         int stmt_line = parser->current.line;
 
-        // Capture leading trivia before parsing statement
-        XrTrivia *leading_trivia = parser->current.leading_trivia;
-        parser->current.leading_trivia = NULL;
-
         AstNode *decl = xr_parse_declaration(parser);
         if (!xr_parser_healthy(parser)) return NULL;
-        if (decl != NULL) {
-            // Attach leading trivia to the statement
-            if (leading_trivia && !decl->leading_comments) {
-                decl->leading_comments = leading_trivia;
-            } else if (leading_trivia) {
-                (void) (leading_trivia);
-            }
-        } else if (leading_trivia) {
-            (void) (leading_trivia);
-        }
 
-        // Smart semicolon handling (block-internal variant). The
-        // L-06 trailing capture happens AFTER this so we see the `;`
-        // or `}`-terminator's trailing trivia, not the final
-        // expression token's.
+        // Smart semicolon handling (block-internal variant).
         if (xr_parser_check(parser, TK_SEMICOLON)) {
             do {
                 xr_parser_advance(parser);
@@ -2179,15 +2152,8 @@ AstNode *xr_parse_block(Parser *parser) {
             }
         }
 
-        // L-06: capture trailing AFTER smart-semicolon advance, then
-        // commit the statement to the block.
-        if (decl != NULL) {
-            if (parser->previous.trailing_trivia && !decl->trailing_comments) {
-                decl->trailing_comments = parser->previous.trailing_trivia;
-                parser->previous.trailing_trivia = NULL;
-            }
+        if (decl != NULL)
             xr_ast_block_add(parser->compiler_session, block, decl);
-        }
 
         if (parser->error_count != initial_errors)
             break;
