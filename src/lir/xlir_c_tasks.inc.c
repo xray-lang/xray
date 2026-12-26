@@ -1772,7 +1772,7 @@ static void c_generator_yield(LirC *c, const XrLirInstructionView *v, uint32_t s
     c_task_save(c, site);
     /* The task of the consumer goes on, so its mask stays what it is. */
     c_task_park(c, "        ", "false");
-    if (v->bits == XR_LIR_ITERATOR_ERROR || c_managed_leaf(c, element)) {
+    if (v->bits == XR_LIR_ITERATOR_ERROR || c_owner_pointer(c, element)) {
         c_format(c, ".result={.kind=%s, .managed=", v->bits == XR_LIR_ITERATOR_ERROR ? "XRT_TASK_ERROR" : "XRT_TASK_OWNER");
         c_passed_argument(c, v, element, 0);
     } else {
@@ -1787,7 +1787,7 @@ static void c_generator_yield(LirC *c, const XrLirInstructionView *v, uint32_t s
 }
 /* Moves the element, or the error, that the last pull found. */
 static void c_iterator_take(LirC *c, const XrLirInstructionView *v, uint32_t site) {
-    if (c_managed_leaf(c, v->type)) {
+    if (c_owner_pointer(c, v->type)) {
         c_values_ensure(c, site);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, v->bits == XR_LIR_ITERATOR_ERROR ? "xrt_native_iterator_error(" : "xrt_native_iterator_take_owner(");

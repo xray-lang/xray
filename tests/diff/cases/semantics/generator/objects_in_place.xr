@@ -1,0 +1,58 @@
+// A generator may yield an object that nothing else names. The consumer takes
+// it over, also when it reads only some of them.
+
+class Node {
+    id: i64
+    name: string
+
+    init(id: i64, name: string) {
+        this.id = id
+        this.name = name
+    }
+}
+
+class Leaf extends Node {
+    init(id: i64) {
+        super(id, "leaf${id}")
+    }
+}
+
+fn nodes(n: i64) -> Iterator<Node> {
+    for (i in 0..n) {
+        yield Node(i, "n${i}")
+    }
+}
+
+fn leaves(n: i64) -> Iterator<Leaf> {
+    for (i in 0..n) {
+        const made = Leaf(i)
+        made.name = "${made.name}!"
+        yield made
+    }
+}
+
+fn maybe(n: i64) -> Iterator<Node?> {
+    for (i in 0..n) {
+        yield i % 2 == 0 ? Node(i, "even${i}") : null
+    }
+}
+
+for (n in nodes(3)) {
+    n.id += 10
+    print(n.id, n.name)
+}
+var kept: Array<Leaf> = []
+for (l in leaves(3)) {
+    kept.push(l)
+}
+print(kept[0].name, kept[2].name, kept[2].id)
+for (n in maybe(3)) {
+    print(n?.name ?? "none")
+}
+
+fn some() {
+    var it = nodes(3)
+    print(it.next().name, it.hasNext())
+    // The second object stays in the Iterator, which goes here.
+}
+some()

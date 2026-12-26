@@ -112,7 +112,7 @@ static void c_native_call(LirC *c, const XrLirInstructionView *v, uint32_t sourc
 }
 
 /* One pointer that owns what it names. */
-static bool c_class_field_pointer(const LirC *c, XrLirType type) {
+static bool c_owner_pointer(const LirC *c, XrLirType type) {
     return c_managed_leaf(c, type) || xr_lir_class_payload(c->request->module, type, NULL);
 }
 
@@ -157,7 +157,7 @@ static void c_class_field(LirC *c, const XrLirInstructionView *v, uint32_t sourc
     if (c_in_field(c, v)) return;
     const bool write = v->op == XR_LIR_CLASS_WRITE;
     XrLirType type = write ? c_value_type(c, v->operands[1]) : v->type;
-    const bool owns = xr_lir_block_owner_type(c->request->module, type), pointer = c_class_field_pointer(c, type);
+    const bool owns = xr_lir_block_owner_type(c->request->module, type), pointer = c_owner_pointer(c, type);
     const XrLirValueHome *home = write ? NULL : &c->homes->values[v->result];
     if (!write && owns) c_values_ensure(c, source);
     c_text(c, "    { unsigned char *xrl_field = ");
