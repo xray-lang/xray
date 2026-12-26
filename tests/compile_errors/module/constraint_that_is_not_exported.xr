@@ -1,0 +1,6 @@
+import "./lib/kept_inside" as inside
+import time
+
+fn ask<T: inside.Asked>(value: T) -> i64 { return 1 }
+
+print(ask(1), inside.made(), time.monotonic() > 0)

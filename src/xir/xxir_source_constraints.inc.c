@@ -65,7 +65,10 @@ static bool source_interface_application(SourceContext *ctx, SourceNode *node,
         (source_type_ref_form(ctx, ref).nchildren && !source_type_ref_form(ctx, ref).children))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface application requires an explicit named interface");
     uint32_t binding = 0;
+    const SourceTypeRef *outside = ctx->type_reference;
+    if (ref->row.line) ctx->type_reference = ref;
     SourceName *symbol = source_interface_name(ctx, node, source_type_ref_form(ctx, ref).name, &binding);
+    ctx->type_reference = outside;
     if (!symbol) {
         char message[160];
         snprintf(message, sizeof(message), "E0351: there is no interface with this name here: `%.80s`",

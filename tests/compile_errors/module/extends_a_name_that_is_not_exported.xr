@@ -1,0 +1,8 @@
+import "./lib/kept_inside" as inside
+import time
+
+class Child extends inside.Hidden {
+    count: i64 = 1
+}
+
+print(Child().count, inside.made(), time.monotonic() > 0)

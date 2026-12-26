@@ -1,0 +1,20 @@
+--> 6:7 E0503
+the module exports nothing with the name `Hidden`
+
+--> 7:25 E0503
+the module exports nothing with the name `Asked`
+
+--> 8:24 E0503
+the module exports nothing with the name `Asked`
+
+--> 9:17 E0503
+the module exports nothing with the name `Asked`
+
+--> 12:13 E0503
+the module exports nothing with the name `Asked`
+
+--> 14:11 E0503
+the module exports nothing with the name `Asked`
+
+--> 15:28 E0352
+this value has another type than this place needs

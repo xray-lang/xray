@@ -1,0 +1,3 @@
+// The module that `extends_in_an_imported_module` imports.
+import "./kept_inside" as inside
+export class Top extends inside.Hidden { }
