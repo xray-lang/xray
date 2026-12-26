@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
- * A class field transaction inherits defaults only from its real constructor. */
+ * A class field transaction inherits defaults only from its real constructor,
+ * and an override from the method that it goes back to. */
 static XrXirStatus body_call_default_declaration(const XrXirTypedBody *body,
     const XrXirTypedSignatureInput *input, XrCompileRequestControl *control, uint32_t *output) {
     *output = input->function;
@@ -12,6 +13,14 @@ static XrXirStatus body_call_default_declaration(const XrXirTypedBody *body,
         return XR_XIR_OK;
     const XrXirFunctionIdentity *identities = *body->declarations.identities;
     XrXirFunctionIdentity identity = identities[input->function];
+    if (input->declarer) {
+        const uint32_t declarer = input->declarer - 1;
+        if (!(identity.promises & XR_XIR_FUNCTION_OVERRIDE) || declarer >= *body->declarations.function_count ||
+            !identities[declarer].nominal_owner || (*body->declarations.functions)[declarer].parameter_count !=
+            (*body->declarations.functions)[input->function].parameter_count) return XR_XIR_BAD_STRUCTURE;
+        *output = declarer;
+        return XR_XIR_OK;
+    }
     if (identity.method_kind != XR_XIR_CONSTRUCTOR_FIELDS) return XR_XIR_OK;
     if (!identity.nominal_owner || identity.nominal_owner > body->nominal_declarations.count)
         return XR_XIR_BAD_STRUCTURE;

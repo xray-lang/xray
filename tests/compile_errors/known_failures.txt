@@ -82,7 +82,6 @@ wrong-diagnostic json/023_json_stringify_indent_rejected.xr
 wrong-diagnostic module/prelude_module_removed.xr
 wrong-diagnostic module/reflect_module_removed.xr
 wrong-diagnostic oop/004_const_field_reassign.xr
-accepted oop/014_override_default_arg_rejected.xr
 wrong-diagnostic oop/e0360_this_before_super.xr
 wrong-diagnostic ownership/007_in_instance_mutating_method.xr
 wrong-diagnostic ownership/008_in_instance_indirect_mutating_method.xr
