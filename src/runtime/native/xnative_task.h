@@ -519,9 +519,6 @@ XR_FUNC bool xrt_scope_error_receive(XrtTaskScope *, XrtTaskResult, const XrtSco
  * it, before that wait releases its handle. */
 XR_FUNC void xrt_sched_drop_delivered(XrtScheduler *, XrtTaskHandle);
 XR_FUNC XrtManagedStatus xrt_sched_unwind_release(XrtScheduler *, XrtTaskHandle);
-/* The holder of the handle raises the task's failure itself, so nobody else
- * reports it. The scheduler may be gone. */
-XR_FUNC void xrt_task_handle_observe(XrtTaskHandle);
 XR_FUNC bool xrt_sched_has_runnable(const XrtScheduler *);
 XR_FUNC void xrt_sched_require_host_uninstalled(const XrtScheduler *);
 /* Ends the program's tasks once its root ended: runs every non-background

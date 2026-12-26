@@ -111,9 +111,7 @@ static uint32_t native_channel_try_recv(XrtExec *exec, XrtManagedHeader *receive
     switch (result) {
     case XRT_CHANNEL_VALUE: return XRT_RECV_VALUE;
     case XRT_CHANNEL_EMPTY: return XRT_RECV_EMPTY;
-    case XRT_CHANNEL_CLOSED:
-        (void)xrt_channel_stream_end(exec, receiver, source_id);
-        return XRT_RECV_CLOSED;
+    case XRT_CHANNEL_CLOSED: return XRT_RECV_CLOSED;
     default:
         XRT_PROVEN(false, "a nonblocking receive reports only value, empty or closed");
         XR_UNREACHABLE();

@@ -52,22 +52,14 @@ static XrtChannelI64SelectResult channel_i64_select_finish(XrtExec *exec, XrtCha
     XrtManagedStatus status, XrtChannelWinner winner, uint32_t source) {
     XrtChannelI64SelectResult result = {.arm=token->count};
     XrtChannelArmKind kind = XRT_CHANNEL_ARM_CLOSED;
-    XrtExecutionFailure failure = {0};
-    bool failed = false, copied = false;
     if (status == XRT_MANAGED_OK && winner.choice == XRT_CHANNEL_SELECTED) {
         status = xrt_channel_select_outcome(token->selection, winner, &kind, &result);
         result.arm = winner.arm;
         result.received = kind == XRT_CHANNEL_ARM_RECEIVE;
-        failed = status == XRT_MANAGED_OK &&
-            xrt_channel_select_stream_failure(token->selection, winner, &failure, &copied);
     }
     xrt_native_channel_i64_select_drop(token);
     if (status != XRT_MANAGED_OK) {
         xrt_fatal_managed(exec, status, source);
-    }
-    if (failed) {
-        (void)xrt_channel_stream_deliver(exec, &failure, copied, source);
-        return (XrtChannelI64SelectResult){0};
     }
     switch (winner.choice) {
     case XRT_CHANNEL_SELECTED:

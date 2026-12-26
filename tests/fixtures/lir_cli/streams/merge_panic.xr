@@ -1,5 +1,5 @@
-// A failed source reaches the merged stream through its forwarder: the
-// consumer reads the other source to its end, then the failure.
+// A panic in one source ends the process, so the consumer never reads the
+// end of the merged stream.
 fn failing(n: i64) -> Iterator<i64> {
     for (i in 0..n) {
         const d = 10 / (2 - i)

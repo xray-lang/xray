@@ -6535,7 +6535,7 @@ fn producer(tx: Sender<i64>) {
 - `for (msg in rx)` 等价于阻塞接收直到 channel 关闭且 drained；循环变量类型为 `T`。接收端不支持 key-value 迭代。
 - 局部绑定持有引用直到作用域结束，已交出的引用除外（§16.8）。若 `go producer(tx)` 是 `tx` 的最后一次使用，调用者不再持有它；若调用者保留发送端并等待流结束，死锁诊断指出该持有者。库模块的常量和入口文件中有函数使用的绑定一直持有端点，退出时的死锁诊断提示需要显式 `close()`。
 
-单生产者、单消费者的按需值流使用生成器（§3.16）：消费者提前退出或丢弃迭代器会关闭生产者，已登记的 `defer` 恰好执行一次。生成器不另开任务，按消费速度推进。需要生产者并发预取时，`produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` 将迭代器移入内部泵任务。迭代器及 `T` 都须 Sendable，迭代器的业务错误类型须是 `Never`。迭代耗尽时自动关闭；所有接收端释放后，泵的发送得到 `Closed`，随即关闭迭代器并结束。泵的 panic 在消费者读到流末尾时重新抛出，计为已观察。创建者只持有接收端。`merge(receivers) -> Receiver<T>` 将多个接收端合流。多对多通信、actor 邮箱和请求应答可以直接使用两端通道。
+单生产者、单消费者的按需值流使用生成器（§3.16）：消费者提前退出或丢弃迭代器会关闭生产者，已登记的 `defer` 恰好执行一次。生成器不另开任务，按消费速度推进。需要生产者并发预取时，`produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` 将迭代器移入内部泵任务。迭代器及 `T` 都须 Sendable，迭代器的业务错误类型须是 `Never`。迭代耗尽时自动关闭；所有接收端释放后，泵的发送得到 `Closed`，随即关闭迭代器并结束。泵发生 panic 时，与其他任务一样在故障点结束进程（§8.2），不会传给消费者。创建者只持有接收端。`merge(receivers) -> Receiver<T>` 将多个接收端合流。多对多通信、actor 邮箱和请求应答可以直接使用两端通道。
 
 <!-- xr-source:example coro-produce-worker-pool -->
 ```xray @fragment

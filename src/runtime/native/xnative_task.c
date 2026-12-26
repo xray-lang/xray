@@ -2658,8 +2658,3 @@ XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t sour
 #include "xnative_task_call.inc.c"
 #include "xnative_producer.inc.c"
 #include "xnative_task_scope.inc.c"
-
-XR_FUNC void xrt_task_handle_observe(XrtTaskHandle id) {
-    XRT_PROVEN(xrt_native_task_matches(id), "an observed failure belongs to a held task");
-    atomic_store_explicit(&((XrtTask *)id)->observed, true, memory_order_relaxed);
-}

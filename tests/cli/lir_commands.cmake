@@ -1086,8 +1086,8 @@ set_tests_properties(test_lir_cli_generators PROPERTIES TIMEOUT 180 COST 40 PROC
     LABELS "cli;lir;native;generator")
 
 # Streams: produce moves a generator into a pump task that feeds a channel,
-# merge forwards several receivers into one; releasing every receiver cancels
-# the pumps, and a pump's panic surfaces where a consumer reads the end.
+# merge forwards several receivers into one; releasing every receiver ends
+# the pumps, and a panic in a pump ends the process.
 add_test(NAME test_lir_cli_streams
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

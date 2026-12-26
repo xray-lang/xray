@@ -46,13 +46,10 @@ typedef struct ChannelQueue {
     bool owned;
     /* A thaw is walking the buffered rows. */
     bool thawing;
-    /* A stream fed by pump tasks keeps their handles. A pump
-     * that fails leaves a copy of its failure, under the lock and before it
-     * releases the sender, so every receive that reads the end sees it.
-     * Written once; failed_pump numbers the pump from one. */
+    /* A stream fed by pump tasks keeps their handles until the queue goes.
+     * Written once. */
     XrtTaskHandle *pumps;
-    uint32_t pump_count, failed_pump;
-    XrtExecutionFailure failure;
+    uint32_t pump_count;
 } ChannelQueue;
 
 typedef struct ChannelEndpoint {
@@ -145,7 +142,6 @@ static void channel_end_drop(XrtManagedHeader *header, void *unused) {
     xrt_runtime_shared_sync_remove(sizeof(*end));
     if (atomic_fetch_sub_explicit(&q->ends, 1, memory_order_acq_rel) == 1) {
         XrtBillingOwner *billing = q->billing;
-        xrt_execution_failure_drop(&q->failure);
         for (uint32_t i = 0; i < q->pump_count; ++i) xrt_managed_drop(q->pumps[i]);
         if (q->pumps) xrt_managed_metadata_free(billing, q->pumps, (size_t)q->pump_count * sizeof(*q->pumps));
         xrt_value_plan_drop(q->element);
@@ -206,51 +202,6 @@ XR_FUNC XrtManagedStatus xrt_channel_stream_adopt(XrtManagedHeader *receiver,
     }
     for (uint32_t i = 0; i < count; ++i) xrt_managed_drop(pumps[i]);
     return status;
-}
-/* A pump leaves its failure before it releases the sender; the first stays.
- * Without a copy the pump's own failure is still reported. */
-XR_FUNC void xrt_channel_stream_fail(XrtManagedHeader *sender, uint32_t pump, const XrtExecutionFailure *failure) {
-    ChannelEndpoint *end = channel_endpoint(sender);
-    if (!end || !end->sender || !end->queue || !pump || !failure) return;
-    XrtExecutionFailure copy = {0};
-    if (!xrt_execution_failure_copy(failure, &copy)) return;
-    ChannelQueue *q = end->queue;
-    channel_lock(q);
-    bool first = !q->failed_pump;
-    if (first) {
-        q->failure = copy;
-        q->failed_pump = pump;
-    }
-    channel_unlock(q);
-    if (!first) xrt_execution_failure_drop(&copy);
-}
-/* A receive that read the end of a stream whose pump failed raises that
- * failure, which then counts as observed. A receiver closed by its own side
- * did not read the end. Once the sender side is closed the record is stable.
- * Collecting fills empty with a copy, and reports a failed copy. */
-static bool channel_stream_failure(ChannelQueue *q, XrtExecutionFailure *empty, bool *copied) {
-    channel_lock(q);
-    uint32_t failed = q->sender_closed ? q->failed_pump : 0;
-    XrtTaskHandle pump = failed && failed <= q->pump_count ? q->pumps[failed - 1] : 0;
-    channel_unlock(q);
-    if (XR_LIKELY(!failed)) return false;
-    if (pump) xrt_task_handle_observe(pump);
-    *copied = xrt_execution_failure_copy(&q->failure, empty);
-    return true;
-}
-XR_FUNC XrtStatus xrt_channel_stream_deliver(XrtExec *exec, XrtExecutionFailure *owned, bool copied, uint32_t source) {
-    if (!copied) xrt_fatal_managed(exec, XRT_MANAGED_REFCOUNT, source);
-    return xrt_fail_rethrow_take(exec, owned);
-}
-static XrtStatus channel_stream_end(XrtExec *exec, ChannelQueue *q, uint32_t source) {
-    XrtExecutionFailure copy = {0};
-    bool copied = false;
-    if (!channel_stream_failure(q, &copy, &copied)) return XRT_STATUS_OK;
-    return xrt_channel_stream_deliver(exec, &copy, copied, source);
-}
-XR_FUNC XrtStatus xrt_channel_stream_end(XrtExec *exec, XrtManagedHeader *receiver, uint32_t source) {
-    ChannelEndpoint *end = channel_endpoint(receiver);
-    return end && !end->sender && end->queue ? channel_stream_end(exec, end->queue, source) : XRT_STATUS_OK;
 }
 
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
