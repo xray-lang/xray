@@ -1,0 +1,119 @@
+// A generic function reads its record with a reader that is selected for the
+// closed type. The error of that reader follows the ordinary rules: it leaves
+// the function, or the nearest clause that takes it runs, after the cleanups.
+@derive(JSON)
+struct Point {
+    x: i64
+    y: i64 = 5
+}
+
+@derive(JSON)
+struct Route {
+    name: string
+    points: Array<Point>
+}
+
+@derive(JSON)
+class Label {
+    text: string
+    init(text: string) { this.text = text }
+}
+
+fn errorName(e: JSON.ParseError) -> string {
+    return match (e) {
+        JSON.ParseError.InvalidSyntax => "InvalidSyntax",
+        JSON.ParseError.TypeMismatch => "TypeMismatch",
+        JSON.ParseError.OutOfRange => "OutOfRange",
+        JSON.ParseError.MissingField => "MissingField",
+        JSON.ParseError.UnknownField => "UnknownField",
+        JSON.ParseError.DuplicateField => "DuplicateField"
+    }
+}
+
+fn relay<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(text)
+}
+
+fn strict<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(text, JSON.UnknownFields.Reject)
+}
+
+fn restOf<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> JSON.Object {
+    const parts = JSON.parseWithRest<T>(text)
+    return parts.rest
+}
+
+fn caught<T: JSON.Decodable>(text: string) -> string {
+    try {
+        const parts = JSON.parseWithRest<T>(text)
+        return "members beside the record: ${len(parts.rest)}"
+    } catch (e: JSON.ParseError) { return "caught " + errorName(e) }
+}
+
+fn cleaned<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> i64 {
+    defer { print("cleanup") }
+    const parts = JSON.parseWithRest<T>(text)
+    return len(parts.rest)
+}
+
+fn optional<T: JSON.Decodable>(text: string) -> i64 {
+    const parts = try? JSON.parseWithRest<T>(text)
+    return parts == null ? -1 : len(parts!.rest)
+}
+
+fn second<T: JSON.Decodable>(first: string, other: string) throws(JSON.ParseError) -> JSON.WithRest<T> {
+    try { return JSON.parseWithRest<T>(first) }
+    catch (e: JSON.ParseError) { print("first: " + errorName(e)) }
+    return JSON.parseWithRest<T>(other)
+}
+
+fn pathOf(text: string) -> string {
+    try {
+        const path = relay<Route>(text).value
+        return "${path.name} ${path.points[1].y}"
+    } catch (e: JSON.ParseError) { return errorName(e) }
+}
+
+fn pointOf(text: string) -> string {
+    try { return "${strict<Point>(text).value.x}" } catch (e: JSON.ParseError) { return errorName(e) }
+}
+
+fn labelOf(text: string) -> string {
+    try { return relay<Label>(text).value.text } catch (e: JSON.ParseError) { return errorName(e) }
+}
+
+fn sizeOf(text: string) -> string {
+    try { return "${len(restOf<Point>(text))}" } catch (e: JSON.ParseError) { return errorName(e) }
+}
+
+fn cleanedOf(text: string) -> string {
+    try { return "${cleaned<Point>(text)}" } catch (e: JSON.ParseError) { return errorName(e) }
+}
+
+fn secondOf(first: string, other: string) -> string {
+    try { return "${second<Point>(first, other).value.x}" } catch (e: JSON.ParseError) { return errorName(e) }
+}
+
+const good = "{\"name\":\"a\",\"points\":[{\"x\":1},{\"x\":2,\"y\":3}],\"z\":[null]}"
+const late = "{\"name\":\"a\",\"points\":[{\"x\":1},{\"x\":2,\"y\":\"3\"}]}"
+
+print(pathOf(good))
+print(pathOf(late))
+print(pathOf("{\"points\":[]}"))
+print(pathOf("{\"name\":\"a\",\"points\":[{\"x\":1,\"k\":2}]}"))
+print(pointOf("{\"x\":1"))
+print(pointOf("{\"x\":9223372036854775808}"))
+print(labelOf("{\"text\":\"b\"}"))
+print(labelOf("{\"text\":1}"))
+print(labelOf("{\"text\":\"b\",\"text\":\"c\"}"))
+print(sizeOf("{\"x\":1,\"k\":2,\"l\":3}"))
+print(sizeOf("[]"))
+print(caught<Route>(good))
+print(caught<Route>(late))
+print(caught<Point>("{}"))
+print(cleanedOf("{\"x\":1,\"k\":2}"))
+print(cleanedOf("{\"x\":true}"))
+print(optional<Point>("{\"x\":1,\"k\":2}"))
+print(optional<Point>("{\"y\":1}"))
+print(secondOf("{\"x\":[]}", "{\"x\":7}"))
+print(secondOf("nul", "{\"x\":1e400}"))

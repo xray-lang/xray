@@ -1,0 +1,9 @@
+// Records that other modules read. This module does not use JSON itself.
+export struct Point {
+    x: i64
+    y: i64 = 5
+}
+
+export struct Box<T> {
+    item: T
+}

@@ -1,0 +1,47 @@
+// A document that JSON.parseWithRest cannot read raises a JSON.ParseError that
+// the caller can catch, and the program goes on.
+@derive(JSON)
+struct Inner {
+    k: i64
+}
+
+@derive(JSON)
+struct Record {
+    n: i64
+    s: string
+    inner: Inner
+}
+
+fn errorName(e: JSON.ParseError) -> string {
+    return match (e) {
+        JSON.ParseError.InvalidSyntax => "InvalidSyntax",
+        JSON.ParseError.TypeMismatch => "TypeMismatch",
+        JSON.ParseError.OutOfRange => "OutOfRange",
+        JSON.ParseError.MissingField => "MissingField",
+        JSON.ParseError.UnknownField => "UnknownField",
+        JSON.ParseError.DuplicateField => "DuplicateField"
+    }
+}
+
+fn read(text: string) -> string {
+    try {
+        const parsed = JSON.parseWithRest<Record>(text)
+        const rest = try! JSON.stringify(parsed.rest)
+        return "${parsed.value.n} ${parsed.value.s} ${parsed.value.inner.k} " + rest
+    } catch (e: JSON.ParseError) { return errorName(e) }
+}
+
+print(read("{\"n\":1,\"s\":\"a\",\"inner\":{\"k\":2}}"))
+print(read("{\"n\":1,\"s\":\"a\",\"inner\":{\"k\":2},\"x\":[3]}"))
+print(read("{invalid"))
+print(read(""))
+print(read("{\"n\":1"))
+print(read("[1]"))
+print(read("{\"n\":\"1\",\"s\":\"a\",\"inner\":{\"k\":2}}"))
+print(read("{\"n\":1,\"s\":\"a\",\"inner\":3}"))
+print(read("{\"n\":9223372036854775808,\"s\":\"a\",\"inner\":{\"k\":2}}"))
+print(read("{\"n\":1,\"s\":\"a\"}"))
+print(read("{\"n\":1,\"s\":\"a\",\"inner\":{}}"))
+print(read("{\"n\":1,\"s\":\"a\",\"inner\":{\"k\":2,\"x\":3}}"))
+print(read("{\"n\":1,\"n\":2,\"s\":\"a\",\"inner\":{\"k\":2}}"))
+print("done")

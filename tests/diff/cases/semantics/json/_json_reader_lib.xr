@@ -1,0 +1,24 @@
+// Generic readers that know nothing about the records of their callers.
+export fn whole<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(text)
+}
+
+export fn unknownMembers<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> i64 {
+    return len(JSON.parseWithRest<T>(text).rest)
+}
+
+export fn parsed<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text)
+}
+
+export fn fits<T: JSON.Decodable>(text: string) -> bool {
+    return (try? JSON.parse<T>(text)) != null
+}
+
+export fn decoded<T: JSON.Decodable>(value: JSON.Value) -> T? {
+    return JSON.decode<T>(value)
+}
+
+export fn decodes<T: JSON.Decodable>(value: JSON.Object) -> bool {
+    return JSON.decodeObject<T>(value) != null
+}

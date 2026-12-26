@@ -1,0 +1,146 @@
+// A generic function that reads a record from JSON does not have to return it.
+// The reader is chosen by what the function reads through its type parameter,
+// also when the read is several calls away or the call stands in a method.
+struct Point {
+    x: i64
+    y: i64 = 5
+}
+
+struct Tag {
+    name: string
+}
+
+fn errorName(e: JSON.ParseError) -> string {
+    return match (e) {
+        JSON.ParseError.InvalidSyntax => "InvalidSyntax",
+        JSON.ParseError.TypeMismatch => "TypeMismatch",
+        JSON.ParseError.OutOfRange => "OutOfRange",
+        JSON.ParseError.MissingField => "MissingField",
+        JSON.ParseError.UnknownField => "UnknownField",
+        JSON.ParseError.DuplicateField => "DuplicateField"
+    }
+}
+
+fn unknownMembers<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> i64 {
+    return len(JSON.parseWithRest<T>(text).rest)
+}
+
+fn valueOnly<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return JSON.parseWithRest<T>(text).value
+}
+
+fn check<T: JSON.Decodable>(text: string) -> string {
+    try {
+        const value = JSON.parse<T>(text)
+        return "read"
+    } catch (e: JSON.ParseError) { return errorName(e) }
+}
+
+fn fits<T: JSON.Decodable>(text: string) -> bool {
+    return (try? JSON.parse<T>(text)) != null
+}
+
+fn decodes<T: JSON.Decodable>(value: JSON.Value) -> bool {
+    return JSON.decode<T>(value) != null
+}
+
+fn decodesObject<T: JSON.Decodable>(value: JSON.Object) -> bool {
+    return JSON.decodeObject<T>(value, JSON.UnknownFields.Ignore) != null
+}
+
+// The read is two calls away, and the parameter has another place there.
+fn inner<A: Copyable, T: JSON.Decodable>(first: A, text: string) throws(JSON.ParseError) -> i64 {
+    const kept = [copy first]
+    return len(kept) + unknownMembers<T>(text)
+}
+
+fn outer<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> i64 {
+    return inner<string, T>("a", text)
+}
+
+// One function reads both of its parameters, each in its own way.
+fn both<A: JSON.Decodable & Copyable, B: JSON.Decodable>(first: string, second: string) throws(JSON.ParseError) -> i64 {
+    const kept = [JSON.parse<A>(first)]
+    return len(kept) + unknownMembers<B>(second)
+}
+
+// A generic function that closes the parameter of the next one itself.
+fn tagged<U: Copyable>(value: U, text: string) throws(JSON.ParseError) -> i64 {
+    const kept = [copy value]
+    return len(kept) + unknownMembers<Tag>(text)
+}
+
+fn steps<T: JSON.Decodable>(text: string) -> Iterator<i64> {
+    const parts = try? JSON.parseWithRest<T>(text)
+    yield parts == null ? -1 : len(parts!.rest)
+    yield 7
+}
+
+class Counter {
+    n: i64 = 0
+    add(text: string) throws(JSON.ParseError) -> i64 {
+        this.n += unknownMembers<Point>(text)
+        return this.n
+    }
+    static whole(text: string) throws(JSON.ParseError) -> i64 { return valueOnly<Point>(text).y }
+    count<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> i64 {
+        return this.n + len(JSON.parseWithRest<T>(text).rest)
+    }
+}
+
+class Source<T: JSON.Decodable> {
+    text: string
+    init(text: string) { this.text = text }
+    members() throws(JSON.ParseError) -> i64 { return len(JSON.parseWithRest<T>(this.text).rest) }
+    fits() -> bool { return (try? JSON.parse<T>(this.text, JSON.UnknownFields.Ignore)) != null }
+}
+
+fn run() throws(JSON.ParseError) {
+    const wide = "{\"x\":1,\"k\":2,\"l\":[3]}"
+    print(unknownMembers<Point>(wide))
+    print(valueOnly<Point>(wide).x)
+    print(valueOnly<Tag>("{\"name\":\"b\",\"x\":1}").name)
+
+    print(check<Point>("{\"x\":1}"))
+    print(check<Point>(wide))
+    print(check<Point>("{\"x\":9223372036854775808}"))
+    print(check<Point?>("null"))
+    print(check<Point?>("[]"))
+    print(check<Array<Point>>("[{\"x\":1},{\"x\":2,\"y\":3}]"))
+    print(check<Array<Point>>("[{\"x\":1},{\"y\":3}]"))
+    print(check<Map<string, Point>>("{\"a\":{\"x\":1}}"))
+    print(check<Map<string, Point>>("{\"a\":{\"x\":true}}"))
+    print(check<Map<string, Point>?>("null"))
+    print(check<Array<Array<i64>>>("[[1],[]]"))
+    print(check<Array<Array<i64>>>("[[1],2]"))
+    print(check<i64>("7"))
+    print(fits<Tag>("{\"name\":\"b\"}"))
+    print(fits<Tag>("{\"name\":1}"))
+
+    print(decodes<Point>(JSON.parseValue("{\"x\":1}")))
+    print(decodes<Point>(JSON.parseValue("{\"x\":\"1\"}")))
+    print(decodes<Map<string, Point>>(JSON.parseValue("{\"a\":{\"x\":1}}")))
+    print(decodesObject<Point>(JSON.parseObject(wide)))
+    print(decodesObject<Tag>(JSON.parseObject(wide)))
+
+    print(outer<Point>(wide))
+    print(both<Tag, Point>("{\"name\":\"b\"}", wide))
+    print(tagged<bool>(true, "{\"name\":\"b\",\"k\":0}"))
+
+    for (n in steps<Tag>("{\"name\":\"b\",\"k\":0,\"l\":0,\"m\":0}")) { print(n) }
+
+    const counter = Counter()
+    print(counter.add(wide))
+    print(counter.add(wide))
+    print(counter.count<Tag>("{\"name\":\"b\",\"k\":0}"))
+    print(Counter.whole(wide))
+    const source = Source<Point>(wide)
+    print(source.members())
+    print(source.fits())
+
+    const task = go check<Tag>("{\"name\":\"b\",\"name\":\"c\"}")
+    print(await task)
+}
+
+try { run() } catch (e: JSON.ParseError) { print("not expected: " + errorName(e)) }
+try { print(outer<Point>("{\"x\":1")) } catch (e: JSON.ParseError) { print(errorName(e)) }

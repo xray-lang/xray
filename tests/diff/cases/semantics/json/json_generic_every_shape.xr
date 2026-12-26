@@ -1,0 +1,21 @@
+// A type parameter of the reader can stand for an optional array of records, for
+// an array of records in a decoded value and for an optional record.
+struct Point {
+    x: i64
+}
+
+fn read<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return JSON.parse<T>(text)
+}
+fn fits<T: JSON.Decodable>(value: JSON.Value) -> bool {
+    return JSON.decode<T>(value) != null
+}
+fn unknownMembers<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> i64 {
+    return len(JSON.parseWithRest<T>(text).rest)
+}
+
+print(try! read<Array<Point>?>("null") == null)
+const points = try! read<Array<Point>?>("[{\"x\": 1}, {\"x\": 2}]")
+print(len(points!), points![1].x)
+print(fits<Array<Point>>(try! JSON.parseValue("[]")), fits<Array<Point>>(try! JSON.parseValue("[{\"y\": 1}]")))
+print(try! unknownMembers<Point?>("null"), try! unknownMembers<Point?>("{\"x\": 1, \"y\": 2, \"z\": 3}"))

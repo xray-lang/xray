@@ -1,0 +1,42 @@
+// The record, the generic reader and the call stand in three modules. The
+// reader of a record belongs to the module that declares the record, so the
+// other two do not have to know each other.
+import { Point, Box } from "./_json_record_lib"
+import { whole, unknownMembers, parsed, fits, decoded, decodes } from "./_json_reader_lib"
+
+struct Local {
+    name: string
+}
+
+fn local<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> i64 {
+    return len(JSON.parseWithRest<T>(text).rest)
+}
+
+fn run() throws(JSON.ParseError) {
+    const wide = "{\"x\":1,\"k\":2,\"l\":[3]}"
+    const parts = whole<Point>(wide)
+    print(parts.value.x)
+    print(parts.value.y)
+    print(len(parts.rest))
+    print(unknownMembers<Point>(wide))
+    print(unknownMembers<Local>("{\"name\":\"a\",\"k\":2}"))
+    print(unknownMembers<Box<i64>>("{\"item\":4,\"k\":2}"))
+    print(local<Point>(wide))
+
+    print(parsed<Point>("{\"x\":8,\"y\":9}").y)
+    print(parsed<Array<Point>>("[{\"x\":8},{\"x\":7}]")[1].x)
+    print(parsed<Map<string, Point>>("{\"a\":{\"x\":6}}")["a"]!.x)
+    print(parsed<Point?>("null") == null)
+    print(parsed<Box<string>>("{\"item\":\"b\"}").item)
+    print(fits<Point>("{\"x\":1}"))
+    print(fits<Point>(wide))
+    print(fits<Array<Point>>("[{\"x\":1},{}]"))
+
+    print(decoded<Point>(JSON.parseValue("{\"x\":3}"))!.x)
+    print(decoded<Point>(JSON.parseValue("{\"x\":3.5}")) == null)
+    print(decodes<Point>(JSON.parseObject("{\"x\":3}")))
+    print(decodes<Point>(JSON.parseObject(wide)))
+}
+
+try { run() } catch (e: JSON.ParseError) { print("not expected: ${e.name}") }
+try { print(unknownMembers<Point>("{\"y\":1}")) } catch (e: JSON.ParseError) { print(e.name) }

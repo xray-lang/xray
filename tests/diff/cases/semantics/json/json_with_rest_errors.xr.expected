@@ -1,0 +1,14 @@
+1 a 2 {}
+1 a 2 {"x":[3]}
+InvalidSyntax
+InvalidSyntax
+InvalidSyntax
+TypeMismatch
+TypeMismatch
+TypeMismatch
+OutOfRange
+MissingField
+MissingField
+UnknownField
+DuplicateField
+done
