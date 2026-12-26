@@ -1,0 +1,16 @@
+// A closure may not use a variable while a call has it with `ref`.
+fn both(n: ref i64, change: fn()) {
+    n += 1
+    change()
+    n += 1
+}
+fn outer(n: ref i64) {
+    const add = fn() { n += 1 }
+    both(ref n, add)
+}
+fn run() {
+    var total = 0
+    outer(ref total)
+    print(total)
+}
+run()

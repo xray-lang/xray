@@ -64,15 +64,10 @@
     "prior": ":4:16: error: E0352: this value has another type than this place needs",
     "sha256": "d550d7d9da29971be81e065416ae79279a1bbe84a04603cd2dcebdf85b6eb7be"
   },
-  "tests/fixtures/lir_cli/array_lower/reject_string_capture_forward.xr": {
-    "current": ":6:11: String closure capture requires read-only access is not supported by LIR lowering yet",
-    "prior": ":6:11: String closure capture requires read-only access is not supported by LIR lowering yet",
-    "sha256": "e18e413064f10ec3269fe714cec309750e8470db94869f7b4e40daf414dbf39e"
-  },
-  "tests/fixtures/lir_cli/array_lower/reject_string_capture_write.xr": {
-    "current": ":3:11: String closure capture requires read-only access is not supported by LIR lowering yet",
-    "prior": ":3:11: String closure capture requires read-only access is not supported by LIR lowering yet",
-    "sha256": "ea9c47bfc4ab5f61eb7096b26f37a5e249965d63cccaa4f570ea095b970422be"
+  "tests/fixtures/lir_cli/array_lower/reject_tuple_unit.xr": {
+    "current": ":2:5: Tuple field has no canonical inline value carrier is not supported by LIR lowering yet",
+    "prior": ":2:5: Tuple field has no canonical inline value carrier is not supported by LIR lowering yet",
+    "sha256": "2716454bea063627ed09e27fe3c81cd41075c64763e4603281cbf65feddc5fee"
   },
   "tests/fixtures/lir_cli/array_lower/reject_view_copy_exclusive_range.xr": {
     "current": ":4:19: error: copy range cannot yet reborrow an exclusive view",

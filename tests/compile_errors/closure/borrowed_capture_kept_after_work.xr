@@ -1,0 +1,19 @@
+// The closure works first and then keeps the function in the variable. That
+// function borrows the parameter `total`, which ends with the call.
+var kept: Array<fn()> = []
+fn quiet() {}
+fn keep(f: escaping fn()) { kept.push(f) }
+fn outer(total: ref i64) {
+    var slot = quiet
+    const store = fn() {
+        print("work")
+        keep(slot)
+    }
+    slot = fn() { total += 1 }
+    store()
+}
+fn lend() {
+    var top = 1
+    outer(ref top)
+}
+lend()

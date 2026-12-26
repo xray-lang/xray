@@ -1,0 +1,15 @@
+// The variable ends with the call, and so does the function that the caller
+// lends, so the callback may put it there.
+fn quiet(x: i64) {}
+fn loud(x: i64) {
+    print(x)
+}
+fn run(f: fn()) {
+    f()
+}
+fn outer(callback: fn(i64)) {
+    var slot = quiet
+    run(fn() { slot = callback })
+    slot(2)
+}
+outer(loud)

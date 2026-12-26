@@ -83,9 +83,10 @@ typedef struct XirStorageAllocation { uint32_t function, value; } XirStorageAllo
  * records the use point, while handle is the physical parameter ordinal.
  * The leaf denotes a caller-held loan for this invocation. Ordinary formals
  * retain that loan independently of their escape permission. Hidden callable
- * values require bounded transport. A hidden Cell contents environment can be
- * substituted before any mutation in its entry prefix. Neither denotes an
- * empty environment. Applications must substitute their actual footprint. */
+ * values and the contents of a hidden Cell bring along what they held at the
+ * entry, so their leaf is valid only at points that no change of a captured
+ * function reaches. Neither denotes an empty environment. Applications must
+ * substitute their actual footprint. */
 typedef struct XirStorageInput {
     uint32_t function, value, handle;
     XirStorageFlowBank bank;
@@ -259,6 +260,10 @@ XR_FUNC XrXirStatus xir_storage_flow_expose_value(XirStorageFlow *, const XirSto
  * when the store completes. Condition names the destination's prior exposure. */
 XR_FUNC XrXirStatus xir_storage_flow_expose_value_when(XirStorageFlow *, const XirStorageValuePoint *,
     const XirStorageObservation *condition);
+/* Publishes at every call what the closure that it runs keeps of its captured
+ * functions. It follows the requests above in each round. If something is not
+ * resolved yet, PENDING names the first such call. */
+XR_FUNC XrXirStatus xir_storage_flow_expose_kept_captures(XirStorageFlow *, XirStorageValuePoint *pending);
 /* Read immediately after an unresolved qualified query. STORAGE can await the
  * next shared receiving round. PARAMETER and OPAQUE require a semantic bound. */
 XR_FUNC uint32_t xir_storage_flow_remainder(const XirStorageFlow *);

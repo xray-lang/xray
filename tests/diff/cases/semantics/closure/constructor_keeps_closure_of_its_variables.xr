@@ -1,0 +1,35 @@
+// A constructor lends its fields to calls that run its closures, and keeps one.
+struct P { x: i64
+    name: string }
+fn run(f: fn()) { f() }
+fn take(target: ref Array<string>, f: fn() -> string) { target.push(f()) }
+final class Whole { items: Array<string>
+    p: P
+    make: (fn() -> string)?
+    init(seed: string) {
+        var last = seed
+        var log: Array<string> = []
+        this.items = []
+        this.p = P{x: 1, name: seed}
+        const next = fn() -> string { last += "."
+            log.push(last)
+            return last }
+        take(ref this.items, next)
+        run(fn() { next() })
+        const k = this.p.name
+        this.p.name = last
+        last = k
+        this.items.push(last)
+        this.items.push(next())
+        this.make = next
+        print(log)
+    }
+}
+fn main() {
+    const w = Whole("s")
+    print(w.items, w.p.x, w.p.name)
+    print(w.make!())
+    const other = Whole("t")
+    print(other.make!(), w.make!())
+}
+main()

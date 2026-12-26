@@ -1,0 +1,94 @@
+// A function whose closures share what it was lent lends it to another such
+// function. Every kind of storage passes the variable on.
+class Counter {
+    total: i64
+    init() { this.total = 100 }
+}
+
+fn deep_map(m: ref Map<string, i64>) {
+    const add = fn() { m["deep"] = len(m) }
+    add()
+}
+fn over_map(m: ref Map<string, i64>) {
+    const add = fn() { m["over"] = len(m) }
+    add()
+    deep_map(ref m)
+    add()
+}
+fn replace_map(m: ref Map<string, i64>) {
+    const swap = fn() { m = {"new": len(m)} }
+    swap()
+    deep_map(ref m)
+}
+
+fn deep_row(row: ref Array<string>) {
+    const add = fn() { row.push("deep${len(row)}") }
+    add()
+}
+fn over_row(row: ref Array<string>) {
+    const add = fn() { row.push("over${len(row)}") }
+    add()
+    deep_row(ref row)
+    add()
+}
+
+fn deep_text(text: ref string) {
+    const add = fn() { text += "d" }
+    add()
+}
+fn over_text(text: ref string) {
+    const add = fn() { text += "o" }
+    add()
+    deep_text(ref text)
+    add()
+}
+
+fn deep_number(n: ref i64) {
+    const add = fn() { n += 5 }
+    add()
+}
+fn over_number(n: ref i64) {
+    const add = fn() { n *= 2 }
+    add()
+    deep_number(ref n)
+    add()
+}
+
+var shared: Map<string, i64> = {}
+
+fn main() {
+    var map: Map<string, i64> = {"first": 9}
+    over_map(ref map)
+    print(map)
+    replace_map(ref map)
+    print(map)
+
+    // The closure and the callee share an ordinary variable in turn.
+    var own: Map<string, i64> = {}
+    const put = fn() { own["put"] = len(own) }
+    put()
+    over_map(ref own)
+    put()
+    print(own)
+
+    over_map(ref shared)
+    print(shared)
+
+    var row = ["a"]
+    over_row(ref row)
+    print(row)
+
+    var text = "t"
+    over_text(ref text)
+    print(text)
+
+    var number = 3
+    over_number(ref number)
+    print(number)
+
+    const counter = Counter()
+    over_number(ref counter.total)
+    print(counter.total)
+}
+
+main()

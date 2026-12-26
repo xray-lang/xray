@@ -1,0 +1,11 @@
+// The callback writes the variable through another closure that it captured.
+fn show(x: i64) { print(x) }
+fn retain(f: escaping fn(i64)) { f(3) }
+fn run(f: fn()) { f() }
+fn outer(callback: fn(i64)) {
+    var slot = show
+    const helper = fn() { slot = callback }
+    run(fn() { helper() })
+    retain(slot)
+}
+outer(show)

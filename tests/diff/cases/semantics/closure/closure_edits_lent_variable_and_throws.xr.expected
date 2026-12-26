@@ -1,0 +1,8 @@
+kept 0 2.0 s++.
+caught 1 4.0 s++.++
+caught 2 5.0 s++.+++
+20
+value 1 3.0 [0, 1, 2]
+drain 4
+drain 5
+rest null

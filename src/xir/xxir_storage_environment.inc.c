@@ -12,8 +12,10 @@
  *   transport explicit environment inputs after every known binding has a
  *   closed dependency. An unbound ordinary callable formal is a caller-held
  *   loan contract, not an empty environment. A captured Cell adds its identity
- *   and nothing else while its contents lend nothing. Cells of other contents
- *   and unresolved recursive dependencies stay opaque.
+ *   and nothing else if every write to it checked a stored value. A Cell of a
+ *   function adds what this function held at the entry, so it counts only where
+ *   that is still the case. Cells of other contents and unresolved recursive
+ *   dependencies stay opaque.
  */
 
 typedef enum StorageEnvironmentKind {
@@ -37,6 +39,7 @@ typedef struct StorageEnvironmentProof {
     uint32_t count, capacity, index_capacity, edge_count, edge_capacity;
     uint32_t queue_count, queue_capacity, current, remainder;
     bool closed_values, restriction_contract;
+    bool entry_contents; /* A captured variable holds what it held at the entry. */
 } StorageEnvironmentProof;
 
 static uint32_t storage_environment_hash(StorageEnvironmentNode node) {
@@ -92,31 +95,7 @@ static bool storage_environment_push(StorageEnvironmentProof *proof, StorageEnvi
     return true;
 }
 
-/* Values of these types hold neither a callable nor a borrow. */
-static bool storage_environment_free(XrXirType type) {
-    return type == XR_XIR_UNIT || type == XR_XIR_BOOL || type == XR_XIR_RUNE || type == XR_XIR_STRING ||
-        xr_xir_type_is_number(type);
-}
-
-/* Whether a value of TYPE lends nothing. The type rules keep views out of
- * collections, declared types and channels, and a function that one of them
- * holds met the contract of a stored value when it was put there. */
-static bool storage_environment_owned(const XrXirTypes *types, XrXirType type) {
-    if (storage_environment_free(type) || type == XR_XIR_JSON_VALUE) return true;
-    const XrXirTypeNode *node = xr_xir_type_node(types, type);
-    if (!node || node->parameter_span) return false;
-    switch (node->kind) {
-    case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_FIXED_ARRAY: case XR_XIR_TYPE_MAP: case XR_XIR_TYPE_SET:
-    case XR_XIR_TYPE_NOMINAL: case XR_XIR_TYPE_DATA_UNION: case XR_XIR_TYPE_ATOMIC:
-    case XR_XIR_TYPE_SENDER: case XR_XIR_TYPE_RECEIVER: return true;
-    case XR_XIR_TYPE_NULLABLE: return storage_environment_owned(types, node->element);
-    case XR_XIR_TYPE_TUPLE:
-        for (uint32_t p = 0; p < node->parameter_count; ++p)
-            if (!storage_environment_owned(types, node->parameters[p].type)) return false;
-        return true;
-    default: return false;
-    }
-}
+static bool storage_cell_closed_environments(XirStorageFlow *flow, const XirExecutionSite *input);
 
 static XrXirStatus storage_environment_visit(void *opaque, const XirExecutionSite *site) {
     StorageEnvironmentProof *proof = opaque;
@@ -147,6 +126,12 @@ static XrXirStatus storage_environment_visit(void *opaque, const XirExecutionSit
             .reference={formal.function, formal.value, formal.environment}, .target=site->caller_instance,
             .kind=parameter.hidden ? STORAGE_ENVIRONMENT_HIDDEN : STORAGE_ENVIRONMENT_CONTRACT}) ? XR_XIR_OK : flow->status;
     }
+    if (site->kind == XIR_EXECUTION_CONTENTS_INPUT) {
+        /* The variable may hold what any of its writers put there. */
+        if (!proof->entry_contents && !storage_cell_closed_environments(flow, site))
+            proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
+        return flow->status;
+    }
     if (site->kind != XIR_EXECUTION_CALL || site->protocol != 1) return XR_XIR_BAD_STRUCTURE;
     for (uint32_t p = 0; p < site->argument_count && storage_step(flow); ++p) {
         XirExecutionArgument actual = {0};
@@ -157,9 +142,12 @@ static XrXirStatus storage_environment_visit(void *opaque, const XirExecutionSit
         if (actual.cell) {
             /* Every application binds the footprint of the hidden callable to
              * the Cells that its environment holds in the calling frame, so
-             * the identity of a Cell needs no proof here. */
+             * the identity of a Cell needs no proof here. The footprint also
+             * names what the function in such a Cell held at the entry. A
+             * function in any other value was checked as a stored one. */
             if (!proof->restriction_contract || (!site->storable_environment &&
-                !storage_environment_owned(types, xr_xir_cell_element(types, actual.type))))
+                !(proof->entry_contents && storage_function_type(flow, actual.payload)) &&
+                !xir_type_written_storable(types, actual.payload)))
                 proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
             continue;
         }
@@ -168,8 +156,8 @@ static XrXirStatus storage_environment_visit(void *opaque, const XirExecutionSit
             /* A closed value has no environment at all, and a composite can
              * hold functions. The restriction asks only what is lent. Views and
              * unsubstituted binders require the general loan summary. */
-            if (proof->restriction_contract ? !storage_environment_owned(types, actual.type) :
-                !storage_environment_free(actual.type)) proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
+            if (proof->restriction_contract ? !xir_type_lends_nothing(types, actual.type) :
+                !xir_type_plain(actual.type)) proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
             continue;
         }
         if (!storage_environment_push(proof, (StorageEnvironmentNode){
@@ -254,8 +242,9 @@ static bool storage_environment_acyclic(StorageEnvironmentProof *proof) {
     return flow->status == XR_XIR_OK;
 }
 
-static XrXirStatus storage_hidden_restriction(XirStorageFlow *flow, const XirExecutionSite *site) {
-    StorageEnvironmentProof proof = {.flow=flow, .current=UINT32_MAX, .restriction_contract=true};
+static XrXirStatus storage_hidden_restriction(XirStorageFlow *flow, const XirExecutionSite *site, bool entry_contents) {
+    StorageEnvironmentProof proof = {.flow=flow, .current=UINT32_MAX, .restriction_contract=true,
+        .entry_contents=entry_contents};
     XrXirStatus status = storage_environment_visit(&proof, site);
     for (uint32_t n = 0; status == XR_XIR_OK && !proof.remainder && n < proof.count; ++n) {
         proof.current = n;

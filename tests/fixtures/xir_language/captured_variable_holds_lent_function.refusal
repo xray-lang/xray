@@ -1,0 +1,1 @@
+captured_variable_holds_lent_function.xr:12:16: captured variable that holds a function of a caller is not supported by LIR lowering yet

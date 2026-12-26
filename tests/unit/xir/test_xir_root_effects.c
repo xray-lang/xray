@@ -1647,7 +1647,7 @@ static void root_unbound_contents_causes(void) {
     XrXirRootEffectWitness terminals[19 * EFFECT_ROOT_FACTS] = {0};
     for (uint32_t n = 0; n < 19; ++n) {
         nodes[n].function = n < 7 ? 0 : n < 12 ? 1 : 2;
-        nodes[n].aliases = nodes[n].calls = nodes[n].bindings = UINT32_MAX;
+        nodes[n].aliases = nodes[n].calls = nodes[n].bindings = nodes[n].captured_writes = UINT32_MAX;
         for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit) nodes[n].reason[bit] = UINT32_MAX;
     }
     EffectCheckedRoots roots = {.resources=effect_context.resources, .functions=3, .nodes=19,

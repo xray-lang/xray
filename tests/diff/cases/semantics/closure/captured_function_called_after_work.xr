@@ -1,0 +1,141 @@
+// A closure may do other work before it calls a function that it captured in a
+// variable. The variables that this function captured are still the ones that it
+// had when the closure started.
+
+class Counter {
+    n: i64
+
+    init(n: i64) {
+        this.n = n
+    }
+}
+
+fn leaf(x: i64) {}
+
+fn note(text: string) {
+    print("note", text)
+}
+
+fn twice(x: i64) -> i64 {
+    return x * 2
+}
+
+fn printing() {
+    var data = 1
+    var slot = leaf
+    slot = fn(y: i64) { data = y }
+    const c = fn(x: i64) {
+        print("call", x)
+        slot(x)
+    }
+    c(1)
+    print(data)
+    c(7)
+    print(data)
+}
+
+fn computing() {
+    var sum = 0
+    var slot = leaf
+    slot = fn(y: i64) { sum += y }
+    const plain = fn(x: i64) {
+        const a = x * 3
+        const b = a - 1
+        slot(a + b)
+    }
+    plain(2)
+    plain(4)
+    print(sum)
+    const branch = fn(x: i64) {
+        var scaled = x
+        if (x > 2) { scaled = x * 10 } else { print("small", x) }
+        slot(scaled)
+    }
+    branch(1)
+    branch(3)
+    print(sum)
+    const loop = fn(n: i64) {
+        var total = 0
+        for (i in 0..n) { total += i }
+        slot(total)
+    }
+    loop(4)
+    loop(5)
+    print(sum)
+    const leave = fn(x: i64) {
+        if (x == 0) { return }
+        slot(x)
+    }
+    leave(0)
+    leave(9)
+    print(sum)
+}
+
+// None of these variables holds a function.
+fn writing() {
+    var sum = 0
+    var count = 0
+    var text = "t"
+    var items: Array<i64> = []
+    const counter = Counter(1)
+    var slot = leaf
+    slot = fn(y: i64) { sum += y }
+    const c = fn(x: i64) {
+        count += 1
+        text += "."
+        items.push(x)
+        counter.n *= 2
+        slot(count * x)
+    }
+    c(5)
+    c(6)
+    print(sum, count, text, len(items), counter.n)
+}
+
+// What these run is known and leaves the captured functions alone.
+fn calling() {
+    var sum = 0
+    var count = 0
+    var slot = leaf
+    slot = fn(y: i64) { sum += y }
+    const bump = fn() { count += 1 }
+    const c = fn(x: i64) {
+        note("before")
+        bump()
+        slot(twice(x) + count)
+    }
+    c(3)
+    c(4)
+    print(sum, count)
+    const mapped = fn(k: i64) {
+        const list = [1, 2, 3].map(fn(v: i64) -> i64 { return v * k })
+        slot(list[2])
+    }
+    mapped(10)
+    print(sum)
+}
+
+fn local() {
+    var sum = 0
+    var slot = leaf
+    slot = fn(y: i64) { sum += y }
+    const c = fn(x: i64) {
+        var own = leaf
+        own = twice_into(x)
+        print("own")
+        const f = slot
+        f(x)
+    }
+    c(8)
+    print(sum)
+}
+
+fn twice_into(x: i64) -> fn(i64) {
+    return fn(y: i64) { print(x + y) }
+}
+
+printing()
+computing()
+writing()
+calling()
+local()

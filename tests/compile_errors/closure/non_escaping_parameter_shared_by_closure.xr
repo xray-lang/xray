@@ -1,0 +1,8 @@
+// The callback stores what the variable holds, which is a borrowed function.
+var kept: Array<fn()> = []
+fn run(f: fn()) { f() }
+fn outer(callback: fn()) {
+    var slot = callback
+    run(fn() { kept.push(slot) })
+}
+outer(fn() { print("run") })

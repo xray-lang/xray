@@ -1,0 +1,2 @@
+--> 10:5
+a nosuspend function must not suspend: `probe` -> parameter `f` of `run` -> the closure at line 8 -> `pausing`, which may suspend

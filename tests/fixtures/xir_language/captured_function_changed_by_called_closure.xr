@@ -1,0 +1,16 @@
+// `store` first runs `change`, which puts the borrowed callback into the
+// variable. What the variable held when `store` was called says nothing about
+// what `store` keeps.
+var kept: Array<fn()> = []
+fn quiet() {}
+fn keep(f: escaping fn()) { kept.push(f) }
+fn outer(callback: fn()) {
+    var slot = quiet
+    const change = fn() { slot = callback }
+    const store = fn() {
+        change()
+        keep(slot)
+    }
+    store()
+}
+outer(quiet)

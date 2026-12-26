@@ -1,0 +1,20 @@
+// A stored closure runs when nothing says which closure it is. The function that
+// it left in the variable is then called.
+import time
+fn leaf() -> i64 { return 1 }
+fn pausing() -> i64 {
+    time.sleep(1)
+    return 9
+}
+class Slot {
+    f: (nosuspend fn())?
+    init() { this.f = null }
+}
+nosuspend fn probe() -> i64 {
+    var last = leaf
+    const slot = Slot()
+    slot.f = fn() { last = pausing }
+    slot.f!()
+    return last()
+}
+print(probe())

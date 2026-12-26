@@ -1,0 +1,31 @@
+// A closure reads a function from a captured variable, and a closure inside it
+// captures what it read.
+
+fn plain() {
+    var h = fn() -> i64 { return 1 }
+    const f = fn() -> i64 {
+        const k = h
+        const m = fn() -> i64 { return k() }
+        return m()
+    }
+    print(f())
+    h = fn() -> i64 { return 2 }
+    print(f())
+}
+
+fn deeper() {
+    var h = fn(x: i64) -> i64 { return x + 1 }
+    const f = fn(x: i64) -> i64 {
+        print("outer", x)
+        const k = h
+        const m = fn(y: i64) -> i64 {
+            const n = fn(z: i64) -> i64 { return k(z) * 10 }
+            return n(y + 1)
+        }
+        return m(x) + k(x)
+    }
+    print(f(3))
+}
+
+plain()
+deeper()

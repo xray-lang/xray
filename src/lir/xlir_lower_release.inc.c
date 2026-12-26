@@ -134,7 +134,8 @@ static bool lower_storage_make(LowerFunction *f, uint32_t b, const XrXirInstruct
     XrLirValue operands[2] = {f->values[result], {0}};
     if (!lower_stored_owner(f, b, op, 0, &operands[1])) return false;
     bool fills = operands[0].id != 0;
-    const XrLirInstruction make = {.op=fills ? XR_LIR_CELL_WRITE : XR_LIR_CELL_NEW, .type=fills ? XR_LIR_UNIT : type,
+    const XrLirInstruction make = {.op=fills ? XR_LIR_CELL_WRITE :
+            xr_lir_class_payload(c->module, type, NULL) ? XR_LIR_CLASS_NEW : XR_LIR_CELL_NEW, .type=fills ? XR_LIR_UNIT : type,
         .operands=fills ? operands : &operands[1], .operand_count=fills ? 2u : 1u, .source=lower_source(c)};
     return lower_build(c, fills ? xr_lir_emit_effect(c->module, f->blocks[b], &make) :
         xr_lir_emit_value(c->module, f->blocks[b], &make, &f->values[result])) &&

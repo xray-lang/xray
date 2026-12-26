@@ -1,0 +1,17 @@
+// Spec §2.13 N-11.2: the fallback may have run, whatever type its place asks
+// for.
+fn clear(x: ref i64?) -> i64 {
+    x = null
+    return 0
+}
+
+fn main() {
+    var n: i64? = 1
+    const missing: i64? = null
+    if (n != null) {
+        const value: i64? = missing ?? clear(ref n)
+        print(n + 1, value)
+    }
+}
+
+main()

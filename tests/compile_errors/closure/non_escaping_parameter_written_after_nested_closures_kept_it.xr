@@ -1,0 +1,25 @@
+// The innermost closure keeps a function that every closure around it passes on,
+// and that function still reads the variable after the call.
+var kept: Array<fn()> = []
+fn leaf() {}
+fn retain(f: escaping fn()) { kept.push(f) }
+fn probe(callback: fn()) {
+    var slot: fn() = leaf
+    const reads = fn() { slot() }
+    const first = fn() {
+        const second = fn() {
+            const third = fn() {
+                const fourth = fn() {
+                    const fifth = fn() { retain(reads) }
+                    fifth()
+                }
+                fourth()
+            }
+            third()
+        }
+        second()
+    }
+    first()
+    slot = callback
+}
+probe(leaf)

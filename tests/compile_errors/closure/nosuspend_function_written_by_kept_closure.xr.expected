@@ -1,0 +1,2 @@
+--> 16:5
+a nosuspend function must not suspend: `probe` -> the closure at line 16 -> `pausing` -> `sleep` -> `__sleep`, which may suspend

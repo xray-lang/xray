@@ -11,8 +11,35 @@
  *   stays fixed, and no unclosed graph fact is published as permission.
  */
 #include "xxir_source_root_types.inc.c"
+/* Captured values belong to this exact closure construction. Ordinary explicit
+ * parameters have no such edge and therefore keep their declared upper bound. */
+typedef struct SourceRootCaptureEdge { uint32_t function, instruction, next; } SourceRootCaptureEdge;
+typedef struct SourceRootSlotEdge { uint32_t function, value, next; } SourceRootSlotEdge;
+typedef struct SourceRootFrozen { uint32_t function, value; } SourceRootFrozen;
+/* What still has to be frozen, and the module variables that were followed. */
+typedef struct SourceRootFreeze {
+    SourceRootFrozen *pending;
+    uint32_t count;
+    bool *slots;
+} SourceRootFreeze;
+struct SourceRootFlow {
+    SourceRootFreeze freeze;
+    uint32_t *capture_heads;
+    SourceRootCaptureEdge *captures;
+    uint32_t *slot_heads;
+    SourceRootSlotEdge *slots;
+    SourceName **slot_names;
+    bool solved; /* The equations have an answer for the inferred types. */
+};
+/* The type of a reference says what its target needs. It only ever grows. A
+ * closure can call the variable that it is written to, and that variable can
+ * have a fixed type. While the closure is known better than the type, writing it
+ * is a conversion, and the call through the variable then makes the closure
+ * known no better. That turns the conversion back into a copy, which must not
+ * take the found type away again. */
 static bool source_root_reference(SourceContext *ctx, uint32_t f, uint32_t i,
     const XrXirEffects *effects, bool *changed) {
+    if (!ctx->root_flow->solved) return true;
     const XrXirInstruction *op = &ctx->functions[f].instructions[i];
     uint32_t target = (uint32_t)op->immediate;
     XrXirRootEffects copied={0};const XrXirRootEffects *facts=&copied;
@@ -29,13 +56,17 @@ static bool source_root_reference(SourceContext *ctx, uint32_t f, uint32_t i,
     }
     /* Not the refined type: the result of a target that keeps its own is there again. */
     const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types,ctx->bodies[f].root_values[i].declared);
-    if (!facts || !signature) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"inferred reference lost its authentic target");
+    const XrXirTypeNode *current = xr_xir_callable_signature(&ctx->types,op->type);
+    if (!facts || !signature || !current) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"inferred reference lost its authentic target");
     XrXirTypeNode refined = *signature;
     refined.flags &= ~XR_XIR_CALLABLE_ROOT_MASK;
     /* A declared transferable environment keeps its worker bound; verification
      * compares the actual target against it after the root equations settle. */
+    const uint32_t found = current->flags;
     refined.flags |= (signature->flags & XR_XIR_CALLABLE_SENDABLE) ? XR_XIR_CALLABLE_ROOT_NONE :
-        xr_xir_callable_root_flags(facts->requires_root, facts->unresolved, facts->requires_pinned);
+        xr_xir_callable_root_flags(facts->requires_root || (found & XR_XIR_CALLABLE_ROOT_REQUIRED) != 0,
+            facts->unresolved || (found & XR_XIR_CALLABLE_ROOT_UNRESOLVED) != 0,
+            facts->requires_pinned || (found & XR_XIR_CALLABLE_ROOT_PINNED) != 0);
     if (ctx->bodies[target].refines_result && (!ctx->has_generics || !ctx->generics[target].parameter_count))
         refined.result = ctx->functions[target].result;
     XrXirType type;
@@ -151,25 +182,6 @@ static bool source_root_results(SourceContext *ctx, uint32_t f, bool *changed) {
     if (body->result != result) { body->result = result; *changed = true; }
     return true;
 }
-/* Captured values belong to this exact closure construction. Ordinary explicit
- * parameters have no such edge and therefore keep their declared upper bound. */
-typedef struct SourceRootCaptureEdge { uint32_t function, instruction, next; } SourceRootCaptureEdge;
-typedef struct SourceRootSlotEdge { uint32_t function, value, next; } SourceRootSlotEdge;
-typedef struct SourceRootFrozen { uint32_t function, value; } SourceRootFrozen;
-/* What still has to be frozen, and the module variables that were followed. */
-typedef struct SourceRootFreeze {
-    SourceRootFrozen *pending;
-    uint32_t count;
-    bool *slots;
-} SourceRootFreeze;
-struct SourceRootFlow {
-    SourceRootFreeze freeze;
-    uint32_t *capture_heads;
-    SourceRootCaptureEdge *captures;
-    uint32_t *slot_heads;
-    SourceRootSlotEdge *slots;
-    SourceName **slot_names;
-};
 #include "xxir_source_root_slots.inc.c"
 #include "xxir_source_root_freeze.inc.c"
 static bool source_root_value_bottom(SourceContext *ctx, uint32_t f, uint32_t i) {
@@ -290,6 +302,9 @@ static bool source_root_query_sync(SourceContext *ctx) {
     }
     return true;
 }
+/* Every inferred type starts at its bottom. The first round decides from those
+ * types which copies convert, so the equations never see a function that a
+ * conversion hides. A later round can only add to a type or end the loop. */
 static XrXirStatus source_root_refine(void *opaque, const XrXirEffects *effects, bool *changed) {
     SourceContext *ctx = opaque;
     uint32_t function = ctx->function, module = ctx->module;
@@ -315,8 +330,10 @@ static XrXirStatus source_root_refine(void *opaque, const XrXirEffects *effects,
                 status = xir_effects_construction_types(&ctx->compile,effects,f,&ctx->types,&ctx->functions[f]);
         if (status == XR_XIR_OK) status = xir_effects_construction_close(&ctx->compile,effects,ctx->request);
         if (status != XR_XIR_OK) {source_fail(ctx,NULL,status,"the functions these values may call could not be determined"); goto failure;}
-        if (!again && !source_root_settle(ctx,&again)) goto failure;
+        const bool first = !ctx->root_flow->solved;
+        if (!again && !first && !source_root_settle(ctx,&again)) goto failure;
         if (again) *changed = true;
+        if (first) again = ctx->root_flow->solved = true;
     }
     if (!source_effect_sync(ctx,effects,changed) || !source_root_query_sync(ctx)) goto failure;
     ctx->root_refinement = NULL;

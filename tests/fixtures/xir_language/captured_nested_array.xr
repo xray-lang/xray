@@ -1,0 +1,9 @@
+fn run(f: fn(i64)) {
+    f(3)
+}
+fn main() {
+    var rows: Array<Array<i64>> = [[1]]
+    run(fn(n: i64) { rows.push([n, n]) })
+    print(len(rows), rows[1][0] + rows[1][1])
+}
+main()

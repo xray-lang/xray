@@ -92,7 +92,10 @@ XR_FUNC XrtManagedStatus xrt_i64_cell_write_exclusive(XrtI64Cell *, int64_t);
 XR_FUNC XrtManagedStatus xrt_map_cell_write_exclusive(XrtMapCell *, const XrtMapBacking *);
 /* A borrowed descriptor of the actual Map child and Cell guard. The caller
  * keeps a real Cell/Env owner for its complete lifetime. MOVE_FROM is rejected:
- * a complete Map Cell never loses its non-NULL child to a consuming read. */
+ * a consuming read never takes the child of a Map Cell. A function that is lent
+ * the binding may replace the child with NULL, a Nullable owner, while it works
+ * on the Map elsewhere. It puts a Map back before it returns, and nothing reads
+ * the Cell until then. */
 XR_FUNC XrtManagedStatus xrt_map_cell_external(XrtMapCell *, XrtExternalOwner *empty);
 XR_FUNC XrtManagedStatus xrt_map_cell_update_exclusive(XrtMapCell *,
     const XrtBackingTypes *, const XrtMapUpdate *, bool *removed);

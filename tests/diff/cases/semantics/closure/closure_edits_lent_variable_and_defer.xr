@@ -1,0 +1,35 @@
+// Deferred blocks, caught errors and early returns inside the function see the
+// variables that its closures share with the caller.
+enum Fault { Plain }
+fn once(f: fn()) { f() }
+fn risky(k: i64) throws(Fault) -> i64 {
+    if (k > 1) { throw Fault.Plain }
+    return k
+}
+fn outer(n: ref i64, m: ref f64, s: ref string, row: ref Array<i64>) -> i64 {
+    const add = fn() { n += 1; m += 0.5; s += "."; row.push(n) }
+    defer { add(); print("defer", n, m, s, row) }
+    for (k in 0..3) {
+        try {
+            n += risky(k)
+            once(add)
+        } catch (e) {
+            add()
+            print("inner", n)
+            s = "reset"
+            if (n > 5) { return n }
+        }
+    }
+    row = [n]
+    once(add)
+    return -1
+}
+fn t() {
+    var n = 0
+    var m = 0.0
+    var s = "s"
+    var row: Array<i64> = []
+    print(outer(ref n, ref m, ref s, ref row), n, m, s, row)
+    print(outer(ref n, ref m, ref s, ref row), n, m, s, row)
+}
+t()

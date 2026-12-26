@@ -1,4 +1,4 @@
-// The closure would keep a binding that ends with the moved value.
+// The closure reads what the caller lent, after the function changed it.
 struct Point { x: i64 }
 
 fn step(p: ref Point) -> i64 {

@@ -1,0 +1,15 @@
+// Spec §2.13 N-11.4: another closure writes the captured name, so nothing is
+// known of it here.
+fn main() {
+    var n: i64? = 1
+    const clear = fn() { n = null }
+    const show = fn() {
+        if (n != null) {
+            clear()
+            print(n + 1)
+        }
+    }
+    show()
+}
+
+main()

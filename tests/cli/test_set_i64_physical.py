@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix="xray-set-i64-") as temporary:
         native=execute([target])
         assert native.returncode==0 and native.stdout==expected and not native.stderr,(source,"native",native.returncode,native.stdout,native.stderr)
     rejected={
-        "captured.xr":"FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
+        "captured.xr":"captured variable of this type is not supported by LIR lowering yet",
     }
     for filename,diagnostic in rejected.items():
         source=fixtures/"unsupported"/filename

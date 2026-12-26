@@ -1,0 +1,17 @@
+// Spec §2.13 N-11.2: arguments run in the order they are written, also when a
+// type parameter makes the compiler read a later one first.
+fn clear(x: ref i64?) -> i64 {
+    x = null
+    return 0
+}
+
+fn second<T, U>(first: Array<T>, value: U) -> U { return value }
+
+fn main() {
+    var n: i64? = 1
+    if (n != null) {
+        print(second([clear(ref n)], n + 1))
+    }
+}
+
+main()

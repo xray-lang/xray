@@ -85,8 +85,7 @@ def run_refusal(args, source, message):
             assert message in result.stderr, (folder, label, result.stderr)
     if paranoid:
         groups = {"sum-no-carrier": "lir_sum_carrier_gate",
-                  "recursive-array-class-backedge": "lir_recursive_array_class_backedge",
-                  "value-ref-capture-reject": "lir_value_ref_capture_reject"}
+                  "recursive-array-class-backedge": "lir_recursive_array_class_backedge"}
         key = groups[source.stem] + "/" + source.stem
         require_refusal(args.vm_driver, key, source, message, results, (generated,), text_mode=True)
     assert not generated.exists(), (folder, "refused program published C")

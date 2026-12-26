@@ -1,0 +1,177 @@
+// A closure can read and write what its function was lent with `ref`. The
+// caller finds every change when the call is over.
+var total = 100
+var step = 5
+
+fn once(call: fn()) { call() }
+
+fn count(n: ref i64) {
+    const add = fn() { n += 1 }
+    add()
+}
+
+fn show(n: ref i64) {
+    const print_it = fn() { print("n is", n) }
+    print_it()
+    once(print_it)
+}
+
+fn forward(n: ref i64) {
+    const add = fn() { n += 2 }
+    once(add)
+    n *= 10
+    once(add)
+}
+
+fn increase(n: ref i64) { n += 1 }
+
+fn lend_again(n: ref i64) {
+    const add = fn() {
+        increase(ref n)
+        n += 10
+    }
+    add()
+    increase(ref n)
+    add()
+    count(ref n)
+}
+
+fn nested(n: ref i64) -> i64 {
+    const outer = fn() {
+        const inner = fn() { n += 3 }
+        inner()
+        n *= 2
+        once(inner)
+    }
+    outer()
+    return n * 100
+}
+
+fn steps(n: ref i64, limit: i64) -> bool {
+    const add = fn() { n += step }
+    while (n <= limit) {
+        add()
+        if (n == 15) { return false }
+    }
+    return true
+}
+
+fn recursive(n: ref i64, depth: i64) {
+    const add = fn() { n += depth }
+    add()
+    if (depth > 0) { recursive(ref n, depth - 1) }
+    add()
+}
+
+fn exchange(a: ref i64, b: ref i64, c: ref f64) {
+    const turn = fn() {
+        const kept = a
+        a = b
+        b = kept
+        c = -c
+    }
+    turn()
+    b += 1
+    once(turn)
+    turn()
+}
+
+fn choose(n: ref i64, twice: bool) {
+    const one = fn() { n += 1 }
+    const two = fn() { n += 2 }
+    const chosen = twice ? two : one
+    chosen()
+    once(chosen)
+}
+
+class Counter {
+    hits: i64
+    init() { this.hits = 7 }
+    count() { count(ref this.hits) }
+}
+
+fn flags(on: ref bool, small: ref u8, wide: ref u64, half: ref f32, real: ref f64, letter: ref rune) {
+    const change = fn() {
+        on = !on
+        small += 240
+        wide += 1
+        half /= 2
+        real *= 1.5
+        letter = 'z'
+    }
+    change()
+}
+
+fn narrow(a: ref i8, b: ref i16, c: ref i32, d: ref u16, e: ref u32) {
+    const change = fn() {
+        a -= 1
+        b -= 1
+        c -= 1
+        d -= 1
+        e -= 1
+    }
+    change()
+    once(change)
+}
+
+fn numbers() {
+    var n = 0
+    count(ref n)
+    count(ref n)
+    show(ref n)
+    forward(ref n)
+    print("forward", n)
+    lend_again(ref n)
+    print("lent again", n)
+    n = 1
+    print("nested", nested(ref n), n)
+    n = 0
+    print("steps", steps(ref n, 100), n)
+    print("steps", steps(ref n, 30), n)
+    n = 0
+    recursive(ref n, 3)
+    print("recursive", n)
+    var other = 40
+    var real = 2.5
+    exchange(ref n, ref other, ref real)
+    print("exchange", n, other, real)
+    choose(ref n, true)
+    choose(ref n, false)
+    print("choose", n)
+}
+
+fn places() {
+    count(ref total)
+    forward(ref total)
+    print("module", total)
+    const counter = Counter()
+    counter.count()
+    count(ref counter.hits)
+    print("field", counter.hits)
+    var row = [1, 2, 3]
+    count(ref row[1])
+    forward(ref row[2])
+    print("element", row)
+}
+
+fn types() {
+    var on = false
+    var small: u8 = 10
+    var wide: u64 = 9007199254740993
+    var half: f32 = 5.0
+    var real = 3.0
+    var letter = 'a'
+    flags(ref on, ref small, ref wide, ref half, ref real, ref letter)
+    print(on, small, wide, half, real, letter)
+    var a: i8 = -126
+    var b: i16 = 0
+    var c: i32 = 5
+    var d: u16 = 65535
+    var e: u32 = 2
+    narrow(ref a, ref b, ref c, ref d, ref e)
+    print(a, b, c, d, e)
+}
+
+numbers()
+places()
+types()

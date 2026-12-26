@@ -1,0 +1,110 @@
+// A call of a captured function that writes no captured function leaves all of
+// them as they were, so the closure can call one again, and so can its caller.
+
+fn leaf(x: i64) {}
+
+fn again() {
+    var sum = 0
+    var slot = leaf
+    slot = fn(y: i64) { sum += y }
+    const c = fn(x: i64) {
+        slot(x)
+        slot(x * 10)
+    }
+    c(1)
+    c(2)
+    print(sum)
+}
+
+fn looping() {
+    var sum = 0
+    var slot = leaf
+    slot = fn(y: i64) { sum += y }
+    const up = fn(n: i64) {
+        for (i in 0..n) { slot(i) }
+    }
+    up(4)
+    print(sum)
+    for (i in 0..3) { up(i) }
+    print(sum)
+    const down = fn(n: i64) {
+        var i = n
+        while (i > 0) {
+            print("down", i)
+            slot(i)
+            i -= 1
+        }
+    }
+    down(2)
+    print(sum)
+}
+
+fn two() {
+    var ones = 0
+    var tens = 0
+    var a = leaf
+    var b = leaf
+    a = fn(y: i64) { ones += y }
+    b = fn(y: i64) { tens += 10 * y }
+    const c = fn(x: i64) {
+        a(x)
+        b(x)
+        a(x)
+    }
+    c(1)
+    c(2)
+    print(ones, tens)
+}
+
+fn replaced() {
+    var sum = 0
+    var slot = leaf
+    const c = fn(x: i64) {
+        print("run", x)
+        slot(x)
+    }
+    c(1)
+    slot = fn(y: i64) { sum += y }
+    c(2)
+    c(3)
+    slot = fn(y: i64) { sum -= y }
+    c(4)
+    print(sum)
+}
+
+fn results() {
+    var seen = 0
+    var pick = fn(x: i64) -> i64 { return x }
+    pick = fn(x: i64) -> i64 {
+        seen += 1
+        return x * seen
+    }
+    const c = fn(x: i64) -> i64 {
+        const first = pick(x)
+        return first + pick(x)
+    }
+    print(c(5))
+    print(c(5))
+}
+
+fn three_times(f: fn(i64)) {
+    for (i in 0..3) { f(i) }
+}
+
+fn handed() {
+    var sum = 0
+    var slot = leaf
+    slot = fn(y: i64) { sum += y }
+    three_times(fn(x: i64) {
+        const more = x + 1
+        slot(more)
+    })
+    print(sum)
+}
+
+again()
+looping()
+two()
+replaced()
+results()
+handed()

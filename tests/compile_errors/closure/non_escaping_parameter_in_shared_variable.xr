@@ -1,0 +1,11 @@
+// A callback may replace the function that a captured variable holds, so after
+// the call the variable may hold the borrowed one.
+fn show(x: i64) { print(x) }
+fn retain(f: escaping fn(i64)) { f(3) }
+fn run(f: fn(i64)) { f(1) }
+fn outer(callback: fn(i64)) {
+    var slot = show
+    run(fn(x: i64) { slot = callback })
+    retain(slot)
+}
+outer(show)

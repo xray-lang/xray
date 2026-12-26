@@ -1,0 +1,2 @@
+--> 10:26 E0383
+borrowed closure capture cannot escape through an escaping parameter

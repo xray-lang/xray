@@ -1,0 +1,17 @@
+// Spec §2.13 N-11.4: the closure around this one writes the captured name, and
+// it runs once more while this one waits for `back`.
+fn main() {
+    var n: i64? = 1
+    const outer = fn(depth: i64, back: fn(i64)) {
+        const show = fn() {
+            if (n != null) {
+                back(depth - 1)
+                print(n + 1)
+            }
+        }
+        if (depth == 0) { n = null } else { show() }
+    }
+    outer(1, fn(depth: i64) { outer(depth, fn(rest: i64) { print(rest) }) })
+}
+
+main()

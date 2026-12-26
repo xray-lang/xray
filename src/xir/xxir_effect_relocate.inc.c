@@ -304,6 +304,8 @@ static XrXirStatus effect_relocation_edges(EffectRelocation *relocation) {
     }
     for (uint32_t b = 0; b < roots->bindings; ++b)
         roots->binding[b].source = effect_relocation_node(relocation, roots->binding[b].source);
+    for (uint32_t w = 0; w < roots->captured_writes; ++w)
+        roots->captured_write[w].source = effect_relocation_node(relocation, roots->captured_write[w].source);
     for (uint32_t e = 0; e < roots->elements; ++e)
         roots->element[e].source = effect_relocation_node(relocation, roots->element[e].source);
     for (uint32_t a = 0; a < roots->arguments; ++a)

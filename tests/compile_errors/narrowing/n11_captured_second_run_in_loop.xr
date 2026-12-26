@@ -1,0 +1,20 @@
+// Spec §2.13 N-11.4: the call stands behind the read, but the next turn of the
+// loop reads the captured name after it.
+fn main() {
+    var n: i64? = 1
+    fn show(depth: i64) {
+        if (depth == 0) {
+            n = null
+            return
+        }
+        if (n != null) {
+            for (turn in 0..2) {
+                print(turn, n + 1)
+                show(depth - 1)
+            }
+        }
+    }
+    show(1)
+}
+
+main()

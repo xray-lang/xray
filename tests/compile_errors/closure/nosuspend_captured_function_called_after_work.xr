@@ -1,0 +1,14 @@
+// The closure works first, and the function that it then runs may suspend.
+import time
+fn quiet() {}
+fn pausing() { time.sleep(1) }
+nosuspend fn outer() {
+    var slot = quiet
+    slot = pausing
+    const call = fn() {
+        print("work")
+        slot()
+    }
+    call()
+}
+outer()

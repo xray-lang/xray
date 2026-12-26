@@ -1,0 +1,64 @@
+// A call that throws keeps what the closure changed before: the caller finds it
+// behind the `catch`.
+enum Fault { Plain, Large { size: f64 } }
+
+struct Label { text: string }
+
+fn once(call: fn()) { call() }
+
+fn fail(n: ref f64, s: ref Label, limit: f64) throws(Fault) {
+    const add = fn() {
+        n += 1.0
+        s.text += "+"
+    }
+    add()
+    if (n > limit) { throw Fault.Large { size: n } }
+    once(add)
+    if (n == limit) { throw Fault.Plain }
+    s.text += "."
+}
+
+fn fail_value(n: ref f64, row: ref Array<i64>, limit: f64) throws(Fault) -> i64 {
+    const add = fn() {
+        n += 1.0
+        row.push(len(row))
+    }
+    add()
+    if (n > limit) { throw Fault.Plain }
+    once(add)
+    return len(row) * 10
+}
+
+fn lent() {
+    var n = 0.0
+    var s = Label{text: "s"}
+    for (k in 0..3) {
+        try {
+            fail(ref n, ref s, 4.0)
+            print("kept", k, n, s.text)
+        } catch (e) { print("caught", k, n, s.text) }
+    }
+    n = 0.0
+    var row: Array<i64> = []
+    for (k in 0..2) {
+        try { print(fail_value(ref n, ref row, 2.0)) } catch (e) { print("value", k, n, row) }
+    }
+    var rest: i64? = null
+    try { drain(ref rest, [4, 5]) } catch (e) { print("rest", rest) }
+}
+
+fn drain(rest: ref i64?, row: Array<i64>) throws(Fault) {
+    var at = 0
+    const next = fn() {
+        rest = at < len(row) ? row[at] : null
+        at += 1
+    }
+    next()
+    while (rest != null) {
+        print("drain", rest)
+        next()
+    }
+    throw Fault.Plain
+}
+
+lent()

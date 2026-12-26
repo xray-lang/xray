@@ -1,0 +1,14 @@
+// The closure stores the captured function in a variable that a kept closure
+// reads, so it lives as long as that closure.
+var kept: Array<fn()> = []
+fn leaf() {}
+fn probe(callback: fn()) {
+    var slot: fn() = leaf
+    var other: fn() = leaf
+    const reads = fn() { slot() }
+    kept.push(fn() { other() })
+    const stores = fn() { other = reads }
+    stores()
+    slot = callback
+}
+probe(leaf)

@@ -1,0 +1,20 @@
+// The function that a stored closure left in the variable is passed on.
+import time
+fn leaf() -> i64 { return 1 }
+fn pausing() -> i64 {
+    time.sleep(1)
+    return 9
+}
+fn run(f: fn() -> i64) -> i64 { return f() }
+class Slot {
+    f: (nosuspend fn())?
+    init() { this.f = null }
+}
+nosuspend fn probe() -> i64 {
+    var last = leaf
+    const slot = Slot()
+    slot.f = fn() { last = pausing }
+    slot.f!()
+    return run(last)
+}
+print(probe())

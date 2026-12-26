@@ -1,0 +1,11 @@
+// The callback of one call leaves a function that suspends in the variable that
+// the next call receives.
+fn leaf() {}
+fn pausing() { Coro.yield() }
+fn run(f: fn()) { f() }
+nosuspend fn probe() {
+    var slot = leaf
+    run(fn() { slot = pausing })
+    run(slot)
+}
+probe()

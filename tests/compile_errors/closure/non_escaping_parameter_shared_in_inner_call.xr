@@ -1,0 +1,12 @@
+// The closure that writes the variable is handed on inside another closure.
+fn show(x: i64) { print(x) }
+fn retain(f: escaping fn(i64)) { f(3) }
+fn run(f: fn()) { f() }
+fn outer(callback: fn(i64)) {
+    var slot = show
+    const helper = fn() { slot = callback }
+    const again = fn() { run(helper) }
+    again()
+    retain(slot)
+}
+outer(show)

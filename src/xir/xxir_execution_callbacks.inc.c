@@ -19,9 +19,17 @@ typedef struct ExecutionCallbackVisit {
     ExecutionEntryIndex entries;
 } ExecutionCallbackVisit;
 
-static bool execution_callback_scalar(XrXirType type) {
-    return xr_xir_type_is_integer(type) || type == XR_XIR_UNIT || type == XR_XIR_BOOL || type == XR_XIR_RUNE ||
-        type == XR_XIR_F32 || type == XR_XIR_F64 || type == XR_XIR_STRING;
+/* Whether nothing is unknown about what the captured variable NODE holds when a
+ * callback runs. The run also counts as a passed run, which names every function
+ * that such a variable may hold. Any other value counts as storable if every
+ * write to the variable had to be. */
+static bool execution_callback_contents(const EffectCheckedRoots *roots, uint32_t node) {
+    const EffectCheckFunction *function = &roots->function[roots->node[node].function];
+    const EffectCheckFunction *declaration = &roots->function[function->declaration];
+    const XrXirTypes *types = xir_execution_types(roots);
+    /* The declared type decides for each instance of a generic function. */
+    XrXirType payload = roots->node[declaration->first + node - function->first].payload;
+    return xr_xir_callable_signature(types, payload) || xir_type_written_storable(types, payload);
 }
 
 /* A value that a call returned, or that a field, an element or a written place
@@ -87,14 +95,9 @@ static XrXirStatus execution_callback_capture(void *context, const XirExecutionS
     const EffectCheckCall *binding = &run->owner->call[capture->index];
     for (uint32_t p = 0; p < binding->count; ++p) {
         uint32_t node = run->owner->argument[binding->first + p];
-        if (!run->owner->node[node].cell) continue;
-        /* Primitive contents keep fixed callable and lifetime properties.
-         * Their captured Cell identity still carries its invocation loan. */
-        XrXirType payload = run->owner->node[node].payload;
-        if (xr_xir_type_is_array(xir_execution_types(run->owner), payload))
-            payload = xr_xir_array_element(xir_execution_types(run->owner), payload);
-        if (execution_callback_scalar(payload)) continue;
-        entry.remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
+        /* The Cell itself still carries its invocation loan. */
+        if (run->owner->node[node].cell && !execution_callback_contents(run->owner, node))
+            entry.remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
     }
     entry.unresolved = false;
     return run->visit(run->context, &entry);

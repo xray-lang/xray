@@ -1,0 +1,14 @@
+class Node {
+    name: string
+    init(name: string) { this.name = name }
+}
+fn rename(node: ref Node) {
+    const swap = fn() { node = Node("b") }
+    swap()
+}
+fn main() {
+    var node = Node("a")
+    rename(ref node)
+    print(node.name)
+}
+main()

@@ -1,0 +1,14 @@
+// The first argument moves the function to a variable, and the second one keeps
+// what that variable holds.
+var kept: Array<fn()> = []
+fn leaf() {}
+fn both(f: fn(), g: fn()) { f(); g(); f() }
+fn retain(f: escaping fn()) { kept.push(f) }
+fn probe(callback: fn()) {
+    var slot: fn() = leaf
+    var other: fn() = leaf
+    const reads = fn() { slot() }
+    both(fn() { other = reads }, fn() { retain(other) })
+    slot = callback
+}
+probe(leaf)

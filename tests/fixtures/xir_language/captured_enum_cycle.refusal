@@ -1,0 +1,1 @@
+captured_enum_cycle.xr:6:11: captured variable that a function value in it could keep alive is not supported by LIR lowering yet

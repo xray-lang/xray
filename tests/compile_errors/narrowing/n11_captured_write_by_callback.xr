@@ -1,0 +1,14 @@
+// Spec §2.13 N-11.4: the function that writes the captured name arrives as an
+// argument, so no name here says what the call runs.
+fn main() {
+    var n: i64? = 1
+    const show = fn(step: fn()) {
+        if (n != null) {
+            step()
+            print(n + 1)
+        }
+    }
+    show(fn() { n = null })
+}
+
+main()

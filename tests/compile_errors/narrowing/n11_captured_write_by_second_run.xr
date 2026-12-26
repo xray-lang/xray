@@ -1,0 +1,18 @@
+// Spec §2.13 N-11.4: only this function writes the captured name, but the call
+// runs the function once more.
+fn main() {
+    var n: i64? = 1
+    fn show(depth: i64) {
+        if (depth == 0) {
+            n = null
+            return
+        }
+        if (n != null) {
+            show(depth - 1)
+            print(n + 1)
+        }
+    }
+    show(1)
+}
+
+main()

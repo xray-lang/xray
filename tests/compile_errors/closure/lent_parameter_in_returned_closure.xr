@@ -1,0 +1,6 @@
+// A closure that names what a caller lent cannot outlive the call.
+fn counter(n: ref i64) -> fn() {
+    return fn() { n += 1 }
+}
+var total = 0
+counter(ref total)()

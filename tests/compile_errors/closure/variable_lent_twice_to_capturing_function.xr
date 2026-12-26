@@ -1,0 +1,14 @@
+// One variable cannot be lent for two parameters of one call.
+fn outer(a: ref i64, b: ref i64) {
+    const add = fn() {
+        a += 1
+        b *= 2
+    }
+    add()
+}
+fn run() {
+    var total = 1
+    outer(ref total, ref total)
+    print(total)
+}
+run()
