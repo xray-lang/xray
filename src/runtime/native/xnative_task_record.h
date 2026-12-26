@@ -111,6 +111,10 @@ typedef struct XrtTaskCold {
  * links, wakeup word and continuation, and the site that diagnostics name.
  * The rest is made on first use, in its cold block. */
 struct XrtTask {
+    /* Its count numbers the language handles, always in the shared band, and
+     * is zero while the record is free. A slab writes the Ops once, before any
+     * thread can name the record. */
+    XrtManagedHeader header;
     /* A promise changes it under the scheduler lock; a task's runner changes
      * it without, and so do the wakeups that queue it. A walk of the slabs
      * reads it at any time, so a reused record keeps it; everything after it
@@ -134,12 +138,10 @@ struct XrtTask {
         /* A promise never parks, so its private registration takes the
          * place of the park revocation. Resolution consumes the revoke
          * context before publishing an outcome. */
-        struct {
-            XrtTaskFrameDrop revoke;
-            union { void *context; bool timeout_expired; };
-        } promise;
+        struct { XrtTaskFrameDrop revoke; void *context; } promise;
     };
-    XrtTask *foreign_release_next;
+    /* Links a record whose last handle is gone until a thread retires it. */
+    XrtTask *release_next;
     /* The task's held channel waiter, made by its first blocking i64
      * operation and kept until the record is destroyed. */
     void *held;
@@ -159,10 +161,10 @@ struct XrtTask {
     /* entered tells which is live: the entry until the first step ends,
      * the step after. A promise and a root continuation are born entered. */
     union { XrtTaskStep step; TaskEntry entry; };
-    /* Language handles. The task's references are its pins, one while any
-     * handle remains and one until its run finishes; whoever drops the last
-     * reference retires it, so the record is destroyed exactly once. */
-    _Atomic(uint32_t) owners, refs;
+    /* The task's references are its pins, one while any handle remains and
+     * one until its run finishes; whoever drops the last reference retires it,
+     * so the record is destroyed exactly once. */
+    _Atomic(uint32_t) refs;
     uint32_t cancel_source, source_id, worker_id;
     uint16_t name_length, argument_count;
     _Atomic(bool) started;
@@ -205,6 +207,8 @@ struct XrtTask {
     /* A step ended with failures in flight (see XrtExec): they wait,
      * parked by the record's address, for its next step. */
     bool cleanup_parked;
+    /* The last handle is gone, and its reference has been given back. */
+    bool handles_gone;
 };
 /* Every record has the same size, so any free record serves any task. */
 #define XRT_TASK_RECORD_BYTES sizeof(XrtTask)

@@ -29,9 +29,9 @@
 #include "xlir_ownership.h"
 #include "xlir_slice_facts.h"
 
-enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5, XR_LIR_ARRAY_TASK_FAMILIES = 3,
+enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5,
     /* These families have catalog rows only in a module that uses them. */
-    XR_LIR_ARRAY_REQUESTED_FAMILIES = 8, XR_LIR_ARRAY_FIRST_REQUESTED = XR_LIR_ARRAY_VALUE_FAMILIES + XR_LIR_ARRAY_TASK_FAMILIES,
+    XR_LIR_ARRAY_REQUESTED_FAMILIES = 8, XR_LIR_ARRAY_FIRST_REQUESTED = XR_LIR_ARRAY_VALUE_FAMILIES,
     XR_LIR_ARRAY_FAMILY_COUNT = XR_LIR_ARRAY_FIRST_REQUESTED + XR_LIR_ARRAY_REQUESTED_FAMILIES };
 /* One row per family for NEW..REPEAT, SET/PUSH, DISPLAY, CAPACITY/RESERVE and
  * WITH_CAPACITY, plus the U8 COPY_STRING_BYTES and REPEAT_BYTES rows and
@@ -85,7 +85,6 @@ typedef struct XrLirFunctionData {
     char *name;
     size_t name_length;
     XrLirType *parameter_types;
-    XrLirType *task_parameter_errors;
     uint32_t *parameters;
     uint32_t parameter_count;
     XrLirType result;
@@ -196,12 +195,11 @@ struct XrLirModule {
     uint32_t intrinsic_count;
     XrLirArrayIntrinsic *array_intrinsics;
     uint32_t inline_array_count;
-    uint32_t array_operations[XR_LIR_ARRAY_FAMILY_COUNT][XR_LIR_ARRAY_OP_TASK_ALL_I64];
+    uint32_t array_operations[XR_LIR_ARRAY_FAMILY_COUNT][XR_LIR_ARRAY_OP_WITH_CAPACITY];
     uint32_t array_ref_operations[XR_LIR_ARRAY_FAMILY_COUNT][2];
     uint32_t array_u8_append_bytes[2], array_u8_repeat_bytes[2]; /* Cell and reference receivers. */
     uint32_t array_string_vacate;
     bool requested_arrays[XR_LIR_ARRAY_REQUESTED_FAMILIES], needs_string_vacate;
-    bool task_array_families[XR_LIR_ARRAY_TASK_FAMILIES];
     XrLirStatus failure;
     XrLirDiagnostic failure_diagnostic;
     char *failure_path;
@@ -265,13 +263,6 @@ XR_FUNC bool xr_lir_internal_lends(const XrLirModule *, const XrLirInstructionVi
 /* Every part is taken apart in its block before its value can change. */
 XR_FUNC XrLirStatus xr_lir_internal_parts_verify(const XrLirModule *, const XrLirFunctionData *, uint32_t function,
     XrLirDiagnostic *);
-XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *, XrLirType);
-XR_FUNC bool xr_lir_timeout_union(const XrLirModule *, XrLirType, uint32_t *business_arm);
-/* Whether a TASK_TIMEOUT hands over an I64 value. Its typed form instead takes
- * the error of the one GO that made its task. */
-XR_FUNC bool xr_lir_timeout_value(const XrLirModule *, const XrLirInstructionView *);
-XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *, const XrLirFunctionData *,
-    const XrLirInstructionView *, uint32_t *business_arm);
 
 /* Whether a call_native names a registry entry with managed values and matches its types. */
 XrLirType xr_lir_internal_native_result_element(const XrLirInstructionView *);
@@ -285,7 +276,7 @@ static inline bool xr_lir_internal_suspend_point(XrLirOp op) {
         op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR || op == XR_LIR_CHANNEL_SEND_TIMEOUT ||
         op == XR_LIR_CHANNEL_RECV_TIMEOUT || op == XR_LIR_SLEEP ||
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
-        xr_lir_task_timeout(op);
+        op == XR_LIR_TASK_TIMEOUT;
 }
 static inline bool xr_lir_internal_suspends(const XrLirInstructionView *v) {
     const XrNativeEntry *native = v->op == XR_LIR_CALL_NATIVE ? xr_native_entry((uint32_t)v->bits) : NULL;
@@ -316,37 +307,6 @@ static inline bool xr_lir_internal_cell_fills(const XrLirFunctionData *f, const 
 static inline bool xr_lir_internal_cell_release(XrLirOp op) {
     return op == XR_LIR_ARRAY_CELL_DROP || op == XR_LIR_MAP_CELL_DROP ||
         op == XR_LIR_STRING_CELL_DROP || op == XR_LIR_VALUE_CELL_DROP;
-}
-/* A task parameter borrows its caller's owner, or the spawn arguments that
- * retain the handle for a worker, for the whole activation. */
-static inline bool xr_lir_internal_task_borrowed(const XrLirValueData *value) {
-    return value->parameter && !value->block && xr_lir_task_handle(value->type);
-}
-static inline XrLirType xr_lir_internal_task_parameter_error(const XrLirFunctionData *f, uint32_t p) {
-    return f->task_parameter_errors ? f->task_parameter_errors[p] : XR_LIR_TYPE_INVALID;
-}
-static inline bool xr_lir_internal_task_parameters_valid(const XrLirModule *m,
-    const XrLirType *types, const XrLirType *errors, uint32_t count, bool direct) {
-    if (!errors) return true;
-    if (!direct) return false;
-    bool typed = false;
-    for (uint32_t p = 0; p < count; ++p) {
-        if (!errors[p]) continue;
-        if (types[p] != XR_LIR_TASK_I64 || !xr_lir_fieldless_error(m, errors[p], NULL)) return false;
-        typed = true;
-    }
-    return typed;
-}
-/* A local go names its worker. A borrowed formal carries the exact error
- * checked at every direct call to its function. */
-static inline XrLirType xr_lir_internal_task_error(const XrLirModule *m,
-    const XrLirFunctionData *f, uint32_t handle) {
-    if (handle && handle <= f->value_count && xr_lir_internal_task_borrowed(&f->values[handle - 1]))
-        return xr_lir_internal_task_parameter_error(f, f->values[handle - 1].instruction);
-    const XrLirInstructionView *spawn = xr_lir_internal_value_definition(f, handle);
-    if (!m || !spawn || (spawn->op != XR_LIR_GO && spawn->op != XR_LIR_SCOPED_GO) ||
-        !spawn->callee || spawn->callee > m->function_count) return XR_LIR_TYPE_INVALID;
-    return m->functions[spawn->callee - 1].error;
 }
 /* Constant branches have one executable edge. Return UINT32_MAX for
  * terminators whose successor is not known from the verified instruction. */
@@ -535,7 +495,7 @@ static inline bool xr_lir_array_of_rows(const XrLirModule *m, XrLirType element)
 }
 /* The one answer to what a payload of an enum, a field of a struct or a
  * field of a class keeps. */
-XR_FUNC bool xr_lir_record_field_type(const XrLirModule *, const XrLirRecordField *, bool class_payload);
+XR_FUNC bool xr_lir_record_field_type(const XrLirModule *, const XrLirRecordField *);
 /* The caller consumes Checked's allocation-cycle result before admitting this shape. */
 XR_FUNC bool xr_lir_scoped_class_ref_target(const XrLirModule *, const XrLirFunctionData *);
 XR_FUNC XrLirStatus xr_lir_internal_class_type(XrLirModule *, XrLirType payload, XrLirType parent, XrLirType *);
@@ -543,12 +503,12 @@ XR_FUNC XrLirStatus xr_lir_internal_named_class_type(XrLirModule *, const XrLirR
     const XrLirRecordField *, uint32_t count, XrLirType parent, XrLirType *);
 XR_FUNC uint32_t xr_lir_internal_array_family(XrLirType);
 static inline bool xr_lir_internal_array_type(XrLirType type) {
-    return type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF || type == XR_LIR_TASK_ARRAY;
+    return type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF;
 }
 /* These operations have one intrinsic row. Its receiver is the place of the
  * Array, so a Cell and a borrowed Array name the same row. */
 static inline bool xr_lir_array_shared_row(const XrLirModule *m, XrLirType element, XrLirArrayOperation operation) {
-    return operation == XR_LIR_ARRAY_OP_VACATE || xr_lir_inline_array_ordinal(m, element) || xr_lir_task_handle(element);
+    return operation == XR_LIR_ARRAY_OP_VACATE || xr_lir_inline_array_ordinal(m, element);
 }
 static inline bool xr_lir_internal_array_carrier(const XrLirModule *m, XrLirType type, XrLirType element) {
     if (!xr_lir_internal_array_element(m, element)) return false;

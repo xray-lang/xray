@@ -35,10 +35,8 @@ typedef enum XrtValueKind {
     XRT_VALUE_SUM,
     XRT_VALUE_ARRAY_F64,
     XRT_VALUE_SENDER_I64, XRT_VALUE_RECEIVER_I64,
-    XRT_VALUE_ARRAY_TASK_I64, XRT_VALUE_ARRAY_TASK_UNIT,
     XRT_VALUE_SENDER_STRING, XRT_VALUE_RECEIVER_STRING,
     XRT_VALUE_ATOMIC_I64, XRT_VALUE_ATOMIC_BOOL, XRT_VALUE_ATOMIC_F64,
-    XRT_VALUE_ARRAY_TASK_STRING,
     XRT_VALUE_ERASED_ERROR,
     XRT_VALUE_ITERATOR_I64,
     XRT_VALUE_JSON_CONTAINER, /* An owning reference used only in the JSON sum. */
@@ -52,6 +50,10 @@ typedef enum XrtValueKind {
     XRT_VALUE_ARRAY_I8, XRT_VALUE_ARRAY_I16, XRT_VALUE_ARRAY_U16, XRT_VALUE_ARRAY_I32, XRT_VALUE_ARRAY_F32,
     /* The element names the value of a Map or the element of a Set. */
     XRT_VALUE_MAP, XRT_VALUE_SET,
+    /* A counted reference to a task. The element names the result, a UNIT row
+     * when there is none, and the key names the error, zero when it has none.
+     * Whoever waits for the task reads both here. */
+    XRT_VALUE_TASK,
     XRT_VALUE_KIND_COUNT
 } XrtValueKind;
 static inline int xrt_value_kind_is_iterator(XrtValueKind kind) {
@@ -89,10 +91,10 @@ static inline XrtValueKind xrt_value_channel_message(XrtValueKind kind) {
     if (kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING) return XRT_VALUE_STRING;
     return XRT_VALUE_KIND_COUNT;
 }
-/* One counted reference to an object of the runtime: an Atomic or an end of a
- * channel. Copies of it share that object. */
+/* One counted reference to an object of the runtime: an Atomic, an end of a
+ * channel or a task. Copies of it share that object. */
 static inline int xrt_value_kind_is_handle(XrtValueKind kind) {
-    return xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind);
+    return xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind) || kind == XRT_VALUE_TASK;
 }
 /* Mutability received from the Checked field for the admitted Class Array
  * path. A flag describes the field and leaves access to the checked operation. */
@@ -139,11 +141,8 @@ static inline int xrt_value_kind_is_compact_array(XrtValueKind kind) {
     return kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_RUNE ||
         (kind >= XRT_VALUE_ARRAY_I8 && kind <= XRT_VALUE_ARRAY_F32);
 }
-static inline int xrt_value_kind_is_task_array(XrtValueKind kind) {
-    return kind == XRT_VALUE_ARRAY_TASK_I64 || kind == XRT_VALUE_ARRAY_TASK_UNIT || kind == XRT_VALUE_ARRAY_TASK_STRING;
-}
 static inline int xrt_value_kind_is_array(XrtValueKind kind) {
-    return xrt_value_kind_is_scalar_array(kind) || xrt_value_kind_is_task_array(kind) || kind == XRT_VALUE_ARRAY_INLINE;
+    return xrt_value_kind_is_scalar_array(kind) || kind == XRT_VALUE_ARRAY_INLINE;
 }
 enum { XRT_VALUE_NO_SUSPEND = 1u, XRT_VALUE_C_ABI = 2u, XRT_VALUE_SENDABLE = 256u };
 /* Tuple and Nullable rows may carry a verified display closure. */
@@ -198,7 +197,7 @@ typedef struct XrtValueImageType {
     uint32_t nullable_element, result, flags, throws;
     size_t nullable_tag, nullable_payload;
     uint32_t entry_ordinal, entry_signature, element; /* Function elements name their typed error. */
-    uint32_t key; /* Map key. */
+    uint32_t key; /* Map key, or the error of a task. */
     uint32_t class_parent; /* Earlier concrete class row, zero for a root. */
     uint32_t class_storage; /* Governed host storage identity, zero for an ordinary class. */
     /* Tagged sum: tag bytes precede one overlapping variant payload. Variant

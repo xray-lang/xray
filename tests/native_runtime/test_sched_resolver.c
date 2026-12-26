@@ -67,7 +67,7 @@ static XrtTaskStep resolver_peer(void *context, uint32_t role, const int64_t *ar
     ResolverProbe *probe = context;
     XrtScheduler *s = xrt_execution_tasks();
     CHECK(!count && probe->waiter && xrt_sched_suspensions(s) == 1);
-    CHECK(xrt_park_phase(atomic_load_explicit(&probe->waiter->park, memory_order_acquire)) == XRT_PARK_PARKED);
+    CHECK(xrt_park_phase(atomic_load_explicit(&((const XrtTask *)probe->waiter)->park, memory_order_acquire)) == XRT_PARK_PARKED);
     xr_mutex_lock(&probe->lock);
     while (!probe->entered)
         CHECK(xr_cond_wait_for_ns(&probe->changed, &probe->lock, UINT64_C(10000000000)));

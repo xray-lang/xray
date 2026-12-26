@@ -11,29 +11,6 @@ static bool c_task_step(const LirC *c, uint32_t id) {
     return (c->seen[id - 1] & (LIR_C_TASK_BODY | LIR_C_TASK_FORWARD)) != 0;
 }
 
-static bool c_timeout_enum(const LirC *c, XrLirType type) {
-    return xr_lir_prelude_timeout(c->request->module,type);
-}
-
-/* Startup can encode the singleton error as a scalar status across the
- * native driver. The synchronous caller restores the full fieldless value. */
-static bool c_timeout_step_signature(const LirC *c, uint32_t id) {
-    const XrLirFunctionData *f = &c->request->module->functions[id - 1];
-    return f->result == XR_LIR_UNIT && c_timeout_enum(c,f->error) &&
-        (!f->parameter_count || (f->parameter_count == 1 && f->parameter_types[0] == XR_LIR_STATE));
-}
-
-static bool c_timeout_root_invoke(const LirC *c, uint32_t caller, uint32_t callee) {
-    const XrLirModule *module = c->request->module;
-    if (c_task_step(c,caller) || !c_task_step(c,callee) || !c_timeout_step_signature(c,callee) ||
-        (c->seen[callee - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) ||
-        (c->callable_used && c->callable_used[callee - 1])) return false;
-    /* A typed initializer can be invoked only by the startup entry. Its
-     * synchronous body therefore drives a nested step from the same root. */
-    return caller == c->request->entry.id ? module->functions[callee - 1].initializer_module != 0 :
-        module->functions[caller - 1].initializer_module != 0;
-}
-
 static bool c_compact_task(const LirC *c, uint32_t id) {
     return (c->seen[id - 1] & LIR_C_COMPACT_STEP) != 0;
 }
@@ -131,8 +108,8 @@ static bool c_task_points(const XrLirInstructionView *v) {
         op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_QUERY ||
         op == XR_LIR_THREAD_JOIN || op == XR_LIR_THREAD_DONE ||
         op == XR_LIR_TEST_DEADLINE ||
-        op == XR_LIR_TASK_RELEASE || op == XR_LIR_TASK_UNWIND_RELEASE ||
-        xr_lir_task_timeout(op);
+        op == XR_LIR_TASK_FIRST || op == XR_LIR_TASK_ALL ||
+        op == XR_LIR_TASK_TIMEOUT;
 }
 
 
@@ -207,7 +184,7 @@ static bool c_typed_class_step(const LirC *c, uint32_t function) {
     const XrLirModule *module = c->request->module;
     const XrLirFunctionData *f = &module->functions[function - 1];
     return (c->seen[function - 1] & LIR_C_TASK_BODY) &&
-        !(c->seen[function - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER | LIR_C_TIMEOUT_ROOT_STEP)) &&
+        !(c->seen[function - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) &&
         !(c->callable_used && c->callable_used[function - 1]) &&
         !f->closure.callable && !f->initializer_module && !f->generator &&
         xr_lir_worker_arguments(f->parameter_count, f->parameter_types) &&
@@ -227,7 +204,7 @@ static bool c_typed_pair_step(const LirC *c, uint32_t id) {
     const XrLirModule *module = c->request->module;
     const XrLirFunctionData *f = &module->functions[id - 1];
     return (c->seen[id - 1] & LIR_C_TASK_BODY) &&
-        !(c->seen[id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER | LIR_C_TIMEOUT_ROOT_STEP)) &&
+        !(c->seen[id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) &&
         !(c->callable_used && c->callable_used[id - 1]) && !f->closure.callable &&
         !f->generator && !f->consumed_parameter_count && f->parameter_count == 2 &&
         xr_lir_net_argument_storage(module,f->parameter_types[0]) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
@@ -278,7 +255,7 @@ static bool c_step_inline_result(const LirC *c, XrLirType type) {
 static bool c_private_direct_step(const LirC *c, uint32_t id) {
     const XrLirFunctionData *f = &c->request->module->functions[id - 1];
     return (c->seen[id - 1] & LIR_C_TASK_BODY) &&
-        !(c->seen[id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER | LIR_C_TIMEOUT_ROOT_STEP)) &&
+        !(c->seen[id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) &&
         !(c->callable_used && c->callable_used[id - 1]) && !f->closure.callable && !f->generator;
 }
 
@@ -379,9 +356,8 @@ static bool c_step_invoke_callee(const LirC *c, uint32_t callee) {
     return c_word_error_step(c, callee) || c_direct_payload_error_step(c, callee);
 }
 
-static bool c_step_invoke(const LirC *c, uint32_t caller, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_INVOKE && c_task_step(c, v->callee) &&
-        !((c->seen[v->callee - 1] & LIR_C_TIMEOUT_ROOT_STEP) && c_timeout_root_invoke(c, caller, v->callee));
+static bool c_step_invoke(const LirC *c, const XrLirInstructionView *v) {
+    return v->op == XR_LIR_INVOKE && c_task_step(c, v->callee);
 }
 
 static bool c_step_class_receiver(const LirC *, uint32_t function);
@@ -511,10 +487,6 @@ static void c_task_calls(LirC *c) {
                     if ((v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) && (v->bits & XR_LIR_GO_MAY_SUSPEND)) continue;
                     /* An Iterator drives its body synchronously; the creator never waits on it. */
                     if (v->op == XR_LIR_GENERATOR_NEW) continue;
-                    if (v->op == XR_LIR_INVOKE && c_timeout_root_invoke(c,id,v->callee)) {
-                        c->seen[v->callee - 1] |= LIR_C_TIMEOUT_ROOT_STEP;
-                        continue;
-                    }
                     if (v->op == XR_LIR_INVOKE && !c_step_invoke_callee(c, v->callee)) {
                         c->function = (XrLirFunction){c->request->module, id};
                         c->block = b + 1;
@@ -569,7 +541,7 @@ static void c_task_calls(LirC *c) {
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
                 if ((c->seen[id - 1] & LIR_C_TASK_BODY) && c_unit_step_site(c, f, v)) c->unit_step_callers = true;
-                if ((v->op != XR_LIR_CALL && !c_step_invoke(c, id, v)) || !c_task_step(c, v->callee) ||
+                if ((v->op != XR_LIR_CALL && !c_step_invoke(c, v)) || !c_task_step(c, v->callee) ||
                     !c_located(&v->source)) continue;
                 /* An owned Invoke already reserves its location at admission. */
                 if (v->op == XR_LIR_INVOKE && c_status_result_point(c, v->type)) continue;
@@ -588,7 +560,7 @@ static bool c_task_call_site(const LirC *c, const XrLirInstructionView *v) {
         const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
         return c_callable_can_step(c, f->values[v->operands[0] - 1].type);
     }
-    return (v->op == XR_LIR_CALL && c_task_step(c, v->callee)) || c_step_invoke(c, c->function.id, v);
+    return (v->op == XR_LIR_CALL && c_task_step(c, v->callee)) || c_step_invoke(c, v);
 }
 
 static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v) {
@@ -991,12 +963,12 @@ static bool c_task_kept_formal(LirC *c, uint32_t id) {
     if (!(c->seen[c->function.id - 1] & LIR_C_STEP_WORKER)) return false;
     const XrLirValueData *value = &c->request->module->functions[c->function.id - 1].values[id - 1];
     if (!value->parameter || value->block || c_task_consumed_formal(c, id)) return false;
-    if (xr_lir_task_handle(value->type)) return true;
     if (!c_task_borrowed_parameter(c, id)) return false;
     if (value->type == XR_LIR_ARRAY)
-        return value->array_element >= XR_LIR_TYPE_COUNT || xr_lir_task_handle(value->array_element) ||
+        return value->array_element >= XR_LIR_TYPE_COUNT ||
             xr_lir_channel_endpoint(c->request->module, value->array_element);
-    return xr_lir_channel_endpoint(c->request->module, value->type) || xr_lir_task_class_argument(c->request->module, value->type) ||
+    return xr_lir_channel_endpoint(c->request->module, value->type) ||
+        xr_lir_task_handle(c->request->module, value->type) || xr_lir_task_class_argument(c->request->module, value->type) ||
         xr_lir_hash_table_type(c->request->module, value->type);
 }
 static bool c_task_leaves(const XrLirBlockData *block, uint32_t instruction) {
@@ -1111,12 +1083,11 @@ static void c_task_frame(LirC *c) {
                 xr_lir_inline_ref_payload(c->request->module, f->parameter_types[p]))) && !c_task_local_class_ref(c, f->parameters[p]) &&
             !(direct_read && c_step_value_formal(c, f->parameter_types[p])) &&
             !c_task_callable_parameter(c, f->parameters[p]) && !xr_lir_internal_consumes(f, p) &&
-            !c_task_borrowed_parameter(c, f->parameters[p]) && !xr_lir_task_handle(f->parameter_types[p]) &&
+            !c_task_borrowed_parameter(c, f->parameters[p]) &&
             !(p + 1 == f->parameter_count && f->parameter_types[p] == XR_LIR_STATE)) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation parameter type"); return;
         }
-    if ((f->error && !(c->seen[c->function.id - 1] & LIR_C_TIMEOUT_ROOT_STEP) &&
-            !f->task_error_literal && !xr_lir_fieldless_error(c->request->module, f->error, NULL) &&
+    if ((f->error && !f->task_error_literal && !xr_lir_fieldless_error(c->request->module, f->error, NULL) &&
             !c_direct_payload_error_step(c, c->function.id)) ||
         (!xr_lir_task_continuation_result(f->result) &&
             !direct_result && !xr_lir_nullable_bytes(c->request->module, f->result) &&
@@ -1157,7 +1128,7 @@ static void c_task_frame(LirC *c) {
             if (v->op == XR_LIR_CALL_NATIVE && xr_lir_internal_suspends(v)) native_wait = true;
             if (v->op == XR_LIR_SLEEP)
                 sleep = true;
-            if (xr_lir_task_timeout(v->op)) timeout = true;
+            if (v->op == XR_LIR_TASK_TIMEOUT) timeout = true;
             result_calls |= c_direct_step_result_call(c, v) || c_indirect_placed_step(c, f, v);
             staged_calls |= c_step_staged_call(c, f, v);
             if (c_task_boundary(c, v)) ++epoch;
@@ -1229,8 +1200,7 @@ static void c_task_frame(LirC *c) {
         }
         /* A fieldless business error is just its tag. It may outlive a
          * suspending cleanup before the original throw is delivered. */
-        bool error_value = xr_lir_fieldless_error(c->request->module,type,NULL) ||
-            (!c->task_live[id].spilled && (c_timeout_enum(c,type) || xr_lir_timeout_union(c->request->module,type,NULL)));
+        bool error_value = xr_lir_fieldless_error(c->request->module,type,NULL);
         bool local_only = !c->task_live[id].spilled && definition &&
             (type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_STATE_REF ||
              plain_local || definition->op == XR_LIR_VALUE_REF_STATE);
@@ -1318,7 +1288,7 @@ static void c_task_frame(LirC *c) {
             !c_step_i64_pair(c->request->module,type) &&
             !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only && !static_callable &&
             !error_value && !state && !member && !managed_leaf && !active_ref && !entry_value && type != XR_LIR_TASK_GROUP &&
-            !xr_lir_task_handle(type) && !scalar && !inline_ref && !turn_cell && !local_view) {
+            !scalar && !inline_ref && !turn_cell && !local_view) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation with managed or borrowed local storage");
             return;
         }
@@ -1344,9 +1314,7 @@ static void c_task_frame(LirC *c) {
             const char *owner = c_task_parameter_owner(c, id);
             if (!owner) owner = "";
             c_format(c, "    if (frame->v%" PRIu32 "%s) xrt_managed_drop(frame->v%" PRIu32 "%s);\n", id, owner, id, owner);
-        } else if (xr_lir_task_handle(f->values[id - 1].type))
-            c_format(c, "    if (frame->v%" PRIu32 ") xrt_native_task_release(frame->v%" PRIu32 ", 0);\n", id, id);
-        else if (f->values[id - 1].type == XR_LIR_TASK_GROUP)
+        } else if (f->values[id - 1].type == XR_LIR_TASK_GROUP)
             c_format(c, "    xrt_native_scope_drop(frame->v%" PRIu32 ");\n", id);
     }
     if (native_wait) c_text(c, "    xrt_native_wait_drop(&frame->native);\n");
@@ -1424,8 +1392,7 @@ static const char *c_task_worker_prefix(const LirC *c, const XrLirFunctionView *
 }
 
 static const char *c_task_argument_member(XrLirType type) {
-    if (xr_lir_word_scalar(type)) return "scalar";
-    return xr_lir_task_handle(type) ? "task" : "managed";
+    return xr_lir_word_scalar(type) ? "scalar" : "managed";
 }
 
 /* An adopted argument leaves the task's record, which then has nothing left
@@ -1597,7 +1564,6 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, uint3
         case XR_LIR_I1: kind = "BOOL"; break;
         default:
             kind = xr_lir_task_word_argument(types[a]) ? "I64" : xr_lir_channel_scalar(sent) ? "SENDER_I64" : xr_lir_channel_scalar(received) ? "RECEIVER_I64" :
-                xr_lir_task_handle(types[a]) ? "TASK" :
                 xr_lir_shared_class(c->request->module, types[a]) ? "SHARED_CLASS" :
                 xr_lir_net_argument_storage(c->request->module, types[a]) == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ? "NET_LISTENER" :
                 xr_lir_net_argument_storage(c->request->module, types[a]) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ? "NET_CONN" : "MANAGED";
@@ -1610,19 +1576,6 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, uint3
         c_text(c, "}");
     }
     c_text(c, "}");
-}
-
-/* A task operand names its local, or the parameter it borrows. */
-typedef struct { char text[16]; } CTaskName;
-static CTaskName c_task_name(const LirC *c, uint32_t id) {
-    CTaskName name;
-    for (uint32_t p = 0; p < c->view.parameter_count; ++p)
-        if (c->view.parameters[p] == id) {
-            snprintf(name.text, sizeof(name.text), "p%" PRIu32, p);
-            return name;
-        }
-    snprintf(name.text, sizeof(name.text), "v%" PRIu32, id);
-    return name;
 }
 
 static void c_task_arguments(LirC *c, const XrLirInstructionView *v) {
@@ -1663,11 +1616,6 @@ static void c_task_save_result_target(LirC *c) {
             "        if (xrl_result_pending) *xrl_result_pending = &frame->result_out;\n");
 }
 
-static bool c_task_owned_handle(const LirC *c, uint32_t id) {
-    const XrLirValueData *v = &c->request->module->functions[c->function.id - 1].values[id - 1];
-    return v->type == XR_LIR_TASK_GROUP || (xr_lir_task_handle(v->type) && !xr_lir_internal_task_borrowed(v));
-}
-
 /* Assign first, then clear the old field before another capture can fail. */
 static void c_task_save_field(LirC *c, uint32_t id, const char *previous) {
     c_format(c, "        frame->v%" PRIu32 " = ", id);
@@ -1675,7 +1623,7 @@ static void c_task_save_field(LirC *c, uint32_t id, const char *previous) {
     else if (c_value_type(c, id) == XR_LIR_I64_CELL) c_format(c, "xrl_cell_%u", id);
     else c_value(c, id);
     c_text(c, ";\n");
-    if (previous && c_task_owned_handle(c, id))
+    if (previous && c_value_type(c, id) == XR_LIR_TASK_GROUP)
         c_format(c, "        if (%s) %s->v%" PRIu32 " = 0;\n", previous, previous, id);
 }
 
@@ -1699,7 +1647,7 @@ static void c_task_save_values(LirC *c, uint32_t site, const char *previous) {
                 c_format(c, "        frame->v%" PRIu32 ".f%u = xrt_managed_home_take(", id, end);
                 c_frame_owner(c, c->homes->values[id].first_owner + end); c_text(c, ");\n");
             }
-        } else if (c_task_parameter_owner(c, id) || xr_lir_internal_task_borrowed(&f->values[id - 1])) {
+        } else if (c_task_parameter_owner(c, id)) {
             c_task_save_field(c, id, NULL);
         } else if (c_task_owned_leaf(c, id)) {
             c_format(c, "        frame->v%" PRIu32 " = xrt_managed_home_take(", id);
@@ -1853,7 +1801,7 @@ static void c_task_frame_fields(LirC *c, const char *previous) {
                 c_value(c, id);
                 c_text(c, ".f1;\n");
             }
-        } else if (xr_lir_internal_task_borrowed(&f->values[id - 1]) || c_task_parameter_owner(c, id)) {
+        } else if (c_task_parameter_owner(c, id)) {
             c_task_save_field(c, id, NULL);
         } else if (!c_task_owned_leaf(c, id) && !c->task_live[id].parked_aggregate)
             c_task_save_field(c, id, previous);
@@ -1967,22 +1915,6 @@ static uint32_t c_task_frame_captures(LirC *c) {
     return captures;
 }
 
-static uint32_t c_task_handle_captures(LirC *c) {
-    const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
-    uint32_t tasks = 0;
-    for (uint32_t p = 0; p < body->parameter_count; ++p) {
-        uint32_t id = body->parameters[p];
-        if (!c_task_spilled(c, id, c->task_pc) || !xr_lir_internal_task_borrowed(&body->values[id - 1])) continue;
-        if (!tasks) c_text(c, "      const XrtTaskFrameCapture tasks[] = {\n");
-        ++tasks;
-        c_format(c, "        {frame->v%u, ", id);
-        c_value(c, id);
-        c_text(c, "},\n");
-    }
-    if (tasks) c_text(c, "      };\n");
-    return tasks;
-}
-
 /* The first wait that a value formal survives copies it into the frame, which
  * keeps the copy until it ends. The copies come before anything moves. */
 static bool c_task_copy_parameters(LirC *c) {
@@ -2005,11 +1937,10 @@ static bool c_task_copy_parameters(LirC *c) {
 /* From its second wait on, the frame holds every capture already and only the
  * managed frame moves. Longer lists leave the comparison to the runtime. */
 #define PARK_HELD_LIMIT 4u
-static void c_task_park_held(LirC *c, uint32_t captures, uint32_t tasks, bool managed) {
+static void c_task_park_held(LirC *c, uint32_t captures, bool managed) {
     const char *join = "";
     for (uint32_t i = 0; i < captures; ++i, join = " && ")
         c_format(c, "%scaptures[%u].previous == captures[%u].next", join, i, i);
-    for (uint32_t i = 0; i < tasks; ++i, join = " && ") c_format(c, "%stasks[%u].held", join, i);
     c_format(c, " ? %s :\n            ", managed ?
         "(xrl_frame ? xrt_managed_frame_park(xrl_root, xrl_frame, &frame->owned) : XRT_MANAGED_OK)" : "XRT_MANAGED_OK");
 }
@@ -2018,15 +1949,14 @@ static void c_task_park_held(LirC *c, uint32_t captures, uint32_t tasks, bool ma
  * park keeps all active homes and the previously published caller intact. */
 static void c_task_prepare_captures(LirC *c, uint32_t site, bool managed, const char *previous) {
     uint32_t captures = c_task_frame_captures(c);
-    uint32_t tasks = c_task_handle_captures(c);
     bool copies = c_task_copy_parameters(c);
     const char *before = copies ? "copy_status != XRT_MANAGED_OK ? copy_status : " : "";
-    if (captures || tasks) {
+    if (captures) {
         c_format(c, "        XrtManagedStatus capture_status = %s", before);
-        if (captures + tasks <= PARK_HELD_LIMIT) c_task_park_held(c, captures, tasks, managed);
-        c_format(c, "xrt_native_task_park_captures(%s, &(XrtTaskFrameCaptures){%s, %u, %s, %u});\n",
+        if (captures <= PARK_HELD_LIMIT) c_task_park_held(c, captures, managed);
+        c_format(c, "xrt_managed_frame_park_captures(%s, captures, %u);\n",
             managed ? "xrl_frame ? xrl_root : NULL, xrl_frame, xrl_frame ? &frame->owned : NULL" : "NULL, NULL, NULL",
-            captures ? "captures" : "NULL", captures, tasks ? "tasks" : "NULL", tasks);
+            captures);
     } else if (managed)
         c_format(c, "        XrtManagedStatus capture_status = %sxrl_frame ? "
             "xrt_managed_frame_park(xrl_root, xrl_frame, &frame->owned) : XRT_MANAGED_OK;\n", before);
@@ -2251,27 +2181,25 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         uint32_t member = xr_lir_scope_member_error(c->request->module,
             &c->request->module->functions[c->function.id - 1], v);
         if (member) c_format(c, "    xrt_native_scope_member_error(v%" PRIu32 ", %" PRIu32 ");\n", group, member);
+        c_values_ensure(c, site);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
         if (xr_lir_task_mixed_parameters(c->request->module, worker.operand_count,target->parameter_types)) {
-            c_format(c,"    v%" PRIu32 " = xrt_native_scope_submit%s_arguments(v%" PRIu32 ", xrl_mixed_start%" PRIu32 ", ",
-                v->result,affinity,group,v->callee);
+            c_format(c, "xrt_native_scope_submit%s_arguments(v%" PRIu32 ", xrl_mixed_start%" PRIu32 ", ",
+                affinity, group, v->callee);
             c_task_mixed_arguments(c, v, 1, worker.operand_count, target->parameter_types);
-            c_format(c,", %u, %u%s",worker.operand_count,site,mark);
-            c_task_name_arguments(c, v);
-            c_text(c, ");\n");
-            return;
-        }
-        if (xr_lir_spawn_facts(v) == XR_LIR_GO_SYNC && c_scalar_worker(target,false)) {
-            c_format(c, "    v%u = xrt_native_scope_submit_scalar(v%u, xrl_worker%u, ",
-                v->result, group, v->callee);
         } else {
-            c_format(c, "    v%" PRIu32 " = xrt_native_scope_submit%s(v%" PRIu32 ", ", v->result, affinity, group);
-            if (v->bits & XR_LIR_GO_MAY_SUSPEND) c_format(c, "0, xrl_start%" PRIu32 ", ", v->callee);
-            else c_format(c, "xrl_worker%" PRIu32 ", 0, ", v->callee);
+            if (xr_lir_spawn_facts(v) == XR_LIR_GO_SYNC && c_scalar_worker(target,false))
+                c_format(c, "xrt_native_scope_submit_scalar(v%" PRIu32 ", xrl_worker%" PRIu32 ", ", group, v->callee);
+            else {
+                c_format(c, "xrt_native_scope_submit%s(v%" PRIu32 ", ", affinity, group);
+                if (v->bits & XR_LIR_GO_MAY_SUSPEND) c_format(c, "0, xrl_start%" PRIu32 ", ", v->callee);
+                else c_format(c, "xrl_worker%" PRIu32 ", 0, ", v->callee);
+            }
+            c_task_arguments(c, &worker);
         }
-        c_task_arguments(c, &worker);
         c_format(c, ", %u, %u%s", worker.operand_count,site,mark);
         c_task_name_arguments(c, v);
-        c_text(c, ");\n");
+        c_text(c, "));\n");
         return;
     }
     ++c->task_pc;
@@ -2418,8 +2346,7 @@ static void c_task_payload_edge(LirC *c, const XrLirInstructionView *v, uint32_t
 /* Ends the group that V joins. It leaves through the error edge with the first
  * error of a member. */
 static void c_scope_end(LirC *c, const XrLirInstructionView *v, uint32_t site) {
-    uint32_t literal = xr_lir_received_error_literal(c->request->module,
-        &c->request->module->functions[c->function.id - 1], v);
+    uint32_t literal = xr_lir_received_error_literal(v);
     if (literal) c_task_payload_edge(c, v, literal, site);
     c_scope_finish(c, v->operands[0], "dependency", site);
     if (v->edge_count == 2 && !literal) c_task_error_edge(c, &v->edges[1], "dependency", site);
@@ -2459,7 +2386,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
         return;
     }
-    if (xr_lir_task_timeout(v->op)) {
+    if (v->op == XR_LIR_TASK_TIMEOUT) {
         ++c->task_pc;
         c_checkpoint(c, "    ", site);
         /* Register while homes still belong to the caller. A failed start
@@ -2470,14 +2397,15 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             "        XrtManagedStatus status = xrt_native_task_frame_allocate_checked(sizeof(*frame), &storage);\n");
         c_task_prepare_check(c, site, "");
         c_text(c, "        frame = storage; }\n");
-        c_format(c, "      XrtTaskHandle pending = xrt_native_task_timeout_start(%s, %s, %u, "
-            "fresh ? frame : NULL, xrt_native_task_frame_free);\n",
-            c_task_name(c,v->operands[0]).text, c_task_name(c,v->operands[1]).text, site);
+        c_text(c, "      XrtTaskHandle pending = xrt_native_task_timeout_start(");
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        c_value(c, v->operands[1]);
+        c_format(c, ", %u, fresh ? frame : NULL, xrt_native_task_frame_free);\n", site);
         c_text(c, "      if (!pending) { if (fresh) frame = NULL;\n");
         c_leave_pending(c, "        ");
         c_text(c, "      }\n");
         uint32_t captures = c_task_frame_captures(c);
-        uint32_t tasks = c_task_handle_captures(c);
         c_task_held_views(c, false);
         const char *cleanup = "xrt_native_task_unwind_release(pending, 0); "
             "if (fresh) { xrt_native_task_frame_free(frame); frame = NULL; }";
@@ -2486,13 +2414,12 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             c_task_prepare_check(c, site, cleanup);
             c_text(c, "      }\n");
         }
-        if (captures || tasks || c->task_parks_frame) {
-            if (captures || tasks) {
+        if (captures || c->task_parks_frame) {
+            if (captures) {
                 const char *homes = c->task_parks_frame ?
                     "xrl_frame ? xrl_root : NULL, xrl_frame, xrl_frame ? &frame->owned : NULL" : "NULL, NULL, NULL";
-                c_format(c, "      XrtManagedStatus status = xrt_native_task_park_captures(%s, "
-                    "&(XrtTaskFrameCaptures){%s, %u, %s, %u});\n",
-                    homes, captures ? "captures" : "NULL", captures, tasks ? "tasks" : "NULL", tasks);
+                c_format(c, "      XrtManagedStatus status = xrt_managed_frame_park_captures(%s, captures, %u);\n",
+                    homes, captures);
             } else c_text(c, "      XrtManagedStatus status = xrl_frame ? "
                 "xrt_managed_frame_park(xrl_root, xrl_frame, &frame->owned) : XRT_MANAGED_OK;\n");
             c_task_prepare_check(c, site, cleanup);
@@ -2506,48 +2433,11 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             c_step_resume_symbol(c),c->function.id,c->function.id,site);
         c_format(c,"xrl_resume%u: ;\n"
             "    { XrtTaskHandle timeout_wait = frame->timeout_wait; frame->timeout_wait = 0;\n",c->task_pc);
-        bool scalar = xr_lir_timeout_value(c->request->module, v);
-        bool typed = v->type != XR_LIR_I1 && !scalar;
-        uint32_t arm=0, variants=0;
-        if (typed) {
-            uint32_t field_count=0;
-            const XrLirRecordField *fields=NULL;
-            const XrLirModule *module=c->request->module;
-            const XrLirFunctionData *f=&module->functions[c->function.id-1];
-            if (!xr_lir_typed_timeout_shape(module,f,v,&arm) ||
-                xr_lir_aggregate_fields(module,v->type,&fields,&field_count)!=XR_LIR_OK) {
-                c_error(c,XR_LIR_C_INVALID_LIR,"typed timeout lost its error union receiver");
-                return;
-            }
-            const XrLirTypeData *bound=xr_lir_internal_constructed_data(module,fields[0].type);
-            const XrLirTypeData *member=xr_lir_internal_constructed_data(module,bound->fields[arm].type);
-            variants=member->variant_count;
-        }
-        if (scalar) c_format(c,"      int64_t timeout_value;\n"
-            "      uint8_t timeout_expired = xrt_native_task_timeout_i64_finish(timeout_wait, dependency, &timeout_value, %u);\n",site);
-        else if (typed) c_format(c,"      uint32_t task_error_ordinal;\n"
-            "      unsigned timeout_outcome = xrt_native_task_timeout_error_finish(timeout_wait, dependency, %u, &task_error_ordinal, %u);\n",variants,site);
-        else c_format(c,"      uint8_t timeout_expired = xrt_native_task_timeout_unit_finish(timeout_wait, dependency, %u);\n",site);
+        c_format(c,"      uint8_t timeout_expired = xrt_native_task_timeout_finish(timeout_wait, dependency, %u);\n",site);
         if (c->task_parks_frame) c_task_resume_homes(c);
         else c_task_restore_values(c,site);
         c_status_leave(c,"      ");
-        if (typed) {
-            c_text(c,"      "); c_value(c,v->result);
-            c_format(c," = (%s){0};\n      ",c_type(c,v->type)); c_value(c,v->result);
-            c_text(c,".f1 = timeout_outcome != XRT_TASK_TIMEOUT_VALUE;\n      "); c_value(c,v->result);
-            c_format(c,".f0.tag = timeout_outcome == XRT_TASK_TIMEOUT_EXPIRED ? %u : %u;\n",1-arm,arm);
-            if (variants > 1) {
-                unsigned width=variants <= 256 ? 8 : variants <= 65536 ? 16 : 32;
-                c_text(c,"      if (timeout_outcome == XRT_TASK_TIMEOUT_ERROR) "); c_value(c,v->result);
-                c_format(c,".f0.payload.variant%u.f0.tag = (uint%u_t)task_error_ordinal;\n",arm,width);
-            }
-            c_text(c,"    }\n");
-            return;
-        }
         c_text(c,"      "); c_value(c,v->result);
-        if (scalar) {
-            c_text(c,".f0 = timeout_value;\n      "); c_value(c,v->result); c_text(c,".f1");
-        }
         c_text(c," = timeout_expired; }\n");
         return;
     }
@@ -2580,24 +2470,38 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             (pinned ? " | XRT_TASK_SITE_BACKGROUND | XRT_TASK_SITE_PINNED" : " | XRT_TASK_SITE_BACKGROUND") :
             pinned ? " | XRT_TASK_SITE_PINNED" : "";
         const XrLirFunctionData *worker = &c->request->module->functions[v->callee - 1];
+        c_values_ensure(c, site);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
         if (xr_lir_task_mixed_parameters(c->request->module, v->operand_count, worker->parameter_types)) {
             const char *route = xr_lir_spawn_facts(v) == XR_LIR_GO_SYNC && c_scalar_worker(worker,true) ? "_atomic" : affinity;
-            c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s_arguments_status(xrl_mixed_start%" PRIu32 ", ",
-                v->result, route, v->callee);
+            c_format(c, "xrt_native_task_spawn%s_arguments_status(xrl_mixed_start%" PRIu32 ", ", route, v->callee);
             c_task_mixed_arguments(c, v, 0, v->operand_count, worker->parameter_types);
-            c_format(c, ", %" PRIu32 ", %" PRIu32 "%s", v->operand_count, site, mark);
-            c_task_name_arguments(c, v);
-            c_text(c, ");\n");
         } else {
             bool step = (v->bits & XR_LIR_GO_MAY_SUSPEND) != 0;
             const char *kind = step ? "_step" : !main && !pinned && c_scalar_worker(worker,false) ? "_scalar" : "";
-            c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s%s_status(%s%" PRIu32 ", ", v->result,
-                affinity, kind, step ? "xrl_start" : "xrl_worker", v->callee);
+            c_format(c, "xrt_native_task_spawn%s%s_status(%s%" PRIu32 ", ", affinity, kind,
+                step ? "xrl_start" : "xrl_worker", v->callee);
             c_task_arguments(c, v);
-            c_format(c, ", %" PRIu32 ", %" PRIu32 "%s", v->operand_count, site, mark);
-            c_task_name_arguments(c, v);
-            c_text(c, ");\n");
         }
+        c_format(c, ", %" PRIu32 ", %" PRIu32 "%s", v->operand_count, site, mark);
+        c_task_name_arguments(c, v);
+        c_text(c, "));\n");
+        return;
+    }
+    if (v->op == XR_LIR_TASK_FIRST || v->op == XR_LIR_TASK_ALL) {
+        c_values_ensure(c, site);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_text(c, v->op == XR_LIR_TASK_FIRST ? "xrt_native_task_first(" : "xrt_native_task_all(");
+        c_value(c, v->operands[0]);
+        if (v->op == XR_LIR_TASK_ALL) {
+            const XrtValuePlan *rows = NULL;
+            uint32_t id = 0;
+            if (xr_lir_value_layouts_lookup(c->value_layouts, (XrLirValueLayoutKey){XR_LIR_ARRAY,
+                    xr_lir_task_array_element(c->request->module, v->type), 0}, &rows, &id) != XR_LIR_VALUE_LAYOUT_OK)
+                c_error(c, XR_LIR_C_INVALID_LIR, "collected results have no row in the value image");
+            c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 ")", id);
+        }
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", site);
         return;
     }
     if (v->op == XR_LIR_TEST_DEADLINE) {
@@ -2673,8 +2577,9 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (v->op == XR_LIR_THREAD_DONE) {
-        c_format(c, "    v%" PRIu32 " = xrt_native_thread_done(%s, UINT32_C(%" PRIu32 "));\n",
-            v->result, c_task_name(c, arg).text, site);
+        c_format(c, "    v%" PRIu32 " = xrt_native_thread_done(", v->result);
+        c_value(c, arg);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
         return;
     }
     if (v->op == XR_LIR_THREAD_JOIN) {
@@ -2685,8 +2590,9 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             c_values_ensure(c, site);
         }
         c_text(c, "    {\n");
-        c_format(c, "      XrtTaskResult joined = xrt_native_thread_join(%s, UINT32_C(%" PRIu32 "));\n",
-            c_task_name(c, arg).text, site);
+        c_text(c, "      XrtTaskResult joined = xrt_native_thread_join(");
+        c_value(c, arg);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
         if (owner_kind) {
             c_text(c, "      if (xrt_exec_current()->status == XRT_STATUS_OK)\n");
             c_frame_home_store(c, c->homes->values[v->result].first_owner);
@@ -2702,35 +2608,31 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_TASK_POLL) {
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_values_ensure(c, site);
-        c_format(c, "    xrt_native_task_poll_into_status(%s, &xrl_value_image, UINT32_C(%" PRIu32 "), ",
-            c_task_name(c, arg).text, home->type);
+        c_text(c, "    xrt_native_task_poll_into_status(");
+        c_value(c, arg);
+        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), ", home->type);
         c_format(c, "(unsigned char *)xrl_payload + %zu, UINT32_C(%" PRIu32 "));\n", home->offset, site);
         return;
     }
     if (v->op == XR_LIR_TASK_CANCEL) {
-        c_format(c, "    xrt_native_task_cancel(%s, %" PRIu32 ");\n", c_task_name(c, arg).text, site);
-        return;
-    }
-    if (v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_UNWIND_RELEASE) {
-        if (c->task_live && c->task_live[arg].spilled)
-            c_format(c, "    if (frame) frame->v%" PRIu32 " = 0;\n", arg);
-        c_format(c, "    xrt_native_task_%s(v%" PRIu32 ", %" PRIu32 ");\n", v->op != XR_LIR_TASK_RELEASE ?
-            "unwind_release" : v->bits ? "release_delivered" : "release", arg, site);
+        c_text(c, "    xrt_native_task_cancel(");
+        c_value(c, arg);
+        c_format(c, ", %" PRIu32 ");\n", site);
         return;
     }
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     ++c->task_pc;
     bool observing = v->op == XR_LIR_TASK_WAIT_RESULT;
     bool landed = xr_lir_await_landed(v);
-    uint32_t literal = v->op == XR_LIR_TASK_AWAIT ?
-        xr_lir_received_error_literal(c->request->module, f, v) : 0;
+    uint32_t literal = xr_lir_received_error_literal(v);
     /* The error edge receives an error with fields. The rest of a result can
      * still be a failure that leaves the function. */
     const char *outcome = literal ? "xrt_native_task_error_taken(dependency)" : "dependency";
-    CTaskName handle = c_task_name(c, arg);
-    c_format(c, "    { bool ready = false;\n"
-        "      XrtManagedStatus probe = xrt_native_task_probe(%s, %s, &ready, &dependency, %u);\n",
-        handle.text, dispatch || (landed && !observing) ? "true" : "false", site);
+    /* Parking moves the handle into the frame, which then holds the task. */
+    c_text(c, "    { bool ready = false; XrtTaskHandle awaited = ");
+    c_value(c, arg);
+    c_format(c, ";\n      XrtManagedStatus probe = xrt_native_task_probe(awaited, %s, &ready, &dependency, %u);\n",
+        dispatch || (landed && !observing) ? "true" : "false", site);
     c_text(c, "      if (probe == XRT_MANAGED_OK && !ready && !frame) { void *storage = NULL;\n"
         "        probe = xrt_native_task_frame_allocate_checked(sizeof(*frame), &storage);\n"
         "        frame = storage; }\n");
@@ -2739,10 +2641,10 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     c_text(c, "      }\n      if (!ready) {\n");
     c_task_save(c, site);
     c_task_park(c, "        ", "xrt_native_task_cancel_masked()");
-    c_format(c, ".wait_for=%s, .resume=%s%" PRIu32
+    c_format(c, ".wait_for=awaited, .resume=%s%" PRIu32
         ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 "%s"
         ", .wait_source=%" PRIu32 "};\n      } }\n",
-        handle.text, c_step_resume_symbol(c), c->function.id, c->function.id,
+        c_step_resume_symbol(c), c->function.id, c->function.id,
         observing ? ", .completion_only=true" : "", site);
     /* A result that was ready at once leaves with its failure here; a
      * resumed one does where it is restored. */

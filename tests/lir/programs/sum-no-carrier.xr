@@ -2,7 +2,7 @@
 // only constructed variant has an empty payload.
 enum Payload {
     Empty,
-    Running { work: Task<i64> },
+    Running { work: Iterator<i64> },
 }
 
 fn tag(n: Payload) -> i64 {

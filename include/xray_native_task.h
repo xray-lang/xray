@@ -17,10 +17,13 @@
 extern "C" {
 #endif
 
-/* A task handle names one task record of the execution's scheduler. Its
- * holder owns one reference, so the record stays valid until the holder
- * releases it; NULL names no task. */
-typedef struct XrtTask *XrtTaskHandle;
+/* A task handle names one task record of the execution's scheduler. It is a
+ * counted reference like that of any managed value: its holder owns one
+ * count, so the record stays valid until the holder releases it, on any
+ * thread and even after the execution. NULL names no task. */
+typedef XrtManagedHeader *XrtTaskHandle;
+/* Whether a live managed value is a task. */
+XRAY_API bool xrt_native_task_matches(const XrtManagedHeader *);
 struct XrtManagedFrame;
 struct XrtValueImage;
 /* Borrow the compiled error value and return one independently owned Error.
@@ -268,7 +271,7 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_main_step_status(XrtNativeTaskStart
 typedef enum XrtTaskArgumentKind {
     XRT_TASK_ARGUMENT_I64, XRT_TASK_ARGUMENT_SENDER_I64, XRT_TASK_ARGUMENT_RECEIVER_I64,
     XRT_TASK_ARGUMENT_SENDER_STRING, XRT_TASK_ARGUMENT_RECEIVER_STRING, XRT_TASK_ARGUMENT_STRING,
-    XRT_TASK_ARGUMENT_SHARED_CLASS, XRT_TASK_ARGUMENT_ATOMIC_I64, XRT_TASK_ARGUMENT_TASK,
+    XRT_TASK_ARGUMENT_SHARED_CLASS, XRT_TASK_ARGUMENT_ATOMIC_I64,
     XRT_TASK_ARGUMENT_ATOMIC_BOOL, XRT_TASK_ARGUMENT_NET_LISTENER, XRT_TASK_ARGUMENT_NET_CONN,
     XRT_TASK_ARGUMENT_BOOL, XRT_TASK_ARGUMENT_FUNCTION,
     XRT_TASK_ARGUMENT_MANAGED /* any other value that one block owns */
@@ -277,7 +280,7 @@ typedef struct XrtTaskArgument {
     XrtTaskArgumentKind kind;
     bool moved; /* on input: the task takes this owner, not one of its own */
     union {
-        int64_t scalar; struct XrtManagedHeader *endpoint; struct XrtManagedHeader *managed; XrtTaskHandle task;
+        int64_t scalar; struct XrtManagedHeader *endpoint; struct XrtManagedHeader *managed;
         const XrtFunction *function; /* borrowed input only */
         size_t function_offset;     /* stored snapshot relative to this argument */
     } as;
@@ -303,6 +306,12 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_main_arguments_status(XrtNativeTask
 XRAY_API XrtTaskHandle xrt_native_scope_submit_main_arguments(XrtTaskScope *, XrtNativeTaskOwnedStart,
     const XrtTaskArgument *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 XRAY_API void xrt_native_task_cancel(XrtTaskHandle, uint32_t source_id);
+/* The task that waits for the rows of TASKS, an Array of tasks. First ends
+ * like the one that finishes first, and cancels the others. All ends with the
+ * first failure, or with the results in order as an Array of type ROWS. */
+XRAY_API XrtTaskHandle xrt_native_task_first(XrtManagedHeader *tasks, uint32_t source_id);
+XRAY_API XrtTaskHandle xrt_native_task_all(XrtManagedHeader *tasks, const struct XrtValueImage *image,
+    uint32_t rows, uint32_t source_id);
 /* The lookup result is borrowed until the next task-local edit; a stored result must retain it. */
 XRAY_API XrtManagedHeader *xrt_native_task_local_lookup(XrtManagedHeader *key);
 XRAY_API void xrt_native_task_local_push(XrtManagedHeader *key,XrtManagedHeader *box,uint32_t source);
@@ -312,7 +321,6 @@ XRAY_API void xrt_native_task_local_pop(uint32_t source);
  * xrt_native_task_local_pop removes. */
 XRAY_API int64_t xrt_native_context_capture(void);
 XRAY_API void xrt_native_context_spread(XrtManagedHeader *context,uint32_t source);
-XRAY_API void xrt_native_task_retain(XrtTaskHandle, uint32_t source_id);
 XRAY_API void xrt_native_task_release(XrtTaskHandle, uint32_t source_id);
 /* Releases the handle of a finished task that nothing but the caller's own
  * wait ever named. The value the task delivered goes at once, so the
@@ -333,20 +341,6 @@ XRAY_API XrtManagedHeader *xrt_native_task_receive_nullable_bytes(XrtTaskResult,
 /* Allocate a zeroed continuation in the current execution. An empty output
  * remains empty on failure so its caller can finish lexical cleanup. */
 XRAY_API XrtManagedStatus xrt_native_task_frame_allocate_checked(size_t size, void **empty);
-
-typedef struct XrtTaskFrameCapture {
-    XrtTaskHandle held, borrowed;
-} XrtTaskFrameCapture;
-typedef struct XrtTaskFrameCaptures {
-    const XrtManagedFrameCapture *managed;
-    size_t managed_count;
-    const XrtTaskFrameCapture *tasks;
-    size_t task_count;
-} XrtTaskFrameCaptures;
-/* Managed and Task captures acquire together before detaching a frame.
- * Failure leaves the active frame and its original capture owners in place. */
-XRAY_API XrtManagedStatus xrt_native_task_park_captures(XrtManagedRoot *, XrtManagedFrame *,
-    XrtManagedFrame **, const XrtTaskFrameCaptures *);
 XRAY_API void xrt_native_task_frame_free(void *frame);
 /* Consume the callee's pending step. Allocate the caller frame only here.
  * The caller finishes populating its captures before returning the step.
@@ -426,15 +420,10 @@ XRAY_API void xrt_native_task_root_unpin(void);
 XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskHandle, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_task_timeout_start(XrtTaskHandle, int64_t milliseconds, uint32_t source_id,
     void *fresh_frame, XrtTaskFrameDrop drop);
-enum XrtTaskTimeoutOutcome {
-    XRT_TASK_TIMEOUT_VALUE, XRT_TASK_TIMEOUT_ERROR, XRT_TASK_TIMEOUT_EXPIRED
-};
-/* The timeout finishes leave a failure of the observed task pending in the
- * execution's status for the caller. */
-XRAY_API unsigned xrt_native_task_timeout_error_finish(XrtTaskHandle, XrtTaskResult, uint32_t variants,
-    uint32_t *ordinal, uint32_t source_id);
-XRAY_API uint8_t xrt_native_task_timeout_unit_finish(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
-XRAY_API uint8_t xrt_native_task_timeout_i64_finish(XrtTaskHandle, XrtTaskResult, int64_t *value, uint32_t source_id);
+/* Releases a settled wait and tells whether its time ran out. Otherwise the
+ * task is done and keeps its outcome. A wait that was cancelled leaves its
+ * cancellation pending in the execution's status for the caller. */
+XRAY_API uint8_t xrt_native_task_timeout_finish(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
 
 #ifdef __cplusplus
 }

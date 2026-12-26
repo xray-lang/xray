@@ -1,0 +1,104 @@
+// A struct or an enum may contain itself through a task, as it may through an
+// Array. Such values, and others that hold tasks, are messages of a channel
+// and arguments of another task.
+import time
+
+struct Node {
+    name: string
+    next: Task<Node>?
+}
+struct Branch {
+    name: string
+    parts: Array<Task<Branch>>
+}
+enum Tree {
+    Leaf { n: i64 },
+    Fork { left: Task<Tree>, right: Task<Tree> },
+}
+struct Job {
+    name: string
+    task: Task<i64>
+}
+struct Rows {
+    items: Array<Task<i64>>
+    sum(first: i64) -> i64 {
+        var total = first
+        for (item in this.items) { total += await item }
+        return total
+    }
+}
+struct Box<T> { value: T }
+class Holder {
+    box: Box<Task<i64>>
+    init(task: Task<i64>) { this.box = Box<Task<i64>>{value: task} }
+}
+
+fn number(n: i64) -> i64 { time.sleep(1); return n * 10 }
+fn chain(n: i64) -> Node {
+    if (n == 0) { return Node{name: "end", next: null} }
+    return Node{name: "n${n}", next: go chain(n - 1)}
+}
+fn branch(depth: i64) -> Branch {
+    if (depth == 0) { return Branch{name: "leaf", parts: []} }
+    return Branch{name: "b${depth}", parts: [go branch(depth - 1), go branch(0)]}
+}
+fn names(at: Branch) -> string {
+    var text = at.name
+    for (part in at.parts) { text = "${text} ${names(await part)}" }
+    return text
+}
+fn tree(depth: i64) -> Tree {
+    if (depth == 0) { time.sleep(1); return Tree.Leaf { n: 1 } }
+    return Tree.Fork { left: go tree(depth - 1), right: go tree(depth - 1) }
+}
+fn leaves(at: Tree) -> i64 {
+    return match (at) {
+        Tree.Leaf { n } => n,
+        Tree.Fork { left, right } => leaves(await left) + leaves(await right),
+    }
+}
+fn work(job: Job, pair: (Task<i64>, f64), more: Task<i64>?) -> f64 {
+    var total = await job.task + await pair[0]
+    if (more != null) { total += await more }
+    return total as f64 + pair[1]
+}
+fn send_jobs(out: Sender<Job>) {
+    for (n in 1..4) { _ = out.send(Job{name: "j${n}", task: go number(n)}) }
+    out.close()
+}
+fn send_tasks(out: Sender<Task<i64>>) {
+    for (n in 4..6) { _ = out.send(go number(n)) }
+    out.close()
+}
+
+fn own_types() {
+    var at = chain(3)
+    while (true) {
+        print(at.name)
+        const next = at.next
+        if (next == null) { break }
+        at = await next
+    }
+    print(names(branch(2)))
+    print(leaves(tree(4)))
+}
+fn messages() {
+    const (jobs, received) = Channel<Job>(2)
+    go send_jobs(jobs)
+    for (job in received) { print(job.name, await job.task) }
+    const (tasks, arrived) = Channel<Task<i64>>(1)
+    go send_tasks(tasks)
+    for (task in arrived) { print(await task) }
+}
+fn arguments() {
+    const shared = go number(1)
+    print(await go work(Job{name: "a", task: shared}, (go number(2), 0.5), go number(3)))
+    print(await go work(Job{name: "b", task: shared}, (shared, 0.25), null))
+    const rows = Rows{items: [shared, go number(7)]}
+    print(await go rows.sum(1))
+    print(await shared, await Holder(go number(4)).box.value)
+}
+
+own_types()
+messages()
+arguments()

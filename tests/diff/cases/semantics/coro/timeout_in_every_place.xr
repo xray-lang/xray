@@ -1,0 +1,137 @@
+// Where Task.timeout stands and which task it waits for make no difference to
+// what it gives, throws and cancels.
+import time
+
+struct Point {
+    x: i64
+    label: string
+}
+enum Fault { Low, Text { why: string } }
+
+fn quick(n: i64) -> Point { return Point{x: n, label: "p${n}"} }
+fn risky(n: i64) throws(Fault) -> Point {
+    if (n < 0) { throw Fault.Text { why: "bad ${n}" } }
+    return quick(n)
+}
+// Sends 1 when it runs, and 2 when it is cancelled.
+fn endless(ready: Sender<i64>) -> Point {
+    defer { _ = ready.trySend(2) }
+    _ = ready.send(1)
+    time.sleep(86400000)
+    return quick(0)
+}
+
+// ---- Which task ----
+struct Job {
+    task: Task<Point, Fault>
+    tag: string
+}
+class Owner {
+    task: Task<Point>
+    init(n: i64) { this.task = go quick(n) }
+    result() throws(Timeout) -> string { return Task.timeout(this.task, 60000).label }
+}
+fn tasks() throws(Fault | Timeout) {
+    const job = Job{task: go risky(1), tag: "job"}
+    print(job.tag, Task.timeout(job.task, 60000).label, Task.timeout(job.task, 0).label)
+    const many = [go risky(2), go risky(3)]
+    for (t in many) { print(Task.timeout(t, 60000).label) }
+    print(Task.timeout(many[1], 60000).x + Task.timeout(many[0], 60000).x)
+    print(Owner(4).result())
+    var last: Task<Point>? = go quick(5)
+    if (last != null) { print(Task.timeout(last, 60000).label) }
+    const byName = {"a": go quick(6)}
+    print(Task.timeout(byName["a"], 60000).label)
+}
+
+// ---- Which expression ----
+fn joined(a: string, b: Point, c: string) -> string { return "${a}-${b.label}-${c}" }
+fn within<T: Sendable, E: Error & Sendable>(task: Task<T, E>, ms: i64) throws(E | Timeout) -> T { return Task.timeout(task, ms) }
+fn expressions() throws(Fault | Timeout) {
+    const held = "held ${len("abc")}"
+    print(joined(held, Task.timeout(go quick(7), 60000), "end ${held}"))
+    const some = try? Task.timeout(go risky(8), 60000)
+    const failed = try? Task.timeout(go risky(-8), 60000)
+    const late = try? Task.timeout(go risky(8), -5)
+    print(some?.label ?? "none", failed?.label ?? "none", late == null || late.x == 8)
+    print((try! Task.timeout(go risky(9), 60000)).label)
+    print(within(go quick(10), 60000).label, within(go risky(11), 60000).label)
+    try { print(within(go risky(-12), 60000).label) } catch (e: Fault) { print("generic", held) }
+    const picked = held == "" ? quick(0) : Task.timeout(go quick(13), 60000)
+    print(picked.label)
+}
+
+// ---- Which handler ----
+fn told(e: Fault) -> string { return match (e) { Fault.Low => "low", Fault.Text { why } => why } }
+fn slow() throws(Fault) -> Point { time.sleep(86400000); return quick(0) }
+fn handled(task: Task<Point, Fault>, ms: i64) -> string {
+    const held = "held ${ms}"
+    try { return Task.timeout(task, ms).label }
+    catch (e) { return "any ${held}" }
+}
+fn partly(task: Task<Point, Fault>, ms: i64) throws(Fault) -> string {
+    try { return Task.timeout(task, ms).label }
+    catch (e: Timeout) { return "late" }
+}
+fn nested(ms: i64) throws(Timeout) -> Point { return Task.timeout(go within(go quick(14), 60000), ms) }
+fn expires() throws(Timeout) -> Point {
+    const (tx, _) = Channel<i64>(4)
+    return Task.timeout(go endless(tx), 0)
+}
+fn handlers() {
+    print(handled(go risky(-15), 60000), handled(go slow(), 0), handled(go risky(15), 60000))
+    try { print(partly(go slow(), 0), partly(go risky(-16), 60000)) } catch (e: Fault) { print(told(e)) }
+    try { print(nested(60000).label) } catch (e: Timeout) { print("unexpected") }
+    // The Timeout of the task itself passes like any other error of it.
+    try { print(Task.timeout(go expires(), 60000).label) } catch (e: Timeout) { print("inner timeout") }
+    defer {
+        try { print("cleanup", Task.timeout(go quick(17), 60000).label) } catch (e: Timeout) { print("unexpected") }
+    }
+    print("before cleanup")
+}
+
+// ---- What it cancels ----
+fn cancels() {
+    const (tx, rx) = Channel<i64>(4)
+    var task = go endless(tx)
+    print(rx.recvOr(-1))
+    try { print(Task.timeout(task, 1).label) } catch (e: Timeout) { print("late") }
+    print(rx.recvOr(-1))
+    print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "unexpected" })
+}
+// A task that is cancelled in time cancels its reader like an await does. The
+// reader sends 3 before it waits, and 4 when it leaves.
+fn reads(ready: Sender<i64>, task: Task<Point>) -> string {
+    defer { _ = ready.trySend(4) }
+    _ = ready.send(3)
+    try { return Task.timeout(task, 86400000).label } catch (e: Timeout) { return "unexpected" }
+}
+fn readers() {
+    const (tx, rx) = Channel<i64>(4)
+    var task = go endless(tx)
+    print(rx.recvOr(-1))
+    const (rtx, rrx) = Channel<i64>(4)
+    var reader = go reads(rtx, task)
+    print(rrx.recvOr(-1))
+    task.cancel()
+    print(rx.recvOr(-1), rrx.recvOr(-1))
+    print(match (reader.awaitResult()) { TaskResult.Cancelled => "reader cancelled", _ => "unexpected" })
+    // A reader that is cancelled itself ends without a result, too.
+    const (tx2, rx2) = Channel<i64>(4)
+    var task2 = go endless(tx2)
+    print(rx2.recvOr(-1))
+    const (rtx2, rrx2) = Channel<i64>(4)
+    var reader2 = go reads(rtx2, task2)
+    print(rrx2.recvOr(-1))
+    reader2.cancel()
+    print(rrx2.recvOr(-1))
+    print(match (reader2.awaitResult()) { TaskResult.Cancelled => "reader cancelled", _ => "unexpected" })
+    task2.cancel()
+    print(rx2.recvOr(-1))
+}
+
+tasks()
+expressions()
+handlers()
+cancels()
+readers()

@@ -21,8 +21,7 @@ static XrXirStatus source_debug_throw_validate(SourceQueryCopy *copy,
         const XrXirSourceDebugThrow *site=&function->throw_sites[t];
         if (site->instruction>=body->instruction_count ||
             (uint64_t)site->operand>=(uint64_t)body->parameter_count+body->instruction_count ||
-            (t && site->instruction<=function->throw_sites[t-1].instruction) ||
-            !function->points[site->instruction].statement) return XR_XIR_BAD_STRUCTURE;
+            (t && site->instruction<=function->throw_sites[t-1].instruction)) return XR_XIR_BAD_STRUCTURE;
         const XrXirInstruction *op=&body->instructions[site->instruction];
         if ((op->op!=XR_XIR_THROW && op->op!=XR_XIR_JUMP) ||
             (op->op!=XR_XIR_JUMP && op->args[0]!=site->operand)) return XR_XIR_BAD_STRUCTURE;

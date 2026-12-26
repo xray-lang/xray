@@ -90,7 +90,7 @@ XR_FUNC bool xr_lir_scope_join_covers(const XrLirModule *m, const XrLirFunctionD
 
 XR_FUNC bool xr_lir_scope_join_described(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *join) {
-    const uint32_t group = join->operands[0], literal = xr_lir_scope_error_literal(join);
+    const uint32_t group = join->operands[0], literal = xr_lir_received_error_literal(join);
     XrLirType error = xr_lir_scope_thrown(m, f, group, xr_lir_scope_join_error(f, join));
     return error && (xr_lir_scope_isolated(f, group) || !xr_lir_fieldless_error(m, error, NULL)) ?
         xr_lir_error_literal_matches(m, error, literal) : !literal;
@@ -104,12 +104,4 @@ XR_FUNC uint32_t xr_lir_scope_member_error(const XrLirModule *m, const XrLirFunc
     if (!xr_lir_fieldless_error(m, thrown, NULL) || !xr_lir_sum_widen_variant(m, thrown,
             xr_lir_scope_thrown(m, f, group, xr_lir_scope_error(f, group)), 0, &member)) return 0;
     return member;
-}
-
-XR_FUNC uint32_t xr_lir_received_error_literal(const XrLirModule *m, const XrLirFunctionData *f,
-    const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_SCOPE_JOIN) return xr_lir_scope_error_literal(v);
-    const XrLirInstructionView *spawn = xr_lir_internal_value_definition(f, v->operands[0]);
-    return spawn && (spawn->op == XR_LIR_GO || spawn->op == XR_LIR_SCOPED_GO) ?
-        m->functions[spawn->callee - 1].task_error_literal : 0;
 }

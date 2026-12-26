@@ -1567,7 +1567,7 @@ static SchedQuiescence sched_quiescence(XrtScheduler *s, const XrtRunner *self) 
     SchedQuiescence state = SCHED_ACTIVE;
     if (held == mine && !atomic_load_explicit(&m->wanted, memory_order_seq_cst) && !m->calls_out &&
         !m->external_waits && !s->main_first && !m->pinned_ready &&
-        !atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed) && sched_queues_empty(s))
+        !atomic_load_explicit(&s->foreign_releases, memory_order_relaxed) && sched_queues_empty(s))
         state = xrt_sched_timer_pending(s) ? SCHED_TIMED : SCHED_STILL;
     xr_mutex_unlock(&m->idle_lock);
     return state;
@@ -1602,6 +1602,8 @@ static bool sched_entry_sleep(XrtScheduler *s, XrtRunner *self) {
         xrt_sched_timer_step(s, true);
         ready = true;
     }
+    /* A thread outside a solo core passes a released task on without a kick. */
+    if (!still && atomic_load_explicit(&s->foreign_releases, memory_order_relaxed)) ready = true;
     if (!still && !ready) timeout = sched_timer_wait_ns(s);
     xrt_core_unlock(m);
     xr_mutex_lock(&m->idle_lock);
@@ -1716,10 +1718,10 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
     bool lend = false, stuck = false, step_failed = false;
     for (;;) {
         atomic_store_explicit(&m->entry_kick, false, m->hold.solo ? memory_order_relaxed : memory_order_seq_cst);
-        if (atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed)) {
+        if (atomic_load_explicit(&s->foreign_releases, memory_order_relaxed)) {
             if (!sched_entry_settle(s, self)) break;
             xrt_core_unlock(m);
-            drain_foreign_task_owners(s);
+            drain_foreign_releases(s);
             xrt_core_lock(m);
         }
         if (s->fault != XRT_MANAGED_OK || m->failed || (!yielding && drive_done(s, until, root))) break;
@@ -1794,7 +1796,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
         }
         if (sched_claimable(s) && xrt_sched_timer_run(s)) continue;
         if (sched_entry_sleep(s, self)) {
-            if (atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed)) continue;
+            if (atomic_load_explicit(&s->foreign_releases, memory_order_relaxed)) continue;
             /* The host may have withdrawn since the monitor looked, and then
              * a wait that nothing else can end still ends. */
             if (XR_UNLIKELY(m->loan.host_control) &&
@@ -1951,8 +1953,8 @@ static void sched_retire(XrtScheduler *s, bool exiting) {
     XR_CHECK(!m->external_waits, "host registrations retire before their core");
     XR_CHECK(!m->host, "the foreign host loop uninstalls before execution retirement");
     if (exiting) {
-        task_array_detach(s);
-        if (atomic_load_explicit(&s->foreign_owner_releases, memory_order_acquire)) drain_foreign_task_owners(s);
+        task_domain_close(s);
+        if (atomic_load_explicit(&s->foreign_releases, memory_order_acquire)) drain_foreign_releases(s);
     }
     xrt_execution_failure_drop(&m->failure);
     if (!m->hold.solo) {

@@ -7,16 +7,15 @@
  * xrbc_lir_callable_types.inc.c - Receive exact invocation descriptors
  */
 static bool rbc_lir_inline_signature_home_type(const XrLirModule *input, XrLirType type) {
-    if (xr_lir_atomic_handle(type) || xr_lir_channel_endpoint(input, type) || xr_lir_json_scalar_type(input, type)) return true;
+    if (xr_lir_runtime_handle(input, type) || xr_lir_json_scalar_type(input, type)) return true;
     XrLirTypeView shape = {0};
     while (type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(input, type, &shape) == XR_LIR_OK) {
         if (shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_SUM ||
             (shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(input, type))) return true;
         if (shape.kind != XR_LIR_TYPE_NULLABLE || shape.element >= type) return false;
         type = shape.element;
-        if (type == XR_LIR_STRING || xr_lir_hash_type(input, type) || xr_lir_atomic_handle(type) ||
-            xr_lir_channel_endpoint(input, type) || rbc_lir_callable_type(input, type) ||
-            xr_lir_class_payload(input, type, NULL)) return true;
+        if (type == XR_LIR_STRING || xr_lir_hash_type(input, type) || xr_lir_runtime_handle(input, type) ||
+            rbc_lir_callable_type(input, type) || xr_lir_class_payload(input, type, NULL)) return true;
     }
     return false;
 }

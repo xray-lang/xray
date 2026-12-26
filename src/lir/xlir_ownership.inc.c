@@ -53,7 +53,7 @@ static bool lir_plan_constructed_value(const XrLirModule *m, XrLirType type) {
     return value && (value->shape.kind == XR_LIR_TYPE_RECORD || value->shape.kind == XR_LIR_TYPE_TUPLE ||
         value->shape.kind == XR_LIR_TYPE_NULLABLE || value->shape.kind == XR_LIR_TYPE_CLASS ||
         value->shape.kind == XR_LIR_TYPE_MAP || value->shape.kind == XR_LIR_TYPE_SET ||
-        xr_lir_channel_endpoint(m, type));
+        xr_lir_runtime_handle(m, type));
 }
 static uint32_t lir_plan_unmodeled(const XrLirModule *m, const XrLirOwnershipPlan *plan, XrLirType type) {
     switch (type) {
@@ -492,9 +492,9 @@ static XrLirStatus lir_plan_receive(const XrLirOwnershipRequest *request,
         if (xr_lir_type_view(m, request->types[i].type, &view) != XR_LIR_OK ||
             (view.kind != XR_LIR_TYPE_RECORD && view.kind != XR_LIR_TYPE_TUPLE && view.kind != XR_LIR_TYPE_NULLABLE &&
                 view.kind != XR_LIR_TYPE_CLASS && view.kind != XR_LIR_TYPE_SUM && view.kind != XR_LIR_TYPE_MAP &&
-                view.kind != XR_LIR_TYPE_SET && !xr_lir_channel_endpoint(m, request->types[i].type) &&
+                view.kind != XR_LIR_TYPE_SET && !xr_lir_runtime_handle(m, request->types[i].type) &&
                 !xr_lir_cell_value_type(m,request->types[i].type,NULL)) ||
-            ((view.kind == XR_LIR_TYPE_CELL || view.kind == XR_LIR_TYPE_CLASS || xr_lir_channel_endpoint(m, request->types[i].type)) &&
+            ((view.kind == XR_LIR_TYPE_CELL || view.kind == XR_LIR_TYPE_CLASS || xr_lir_runtime_handle(m, request->types[i].type)) &&
                 !request->types[i].has_owned) ||
             (i && request->types[i - 1].type >= request->types[i].type))
             return lir_status_error(d, XR_LIR_INVALID_ARGUMENT, "invalid constructed ownership facts");

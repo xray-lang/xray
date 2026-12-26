@@ -13,12 +13,9 @@
  *   no way enters with the owner has nothing to pass on, and the edge out of
  *   it carries an empty one.
  */
-/* The physical owners that an explicit release ends. A Task handle has no
- * storage here and ends with its names. */
+/* The physical owners that an explicit release ends. */
 static bool lower_released_type(const Lower *c, XrXirType type) {
-    const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
-    return lower_managed_type(c, lower_type(c, type)) &&
-        (!node || node->kind != XR_XIR_TYPE_TASK);
+    return lower_managed_type(c, lower_type(c, type));
 }
 
 static uint32_t lower_value_cell(const LowerFunction *f, uint32_t value) {

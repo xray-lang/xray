@@ -11,7 +11,6 @@ static void rbc_lir_value_code_free(XrRbcValueCode *code) {
     xr_free((void *)code->locations);
     xr_free((void *)code->places);
     xr_free((void *)code->parameters);
-    xr_free((void *)code->task_parameter_errors);
     xr_free((void *)code->task_value_errors);
     xr_free((void *)code->boolean_values);
     xr_free((void *)code->accesses);
@@ -82,7 +81,7 @@ static bool rbc_lir_value_string_slot(RbcLirCompiler *c, uint64_t slot) {
         rbc_lir_inline_type(c->input,logical.slots[slot].payload);
     return type && type <= state->values->type_count && (state->values->types[type - 1].kind == XRT_VALUE_STRING ||
         xrt_value_kind_is_map_or_set(state->values->types[type - 1].kind) ||
-        xrt_value_kind_is_atomic(state->values->types[type - 1].kind) ||
+        xrt_value_kind_is_handle(state->values->types[type - 1].kind) ||
         xrt_value_kind_has_fields(state->values->types[type - 1].kind) ||
         state->values->types[type - 1].kind == XRT_VALUE_FUNCTION ||
         inline_value ||
@@ -90,7 +89,7 @@ static bool rbc_lir_value_string_slot(RbcLirCompiler *c, uint64_t slot) {
 }
 static bool rbc_lir_value_needed(RbcLirCompiler *c) {
     /* A generator body parks its frame at each yield through a value word. */
-    if (c->view.error || c->view.generator || c->input->functions[c->function.id - 1].task_parameter_errors) return true;
+    if (c->view.error || c->view.generator) return true;
     XrLirClosureTarget target={0};
     if (xr_lir_closure_target_view(c->input,c->function,&target)==XR_LIR_OK && target.callable) return true;
     /* A failure snapshot needs a typed home whether caught here or passed
@@ -101,7 +100,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
             xr_lir_value_ref_payload(c->input, rbc_lir_value_type(c, v)) ||
             rbc_lir_captured_cell(c->input,rbc_lir_value_type(c,v)) || rbc_lir_slice_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_callable_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_inline_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_STRING || rbc_lir_value_type(c,v) == XR_LIR_ARRAY ||
             rbc_lir_value_type(c,v) == XR_LIR_ARRAY_CELL || rbc_lir_value_type(c,v) == XR_LIR_ARRAY_REF ||
-            xr_lir_atomic_handle(rbc_lir_value_type(c,v)) || xr_lir_iterator_handle(rbc_lir_value_type(c,v)) || xr_lir_channel_endpoint(c->input, rbc_lir_value_type(c,v)) || xr_lir_hash_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_MAP_STRING_I64_CELL ||
+            xr_lir_iterator_handle(rbc_lir_value_type(c,v)) || xr_lir_hash_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_MAP_STRING_I64_CELL ||
             rbc_lir_value_type(c,v) == XR_LIR_MAP_STRING_I64_REF ||
             rbc_lir_value_type(c,v) == XR_LIR_I64_REF) return true;
     if (rbc_lir_captured_cell(c->input,c->view.result) || rbc_lir_callable_type(c->input,c->view.result) || rbc_lir_inline_type(c->input,c->view.result) || c->view.result == XR_LIR_STRING || c->view.result == XR_LIR_ARRAY || c->view.result == XR_LIR_MAP_STRING_I64) return true;
@@ -114,8 +113,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
              * activation, without delivering a value to the caller. */
             if (instruction.op == XR_LIR_FAIL_RETURN &&
                 rbc_lir_aggregate_type(c->input, c->view.result)) return true;
-            if (rbc_lir_owned_spawn(c, &instruction) ||
-                instruction.op == XR_LIR_CALL_NATIVE ||
+            if (instruction.op == XR_LIR_CALL_NATIVE ||
                 instruction.op == XR_LIR_PART ||
                 instruction.op == XR_LIR_TASK_LOCAL_POP ||
                 instruction.op == XR_LIR_PARALLEL_LANES ||
@@ -189,14 +187,6 @@ static bool rbc_lir_value_code_prepare(RbcLirCompiler *c) {
         if (!parameters) return rbc_lir_fail(c,XR_RBC_COMPILE_OUT_OF_MEMORY,"cannot own typed logical parameters");
         code->parameters = parameters; code->parameter_count = c->view.parameter_count;
         memcpy(parameters,c->view.parameters,(size_t)code->parameter_count * sizeof(*parameters));
-    }
-    const XrLirType *errors = c->input->functions[c->function.id - 1].task_parameter_errors;
-    if (errors) {
-        uint32_t *rows = xr_calloc(code->parameter_count, sizeof(*rows));
-        if (!rows) return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot own borrowed Task error rows");
-        code->task_parameter_errors = rows;
-        for (uint32_t p = 0; p < code->parameter_count; ++p)
-            if (errors[p] && !rbc_lir_error_row(c, errors[p], &rows[p])) return false;
     }
     uint8_t *boolean_values = NULL;
     uint32_t *task_value_errors = NULL;
@@ -349,29 +339,16 @@ static bool rbc_lir_string_decode(RbcLirCompiler *c, const XrLirInstructionView 
         (!forwards || rbc_lir_value_edge(c, i->edges[0], 1, xr_lir_edge_parameter_offset(i, 0), false)) &&
         rbc_lir_jump(c, i->edges[0].target);
 }
-/* A Thread handle is read without suspending. A String or Array result
- * reaches its home through the same value step as an awaited one. */
-static bool rbc_lir_thread(RbcLirCompiler *c, const XrLirInstructionView *i, uint32_t result) {
-    uint32_t handle = c->slots[i->operands[0]];
-    if (i->op == XR_LIR_THREAD_DONE) return rbc_lir_emit(c, XR_RBC_THREAD_DONE, result, handle, 0, 0);
-    if (i->type == XR_LIR_UNIT) return rbc_lir_emit(c, XR_RBC_THREAD_JOIN, 0, handle, XR_RBC_AWAIT_UNIT, 0);
-    if (i->type != XR_LIR_STRING && i->type != XR_LIR_ARRAY)
-        return rbc_lir_emit(c, XR_RBC_THREAD_JOIN, result, handle, 0, 0);
-    XrRbcValueAccess take = {.operation=i->type == XR_LIR_ARRAY ? XR_RBC_VALUE_TASK_ARRAY_RESULT :
-        XR_RBC_VALUE_TASK_STRING_RESULT, .result=i->result};
-    return rbc_lir_emit(c, XR_RBC_THREAD_JOIN, 0, handle, XR_RBC_AWAIT_MANAGED, 0) && rbc_lir_value_append(c, take);
-}
-
 /* A worker that may return its business error is awaited to completion
  * first. Its error, when it returned one, takes the second edge; the value
  * path that follows finds the task done. */
 static bool rbc_lir_error_probe(RbcLirCompiler *c, const XrLirInstructionView *i, XrRbcValueAccess *probe) {
-    const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
-    uint32_t literal = xr_lir_received_error_literal(c->input, f, i);
+    uint32_t literal = xr_lir_received_error_literal(i);
     if (literal) {
         /* An isolated group describes the error of a member, not its own. */
         const XrLirType received = rbc_lir_value_type(c, probe->result);
-        probe->other = i->op == XR_LIR_SCOPE_JOIN ? xr_lir_scope_thrown(c->input, f, i->operands[0], received) : received;
+        probe->other = i->op == XR_LIR_SCOPE_JOIN ? xr_lir_scope_thrown(c->input,
+            &c->input->functions[c->function.id - 1], i->operands[0], received) : received;
     }
     return !literal || rbc_lir_error_literal(c, literal, &probe->index);
 }
@@ -382,7 +359,7 @@ static bool rbc_lir_task_error_edge(RbcLirCompiler *c, const XrLirInstructionVie
     XrRbcValueAccess probe = {.operation=XR_RBC_VALUE_TASK_ERROR,.source=i->operands[0],
         .result=failed.parameters[0],.window=c->register_count-1};
     return rbc_lir_error_probe(c,i,&probe) &&
-        rbc_lir_emit(c,XR_RBC_TASK_AWAIT,0,c->slots[i->operands[0]],XR_RBC_AWAIT_COMPLETION,0) &&
+        rbc_lir_value_append(c,(XrRbcValueAccess){.operation=XR_RBC_VALUE_TASK_AWAIT,.source=i->operands[0],.index=1}) &&
         rbc_lir_value_append(c,probe) &&
         rbc_lir_emit(c,XR_RBC_EQI,probe.window,0,0,0) &&
         rbc_lir_emit(c,XR_RBC_JMP,0,0,0,1 + forwards) &&
@@ -488,8 +465,7 @@ static bool rbc_lir_array_event_metadata(RbcLirCompiler *c,XrRbcValueAccess *acc
     if (!binding || !binding->type || !image || binding->type>image->type_count) return true;
     /* Inline edits and task pushes name their actual operation. */
     const XrtValueImageType *type = &image->types[binding->type - 1];
-    bool push = access->index == XR_LIR_ARRAY_OP_PUSH &&
-        (type->kind == XRT_VALUE_ARRAY_INLINE || xrt_value_kind_is_task_array(type->kind));
+    bool push = access->index == XR_LIR_ARRAY_OP_PUSH && type->kind == XRT_VALUE_ARRAY_INLINE;
     bool set = access->index == XR_LIR_ARRAY_OP_SET && type->kind == XRT_VALUE_ARRAY_INLINE &&
         type->element && (xrt_value_image_json_scalar_shape(image, type->element - 1) ||
             xrt_value_image_nested_array_element(image, type->element - 1) ||
@@ -771,13 +747,17 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_TASK_POLL;
         if (i->bits && !rbc_lir_error_row(c, (XrLirType)i->bits, &access.index)) return false;
         break;
-    case XR_LIR_TASK_TIMEOUT:
-        if (i->type == XR_LIR_I1) return true; /* A register holds that result. */
-        access.operation = XR_RBC_VALUE_TASK_TIMEOUT_I64;
-        if (xr_lir_timeout_value(c->input, i)) break;
-        access.operation = XR_RBC_VALUE_TASK_TIMEOUT_ERROR;
-        if (!xr_lir_typed_timeout_shape(c->input,&c->input->functions[c->function.id-1],i,&access.index)) return false;
-        break;
+    case XR_LIR_TASK_CANCEL: access.operation = XR_RBC_VALUE_TASK_CANCEL; break;
+    case XR_LIR_THREAD_DONE: access.operation = XR_RBC_VALUE_THREAD_DONE; break;
+    case XR_LIR_THREAD_JOIN:
+        access.operation = XR_RBC_VALUE_THREAD_JOIN;
+        access.result = 0;
+        *handled = true;
+        return rbc_lir_value_append(c, access) && (i->type == XR_LIR_UNIT ||
+            rbc_lir_value_append(c, (XrRbcValueAccess){.operation=XR_RBC_VALUE_TASK_RESULT, .result=i->result}));
+    case XR_LIR_TASK_FIRST: access.operation = XR_RBC_VALUE_TASK_FIRST; break;
+    case XR_LIR_TASK_ALL: access.operation = XR_RBC_VALUE_TASK_ALL; break;
+    case XR_LIR_TASK_TIMEOUT: access.operation = XR_RBC_VALUE_TASK_TIMEOUT; break;
     case XR_LIR_CHANNEL_TRY_RECV: access.operation=XR_RBC_VALUE_CHANNEL_TRY_RECV; break;
     case XR_LIR_CHANNEL_CAPACITY: access.operation=XR_RBC_VALUE_CHANNEL_CAPACITY; break;
     case XR_LIR_CHANNEL_IS_CLOSED: access.operation=XR_RBC_VALUE_CHANNEL_IS_CLOSED; break;
@@ -836,7 +816,8 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation=XR_RBC_VALUE_DROP; break;
     case XR_LIR_VALUE_DROP:
     case XR_LIR_MAP_DROP:
-        access.operation=XR_RBC_VALUE_DROP; break;
+        access.operation = i->bits == XR_LIR_RELEASE_DELIVERED ? XR_RBC_VALUE_TASK_DROP_DELIVERED : XR_RBC_VALUE_DROP;
+        break;
     case XR_LIR_ARRAY_HOLD:
         if (i->bits > 1 || c->slots[i->result] == UINT32_MAX)
             return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"held Array has no view register");
@@ -1096,7 +1077,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         }
         XrLirStateReference shape = {0};
         xr_lir_state_reference_view(c->input,(XrLirValue){c->input,c->function.id,access.source},&shape);
-        if (!xr_lir_channel_endpoint(c->input, shape.payload) && !xr_lir_atomic_handle(shape.payload) && shape.payload != XR_LIR_STRING && shape.payload != XR_LIR_ARRAY &&
+        if (!xr_lir_runtime_handle(c->input, shape.payload) && shape.payload != XR_LIR_STRING && shape.payload != XR_LIR_ARRAY &&
             shape.payload != XR_LIR_MAP_STRING_I64 &&
             !rbc_lir_inline_type(c->input,shape.payload) && !rbc_lir_callable_type(c->input,shape.payload)) return true;
         access.operation = i->op == XR_LIR_STATE_READ ? XR_RBC_VALUE_STATE_READ : XR_RBC_VALUE_STATE_WRITE;

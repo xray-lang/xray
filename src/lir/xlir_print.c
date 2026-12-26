@@ -137,6 +137,7 @@ static void lir_print_type(LirPrinter *p, const XrLirModule *m, XrLirType type) 
     else if (view.kind == XR_LIR_TYPE_SUM) lir_print_format(p, "sum#%" PRIu32, type);
     else if (view.kind == XR_LIR_TYPE_SENDER) lir_print_format(p, "sender#%" PRIu32, type);
     else if (view.kind == XR_LIR_TYPE_RECEIVER) lir_print_format(p, "receiver#%" PRIu32, type);
+    else if (view.kind == XR_LIR_TYPE_TASK) lir_print_format(p, "task#%" PRIu32, type);
     else lir_print_text(p, xr_lir_type_name(type));
     while (depth) { lir_print_text(p, ">"); --depth; }
 }
@@ -183,13 +184,13 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
             v->bits == XR_LIR_SELECT_DEFAULT ? " default(" : " wait(");
         lir_print_values(p, v->operands, v->operand_count);
         lir_print_text(p, ")");
-    } else if (v->op == XR_LIR_TASK_RELEASE) {
-        lir_print_text(p, v->bits ? " delivered " : " ");
+    } else if (v->op == XR_LIR_VALUE_DROP && v->bits == XR_LIR_RELEASE_DELIVERED) {
+        lir_print_text(p, " delivered ");
         lir_print_value(p, v->operands[0]);
     } else if (v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_SCOPE_JOIN) {
         lir_print_text(p, v->bits & XR_LIR_AWAIT_ABANDON ? " abandon " : v->bits & XR_LIR_AWAIT_CANCELLED ? " cancelled " : " ");
-        if (v->op == XR_LIR_SCOPE_JOIN && xr_lir_scope_error_literal(v))
-            lir_print_format(p, "error-literal#%" PRIu32 " ", xr_lir_scope_error_literal(v));
+        if (v->op != XR_LIR_TASK_WAIT_RESULT && xr_lir_received_error_literal(v))
+            lir_print_format(p, "error-literal#%" PRIu32 " ", xr_lir_received_error_literal(v));
         lir_print_value(p, v->operands[0]);
         lir_print_text(p, " resume ");
         lir_print_edge(p, &v->edges[0]);

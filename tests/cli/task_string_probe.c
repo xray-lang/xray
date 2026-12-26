@@ -3,8 +3,9 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * Count ownership transfers into and out of the actual generated continuation.
- * Moves between ordinary locals do not enter these counters.
+ * Count String transfers into and out of the actual generated continuation.
+ * Moves between ordinary locals do not enter these counters, and neither do
+ * the handles of the tasks that the continuation waits for.
  */
 #include "xray_native_task.h"
 #include "xray_native_string_value.h"
@@ -18,6 +19,9 @@ static size_t frame_size;
 static XrtManagedHeader *spilled;
 static unsigned allocations, frees, spills, restores, drops;
 static bool wrong_owner;
+/* The type of the String that the program keeps across its waits. Its only
+ * other owners there are task handles. */
+static const XrtManagedOps *string_type;
 #ifdef XR_TASK_EXPECT_UNWIND
 static bool cancel_pending;
 static XrtTaskHandle pending_task;
@@ -48,16 +52,26 @@ static bool in_frame(XrtManagedHeader **owner) {
     uintptr_t address = (uintptr_t)owner;
     return address >= frame_base && address - frame_base < frame_size;
 }
+static bool is_task(const XrtManagedHeader *owner) {
+    return owner->ops != string_type;
+}
+static XrtManagedHeader *probe_slice(XrtExec *exec, const void *text, int64_t first, int64_t last, uint32_t source) {
+    XrtManagedHeader *kept = xrt_native_string_slice_create(exec, text, first, last, source);
+    if (kept) string_type = kept->ops;
+    return kept;
+}
 /* Generated code spills a live owner from its Frame into the continuation and
  * restores it with a home take: a take from the continuation is a restore,
  * any other take in this program is a spill. */
 static XrtManagedHeader *probe_home_take(XrtManagedHeader **home) {
     XrtManagedHeader *owned = xrt_managed_home_take(home);
+    /* A handle that has already gone leaves its home empty. */
+    if (!owned || is_task(owned)) return owned;
     if (in_frame(home)) {
         wrong_owner |= !spilled || owned != spilled;
         ++restores;
     } else {
-        wrong_owner |= !owned || (spilled && spilled != owned);
+        wrong_owner |= spilled && spilled != owned;
         spilled = owned;
         ++spills;
     }
@@ -104,16 +118,17 @@ static void probe_clear(XrtManagedHeader **home) {
     if (spilled && *home == spilled) ++drops;
     xrt_managed_home_clear(home);
 }
-static void probe_unwind(XrtTaskHandle task, uint32_t source) {
-    if (!cancel_pending || task != pending_task || !source) _Exit(93);
+static void probe_release(XrtTaskHandle task, uint32_t source) {
+    if (!cancel_pending || task != pending_task) _Exit(93);
     ++unwinds;
-    xrt_native_task_unwind_release(task, source);
+    xrt_native_task_release(task, source);
 }
 #define xrt_native_task_drive_step probe_drive
 #define xrt_fatal_arithmetic probe_arithmetic
 #define xrt_managed_home_clear probe_clear
-#define xrt_native_task_unwind_release probe_unwind
+#define xrt_native_task_release probe_release
 #endif
+#define xrt_native_string_slice_create probe_slice
 #define xrt_native_task_frame_allocate_checked probe_allocate
 #define xrt_native_task_frame_free probe_free
 #define xrt_managed_home_take probe_home_take

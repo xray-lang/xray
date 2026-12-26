@@ -225,8 +225,6 @@ static bool lower_taken_owner(LowerFunction *f, uint32_t b, uint32_t value, XrLi
     if (lower_unowned_function(f, source))
         return lower_frame_closure(f, source) ||
             (lower_managed_copy(f, b, source, owner) && lower_fail_runtime_forward(f, b, owner, 1));
-    /* A Task handle keeps the value of its constructor under every name. */
-    if (xr_lir_task_handle(lower_value_type(f, source))) return true;
     if (value >= f->source->parameter_count && lower_reads_binding(f, value, source.id))
         return lower_managed_copy(f, b, source, owner) && lower_fail_runtime_forward(f, b, owner, 1);
     if (value >= f->source->parameter_count || lower_formal_adopted(c, c->function, f->consuming, value) ||
@@ -306,8 +304,7 @@ static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstru
         if (!(twin ? lower_formal_adopted(c, (uint32_t)call->immediate, true, p) :
                 lower_call_consumes(c, f->source, call, method, p))) continue;
         XrLirValue *argument = &arguments[p + indirect];
-        /* A Task handle keeps the value of its constructor under every name. */
-        if (!twin && (xr_lir_task_handle(lower_value_type(f, *argument)) || lower_owner_leaves(f, operand, *argument))) continue;
+        if (!twin && lower_owner_leaves(f, operand, *argument)) continue;
         XrLirValue copy = {0};
         if (!lower_managed_copy(f, b, *argument, &copy)) return false;
         *argument = copy;

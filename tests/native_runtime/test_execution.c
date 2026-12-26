@@ -445,6 +445,7 @@ static void late_cancel(void *context) {
     xrt_native_task_cancel(worker, 1);
     (void)xrt_native_task_await(worker, 1);
     CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
+    xrt_native_task_release(worker, 1);
 }
 
 static XrtTaskResult deadline_worker(const int64_t *args, uint32_t count) {
@@ -3300,7 +3301,7 @@ static XrtTaskStep cancel_pipe_open_after_prior_pair(void *context, uint32_t wor
     int64_t reader = 0, writer = 0;
     CHECK(pipe_open_ends(&reader, &writer, 0));
     XrtScheduler *scheduler = xrt_execution_tasks();
-    XrtTaskHandle running = xrt_task_current(scheduler);
+    XrtTaskHandle running = (XrtTaskHandle)xrt_task_current(scheduler);
     CHECK(running);
     if (!managed_ok(xrt_sched_cancel(scheduler, running, 1))) return (XrtTaskStep){.failed=true};
     PipeCancelObservation *observation = context;

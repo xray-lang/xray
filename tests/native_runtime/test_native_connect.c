@@ -174,7 +174,7 @@ static void check_deadlines(XrtManagedHeader *socket) {
 static XrtTaskStep cancel_connect(void *context, uint32_t role, const int64_t *args, uint32_t count) {
     (void)role; (void)args;
     Probe *probe = context;
-    CHECK(!count && xrt_park_phase(atomic_load_explicit(&probe->child->park, memory_order_acquire)) ==
+    CHECK(!count && xrt_park_phase(atomic_load_explicit(&((const XrtTask *)probe->child)->park, memory_order_acquire)) ==
         XRT_PARK_PARKED);
     xr_mutex_lock(&probe->lock);
     while (!probe->entered)

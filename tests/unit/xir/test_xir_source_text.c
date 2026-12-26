@@ -1482,38 +1482,33 @@ static void class_method_index_evaluation(const XrXirSourceRequest *request) {
     text_physical_zero();
 }
 
+/* The wait tells whether the time ran out. A Timeout is made on that branch
+ * alone, and the other one awaits the same task like any await does. */
 static void timeout_shape(const XrXirArtifact *artifact) {
     const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
     XrXirEffects *effects = NULL;
     CHECK(module && xr_xir_compile_effects_analyze(artifact, &effects) == XR_XIR_OK);
-    unsigned unit = 0, scalar = 0;
+    unsigned waits = 0;
     for (uint32_t f = 0; f < module->function_count; ++f) {
         const XrXirFunction *body = &module->functions[f];
-        for (uint32_t i = 0; i < body->instruction_count; ++i) {
-            const XrXirInstruction *op = &body->instructions[i];
-            if (op->op != XR_XIR_TASK_TIMEOUT) continue;
-            const XrXirTypeNode *task = xr_xir_type_node(module->types, xr_xir_operand_type(body, op->args[0]));
-            const XrXirTypeNode *bound = xr_xir_type_node(module->types, op->type);
-            CHECK(task && task->kind == XR_XIR_TYPE_TASK && bound);
-            CHECK(xr_xir_operand_type(body, op->args[1]) == XR_XIR_I64);
-            const XrXirInstruction *ok = &body->instructions[body->blocks[op->targets[0]].first];
-            const XrXirInstruction *error = &body->instructions[body->blocks[op->targets[1]].first];
-            CHECK(error->op == XR_XIR_INVOKE_ERROR && error->immediate == i);
-            CHECK(op->type == body->error_type);
+        for (uint32_t b = 0; b < body->block_count; ++b) {
+            uint32_t last = body->blocks[b].first + body->blocks[b].count - 1;
+            const XrXirInstruction *branch = &body->instructions[last];
+            if (branch->op != XR_XIR_BRANCH || !body->blocks[b].count) continue;
+            const XrXirInstruction *wait = &body->instructions[branch->args[0] - body->parameter_count];
+            if (wait->op != XR_XIR_TASK_TIMEOUT) continue;
+            CHECK(wait->type == XR_XIR_BOOL && xr_xir_operand_type(body, wait->args[1]) == XR_XIR_I64);
+            const XrXirInstruction *expired = &body->instructions[body->blocks[branch->targets[0]].first];
+            CHECK(expired->op == XR_XIR_ENUM_NEW);
+            const XrXirInstruction *done = &body->instructions[body->blocks[branch->targets[1]].first];
+            CHECK(done->op == XR_XIR_TASK_AWAIT && done->args[0] == wait->args[0]);
+            const XrXirTypeNode *task = xr_xir_type_node(module->types, xr_xir_operand_type(body, wait->args[0]));
+            CHECK(task && task->kind == XR_XIR_TYPE_TASK);
             CHECK(xr_xir_effects_read(effects, f).control.suspend == XR_XIR_EFFECT_MAY);
-            if (task->element == XR_XIR_UNIT) {
-                CHECK(task->result != XR_XIR_NEVER && bound->kind == XR_XIR_TYPE_UNION && bound->parameter_count == 2);
-                CHECK(xr_xir_error_bound_accepts(module->types, task->result, op->type));
-                CHECK(ok->op != XR_XIR_INVOKE_RESULT && ok->op != XR_XIR_INVOKE_ERROR);
-                ++unit;
-            } else {
-                CHECK(task->element == XR_XIR_I64 && task->result == XR_XIR_NEVER && bound->kind == XR_XIR_TYPE_NOMINAL);
-                CHECK(ok->op == XR_XIR_INVOKE_RESULT && ok->immediate == i && ok->type == XR_XIR_I64);
-                ++scalar;
-            }
+            ++waits;
         }
     }
-    CHECK(unit == 1 && scalar == 1);
+    CHECK(waits == 3);
     xr_xir_compile_effects_free(effects);
 }
 
@@ -1521,7 +1516,8 @@ static void timeout_checked(const XrXirSourceRequest *prototype) {
     static const char text[] =
         "enum Failure { Bad }\n"
         "export fn wait_unit(task: Task<null, Failure>) throws(Failure | Timeout) {Task.timeout(task, 5)}\n"
-        "export fn wait_value(task: Task<i64>) throws(Timeout) -> i64 {return Task.timeout(task, 5)}\n";
+        "export fn wait_value(task: Task<i64>) throws(Timeout) -> i64 {return Task.timeout(task, 5)}\n"
+        "export fn wait_text(task: Task<string, Failure>) throws(Failure | Timeout) -> string {return Task.timeout(task, 5)}\n";
     XrXirSourceRequest request = *prototype;
     request.stdlib_path = XR_SOURCE_TEXT_STDLIB;
     XrXirSourceResult source = {0};

@@ -702,7 +702,7 @@ static void *accept_task_controller(void *context) {
         const uint64_t limit = xr_time_monotonic_ms() + 10000;
         for (size_t i = 0; i < batch->count; ++i) {
             XrtTaskHandle task = batch->tasks[i].task;
-            while (xrt_park_phase(atomic_load_explicit(&task->park, memory_order_acquire)) != XRT_PARK_PARKED) {
+            while (xrt_park_phase(atomic_load_explicit(&((const XrtTask *)task)->park, memory_order_acquire)) != XRT_PARK_PARKED) {
                 CHECK(xr_time_monotonic_ms() < limit);
                 xr_thread_yield();
             }

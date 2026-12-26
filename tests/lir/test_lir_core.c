@@ -30,7 +30,7 @@ static void test_startup_error_contract(void) {
         OK(xr_lir_module_create(NULL, &m));
         XrLirRecordIdentity identity = {.module="fixture", .module_length=7,
             .name="Report", .name_length=6, .exported=1,
-            .role=mode == NO_ROLE ? XR_LIR_TYPE_ROLE_NONE : mode == OTHER_ROLE ? XR_LIR_TYPE_ROLE_TIMEOUT :
+            .role=mode == NO_ROLE ? XR_LIR_TYPE_ROLE_NONE : mode == OTHER_ROLE ? XR_LIR_TYPE_ROLE_TASK_LOCAL_KEY :
                 XR_LIR_TYPE_ROLE_TEST_FAILURE};
         XrLirSumVariant variant = {.name="Failed", .name_length=6, .field_count=3};
         XrLirRecordField fields[] = {
@@ -247,10 +247,10 @@ static void task_observation_preserves_nominal_error(void) {
         OK(xr_lir_internal_task_result_type(m, wrong_error, fields, 2, arms, &wrong));
         CHECK(actual != wrong);
         OK(xr_lir_nullable_type(m, bad_poll ? wrong : actual, &optional));
-        const XrLirType task_type = XR_LIR_TASK_I64;
+        const XrLirType task_type = test_task_type(m, XR_LIR_I64, actual_error);
         XrLirFunction function = {0};
         OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="observe",.name_length=7,.result=XR_LIR_UNIT,
-            .parameters=&task_type,.parameter_count=1,.task_parameter_errors=&actual_error}, &function));
+            .parameters=&task_type,.parameter_count=1}, &function));
         OK(xr_lir_define_function(m, function));
         XrLirBlock block = test_block(m, function, NULL, 0);
         OK(xr_lir_set_entry(m, function, block));
@@ -902,9 +902,10 @@ static void cancelled_wait_runs_its_cleanup(bool sleep) {
 }
 
 /* A fatal report names an error that a call really delivered: the first
- * parameter of its landing, or of a block that only received it from there. */
+ * parameter of its landing, or of a block that only received it from there. A
+ * block that no error was delivered to can report one that it makes itself. */
 static void fatal_report_names_the_delivered_error(void) {
-    enum { DIRECT, PASSED_ON, REPLACED, REPLACED_ON_EDGE, SECOND_ENTRY, NOT_DELIVERED, CASE_COUNT };
+    enum { DIRECT, PASSED_ON, MADE, REPLACED, REPLACED_ON_EDGE, SECOND_ENTRY, NOT_DELIVERED, CASE_COUNT };
     for (unsigned mode = DIRECT; mode < CASE_COUNT; ++mode) {
         XrLirModule *module = NULL;
         OK(xr_lir_module_create(NULL, &module));
@@ -930,17 +931,17 @@ static void fatal_report_names_the_delivered_error(void) {
             XrLirBlock normal = test_block(module, caller, NULL, 0), landing = test_block(module, caller, &error, 1);
             OK(xr_lir_set_terminator(module, call, &(XrLirInstruction){.op = XR_LIR_INVOKE,
                 .type = XR_LIR_UNIT, .callee = leaf, .edges = {{.target = normal}, {.target = landing}}, .edge_count = 2}));
-            report = landing;
+            report = mode == MADE ? normal : landing;
             OK(xr_lir_block_parameter(module, landing, 0, &received));
             if (mode == PASSED_ON || mode == REPLACED_ON_EDGE || mode == SECOND_ENTRY) {
                 report = test_block(module, caller, &error, 1);
                 test_branch(module, landing, report, mode == REPLACED_ON_EDGE ? &forged : &received, 1);
             }
             if (mode == SECOND_ENTRY) test_branch(module, normal, report, &forged, 1);
-            else test_return(module, normal, (XrLirValue){0});
+            else test_return(module, mode == MADE ? landing : normal, (XrLirValue){0});
         }
-        OK(xr_lir_block_parameter(module, report, 0, &received));
-        if (mode == REPLACED) OK(xr_lir_emit_value(module, report, &create, &received));
+        if (mode != MADE) OK(xr_lir_block_parameter(module, report, 0, &received));
+        if (mode == REPLACED || mode == MADE) OK(xr_lir_emit_value(module, report, &create, &received));
         XrLirLiteral metadata = {0};
         OK(xr_lir_error_literal(module, error, &metadata));
         OK(xr_lir_set_terminator(module, report, &(XrLirInstruction){.op = XR_LIR_PANIC_ERROR,
@@ -948,7 +949,7 @@ static void fatal_report_names_the_delivered_error(void) {
             .source = {"report.xr", 9, 2, 5, 2, 10}}));
         XrLirDiagnostic diagnostic = {0};
         XrLirStatus status = xr_lir_module_finish(module, &diagnostic);
-        if (mode == DIRECT || mode == PASSED_ON) CHECK(status == XR_LIR_OK);
+        if (mode <= MADE) CHECK(status == XR_LIR_OK);
         else CHECK(status == XR_LIR_VERIFY_ERROR && diagnostic.function == caller.id && strstr(diagnostic.message, "error"));
         xr_lir_module_destroy(module);
     }
@@ -2329,9 +2330,28 @@ static void frame_string_cells(void) {
 #include "lir_string_cases.h"
 #include "lir_range_cases.h"
 
+static void task_release(XrLirModule *m, XrLirBlock block, XrLirValue task) {
+    OK(xr_lir_emit_effect(m, block, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT,
+        .operands=&task, .operand_count=1}));
+}
+/* Waits for TASK, whose owner goes with the result into the next block. */
+static XrLirBlock task_await(XrLirModule *m, XrLirFunction f, XrLirBlock block, XrLirType handle, XrLirValue task,
+    XrLirValue *owner) {
+    XrLirBlock next = test_block(m, f, (XrLirType[]){XR_LIR_I64, handle}, 2);
+    OK(xr_lir_set_terminator(m, block, &(XrLirInstruction){.op=XR_LIR_TASK_AWAIT, .type=XR_LIR_I64, .operands=&task,
+        .operand_count=1, .edges={{.target=next, .arguments=&task, .argument_count=1}}, .edge_count=1}));
+    OK(xr_lir_block_parameter(m, next, 1, owner));
+    return next;
+}
+/* A handle is an owner like any other: a spawn makes it, a wait only reads it,
+ * and each block either ends it or hands it on. */
 static void task_owner_protocol(void) {
-    enum { VALID, MISSING_RELEASE, DOUBLE_RELEASE, AWAIT_AFTER_RELEASE, WRONG_WORKER, WRONG_CONTINUATION };
-    for (unsigned variant = VALID; variant <= WRONG_CONTINUATION; ++variant) {
+    enum { VALID, MISSING_RELEASE, DOUBLE_RELEASE, AWAIT_AFTER_RELEASE, NOT_HANDED_ON, WRONG_WORKER, WRONG_CONTINUATION,
+        VARIANTS };
+    static const char *const expected[VARIANTS] = {[MISSING_RELEASE] = "Managed owner requires release",
+        [DOUBLE_RELEASE] = "Managed use follows release", [AWAIT_AFTER_RELEASE] = "Managed use follows release",
+        [NOT_HANDED_ON] = "Managed owner is not released or transferred on every edge"};
+    for (unsigned variant = VALID; variant < VARIANTS; ++variant) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
         XrLirType element = variant == WRONG_WORKER ? XR_LIR_I1 : XR_LIR_I64;
@@ -2340,30 +2360,38 @@ static void task_owner_protocol(void) {
         OK(xr_lir_set_entry(m, worker, body));
         test_return(m, body, test_constant(m, body, element, 1));
         XrLirFunction root = test_function(m, "root", NULL, 0, XR_LIR_UNIT);
-        XrLirBlock entry = test_block(m, root, NULL, 0);
+        XrLirBlock entry = test_block(m, root, NULL, 0), next;
         OK(xr_lir_set_entry(m, root, entry));
-        XrLirValue task = {0};
-        XrLirInstruction spawn = {.op=XR_LIR_GO, .type=XR_LIR_TASK_I64, .callee=worker};
+        XrLirValue task = {0}, owner = {0};
+        const XrLirType handle = test_task_type(m, XR_LIR_I64, 0);
+        XrLirInstruction spawn = {.op=XR_LIR_GO, .type=handle, .callee=worker};
         if (variant == WRONG_WORKER) {
             CHECK(xr_lir_emit_value(m, entry, &spawn, &task) == XR_LIR_VERIFY_ERROR);
             xr_lir_module_destroy(m); continue;
         }
         OK(xr_lir_emit_value(m, entry, &spawn, &task));
-        XrLirType received = variant == WRONG_CONTINUATION ? XR_LIR_I1 : XR_LIR_I64;
-        XrLirBlock next = test_block(m, root, &received, 1);
-        XrLirInstruction release = {.op=XR_LIR_TASK_RELEASE, .type=XR_LIR_UNIT, .operands=&task, .operand_count=1};
-        if (variant == AWAIT_AFTER_RELEASE) OK(xr_lir_emit_effect(m, entry, &release));
-        XrLirInstruction await = {.op=XR_LIR_TASK_AWAIT, .type=XR_LIR_I64, .operands=&task, .operand_count=1,
-            .edges={{.target=next}}, .edge_count=1};
-        if (variant == WRONG_CONTINUATION) {
-            CHECK(xr_lir_set_terminator(m, entry, &await) == XR_LIR_VERIFY_ERROR);
-            xr_lir_module_destroy(m); continue;
+        if (variant == WRONG_CONTINUATION || variant == NOT_HANDED_ON) {
+            XrLirType received = variant == WRONG_CONTINUATION ? XR_LIR_I1 : XR_LIR_I64;
+            next = test_block(m, root, &received, 1);
+            XrLirStatus status = xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_TASK_AWAIT, .type=XR_LIR_I64,
+                .operands=&task, .operand_count=1, .edges={{.target=next}}, .edge_count=1});
+            CHECK(status == (variant == WRONG_CONTINUATION ? XR_LIR_VERIFY_ERROR : XR_LIR_OK));
+            if (variant == WRONG_CONTINUATION) {
+                xr_lir_module_destroy(m); continue;
+            }
+        } else {
+            if (variant == AWAIT_AFTER_RELEASE) task_release(m, entry, task);
+            next = task_await(m, root, entry, handle, task, &owner);
+            if (variant != MISSING_RELEASE) task_release(m, next, owner);
+            if (variant == DOUBLE_RELEASE) task_release(m, next, owner);
         }
-        OK(xr_lir_set_terminator(m, entry, &await));
-        if (variant != MISSING_RELEASE && variant != AWAIT_AFTER_RELEASE) OK(xr_lir_emit_effect(m, next, &release));
-        if (variant == DOUBLE_RELEASE) OK(xr_lir_emit_effect(m, next, &release));
         test_return(m, next, (XrLirValue){0});
-        CHECK(xr_lir_module_finish(m, NULL) == (variant == VALID ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
+        XrLirDiagnostic diagnostic = {0};
+        XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
+        if (variant == VALID ? status != XR_LIR_OK : !strstr(diagnostic.message, expected[variant]))
+            fprintf(stderr, "task owner %u: status %d: %s\n", variant, (int)status, diagnostic.message);
+        CHECK(variant == VALID ? status == XR_LIR_OK :
+            status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, expected[variant]));
         xr_lir_module_destroy(m);
     }
 }
@@ -2378,25 +2406,26 @@ static void task_owner_branches(void) {
         OK(xr_lir_set_entry(m, worker, body));
         test_return(m, body, test_constant(m, body, XR_LIR_I64, 1));
 
-        XrLirType flag = XR_LIR_I1;
+        XrLirType flag = XR_LIR_I1, handle = test_task_type(m, XR_LIR_I64, 0);
         XrLirFunction root = test_function(m, "branch", &flag, 1, XR_LIR_UNIT);
         XrLirBlock entry = test_block(m, root, NULL, 0);
         XrLirBlock producer = test_block(m, root, NULL, 0);
-        XrLirBlock yes = test_block(m, root, NULL, 0), no = test_block(m, root, NULL, 0);
+        XrLirBlock yes = test_block(m, root, &handle, 1), no = test_block(m, root, &handle, 1);
         OK(xr_lir_set_entry(m, root, entry));
         test_branch(m, entry, producer, NULL, 0);
-        XrLirValue task, condition;
+        XrLirValue task, condition, taken, other;
         OK(xr_lir_function_parameter(m, root, 0, &condition));
-        XrLirInstruction spawn = {.op=XR_LIR_GO, .type=XR_LIR_TASK_I64, .callee=worker};
+        XrLirInstruction spawn = {.op=XR_LIR_GO, .type=handle, .callee=worker};
         OK(xr_lir_emit_value(m, producer, &spawn, &task));
         XrLirInstruction choose = {.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT, .operands=&condition,
-            .operand_count=1, .edges={{.target=yes}, {.target=no}}, .edge_count=2};
+            .operand_count=1, .edges={{.target=yes, .arguments=&task, .argument_count=1},
+                {.target=no, .arguments=&task, .argument_count=1}}, .edge_count=2};
         OK(xr_lir_set_terminator(m, producer, &choose));
 
-        XrLirInstruction release = {.op=XR_LIR_TASK_RELEASE, .type=XR_LIR_UNIT, .operands=&task, .operand_count=1};
-        OK(xr_lir_emit_effect(m, yes, &release));
-        if (variant != DISAGREE_AT_JOIN && variant != LIVE_BACKEDGE)
-            OK(xr_lir_emit_effect(m, no, &release));
+        OK(xr_lir_block_parameter(m, yes, 0, &taken));
+        OK(xr_lir_block_parameter(m, no, 0, &other));
+        task_release(m, yes, taken);
+        if (variant != DISAGREE_AT_JOIN && variant != LIVE_BACKEDGE) task_release(m, no, other);
         if (variant == RELEASE_AND_JOIN || variant == DISAGREE_AT_JOIN) {
             XrLirBlock join = test_block(m, root, NULL, 0);
             test_branch(m, yes, join, NULL, 0);
@@ -2410,52 +2439,54 @@ static void task_owner_branches(void) {
         XrLirDiagnostic diagnostic = {0};
         XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
         if (variant == DISAGREE_AT_JOIN || variant == LIVE_BACKEDGE) {
-            CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "incoming task owners disagree at join"));
+            CHECK(status == XR_LIR_VERIFY_ERROR &&
+                strstr(diagnostic.message, "Managed owner is not released or transferred on every edge"));
         } else CHECK(status == XR_LIR_OK);
         xr_lir_module_destroy(m);
     }
 }
 
-/* A Task parameter borrows its caller's owner: the callee may await it and
- * pass it on, but never retires it. */
-static void task_owner_borrowed(void) {
-    enum { AWAIT, PASS, RELEASE };
-    for (unsigned variant = AWAIT; variant <= RELEASE; ++variant) {
+/* The caller keeps its owner for the whole call. The callee waits for the task
+ * and passes the handle on; it keeps the handle only with a reference of its
+ * own, which it ends itself. */
+static void task_owner_formal(void) {
+    enum { AWAIT, PASS, RETAIN, RELEASE, RETAIN_WITHOUT_RELEASE, VARIANTS };
+    static const char *const expected[VARIANTS] = {[RELEASE] = "Managed transfer requires an owned reference",
+        [RETAIN_WITHOUT_RELEASE] = "Managed owner requires release"};
+    for (unsigned variant = AWAIT; variant < VARIANTS; ++variant) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
-        XrLirFunction worker = test_function(m, "worker", NULL, 0, XR_LIR_I64);
-        XrLirBlock body = test_block(m, worker, NULL, 0);
-        OK(xr_lir_set_entry(m, worker, body));
-        test_return(m, body, test_constant(m, body, XR_LIR_I64, 1));
-        XrLirType handle = XR_LIR_TASK_I64;
+        XrLirType handle = test_task_type(m, XR_LIR_I64, 0), received = XR_LIR_I64;
         XrLirFunction reader = test_function(m, "reader", &handle, 1, XR_LIR_I64);
         XrLirBlock entry = test_block(m, reader, NULL, 0);
         OK(xr_lir_set_entry(m, reader, entry));
-        XrLirValue task;
+        XrLirValue task, result;
         OK(xr_lir_function_parameter(m, reader, 0, &task));
-        XrLirValue result;
         if (variant == PASS) {
             XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_I64, .callee=reader, .operands=&task, .operand_count=1};
             OK(xr_lir_emit_value(m, entry, &call, &result));
             test_return(m, entry, result);
         } else {
-            if (variant == RELEASE) {
-                XrLirInstruction release = {.op=XR_LIR_TASK_RELEASE, .type=XR_LIR_UNIT, .operands=&task, .operand_count=1};
-                OK(xr_lir_emit_effect(m, entry, &release));
-            }
-            XrLirType received = XR_LIR_I64;
             XrLirBlock next = test_block(m, reader, &received, 1);
             XrLirInstruction await = {.op=XR_LIR_TASK_AWAIT, .type=XR_LIR_I64, .operands=&task, .operand_count=1,
                 .edges={{.target=next}}, .edge_count=1};
             OK(xr_lir_set_terminator(m, entry, &await));
             OK(xr_lir_block_parameter(m, next, 0, &result));
+            if (variant == RELEASE) task_release(m, next, task);
+            if (variant == RETAIN || variant == RETAIN_WITHOUT_RELEASE) {
+                XrLirValue copy;
+                OK(xr_lir_emit_value(m, next, &(XrLirInstruction){.op=XR_LIR_VALUE_RETAIN, .type=handle,
+                    .operands=&task, .operand_count=1}, &copy));
+                if (variant == RETAIN) task_release(m, next, copy);
+            }
             test_return(m, next, result);
         }
         XrLirDiagnostic diagnostic = {0};
         XrLirStatus status = xr_lir_module_finish(m, &diagnostic);
-        if (variant == RELEASE) {
-            CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "borrowed task handle cannot be retired or stored"));
-        } else CHECK(status == XR_LIR_OK);
+        if (expected[variant] ? !strstr(diagnostic.message, expected[variant]) : status != XR_LIR_OK)
+            fprintf(stderr, "task formal %u: status %d: %s\n", variant, (int)status, diagnostic.message);
+        CHECK(expected[variant] ? status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, expected[variant]) :
+            status == XR_LIR_OK);
         xr_lir_module_destroy(m);
     }
 }
@@ -2465,11 +2496,15 @@ static XrLirValue group_open(XrLirModule *m, XrLirBlock block) {
     OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_SCOPE_BEGIN, .type=XR_LIR_TASK_GROUP}, &group));
     return group;
 }
-static XrLirValue group_spawn(XrLirModule *m, XrLirBlock block, XrLirValue group, XrLirFunction member) {
+static XrLirValue group_throwing_spawn(XrLirModule *m, XrLirBlock block, XrLirValue group, XrLirFunction member,
+    XrLirType error) {
     XrLirValue task = {0};
-    OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_SCOPED_GO, .type=XR_LIR_TASK_I64,
+    OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_SCOPED_GO, .type=test_task_type(m, XR_LIR_I64, error),
         .callee=member, .operands=&group, .operand_count=1}, &task));
     return task;
+}
+static XrLirValue group_spawn(XrLirModule *m, XrLirBlock block, XrLirValue group, XrLirFunction member) {
+    return group_throwing_spawn(m, block, group, member, 0);
 }
 static void group_join(XrLirModule *m, XrLirBlock block, XrLirValue group, XrLirBlock next) {
     OK(xr_lir_set_terminator(m, block, &(XrLirInstruction){.op=XR_LIR_SCOPE_JOIN, .type=XR_LIR_UNIT,
@@ -2478,10 +2513,6 @@ static void group_join(XrLirModule *m, XrLirBlock block, XrLirValue group, XrLir
 static void group_choose(XrLirModule *m, XrLirBlock block, XrLirValue choice, XrLirBlock yes, XrLirBlock no) {
     OK(xr_lir_set_terminator(m, block, &(XrLirInstruction){.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT,
         .operands=&choice, .operand_count=1, .edges={{.target=yes}, {.target=no}}, .edge_count=2}));
-}
-static void task_release(XrLirModule *m, XrLirBlock block, XrLirValue task) {
-    OK(xr_lir_emit_effect(m, block, &(XrLirInstruction){.op=XR_LIR_TASK_RELEASE, .type=XR_LIR_UNIT,
-        .operands=&task, .operand_count=1}));
 }
 static void group_wait(XrLirModule *m, XrLirBlock block, XrLirValue group) {
     OK(xr_lir_emit_effect(m, block, &(XrLirInstruction){.op=XR_LIR_SCOPE_WAIT, .type=XR_LIR_UNIT,
@@ -2522,9 +2553,9 @@ static void task_groups_are_joined_once(void) {
         JOINED_TWICE = ACCEPTED, MEMBER_AFTER_JOIN, RETURNED_LIVE, INNER_LEFT_LIVE, DISAGREE,
         LIVE_BACKEDGE, MEMBER_LEAKED, WAITED_AFTER_JOIN, WAITED_ONLY, VARIANTS };
     static const char *const expected[VARIANTS] = {
-        [JOINED_TWICE] = "task group", [MEMBER_AFTER_JOIN] = "task group", [RETURNED_LIVE] = "live",
-        [INNER_LEFT_LIVE] = "live", [DISAGREE] = "disagree", [LIVE_BACKEDGE] = "disagree",
-        [MEMBER_LEAKED] = "live", [WAITED_AFTER_JOIN] = "task group", [WAITED_ONLY] = "live"};
+        [JOINED_TWICE] = "task group", [MEMBER_AFTER_JOIN] = "task group", [RETURNED_LIVE] = "open",
+        [INNER_LEFT_LIVE] = "open", [DISAGREE] = "disagree", [LIVE_BACKEDGE] = "disagree",
+        [MEMBER_LEAKED] = "Managed owner", [WAITED_AFTER_JOIN] = "task group", [WAITED_ONLY] = "open"};
     for (unsigned variant = JOINED; variant < VARIANTS; ++variant) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
@@ -2541,9 +2572,7 @@ static void task_groups_are_joined_once(void) {
         if (variant != MEMBER_LEAKED && variant != MEMBER_AWAITED) task_release(m, scope, task);
         switch (variant) {
         case MEMBER_AWAITED:
-            next = test_block(m, root, &integer, 1);
-            OK(xr_lir_set_terminator(m, scope, &(XrLirInstruction){.op=XR_LIR_TASK_AWAIT, .type=integer,
-                .operands=&task, .operand_count=1, .edges={{.target=next}}, .edge_count=1}));
+            next = task_await(m, root, scope, test_task_type(m, integer, 0), task, &task);
             task_release(m, next, task);
             group_join(m, next, group, done);
             break;
@@ -2663,14 +2692,14 @@ static void task_group_instruction_shapes(void) {
         else if (variant == GROUP_PARAMETER) built = xr_lir_add_block(m, root, &group_type, 1, &failed);
         else group = group_open(m, entry);
         if (variant == BACKGROUND_MEMBER) built = xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_SCOPED_GO,
-            .type=XR_LIR_TASK_I64, .callee=member, .operands=&group, .operand_count=1, .bits=XR_LIR_GO_BACKGROUND}, &task);
+            .type=test_task_type(m, XR_LIR_I64, 0), .callee=member, .operands=&group, .operand_count=1, .bits=XR_LIR_GO_BACKGROUND}, &task);
         if (variant >= BEGIN_OPTION) {
             CHECK(built != XR_LIR_OK);
             xr_lir_module_destroy(m);
             continue;
         }
         OK(built);
-        task_release(m, entry, group_spawn(m, entry, group, member));
+        task_release(m, entry, group_throwing_spawn(m, entry, group, member, throws ? error : 0));
         XrLirInstruction join = {.op=XR_LIR_SCOPE_JOIN, .type=XR_LIR_UNIT, .operands=&group, .operand_count=1,
             .bits=options[variant], .edges={{.target=done}}, .edge_count=1};
         if (throws) failed = test_block(m, root, variant == ANOTHER_ERROR ? &other : &error, 1);
@@ -2708,8 +2737,8 @@ static void task_group_error_union(void) {
         XrLirType first = callable_fieldless_error(m, "First"), second = callable_fieldless_error(m, "Second");
         XrLirType third = callable_fieldless_error(m, "Third"), both[] = {first, second}, passed = first;
         if (variant != ORDINAL_DESCRIBED) OK(xr_lir_error_union_type(m, both, 2, &passed));
-        XrLirFunction members[] = {group_throwing_member(m, first), group_throwing_member_named(m,
-            variant == MEMBER_LEFT_OUT ? third : variant == ORDINAL_DESCRIBED ? first : second, "another")};
+        const XrLirType thrown[] = {first, variant == MEMBER_LEFT_OUT ? third : variant == ORDINAL_DESCRIBED ? first : second};
+        XrLirFunction members[] = {group_throwing_member(m, first), group_throwing_member_named(m, thrown[1], "another")};
         XrLirFunction root = {0};
         XrLirLiteral literal = {0};
         if (variant != UNDESCRIBED)
@@ -2721,7 +2750,8 @@ static void task_group_error_union(void) {
         XrLirBlock failed = test_block(m, root, &passed, 1);
         OK(xr_lir_set_entry(m, root, entry));
         XrLirValue group = group_open(m, entry), received = {0};
-        for (unsigned n = 0; n < 2; ++n) task_release(m, entry, group_spawn(m, entry, group, members[n]));
+        for (unsigned n = 0; n < 2; ++n)
+            task_release(m, entry, group_throwing_spawn(m, entry, group, members[n], thrown[n]));
         XrLirStatus built = xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_SCOPE_JOIN, .type=XR_LIR_UNIT,
             .operands=&group, .operand_count=1, .bits=(uint64_t)literal.id << 32,
             .edges={{.target=done}, {.target=failed}}, .edge_count=2});
@@ -2741,46 +2771,47 @@ static void task_group_error_union(void) {
     }
 }
 
-/* A failure path may release its tasks in any of its blocks: one that leaves
- * the function, or one that hands the status on to the next. */
-static void unwind_release_stays_on_the_failure_path(void) {
-    enum { HANDED_ON, WITHOUT_STATUS, VARIANTS };
-    for (unsigned variant = HANDED_ON; variant < VARIANTS; ++variant) {
+/* A failure path releases its tasks in any of its blocks, and has to. */
+static void tasks_are_released_on_the_failure_path(void) {
+    enum { RELEASED, LEFT, VARIANTS };
+    for (unsigned variant = RELEASED; variant < VARIANTS; ++variant) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
         XrLirFunction worker = group_member(m), root = {0};
-        XrLirType status_type = XR_LIR_U8;
+        const XrLirType handle = test_task_type(m, XR_LIR_I64, 0), carried[] = {XR_LIR_U8, handle};
         OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="root", .name_length=4, .result=XR_LIR_UNIT,
             .may_suspend=true}, &root));
         OK(xr_lir_define_function(m, root));
-        XrLirBlock entry = test_block(m, root, NULL, 0), normal = test_block(m, root, NULL, 0);
+        XrLirBlock entry = test_block(m, root, NULL, 0), normal = test_block(m, root, &handle, 1);
         XrLirBlock done = test_block(m, root, NULL, 0), path[3];
-        for (unsigned n = 0; n < 3; ++n) path[n] = test_block(m, root, &status_type, 1);
+        for (unsigned n = 0; n < 3; ++n) path[n] = test_block(m, root, carried, n < 2 ? 2 : 1);
         OK(xr_lir_set_entry(m, root, entry));
-        XrLirValue task = {0}, status = {0};
-        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_GO, .type=XR_LIR_TASK_I64, .callee=worker}, &task));
+        XrLirValue task = {0}, status[2] = {0};
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_GO,
+            .type=handle, .callee=worker}, &task));
         OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_SLEEP, .bits=1, .type=XR_LIR_UNIT}));
-        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_FAIL_STATUS, .type=status_type}, &status));
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_FAIL_STATUS, .type=XR_LIR_U8}, status));
         OK(xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_FAIL_BR, .type=XR_LIR_UNIT,
-            .operands=&status, .operand_count=1, .edges={{.target=normal}, {.target=path[0]}}, .edge_count=2}));
-        XrLirInstruction release = {.op=XR_LIR_TASK_UNWIND_RELEASE, .type=XR_LIR_UNIT, .operands=&task, .operand_count=1};
-        if (variant == WITHOUT_STATUS) OK(xr_lir_emit_effect(m, normal, &release));
-        else task_release(m, normal, task);
+            .operands=status, .operand_count=1, .edges={{.target=normal, .arguments=&task, .argument_count=1},
+                {.target=path[0], .arguments=&task, .argument_count=1}}, .edge_count=2}));
+        XrLirValue owner = {0};
+        OK(xr_lir_block_parameter(m, normal, 0, &owner));
+        task_release(m, normal, owner);
         test_branch(m, normal, done, NULL, 0);
         test_return(m, done, (XrLirValue){0});
         for (unsigned n = 0; n < 3; ++n) {
-            OK(xr_lir_block_parameter(m, path[n], 0, &status));
-            if (n == 1) OK(xr_lir_emit_effect(m, path[n], &release));
-            if (n < 2) test_branch(m, path[n], path[n + 1], &status, 1);
+            for (uint32_t p = 0; p < (n < 2 ? 2 : 1); ++p) OK(xr_lir_block_parameter(m, path[n], p, &status[p]));
+            if (n == 1 && variant == RELEASED) task_release(m, path[n], status[1]);
+            if (n < 2) test_branch(m, path[n], path[n + 1], status, n ? 1 : 2);
             else OK(xr_lir_set_terminator(m, path[n], &(XrLirInstruction){.op=XR_LIR_FAIL_RETURN, .type=XR_LIR_UNIT,
-                .operands=&status, .operand_count=1}));
+                .operands=status, .operand_count=1}));
         }
         XrLirDiagnostic diagnostic = {0};
         XrLirStatus built = xr_lir_module_finish(m, &diagnostic);
-        if ((built == XR_LIR_OK) != (variant == HANDED_ON))
-            fprintf(stderr, "unwind release %u: status %d: %s\n", variant, (int)built, diagnostic.message);
-        CHECK(variant == HANDED_ON ? built == XR_LIR_OK :
-            built == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "guarded failure exit"));
+        if ((built == XR_LIR_OK) != (variant == RELEASED))
+            fprintf(stderr, "failure path %u: status %d: %s\n", variant, (int)built, diagnostic.message);
+        CHECK(variant == RELEASED ? built == XR_LIR_OK :
+            built == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "Managed owner"));
         xr_lir_module_destroy(m);
     }
 }
@@ -2838,7 +2869,7 @@ static void cancellation_set_aside_is_balanced(void) {
         if (grouped) {
             /* The cleanup code ends a scope here. */
             group = group_open(m, landing);
-            task_release(m, landing, group_spawn(m, landing, group, member));
+            task_release(m, landing, group_throwing_spawn(m, landing, group, member, throws ? error : 0));
             last = test_block(m, root, NULL, 0);
             XrLirInstruction join = {.op=XR_LIR_SCOPE_JOIN, .type=XR_LIR_UNIT, .operands=&group, .operand_count=1,
                 .bits=XR_LIR_AWAIT_CANCELLED, .edges={{.target=last}}, .edge_count=throws ? 2 : 1};
@@ -3338,11 +3369,11 @@ int main(void) {
     callable_failure_bit();
     task_owner_protocol();
     task_owner_branches();
-    task_owner_borrowed();
+    task_owner_formal();
     task_groups_are_joined_once();
     task_group_instruction_shapes();
     task_group_error_union();
-    unwind_release_stays_on_the_failure_path();
+    tasks_are_released_on_the_failure_path();
     cancellation_set_aside_is_balanced();
     cancel_unmask_reads_a_mask();
     iterator_is_dropped_once();

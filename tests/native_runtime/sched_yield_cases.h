@@ -21,7 +21,7 @@ static XrtTaskStep yield_actor(void *context) {
 
 static XrtTaskStep yield_worker_resume(void *context, XrtTaskResult dependency) {
     YieldProbe *probe = context;
-    CHECK(xrt_task_current(xrt_execution_tasks()) == probe->worker);
+    CHECK(xrt_task_current(xrt_execution_tasks()) == record_of(probe->worker));
     CHECK(probe->actors == 1 && !probe->resumed && !probe->dropped);
     ++probe->resumed;
     CHECK(dependency.kind == (probe->cancel ? XRT_TASK_CANCELLED : XRT_TASK_VALUE));
@@ -31,7 +31,7 @@ static XrtTaskStep yield_worker_resume(void *context, XrtTaskResult dependency) 
 
 static XrtTaskStep yield_worker(void *context) {
     YieldProbe *probe = context;
-    CHECK(xrt_task_current(xrt_execution_tasks()) == probe->worker && !probe->actors);
+    CHECK(xrt_task_current(xrt_execution_tasks()) == record_of(probe->worker) && !probe->actors);
     return (XrtTaskStep){.wait_for=XRT_TASK_YIELD,.resume=yield_worker_resume,
         .frame=probe,.drop_frame=yield_drop_frame,.wait_source=1};
 }
@@ -59,9 +59,9 @@ static XrtTaskStep yield_root_resume(void *context, XrtTaskResult dependency) {
     XrtTask *current = xrt_task_current(xrt_execution_tasks());
     if (probe->roaming && !probe->resumed) {
         CHECK(current && current->root_continuation);
-        probe->worker = current;
+        probe->worker = (XrtTaskHandle)current;
     }
-    CHECK(current == probe->worker);
+    CHECK(current == record_of(probe->worker));
     ++probe->resumed;
     /* Run one queued actor per turn and resume even with nothing runnable. */
     CHECK(probe->actors == (!probe->roaming && probe->resumed == 1 ? 1u : 2u));

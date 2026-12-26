@@ -1,0 +1,104 @@
+// Task.all collects the results of tasks of any type in the order of the
+// tasks, and Task.first takes the earliest of them.
+struct Point {
+    x: i64
+    label: string
+}
+enum Shape {
+    Named { name: string },
+    Empty
+}
+enum Fault {
+    Low,
+    Text { why: string }
+}
+class Counter implements Sendable {
+    const start: i64
+    init(start: i64) { this.start = start }
+}
+
+fn turns(n: i64) { for (i in 0..n) { Task.yieldNow() } }
+fn flag(n: i64) -> bool { turns(n); return n > 1 }
+fn half(n: i64) -> f64 { turns(3 - n); return (n as f64) / 2.0 }
+fn text(n: i64) -> string { return "t${n}" }
+fn point(n: i64) -> Point { turns(3 - n); return Point{x: n, label: "p${n}"} }
+fn shape(n: i64) -> Shape { return n > 1 ? Shape.Named { name: "s${n}" } : Shape.Empty }
+fn counter(n: i64) -> Counter { return Counter(n) }
+fn list(n: i64) -> Array<i64> { return [n, n * n] }
+fn rows(n: i64) -> Array<Point> { return [Point{x: n, label: "r"}] }
+fn maybe(n: i64) -> Point? { return n > 1 ? Point{x: n, label: "some${n}"} : null }
+fn pair(n: i64) -> (i64, string) { return (n, "q${n}") }
+fn table(n: i64) -> Map<string, i64> { return {"k": n} }
+fn numbers(n: i64) -> Receiver<i64> {
+    const (tx, rx) = Channel<i64>(1)
+    _ = tx.send(n)
+    tx.close()
+    return rx
+}
+fn describe(s: Shape) -> string { return match (s) { Shape.Named { name } => name, Shape.Empty => "empty" } }
+
+fn all() {
+    print(Task.all([go flag(1), go flag(2)]))
+    print(Task.all([go half(1), go half(2), go half(3)]))
+    print(Task.all([go text(1), go text(2)]))
+    for (p in Task.all([go point(1), go point(2), go point(3)])) { print(p.x, p.label) }
+    for (s in Task.all([go shape(1), go shape(2)])) { print(describe(s)) }
+    for (c in Task.all([go counter(4), go counter(5)])) { print(c.start) }
+    print(Task.all([go list(2), go list(3)]))
+    print(Task.all([go rows(1), go rows(2)])[1][0].x)
+    for (m in Task.all([go maybe(1), go maybe(2)])) { print(m?.label ?? "none") }
+    for (both in Task.all([go pair(1), go pair(2)])) {
+        const (n, name) = both
+        print(n, name)
+    }
+    print(Task.all([go table(6)])[0]["k"])
+    for (rx in Task.all([go numbers(7), go numbers(8)])) { for (v in rx) { print(v) } }
+    var none: Array<Task<Point>> = []
+    print(len(Task.all(none)))
+}
+
+// Only the first task ends by itself.
+fn waits(ready: Sender<bool>, n: i64) -> Point {
+    _ = ready.send(true)
+    while (!Task.isCancelled()) { Task.yieldNow() }
+    return Point{x: n, label: "late"}
+}
+fn first() {
+    print(Task.first([go flag(2)]), Task.first([go half(3)]), Task.first([go text(3)]))
+    print(describe(Task.first([go shape(3)])), Task.first([go counter(6)]).start, Task.first([go list(4)]))
+    print(Task.first([go maybe(1)]) == null, Task.first([go rows(5)])[0].x)
+    for (v in Task.first([go numbers(9)])) { print(v) }
+    const (ready, seen) = Channel<bool>(2)
+    var slow = [go waits(ready, 1), go waits(ready, 2)]
+    _ = seen.recv()
+    _ = seen.recv()
+    const quick = go point(3)
+    print(Task.first([slow[0], quick, slow[1]]).label)
+    slow[0].cancel()
+    slow[1].cancel()
+}
+
+fn risky(n: i64) throws(Fault) -> Point {
+    if (n < 0) { throw Fault.Low }
+    if (n > 9) { throw Fault.Text { why: "too big: ${n}" } }
+    return Point{x: n, label: "ok${n}"}
+}
+fn collected(ns: Array<i64>) -> string {
+    var tasks: Array<Task<Point, Fault>> = []
+    for (n in ns) { tasks.push(go risky(n)) }
+    try {
+        var out = ""
+        for (p in Task.all(tasks)) { out += p.label + "," }
+        return out
+    } catch (e: Fault) {
+        return match (e) { Fault.Low => "low", Fault.Text { why } => why }
+    }
+}
+fn earliest(n: i64) -> string {
+    try { return Task.first([go risky(n)]).label } catch (e: Fault) { return "failed" }
+}
+
+all()
+first()
+print(collected([1, 2, 3]), collected([1, 11, 3]), collected([-1]))
+print(earliest(4), earliest(-4))

@@ -225,14 +225,22 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return;
     }
     if (v->op == XR_LIR_VALUE_DROP && c_carried(c, v)) return;
-    /* A Map or Set is one owner, like a Map<string, i64>. */
-    if (v->op == XR_LIR_VALUE_RETAIN && xr_lir_hash_type(c->request->module, v->type)) {
+    /* A Map, a Set or the handle of a task is one owner, like a Map<string, i64>. */
+    if (v->op == XR_LIR_VALUE_RETAIN && (xr_lir_hash_type(c->request->module, v->type) ||
+            xr_lir_task_handle(c->request->module, v->type))) {
         c_values_ensure(c, source);
         c_collection_retain(c, v, source);
         return;
     }
     if (v->op == XR_LIR_VALUE_DROP && xr_lir_hash_type(c->request->module, c_value_type(c, v->operands[0]))) {
         c_frame_owner_clear(c, "    ", c->homes->values[v->operands[0]].first_owner);
+        return;
+    }
+    if (v->op == XR_LIR_VALUE_DROP && xr_lir_task_handle(c->request->module, c_value_type(c, v->operands[0]))) {
+        c_text(c, "    { XrtTaskHandle released = xrt_managed_home_take(");
+        c_frame_owner(c, c->homes->values[v->operands[0]].first_owner);
+        c_format(c, ");\n      if (released) xrt_native_task_release%s(released, UINT32_C(%" PRIu32 ")); }\n",
+            v->bits == XR_LIR_RELEASE_DELIVERED ? "_delivered" : "", source);
         return;
     }
     uint32_t destination = v->op == XR_LIR_VALUE_DROP ? v->operands[0] : v->result;

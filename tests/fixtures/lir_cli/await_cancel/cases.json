@@ -42,7 +42,7 @@
   },
   "timeout_error": {"exit": 0, "stdout": "business-error\n", "stderr": ""},
   "timeout_error_bare_await": {"exit": 0, "stdout": "error\n", "stderr": ""},
-  "timeout_error_first": {"lowering_error": ":4:7: ARRAY_NEW is not supported by LIR lowering yet"},
+  "timeout_error_first": {"exit": 0, "stdout": "error\n", "stderr": ""},
   "timeout_error_nonzero": {"exit": 0, "stdout": "second\n", "stderr": ""},
   "timeout_error_cancelled": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:10:1-10:1\n"},
   "timeout_cancel": {

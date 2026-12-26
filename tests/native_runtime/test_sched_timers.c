@@ -423,6 +423,20 @@ static XrtTaskStep timeout_start_business_error(void *context, uint32_t worker,
     return (XrtTaskStep){.result={.kind=XRT_TASK_ERROR,.value=0}};
 }
 
+/* The wait tells only whether the time ran out. The task keeps its outcome,
+ * which its owner reads like that of any finished task. */
+static XrtTaskResult timeout_outcome(XrtScheduler *s, XrtTaskHandle task, XrtTaskHandle observation, uint8_t expired) {
+    XrtTaskResult result = {0};
+    OK(xrt_sched_await(s,observation,&result));
+    CHECK(result.kind == XRT_TASK_VALUE && result.value == expired);
+    CHECK(xrt_native_task_timeout_finish(observation,result,1) == expired);
+    OK(xrt_sched_await(s,task,&result));
+    OK(xrt_sched_release(s,task));
+    OK(xrt_sched_drain(s));
+    CHECK(!xrt_sched_live(s) && !xrt_sched_timer_pending(s));
+    return result;
+}
+
 static void timeout_contract(void *context) {
     Clock *clock = context;
     XrtScheduler *s = xrt_execution_tasks();
@@ -436,24 +450,14 @@ static void timeout_contract(void *context) {
     OK(xrt_sched_task_timeout(s,task,0,1,&observation));
     OK(xrt_sched_poll(s,observation,&ready,&result));
     CHECK(!ready);
-    OK(xrt_sched_release(s,task));
-    OK(xrt_sched_await(s,observation,&result));
+    result = timeout_outcome(s,task,observation,0);
     CHECK(result.kind == XRT_TASK_VALUE && result.value == 42 && clock->now == start);
-    OK(xrt_sched_release(s,observation));
-    OK(xrt_sched_drain(s));
-    CHECK(!xrt_sched_live(s));
 
     task = 0; observation = 0;
-    uint32_t ordinal = UINT32_MAX;
     OK(xrt_sched_spawn(s,timeout_start_business_error,NULL,0,NULL,0,&task));
     OK(xrt_sched_task_timeout(s,task,0,1,&observation));
-    OK(xrt_sched_release(s,task));
-    OK(xrt_sched_await(s,observation,&result));
+    result = timeout_outcome(s,task,observation,0);
     CHECK(result.kind == XRT_TASK_ERROR && result.value == 0);
-    CHECK(xrt_native_task_timeout_error_finish(observation,result,1,&ordinal,1) == XRT_TASK_TIMEOUT_ERROR);
-    CHECK(ordinal == 0);
-    OK(xrt_sched_drain(s));
-    CHECK(!xrt_sched_live(s) && !xrt_sched_timer_pending(s));
 
     const int64_t delays[] = {0, 3, 5};
     for (unsigned i = 0; i < sizeof(delays) / sizeof(delays[0]); ++i) {
@@ -462,27 +466,18 @@ static void timeout_contract(void *context) {
         start = clock->now;
         OK(xrt_sched_spawn(s,timeout_start_queued_input,&input,0,NULL,0,&task));
         OK(xrt_sched_task_timeout(s,task,delays[i],1,&observation));
-        OK(xrt_sched_release(s,task));
-        OK(xrt_sched_await(s,observation,&result));
-        CHECK(result.kind == (i == 2 ? XRT_TASK_VALUE : XRT_TASK_ERROR));
+        result = timeout_outcome(s,task,observation,i != 2);
+        CHECK(result.kind == (i == 2 ? XRT_TASK_VALUE : XRT_TASK_CANCELLED));
         CHECK(clock->now == start + (uint64_t)(20 + (i == 2 ? 4 : delays[i])) * MS);
-        unsigned outcome = xrt_native_task_timeout_error_finish(observation,result,1,&ordinal,1);
-        CHECK(outcome == (i == 2 ? XRT_TASK_TIMEOUT_VALUE : XRT_TASK_TIMEOUT_EXPIRED));
-        OK(xrt_sched_drain(s));
         CHECK(input.cancelled == (i != 2));
-        CHECK(!xrt_sched_live(s) && !xrt_sched_timer_pending(s));
     }
 
     task = 0; observation = 0;
     OK(xrt_sched_spawn(s,timeout_start_queued_value,clock,0,NULL,0,&task));
     OK(xrt_sched_cancel(s,task,6));
     OK(xrt_sched_task_timeout(s,task,100,1,&observation));
-    OK(xrt_sched_release(s,task));
-    OK(xrt_sched_await(s,observation,&result));
+    result = timeout_outcome(s,task,observation,0);
     CHECK(result.kind == XRT_TASK_CANCELLED && result.source_id == 6);
-    OK(xrt_sched_release(s,observation));
-    OK(xrt_sched_drain(s));
-    CHECK(!xrt_sched_live(s) && !xrt_sched_timer_pending(s));
 
     task = 0;
     bool fresh_dropped = false;
@@ -569,6 +564,9 @@ int main(int argc, char **argv) {
     OK(xrt_sched_task_timeout(&scheduler,input,100,1,&pending));
     CHECK(pending);
     xrt_sched_dispose(&scheduler);
+    /* A handle outlives the scheduler of its task. */
+    xrt_managed_drop(input);
+    xrt_managed_drop(pending);
     XrtBillingStats final = xrt_billing_owner_stats(billing);
     CHECK(final.blocks == initial.blocks && final.bytes == initial.bytes);
     xrt_billing_owner_drop(billing);

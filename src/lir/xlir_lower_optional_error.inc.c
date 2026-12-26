@@ -66,8 +66,7 @@ static const XrXirInstruction *lower_forwarded_error_call(const XrXirFunction *f
         value!=f->parameter_count+landing->first ||
         exit->targets[0]!=join) return NULL;
     const XrXirInstruction *call=&f->instructions[marker->immediate];
-    return (call->op == XR_XIR_INVOKE || call->op == XR_XIR_INVOKE_INDIRECT ||
-        call->op == XR_XIR_TASK_TIMEOUT || call->op == XR_XIR_TASK_AWAIT) &&
+    return (call->op == XR_XIR_INVOKE || call->op == XR_XIR_INVOKE_INDIRECT || call->op == XR_XIR_TASK_AWAIT) &&
         call->targets[1] == block ? call : NULL;
 }
 
@@ -125,7 +124,7 @@ static bool lower_optional_errors(Lower *c,const XrXirFunction *f) {
     for (uint32_t b=0; b<f->block_count; ++b) {
         const XrXirBlock *block=&f->blocks[b];
         const XrXirInstruction *term=&f->instructions[block->first+block->count-1];
-        if (term->op!=XR_XIR_INVOKE && term->op!=XR_XIR_INVOKE_INDIRECT && term->op!=XR_XIR_TASK_TIMEOUT &&
+        if (term->op!=XR_XIR_INVOKE && term->op!=XR_XIR_INVOKE_INDIRECT &&
             (term->op!=XR_XIR_TASK_AWAIT || lower_edge_count(c,f,term)!=2)) continue;
         uint32_t failure=term->targets[1];
         const XrXirBlock *landing=&f->blocks[failure];

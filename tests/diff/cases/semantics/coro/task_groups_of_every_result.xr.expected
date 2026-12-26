@@ -1,0 +1,27 @@
+[false, true]
+[0.5, 1.0, 1.5]
+["t1", "t2"]
+1 p1
+2 p2
+3 p3
+empty
+s2
+4
+5
+[[2, 4], [3, 9]]
+2
+none
+some2
+1 q1
+2 q2
+6
+7
+8
+0
+true 1.5 t3
+s3 6 [4, 16]
+true 5
+9
+p3
+ok1,ok2,ok3, too big: 11 low
+ok4 failed

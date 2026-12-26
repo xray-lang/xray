@@ -535,86 +535,107 @@ RBC_VALUE_STEP(task_spawn) {
     const XrRbcFunction *function = &module->functions[stack->frames[stack->depth - 1].function];
     RbcTaskGroup *group = NULL;
     if (!rbc_spawn_group(stack, function, pc, &group)) return XR_RBC_INVALID;
-    XrtTaskHandle task = 0;
-    XrtManagedStatus status = rbc_reserve_frame_task(stack);
-    if (status == XRT_MANAGED_OK)
-        status = rbc_submit_owned_task(stack, activation, *access, source, group ? group->handle : NULL, &task);
-    if (status == XRT_MANAGED_OK)
-        rbc_record_frame_task(stack, activation->code, activation->code->locations[access->result].index, task);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    rbc_value_register(stack, activation, access->result)->bits = xr_rbc_task_bits(task);
-    return rbc_value_step_done(stack, XRT_MANAGED_OK, pc + (group != NULL), source);
+    XrtTaskHandle task = NULL;
+    XrtManagedStatus status = rbc_submit_task(stack, activation, *access, source, group ? group->handle : NULL, &task);
+    status = rbc_value_store_owner(activation, rbc_value_home(activation->code, access->result)->first_owner, status, task);
+    return rbc_value_step_done(stack, status, pc + (group != NULL), source);
 }
 RBC_VALUE_STEP(task_poll) {
-    XrRbcRegister *handle = rbc_value_register(stack, activation, access->source);
+    XrtTaskHandle task = rbc_value_task(stack, activation, access->source, source);
     const XrLirValueHome *home = rbc_value_home(activation->code, access->result);
     const XrtValuePlan *plan = NULL;
     RbcValuePayload output;
     XrtManagedStatus status = rbc_value_payload(module, stack, (RbcValueOrigin){activation, access->result}, &output);
     if (status == XRT_MANAGED_OK) status = rbc_value_image_plan(module, stack, home->type, &plan);
-    if (status == XRT_MANAGED_OK && !handle) status = XRT_MANAGED_ARGUMENT;
-    if (status == XRT_MANAGED_OK) status = xrt_sched_poll_into(stack->scheduler, xr_rbc_task(handle->bits),
+    if (status == XRT_MANAGED_OK) status = xrt_sched_poll_into(stack->scheduler, task,
         activation->image, home->type, plan, output.address);
     return rbc_value_step_done(stack, status, pc, source);
 }
-/* The register of a task does not name the element of its Array. */
-static bool rbc_value_array_fits(const XrRbcModule *module, XrRbcStack *stack, const XrtValueImage *image,
-    uint32_t type, const XrtManagedHeader *array) {
-    const XrtValueImageType *row = &image->types[type - 1];
-    if (row->kind != XRT_VALUE_ARRAY_INLINE)
-        return xrt_backing_array_matches(array, xrt_backing_array_kind_from_value(row->kind));
-    const XrtValuePlan *element = NULL;
-    return rbc_value_image_plan(module, stack, row->element, &element) == XRT_MANAGED_OK &&
-        xrt_array_backing_inline_matches(array, element);
+/* Waits with the frame at this word, which runs again when the task is done. */
+RBC_VALUE_STEP(task_await) {
+    XrtTaskHandle task = rbc_value_task(stack, activation, access->source, source);
+    if (rbc_cancel_point(stack, source)) return rbc_failure_pending;
+    XrtTaskResult value = {0};
+    bool ready = false;
+    rbc_check_task(xrt_sched_poll(stack->scheduler, task, &ready, &value), source);
+    if (!ready) {
+        stack->task_wait = task;
+        stack->await_result = access->index != 0;
+        stack->task_wait_source = source;
+        return rbc_value_step_done(stack, XRT_MANAGED_OK, pc - 1, source);
+    }
+    /* A business-error probe and the value await can share a mark. The
+     * completion probe alone must not retire it before the value is read. */
+    if (access->index) return rbc_value_step_done(stack, XRT_MANAGED_OK, pc, source);
+    if (xrt_native_task_result_status(value, source)) return rbc_failure_pending;
+    stack->frames[stack->depth - 1].landing = 0;
+    return rbc_value_step_done(stack, rbc_value_task_keep(module, stack, activation, access->source, value, false), pc, source);
 }
-RBC_VALUE_STEP(task_owner_result) {
-    const bool array = access->operation == XR_RBC_VALUE_TASK_ARRAY_RESULT;
-    if (!activation->awaited_owner || activation->awaited_kind != (array ? XRT_TASK_ARRAY : XRT_TASK_STRING) ||
-        (array && !rbc_value_array_fits(module, stack, activation->image,
-            rbc_value_home(activation->code, access->result)->type, activation->awaited_owner))) return XR_RBC_INVALID;
-    XrtManagedStatus status = rbc_value_store_owner(activation,
-        rbc_value_home(activation->code, access->result)->first_owner, XRT_MANAGED_OK,
-        xrt_managed_home_take(&activation->awaited_owner));
-    if (status == XRT_MANAGED_OK) activation->awaited_kind = XRT_TASK_VALUE;
+/* A Thread is joined without suspending: the runtime lends this worker's
+ * place to another thread while the caller blocks. */
+RBC_VALUE_STEP(thread_join) {
+    XrtTaskResult value = xrt_native_thread_join(rbc_value_task(stack, activation, access->source, source), source);
+    if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
+    return rbc_value_step_done(stack, rbc_value_task_keep(module, stack, activation, access->source, value, true), pc, source);
+}
+RBC_VALUE_STEP(task_result) {
+    XrRbcRegister *word = rbc_value_register(stack, activation, access->result);
+    if (word) {
+        memcpy(&word->bits, &activation->awaited_word, sizeof(word->bits));
+        return rbc_value_step_done(stack, XRT_MANAGED_OK, pc, source);
+    }
+    XrtManagedHeader *owner = xrt_managed_home_take(&activation->awaited_owner);
+    XrtManagedStatus status = rbc_value_store_owner(activation, rbc_value_home(activation->code, access->result)->first_owner,
+        owner ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT, owner);
     return rbc_value_step_done(stack, status, pc, source);
 }
-/* Waits for a task no longer than its limit. RUNNING says that the wait goes
- * on with the frame at this word again; otherwise RESULT is the outcome. */
-static XrRbcStatus rbc_value_task_timeout_wait(XrRbcStack *stack, RbcValueActivation *activation,
-    const XrRbcValueAccess *access, size_t pc, uint32_t source, XrtTaskResult *result, bool *running) {
-    XrRbcRegister *input = rbc_value_register(stack, activation, access->source);
+RBC_VALUE_STEP(thread_done) {
+    bool done = xrt_native_thread_done(rbc_value_task(stack, activation, access->source, source), source);
+    rbc_value_register(stack, activation, access->result)->bits = done;
+    return rbc_value_step_checked(stack, XRT_MANAGED_OK, pc, source);
+}
+RBC_VALUE_STEP(task_cancel) {
+    XrtTaskHandle task = rbc_value_task(stack, activation, access->source, source);
+    return rbc_value_step_done(stack, xrt_sched_cancel(stack->scheduler, task, source), pc, source);
+}
+RBC_VALUE_STEP(task_drop_delivered) {
+    XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations,
+        rbc_value_home(activation->code, access->source)->first_owner);
+    XrtTaskHandle task = home ? xrt_managed_home_take(home) : NULL;
+    if (!task) return rbc_value_step_done(stack, XRT_MANAGED_ARGUMENT, pc, source);
+    xrt_native_task_release_delivered(task, source);
+    return rbc_value_step_checked(stack, XRT_MANAGED_OK, pc, source);
+}
+RBC_VALUE_STEP(task_group) {
+    const XrtManagedHeader *tasks = NULL;
+    const XrLirValueHome *home = rbc_value_home(activation->code, access->result);
+    XrtTaskHandle task = NULL;
+    XrtManagedStatus status = rbc_value_header(activation, access->source, &tasks);
+    if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
+    if (status == XRT_MANAGED_OK && access->operation == XR_RBC_VALUE_TASK_FIRST)
+        status = xrt_sched_task_first(stack->scheduler, (XrtManagedHeader *)tasks, source, &task);
+    else if (status == XRT_MANAGED_OK) {
+        XrtManagedOps *output = NULL;
+        status = rbc_value_array_ops(module, stack, activation, activation->image->types[home->type - 1].element, source, &output);
+        if (status == XRT_MANAGED_OK)
+            status = xrt_sched_task_all(stack->scheduler, (XrtManagedHeader *)tasks, output, source, &task);
+    }
+    return rbc_value_step_checked(stack, rbc_value_store_owner(activation, home->first_owner, status, task), pc, source);
+}
+/* Waits with the frame at this word, which runs again when the wait is over. */
+RBC_VALUE_STEP(task_timeout) {
+    XrtTaskHandle task = rbc_value_task(stack, activation, access->source, source);
     XrRbcRegister *duration = rbc_value_register(stack, activation, access->other);
-    if (!input || !duration) return XR_RBC_INVALID;
+    if (!duration) return XR_RBC_INVALID;
     if (rbc_cancel_point(stack, source)) return rbc_failure_pending;
-    *running = !rbc_timeout_poll(stack, xr_rbc_task(input->bits), duration->bits, source, result);
-    return *running ? rbc_value_step_checked(stack, XRT_MANAGED_OK, pc - 1, source) : XR_RBC_OK;
-}
-RBC_VALUE_STEP(task_timeout_error) {
     XrtTaskResult result = {0};
-    bool running = false;
-    XrRbcStatus waited = rbc_value_task_timeout_wait(stack, activation, access, pc, source, &result, &running);
-    if (waited != XR_RBC_OK || running) return waited;
-    stack->frames[stack->depth - 1].pc = pc;
-    return rbc_typed_timeout_write(module, stack, activation, *access, result, source);
-}
-RBC_VALUE_STEP(task_timeout_i64) {
-    XrtTaskResult result = {0};
-    bool running = false;
-    XrRbcStatus waited = rbc_value_task_timeout_wait(stack, activation, access, pc, source, &result, &running);
-    if (waited != XR_RBC_OK || running) return waited;
+    if (!rbc_timeout_poll(stack, task, duration->bits, source, &result))
+        return rbc_value_step_checked(stack, XRT_MANAGED_OK, pc - 1, source);
     XrtTaskHandle observation = stack->timeout_wait;
     stack->timeout_wait = 0;
-    int64_t value = 0;
-    uint8_t expired = xrt_native_task_timeout_i64_finish(observation, result, &value, source);
-    if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-    RbcValuePayload output = {0};
-    XrtManagedStatus status = rbc_value_payload(module, stack, (RbcValueOrigin){activation, access->result}, &output);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    if (!output.address || output.size <= sizeof(value)) return XR_RBC_INVALID;
-    memset(output.address, 0, output.size);
-    memcpy(output.address, &value, sizeof(value));
-    output.address[sizeof(value)] = expired;
-    return rbc_value_step_done(stack, XRT_MANAGED_OK, pc, source);
+    uint8_t expired = xrt_native_task_timeout_finish(observation, result, source);
+    rbc_value_register(stack, activation, access->result)->bits = expired;
+    return rbc_value_step_checked(stack, XRT_MANAGED_OK, pc, source);
 }
 RBC_VALUE_STEP(task_binding) {
     return rbc_value_step_done(stack, rbc_value_task_binding(module, stack, activation, *access), pc, source);

@@ -138,7 +138,7 @@ static bool lower_selected_edge(LowerFunction *f, uint32_t from, uint32_t ordina
         good = lower_build(c, xr_lir_block_parameter(c->module, block, 0, &result));
         const XrXirType handle = await ? xr_xir_operand_type(f->source, call->args[0]) : XR_XIR_UNIT;
         if (good && produced == XR_LIR_ARRAY) {
-            XrLirArrayShape shape = {await ? lower_value_element(c, handle) : lower_array_element(c,call->type)};
+            XrLirArrayShape shape = {await ? xr_lir_task_array_element(c->module, lower_type(c, handle)) : lower_array_element(c,call->type)};
             good = lower_build(c, xr_lir_set_array_shape(c->module, result, &shape));
         }
         if (good && await && !ordinal && lower_task_wraps(c, handle)) {

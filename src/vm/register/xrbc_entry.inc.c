@@ -16,8 +16,11 @@
 typedef struct {
     uint8_t registers[XR_RBC_REGISTER_COUNT_MAX];
     uint8_t count;
-    bool isolated_scalar;
+    uint8_t words;        /* A RbcEntryWords, found out by the first spawn. */
+    bool isolated_scalar; /* A task of it runs without a runtime of its own. */
 } XrRbcEntry;
+/* Whether a task of a function takes and returns nothing but words. */
+typedef enum { RBC_ENTRY_UNKNOWN, RBC_ENTRY_WORDS, RBC_ENTRY_VALUES } RbcEntryWords;
 
 typedef struct {
     uint8_t clear[XR_RBC_REGISTER_COUNT_MAX];
@@ -129,10 +132,6 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
     case XR_RBC_FAIL_STATUS: case XR_RBC_CANCEL_MASK:
     case XR_RBC_CONTEXT_CAPTURE:
         writes = true; break;
-    case XR_RBC_TASK_TIMEOUT_UNIT:
-        xr_rbc_entry_read(state,b); xr_rbc_entry_read(state,c); writes = true; break;
-    case XR_RBC_THREAD_DONE:
-        xr_rbc_entry_read(state, b); writes = true; break;
     case XR_RBC_CANCEL_UNMASK: xr_rbc_entry_read(state, a); break;
     case XR_RBC_SLEEP: case XR_RBC_TEST_DEADLINE:
     case XR_RBC_REPLACED_ERROR_LEAVE: case XR_RBC_TASK_NAME:
@@ -204,6 +203,7 @@ static bool xr_rbc_entries(const XrRbcModule *module, XrRbcEntry *entries) {
             if (targets[pc]) state.stamp = pc + 1;
             xr_rbc_entry_instruction(module, function, function->code[pc], &state);
         }
+        entries[f].words=RBC_ENTRY_UNKNOWN;
         entries[f].isolated_scalar=scalar;
         entries[f].count = 0;
         for (uint32_t r = function->parameter_count; r < function->register_count; ++r)

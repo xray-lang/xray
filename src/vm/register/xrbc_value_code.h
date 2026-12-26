@@ -82,8 +82,8 @@ typedef struct XrRbcValueAccess {
     /* CELL index is its exact one-based common Cell event. Aliases use other
      * for a physical scope capability; operation hooks keep their normal SSA
      * operands. Scope exit and RELEASE never read retired natural bytes. */
-    /* TASK_OWNER_SPAWN retains the managed values in the ordered argument span.
-     * Its window holds XR_RBC_SPAWN_MAIN for main affinity,
+    /* TASK_SPAWN retains the managed values in the ordered argument span
+     * and reads the scalar ones. Its window holds XR_RBC_SPAWN_MAIN for main affinity,
      * XR_RBC_SPAWN_BACKGROUND for a background task and XR_RBC_SPAWN_PINNED
      * for a task on a thread of its own. XR_RBC_SPAWN_THREAD, always with
      * XR_RBC_SPAWN_PINNED, starts the body of a Thread handle. */
@@ -155,7 +155,6 @@ typedef struct XrRbcValueCode {
     uint32_t value_count;
     const uint32_t *parameters; /* Logical LIR parameter SSA ids, in order. */
     uint32_t parameter_count;
-    const uint32_t *task_parameter_errors; /* Exact error image rows of borrowed formals. */
     /* Value-indexed error identities of TaskResult, its Nullable wrapper,
      * and its projected Error owner. Zero means no exact business error. */
     const uint32_t *task_value_errors;

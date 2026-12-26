@@ -81,50 +81,6 @@ static bool lir_test_failure(const XrLirModule *m, XrLirType type) {
         fields[1].type == XR_LIR_I64 && fields[2].type == XR_LIR_I64;
 }
 
-XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *m, XrLirType type) {
-    const XrLirTypeData *row=xr_lir_internal_constructed_data(m,type);
-    return row && row->shape.kind==XR_LIR_TYPE_SUM && row->record.role==XR_LIR_TYPE_ROLE_TIMEOUT &&
-        row->variant_count==1 && !row->variants[0].field_count;
-}
-
-XR_FUNC bool xr_lir_timeout_union(const XrLirModule *m,XrLirType type,uint32_t *business_arm) {
-    if (!xr_lir_error_union(m,type)) return false;
-    const XrLirTypeData *bound=xr_lir_internal_constructed_data(m,type);
-    if (bound->variant_count!=2) return false;
-    bool first=xr_lir_prelude_timeout(m,bound->fields[0].type);
-    bool second=xr_lir_prelude_timeout(m,bound->fields[1].type);
-    if (first==second || !xr_lir_fieldless_error(m,bound->fields[first].type,NULL)) return false;
-    if (business_arm) *business_arm=first;
-    return true;
-}
-
-XR_FUNC bool xr_lir_timeout_value(const XrLirModule *m, const XrLirInstructionView *v) {
-    XrLirTypeView shape = {0};
-    const XrLirRecordField *fields = NULL;
-    uint32_t count = 0;
-    return xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_TUPLE &&
-        xr_lir_aggregate_fields(m, v->type, &fields, &count) == XR_LIR_OK && count == 2 &&
-        fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I1;
-}
-XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *m, const XrLirFunctionData *f,
-    const XrLirInstructionView *v, uint32_t *business_arm) {
-    const XrLirInstructionView *spawn=xr_lir_internal_value_definition(f,v->operands[0]);
-    XrLirTypeView shape={0};
-    const XrLirRecordField *fields=NULL;
-    uint32_t count=0;
-    if (!spawn || spawn->op!=XR_LIR_GO || spawn->type!=XR_LIR_TASK_UNIT || !spawn->callee ||
-        spawn->callee>m->function_count || !m->functions[spawn->callee-1].error ||
-        xr_lir_type_view(m,v->type,&shape)!=XR_LIR_OK ||
-        shape.kind!=XR_LIR_TYPE_TUPLE || xr_lir_aggregate_fields(m,v->type,&fields,&count)!=XR_LIR_OK ||
-        count!=2 || fields[1].type!=XR_LIR_I1 || !xr_lir_error_union(m,fields[0].type)) return false;
-    const XrLirTypeData *bound=xr_lir_internal_constructed_data(m,fields[0].type);
-    XrLirType error=m->functions[spawn->callee-1].error;
-    uint32_t arm=0;
-    if (!xr_lir_timeout_union(m,fields[0].type,&arm) || bound->fields[arm].type!=error) return false;
-    if (business_arm) *business_arm=arm;
-    return true;
-}
-
 /* Each name stands at the number of its type. */
 static const char *const lir_type_names[] = {
     [XR_LIR_TYPE_INVALID] = "invalid", [XR_LIR_UNIT] = "unit", [XR_LIR_I1] = "i1",
@@ -138,15 +94,13 @@ static const char *const lir_type_names[] = {
     [XR_LIR_SLICE_I64] = "slice_i64", [XR_LIR_STRING_REF] = "string_ref",
     [XR_LIR_MAP_STRING_I64] = "map_string_i64", [XR_LIR_MAP_STRING_I64_CELL] = "map_string_i64_cell",
     [XR_LIR_MAP_STRING_I64_REF] = "map_string_i64_ref", [XR_LIR_I64_REF] = "i64_ref",
-    [XR_LIR_TASK_I64] = "task_i64", [XR_LIR_SENDER_I64] = "sender_i64", [XR_LIR_RECEIVER_I64] = "receiver_i64",
-    [XR_LIR_TASK_UNIT] = "task_unit", [XR_LIR_TASK_GROUP] = "task_group",
+    [XR_LIR_SENDER_I64] = "sender_i64", [XR_LIR_RECEIVER_I64] = "receiver_i64",
+    [XR_LIR_TASK_GROUP] = "task_group",
     [XR_LIR_SENDER_STRING] = "sender_string", [XR_LIR_RECEIVER_STRING] = "receiver_string",
     [XR_LIR_ATOMIC_I64] = "atomic_i64", [XR_LIR_ATOMIC_BOOL] = "atomic_bool",
-    [XR_LIR_TASK_STRING] = "task_string", [XR_LIR_ATOMIC_F64] = "atomic_f64",
-    [XR_LIR_ERASED_ERROR] = "erased_error", [XR_LIR_TASK_ARRAY] = "task_array",
+    [XR_LIR_ATOMIC_F64] = "atomic_f64", [XR_LIR_ERASED_ERROR] = "erased_error",
     [XR_LIR_ITERATOR_I64] = "iterator_i64", [XR_LIR_JSON_CONTAINER] = "json_container",
     [XR_LIR_RUNE] = "rune", [XR_LIR_ITERATOR_RUNE] = "iterator_rune",
-    [XR_LIR_TASK_BOOL] = "task_bool",
 };
 _Static_assert(sizeof(lir_type_names) / sizeof(*lir_type_names) == XR_LIR_TYPE_COUNT, "every type has a name");
 static const char *const lir_op_names[] = {
@@ -283,11 +237,26 @@ static bool lir_parallel_instruction(const XrLirModule *m, const XrLirFunctionDa
     XrLirType result = XR_LIR_UNIT, element = XR_LIR_TYPE_INVALID;
     if (fill) {
         const XrLirValueData *output = &f->values[v->operands[callback + 1] - 1];
-        if (output->type != XR_LIR_ARRAY_REF || xr_lir_task_handle(output->array_element)) return false;
+        if (output->type != XR_LIR_ARRAY_REF) return false;
         result = xr_lir_array_item_type(m, output->array_element);
         element = xr_lir_array_inner_element(m, output->array_element);
     }
     return lir_parallel_callback(m, f->values[v->operands[callback] - 1].type, result, element);
+}
+
+/* Every member of an Array of tasks has the type of its element. The task that
+ * collects them delivers an Array of what the members compute: a member that
+ * delivers its result as the only row of an Array gives that row. */
+static bool lir_task_aggregate(const XrLirModule *m, const XrLirValueData *tasks, const XrLirInstructionView *v) {
+    XrLirType member = tasks->type == XR_LIR_ARRAY ? xr_lir_array_item_type(m, tasks->array_element) : XR_LIR_TYPE_INVALID;
+    if (!xr_lir_task_handle(m, member)) return false;
+    if (v->op == XR_LIR_TASK_FIRST) return v->type == member;
+    XrLirType payload = xr_lir_task_payload(m, member), rows = xr_lir_task_array_element(m, v->type);
+    if (payload == XR_LIR_UNIT || xr_lir_task_payload(m, v->type) != XR_LIR_ARRAY ||
+        xr_lir_task_error(m, v->type) != xr_lir_task_error(m, member)) return false;
+    if (payload != XR_LIR_ARRAY) return rows == payload;
+    return rows == xr_lir_task_array_element(m, member) ||
+        xr_lir_array_inner_element(m, rows) == xr_lir_task_array_element(m, member);
 }
 
 static const XrLirInstructionView *lir_terminator(const XrLirFunctionData *, uint32_t);
@@ -321,8 +290,8 @@ static bool lir_consumed_formal(const XrLirFunctionData *, uint32_t);
 /* The values whose references the general retain and drop count. A string, an
  * array and a map have their own, and a plain value has nothing to count. */
 static bool lir_counted_value(const XrLirModule *m, XrLirType type) {
-    return xr_lir_failure_snapshot(type) || xr_lir_iterator_handle(type) || xr_lir_atomic_handle(type) ||
-        xr_lir_channel_endpoint(m, type) || (xr_lir_boxed_type(m, type) && xr_lir_block_owner_type(m, type)) ||
+    return xr_lir_failure_snapshot(type) || xr_lir_iterator_handle(type) || xr_lir_runtime_handle(m, type) ||
+        (xr_lir_boxed_type(m, type) && xr_lir_block_owner_type(m, type)) ||
         xr_lir_cell_value_type(m, type, NULL) || xr_lir_function_owner_type(m, type);
 }
 
@@ -396,8 +365,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_ATOMIC_STORE:
             return xr_atomic_write_order(v->bits) && xr_lir_atomic_handle(a) && b == xr_lir_atomic_payload(a) && v->type == XR_LIR_UNIT;
         case XR_LIR_TASK_TIMEOUT:
-            return b == XR_LIR_I64 && !v->bits && (a == XR_LIR_TASK_I64 ? xr_lir_timeout_value(m, v) :
-                a == XR_LIR_TASK_UNIT && (v->type == XR_LIR_I1 || xr_lir_typed_timeout_shape(m, f, v, NULL)));
+            return xr_lir_task_handle(m, a) && b == XR_LIR_I64 && !v->bits && v->type == XR_LIR_I1;
         case XR_LIR_CHANNEL_NEW: return a == XR_LIR_I64 && xr_lir_channel_pair(m, v->type);
         case XR_LIR_CHANNEL_RECV_OR:
             return xr_lir_channel_scalar(b) && xr_lir_channel_element(m, a, false) == b && v->type == b;
@@ -695,8 +663,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return v->type == XR_LIR_UNIT && a == XR_LIR_ARRAY_REF && b == XR_LIR_ARRAY;
         case XR_LIR_ARRAY_CUT:
             return v->type == XR_LIR_UNIT && (a == XR_LIR_ARRAY_CELL || a == XR_LIR_ARRAY_REF) && b == XR_LIR_I64 &&
-                f->values[v->operands[2] - 1].type == XR_LIR_I64 &&
-                !xr_lir_task_handle(f->values[v->operands[0] - 1].array_element);
+                f->values[v->operands[2] - 1].type == XR_LIR_I64;
         case XR_LIR_STRING_I64:
             return v->type == XR_LIR_STRING && a == XR_LIR_I64;
         case XR_LIR_STRING_F64:
@@ -879,13 +846,14 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
         if ((v->op == XR_LIR_TASK_AWAIT && (e || v->type != XR_LIR_UNIT)) || (v->op == XR_LIR_SCOPE_JOIN && e)) {
             /* The second edge receives the worker's business error. */
             XrLirType received = !e ? v->type : v->op == XR_LIR_SCOPE_JOIN ?
-                xr_lir_scope_join_error(f, v) : xr_lir_internal_task_error(m, f, v->operands[0]);
+                xr_lir_scope_join_error(f, v) : xr_lir_task_error(m, f->values[v->operands[0] - 1].type);
             if (!received || !target->parameter_count || !target->parameters ||
                 edge->argument_count != target->parameter_count - 1 ||
                 (e && edge->target == v->edges[0].target)) return false;
             uint32_t produced = target->parameters[0];
             if (!produced || produced > f->value_count || f->values[produced - 1].type != received ||
-                (!e && f->values[produced - 1].array_element != f->values[v->operands[0] - 1].array_element)) return false;
+                (!e && f->values[produced - 1].array_element !=
+                    xr_lir_task_array_element(m, f->values[v->operands[0] - 1].type))) return false;
             for (uint32_t a = 0; a < edge->argument_count; ++a) {
                 uint32_t actual = edge->arguments[a], formal = target->parameters[a + 1];
                 if (!actual || actual > f->value_count || !formal || formal > f->value_count ||
@@ -1064,13 +1032,6 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             message = "instruction uses an undefined value";
             goto invalid;
         }
-        uint32_t id = v->operands[i];
-        if (f->task_parameter_errors && xr_lir_internal_task_borrowed(&f->values[id - 1]) &&
-            xr_lir_internal_task_error(m, f, id) && v->op != XR_LIR_CALL && v->op != XR_LIR_GO &&
-            v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL && v->op != XR_LIR_TASK_CANCEL) {
-            message = "typed Task formal requires a direct call, go or observation";
-            goto invalid;
-        }
     }
     bool comparison = v->op == XR_LIR_ICMP || v->op == XR_LIR_FCMP || v->op == XR_LIR_STRING_ORDER;
     bool equality = v->op == XR_LIR_STRING_EQUAL || v->op == XR_LIR_ARRAY_EQUAL;
@@ -1096,7 +1057,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_CALL_NATIVE &&
         v->op != XR_LIR_SLICE_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
-        v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_RELEASE && v->op != XR_LIR_TASK_POLL &&
+        v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_VALUE_DROP && v->op != XR_LIR_TASK_POLL &&
         v->op != XR_LIR_SLEEP && v->op != XR_LIR_TASK_QUERY &&
         v->op != XR_LIR_SCOPE_JOIN && !xr_lir_await_landed(v) && !(v->op == XR_LIR_NULLABLE_UNWRAP && v->bits == XR_LIR_UNWRAP_PRESENT) &&
         !(xr_lir_internal_separates(v) && xr_lir_internal_storage_type(m, v->type)) && v->bits)
@@ -1148,7 +1109,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     uint32_t edges = (v->op == XR_LIR_BR || v->op == XR_LIR_TASK_WAIT_RESULT) ? 1 : branching ? 2 : 0;
     /* An await of a worker that may throw also leaves on its business error,
      * and so does the join of a group whose members may throw. */
-    if (v->op == XR_LIR_TASK_AWAIT) edges = 1 + (xr_lir_internal_task_error(m, f, v->operands[0]) != 0);
+    if (v->op == XR_LIR_TASK_AWAIT) edges = 1 + (xr_lir_task_error(m, f->values[v->operands[0] - 1].type) != 0);
     /* A landed await adds its failure edge; a landed try assertion has only
      * that edge. */
     if (xr_lir_await_landed(v)) edges += 1;
@@ -1201,10 +1162,6 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (!v->callee || v->callee > m->function_count || v->callee == m->startup_entry)
                 goto invalid;
             const XrLirFunctionData *target = &m->functions[v->callee - 1];
-            if (target->task_parameter_errors) {
-                message = "typed Task formals require a direct call";
-                goto invalid;
-            }
             /* A generator body is reached only through its Iterator. */
             if (target->test_error_boundary || target->test_deadline_guarded || target->generator) goto invalid;
         }
@@ -1254,14 +1211,19 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     if (v->op == XR_LIR_TASK_AWAIT) {
         XrLirType task = f->values[v->operands[0] - 1].type;
-        if (!xr_lir_task_handle(task) || v->type != xr_lir_task_payload(task)) goto invalid;
-        if (v->bits && v->bits != XR_LIR_AWAIT_LANDED) goto invalid;
+        if (!xr_lir_task_handle(m, task) || v->type != xr_lir_task_payload(m, task)) goto invalid;
+        const uint32_t literal = xr_lir_received_error_literal(v);
+        const XrLirType error = xr_lir_task_error(m, task);
+        if ((uint32_t)v->bits && (uint32_t)v->bits != XR_LIR_AWAIT_LANDED) goto invalid;
+        /* The ordinal of a variant is all of an error without fields. */
+        if (error && !xr_lir_fieldless_error(m, error, NULL) ? !xr_lir_error_literal_matches(m, error, literal) : literal != 0)
+            goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_THREAD_JOIN || v->op == XR_LIR_THREAD_DONE) {
         XrLirType task = f->values[v->operands[0] - 1].type;
-        XrLirType result = v->op == XR_LIR_THREAD_DONE ? XR_LIR_I1 : xr_lir_task_payload(task);
-        if (!xr_lir_task_handle(task) || v->type != result || v->bits || v->edge_count) goto invalid;
+        XrLirType result = v->op == XR_LIR_THREAD_DONE ? XR_LIR_I1 : xr_lir_task_payload(m, task);
+        if (!xr_lir_task_handle(m, task) || v->type != result || v->bits || v->edge_count) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_QUERY) {
@@ -1275,7 +1237,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     if (v->op == XR_LIR_TASK_WAIT_RESULT) {
         XrLirType task = f->values[v->operands[0] - 1].type;
-        if (v->type != XR_LIR_UNIT || !xr_lir_task_handle(task) || (v->bits && v->bits != XR_LIR_AWAIT_LANDED))
+        if (v->type != XR_LIR_UNIT || !xr_lir_task_handle(m, task) || (v->bits && v->bits != XR_LIR_AWAIT_LANDED))
             goto invalid;
         return XR_LIR_OK;
     }
@@ -1285,12 +1247,12 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         const XrLirRecordField *fields = NULL;
         const XrLirSumVariant *variants = NULL;
         uint32_t field_count = 0, variant_count = 0;
-        bool unit = task == XR_LIR_TASK_UNIT;
-        XrLirType payload = xr_lir_task_payload(task);
+        XrLirType payload = xr_lir_task_payload(m, task);
+        bool unit = payload == XR_LIR_UNIT;
         /* The task delivers an Array. Where the outcome shows no Array, it shows
          * the one element. */
-        XrLirType element = f->values[v->operands[0] - 1].array_element;
-        if (!xr_lir_task_handle(task) || v->bits != xr_lir_internal_task_error(m, f, v->operands[0]) ||
+        XrLirType element = xr_lir_task_array_element(m, task);
+        if (!xr_lir_task_handle(m, task) || v->bits != xr_lir_task_error(m, task) ||
             xr_lir_type_view(m, v->type, &option) != XR_LIR_OK || option.kind != XR_LIR_TYPE_NULLABLE ||
             xr_lir_internal_task_result_error(m, option.element) != v->bits ||
             !xr_lir_sum_variants(m, option.element, &fields, &field_count, &variants, &variant_count) ||
@@ -1306,9 +1268,14 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         }
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_UNWIND_RELEASE || v->op == XR_LIR_TASK_CANCEL) {
-        if (v->type != XR_LIR_UNIT || !xr_lir_task_handle(f->values[v->operands[0] - 1].type) ||
-            (v->bits && (v->op != XR_LIR_TASK_RELEASE || v->bits != XR_LIR_RELEASE_DELIVERED))) goto invalid;
+    if (v->op == XR_LIR_TASK_CANCEL) {
+        if (v->type != XR_LIR_UNIT || !xr_lir_task_handle(m, f->values[v->operands[0] - 1].type)) goto invalid;
+        return XR_LIR_OK;
+    }
+    if (v->op == XR_LIR_VALUE_DROP && v->bits && (v->bits != XR_LIR_RELEASE_DELIVERED ||
+        !xr_lir_task_handle(m, f->values[v->operands[0] - 1].type))) goto invalid;
+    if (v->op == XR_LIR_TASK_FIRST || v->op == XR_LIR_TASK_ALL) {
+        if (v->edge_count || !lir_task_aggregate(m, &f->values[v->operands[0] - 1], v)) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_SCOPE_BEGIN) {
@@ -1333,7 +1300,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
         uint32_t prefix = v->op == XR_LIR_SCOPED_GO;
         if (v->operand_count < prefix || (prefix && f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP)) goto invalid;
-        if (!v->callee || v->callee > m->function_count || !xr_lir_task_handle(v->type) ||
+        if (!v->callee || v->callee > m->function_count || !xr_lir_task_handle(m, v->type) ||
             xr_lir_spawn_name(v) > m->literal_count ||
             (xr_lir_spawn_facts(v) & ~(uint32_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN | XR_LIR_GO_BACKGROUND |
                 XR_LIR_GO_PINNED | XR_LIR_GO_THREAD))) goto invalid;
@@ -1345,23 +1312,18 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if ((v->bits & XR_LIR_GO_THREAD) &&
             (prefix || (xr_lir_spawn_facts(v) & ~(uint32_t)XR_LIR_GO_THREAD) != XR_LIR_GO_PINNED)) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
-        if (worker->generator || (worker->task_parameter_errors &&
-            (prefix || (v->bits & (XR_LIR_GO_THREAD | XR_LIR_GO_MAIN | XR_LIR_GO_BACKGROUND | XR_LIR_GO_PINNED))))) goto invalid;
+        if (worker->generator) goto invalid;
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
         bool mixed_parameters = xr_lir_task_mixed_parameters(m, arguments, worker->parameter_types);
         if (worker->error && !xr_lir_fieldless_error(m,worker->error,NULL) && !worker->task_error_literal) goto invalid;
         if (worker->kind == XR_LIR_FUNCTION_EXTERNAL || worker->initializer_module ||
             worker->test_error_boundary || worker->test_deadline_guarded ||
-            worker->result != xr_lir_task_payload(v->type) || xr_lir_task_handle(worker->array_result) ||
+            worker->result != xr_lir_task_payload(m, v->type) || worker->error != xr_lir_task_error(m, v->type) ||
+            worker->array_result != xr_lir_task_array_element(m, v->type) ||
             arguments != v->operand_count - prefix || v->callee == m->startup_entry) goto invalid;
         for (uint32_t a = 0; a < arguments; ++a) {
             const XrLirValueData *actual = &f->values[v->operands[a + prefix] - 1];
             if (worker->parameter_types[a] != actual->type) goto invalid;
-            if (xr_lir_task_handle(actual->type) && xr_lir_internal_task_error(m, f, v->operands[a + prefix]) !=
-                xr_lir_internal_task_parameter_error(worker, a)) {
-                message = "Task spawn argument and formal have different business error types";
-                goto invalid;
-            }
             if (xr_lir_net_argument_storage(m, actual->type) &&
                 ((v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) ||
                  (xr_lir_spawn_facts(v) & ~(uint32_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN)))) goto invalid;
@@ -1392,14 +1354,6 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!lir_signature_matches(m, f, v, callee->parameter_types, callee->parameter_count,
                                    callee->result))
             goto invalid;
-        for (uint32_t p = 0; p < callee->parameter_count; ++p) {
-            if (!xr_lir_task_handle(callee->parameter_types[p])) continue;
-            if (xr_lir_internal_task_error(m, f, v->operands[p]) !=
-                xr_lir_internal_task_parameter_error(callee, p)) {
-                message = "Task argument and formal have different business error types";
-                goto invalid;
-            }
-        }
         if (v->op == XR_LIR_INVOKE && !lir_invoke_forwarded(m, f, v)) goto invalid;
         if (!xr_lir_internal_array_instruction(m, f, v)) goto invalid;
         return XR_LIR_OK;
@@ -1517,26 +1471,6 @@ static bool lir_definition(const XrLirFunctionData *f, uint8_t *seen, uint32_t v
     return true;
 }
 
-/* Whether one-based block B is entered only on a failure edge: the second
- * edge of a FAIL_BR or the last edge of a landed await. */
-static bool lir_failure_landing(const XrLirFunctionData *f, uint32_t b) {
-    for (uint32_t p = 0; p < f->block_count; ++p) {
-        const XrLirBlockData *block = &f->blocks[p];
-        if (!block->instruction_count) continue;
-        const XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
-        if ((term->op == XR_LIR_FAIL_BR || xr_lir_failure_landed(term)) && term->edge_count &&
-            term->edges[term->edge_count - 1].target == b) return true;
-    }
-    return false;
-}
-
-/* Whether cleanup of a cancelled wait hands its status on to the next block. */
-static bool lir_failure_forward(const XrLirFunctionData *f, const XrLirInstructionView *term) {
-    const XrLirEdgeView *edge = term->op == XR_LIR_BR && f->may_suspend ? &term->edges[0] : NULL;
-    return edge && edge->argument_count &&
-        f->values[edge->arguments[edge->argument_count - 1] - 1].type == XR_LIR_U8;
-}
-
 static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t *seen,
                                    XrLirDiagnostic *d) {
     const XrLirFunctionData *f = &m->functions[index];
@@ -1574,15 +1508,6 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
             if (terminal != (i == block->instruction_count - 1))
                 return xr_lir_internal_error(d, "terminator must be the final instruction",
                                              index + 1, b + 1, i + 1, &v->source);
-            if (v->op == XR_LIR_TASK_UNWIND_RELEASE) {
-                const XrLirInstructionView *term = lir_terminator(f,b);
-                XrLirOp exit = term->op;
-                if (exit != XR_LIR_RETURN_ERROR && exit != XR_LIR_FAIL_RETURN &&
-                    !(exit == XR_LIR_PANIC_ERROR && !term->edge_count) &&
-                    !lir_failure_forward(f, term) && !lir_failure_landing(f, b + 1))
-                    return xr_lir_internal_error(d, "task unwind release requires a guarded failure exit",
-                        index + 1, b + 1, i + 1, &v->source);
-            }
             if (v->callee > m->function_count)
                 return xr_lir_internal_error(d, "callee is outside its module",
                     index + 1, b + 1, i + 1, &v->source);
@@ -1742,7 +1667,8 @@ static const XrLirInstructionView *lir_error_origin(const XrLirFunctionData *f, 
 /* An error edge enters a block of its own, whose first parameter is the
  * error. What follows is ordinary code: ownership and type checks cover it.
  * Only the program entry and a test's boundary have a fixed shape, and a
- * fatal report names an error that an operation really delivered. */
+ * fatal report names an error that an operation really delivered. A block that
+ * none was delivered to can make the error that it reports. */
 static bool lir_invoke_edges(const XrLirModule *m, uint32_t function, const XrLirFunctionData *f, const LirGraph *g) {
     bool startup = function == m->startup_entry;
     if (f->test_error_boundary && (f->block_count != 3 ||
@@ -1769,13 +1695,17 @@ static bool lir_invoke_edges(const XrLirModule *m, uint32_t function, const XrLi
         }
         if ((term->op != XR_LIR_PANIC_ERROR && term->op != XR_LIR_UNCAUGHT_ERROR) || !term->operand_count) continue;
         const XrLirBlockData *block = &f->blocks[b];
+        uint32_t landing = b;
+        const XrLirInstructionView *source = lir_error_origin(f, g, &landing);
+        const bool delivered = source && source->edge_count > 1 && source->edges[1].target == landing + 1;
+        const XrLirValueData *error = &f->values[term->operands[0] - 1];
+        if (term->op == XR_LIR_PANIC_ERROR && !delivered && error->block == b + 1 && !error->parameter &&
+            block->instructions[error->instruction].view.op == XR_LIR_SUM_NEW) continue;
         /* A landed assertion's block also receives the owners its landing
          * releases. */
         if (!block->parameter_count || (block->parameter_count != 1 && !term->edge_count) ||
             term->operands[0] != block->parameters[0]) return false;
-        uint32_t landing = b;
-        const XrLirInstructionView *source = lir_error_origin(f, g, &landing);
-        if (!source || source->edge_count < 2 || source->edges[1].target != landing + 1) return false;
+        if (!delivered) return false;
         /* A try! await receives E directly, or through the status dispatch
          * in a recovered function. Only the business-error arm may assert:
          * the other arm has no E on cancellation. */
@@ -1838,29 +1768,22 @@ static bool lir_overflow_check(const XrLirModule *m, const XrLirInstructionView 
     return v->op == XR_LIR_CALL && m->functions[v->callee - 1].extern_kind == XR_LIR_EXTERN_OVERFLOW_CHECK;
 }
 
-/* A spawn publishes one linear owner. A task group is owned the same way:
- * SCOPE_BEGIN creates it and SCOPE_JOIN consumes it on every path that
- * leaves the scope. At a join every incoming path must bring the same live
- * set, including backedges to a previously visited block. Only these values
- * take a bit in the per-block states. */
-static bool lir_task_owner(const XrLirValueData *value) {
-    return value->type == XR_LIR_TASK_GROUP ||
-        (xr_lir_task_handle(value->type) && !xr_lir_internal_task_borrowed(value));
-}
-
-static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
+/* SCOPE_BEGIN creates the one owner of a task group and SCOPE_JOIN consumes it
+ * on every path that leaves the scope. At a join every incoming path must bring
+ * the same live set, including backedges to a previously visited block. Only
+ * groups take a bit in the per-block states. */
+static XrLirStatus lir_task_groups(const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
     XrLirDiagnostic *d) {
     uint32_t count = 0;
     for (uint32_t id = 0; id < f->value_count; ++id) {
         const XrLirValueData *value = &f->values[id];
-        if (value->type == XR_LIR_TASK_GROUP && value->parameter)
+        if (value->type != XR_LIR_TASK_GROUP) continue;
+        if (value->parameter)
             return xr_lir_internal_error(d, "a task group stays in the function that opened it",
                 function, value->block, 0, NULL);
-        count += lir_task_owner(value);
+        ++count;
     }
-    bool borrows = false;
-    for (uint32_t p = 0; p < f->parameter_count; ++p) borrows |= xr_lir_internal_task_borrowed(&f->values[p]);
-    if (!count && !borrows) return XR_LIR_OK;
+    if (!count) return XR_LIR_OK;
     size_t bytes = count / 8 + (count % 8 != 0);
     /* Byte zero marks a block's incoming row as initialized. The last row
      * is scratch, so a backedge never compares against a mutated entry. */
@@ -1873,7 +1796,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
     }
     uint32_t ordinal = 0;
     for (uint32_t id = 0; id < f->value_count; ++id)
-        if (lir_task_owner(&f->values[id])) bits[id] = ordinal++;
+        if (f->values[id].type == XR_LIR_TASK_GROUP) bits[id] = ordinal++;
     rows[(size_t)g->entry * stride] = 1;
     uint8_t *live = rows + (size_t)g->count * stride;
     XrLirStatus status = XR_LIR_OK;
@@ -1892,81 +1815,27 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                 if (live[bit / 8] & mask) error = "task scope replaces its own live group";
                 live[bit / 8] |= mask;
             }
-            const XrLirArrayIntrinsic *array = v->op == XR_LIR_CALL_INTRINSIC ?
-                xr_lir_internal_array_intrinsic(m, v->intrinsic) : NULL;
-            XrLirArrayOperation array_op = array ? array->operation : XR_LIR_ARRAY_OP_INVALID;
-            if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO ||
-                ((array_op == XR_LIR_ARRAY_OP_GET || array_op == XR_LIR_ARRAY_OP_TASK_FIRST ||
-                  array_op == XR_LIR_ARRAY_OP_TASK_ALL_I64) && xr_lir_task_handle(v->type))) {
-                uint32_t bit = bits[v->result - 1];
-                uint8_t mask = (uint8_t)(1u << (bit % 8));
-                if (live[bit / 8] & mask) error = "spawn replaces a live task owner";
-                live[bit / 8] |= mask;
-            }
             for (uint32_t a = 0; !error && a < v->operand_count; ++a) {
                 uint32_t id = v->operands[a] - 1;
-                if (f->values[id].type == XR_LIR_TASK_GROUP) {
-                    uint8_t *groups = &live[bits[id] / 8], mask = (uint8_t)(1u << (bits[id] % 8));
-                    if (!(*groups & mask)) error = "task group used outside its scope";
-                    if (v->op == XR_LIR_SCOPE_JOIN) *groups &= (uint8_t)~mask;
-                    continue;
-                }
-                if (!xr_lir_task_handle(f->values[id].type)) continue;
-                if (xr_lir_internal_task_borrowed(&f->values[id])) {
-                    /* The caller's owner outlives this activation, which may
-                     * observe the handle, pass it on or copy it into an
-                     * Array that owns its elements, but never retires it. */
-                    if (v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_THREAD_JOIN && v->op != XR_LIR_THREAD_DONE &&
-                        !xr_lir_task_timeout(v->op) && v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL &&
-                        v->op != XR_LIR_TASK_CANCEL && v->op != XR_LIR_CALL && v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO &&
-                        array_op != XR_LIR_ARRAY_OP_NEW && array_op != XR_LIR_ARRAY_OP_PUSH)
-                        error = "borrowed task handle cannot be retired or stored";
-                    continue;
-                }
-                uint32_t bit = bits[id];
-                uint8_t mask = (uint8_t)(1u << (bit % 8));
-                bool release = v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_UNWIND_RELEASE;
-                /* A worker's business error is observed only where the
-                 * receiver is checked against the worker's signature. */
-                bool typed = xr_lir_internal_task_error(m, f, id + 1) != 0;
-                if (typed && v->op != XR_LIR_CALL && v->op != XR_LIR_GO && v->op != XR_LIR_TASK_AWAIT &&
-                    v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL &&
-                    !(xr_lir_task_timeout(v->op) && xr_lir_typed_timeout_shape(m, f, v, NULL)) &&
-                    v->op != XR_LIR_TASK_CANCEL && !release)
-                    error = "typed task requires its verified error receiver";
-                if (!(live[bit / 8] & mask) || (v->op != XR_LIR_TASK_AWAIT &&
-                    !xr_lir_task_timeout(v->op) && v->op != XR_LIR_THREAD_JOIN && v->op != XR_LIR_THREAD_DONE &&
-                    v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL && v->op != XR_LIR_TASK_CANCEL && !release &&
-                    array_op != XR_LIR_ARRAY_OP_NEW && array_op != XR_LIR_ARRAY_OP_PUSH &&
-                    v->op != XR_LIR_CALL && !(v->op == XR_LIR_GO || (v->op == XR_LIR_SCOPED_GO && a))))
-                    error = "task read requires its live local owner";
-                if (release && !error) live[bit / 8] &= (uint8_t)~mask;
+                if (f->values[id].type != XR_LIR_TASK_GROUP) continue;
+                uint8_t *groups = &live[bits[id] / 8], mask = (uint8_t)(1u << (bits[id] % 8));
+                if (!(*groups & mask)) error = "task group used outside its scope";
+                if (v->op == XR_LIR_SCOPE_JOIN) *groups &= (uint8_t)~mask;
             }
             for (uint32_t e = 0; !error && e < v->edge_count; ++e) {
                 const XrLirEdgeView *edge = &v->edges[e];
                 for (uint32_t a = 0; a < edge->argument_count; ++a)
-                    if (xr_lir_task_handle(f->values[edge->arguments[a] - 1].type) ||
-                        f->values[edge->arguments[a] - 1].type == XR_LIR_TASK_GROUP)
-                        error = "task owner cannot be copied on an edge";
+                    if (f->values[edge->arguments[a] - 1].type == XR_LIR_TASK_GROUP)
+                        error = "task group cannot be copied on an edge";
                 uint8_t *target = rows + (size_t)(edge->target - 1) * stride;
-                /* An operation that fails, a spawn or a Task Array read, leaves
-                 * no owner on its failure edge. */
-                const XrLirInstructionView *spawn = v->op == XR_LIR_FAIL_BR && e && i >= 2 ?
-                    &block->instructions[i - 2].view : NULL;
-                uint32_t failed = spawn && spawn->result && xr_lir_task_handle(f->values[spawn->result - 1].type) &&
-                    !xr_lir_internal_task_borrowed(&f->values[spawn->result - 1]) ? bits[spawn->result - 1] : UINT32_MAX;
-                uint8_t failed_mask = failed == UINT32_MAX ? 0 : (uint8_t)(1u << (failed % 8));
-                bool held = failed_mask && (live[failed / 8] & failed_mask);
-                if (held) live[failed / 8] &= (uint8_t)~failed_mask;
-                if (target[0] && memcmp(target + 1, live, bytes)) error = "incoming task owners disagree at join";
+                if (target[0] && memcmp(target + 1, live, bytes)) error = "incoming task groups disagree at join";
                 if (!target[0]) { target[0] = 1; memcpy(target + 1, live, bytes); }
-                if (held) live[failed / 8] |= failed_mask;
             }
             if (v->op == XR_LIR_RET || v->op == XR_LIR_RETURN_ERROR || v->op == XR_LIR_FAIL_RETURN)
                 for (size_t k = 0; k < bytes; ++k)
                     if (live[k]) {
-                        error = v->op == XR_LIR_RET ? "return leaves a task owner live" :
-                            "failure exit leaves a task owner live";
+                        error = v->op == XR_LIR_RET ? "return leaves a task group open" :
+                            "failure exit leaves a task group open";
                         break;
                     }
             if (error) { status = xr_lir_internal_error(d, error, function, b + 1, i + 1, &v->source); break; }
@@ -2068,10 +1937,6 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
         return false;
     uint32_t function = (uint32_t)(f - m->functions) + 1;
     bool startup=m->startup_entry==function;
-    if (!xr_lir_internal_task_parameters_valid(m, f->parameter_types, f->task_parameter_errors,
-        f->parameter_count, f->kind == XR_LIR_FUNCTION_DEFINITION && !f->error &&
-            !f->closure.callable && !f->generator && !f->initializer_module && !startup && m->state_entry != function))
-        return false;
     if (startup && (f->kind!=XR_LIR_FUNCTION_DEFINITION || f->initializer_module ||
         f->error || f->closure.callable || f->parameter_count!=(uint32_t)m->state_layout_set ||
         (m->state_layout_set && (f->parameter_types[0]!=XR_LIR_STATE || m->state_entry!=m->startup_entry))))
@@ -2524,7 +2389,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
         return lir_status_error(d, XR_LIR_VERIFY_ERROR, "constructed type pool is invalid");
     if (m->slice_facts && !lir_slice_effects_valid(m,m->slice_facts->view))
         return lir_status_error(d,XR_LIR_VERIFY_ERROR,"Slice receiving summary is invalid");
-    uint32_t array_operations[XR_LIR_ARRAY_FAMILY_COUNT][XR_LIR_ARRAY_OP_TASK_ALL_I64] = {{0}};
+    uint32_t array_operations[XR_LIR_ARRAY_FAMILY_COUNT][XR_LIR_ARRAY_OP_WITH_CAPACITY] = {{0}};
     uint32_t array_ref_operations[XR_LIR_ARRAY_FAMILY_COUNT][2] = {{0}};
     uint32_t array_u8_append_bytes[2] = {0}, array_u8_repeat_bytes[2] = {0}, array_string_vacate = 0;
     if (m->intrinsic_count && !m->intrinsics)
@@ -2656,7 +2521,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             status=lir_block_multiplicity_create(f,&graph.multiplicity);
             graph.owns_multiplicity=status==XR_LIR_OK;
         }
-        if (status == XR_LIR_OK) status = lir_task_owners(m, f, index + 1, &graph, d);
+        if (status == XR_LIR_OK) status = lir_task_groups(f, index + 1, &graph, d);
         if (status==XR_LIR_OK) status=lir_frame_cell_constructors(f,index+1,&graph,d);
         if (status == XR_LIR_OK)
             status = lir_managed_owners(m, f, index + 1, &graph, seen, d);

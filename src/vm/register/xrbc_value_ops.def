@@ -105,7 +105,7 @@ XR_RBC_VALUE_OP(PARAMETER_ADOPT, parameter_adopt)
 XR_RBC_VALUE_OP(STRING_HOLD, string_held)
 XR_RBC_VALUE_OP(STRING_UNHOLD, string_held)
 XR_RBC_VALUE_OP(STRING_HELD_APPEND, string_held)
-XR_RBC_VALUE_OP(TASK_OWNER_SPAWN, task_spawn)
+XR_RBC_VALUE_OP(TASK_SPAWN, task_spawn)
 XR_RBC_VALUE_OP(CHANNEL_NEW, channel)
 XR_RBC_VALUE_OP(CHANNEL_TRY_SEND, channel)
 XR_RBC_VALUE_OP(CHANNEL_TRY_RECV, channel)
@@ -125,14 +125,10 @@ XR_RBC_VALUE_OP(ATOMIC_FETCH_ADD, atomic)
 XR_RBC_VALUE_OP(ATOMIC_SWAP, atomic)
 XR_RBC_VALUE_OP(ATOMIC_TOGGLE, atomic)
 XR_RBC_VALUE_OP(ATOMIC_COMPARE_EXCHANGE, atomic)
-XR_RBC_VALUE_OP(TASK_STRING_RESULT, task_owner_result)
 XR_RBC_VALUE_OP(TASK_POLL, task_poll)
-XR_RBC_VALUE_OP(TASK_ARRAY_RESULT, task_owner_result)
 XR_RBC_VALUE_OP(TASK_LOCAL_LOOKUP, task_binding)
 XR_RBC_VALUE_OP(TASK_LOCAL_PUSH, task_binding)
 XR_RBC_VALUE_OP(TASK_LOCAL_POP, task_binding)
-XR_RBC_VALUE_OP(TASK_TIMEOUT_I64, task_timeout_i64)
-XR_RBC_VALUE_OP(TASK_TIMEOUT_ERROR, task_timeout_error)
 /* A completed task's business error: result receives the error, window
  * a nonzero status when there is one. */
 XR_RBC_VALUE_OP(TASK_ERROR, task_error)
@@ -202,3 +198,20 @@ XR_RBC_VALUE_OP(STRING_DECODE, string_decode)
 XR_RBC_VALUE_OP(PART_FIELD, part_field)
 XR_RBC_VALUE_OP(PART_ITEM, part_item)
 XR_RBC_VALUE_OP(PART_WHOLE, part_whole)
+/* Tasks. AWAIT suspends until the task in source is done and keeps its result
+ * in the activation, or with index set only sees that it is done. JOIN does
+ * so for a Thread, whose body has ended. RESULT then hands what was kept to
+ * result, after an edge has moved the owners that it carries. */
+XR_RBC_VALUE_OP(TASK_AWAIT, task_await)
+XR_RBC_VALUE_OP(THREAD_JOIN, thread_join)
+XR_RBC_VALUE_OP(TASK_RESULT, task_result)
+XR_RBC_VALUE_OP(THREAD_DONE, thread_done)
+XR_RBC_VALUE_OP(TASK_CANCEL, task_cancel)
+/* Whether the milliseconds in other run out before the task in source ends. */
+XR_RBC_VALUE_OP(TASK_TIMEOUT, task_timeout)
+/* The task of source's Array of tasks. The one of ALL delivers the Array that
+ * its image row names. */
+XR_RBC_VALUE_OP(TASK_FIRST, task_group)
+XR_RBC_VALUE_OP(TASK_ALL, task_group)
+/* Drops the task in source with its result, which nothing reads again. */
+XR_RBC_VALUE_OP(TASK_DROP_DELIVERED, task_drop_delivered)

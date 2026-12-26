@@ -52,12 +52,16 @@ static XrtTask *record_take_shared(XrtScheduler *s, XrtProc *p) {
  * the rest where the caller would put a free record. */
 static XrtManagedStatus record_slab(XrtScheduler *s, XrtProc *p, XrtTask **out) {
     void *block = NULL;
-    XrtManagedStatus status = xrt_metadata_parked_allocate(s->billing, XRT_TASK_SLAB_BYTES, &block);
+    XrtManagedStatus status = s->task_domain ? XRT_MANAGED_OK : task_domain_create(s);
+    if (status == XRT_MANAGED_OK) status = xrt_metadata_parked_allocate(s->billing, XRT_TASK_SLAB_BYTES, &block);
     if (status != XRT_MANAGED_OK) return status;
     XrtTaskSlab *slab = block;
     XrtTask *first = NULL, *last = xrt_task_slab_record(slab, XRT_TASK_SLAB_RECORDS - 1u);
     for (uint32_t at = XRT_TASK_SLAB_RECORDS; at-- > 0;) {
         XrtTask *t = xrt_task_slab_record(slab, at);
+        atomic_init(&t->header.references, 0);
+        atomic_init(&t->header.flags, 0u);
+        t->header.ops = s->task_domain->ops;
         atomic_init(&t->state, TASK_FREE);
         atomic_init(&t->park, 0u);
         t->next = first;

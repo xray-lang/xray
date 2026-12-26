@@ -148,27 +148,6 @@ static bool rbc_value_flow_host(RbcStringAdmission *state, const XrRbcValueCode 
 }
 static bool rbc_value_array_transfer(RbcStringAdmission *state,const XrRbcValueCode *code,XrRbcValueAccess access) {
     const uint32_t *args=rbc_value_arguments(code,access);
-    bool create=access.index==XR_LIR_ARRAY_OP_NEW;
-    XrtValueKind kind=rbc_value_kind(state->module,code,create ? access.result : access.count ? args[0] : 0);
-    if (xrt_value_kind_is_task_array(kind)) {
-        /* An Array retains each element, so a borrowed handle may join it. */
-        if (access.index==XR_LIR_ARRAY_OP_PUSH) {
-            uint32_t item=code->locations[args[1]].index;
-            return rbc_task_state(state->state[item]) && rbc_value_flow_binding(state,code,args[0],true);
-        }
-        if (create) {
-            for (uint32_t p=0; p<access.count; ++p)
-                if (!rbc_task_state(state->state[code->locations[args[p]].index])) return false;
-        } else if (access.index==XR_LIR_ARRAY_OP_GET || access.index==XR_LIR_ARRAY_OP_TASK_FIRST ||
-            access.index==XR_LIR_ARRAY_OP_TASK_ALL_I64) {
-            RbcValueEdgeState array;
-            uint32_t slot=code->locations[access.result].index;
-            if (state->state[slot]!=RBC_EMPTY || !rbc_value_flow_read(state,code,args[0],&array) ||
-                (access.index==XR_LIR_ARRAY_OP_GET && !rbc_value_flow_bits(state,code,args[1]))) return false;
-            state->state[slot]=RBC_TASK_OWNED;
-            return true;
-        }
-    }
     if (xr_lir_array_binding_update((XrLirArrayOperation)access.index)) {
         if (!rbc_value_flow_binding(state,code,args[0],true)) return false;
         for (uint32_t p=1;p<access.count;++p)
@@ -201,7 +180,6 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_FAIL_RETURN:
         for (uint32_t r=0;r<state->function->register_count;++r)
             if (state->state[r]==RBC_STRING_OWNED || state->state[r]==RBC_CELL_OWNED ||
-                state->state[r]==RBC_TASK_OWNED ||
                 state->state[r]==RBC_VIEW_FRAME || state->state[r]==RBC_VIEW_CELL ||
                 state->state[r]==RBC_VIEW_SLICE || state->state[r]==RBC_VIEW_RETURNED) return false;
         return true;
@@ -209,16 +187,19 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_ERROR_SNAPSHOT: case XR_RBC_VALUE_TASK_ERROR_EXACT:
         if (!rbc_value_flow_read(state,code,access.source,&incoming)) return false;
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
-    case XR_RBC_VALUE_TASK_TIMEOUT_I64: case XR_RBC_VALUE_TASK_TIMEOUT_ERROR: {
-        uint32_t slot=code->locations[access.source].index;
-        if (!rbc_task_state(state->state[slot]) || !rbc_value_flow_bits(state,code,access.other)) return false;
-        if (access.operation==XR_RBC_VALUE_TASK_TIMEOUT_ERROR) {
-            uint32_t type=rbc_typed_timeout_shape(xr_rbc_module_value_image(state->module),
-                rbc_value_home(code,access.result)->type,access.index,NULL,NULL);
-            if (!type || type!=state->origin[slot]) return false;
-        }
+    case XR_RBC_VALUE_TASK_TIMEOUT:
+        return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_bits(state,code,access.other) &&
+            rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_TASK_AWAIT: case XR_RBC_VALUE_THREAD_JOIN:
+        if (state->awaited || !rbc_value_flow_read(state,code,access.source,&incoming)) return false;
+        if (!access.index && rbc_image_value_kind(xr_rbc_module_value_image(state->module),
+                rbc_task_row(state->module,code,access.source,false)->element) != XRT_VALUE_UNIT) state->awaited=index+1;
+        return true;
+    case XR_RBC_VALUE_TASK_RESULT:
+        if (!state->awaited || !rbc_task_delivers(state->module,code,state->function,
+                code->accesses[state->awaited-1].source,access.result)) return false;
+        state->awaited=0;
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
-    }
     case XR_RBC_VALUE_STRING_DECODE:
         if (!rbc_value_flow_read(state, code, access.source, &incoming) ||
             incoming.value.state != RBC_SLICE_BORROWED || !rbc_bits_destination(state, access.window)) return false;
@@ -226,24 +207,20 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         state->origin[access.window] = 0;
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}}) &&
             rbc_value_flow_write(state, code, access.other, (RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_TASK_POLL: case XR_RBC_VALUE_THREAD_DONE:
+    case XR_RBC_VALUE_TASK_FIRST: case XR_RBC_VALUE_TASK_ALL:
+        return rbc_value_flow_read(state,code,access.source,&incoming) &&
+            rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_TASK_CANCEL: case XR_RBC_VALUE_TASK_DROP_DELIVERED:
+        return rbc_value_flow_read(state,code,access.source,&incoming);
     case XR_RBC_VALUE_SCOPE_ERROR:
         if (state->state[access.window] != RBC_BITS) return false;
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
-    case XR_RBC_VALUE_TASK_ERROR: {
-        /* Only the task its go named carries that worker's business error. */
-        uint32_t slot = code->locations[access.source].index;
-        if (state->state[slot] != RBC_TASK_OWNED || !state->origin[slot] ||
-            state->origin[slot] != rbc_value_home(code, access.result)->type ||
+    case XR_RBC_VALUE_TASK_ERROR:
+        if (!rbc_value_flow_read(state, code, access.source, &incoming) ||
             !rbc_bits_destination(state, access.window)) return false;
         state->state[access.window] = RBC_BITS;
-        state->origin[access.window] = 0;
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
-    }
-    case XR_RBC_VALUE_TASK_POLL: {
-        uint32_t slot = code->locations[access.source].index;
-        if (!rbc_task_error_matches(state, slot, access.index)) return false;
-        return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
-    }
     case XR_RBC_VALUE_PARALLEL_LANES:
         return rbc_value_flow_bits(state, code, access.source) &&
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
@@ -278,8 +255,6 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             (access.operation!=XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT || rbc_value_flow_bits(state,code,access.index)) &&
             (!access.result || rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}}));
     }
-    case XR_RBC_VALUE_TASK_STRING_RESULT: case XR_RBC_VALUE_TASK_ARRAY_RESULT:
-        return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_CHANNEL_PRODUCE:
         return rbc_value_flow_bits(state, code, access.source) && rbc_value_flow_read(state, code, access.other, &incoming) &&
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
@@ -300,26 +275,16 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         }
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     }
-    case XR_RBC_VALUE_TASK_OWNER_SPAWN: {
-        uint32_t slot=code->locations[access.result].index;
-        if (state->state[slot]!=RBC_EMPTY) return false;
-        const XrRbcValueCode *worker=xr_rbc_module_value_code(state->module,access.index);
-        if (worker && worker->task_parameter_errors && access.window) return false;
+    case XR_RBC_VALUE_TASK_SPAWN: {
         const uint32_t *args = rbc_value_arguments(code, access);
         for (uint32_t p = 0; p < access.count; ++p) {
             if (rbc_task_argument(state->module, code, args[p])) {
                 if (!rbc_value_flow_read(state, code, args[p], &incoming) ||
                     (rbc_value_kind(state->module, code, args[p]) == XRT_VALUE_FUNCTION &&
                      incoming.storage!=RBC_CLOSURE_OWNED)) return false;
-            } else if (code->locations[args[p]].kind == XR_RBC_VALUE_REGISTER &&
-                xr_rbc_task_handle(rbc_register_kind(state->function, code->locations[args[p]].index))) {
-                if (!rbc_task_error_matches(state, code->locations[args[p]].index,
-                    rbc_task_formal_error(worker, p))) return false;
             } else if (!rbc_value_flow_bits(state, code, args[p])) return false;
         }
-        state->state[slot]=RBC_TASK_OWNED;
-        state->origin[slot] = worker ? worker->error_type : 0;
-        return true;
+        return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     }
     case XR_RBC_VALUE_ARRAY_HELD_DROP:
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE: {
@@ -514,10 +479,6 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         for (uint32_t p=0;p<access.count;++p) {
             uint32_t actual=code->arguments[access.first+p];
             if (!rbc_value_flow_read(state,code,actual,&incoming)) return false;
-            XrRbcValueLocation location = code->locations[actual];
-            if (location.kind == XR_RBC_VALUE_REGISTER &&
-                xr_rbc_task_handle(rbc_register_kind(state->function, location.index)) &&
-                !rbc_task_error_matches(state, location.index, rbc_task_formal_error(callee, p))) return false;
             if (callee && rbc_value_binding(callee, callee->parameters[p]) &&
                 rbc_value_kind(state->module, callee, callee->parameters[p]) == XRT_VALUE_CLASS &&
                 !rbc_value_flow_binding(state, code, actual, true)) return false;
@@ -558,8 +519,6 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         uint32_t result_type = rbc_result_value_type(code);
         if (access.operation==XR_RBC_VALUE_RETURN_ERROR) {
             if (!rbc_value_flow_read(state,code,access.source,&incoming)) return false;
-            for (uint32_t r = 0; r < state->function->register_count; ++r)
-                if (state->state[r] == RBC_TASK_OWNED) return false;
         } else if (rbc_callable_home_type(xr_rbc_module_value_image(state->module), result_type)) {
             if (!rbc_value_exact_home(state->module, code, access.source, result_type, false)) return false;
         } else if (rbc_value_slice(state->module,code,access.source)) {

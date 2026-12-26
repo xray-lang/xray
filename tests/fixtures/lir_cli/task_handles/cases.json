@@ -89,8 +89,8 @@
   "module_const": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "module_const_typed": {"exit": 0, "stdout": "5\ncaught\n", "stderr": ""},
   "module_const_unobserved": {"exit": 0, "stdout": "alive\n", "stderr": "[Unobserved Error] task #1 (fail), result 0 at {source}:4:7\n"},
-  "module_task_read": {"lowering_error": ":4:20: observable module task storage is not supported by LIR lowering yet"},
-  "returned_handle": {"lowering_error": ":3:4: task owner returned from a function is not supported by LIR lowering yet"},
+  "module_task_read": {"exit": 0, "stdout": "41\n", "stderr": ""},
+  "returned_handle": {"exit": 0, "stdout": "3\n", "stderr": ""},
   "typed_parameter": {"exit": 0, "stdout": "1\n", "stderr": "[Unobserved Error] task #1 (fail), result 0 at {source}:5:5\n"},
   "typed_direct_observation": {
     "exit": 0,
@@ -110,7 +110,7 @@
     "stderr": "[Uncaught Panic] E0445: worker panic\n    at {raw_source}:6:22\n"
   },
   "typed_worker_wrong_error": {"source_error": ":9:33: error: E0352: this value has another type than this place needs: `Task<i64, Failure>` instead of `Task<i64, OtherFailure>`"},
-  "typed_indirect_argument": {"lowering_error": ":6:11: typed Task formals require a direct call"},
+  "typed_indirect_argument": {"exit": 0, "stdout": "1\n", "stderr": "[Unobserved Error] task #1 (fail), result 1 at {source}:5:11\n"},
   "unobserved_panic": {
     "exit": 1,
     "stdout": "1\n",

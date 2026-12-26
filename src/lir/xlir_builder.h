@@ -46,8 +46,6 @@ typedef struct XrLirFunctionSpec {
     XrLirType generator; /* Element type of a generator body, or zero. */
     /* Suspension includes cancellation. Business errors follow the declared type. */
     bool may_suspend, suspend_conditional;
-    /* Exact business error of each borrowed Task formal, or zero. */
-    const XrLirType *task_parameter_errors;
 } XrLirFunctionSpec;
 typedef struct XrLirEdge {
     XrLirBlock target;
