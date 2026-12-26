@@ -160,6 +160,7 @@ typedef struct EffectCheckCall {
     uint32_t protected_callback; /* One-based, closed direct function identity. */
     uint8_t protocol;
     bool has_environment, default_result, fixed_effects, class_ref_argument;
+    bool application; /* Links one target of a call through a function value. */
 } EffectCheckCall;
 
 
@@ -248,6 +249,8 @@ typedef struct EffectCheckBuild {
     XirReadScratch scratch;
     uint32_t *dispatch_index;
     uint32_t dispatch_index_capacity;
+    uint32_t *application_index; /* Call rows plus one; see effect_check_application. */
+    uint32_t application_index_capacity, applications;
     XirClassMethodIndex class_methods;
     uint32_t *instance_index;
     uint32_t instance_index_capacity;
@@ -2159,24 +2162,83 @@ static bool effect_check_link_requirement(EffectCheckBuild *build, EffectCheckPe
     return pending->linked;
 }
 
-static uint32_t effect_check_application_index(const EffectCheckedRoots *roots,
-    const EffectCheckPending *pending, EffectCheckCall reference) {
-    uint64_t count = (uint64_t)reference.count + pending->argument_count;
-    for (uint32_t c = roots->node[pending->node].calls; c != UINT32_MAX; c = roots->call[c].next) {
-        EffectCheckCall call = roots->call[c];
-        if (call.protocol != 2 || call.instruction != pending->instruction || call.target != reference.target ||
-            call.count != count || call.type_count != reference.type_count) continue;
-        bool same = true;
-        for (uint32_t p = 0; same && p < call.type_count; ++p)
-            same = roots->type_argument[call.type_first + p] == roots->type_argument[reference.type_first + p];
-        for (uint32_t p = 0; same && p < call.count; ++p) {
-            uint32_t source = p < reference.count ? roots->argument[reference.first + p] :
-                roots->argument[pending->argument_first + p - reference.count];
-            same = roots->argument[call.first + p] == source;
-        }
-        if (same) return c;
+/* A call through a function value links a target once for the same captured
+ * arguments, call arguments and type arguments. CALL names the captured ones and
+ * REST those of the call until a row holds them all. */
+static uint32_t effect_check_application_hash(const EffectCheckedRoots *roots, EffectCheckCall call,
+    const uint32_t *rest, uint32_t rest_count) {
+    uint32_t hash = xr_hash_int((int64_t)(((uint64_t)call.output << 32) | call.instruction));
+    hash = xr_hash_int((int64_t)(((uint64_t)hash << 32) | call.target));
+    for (uint32_t p = 0; p < call.count; ++p)
+        hash = xr_hash_int((int64_t)(((uint64_t)hash << 32) | roots->argument[call.first + p]));
+    for (uint32_t p = 0; p < rest_count; ++p)
+        hash = xr_hash_int((int64_t)(((uint64_t)hash << 32) | rest[p]));
+    for (uint32_t p = 0; p < call.type_count; ++p)
+        hash = xr_hash_int((int64_t)(((uint64_t)hash << 32) | (uint32_t)roots->type_argument[call.type_first + p]));
+    return hash;
+}
+
+static bool effect_check_application_equal(const EffectCheckedRoots *roots, EffectCheckCall call,
+    EffectCheckCall prefix, const uint32_t *rest, uint32_t rest_count) {
+    if (call.output != prefix.output || call.instruction != prefix.instruction || call.target != prefix.target ||
+        call.count != (uint64_t)prefix.count + rest_count || call.type_count != prefix.type_count) return false;
+    for (uint32_t p = 0; p < call.type_count; ++p)
+        if (roots->type_argument[call.type_first + p] != roots->type_argument[prefix.type_first + p]) return false;
+    for (uint32_t p = 0; p < call.count; ++p)
+        if (roots->argument[call.first + p] !=
+            (p < prefix.count ? roots->argument[prefix.first + p] : rest[p - prefix.count])) return false;
+    return true;
+}
+
+/* The result of a call has a row of its own next to the one of its execution. */
+static bool effect_check_application_row(const EffectCheckedRoots *roots, uint32_t c) {
+    uint32_t output = roots->call[c].output;
+    return roots->call[c].application && output == roots->function[roots->node[output].function].root;
+}
+
+/* All calls of a function share one list, and a site can have many targets. The
+ * index finds the row of one target without a walk over those of every site. */
+static bool effect_check_application_index(EffectCheckBuild *build) {
+    const EffectCheckedRoots *roots = build->roots;
+    if (build->applications < build->application_index_capacity / 2) return true;
+    uint32_t applications = 0;
+    for (uint32_t c = 0; c < roots->calls; ++c) applications += effect_check_application_row(roots, c);
+    uint64_t capacity = 32;
+    while (capacity / 4 < applications) capacity *= 2;
+    if (capacity > UINT32_MAX || capacity > SIZE_MAX / sizeof(uint32_t)) {
+        build->status = XR_XIR_OVERFLOW;
+        return false;
     }
-    return UINT32_MAX;
+    uint32_t *index = xir_compile_calloc(build->memory, (size_t)capacity, sizeof(*index), &build->status);
+    if (!index) return false;
+    for (uint32_t c = 0; c < roots->calls; ++c) {
+        if (!effect_check_application_row(roots, c)) continue;
+        uint32_t at = effect_check_application_hash(roots, roots->call[c], NULL, 0) & ((uint32_t)capacity - 1);
+        while (index[at]) at = (at + 1) & ((uint32_t)capacity - 1);
+        index[at] = c + 1;
+    }
+    xr_compile_resources_free(build->application_index);
+    build->application_index = index;
+    build->application_index_capacity = (uint32_t)capacity;
+    build->applications = applications;
+    return true;
+}
+
+/* SLOT receives the place of the row, or the free one where it belongs. */
+static bool effect_check_application(EffectCheckBuild *build, const EffectCheckPending *pending,
+    EffectCheckCall reference, uint32_t *slot) {
+    const EffectCheckedRoots *roots = build->roots;
+    if (!effect_check_application_index(build)) return false;
+    const uint32_t *rest = pending->argument_count ? roots->argument + pending->argument_first : NULL;
+    reference.output = pending->node;
+    reference.instruction = pending->instruction;
+    uint32_t mask = build->application_index_capacity - 1;
+    uint32_t at = effect_check_application_hash(roots, reference, rest, pending->argument_count) & mask;
+    while (effect_check_poll(build) && build->application_index[at] &&
+        !effect_check_application_equal(roots, roots->call[build->application_index[at] - 1],
+            reference, rest, pending->argument_count)) at = (at + 1) & mask;
+    *slot = at;
+    return build->status == XR_XIR_OK;
 }
 
 static bool effect_check_link_application(EffectCheckBuild *build,
@@ -2188,7 +2250,9 @@ static bool effect_check_link_application(EffectCheckBuild *build,
         build->status = XR_XIR_BAD_STRUCTURE;
         return false;
     }
-    if (effect_check_application_index(roots, pending, reference) != UINT32_MAX) return true;
+    uint32_t slot = 0;
+    if (!effect_check_application(build, pending, reference, &slot)) return false;
+    if (build->application_index[slot]) return true;
     uint32_t first = roots->arguments;
     for (uint32_t p = 0; p < reference.count; ++p) {
         uint32_t argument = roots->argument[reference.first + p];
@@ -2203,7 +2267,12 @@ static bool effect_check_link_application(EffectCheckBuild *build,
     applied.argument_count = (uint32_t)count;
     applied.type_first = reference.type_first;
     applied.type_count = reference.type_count;
-    return effect_check_link_target(build, &applied, target, 2);
+    uint32_t call = roots->calls;
+    if (!effect_check_link_target(build, &applied, target, 2)) return false;
+    for (uint32_t c = call; c < roots->calls; ++c) roots->call[c].application = true;
+    build->application_index[slot] = call + 1;
+    ++build->applications;
+    return true;
 }
 
 static bool effect_check_binding(EffectCheckBuild *build, uint32_t target, uint32_t source) {
@@ -2292,19 +2361,14 @@ static XrXirStatus effect_check_precise_capture(void *context, const XirExecutio
         resolve->foreign = true;
         return XR_XIR_OK;
     }
-    uint32_t call = effect_check_application_index(roots, resolve->pending, reference);
-    if (call == UINT32_MAX) return XR_XIR_UNRESOLVED;
+    uint32_t slot = 0;
+    if (!effect_check_application(resolve->build, resolve->pending, reference, &slot)) return resolve->build->status;
+    if (!resolve->build->application_index[slot]) return XR_XIR_UNRESOLVED;
+    uint32_t call = resolve->build->application_index[slot] - 1;
     roots->call[call].fixed_effects = false;
     if (resolve->pending->result != UINT32_MAX && call + 1 < roots->calls &&
         roots->call[call + 1].output == resolve->pending->result) roots->call[call + 1].fixed_effects = false;
     return XR_XIR_OK;
-}
-
-static void effect_check_call_precision(EffectCheckedRoots *roots, uint32_t node, uint32_t instruction) {
-    if (node == UINT32_MAX) return;
-    for (uint32_t c = roots->node[node].calls; c != UINT32_MAX; c = roots->call[c].next)
-        if (roots->call[c].protocol == 2 && roots->call[c].instruction == instruction)
-            roots->call[c].fixed_effects = true;
 }
 
 /* Physical candidates were linked before HIR consumed the graph. Precision is
@@ -2316,6 +2380,11 @@ static XrXirStatus effect_check_effect_projection(EffectCheckBuild *build) {
         if (roots->pending[p].kind == EFFECT_CHECK_HIGHER_ORDER)
             roots->node[roots->pending[p].node].access_open = false;
     }
+    /* Only the targets that a value can still reach contribute their effects. */
+    for (uint32_t c = 0; c < roots->calls; ++c) {
+        if (!effect_check_poll(build)) return build->status;
+        if (roots->call[c].application) roots->call[c].fixed_effects = true;
+    }
     for (uint32_t p = 0; p < roots->pending_count; ++p) {
         if (!effect_check_poll(build)) return build->status;
         EffectCheckPending *pending = &roots->pending[p];
@@ -2325,8 +2394,6 @@ static XrXirStatus effect_check_effect_projection(EffectCheckBuild *build) {
                 roots->alias[a].module_transfer = EFFECT_MODULE_TRANSFER_EXECUTE;
         for (uint32_t a = 0; a < pending->opaque_alias_count; ++a)
             roots->alias[pending->opaque_alias_first+a].suspension = false;
-        effect_check_call_precision(roots, pending->node, pending->instruction);
-        effect_check_call_precision(roots, pending->result, pending->instruction);
         XirExecutionSite site = {0};
         build->status = xir_execution_site(roots, XIR_EXECUTION_PENDING, p, &site);
         if (build->status != XR_XIR_OK) return build->status;
@@ -3051,6 +3118,7 @@ static XrXirStatus effect_checked_roots_link_take(const XrXirCompileContext *mem
         roots->dispatch_index = build.dispatch_index;
         roots->dispatch_index_capacity = build.dispatch_index_capacity;
     } else xr_compile_resources_free(build.dispatch_index);
+    xr_compile_resources_free(build.application_index);
     xr_compile_resources_free(build.instance_index);
     xir_compile_class_method_index_free(&build.class_methods);
     if (build.status != XR_XIR_OK) {

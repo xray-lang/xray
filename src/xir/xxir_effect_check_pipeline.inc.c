@@ -730,6 +730,7 @@ XR_FUNC XrXirStatus xir_effects_finish_prepared_input(const XrXirCompileContext 
         for (uint32_t p = 0; status == XR_XIR_OK && p < effects->checked_roots->pending_count; ++p)
             if (effects->checked_roots->pending[p].kind == EFFECT_CHECK_HIGHER_ORDER &&
                 !effect_check_link_higher_order(&links, &effects->checked_roots->pending[p])) status = links.status;
+        xr_compile_resources_free(links.application_index);
         if (status == XR_XIR_OK && calls != effects->checked_roots->calls) status = XR_XIR_UNRESOLVED;
     }
     if (status == XR_XIR_OK) status = effect_input_facts_new(memory, input, &effects->input_facts);
@@ -757,6 +758,7 @@ XR_FUNC XrXirStatus xir_effects_finish_prepared_input(const XrXirCompileContext 
         .roots = effects->checked_roots, .control = input.control};
     if (status == XR_XIR_OK) status = effect_cell_reads_project(&build);
     if (status == XR_XIR_OK) status = effect_check_effect_projection(&build);
+    xr_compile_resources_free(build.application_index);
     if (status == XR_XIR_OK) status = effect_check_cell_roles(&build);
     if (status == XR_XIR_OK) status = effect_check_close(&build);
     if (status == XR_XIR_OK) {
