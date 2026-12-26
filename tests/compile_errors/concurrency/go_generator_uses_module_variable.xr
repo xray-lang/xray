@@ -1,0 +1,24 @@
+// The body of a generator runs on the task that makes its Iterator, so a task
+// cannot use a generator that uses a module variable.
+var total = 0
+
+fn counting(n: i64) -> Iterator<i64> {
+    for (i in 0..n) {
+        total += i
+        yield i
+    }
+}
+
+fn work() -> i64 {
+    var sum = 0
+    for (i in counting(3)) {
+        sum += i
+    }
+    return sum
+}
+
+fn run() {
+    print(await go work())
+}
+
+run()

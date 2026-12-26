@@ -1282,8 +1282,11 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
             effect_check_call(build, row.contents + function->parameter_count + i, target, &call, i, EFFECT_CHECK_OUTPUT_CONTENTS);
     }
     case XR_XIR_GENERATOR_NEW:
+        /* The body runs on the task that makes the Iterator, wherever that
+         * task takes it, so the maker needs the authority the body needs. */
         return op->immediate >= 0 && (uint64_t)op->immediate < build->roots->functions &&
-            effect_check_call(build, value, (uint32_t)op->immediate, op, i, EFFECT_CHECK_OUTPUT_ROOT);
+            effect_check_call(build, value, (uint32_t)op->immediate, op, i, EFFECT_CHECK_OUTPUT_ROOT) &&
+            effect_check_alias(build, row.root, value);
     case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT:
     case XR_XIR_ITERATOR_NTH: case XR_XIR_ITERATOR_CLOSE:
         if (!effect_check_copy(build, f, row.root, op->args[0])) return false;
