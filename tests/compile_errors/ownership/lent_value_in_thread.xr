@@ -1,0 +1,28 @@
+// A thread may run after the call that borrowed the container has ended, like
+// a task. It is given what its call names and what its function uses.
+import sys
+struct Rows { items: Array<i64> }
+fn first(xs: Array<i64>) -> i64 { return xs[0] }
+fn one<T: Sendable>(xs: Array<T>) -> i64 { return len(xs) }
+fn called(xs: Array<i64>) -> i64 {
+    return sys.Thread.spawn(first(xs)).join()
+}
+fn part(rows: Rows) -> i64 {
+    const thread = sys.Thread.spawn(first(rows.items))
+    return thread.join()
+}
+fn written(xs: Array<i64>) -> i64 {
+    return sys.Thread.spawn(fn() -> i64 { return xs[0] }).join()
+}
+fn named(xs: Array<i64>) -> i64 {
+    const read = fn(at: i64) -> i64 { return xs[at] }
+    return sys.Thread.spawn(read(0)).join()
+}
+fn generic<T: Sendable>(xs: Array<T>) -> i64 {
+    return sys.Thread.spawn(one(xs)).join()
+}
+fn copied(xs: Array<i64>) -> i64 {
+    const own = copy xs
+    return sys.Thread.spawn(first(copy xs)).join() + sys.Thread.spawn(fn() -> i64 { return own[0] }).join()
+}
+print(called([4]), part(Rows{items: [4]}), written([4]), named([4]), generic([4]), copied([4]))

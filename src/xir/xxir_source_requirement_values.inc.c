@@ -105,6 +105,30 @@ static bool source_requirement_helper(SourceContext *ctx, SourceNode *site,
     if (ok) *output = index;
     return ok;
 }
+/* The name that a value is reached through, or NULL when it has none. */
+static const char *source_root_name(const SourceContext *ctx, XrHirId root) {
+    const XrHirTreeView *view = &ctx->tree->view;
+    const XrHirNode *read = &view->nodes[root - 1];
+    if (read->kind == XR_HIR_NODE_THIS) return "this";
+    XrHirDefId definition = read->kind == XR_HIR_NODE_REFERENCE ? read->data : 0;
+    while (definition && view->definitions[definition - 1].target) definition = view->definitions[definition - 1].target;
+    return definition ? source_tree_text(ctx, view->definitions[definition - 1].name) : NULL;
+}
+/* Makes the value of a method and notes the object that it takes along. */
+static bool source_method_value_record(SourceContext *ctx, SourceNode *object, XrXirInstruction op,
+    SourceValue receiver, SourceValue *value) {
+    const XrHirId read = object->row.flags & SOURCE_MADE ? 0 : source_row_ordinal(ctx, object) + 1;
+    XrHirLent place;
+    SourceMethodObject *taken = source_alloc(ctx, 1, sizeof(*taken));
+    if (!taken || !source_recipe_group(ctx, op, &receiver, 1, value)) return false;
+    *taken = (SourceMethodObject){.type = receiver.type};
+    if (read && xr_hir_tree_lent(&ctx->tree->view, read, &place))
+        taken->lent = place.parts ? SOURCE_LENT_ELEMENTS : SOURCE_LENT_WHOLE;
+    if (read && (taken->lent || xr_hir_tree_placed(&ctx->tree->view, read, &place)))
+        taken->name = source_root_name(ctx, place.root);
+    ctx->bodies[ctx->function].recipes[value->id - ctx->functions[ctx->function].parameter_count].root.object = taken;
+    return true;
+}
 static bool source_requirement_value(SourceContext *ctx, SourceNode *node,
     const SourceRequirementValueRequest *request, SourceValue *value) {
     SourceRequirementHelper helper = {0}; helper.receiver = request->receiver.type;
@@ -147,5 +171,5 @@ static bool source_requirement_value(SourceContext *ctx, SourceNode *node,
     return source_type_arguments(ctx,node,arguments,ambient,&op) &&
         source_query_target_token_reference(ctx,node,
             ctx->interface_member_declarations[application.declaration][helper.selected.member],XR_XIR_SOURCE_FUNCTION_VALUE) &&
-        source_recipe_group(ctx,op,&request->receiver,1,value);
+        source_method_value_record(ctx,source_member_access_form(ctx,node).object,op,request->receiver,value);
 }

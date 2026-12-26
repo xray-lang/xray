@@ -15,9 +15,19 @@ typedef enum XrXirEscapeCapture {
     XR_XIR_ESCAPE_CAPTURE_LENT, /* it belongs to a caller of the function around the closure */
     XR_XIR_ESCAPE_CAPTURE_ONCE  /* nothing says that there may be two of it */
 } XrXirEscapeCapture;
+/* The object that a method value takes along as its first capture. The same
+ * method is a value in many places, so the instruction that makes the value
+ * tells what its object is, and not the method. */
+typedef struct XrXirEscapeObject {
+    const char *name; /* what the object is reached through, or NULL */
+    uint32_t instruction;
+    uint8_t capture; /* XrXirEscapeCapture */
+} XrXirEscapeObject;
 typedef struct XrXirEscapeDeclaration {
     const char *const *names;
     const uint8_t *captures; /* XrXirEscapeCapture */
+    const XrXirEscapeObject *objects; /* of the method values made here, in the order of the instructions */
+    uint32_t object_count;
 } XrXirEscapeDeclaration;
 
 typedef struct XrXirEscapeDiagnostic {
@@ -27,6 +37,11 @@ typedef struct XrXirEscapeDiagnostic {
 
 typedef struct XrXirEscapeFacts XrXirEscapeFacts;
 typedef struct XrXirEscapeBuilder XrXirEscapeBuilder;
+
+/* Writes why a function value that uses a value of `type` cannot get out
+ * through `reason`, with the code in front, which is also the result. */
+XR_FUNC uint32_t xr_xir_escape_capture_text(const XrXirTypes *types, XrXirType type, uint8_t capture,
+    const char *name, const char *reason, char *text, size_t capacity);
 
 /* Declaration spellings are copied. Body operands are a synchronous borrow
  * through the final observer, and every instruction is submitted once. */

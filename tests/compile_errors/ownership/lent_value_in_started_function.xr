@@ -1,0 +1,19 @@
+// A function value that is started takes what it uses along, and a spread takes
+// the parts of a value. Neither can come from a caller.
+fn first(xs: Array<i64>, at: i64) -> i64 { return xs[at] }
+fn used(xs: Array<i64>) -> i64 {
+    const read = fn(at: i64) -> i64 { return xs[at] }
+    const task = go read(0)
+    return await task
+}
+fn spread(values: (Array<i64>, i64)) -> i64 {
+    const task = go first(...values)
+    return await task
+}
+fn copied(xs: Array<i64>) -> i64 {
+    const own = copy xs
+    const read = fn(at: i64) -> i64 { return own[at] }
+    const task = go read(0)
+    return await task
+}
+print(used([4]), spread(([4], 0)), copied([4]))

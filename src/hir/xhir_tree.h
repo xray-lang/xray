@@ -169,7 +169,7 @@ enum {
     XR_HIR_FLAG_ALL = 1u << 11,          /* AWAIT */
     XR_HIR_FLAG_ANY = 1u << 12,          /* AWAIT */
     XR_HIR_FLAG_ANY_SUCCESS = 1u << 13,  /* AWAIT */
-    XR_HIR_FLAG_THREAD = 1u << 14,       /* GO */
+    XR_HIR_FLAG_THREAD = 1u << 14,       /* GO; CALL: a thread runs its argument */
     XR_HIR_FLAG_MAIN = 1u << 16,         /* GO */
     XR_HIR_FLAG_BACKGROUND = 1u << 17,   /* GO */
     XR_HIR_FLAG_PINNED = 1u << 18,       /* GO */

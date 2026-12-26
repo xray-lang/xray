@@ -1,0 +1,2 @@
+--> 7:42 E0330
+this function value uses `grid`, which takes 264 bytes and is only borrowed here, so it cannot escape through a return; let it use a `copy`

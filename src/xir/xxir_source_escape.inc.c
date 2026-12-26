@@ -1,9 +1,25 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Source submits complete declaration spellings and consumes HIR diagnostics. */
+/* The objects of the method values that a function makes. */
+static bool source_escape_objects(SourceContext *ctx, uint32_t f, XrXirEscapeDeclaration *declaration) {
+    const SourceRootValue *values = ctx->bodies[f].root_values;
+    const uint32_t instructions = values ? ctx->functions[f].instruction_count : 0;
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < instructions; ++i) count += values[i].object != NULL;
+    XrXirEscapeObject *objects = count ? source_alloc(ctx, count, sizeof(*objects)) : NULL;
+    if (count && !objects) return false;
+    for (uint32_t i = 0; count && i < instructions; ++i) {
+        const SourceMethodObject *object = values[i].object;
+        if (object) objects[declaration->object_count++] = (XrXirEscapeObject){.instruction = i,
+            .capture = source_capture_kind(ctx, f, object->type, object->lent), .name = object->name};
+    }
+    declaration->objects = objects;
+    return ctx->diagnostic.status == XR_XIR_OK;
+}
+
 static bool source_escape_prepare(SourceContext *ctx) {
     XrXirEscapeDeclaration *declarations = source_alloc(ctx, ctx->function_count, sizeof(*declarations));
     if (ctx->function_count && !declarations) return false;
-    const uint32_t current = ctx->function;
     for (uint32_t f = 0; f < ctx->function_count; ++f) {
         if (!source_request_poll(ctx, NULL)) return false;
         const SourceFunction *body = &ctx->bodies[f];
@@ -12,19 +28,11 @@ static bool source_escape_prepare(SourceContext *ctx) {
         uint8_t *captures = body->root_capture_lent && physical ? source_alloc(ctx, physical, sizeof(*captures)) : NULL;
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
         for (uint32_t p = 0; p < physical; ++p) names[p] = source_physical_name(ctx, f, p);
-        for (uint32_t c = 0; captures && c < body->root_capture_count && c < physical; ++c) {
-            const XrXirType type = ctx->functions[f].parameters[c];
-            const XrXirType held = xr_xir_type_is_cell(&ctx->types, type) ? xr_xir_cell_element(&ctx->types, type) : type;
-            const SourceLent part = body->root_capture_lent[c];
-            ctx->function = f;
-            captures[c] = source_type_once(ctx, held) ? XR_XIR_ESCAPE_CAPTURE_ONCE :
-                source_lent_type(ctx, held, part) || (part == SOURCE_LENT_WHOLE &&
-                xr_xir_type_inline_bytes(&ctx->types, held) > XR_XIR_COPY_BYTES) ? XR_XIR_ESCAPE_CAPTURE_LENT :
-                XR_XIR_ESCAPE_CAPTURE_FREE;
-        }
-        declarations[f] = (XrXirEscapeDeclaration){names, captures};
+        for (uint32_t c = 0; captures && c < body->root_capture_count && c < physical; ++c)
+            captures[c] = source_capture_kind(ctx, f, ctx->functions[f].parameters[c], body->root_capture_lent[c]);
+        declarations[f] = (XrXirEscapeDeclaration){.names = names, .captures = captures};
+        if (!source_escape_objects(ctx, f, &declarations[f])) return false;
     }
-    ctx->function = current;
     XrXirDeclarations identities;
     XrXirModule module = source_module_view(ctx, &identities);
     XrXirStatus status = xr_xir_escape_builder_new(&ctx->compile, &module, declarations, ctx->request, &ctx->escape_builder);

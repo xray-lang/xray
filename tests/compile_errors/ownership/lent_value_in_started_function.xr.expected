@@ -1,0 +1,4 @@
+--> 6:21 E0383
+this function value uses `xs`, which is only borrowed here, so it cannot escape through a task or thread; let it use a `copy`
+--> 10:30 E0383
+`values` is only borrowed here, so a task cannot have it, because it may run after the call; give the task a `copy`

@@ -1,0 +1,59 @@
+// A method that is used as a value takes its object along. A borrowed object is
+// used in place while the call lasts; what outlives the call has its own.
+import sys
+
+struct Rows {
+    items: Array<i64>
+    sum(k: i64) -> i64 {
+        var total = k
+        for (item in this.items) { total += item }
+        return total
+    }
+    adder() -> fn(i64) -> i64 {
+        const own = copy this
+        return own.sum
+    }
+}
+struct Keep { f: fn(i64) -> i64 }
+
+fn use(f: fn(i64) -> i64) -> i64 { return f(100) }
+fn local(rows: Rows) -> i64 {
+    const g = rows.sum
+    return g(1) + use(g) + use(rows.sum)
+}
+fn copied(rows: Rows) -> fn(i64) -> i64 { return (copy rows).sum }
+fn taken(rows: move Rows) -> fn(i64) -> i64 { return rows.sum }
+fn kept(rows: Rows) -> Keep {
+    const own = copy rows
+    return Keep{f: own.sum}
+}
+
+fn first(xs: Array<i64>) -> i64 { return xs[0] }
+fn threads(xs: Array<i64>) -> (i64, i64) {
+    const own = copy xs
+    const called = sys.Thread.spawn(first(copy xs))
+    const written = sys.Thread.spawn(fn() -> i64 { return own[0] + len(own) })
+    return (called.join(), written.join())
+}
+fn tasks(xs: Array<i64>) -> i64 {
+    const own = copy xs
+    const read = fn(at: i64) -> i64 { return own[at] }
+    const task = go read(1)
+    return await task
+}
+
+fn main() {
+    var rows = Rows{items: [1, 2]}
+    const saved = [copied(rows), taken(copy rows), kept(rows).f, rows.adder()]
+    print(local(rows))
+    rows.items.push(1000)
+    print(local(rows))
+    for (f in saved) { print(f(10)) }
+
+    var xs = [7, 8]
+    print(threads(xs), tasks(xs))
+    xs[0] = 70
+    print(threads(xs), tasks(xs))
+}
+
+main()

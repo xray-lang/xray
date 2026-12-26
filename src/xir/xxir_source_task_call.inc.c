@@ -35,6 +35,7 @@ static bool source_go_target(SourceContext *ctx, SourceNode *node, SourceName **
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "go takes a direct call of a function");
     return source_spawn_target(ctx, call, binding, target);
 }
+static bool source_started_capture(SourceContext *, SourceNode *, uint32_t, uint32_t, const SourceMethodObject *);
 /* Resolve the evaluated value, never a callable type or a declaration name.
  * Copy its physical environment before argument evaluation grows recipe pools.
  * Without a call the value runs with no arguments: a thread's body. */
@@ -92,6 +93,7 @@ static bool source_go_value_arguments(SourceContext *ctx, SourceNode *site, Sour
             XrXirType actual=capture<parameters ? ctx->functions[ctx->function].parameters[capture] :
                 body->recipes[capture-parameters].instruction.type;
             if (actual!=type) return source_fail(ctx,site,XR_XIR_BAD_TYPE,"go capture type disagrees with its declaration");
+            if (!source_started_capture(ctx,site,*target,p,body->recipes[id-parameters].root.object)) return false;
             storage.values[p]=(SourceValue){.id=capture,.type=actual};
         }
         else {

@@ -2,7 +2,8 @@ import "./producer" as producer
 const order = Atomic(0)
 fn argument(value: i64) -> i64 { order.store(order.load() * 10 + value); return value }
 fn generic<T: Sendable & Copyable>(value: T) -> T {
-    const callback = fn() -> T { return copy value }
+    const own = copy value
+    const callback = fn() -> T { return copy own }
     return await go callback()
 }
 enum WorkError { Failed { value: i64 } }
