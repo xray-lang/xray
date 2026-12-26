@@ -249,7 +249,7 @@ static bool lir_parallel_instruction(const XrLirModule *m, const XrLirFunctionDa
 static bool lir_task_aggregate(const XrLirModule *m, const XrLirValueData *tasks, const XrLirInstructionView *v) {
     XrLirType member = tasks->type == XR_LIR_ARRAY ? xr_lir_array_item_type(m, tasks->array_element) : XR_LIR_TYPE_INVALID;
     if (!xr_lir_task_handle(m, member)) return false;
-    if (v->op == XR_LIR_TASK_FIRST) return v->type == member;
+    if (v->bits == XR_LIR_GATHER_FIRST) return v->type == member;
     XrLirType payload = xr_lir_task_payload(m, member), rows = xr_lir_task_array_element(m, v->type);
     if (payload == XR_LIR_UNIT || xr_lir_task_payload(m, v->type) != XR_LIR_ARRAY ||
         xr_lir_task_error(m, v->type) != xr_lir_task_error(m, member)) return false;
@@ -1085,7 +1085,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_SLICE_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
         v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_VALUE_DROP && v->op != XR_LIR_TASK_POLL &&
-        v->op != XR_LIR_SLEEP && v->op != XR_LIR_TASK_QUERY &&
+        v->op != XR_LIR_SLEEP && v->op != XR_LIR_TASK_QUERY && v->op != XR_LIR_TASK_GATHER &&
         v->op != XR_LIR_SCOPE_JOIN && v->op != XR_LIR_EDIT_MARK && !xr_lir_await_landed(v) && !(v->op == XR_LIR_NULLABLE_UNWRAP && v->bits == XR_LIR_UNWRAP_PRESENT) &&
         !(xr_lir_internal_separates(v) && xr_lir_internal_storage_type(m, v->type)) && v->bits)
         goto invalid;
@@ -1303,8 +1303,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     if (v->op == XR_LIR_VALUE_DROP && v->bits && (v->bits != XR_LIR_RELEASE_DELIVERED ||
         !xr_lir_task_handle(m, f->values[v->operands[0] - 1].type))) goto invalid;
-    if (v->op == XR_LIR_TASK_FIRST || v->op == XR_LIR_TASK_ALL) {
-        if (v->edge_count || !lir_task_aggregate(m, &f->values[v->operands[0] - 1], v)) goto invalid;
+    if (v->op == XR_LIR_TASK_GATHER) {
+        if (v->edge_count || v->bits > XR_LIR_GATHER_ALL || !lir_task_aggregate(m, &f->values[v->operands[0] - 1], v)) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_SCOPE_BEGIN) {

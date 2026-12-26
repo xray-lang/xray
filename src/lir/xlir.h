@@ -205,6 +205,8 @@ static inline uint32_t xr_lir_batch_callback(XrLirOp op) {
 static inline bool xr_lir_generator_op(XrLirOp op) {
     return (op >= XR_LIR_GENERATOR_NEW && op <= XR_LIR_ITERATOR_CLOSE) || op == XR_LIR_STRING_RUNES;
 }
+/* What the task made of an Array of tasks waits for. */
+typedef enum XrLirTaskGather { XR_LIR_GATHER_FIRST, XR_LIR_GATHER_ALL } XrLirTaskGather;
 /* What a yield hands over and what a take receives. */
 typedef enum XrLirIteratorLane { XR_LIR_ITERATOR_VALUE, XR_LIR_ITERATOR_ERROR } XrLirIteratorLane;
 typedef enum XrLirIteratorPull {

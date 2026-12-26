@@ -108,7 +108,7 @@ static bool c_task_points(const XrLirInstructionView *v) {
         op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_QUERY ||
         op == XR_LIR_THREAD_JOIN || op == XR_LIR_THREAD_DONE ||
         op == XR_LIR_TEST_DEADLINE ||
-        op == XR_LIR_TASK_FIRST || op == XR_LIR_TASK_ALL ||
+        op == XR_LIR_TASK_GATHER ||
         op == XR_LIR_TASK_TIMEOUT;
 }
 
@@ -2552,12 +2552,12 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "));\n");
         return;
     }
-    if (v->op == XR_LIR_TASK_FIRST || v->op == XR_LIR_TASK_ALL) {
+    if (v->op == XR_LIR_TASK_GATHER) {
         c_values_ensure(c, site);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
-        c_text(c, v->op == XR_LIR_TASK_FIRST ? "xrt_native_task_first(" : "xrt_native_task_all(");
+        c_text(c, v->bits == XR_LIR_GATHER_FIRST ? "xrt_native_task_first(" : "xrt_native_task_all(");
         c_value(c, v->operands[0]);
-        if (v->op == XR_LIR_TASK_ALL) {
+        if (v->bits == XR_LIR_GATHER_ALL) {
             const XrtValuePlan *rows = NULL;
             uint32_t id = 0;
             if (xr_lir_value_layouts_lookup(c->value_layouts, (XrLirValueLayoutKey){XR_LIR_ARRAY,

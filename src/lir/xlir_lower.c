@@ -1727,14 +1727,15 @@ static uint32_t lower_edge_count(const Lower *c, const XrXirFunction *f, const X
         default: return 0;
     }
 }
-/* The operation of a call of Task.first or Task.all, or XR_LIR_OP_INVALID. */
-static XrLirOp lower_task_aggregate(const Lower *c, const XrXirInstruction *op) {
+/* Whether this calls Task.first or Task.all, and which of them. */
+static bool lower_task_gather(const Lower *c, const XrXirInstruction *op, XrLirTaskGather *kind) {
     if (op->op != XR_XIR_CALL || op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count)
-        return XR_LIR_OP_INVALID;
+        return false;
     uint32_t target = (uint32_t)op->immediate;
     uint32_t native = c->source->declarations->functions[target].native_callable;
-    if (!xir_task_aggregate_native(native) || xir_native_callable_verify(c->source,target) != XR_XIR_OK) return XR_LIR_OP_INVALID;
-    return native == XR_NATIVE_OPERATION_TASK_FIRST_BEGIN ? XR_LIR_TASK_FIRST : XR_LIR_TASK_ALL;
+    if (!xir_task_aggregate_native(native) || xir_native_callable_verify(c->source,target) != XR_XIR_OK) return false;
+    *kind = native == XR_NATIVE_OPERATION_TASK_FIRST_BEGIN ? XR_LIR_GATHER_FIRST : XR_LIR_GATHER_ALL;
+    return true;
 }
 static bool lower_mark(Lower *c, uint32_t function) {
     if (function >= c->source->function_count) {
@@ -2594,7 +2595,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (op->immediate < 0 || (uint64_t) op->immediate >= c->source->function_count)
             return lower_unsupported(c, "unresolved direct call");
         uint32_t callee = (uint32_t)op->immediate;
-        if (lower_task_aggregate(c,op))
+        XrLirTaskGather gather;
+        if (lower_task_gather(c, op, &gather))
             return op->args[1] == 1 && lower_receive_type(c,c->source->functions[callee].parameters[0]) &&
                 lower_receive_type(c, op->type);
         if (!lower_direct_call_valid(c,callee,op->op == XR_XIR_INVOKE)) return false;
@@ -4478,11 +4480,11 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call,
             &f->values[f->source->parameter_count + i]));
     }
-    const XrLirOp aggregate = lower_task_aggregate(c,op);
-    if (aggregate != XR_LIR_OP_INVALID) {
+    XrLirTaskGather gather;
+    if (lower_task_gather(c, op, &gather)) {
         XrLirValue tasks={0};
         if (!lower_value(f,f->source->operands[op->args[0]],&tasks)) return false;
-        const XrLirInstruction begin={.op=aggregate,.type=lower_type(c,op->type),
+        const XrLirInstruction begin={.op=XR_LIR_TASK_GATHER,.bits=gather,.type=lower_type(c,op->type),
             .operands=&tasks,.operand_count=1,.source=lower_source(c)};
         return lower_build(c,xr_lir_emit_value(c->module,f->blocks[b],&begin,&f->values[f->source->parameter_count+i]));
     }

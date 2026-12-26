@@ -783,7 +783,7 @@ static bool lir_home_handle_chain_start(const XrLirModule *module, const XrLirFu
     if (!definition || !lir_home_handle(module, definition->type)) return false;
     switch (definition->op) {
     case XR_LIR_VALUE_RETAIN: case XR_LIR_RECORD_FIELD: case XR_LIR_OWNER_EMPTY:
-    case XR_LIR_GO: case XR_LIR_SCOPED_GO: case XR_LIR_TASK_FIRST: case XR_LIR_TASK_ALL:
+    case XR_LIR_GO: case XR_LIR_SCOPED_GO: case XR_LIR_TASK_GATHER:
         return true;
     default:
         return false;

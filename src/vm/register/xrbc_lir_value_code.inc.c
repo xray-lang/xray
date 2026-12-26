@@ -755,8 +755,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         *handled = true;
         return rbc_lir_value_append(c, access) && (i->type == XR_LIR_UNIT ||
             rbc_lir_value_append(c, (XrRbcValueAccess){.operation=XR_RBC_VALUE_TASK_RESULT, .result=i->result}));
-    case XR_LIR_TASK_FIRST: access.operation = XR_RBC_VALUE_TASK_FIRST; break;
-    case XR_LIR_TASK_ALL: access.operation = XR_RBC_VALUE_TASK_ALL; break;
+    case XR_LIR_TASK_GATHER:
+        access.operation = i->bits == XR_LIR_GATHER_ALL ? XR_RBC_VALUE_TASK_ALL : XR_RBC_VALUE_TASK_FIRST;
+        break;
     case XR_LIR_TASK_TIMEOUT: access.operation = XR_RBC_VALUE_TASK_TIMEOUT; break;
     case XR_LIR_CHANNEL_TRY_RECV: access.operation=XR_RBC_VALUE_CHANNEL_TRY_RECV; break;
     case XR_LIR_CHANNEL_CAPACITY: access.operation=XR_RBC_VALUE_CHANNEL_CAPACITY; break;
