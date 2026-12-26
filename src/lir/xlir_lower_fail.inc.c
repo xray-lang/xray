@@ -48,7 +48,7 @@ static bool lower_fail_admitted(const LowerFunction *f, uint32_t b) {
     }
     /* Automatic deadlines guard backedges and ordinary returns. A failed
      * action leaves through the status landing with its failure intact. */
-    return b < f->source->block_count && !function->strict_utf8 && !function->test_error_boundary;
+    return b < f->source->block_count && !function->test_error_boundary;
 }
 
 /* Collects the live owners of the current block, or reports that one of its

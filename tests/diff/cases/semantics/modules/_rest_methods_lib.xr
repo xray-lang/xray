@@ -1,0 +1,26 @@
+export enum Bad { Empty }
+
+export final class Name {
+    private const text: string
+
+    init(text: string) {
+        this.text = text
+    }
+
+    toString() -> string { return this.text }
+    join(...parts: Name) -> Name {
+        var all = this.text
+        for (part in parts) { all = all + "/" + part.text }
+        return Name(all)
+    }
+    pick(...parts: Name) throws(Bad) -> Name {
+        if (len(parts) == 0) { throw Bad.Empty }
+        return parts[0]
+    }
+}
+
+export class Open {
+    size(...parts: string) -> i64 { return len(parts) }
+}
+
+export fn measure(value: Open) -> i64 { return value.size("a", "b") }

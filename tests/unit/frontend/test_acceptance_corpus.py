@@ -472,6 +472,25 @@ class GateTests(unittest.TestCase):
         records["refusal.xr"]["refusal"] += "!"
         self.assertTrue(self.check_reviewed(records)[0])
 
+    def test_program_that_has_to_fail_is_accepted_by_the_whole_gate(self):
+        panic = stage(status="exception", message="[Uncaught Panic] E0430: array index out of range", code=1)
+
+        def grow(programs, rows):
+            added = program("panic.xr")
+            merged = sorted([*programs, added], key=lambda p: p["id"])
+            return merged, sorted([*rows, observation(added) | dict(vm=panic, native=panic)], key=lambda r: r["id"])
+
+        self.edit_inputs(grow)
+        errors, log = self.check_reviewed(self.reviewed())
+        self.assertEqual(errors, ["core: panic.xr: new program lacks backend agreement"])
+        self.assertIn("1 changed programs fail alike on both backends", log)
+        # The log holds the review, ready to be added.
+        records = gate.reviews.parse(log[log.index("{\n"):].encode())
+        self.assertEqual(records, {"panic.xr": self.reviewed()["panic.xr"] | {"exit": 1}})
+        errors, log = self.check_reviewed(records)
+        self.assertEqual(errors, [])
+        self.assertNotIn("fail alike", log)
+
     def test_reviewed_refusal_explains_only_its_own_share_of_the_totals(self):
         prior, before = gate.load(self.baseline)
         after = deepcopy(before)

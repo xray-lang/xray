@@ -584,6 +584,10 @@ def check(baseline: Path, candidate: Path, records: dict[str, dict] | None = Non
             previous, current = left[field], right[field]
             if current < previous and not (field == "equal" and previous - current <= len(drops)):
                 failures.append(f"{group}: {field} fell from {previous} to {current}")
+    failing = runner.failing_exits(before["core"], after["core"], records or {})
+    if failing:
+        print(f"{len(failing)} changed programs fail alike on both backends. Before merging, add each one that has to "
+              f"fail to {reviews.FILE.name}:\n{reviews.render(failing).decode()}", end="")
     pending = _unreviewed(changes, accepted)
     if pending:
         print(f"{len(pending)} input changes have no review. Before merging, look at each one, then run\n"
@@ -641,6 +645,36 @@ def _moved_refusals(folders: list[Path], programs: list[list[dict]], compilers: 
     return runner.moved_refusals(old, new, records)
 
 
+def _require_native(root: Path, binary: Path) -> None:
+    """A compiler that was copied out of its build folder runs programs but links none."""
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
+    with tempfile.TemporaryDirectory(prefix="xr-review-") as directory:
+        source = Path(directory).resolve() / "source.xr"
+        source.write_bytes(b"print(1)\n")
+        result = subprocess.run([binary, "build", source, "-o", source.with_name("program")], env=env, cwd=directory,
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    first = runner._first(result.stderr.decode("utf-8", "replace"), source, root, "source.xr")
+    require(result.returncode == 0, f"{binary} builds no native program: {first}")
+
+
+def _measured(folders: list[Path], programs: list[list[dict]], changes: list[dict], compilers: list[Path],
+              jobs: int) -> list[list[dict]]:
+    """Run the added and changed programs on both sides exactly as the gate does."""
+    keys = {c["id"] for c in changes if c["change"] != "removed"} - set(runner.refusals.RULES)
+    rows = [[row for row in rows if row["id"] in keys] for rows in programs]
+    for folder, group, binary in zip(folders, rows, compilers, strict=True):
+        if group:
+            _require_native(folder, binary)
+    return [runner.run_programs(folder, group, binary, jobs=jobs) if group else []
+            for folder, group, binary in zip(folders, rows, compilers, strict=True)]
+
+
+def _stated_exit(root: Path, change: dict) -> dict:
+    """A test that has to end with an error states its exit beside the program."""
+    path = root / f"{change['after']['path']}.death.json"
+    return {"exit": json.loads(path.read_bytes())["exit"]} if path.is_file() else {}
+
+
 def review(baseline: str, candidate: str, *, write=False, path: Path = reviews.FILE,
            compilers: list[Path] | None = None, jobs: int = 4) -> int:
     """List the changes that a branch makes and the gate would refuse."""
@@ -650,10 +684,28 @@ def review(baseline: str, candidate: str, *, write=False, path: Path = reviews.F
     with tempfile.TemporaryDirectory(prefix="xr-review-") as directory:
         folders = [Path(directory).resolve() / name for name in ("before", "after")]
         before, after = (_snapshot(revision, folder) for revision, folder in zip((origin, target), folders))
-        moved = _moved_refusals(folders, [before, after], compilers, jobs, records) if compilers else {}
-    changes = runner.input_changes(before, after)
-    accepted = reviews.accepted(changes, records)
-    pending = _unreviewed(changes, accepted)
+        changes = runner.input_changes(before, after)
+        accepted = reviews.accepted(changes, records)
+        pending = _unreviewed(changes, accepted)
+        moved, old, new = {}, [], []
+        if compilers:
+            moved = _moved_refusals(folders, [before, after], compilers, jobs, records)
+            old, new = _measured(folders, [before, after], changes, compilers, jobs)
+        proposed = dict(records)
+        for change in pending:
+            key, exits = change["id"], {}
+            if change["change"] != "removed":
+                previous = records.get(key, {})
+                exits = {"exit": previous["exit"]} if "exit" in previous else _stated_exit(folders[1], change)
+            proposed[key] = reviews.record(change) | exits
+        # What the program does now outweighs what an earlier version of it did.
+        failing = runner.failing_exits(old, new, records)
+        for row in new:
+            entry = proposed.get(row["id"], {})
+            if "exit" in entry and not runner.fails_as_reviewed(row, entry):
+                proposed[row["id"]] = {"input": entry["input"]}
+        proposed.update(moved | failing)
+        errors = runner.reviewed_errors(old, new, proposed)
     print(f"{origin[:10]}..{target[:10]}: {len(changes)} input changes, {len(accepted)} reviewed, "
           f"{len(pending)} to review")
     for change in pending:
@@ -663,18 +715,23 @@ def review(baseline: str, candidate: str, *, write=False, path: Path = reviews.F
         print(f"{len(moved)} unchanged programs refused with another diagnostic to review")
         for key, entry in moved.items():
             print(f"  {key} now says: {entry['refusal']}")
+        says = {row["id"]: row["vm"]["first_diagnostic"] for row in new}
+        print(f"{len(failing)} changed programs fail alike on both backends to review")
+        for key, entry in failing.items():
+            print(f"  {key} exits with {entry['exit']}: {says[key]}")
+        if errors:
+            print(f"{len(errors)} errors that no review covers")
+            for error in errors:
+                print(f"  {error}")
+    differs = sorted(key for key in proposed if proposed[key] != records.get(key))
     if not write:
-        return int(bool(pending or moved))
-    for change in pending:
-        previous = records.get(change["id"], {})
-        kept = {"exit": previous["exit"]} if "exit" in previous and change["change"] != "removed" else {}
-        records[change["id"]] = reviews.record(change) | kept
-    records.update(moved)
-    if pending or moved:
-        path.write_bytes(reviews.render(records))
-        print(f"recorded {len(pending) + len(moved)} in {path.name}. "
-              'A program that has to fail without a recorded output also needs its "exit" status there.')
-    return 0
+        return int(bool(differs or errors))
+    if differs:
+        path.write_bytes(reviews.render(proposed))
+        print(f"recorded {len(differs)} in {path.name}")
+        if not compilers:
+            print("Pass --compilers to run the changed programs and to record the exit of those that have to fail.")
+    return int(bool(errors))
 
 
 def main(argv=None) -> int:
@@ -698,8 +755,8 @@ def main(argv=None) -> int:
     audit.add_argument("--candidate", default="HEAD", help="commit that holds the changes")
     audit.add_argument("--record", action="store_true", help="record every listed change as reviewed")
     audit.add_argument("--compilers", nargs=2, type=Path, metavar=("BEFORE", "AFTER"),
-                       help="compilers built from the two commits, to list the programs that are now refused "
-                            "with another diagnostic")
+                       help="compilers built from the two commits, to run the changed programs and to list "
+                            "those that fail and the unchanged ones that are refused with another diagnostic")
     audit.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args(argv)
     try:

@@ -145,7 +145,6 @@ static bool rbc_lir_value_code_prepare(RbcLirCompiler *c) {
     if (!code) return rbc_lir_fail(c,XR_RBC_COMPILE_OUT_OF_MEMORY,"cannot own typed bytecode description");
     c->value_code = code;
     code->homes = c->homes; code->value_count = c->view.value_count;
-    code->strict_utf8 = c->input->functions[c->function.id - 1].strict_utf8;
     if (c->view.error) {
         code->error_unit=c->view.result==XR_LIR_UNIT;
         if (!rbc_lir_error_row(c, c->view.error, &code->error_type)) return false;
@@ -321,6 +320,23 @@ static bool rbc_lir_value_invoke(RbcLirCompiler *c,const XrLirInstructionView *i
         (forwards && !rbc_lir_value_edge(c,i->edges[0],1,xr_lir_edge_parameter_offset(i,0),false)) ||
         !rbc_lir_jump(c,i->edges[0].target)) return false;
     return mark == SIZE_MAX || rbc_lir_dispatch_landing(c, mark, failure);
+}
+/* Decoding runs in this frame, so its one step leaves the String or the error
+ * where the selected edge reads it, and the window says which edge that is. */
+static bool rbc_lir_string_decode(RbcLirCompiler *c, const XrLirInstructionView *i) {
+    XrLirBlockView normal, failed;
+    xr_lir_block_view(c->input,(XrLirBlock){c->input,c->function.id,i->edges[0].target},&normal);
+    xr_lir_block_view(c->input,(XrLirBlock){c->input,c->function.id,i->edges[1].target},&failed);
+    bool forwards = i->edges[1].argument_count != 0;
+    XrRbcValueAccess decode = {.operation=XR_RBC_VALUE_STRING_DECODE, .source=i->operands[0],
+        .result=normal.parameters[0], .other=failed.parameters[0], .window=c->register_count - 1};
+    return rbc_lir_value_append(c, decode) &&
+        rbc_lir_emit(c, XR_RBC_EQI, decode.window, 0, 0, 0) &&
+        rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 1 + forwards) &&
+        (!forwards || rbc_lir_value_edge(c, i->edges[1], 2, xr_lir_edge_parameter_offset(i, 1), false)) &&
+        rbc_lir_jump(c, i->edges[1].target) &&
+        (!forwards || rbc_lir_value_edge(c, i->edges[0], 1, xr_lir_edge_parameter_offset(i, 0), false)) &&
+        rbc_lir_jump(c, i->edges[0].target);
 }
 /* A Thread handle is read without suspending. A String or Array result
  * reaches its home through the same value step as an awaited one. */
@@ -615,12 +631,13 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             .index=(uint32_t)i->bits,.count=i->operand_count,.window=UINT32_MAX};
         if (!rbc_lir_value_arguments(c,i->operands,i->operand_count,&access.first)) return false;
         break;
-    case XR_LIR_SLICE_FORMAL_CLEANUP:
-        /* The common verifier ends only this independent formal loan. */
-        *handled=true; return true;
     case XR_LIR_SLICE_CLEANUP:
         if (!i->bits || i->bits>UINT32_MAX || !c->homes || !c->homes->values || i->bits>c->homes->value_count)
             return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Slice cleanup lost its resource target");
+        /* A formal's keeper is its caller's; only the loan ends here. */
+        if (c->homes->values[(uint32_t)i->bits].view_storage==XR_LIR_SLICE_STORAGE_BORROWED_FORMAL) {
+            *handled=true; return true;
+        }
         access=(XrRbcValueAccess){.operation=XR_RBC_VALUE_SLICE,.index=XR_LIR_SLICE_OP_CLEANUP,
             .window=rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_VIEW_END,(uint32_t)i->bits)};
         if (!access.window)
@@ -633,12 +650,12 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
                 event->view_workspace!=home->view_workspace ||
                 event->transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE ||
                 event->hold_transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE ||
-                (uint32_t)event->view_cleanup>XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED)
+                (uint32_t)event->view_cleanup>XR_LIR_SLICE_CLEANUP_EMPTY)
                 return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Slice cleanup disagrees with its common keeper event");
-            /* The verified common plan still ends the loan.
-             * Its private keeper cannot exist on this path, so emit no access
-             * instead of publishing a runtime flag that could skip a clear. */
-            if (event->view_cleanup==XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED) {
+            /* The verified common plan still ends the loan. Its private keeper
+             * holds nothing on any path to here, so emit no access instead of
+             * publishing a runtime flag that could skip a clear. */
+            if (event->view_cleanup==XR_LIR_SLICE_CLEANUP_EMPTY) {
                 *handled=true; return true;
             }
         }
@@ -1101,6 +1118,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT:
         *handled=true;
         return rbc_lir_value_invoke(c,i);
+    case XR_LIR_STRING_DECODE:
+        *handled = true;
+        return rbc_lir_string_decode(c, i);
     case XR_LIR_RETURN_ERROR:
         c->invoke_edges=true;
         access.operation=XR_RBC_VALUE_RETURN_ERROR;
