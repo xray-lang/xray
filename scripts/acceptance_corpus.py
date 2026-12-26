@@ -365,7 +365,9 @@ def measure(root: Path, binary: Path, output: Path, jobs: int, ports: Path | Non
     if ports:
         clean_head(ports)
     inventory = inputs.discover(root, ports)
-    runner.semantics.require_inventory(inventory["core"]["programs"])
+    if inventory["core"]["head"] == inputs._git(ROOT, "rev-parse", "HEAD").strip():
+        # These tools also measure the baseline, which may hold earlier versions of the programs.
+        runner.semantics.require_inventory(inventory["core"]["programs"])
     validate_product(cli, inventory["core"]["head"])
     output.mkdir(parents=True, exist_ok=False)
     manifest = output / "inputs.json"
@@ -411,14 +413,16 @@ def measure(root: Path, binary: Path, output: Path, jobs: int, ports: Path | Non
     return report["regression"]["gate"]
 
 
-def load(directory: Path) -> tuple[dict, dict]:
+def load(directory: Path, *, earlier=False) -> tuple[dict, dict]:
+    """With `earlier` the programs with their own rules may be those of before their last change."""
     report = json.loads((directory / "report.json").read_bytes())
     manifest = directory / "inputs.json"
     require(report["schema"] == SCHEMA and report["inputs_sha256"] == sha256(manifest),
             f"{directory}: invalid manifest")
     inventory = json.loads(manifest.read_bytes())
     core = inventory["core"]
-    runner.semantics.require_inventory(core["programs"])
+    if not earlier:
+        runner.semantics.require_inventory(core["programs"])
     runner.refusals.require_inventory(core["programs"])
     validate_product(report["compiler"], core["head"])
     expected = {"core"} if inventory["ports"] is None else {"core", "ports"}
@@ -528,7 +532,7 @@ def _unreviewed(changes: list[dict], accepted: dict) -> list[dict]:
 
 
 def check(baseline: Path, candidate: Path, records: dict[str, dict] | None = None) -> list[str]:
-    prior, before = load(baseline)
+    prior, before = load(baseline, earlier=True)
     actual, after = load(candidate)
     for report, groups in ((prior, before), (actual, after)):
         verify_refusal_origins(report["compiler"]["identity"].get("commit"), groups["core"])
@@ -689,6 +693,7 @@ def review(baseline: str, candidate: str, *, write=False, path: Path = reviews.F
         pending = _unreviewed(changes, accepted)
         moved, old, new = {}, [], []
         if compilers:
+            runner.semantics.require_inventory(after)
             moved = _moved_refusals(folders, [before, after], compilers, jobs, records)
             old, new = _measured(folders, [before, after], changes, compilers, jobs)
         proposed = dict(records)

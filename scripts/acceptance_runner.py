@@ -601,7 +601,7 @@ def _compare_reviewed(key: str, old: dict, new: dict, has_exit: bool) -> list[st
     if not has_exit:
         verdict = _verdict(old)
         # A refusal that gained a number still comes from every stage alike.
-        kept = {verdict, "equal"} | ({"rejected"} if verdict == "unnumbered_rejection" else set())
+        kept = {verdict, "equal", "semantic_pair"} | ({"rejected"} if verdict == "unnumbered_rejection" else set())
         if verdict != "unmatched" and _verdict(new) not in kept:
             errors.append(f"{key}: lost backend agreement")
         for stage in STAGES:
@@ -618,7 +618,7 @@ def _compare_reviewed(key: str, old: dict, new: dict, has_exit: bool) -> list[st
 
 def _compare_added(key: str, new: dict, has_exit: bool) -> list[str]:
     errors = []
-    if not has_exit and _verdict(new) not in {"equal", "rejected", "unnumbered_rejection"}:
+    if not has_exit and _verdict(new) not in {"equal", "semantic_pair", "rejected", "unnumbered_rejection"}:
         errors.append(f"{key}: new program lacks backend agreement")
     if "test" in new and new["test"]["status"] != "pass":
         file = new["test"].get("file")
@@ -632,6 +632,8 @@ def _judge(key: str, old: dict | None, new: dict, review: dict) -> list[str]:
     errors = []
     if "exit" in review and not fails_as_reviewed(new, review):
         errors.append(f"{key}: backends do not share the reviewed exit status {review['exit']}")
+    if semantics.reviewed(new) and not _semantic_pair(new):
+        errors.append(f"{key}: two independent successful executions required")
     if old is None:
         return errors + _compare_added(key, new, "exit" in review)
     return errors + _compare_reviewed(key, old, new, "exit" in review)
@@ -672,6 +674,7 @@ def compare(baseline_rows: list[dict], rows: list[dict], records: dict[str, dict
     stated = stated_refusals(current, records or {})
     schedules = schedule_changes(before, current)
     verified = verified_semantics(before, current)
+    changed = {change["id"] for change in changes}
     for change in changes:
         key = change["id"]
         if key in accepted:
@@ -698,7 +701,9 @@ def compare(baseline_rows: list[dict], rows: list[dict], records: dict[str, dict
                 errors.append(str(error))
             continue
         verdict = _verdict(old)
-        if semantics.reviewed(old) and key not in verified:
+        # A rule judges one version of its program. If that version is new, it stands on its own two runs.
+        ruled = semantics.reviewed(old) or (semantics.reviewed(new) and key not in changed)
+        if ruled and key not in verified:
             errors.append(f"{key}: four independent successful executions required")
         if "host_fixture" in old and not _host_pair(old, new):
             errors.append(f"{key}: expected four successful host fixture executions")

@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -265,6 +266,60 @@ class GateTests(unittest.TestCase):
         self.assertTrue(self.report["smoke"]["source_hashes_recorded"])
         self.assertEqual(self.report["scopes"]["ports"]["summary"]["equal"], 1)
         self.assertEqual(self.report["regression"]["gate"], 0)
+
+    def pin(self, key, digest):
+        """The rules of this checkout expect a program that both measurements do not have."""
+        rule = SimpleNamespace(PROGRAMS={key: digest})
+        return patch.dict(gate.runner.semantics._RULES, {key: rule})
+
+    def test_only_the_baseline_may_hold_another_version_of_a_program_with_a_rule(self):
+        for key, message in (("ordinary.xr", "ordinary.xr: input differs from the reviewed program"),
+                             ("absent.xr", "missing reviewed programs: ['absent.xr']")):
+            with self.subTest(key=key), self.pin(key, "f" * 64):
+                gate.load(self.baseline, earlier=True)
+                for judge in (lambda: gate.load(self.candidate), self.compare):
+                    with self.assertRaises(ValueError) as error:
+                        judge()
+                    self.assertEqual(str(error.exception), message)
+
+    def test_a_new_version_of_a_program_with_a_rule_needs_nothing_but_its_review(self):
+        key, version = "ordinary.xr", "a" * 64
+        inventory = load_json(self.candidate / "inputs.json")
+        rows = read_rows(self.candidate / "core.jsonl")
+        for item in (*inventory["core"]["programs"], *rows):
+            if item["id"] == key:
+                item["sha256"] = version
+        row = next(row for row in rows if row["id"] == key)
+        source, output = str(ROOT / key), str(self.work / "program")
+        for name, argv in (("check", [str(self.binary), "check", source]), ("vm", [str(self.binary), "run", source]),
+                           ("build", [str(self.binary), "build", source, "-o", output]), ("native", [output])):
+            row[name]["argv"] = argv
+        for name in ("vm", "native"):
+            trace_stage(row[name], b"2\n")
+        manifest = self.candidate / "inputs.json"
+        manifest.write_bytes(gate.encoded(inventory))
+        self.report["inputs_sha256"] = gate.sha256(manifest)
+        semantics = gate.runner.semantics
+        with (self.pin(key, version), patch.object(semantics, "validate_pair"),
+              patch.object(semantics, "matches", return_value=True)):
+            self.write_rows(rows)
+            self.assertTrue(any(f"{key}: changed input sha256" in error for error in self.compare()))
+            before, after = (read_rows(folder / "core.jsonl") for folder in (self.baseline, self.candidate))
+            change, = gate.runner.input_changes(before, after)
+            with redirect_stdout(StringIO()):
+                self.assertEqual(gate.check(self.baseline, self.candidate, {key: gate.reviews.record(change)}), [])
+                # Exchanged, the earlier version is the one under review and its rule does not fit.
+                with self.assertRaisesRegex(ValueError, f"{key}: input differs from the reviewed program"):
+                    gate.check(self.candidate, self.baseline, {key: {"input": "b" * 64}})
+
+    def test_only_the_revision_of_the_tools_is_bound_to_its_rules_when_measured(self):
+        with self.pin("ordinary.xr", "f" * 64):
+            stale = self.folder / "stale"
+            with self.assertRaisesRegex(ValueError, "ordinary.xr: input differs from the reviewed program"):
+                self.measure(stale)
+            self.assertFalse(stale.exists())
+            with patch.object(gate.inputs, "_git", return_value="f" * 40 + "\n"):
+                self.assertEqual(self.measure(self.folder / "earlier"), 0)
 
     def test_missing_original_never_passes_even_with_a_progress_file(self):
         for name in ("inputs.json", "core.jsonl", "ports.jsonl", "xir_passing.txt",

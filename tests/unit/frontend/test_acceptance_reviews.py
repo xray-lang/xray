@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 import acceptance_corpus as gate
 import acceptance_reviews as reviews
 import acceptance_runner as runner
+from test_acceptance_semantics import PID, capture
 from test_acceptance_variation import digest, observation, stage
 
 PANIC = b"[Uncaught Panic] E0445: negative size\n"
@@ -332,6 +333,9 @@ class Command(unittest.TestCase):
         self.file = self.root / "reviews.json"
         self.file.write_bytes(b"{}\n")
         self.beside = {}
+        # The invented programs have no rules of their own.
+        self.rules = runner.semantics._RULES.copy()
+        self.enterContext(patch.dict(runner.semantics._RULES, {}, clear=True))
 
     def review(self, before, after, **kwargs):
         """The rows of the two snapshots also stand for the results of running them."""
@@ -423,6 +427,25 @@ class Command(unittest.TestCase):
             self.assertEqual(status, 1)
             self.assertIn("1 errors that no review covers\n  new.xr: new program lacks backend agreement\n", log)
         self.assertEqual(list(reviews.load(self.file)["new.xr"]), ["input"])
+
+    def test_a_program_with_a_rule_is_compared_with_its_earlier_version(self):
+        old, new = rewritten(PID, text=b"earlier", smoke_ids=[], fixed_ids=[]), capture(1)
+        both = dict(compilers=["before", "after"])
+        with patch.dict(runner.semantics._RULES, {PID: self.rules[PID]}):
+            status, log = self.review([old], [new], **both)
+            self.assertEqual(status, 1)
+            self.assertIn(f"1 input changes, 0 reviewed, 1 to review\n  changed {PID} (sha256", log)
+            self.assertNotIn("errors that no review covers", log)
+            self.assertEqual(self.review([old], [new], write=True, **both)[0], 0)
+            self.assertEqual(runner.compare([old], [new], reviews.load(self.file)), [])
+            self.assertEqual(self.review([old], [new], **both)[0], 0)
+            # Its rule has to follow the program.
+            with self.assertRaisesRegex(ValueError, "self_pid.xr: input differs from the reviewed program"):
+                self.review([new], [old], **both)
+            new["native"].update(status="timeout", exit_code=None)
+            status, log = self.review([old], [new], write=True, **both)
+            self.assertEqual(status, 1)
+            self.assertIn(f"  {PID}: two independent successful executions required\n", log)
 
     def test_a_compiler_that_links_nothing_is_an_error_and_not_a_result(self):
         # Nothing is started: the gate runs these tests where temporary files cannot be executed.

@@ -27,23 +27,31 @@ def _wall_ns() -> int:
 
 
 def require_inventory(programs: list[dict]) -> None:
-    missing = _RULES.keys() - {row["id"] for row in programs if reviewed(row)}
+    """The revision that holds these rules has to hold exactly the programs they were written for."""
+    rows = {row["id"]: row for row in programs if row["id"] in _RULES}
+    missing = _RULES.keys() - rows.keys()
     if missing:
         raise ValueError(f"missing reviewed programs: {sorted(missing)}")
+    for key, row in rows.items():
+        if not reviewed(row):
+            raise ValueError(f"{key}: input differs from the reviewed program")
 
 
 def reviewed(row: dict) -> bool:
+    """Whether a rule was written for exactly this input.
+
+    An earlier revision may hold another version of the program. No rule here can
+    judge that one, so it counts as an ordinary program whose input changed.
+    """
     key = row["id"]
     if key not in _RULES:
         return False
     group = "negative" if key.startswith("tests/compile_errors/") else "source"
-    if (row["path"] != key or row["group"] != group or row["sha256"] != _RULES[key].PROGRAMS[key]
-            or row["args"] != [] or row["stdin"] is not None or row["stdin_sha256"] != _EMPTY
-            or row.get("test") is True or row.get("has_tests") or row.get("text") is not None
-            or row["fixed_ids"] or row["smoke_ids"] or row.get("oracle") is not None
-            or row.get("exclusive") is not False or row.get("workers", 2) != 2):
-        raise ValueError(f"{key}: input differs from the reviewed program")
-    return True
+    return not (row["path"] != key or row["group"] != group or row["sha256"] != _RULES[key].PROGRAMS[key]
+                or row["args"] != [] or row["stdin"] is not None or row["stdin_sha256"] != _EMPTY
+                or row.get("test") is True or row.get("has_tests") or row.get("text") is not None
+                or row["fixed_ids"] or row["smoke_ids"] or row.get("oracle") is not None
+                or row.get("exclusive") is not False or row.get("workers", 2) != 2)
 
 
 def vm_limit(key: str, seconds: float) -> float:

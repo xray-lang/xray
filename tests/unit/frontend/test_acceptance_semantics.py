@@ -120,7 +120,7 @@ def validate(row):
                          [row], gate.ROOT, BINARY, TARGET)
 
 
-def comparison(left, right):
+def comparison(left, right, records=None):
     def load(rows):
         report = dict(compiler=dict(identity=dict(target=TARGET, buildProfile="Release")),
                       recorded_tests=[], regression=dict(missing=[], unrecorded=[], gate=0),
@@ -130,7 +130,7 @@ def comparison(left, right):
     log = StringIO()
     with patch.object(gate, "load", side_effect=[load(left), load(right)]), \
             patch.object(gate, "compare_smoke", return_value=[]), redirect_stdout(log):
-        failures = gate.check(Path("old"), Path("new"))
+        failures = gate.check(Path("old"), Path("new"), records)
     return failures, log.getvalue()
 
 
@@ -186,13 +186,15 @@ class Semantics(unittest.TestCase):
                 semantics.require_inventory(programs[:index] + programs[index + 1:])
         for field, value in (("args", ["1"]), ("sha256", "f" * 64), ("test", True),
                              ("exclusive", True), ("workers", 1), ("stdin", "input"), ("oracle", {})):
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                semantics.reviewed(dict(item(PID), **{field: value}))
+            with self.subTest(field=field):
+                other = dict(item(PID), **{field: value})
+                self.assertFalse(semantics.reviewed(other))
+                with self.assertRaisesRegex(ValueError, "self_pid.xr: input differs from the reviewed program"):
+                    semantics.require_inventory([p for p in programs if p["id"] != PID] + [other])
 
     def test_regex_requires_both_versions_and_both_engines(self):
         for field in ("fixed_ids", "smoke_ids"):
-            with self.assertRaises(ValueError):
-                semantics.reviewed(dict(item(REGEX), **{field: ["fixed"]}))
+            self.assertFalse(semantics.reviewed(dict(item(REGEX), **{field: ["fixed"]})))
         rows = [capture(1, REGEX), capture(2, REGEX)]
         for i, row in enumerate(rows):
             for j, engine in enumerate(("vm", "native")):
@@ -224,8 +226,7 @@ class Semantics(unittest.TestCase):
 
     def test_plan_reduce_requires_four_independent_valid_lane_results(self):
         key = "tests/aot/filetests/cgen/parallel_plan_reduce_state_intrinsic.xr"
-        with self.assertRaises(ValueError):
-            semantics.reviewed(dict(item(key), workers=1))
+        self.assertFalse(semantics.reviewed(dict(item(key), workers=1)))
         left, right = capture(1, key), capture(2, key)
         for row, first, last in ((left, b"46\n", b"47\n"),
                                  (right, b"47\n", b"47\n")):
@@ -366,6 +367,71 @@ class Semantics(unittest.TestCase):
             self.assertEqual(info["pid"], 777)
             self.assertEqual(info["syscalls"], "414 sysinfo(...)\n")
             self.assertEqual(len(command), 3)
+
+
+class EarlierVersions(unittest.TestCase):
+    """The rules belong to the candidate. The baseline may hold another version of a program."""
+    OTHER = observation(program("other.xr"))
+
+    def before(self, **fields):
+        return observation(program(PID, sha256="e" * 64)) | fields
+
+    def compare(self, old, new, records=None):
+        return comparison([*old, self.OTHER], [new, self.OTHER], records)
+
+    def approve(self, old, new, **fields):
+        change, = runner.input_changes([*old, self.OTHER], [new, self.OTHER])
+        return {PID: gate.reviews.record(change) | fields}
+
+    def test_a_reviewed_change_is_judged_by_the_run_of_the_new_version(self):
+        new = capture(2)
+        validate(new)
+        # The output of the earlier version may have differed between the backends, or it did not run.
+        for old in ([], [self.before()], [self.before(native=stage(b"2\n"))],
+                    [self.before(native=stage(status="timeout", code=None))]):
+            with self.subTest(old=old):
+                failures, log = self.compare(old, new, self.approve(old, new))
+                self.assertEqual(failures, [])
+                self.assertIn(f"core reviewed inputs: ['{PID}']", log)
+
+    def test_a_change_without_a_review_of_exactly_this_version_is_refused(self):
+        new = capture(2)
+        later = observation(program(PID, sha256="d" * 64))
+        for old, message in (([self.before()], "changed input sha256"), ([], "requires input review")):
+            for records in ({}, self.approve(old, later), {PID: {"removed": "e" * 64}}):
+                with self.subTest(old=old, records=records):
+                    self.assertTrue(any(message in e for e in self.compare(old, new, records)[0]))
+
+    def test_the_new_version_has_to_succeed_even_if_the_earlier_one_did_not(self):
+        for status, code in (("timeout", None), ("crash", -9), ("failure", 3), ("wrong_output", 0)):
+            for engine in ("vm", "native"):
+                new = capture(2)
+                new[engine].update(status=status, exit_code=code)
+                if status == "wrong_output":
+                    trace_stage(new[engine], b"1\n")
+                validate(new)
+                for old in ([], [self.before(**{engine: stage(status=status, code=code)})]):
+                    with self.subTest(status=status, engine=engine, added=not old):
+                        errors = self.compare(old, new, self.approve(old, new))[0]
+                        self.assertIn(f"core: {PID}: two independent successful executions required", errors)
+
+    def test_a_review_cannot_state_an_exit_for_a_program_with_a_rule(self):
+        new = capture(2)
+        for engine in ("vm", "native"):
+            new[engine].update(status="failure", exit_code=3)
+        errors = self.compare([self.before()], new, self.approve([self.before()], new, exit=3))[0]
+        self.assertIn(f"core: {PID}: backends do not share the reviewed exit status 3", errors)
+
+    def test_a_candidate_cannot_leave_its_rule_behind(self):
+        old, new = capture(1), self.before()
+        self.assertIn(f"{PID}: four independent successful executions required",
+                      runner.compare([old], [new], self.approve([old], new)))
+
+    def test_an_unchanged_input_never_counts_as_an_earlier_version(self):
+        old, new = capture(1), capture(2)
+        del old["exclusive"]
+        self.assertEqual(runner.input_changes([old], [new]), [])
+        self.assertIn(f"{PID}: four independent successful executions required", runner.compare([old], [new]))
 
 
 if __name__ == "__main__":
