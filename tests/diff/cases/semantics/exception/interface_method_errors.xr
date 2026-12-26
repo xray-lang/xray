@@ -1,0 +1,136 @@
+// A method of an interface that may throw, called on a value of a type
+// parameter: the error leaves the caller, is caught, or gives null, and a value
+// of the method lets it through. A type whose method cannot throw fits as well.
+enum Bad { Odd, Low { by: i64 } }
+interface Src { next(n: i64) throws(Bad) -> i64 }
+class A implements Src {
+    k: i64
+    init(k: i64) { this.k = k }
+    next(n: i64) throws(Bad) -> i64 {
+        if (n == 1) { throw Bad.Odd }
+        if (n < 0) { throw Bad.Low{ by: 0 - n } }
+        return n + this.k
+    }
+}
+class Calm implements Src {
+    init() {}
+    next(n: i64) -> i64 { return n * 10 }
+}
+fn show(e: Bad) -> string { return match (e) { Bad.Odd => "odd", Bad.Low { by } => "low " + string(by) } }
+// caught in the function itself
+fn here<T: Src>(s: T, n: i64) -> string {
+    try { const v = s.next(n)
+        return "got " + string(v) } catch (e) { return show(e) }
+}
+fn both<T: Src>(s: T, a: i64, b: i64) throws(Bad) -> i64 { return s.next(a) * 100 + s.next(b) }
+fn opt<T: Src>(s: T, n: i64) -> i64 {
+    const v = try? s.next(n)
+    return v ?? -1
+}
+fn cleaned<T: Src>(s: T, n: i64) throws(Bad) -> i64 {
+    defer { print("closed " + string(n)) }
+    return s.next(n) + 1
+}
+fn value<T: Src>(s: T, n: i64) throws(Bad) -> i64 {
+    const f = s.next
+    return f(n)
+}
+fn inside<T: Src>(s: T, n: i64) throws(Bad) -> i64 {
+    const f = (m: i64) => s.next(m) + 1
+    return f(n)
+}
+const a = A(2)
+const c = Calm()
+print(here(a, 4) + " " + here(a, 1) + " " + here(a, -3) + " " + here(c, 1))
+try { print(both(a, 4, 5)); print(both(c, 1, 2)); print(both(a, 4, 1)) } catch (e) { print(show(e)) }
+print(opt(a, 4)); print(opt(a, 1)); print(opt(c, 1))
+try { print(cleaned(a, 7)); print(cleaned(a, -9)) } catch (e) { print(show(e)) }
+try { print(value(a, 7)); print(value(c, 1)); print(value(a, 1)) } catch (e) { print(show(e)) }
+try { print(inside(a, 7)); print(inside(c, 1)); print(inside(a, 1)) } catch (e) { print(show(e)) }
+
+// an interface with a type argument, in a loop and in a method
+interface Store<V> {
+    get(k: i64) throws(Bad) -> V
+    put(k: i64, v: V) throws(Bad)
+}
+class Mem implements Store<string> {
+    m: Map<i64, string>
+    init() { this.m = {} }
+    get(k: i64) throws(Bad) -> string {
+        const v = this.m.get(k)
+        if (v == null) { throw Bad.Low{ by: k } }
+        return v!
+    }
+    put(k: i64, v: string) throws(Bad) {
+        if (k > 9) { throw Bad.Odd }
+        this.m[k] = v
+    }
+}
+struct Reader<T: Store<string>> {
+    s: T
+    all(n: i64) throws(Bad) -> string {
+        var out = ""
+        for (i in 0..n) { out += this.s.get(i) }
+        return out
+    }
+}
+fn fill<T: Store<string>>(s: T, n: i64) throws(Bad) { for (i in 0..n) { s.put(i, "v${i}") } }
+const m = Mem()
+try { fill(m, 3); print(Reader<Mem>{ s: m }.all(3)); print(Reader<Mem>{ s: m }.all(4)) } catch (e) { print(show(e)) }
+try { fill(m, 12) } catch (e) { print(show(e)) }
+
+// a method that waits, in the program and in a task
+struct Slow implements Src {
+    k: i64
+    next(n: i64) throws(Bad) -> i64 {
+        var t = this.k
+        for (i in 0..3) {
+            Task.yieldNow()
+            t += i
+        }
+        if (n == 1) { throw Bad.Odd }
+        return n + t
+    }
+}
+fn sum<T: Src & Sendable>(s: T, n: i64) throws(Bad) -> i64 { return s.next(n) + s.next(n + 1) }
+const slow = Slow{ k: 0 }
+const t = go sum(slow, 4)
+try { print(await t); print(here(slow, 1)); print(here(slow, 2)); print(sum(slow, 0)) } catch (e) { print(show(e)) }
+
+// one of several errors, and a function that adds one
+enum Big { By { n: i64 } }
+interface Load { load(n: i64) throws(Bad | Big) -> Array<string> }
+class Rows implements Load {
+    init() {}
+    load(n: i64) throws(Bad | Big) -> Array<string> {
+        if (n > 3) { throw Big.By{ n: n - 3 } }
+        if (n == 0) { throw Bad.Odd }
+        var rows: Array<string> = []
+        for (i in 0..n) { rows.push("r${i}") }
+        return rows
+    }
+}
+fn load<T: Load>(p: T, n: i64) -> string {
+    try { return p.load(n).join(",") } catch (e: Bad) { return show(e) } catch (e: Big) { return "big" }
+}
+fn wide<T: Src>(s: T, n: i64) throws(Bad | Big) -> i64 {
+    if (n > 100) { throw Big.By{ n: n } }
+    return s.next(n)
+}
+const rows = Rows()
+print(load(rows, 2) + " " + load(rows, 0) + " " + load(rows, 9))
+for (n in [4, 101, 1]) {
+    try { print(wide(a, n)) } catch (e: Bad) { print(show(e)) } catch (e: Big) { print("big") }
+}
+
+// one handler inside another
+fn nested<T: Src>(s: T, n: i64) -> i64 {
+    try {
+        try { return s.next(n) } catch (e) {
+            print("inner " + show(e))
+            return s.next(n + 1)
+        }
+    } catch (e) { print("outer " + show(e)) }
+    return -7
+}
+print(nested(a, 1)); print(nested(a, -1)); print(nested(a, -2)); print(nested(a, 5))
