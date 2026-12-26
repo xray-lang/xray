@@ -243,6 +243,8 @@
   "tests/compile_errors/oop/extended_class_uses_protected_member.xr": {"input": "47f9a5c89c92477ce567661bc62e0e9800e9dda6bf7c373403d7e41c2ce3c200"},
   "tests/compile_errors/oop/inherited_private_field_hidden.xr": {"input": "a3360cc0f425592a45ca06412b172b72f54b7f41e68b2ef1f6017fc9990f46ef"},
   "tests/compile_errors/oop/inherited_private_members.xr": {"input": "dcec57263ce58dc6c24ff5854fa4032e87efd4b4185b5248f353644b408de5a9"},
+  "tests/compile_errors/oop/inherited_private_method_name_taken.xr": {"input": "71e4faf5af0515efea0d51a823987d5a34bd61af7259cd2f8c7da74d8e8953ee"},
+  "tests/compile_errors/oop/inherited_private_static_name_taken.xr": {"input": "6f1c7e3d92d1b684dba9fd66534213f6eecd26f71cec14ed0bc7da2cf7530513"},
   "tests/compile_errors/oop/inherited_protected_members_outside.xr": {"input": "8e6266cd73145fe7837b3c13361860d6011e4ac25ac0384b69668872eb91484d"},
   "tests/compile_errors/oop/override_private_method.xr": {"input": "412648528825fd438fecc405cc6f7898b5900f991b5e0f7d70517ca1c8fdcf2a"},
   "tests/compile_errors/oop/override_public_as_protected.xr": {"input": "3fdfcdccdd75e51c9bce12a790dd25ce83e8c54f1464fe63910c21dac961a52d"},
