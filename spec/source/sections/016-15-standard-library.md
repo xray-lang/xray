@@ -79,9 +79,9 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 | 模块 | 主题 |
 |--|--|
-| `yaml` | YAML |
+| `yaml` | YAML，见 §15.17 |
 | `toml` | TOML，见 §15.16 |
-| `xml` | XML |
+| `xml` | XML，见 §15.18 |
 | `csv` | CSV |
 | `base64` | Base64 编/解 |
 | `encoding` | hex / UTF-8 等通用编码（不含 Base64，base64 在自身模块） |
@@ -253,6 +253,38 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 `read`、`require`、`hasPath`、`write`、`remove` 和 `keys` 与 [§15.16](#1516-toml) 的相同，字符串选映射的键，整数选序列的元素，错误是 `YamlPathError`。`T` 是 `bool`、`i64`、`f64`、`string`、`Array<u8>`、`Array<yaml.Value>` 或 `yaml.Value`，对应的约束是 `yaml.Readable`。`Array<u8>` 读 `Binary`，也读 0 到 255 的整数序列。
 
 `yaml.value(x)` 从普通值得到 `yaml.Value`：`bool`、除 `u64` 外的数、`string`、`Array<u8>`（得到 `Binary`）、`yaml.Value`，以及它们的 `Array` 和 `Map<string, …>`，对应的约束是 `yaml.Writable`。空值写 `yaml.Value.Null`。`yaml.stringify(value, indent: 2)` 写出一份文档；嵌套超过 256 层，映射的键与值个数不同或有重复的键，标签不是恰好带一个值，标签或锚点名不是一个词时，抛 `YamlError`，行列都是 0。本模块不读写文件，写 `yaml.parse(io.readFile(path))`。
+
+### 15.18 XML
+
+`xml.parse(text)` 按 XML 1.0 读出一份文档，返回根元素，遇到第一处错误就抛 `XmlError.At { problem, line, column, message }`；行和列从 1 数，列按字符数。`xml.parseReport(text)` 不抛错：`Report` 的 `value` 是去掉错误后剩下的根元素，没有根元素时是 null，`diagnostics` 是全部错误，字段与 `XmlError.At` 相同。两个函数的选项相同：
+
+| 选项 | 默认 | 作用 |
+|---|---|---|
+| `preserveWhitespace` | `false` | 保留只有空白的文本 |
+| `preserveComments` | `false` | 保留根元素里的注释 |
+| `preserveCData` | `true` | CDATA 读成 `Node.CData`，否则读成 `Node.Text` |
+| `validateEntities` | `true` | 不认识的实体是错误，否则照原样留在文本里 |
+| `maxDepth` | `128` | 元素最多嵌套几层，超过 256 时按 256 |
+
+处理指令和 DOCTYPE 只检查写法，不出现在结果里；DOCTYPE 里定义的实体不起作用。
+
+文档由 `xml.Node` 组成，它的变体是 `Document`、`Element`、`Text`、`Comment`、`CData` 和 `ProcessingInstruction`。
+
+| 方法 | 结果 |
+|---|---|
+| `tag()` | 元素名，不含前缀；其余节点是 null |
+| `qualifiedName()` | 元素名，类型是 `xml.Name`，有 `prefix` 和 `local` 两个字段，`toString()` 是文档里的写法；其余节点是 null |
+| `attr(name)` | 属性值，没有是 null。`name` 按文档里的写法，含前缀：`"id"` 不会找到 `a:id` |
+| `attributes()` | 全部属性，按文档顺序。每个 `xml.Attribute` 有 `name` 和 `value` |
+| `namespace(prefix)` | 这个元素用 `xmlns:prefix` 绑定的地址，空串对应 `xmlns`；元素自己没写是 null，不查外层 |
+| `children()` | 元素或文档里的节点；其余节点为空数组 |
+| `text()` | 这个节点和里面所有节点的文本与 CDATA，依次相连 |
+
+`children()` 给出副本。遍历很大的文档时用 `match` 取 `Node.Element` 的 `children`，不复制。
+
+`xml.Node.element(name, attributes: [], children: [])` 和 `xml.Node.document(children)` 创建节点，收下的是副本；名字按文档里的写法，如 `"svg:rect"`，`xml.Attribute(name, value)` 相同。其余节点直接写变体。
+
+`xml.stringify(node, indent: 0, declaration: true, encoding: "UTF-8")` 写出一个节点。`indent` 大于 0 时每个节点占一行，含文本的元素内部不变。有声明时，节点必须是文档或元素；没有声明时可以单独写任何节点。`encoding` 只写进声明，不转换文本。写不出合法的 XML 时抛 `XmlError`，行列都是 0：名字不合法，同名属性，注释含 `--`，处理指令含 `?>`，XML 不允许的字符，嵌套超过 256 层，文档不是恰好有一个根元素或在根元素外有文本。本模块不读写文件，写 `xml.parse(io.readFile(path))`。
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -331,9 +363,9 @@ If you handle the upgrade yourself, pass any frame bytes already read as the fin
 
 | Module | Topic |
 |--|--|
-| `yaml` | YAML |
+| `yaml` | YAML, see §15.17 |
 | `toml` | TOML, see §15.16 |
-| `xml` | XML |
+| `xml` | XML, see §15.18 |
 | `csv` | CSV |
 | `base64` | Base64 encode / decode |
 | `encoding` | hex / UTF-8 and other generic encodings (Base64 lives in its own module) |
@@ -505,4 +537,36 @@ A document is a `yaml.Value`, whose variants are `Null`, `Boolean`, `Integer`, `
 `read`, `require`, `hasPath`, `write`, `remove` and `keys` are those of [§15.16](#1516-toml): a string selects a key of a mapping, and an integer an element of a sequence. Their error is `YamlPathError`. `T` is `bool`, `i64`, `f64`, `string`, `Array<u8>`, `Array<yaml.Value>` or `yaml.Value`, and the constraint is `yaml.Readable`. An `Array<u8>` is read from a `Binary` and from a sequence of integers from 0 to 255.
 
 `yaml.value(x)` makes a `yaml.Value` from a plain value: `bool`, a number except `u64`, `string`, `Array<u8>` (a `Binary`), `yaml.Value`, and an `Array` or a `Map<string, …>` of these. Its constraint is `yaml.Writable`. Null is `yaml.Value.Null`. `yaml.stringify(value, indent: 2)` writes one document. It throws a `YamlError` at line and column 0 when more than 256 levels nest, when a mapping has a repeated key or not one value for each key, when a tag has not exactly one value, and when a tag or the name of an anchor is not one word. The module reads and writes no files: write `yaml.parse(io.readFile(path))`.
+
+### 15.18 XML
+
+`xml.parse(text)` reads one document by XML 1.0 and gives its root element. It throws `XmlError.At { problem, line, column, message }` for its first mistake. Lines and columns count from 1, columns in characters. `xml.parseReport(text)` does not throw: the `value` of its `Report` is the root element without the mistakes, or null if there is none, and `diagnostics` holds every mistake with the fields of `XmlError.At`. Both take the same options:
+
+| Option | Default | Effect |
+|---|---|---|
+| `preserveWhitespace` | `false` | Keeps text of nothing but whitespace |
+| `preserveComments` | `false` | Keeps the comments in the root element |
+| `preserveCData` | `true` | Reads CDATA as `Node.CData`, and else as `Node.Text` |
+| `validateEntities` | `true` | An unknown entity is a mistake, and else stays in the text as it is |
+| `maxDepth` | `128` | How many elements may nest; more than 256 counts as 256 |
+
+Processing instructions and a DOCTYPE are only checked and leave nothing in the result. The entities that a DOCTYPE defines have no effect.
+
+A document consists of `xml.Node`, whose variants are `Document`, `Element`, `Text`, `Comment`, `CData` and `ProcessingInstruction`.
+
+| Method | Result |
+|---|---|
+| `tag()` | The name of an element without its prefix, and null for another node |
+| `qualifiedName()` | The name of an element as an `xml.Name`, which has the fields `prefix` and `local`; its `toString()` is the name as the document writes it. Null for another node |
+| `attr(name)` | The value of an attribute, or null. The name is the one the document writes, prefix included: `"id"` never finds `a:id` |
+| `attributes()` | Every attribute in the order of the document. An `xml.Attribute` has a `name` and a `value` |
+| `namespace(prefix)` | What this element binds with `xmlns:prefix`, or with `xmlns` for an empty prefix. Null if the element itself does not say; the elements around it are not asked |
+| `children()` | The nodes in an element or a document, and an empty array for another node |
+| `text()` | The text and the CDATA of this node and all nodes in it, one after the other |
+
+`children()` gives a copy. To walk through a large document without copies, take the `children` of a `Node.Element` with `match`.
+
+`xml.Node.element(name, attributes: [], children: [])` and `xml.Node.document(children)` make nodes that hold copies of what they are given. A name is the one a document writes, such as `"svg:rect"`, also in `xml.Attribute(name, value)`. Every other node is written as its variant.
+
+`xml.stringify(node, indent: 0, declaration: true, encoding: "UTF-8")` writes a node. With an `indent` above 0 each node has a line of its own, but the content of an element that holds text stays as it is. After a declaration the node has to be a document or an element; without one any node can be written alone. `encoding` only stands in the declaration and converts nothing. It throws an `XmlError` at line and column 0 when the result would not be XML: for a name that is none, two attributes of one name, a comment with `--`, an instruction with `?>`, a character that XML does not allow, more than 256 levels, and a document that has not exactly one root element or has text beside it. The module reads and writes no files: write `xml.parse(io.readFile(path))`.
 <!-- /xr-spec:en -->

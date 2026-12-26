@@ -1,29 +1,29 @@
-// 1308_xml_basic.xr - XML module tests (typed XmlNode ADT)
+// 1308_xml_basic.xr - XML module tests (typed nodes)
 
 import xml
-import { XmlNode, XmlName, XmlAttribute, XmlError } from xml
+import { Node, XmlError } from xml
 
 // ===== Basic parsing =====
 
 @test
 fn test_parse_basic() throws(XmlError) {
     var doc = xml.parse("<root><item>Hello</item></root>")
-    expectEqual(xml.tag(doc) ?? "", "root")
+    expectEqual(doc.tag() ?? "", "root")
 }
 
 @test
 fn test_parse_children() throws(XmlError) {
     var doc = xml.parse("<root><item>Hello</item></root>")
-    var children = xml.children(doc)
+    var children = doc.children()
     expectEqual(len(children), 1)
-    expectEqual(xml.tag(children[0]) ?? "", "item")
+    expectEqual(children[0].tag() ?? "", "item")
 }
 
 @test
 fn test_parse_text() throws(XmlError) {
     var doc = xml.parse("<root><item>Hello</item></root>")
-    var item = xml.children(doc)[0]
-    expectEqual(xml.textContent(item), "Hello")
+    var item = doc.children()[0]
+    expectEqual(item.text(), "Hello")
 }
 
 // ===== Attributes =====
@@ -31,8 +31,8 @@ fn test_parse_text() throws(XmlError) {
 @test
 fn test_parse_attrs() throws(XmlError) {
     var doc = xml.parse("<user id=\"123\" name=\"Alice\"/>")
-    expectEqual(xml.attr(doc, "id") ?? "", "123")
-    expectEqual(xml.attr(doc, "name") ?? "", "Alice")
+    expectEqual(doc.attr("id") ?? "", "123")
+    expectEqual(doc.attr("name") ?? "", "Alice")
 }
 
 // ===== Nested elements =====
@@ -40,11 +40,11 @@ fn test_parse_attrs() throws(XmlError) {
 @test
 fn test_parse_deep_nesting() throws(XmlError) {
     var doc = xml.parse("<root><a><b><c>deep</c></b></a></root>")
-    var a = xml.children(doc)[0]
-    var b = xml.children(a)[0]
-    var c = xml.children(b)[0]
-    expectEqual(xml.tag(c) ?? "", "c")
-    expectEqual(xml.textContent(c), "deep")
+    var a = doc.children()[0]
+    var b = a.children()[0]
+    var c = b.children()[0]
+    expectEqual(c.tag() ?? "", "c")
+    expectEqual(c.text(), "deep")
 }
 
 // ===== Multiple children =====
@@ -52,15 +52,15 @@ fn test_parse_deep_nesting() throws(XmlError) {
 @test
 fn test_parse_multiple_children() throws(XmlError) {
     var doc = xml.parse("<list><item>1</item><item>2</item><item>3</item></list>")
-    expectEqual(len(xml.children(doc)), 3)
+    expectEqual(len(doc.children()), 3)
 }
 
 // ===== Create element =====
 
 @test
 fn test_create_element() {
-    var elem = xml.element("div")
-    expectEqual(xml.tag(elem) ?? "", "div")
+    var elem = Node.element("div")
+    expectEqual(elem.tag() ?? "", "div")
 }
 
 // ===== Empty element =====
@@ -68,8 +68,8 @@ fn test_create_element() {
 @test
 fn test_parse_empty_element() throws(XmlError) {
     var doc = xml.parse("<empty/>")
-    expectEqual(xml.tag(doc) ?? "", "empty")
-    expectEqual(len(xml.children(doc)), 0)
+    expectEqual(doc.tag() ?? "", "empty")
+    expectEqual(len(doc.children()), 0)
 }
 
 // ===== Comments =====
@@ -78,7 +78,7 @@ fn test_parse_empty_element() throws(XmlError) {
 fn test_parse_preserve_comments() throws(XmlError) {
     var doc = xml.parse("<root><!-- comment --><item/></root>",
         preserveWhitespace: false, preserveComments: true, preserveCData: true, validateEntities: true)
-    expectEqual(len(xml.children(doc)), 2)
+    expectEqual(len(doc.children()), 2)
 }
 
 // ===== Stringify =====

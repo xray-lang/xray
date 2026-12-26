@@ -16,10 +16,14 @@ legacy_public_surface = [
 ]
 intentional_semantic_changes = [
   "XML parse/stringify/builder semantics are owned by stdlib/xml/xml.xr as the sole source",
-  "the node model is the typed XmlNode enum (Document/Element/Text/Comment/CData/PI), not a Json tree",
-  "element names are the typed XmlName (prefix/local) and attributes are ordered XmlAttribute values",
-  "strict parse failures raise XmlError.Parse with an XmlDiagnostic containing kind, line, column, and message; recovery returns the same diagnostic type",
-  "only well-formed names, attributes, comments and DOCTYPE declarations are read; attr looks up the name as written with its prefix; stringify raises XmlError.Write for a node without a form in XML, and adds no whitespace beside text",
+  "the node model is the typed xml.Node enum (Document/Element/Text/Comment/CData/PI), not a Json tree",
+  "element names are the typed xml.Name (prefix/local) and attributes are ordered xml.Attribute values, both made from the name as a document writes it",
+  "strict parse failures raise XmlError.At with problem, line, column and message; parseReport returns diagnostics with the same fields",
+  "only well-formed names, attributes, comments and DOCTYPE declarations are read; attr looks up the name as written with its prefix; stringify raises XmlError.At at 0:0 for a node without a form in XML, and adds no whitespace beside text",
+  "a document has exactly one element and no text beside it, and only a document or an element follows a declaration",
+  "reading a node is a method of the node; text joins the text of all nodes in it, not only of the direct children",
+  "maxDepth limits how many elements may nest, 128 unless the caller asks for another number up to 256",
+  "the module does not read or write files",
   "a character outside XML 1.0, ']]>' in text, an instruction without a name and an XML declaration that is malformed or not at the very start are mistakes",
 ]
 known_legacy_bugs = [
@@ -32,19 +36,19 @@ benchmark_suite = "stdlib/xml"
 [[legacy_behavior]]
 id = "xmlnode-adt"
 classification = "required"
-new_behavior = "parse returns the typed XmlNode enum and preserves element order, attributes, and text content"
+new_behavior = "parse returns the typed xml.Node enum and preserves element order, attributes, and text content"
 
 [[legacy_behavior]]
 id = "typed-parse-diagnostics"
 classification = "required"
-new_behavior = "parseReport returns typed diagnostics (XmlDiagnostic/XmlErrorKind) instead of Json error objects"
+new_behavior = "parseReport returns typed diagnostics (xml.Diagnostic/xml.Problem) instead of Json error objects"
 
 [[legacy_behavior]]
 id = "stringify-roundtrip"
 classification = "required"
-new_behavior = "stringify emits XML that parses back to an equal XmlNode for the covered node domain"
+new_behavior = "stringify emits XML that parses back to an equal xml.Node for the covered node domain"
 
 [[legacy_behavior]]
 id = "json-node-tree-removed"
 classification = "removed"
-new_behavior = "the pre-migration Json node tree with string type discriminators is replaced by the XmlNode enum; no Json node surface remains"
+new_behavior = "the pre-migration Json node tree with string type discriminators is replaced by the xml.Node enum; no Json node surface remains"
