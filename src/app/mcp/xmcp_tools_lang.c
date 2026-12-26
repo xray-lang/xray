@@ -297,6 +297,7 @@ XR_FUNC XrJsonValue *xmcp_tool_xray_format(XmcpServer *server, const XmcpCallCon
     XrFmtOutput output={0};
     XrJsonValue *result=NULL;
     unsigned stage=0, failure=0;
+    int refused_line=0;
     const char *failure_domain="resources";
     XrCompileRequestControl control={0};
     XrCompileResourceStatus controlled=xmcp_request_control_init(server,0,&control);
@@ -332,7 +333,10 @@ XR_FUNC XrJsonValue *xmcp_tool_xray_format(XmcpServer *server, const XmcpCallCon
     controlled=xr_compile_request_control_poll(&control);
     if(controlled!=XR_COMPILE_RESOURCE_OK) { stage=4; failure_domain="request"; failure=(unsigned)controlled; goto cleanup; }
     XrFmtStatus formatted=xr_compile_format_ast(state,ast,&config,&output);
-    if(formatted!=XR_FMT_OK) { stage=4; failure_domain="formatter"; failure=(unsigned)formatted; goto cleanup; }
+    if(formatted!=XR_FMT_OK) {
+        stage=4; failure_domain="formatter"; failure=(unsigned)formatted; refused_line=output.refused_line;
+        goto cleanup;
+    }
     size_t length=0;
     if(xr_compile_state_string_length(state,code,&length)!=XR_COMPILE_RESOURCE_OK) {
         stage=5; failure=(unsigned)xr_compile_state_status(state); goto cleanup;
@@ -349,7 +353,9 @@ cleanup:
     xr_compile_resources_release(resources); xr_compile_format_output_free(&output);
     if(stage) {
         char message[128];
-        snprintf(message,sizeof(message),"Error: formatting failed (domain=%s stage=%u status=%u)",failure_domain,stage,failure);
+        if(refused_line) snprintf(message,sizeof(message),"Error: formatting would %s line %d",
+            failure==XR_FMT_CODE_DIFFERS ? "change the code on" : "lose or change the comment on",refused_line);
+        else snprintf(message,sizeof(message),"Error: formatting failed (domain=%s stage=%u status=%u)",failure_domain,stage,failure);
         return xmcp_make_error_result(message);
     }
     return result;

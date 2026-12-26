@@ -216,6 +216,14 @@ typedef enum SpawnExprKind {
     XR_SPAWN_THREAD = 1,
 } SpawnExprKind;
 
+/* The words of `go(...)`. */
+typedef enum XrGoOption {
+    XR_GO_OPTION_MAIN = 1u,
+    XR_GO_OPTION_PINNED = 2u,
+    XR_GO_OPTION_BACKGROUND = 4u,
+    XR_GO_OPTION_NAME = 8u
+} XrGoOption;
+
 typedef struct GoExprNode {
     AstNode *expr;       // Expression to execute (function call or closure)
     const char *name;    // Coroutine name (optional, for debugging)
@@ -224,6 +232,7 @@ typedef struct GoExprNode {
     bool main_domain;   // Contextual option `go(main)`.
     bool background;    // Contextual option `go(background)`.
     bool pinned;        // Contextual option `go(pinned)`.
+    XrWordOrder option_order;  // XrGoOption words as the source wrote them
 } GoExprNode;
 
 typedef struct AwaitExprNode {

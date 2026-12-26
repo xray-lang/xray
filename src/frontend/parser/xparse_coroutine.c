@@ -38,6 +38,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
     bool main_domain = false;
     bool background = false;
     bool pinned = false;
+    XrWordOrder option_order = 0;
 
     // Check if has option parameters go(name: "xxx")
     if (xr_parser_check(parser, TK_LPAREN)) {
@@ -64,6 +65,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
                     return NULL;
                 }
                 main_domain = true;
+                xr_word_order_add(&option_order, XR_GO_OPTION_MAIN);
                 xr_parser_advance(parser);
                 if (!xr_parser_healthy(parser)) return NULL;
             } else if (opt_name.length == 6 && xr_parser_compare_bytes(parser, opt_name.start, "pinned", 6) == 0) {
@@ -72,6 +74,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
                     return NULL;
                 }
                 pinned = true;
+                xr_word_order_add(&option_order, XR_GO_OPTION_PINNED);
                 xr_parser_advance(parser);
                 if (!xr_parser_healthy(parser)) return NULL;
             } else if (opt_name.length == 10 && xr_parser_compare_bytes(parser, opt_name.start, "background", 10) == 0) {
@@ -80,6 +83,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
                     return NULL;
                 }
                 background = true;
+                xr_word_order_add(&option_order, XR_GO_OPTION_BACKGROUND);
                 xr_parser_advance(parser);
                 if (!xr_parser_healthy(parser)) return NULL;
             } else if (opt_name.length == 4 && xr_parser_compare_bytes(parser, opt_name.start, "name", 4) == 0) {
@@ -141,6 +145,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
                 do { str_copy[payload.length] = '\0'; } while (0);
 
                 name = str_copy;
+                xr_word_order_add(&option_order, XR_GO_OPTION_NAME);
             } else {
                 do {
                     xr_parser_error(parser, "go(...) only supports name:, main, pinned and background options");
@@ -200,6 +205,7 @@ static AstNode *parse_go_body(Parser *parser, uint8_t link_mode) {
         go->as.go_expr.main_domain = main_domain;
         go->as.go_expr.background = background;
         go->as.go_expr.pinned = pinned;
+        go->as.go_expr.option_order = option_order;
     }
     return go;
 
@@ -495,7 +501,6 @@ static bool select_starts_closed_arm(Parser *parser) {
     Scanner lookahead;
     if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner, sizeof(lookahead)) !=
         XR_COMPILE_RESOURCE_OK) return false;
-    lookahead.collect_trivia = false;
     Token token = xr_scanner_scan(&lookahead);
     if (select_direction_word(parser, &token)) {
         // Both "closed from rx" and "closed from => ..." are legal if a

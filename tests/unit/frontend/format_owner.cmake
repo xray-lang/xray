@@ -1,6 +1,6 @@
 # All format gates consume the unique owned formatter and parser libraries.
 file(MAKE_DIRECTORY "${PROJECT_SOURCE_DIR}/build-formatter-owner")
-foreach(name test_xfmt_literal test_formatter_strings test_formatter_comments test_fmt_roundtrip)
+foreach(name test_xfmt_literal test_formatter_strings test_formatter_spelling test_formatter_comments test_fmt_roundtrip)
     add_executable(${name} "${CMAKE_CURRENT_LIST_DIR}/${name}.c")
     target_link_libraries(${name} PRIVATE xray_frontend_format)
     target_include_directories(${name} PRIVATE "${PROJECT_SOURCE_DIR}/src/base")

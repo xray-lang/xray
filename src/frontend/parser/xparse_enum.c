@@ -256,10 +256,8 @@ AstNode *xr_parse_enum_declaration(Parser *parser) {
 
     // Parse enum body
     /* `enum Tree<T> where T: Comparable { ... }` */
-    do {
-        xr_parse_where_clause(parser, type_params, type_param_count);
-        if (!xr_parser_healthy(parser)) return NULL;
-    } while (0);
+    XrWhereClause where = xr_parse_where_clause(parser, type_params, type_param_count);
+    if (!xr_parser_healthy(parser)) return NULL;
 
     do {
         xr_parser_consume(parser, TK_LBRACE, "expected '{' to start enum body");
@@ -471,6 +469,7 @@ AstNode *xr_parse_enum_declaration(Parser *parser) {
                                      methods, method_count, type_params, type_param_count,
                                      interfaces, interface_count, line);
     if (!xr_parser_healthy(parser)) return NULL;
+    node->as.enum_decl.where = where;
     node->column = name_column;
     node->end_line = enum_end_line;
     node->end_column = enum_end_column;

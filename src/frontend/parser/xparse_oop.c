@@ -22,26 +22,6 @@
 #include <stdlib.h>
 #include <stdio.h>
 
-static void attach_leading_trivia_to_member(AstNode *member, XrTrivia *leading_trivia) {
-    if (!leading_trivia)
-        return;
-    if (member && !member->leading_comments) {
-        member->leading_comments = leading_trivia;
-    } else {
-        (void) (leading_trivia);
-    }
-}
-
-static void attach_trailing_trivia_to_member(Parser *parser, AstNode *member) {
-    if (!xr_parser_healthy(parser)) return;
-    if (!member || !parser->previous.trailing_trivia)
-        return;
-    if (!member->trailing_comments) {
-        member->trailing_comments = parser->previous.trailing_trivia;
-        parser->previous.trailing_trivia = NULL;
-    }
-}
-
 static uint32_t xr_parse_struct_align_clause(Parser *parser) {
     if (!xr_parser_healthy(parser)) return 0;
     if (!xr_parser_match_name(parser, "align"))
@@ -255,10 +235,8 @@ AstNode *xr_parse_class_declaration(Parser *parser) {
     }
 
     /* `class Box<T> implements Show where T: Comparable { ... }` */
-    do {
-        xr_parse_where_clause(parser, type_params, type_param_count);
-        if (!xr_parser_healthy(parser)) return NULL;
-    } while (0);
+    XrWhereClause where = xr_parse_where_clause(parser, type_params, type_param_count);
+    if (!xr_parser_healthy(parser)) return NULL;
 
     // Parse class body
     do {
@@ -344,16 +322,10 @@ AstNode *xr_parse_class_declaration(Parser *parser) {
 
         // Determine if this is a method or field
         bool is_method = false;
-        XrTrivia *leading_trivia = parser->current.leading_trivia;
-        parser->current.leading_trivia = NULL;
         AstNode *member = xr_parse_field_declaration(parser, true, &is_method);
         if (!xr_parser_healthy(parser)) return NULL;
-        if (!member) {
-            attach_leading_trivia_to_member(NULL, leading_trivia);
+        if (!member)
             continue;
-        }
-        attach_leading_trivia_to_member(member, leading_trivia);
-        attach_trailing_trivia_to_member(parser, member);
 
         if (is_method) {
             do {
@@ -403,6 +375,7 @@ AstNode *xr_parse_class_declaration(Parser *parser) {
     // Set generic type parameters
     class_node->as.class_decl.type_params = type_params;
     class_node->as.class_decl.type_param_count = type_param_count;
+    class_node->as.class_decl.where = where;
 
     return class_node;
 }
@@ -475,10 +448,8 @@ AstNode *xr_parse_struct_declaration(Parser *parser) {
 
     // Parse struct body
     /* `struct Pair<K, V> where K: Hashable { ... }` */
-    do {
-        xr_parse_where_clause(parser, type_params, type_param_count);
-        if (!xr_parser_healthy(parser)) return NULL;
-    } while (0);
+    XrWhereClause where = xr_parse_where_clause(parser, type_params, type_param_count);
+    if (!xr_parser_healthy(parser)) return NULL;
 
     do {
         xr_parser_consume(parser, TK_LBRACE, "expected '{' to start struct body");
@@ -625,6 +596,7 @@ AstNode *xr_parse_struct_declaration(Parser *parser) {
     struct_node->as.struct_decl.interface_count = interface_count;
     struct_node->as.struct_decl.type_params = type_params;
     struct_node->as.struct_decl.type_param_count = type_param_count;
+    struct_node->as.struct_decl.where = where;
     struct_node->as.struct_decl.explicit_align = explicit_align;
 
     return struct_node;
@@ -1298,6 +1270,7 @@ AstNode *xr_parse_method_declaration(Parser *parser, const char *name, int name_
                         default:
                             break;
                     }
+                    param->type_from_default = param->type != NULL;
                 }
             }
 
@@ -2182,10 +2155,8 @@ AstNode *xr_parse_interface_declaration(Parser *parser) {
 
     // Parse interface body
     /* `interface Seq<T> where T: Comparable { ... }` */
-    do {
-        xr_parse_where_clause(parser, type_params, type_param_count);
-        if (!xr_parser_healthy(parser)) return NULL;
-    } while (0);
+    XrWhereClause where = xr_parse_where_clause(parser, type_params, type_param_count);
+    if (!xr_parser_healthy(parser)) return NULL;
 
     do {
         xr_parser_consume(parser, TK_LBRACE, "expected '{' to start interface body");
@@ -2218,12 +2189,9 @@ AstNode *xr_parse_interface_declaration(Parser *parser) {
             continue;
         }
 
-        XrTrivia *leading_trivia = parser->current.leading_trivia;
-        parser->current.leading_trivia = NULL;
         AstNode *member = xr_parse_interface_member(parser);
         if (!xr_parser_healthy(parser)) return NULL;
         if (!member) {
-            attach_leading_trivia_to_member(NULL, leading_trivia);
             // Skip to next member or end of interface
             if (!xr_parser_check(parser, TK_RBRACE) && !xr_parser_check(parser, TK_EOF)) {
                 do {
@@ -2233,8 +2201,6 @@ AstNode *xr_parse_interface_declaration(Parser *parser) {
             }
             continue;
         }
-        attach_leading_trivia_to_member(member, leading_trivia);
-        attach_trailing_trivia_to_member(parser, member);
 
         do {
             XR_PARSE_PUSH(parser, methods, method_count, method_capacity, member);
@@ -2263,6 +2229,7 @@ AstNode *xr_parse_interface_declaration(Parser *parser) {
                                           extends_count, methods, method_count, NULL,
                                           0, type_params, type_param_count, line);
     if (!xr_parser_healthy(parser)) return NULL;
+    node->as.interface_decl.where = where;
     node->column = name_column;
     node->end_line = if_end_line;
     node->end_column = if_end_column;
@@ -2363,6 +2330,7 @@ AstNode *xr_parse_interface_member(Parser *parser) {
         method->column = name_span.column;
         method->end_line = name_span.line;
         method->end_column = name_span.column + 3;
+        method->as.interface_method.is_length_operator = true;
         method->as.interface_method.throws_clause = throws_clause;
         method->as.interface_method.attributes = attributes;
         method->as.interface_method.attr_count = attr_count;
@@ -2488,10 +2456,8 @@ AstNode *xr_parse_interface_member(Parser *parser) {
     }
 
     /* Only method-local parameters may be subjects; bound types retain the full lexical scope. */
-    do {
-        xr_parse_where_clause(parser, type_params, type_param_count);
-        if (!xr_parser_healthy(parser)) return NULL;
-    } while (0);
+    XrWhereClause where = xr_parse_where_clause(parser, type_params, type_param_count);
+    if (!xr_parser_healthy(parser)) return NULL;
 
     // Interface method signature ends with semicolon (optional)
     do {
@@ -2511,6 +2477,7 @@ AstNode *xr_parse_interface_member(Parser *parser) {
     method->as.interface_method.attr_count = attr_count;
     method->as.interface_method.type_params = type_params;
     method->as.interface_method.type_param_count = type_param_count;
+    method->as.interface_method.where = where;
     method->as.interface_method.modifiers = xr_parser_keep_modifiers(parser, &modifiers);
     method->as.interface_method.receiver_mode = receiver_mode;
 

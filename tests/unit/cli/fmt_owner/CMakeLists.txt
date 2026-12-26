@@ -1,4 +1,26 @@
 # Included by the real repository build; no legacy core dependency.
+add_executable(test_fmt_comment_guard "${CMAKE_CURRENT_LIST_DIR}/test_fmt_comment_guard.c"
+    "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_spec.c" "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_parser.c"
+    "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_diag.c" "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_output.c"
+    "${PROJECT_SOURCE_DIR}/src/app/cli/xcli_help.c")
+if(WIN32)
+    target_sources(test_fmt_comment_guard PRIVATE "${PROJECT_SOURCE_DIR}/src/os/win/fd_win.c"
+        "${PROJECT_SOURCE_DIR}/src/os/win/time_win.c")
+    target_compile_definitions(test_fmt_comment_guard PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+else()
+    target_sources(test_fmt_comment_guard PRIVATE "${PROJECT_SOURCE_DIR}/src/os/unix/fd_unix.c"
+        "${PROJECT_SOURCE_DIR}/src/os/unix/time_unix.c")
+endif()
+target_link_libraries(test_fmt_comment_guard PRIVATE xray_frontend_format xray_source_compile xray_xir_publication)
+target_include_directories(test_fmt_comment_guard PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include"
+    "${CMAKE_BINARY_DIR}/generated")
+if(MSVC)
+    target_compile_options(test_fmt_comment_guard PRIVATE /W4 /WX /utf-8)
+else()
+    target_compile_options(test_fmt_comment_guard PRIVATE -Wall -Wextra -Werror)
+endif()
+add_test(NAME test_fmt_comment_guard COMMAND test_fmt_comment_guard)
+
 if(NOT WIN32)
     return()
 endif()

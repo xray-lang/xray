@@ -80,6 +80,8 @@ typedef struct XrTypeRef {
     bool function_rest;               /* FUNCTION: final READ element type */
     bool parameter_escaping;           /* Explicit qualifier on a parameter type occurrence. */
     bool requires_nosuspend;           /* FUNCTION: explicit source type qualifier */
+    bool nosuspend_first;              /* FUNCTION: written before the execution bound */
+    uint16_t groups;                   /* Parentheses that the source wrote around the type. */
     XrCallableRootSyntax callable_root; /* FUNCTION: explicit root execution bound */
     XrThrowsClause throws_clause;      /* FUNCTION: explicit source error clause */
     int fixed_length;                  /* FIXED_ARRAY: literal length if known, 0 otherwise */
@@ -95,6 +97,9 @@ typedef struct XrTypeRef {
     /* Exact final name token, including qualified spellings with whitespace.
      * Synthesized and alias-expanded references have no source token. */
     XrTypeNameSpan name_span;
+    /* The alias and its arguments where the source names one and the other
+     * fields hold what it stands for; NULL elsewhere. */
+    struct XrTypeRef *written;
 } XrTypeRef;
 
 /* ========== Arena Constructors ========================================
@@ -185,6 +190,19 @@ static inline const char *xr_tref_head_name(const XrTypeRef *t) {
 /* Return a human-readable string for a type ref (e.g. "Array<i64>").
  * The string is arena-allocated and valid for the current parse. */
 XR_FUNC const char *xr_tref_to_string(struct XrCompilerSession *session, const XrTypeRef *t);
+
+/* Where the spelling of a type goes, piece by piece. `length` writes the
+ * expression of a fixed array's length; without it such a type shows the
+ * literal length, or `?` when the length has to be computed. */
+typedef struct XrTypeRefSink {
+    void *user;
+    void (*text)(void *user, const char *bytes, size_t length);
+    void (*length)(void *user, struct AstNode *expression);
+    bool as_written;    /* aliases, parentheses and word order as in the source */
+} XrTypeRefSink;
+
+/* Write the source spelling of a type. Stops early when the state fails. */
+XR_FUNC void xr_compile_tref_write(XrCompileState *state, const XrTypeRef *t, const XrTypeRefSink *sink);
 
 /* Write into a caller buffer using the mandatory shared compile state.
  * Returns the byte count excluding NUL, or -1 with the sticky failure preserved.

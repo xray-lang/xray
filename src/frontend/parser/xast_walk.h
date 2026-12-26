@@ -23,8 +23,8 @@
  *     - source positions (line/column) — formatting changes them by design;
  *     - analyzer side-table data (symbol_id, monomorphization metadata) —
  *       not present on a freshly parsed AST;
- *     - comment trivia — carried separately and compared by the formatter's
- *       own comment tests.
+ *     - comments — the tree has none; the formatter takes them from the source
+ *       text and compares them itself.
  */
 
 #ifndef XAST_WALK_H

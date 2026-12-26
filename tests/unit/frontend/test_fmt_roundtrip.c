@@ -5,12 +5,14 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * test_fmt_roundtrip.c - Formatter idempotency and trivia roundtrip
+ * test_fmt_roundtrip.c - Formatter idempotency and roundtrip
  *
  * KEY CONCEPT:
  *   Validates that:
  *   1. Idempotency: fmt(fmt(src)) == fmt(src) for every regression .xr file.
- *   2. Comment preservation: line/block/doc comments survive formatting.
+ *   2. Comment preservation: line/block/doc comments survive formatting. The
+ *      formatter compares them itself, so a file of the corpora with a comment
+ *      out of place fails here because it cannot be formatted.
  *   3. String literal roundtrip: escapes, raw strings, template strings.
  *   4. No deprecated syntax emitted by the formatter.
  */
@@ -113,22 +115,25 @@ static int check_idempotent(const char *path) {
     if (!src)
         return 1; /* skip unreadable files */
 
-    /* First format pass. If the file does not parse (e.g. intentional
-     * error tests) we skip silently — idempotency only applies to
-     * syntactically valid programs. */
-    char *fmt1 = parse_and_format(src, path);
+    /* First format pass. A file that does not parse (e.g. an intentional
+     * error test) is skipped; every other file must format. */
+    AstNode *ast = fixture_parse(g_session, src, path);
     xr_free(src);
-    if (!fmt1)
-        return 1; /* skip unparseable files */
+    if (!ast)
+        return -1;
+    char *fmt1 = fixture_format(ast, NULL);
+    xr_program_destroy(ast);
+    if (!fmt1) {
+        fprintf(stderr, "  FAIL (not formatted): %s\n", path);
+        return 0;
+    }
 
-    /* Second format pass. If the formatted output cannot be re-parsed,
-     * the formatter emitted syntax the parser rejects (known gaps for
-     * select/default/timeout/C-style-for). Count as skip, not fail. */
+    /* Second format pass. */
     char *fmt2 = parse_and_format(fmt1, path);
     if (!fmt2) {
-        fprintf(stderr, "  SKIP (re-parse): %s\n", path);
+        fprintf(stderr, "  FAIL (the formatted text does not format): %s\n", path);
         xr_compile_resources_free(fmt1);
-        return -1; /* skip */
+        return 0;
     }
 
     int ok = (strcmp(fmt1, fmt2) == 0);
@@ -259,10 +264,9 @@ TEST(idempotency_regression_corpus) {
     scan_dir(regression_dir, check_idempotent, &total, &passed, &skipped);
 
     int tested = total - skipped;
-    fprintf(stderr, "  Formatter idempotency: %d/%d tested (%d skipped re-parse)\n", passed, tested,
+    fprintf(stderr, "  Formatter idempotency: %d/%d tested (%d not parsed)\n", passed, tested,
             skipped);
     ASSERT_TRUE(tested > 0);
-    /* All files that survive re-parse must be idempotent. */
     ASSERT_EQ(passed, tested);
 
     teardown();
@@ -406,8 +410,7 @@ static void report_digest_diff(const char *path, const char *a, const char *b) {
  * starts failing here is a formatter regression, not a candidate for the list.
  */
 
-/* Returns 1 pass, 0 fail, -1 skip (unparseable source, or formatter output the
- * parser rejects — both already covered by the idempotency gate above).
+/* Returns 1 pass, 0 fail, -1 skip (unparseable source).
  *
  * Only one program is alive at a time: each parse owns its arena, and holding
  * two open across the session's arena stack is not a supported pattern. */
@@ -423,8 +426,8 @@ static int check_ast_preserved(const char *path) {
         return -1;
     }
 
-    /* The AST points into `src` for literal payloads and comment trivia, so
-     * the source must outlive both the formatter and the digest. */
+    /* The AST points into `src` for literal payloads, so the source must
+     * outlive both the formatter and the digest. */
     char *formatted = fixture_format(before, NULL);
     char *digest_before = formatted ? ast_digest(before) : NULL;
     xr_program_destroy(before);
@@ -432,14 +435,16 @@ static int check_ast_preserved(const char *path) {
     if (!formatted || !digest_before) {
         xr_compile_resources_free(formatted);
         xr_free(digest_before);
-        return formatted ? 0 : -1;
+        fprintf(stderr, "  FAIL (not formatted): %s\n", path);
+        return 0;
     }
 
     AstNode *after = fixture_parse(session, formatted, path);
     if (!after) {
         xr_compile_resources_free(formatted);
         xr_free(digest_before);
-        return -1;
+        fprintf(stderr, "  FAIL (the formatted text does not parse): %s\n", path);
+        return 0;
     }
     char *digest_after = ast_digest(after);
     xr_program_destroy(after);
@@ -497,8 +502,9 @@ TEST(ast_preserved_over_corpora) {
     setup();
 
     /* regression/ covers language surface; diff/ covers VM-vs-AOT semantics
-     * and is the densest collection of real programs in the repo. */
-    static const char *corpora[] = {"tests/regression", "tests/diff", NULL};
+     * and is the densest collection of real programs in the repo; stdlib/ has
+     * the most comments. */
+    static const char *corpora[] = {"tests/regression", "tests/diff", "stdlib", NULL};
     static const char *prefixes[] = {"../", "../../", "../../../", NULL};
 
     int total = 0, passed = 0, skipped = 0;

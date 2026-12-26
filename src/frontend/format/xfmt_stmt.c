@@ -9,8 +9,7 @@
  *
  * KEY CONCEPT:
  *   xfmt_emit_statement() is the per-node statement dispatcher. It
- *   handles leading-comment output, then routes to the appropriate
- *   helper. Declarations route to xfmt_decl.c; expressions to
+ *   routes to the appropriate helper. Declarations route to xfmt_decl.c; expressions to
  *   xfmt_expr.c. xfmt_emit_program() handles top-level node-level
  *   blank-line layout.
  */
@@ -138,13 +137,7 @@ static void fmt_for_stmt(XrFmtContext *ctx, AstNode *node) {
         int old_line_start = ctx->line_start;
         ctx->line_start = 0;
         if (f->initializer->type == AST_VAR_DECL || f->initializer->type == AST_CONST_DECL) {
-            VarDeclNode *decl = &f->initializer->as.var_decl;
-            xfmt_write_str(ctx, decl->is_const ? "const " : "var ");
-            xfmt_write_str(ctx, decl->name);
-            if (decl->initializer) {
-                xfmt_write_str(ctx, decl->borrows ? " = ref " : " = ");
-                xfmt_emit_expression(ctx, decl->initializer);
-            }
+            xfmt_emit_binding(ctx, &f->initializer->as.var_decl);
         } else {
             xfmt_emit_unvalued(ctx, f->initializer);
         }
@@ -267,6 +260,13 @@ static int fmt_select_case_head(XrFmtContext *ctx, SelectCaseNode *sc) {
     return width < 0 ? 0 : width;
 }
 
+static void fmt_select_case_body(XrFmtContext *ctx, SelectCaseNode *sc) {
+    if (sc->body->type == AST_BLOCK)
+        xfmt_emit_block(ctx, sc->body);
+    else
+        xfmt_emit_unvalued(ctx, sc->body);
+}
+
 static void fmt_select_stmt(XrFmtContext *ctx, AstNode *node) {
     if (!xfmt_healthy(ctx)) return;
     xfmt_write_indent(ctx);
@@ -277,29 +277,27 @@ static void fmt_select_stmt(XrFmtContext *ctx, AstNode *node) {
     SelectStmtNode *sel = &node->as.select_stmt;
     int *widths = NULL;
     int max_width = 0;
-    bool align = ctx->config && ctx->config->align_branch_arrows && sel->case_count > 1;
+    bool align = !ctx->measuring && ctx->config->align_branch_arrows && sel->case_count > 1;
     if (align) {
         widths = xfmt_alloc_array(ctx, (size_t)sel->case_count, sizeof(int));
         if (!widths) return;
     }
+    /* Measures the heads as a match does it, and writes the bodies for the
+     * same reason. */
     if (align) {
+        XfmtSnapshot before;
+        xfmt_snapshot(ctx, &before);
+        ctx->measuring = true;
         for (int i = 0; xfmt_healthy(ctx) && (i < sel->case_count); i++) {
-            AstNode *c = sel->cases[i];
-            SelectCaseNode *sc = &c->as.select_case;
-            size_t saved_len = ctx->length;
-            int saved_col = ctx->column;
-            int saved_line_start = ctx->line_start;
-
-            int w = fmt_select_case_head(ctx, sc);
-            widths[i] = w;
-            if (w > max_width)
-                max_width = w;
-
-            ctx->length = saved_len;
-            if (xfmt_healthy(ctx)) ctx->output[ctx->length] = '\0';
-            ctx->column = saved_col;
-            ctx->line_start = saved_line_start;
+            SelectCaseNode *sc = &sel->cases[i]->as.select_case;
+            widths[i] = fmt_select_case_head(ctx, sc);
+            if (widths[i] > max_width)
+                max_width = widths[i];
+            fmt_select_case_body(ctx, sc);
+            xfmt_rollback_text(ctx, &before);
         }
+        xfmt_rollback(ctx, &before);
+        ctx->measuring = false;
     }
 
     for (int i = 0; xfmt_healthy(ctx) && (i < sel->case_count); i++) {
@@ -314,11 +312,7 @@ static void fmt_select_stmt(XrFmtContext *ctx, AstNode *node) {
         }
         xfmt_write_str(ctx, " => ");
 
-        if (sc->body->type == AST_BLOCK) {
-            xfmt_emit_block(ctx, sc->body);
-        } else {
-            xfmt_emit_unvalued(ctx, sc->body);
-        }
+        fmt_select_case_body(ctx, sc);
         xfmt_write_newline(ctx);
     }
 
@@ -365,15 +359,30 @@ XR_FUNC void xfmt_emit_block(XrFmtContext *ctx, AstNode *node) {
     xfmt_write_char(ctx, '}');
 }
 
+static bool is_digit(char c) { return c >= '0' && c <= '9'; }
+static bool is_name_byte(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || is_digit(c);
+}
+
+/* A line that ends in `a.b` or `A<T>` takes a `{` on the next line as the start
+ * of a literal of that type, so the semicolon between the statements stays. */
+static void separate_from_block(XrFmtContext *ctx) {
+    size_t end = ctx->length;
+    while (end && ctx->output[end - 1] == '\n') --end;
+    if (!xfmt_healthy(ctx) || !end) return;
+    size_t name = end;
+    while (name && is_name_byte(ctx->output[name - 1])) --name;
+    bool path = name && name < end && ctx->output[name - 1] == '.' && !is_digit(ctx->output[name]);
+    if (!path && ctx->output[end - 1] != '>') return;
+    ctx->length = end;
+    xfmt_write_char(ctx, ';');
+    xfmt_write_newline(ctx);
+}
+
 XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
     if (!xfmt_healthy(ctx)) return;
     if (!node)
         return;
-
-    // Output leading comments
-    if (node->leading_comments) {
-        xfmt_write_leading_comments(ctx, node->leading_comments);
-    }
 
     switch (node->type) {
         case AST_VAR_DECL:
@@ -393,7 +402,10 @@ XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
             break;
 
         case AST_FUNCTION_DECL:
-            xfmt_emit_function_decl(ctx, node);
+            if (node->as.function_decl.is_extern && !node->as.function_decl.native)
+                (void) xfmt_emit_extern_block(ctx, &node, 1);
+            else
+                xfmt_emit_function_decl(ctx, node);
             break;
 
         case AST_CLASS_DECL:
@@ -419,11 +431,11 @@ XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
             xfmt_write_str(ctx, "asm {");
             xfmt_write_newline(ctx);
             ctx->indent_level++;
-            xfmt_write_indent(ctx);
-            xfmt_emit_escaped_inline_string(
-                ctx, node->as.global_asm.text,
-                node->as.global_asm.text ? (int) xfmt_length(ctx, node->as.global_asm.text) : 0);
-            xfmt_write_newline(ctx);
+            for (int i = 0; xfmt_healthy(ctx) && i < node->as.global_asm.fragment_count; ++i) {
+                xfmt_write_indent(ctx);
+                xfmt_emit_literal(ctx);
+                xfmt_write_newline(ctx);
+            }
             ctx->indent_level--;
             xfmt_write_indent(ctx);
             xfmt_write_str(ctx, "}");
@@ -513,16 +525,13 @@ XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
                 xfmt_write_str(ctx, "import ");
             }
 
-            if (imp->is_quoted) {
-                xfmt_write_char(ctx, '"');
+            if (imp->is_quoted)
+                xfmt_emit_literal(ctx);
+            else
                 xfmt_write_str(ctx, imp->module_name);
-                xfmt_write_char(ctx, '"');
-            } else {
-                xfmt_write_str(ctx, imp->module_name);
-            }
 
-            // Only output "as alias" if alias is different from module name
-            if (imp->alias && imp->member_count == 0 && xfmt_compare(ctx, imp->alias, imp->module_name) != 0) {
+            // An alias that the module name gives is not in the source.
+            if (imp->member_count == 0 && imp->alias_span.line > 0) {
                 xfmt_write_str(ctx, " as ");
                 xfmt_write_str(ctx, imp->alias);
             }
@@ -540,11 +549,6 @@ XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
                 //        or: export * from "./file"
                 if (exp->is_reexport_all) {
                     xfmt_write_str(ctx, "* from ");
-                    if (exp->from_is_quoted)
-                        xfmt_write_char(ctx, '"');
-                    xfmt_write_str(ctx, exp->from_path);
-                    if (exp->from_is_quoted)
-                        xfmt_write_char(ctx, '"');
                 } else {
                     xfmt_write_str(ctx, "{ ");
                     for (int i = 0; xfmt_healthy(ctx) && (i < exp->reexport_count); i++) {
@@ -557,12 +561,11 @@ XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
                         }
                     }
                     xfmt_write_str(ctx, " } from ");
-                    if (exp->from_is_quoted)
-                        xfmt_write_char(ctx, '"');
-                    xfmt_write_str(ctx, exp->from_path);
-                    if (exp->from_is_quoted)
-                        xfmt_write_char(ctx, '"');
                 }
+                if (exp->from_is_quoted)
+                    xfmt_emit_literal(ctx);
+                else
+                    xfmt_write_str(ctx, exp->from_path);
                 xfmt_write_newline(ctx);
             }
             break;
@@ -639,6 +642,7 @@ XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
             /* A bare block in statement position owns its own indent; the
              * control-flow callers of xfmt_emit_block have already written
              * theirs along with the `if (...) ` / `while (...) ` prefix. */
+            separate_from_block(ctx);
             xfmt_write_indent(ctx);
             xfmt_emit_block(ctx, node);
             xfmt_write_newline(ctx);
@@ -668,13 +672,6 @@ XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
             xfmt_write_newline(ctx);
             break;
     }
-
-    // L-06: every statement variant terminates in a newline; if the
-    // parser captured an inline trailing comment for this node, splice
-    // it in before the newline.
-    if (node->trailing_comments) {
-        xfmt_write_trailing_comment(ctx, node->trailing_comments);
-    }
 }
 
 XR_FUNC void xfmt_scope(XrFmtContext *ctx, AstNode *node) {
@@ -698,11 +695,6 @@ XR_FUNC void xfmt_emit_program(XrFmtContext *ctx, AstNode *node) {
     if (!node || node->type != AST_PROGRAM)
         return;
 
-    // Output file-level leading comments
-    if (node->leading_comments) {
-        xfmt_write_leading_comments(ctx, node->leading_comments);
-    }
-
     ProgramNode *prog = &node->as.program;
     int last_was_decl = 0;
 
@@ -718,7 +710,10 @@ XR_FUNC void xfmt_emit_program(XrFmtContext *ctx, AstNode *node) {
             xfmt_write_newline(ctx);
         }
 
-        xfmt_emit_statement(ctx, stmt);
+        if (stmt->type == AST_FUNCTION_DECL && stmt->as.function_decl.is_extern && !stmt->as.function_decl.native)
+            i += xfmt_emit_extern_block(ctx, prog->statements + i, prog->count - i) - 1;
+        else
+            xfmt_emit_statement(ctx, stmt);
         last_was_decl = is_decl;
     }
 }

@@ -26,7 +26,15 @@ typedef struct XrGenericParam {
     char *name;               // Type parameter name: T, U, K, V
     XrTypeRef **constraints;  // Constraint types joined by '&' (NULL if none)
     int constraint_count;     // Number of constraints (0 if unconstrained)
+    int where_count;          // How many of them, at the end, a `where` clause added
 } XrGenericParam;
+
+/* The `where` clause of a declaration as it was written. Its constraints are
+ * also in the parameters that it names, and only those are checked. */
+typedef struct XrWhereClause {
+    XrGenericParam **items;
+    int count;
+} XrWhereClause;
 
 // Function parameter node — each parameter has its own position info for LSP.
 typedef struct XrParamNode {
@@ -38,7 +46,9 @@ typedef struct XrParamNode {
     XrTypeRef *type;                // Type annotation (can be NULL)
     AstNode *default_value;         // Default value expression (can be NULL)
     XrDestructurePattern *pattern;  // Destructure pattern (can be NULL)
+    XrDestructurePattern *written_pattern; // The pattern once the body declares its names
     bool is_rest;                   // Is this a rest parameter (...args)?
+    bool type_from_default;         // The source has no annotation; `type` is that of the default
     uint32_t symbol_id;             // Unique ID from analyzer; 0 = unresolved
 } XrParamNode;
 
@@ -47,7 +57,6 @@ typedef struct XrParamNode {
 /* A written modifier carries its own location, separate from the declaration name. */
 typedef struct XrFunctionModifierSyntax {
     XrNameSpan span;
-    struct XrTrivia *comments;
 } XrFunctionModifierSyntax;
 
 /* Modifiers directly before 'fn', in their one accepted order. A zero span
@@ -81,10 +90,13 @@ typedef struct FunctionDeclNode {
     const XrAttribute *native;  // @native attribute of a library function implemented in C
     const char *extern_abi;  // dedicated ABI metadata; never an attribute
     uint32_t extern_flags;
+    XrWordOrder extern_order;  // the qualifiers of extern_flags as they were written
+    bool shares_extern_block;  // the block also holds the function before this one
     XrAttribute **attributes;
     int attr_count;
     XrGenericParam **type_params;
     int type_param_count;
+    XrWhereClause where;
     uint32_t symbol_id;        // Unique ID from analyzer; 0 = unresolved / anonymous
     XrThrowsClause throws_clause;
     const XrFunctionModifiers *modifiers;
@@ -110,6 +122,7 @@ typedef struct ClassDeclNode {
     int attr_count;
     XrGenericParam **type_params;  // Generic type parameters
     int type_param_count;
+    XrWhereClause where;
     uint32_t symbol_id;  // Unique ID from analyzer; 0 = unresolved
     /* Monomorphization metadata (set by xa_mono_graph_pass) */
     bool is_monomorphized;             // true for cloned generic instances (e.g. Box$i64)
@@ -129,6 +142,7 @@ typedef struct ClassDeclNode {
 // their own constraints: `wrap<T: Hashable>(x: T) -> int`.
 typedef struct InterfaceMethodNode {
     char *name;
+    bool is_length_operator;  // written `operator len`; the name is an internal one
     XrParamNode **params;
     int param_count;
     XrTypeRef *return_type;
@@ -140,6 +154,7 @@ typedef struct InterfaceMethodNode {
     int attr_count;
     XrGenericParam **type_params;  // Method-local generic type parameters (with constraints)
     int type_param_count;
+    XrWhereClause where;
     XrNameSpan receiver_mode_span;
     XrParamMode receiver_mode;  // read or ref
     const XrFunctionModifiers *modifiers;
@@ -164,6 +179,7 @@ typedef struct InterfaceDeclNode {
     int property_count;
     XrGenericParam **type_params;  // Generic type parameters (e.g. `interface Iterable<T>`)
     int type_param_count;
+    XrWhereClause where;
     uint32_t symbol_id;  // Analyzer-assigned exact declaration ID
 } InterfaceDeclNode;
 
@@ -293,6 +309,7 @@ typedef struct EnumDeclNode {
     int attr_count;
     XrGenericParam **type_params; /* <T, E> generic type parameters */
     int type_param_count;
+    XrWhereClause where;
     XrTypeRef **interfaces; /* implements Foo, Bar */
     int interface_count;
     bool is_move_only; /* `move enum` */
@@ -341,7 +358,7 @@ typedef struct ImportStmtNode {
     ImportMember *members;  // Selective import member list
     int member_count;       // 0 means whole module import
     uint32_t symbol_id;     // Analyzer-assigned unique ID (whole-module import)
-    XrNameSpan alias_span;
+    XrNameSpan alias_span;       // Absent when the alias comes from the module name
     XrNameSpan module_name_span; // Final bare module-name token, absent for quoted paths
     XrNameSpan specifier_end;    // Position immediately after the raw specifier token
 } ImportStmtNode;
@@ -362,7 +379,8 @@ typedef struct ExportStmtNode {
 } ExportStmtNode;
 
 typedef struct GlobalAsmNode {
-    char *text;  // Decoded assembly template text.
+    char *text;          // Decoded assembly template text.
+    int fragment_count;  // Number of string literals that the source wrote for it.
 } GlobalAsmNode;
 
 #endif  // XAST_NODES_DECL_H

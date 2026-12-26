@@ -58,7 +58,7 @@ static XrCompileResourceStatus pipeline(const XrCompileResourceLimits *limits, X
     status = xr_compile_session_resource_status(session);
     if (status == XR_COMPILE_RESOURCE_OK) {
         CHECK(parsed == XR_PARSE_OK && program && program->as.program.owns_arena);
-        CHECK(program->leading_comments && program->as.program.count == 3);
+        CHECK(program->as.program.source && program->as.program.count == 3);
     } else {
         CHECK(!program && (parsed == XR_PARSE_MEMORY_LIMIT || parsed == XR_PARSE_OUT_OF_MEMORY));
         size_t calls_before_retry = attempt_count;
@@ -72,8 +72,7 @@ done:
     xr_compile_session_free(session);
     xr_compile_resources_release(resources);
     if (program) {
-        CHECK(program->leading_comments->length == 16);
-        CHECK(!memcmp(program->leading_comments->start, " retained trivia", 16));
+        CHECK(program->as.program.source != source && !strcmp(program->as.program.source, source));
         CHECK(program->as.program.statements[1]->type == AST_CONST_DECL);
         xr_program_destroy(program);
     }
@@ -710,6 +709,37 @@ static void this_ref_positions(void) {
     printf("parser real ref THIS marker spans: allocations=%zu full FI/held boundary/producer death/physical zero passed\n",sites);
 }
 
+/* A mistake in front of the first statement must not make the parser read that
+ * statement again and again. The memory limit ends a parser that does. */
+static void mistake_before_statement(void) {
+    static const struct { const char *text; unsigned mistakes; } cases[] = {
+        {"@\nfn f() {}\n", 1},
+        {"@ // note\nfn f() {}\n", 1},
+        {"@123\nfn f() {}\n", 1},
+        {"@\n  fn f() {}\n", 1},
+        {"`\nstruct S { x: i64 }\n", 1},
+        {"fn g() {}\n@\nfn f() {}\n", 1},
+        {"@\nfn f() {}\nvar x = = 2\n", 2},
+    };
+    const XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_FINITE, 1u << 20, true};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        reset();
+        XrCompileResources *resources = NULL;
+        XrCompilerSession *session = NULL;
+        AstNode *out = NULL;
+        OK(xr_compile_resources_new(&limits, &resources));
+        CHECK(xr_compile_session_new(resources, &session) == XR_COMPILE_RESOURCE_OK);
+        TriviaDiagnostics capture = {0};
+        XrParseDiagnostics diagnostics = {trivia_diagnostic, &capture, 0};
+        CHECK(xr_compile_parse_with_trivia(session, cases[i].text, "early.xr", &diagnostics, &out) == XR_PARSE_SYNTAX);
+        CHECK(!out && capture.count == cases[i].mistakes);
+        xr_compile_session_free(session);
+        xr_compile_resources_release(resources);
+        CHECK(!physical_live);
+    }
+    puts("mistake in front of a statement: reported once, parsing goes on PASS");
+}
+
 #include "parser_resources_collections.h"
 
 int main(void) {
@@ -718,6 +748,7 @@ int main(void) {
     this_positions();
     this_ref_positions();
     owning_trivia_diagnostics();
+    mistake_before_statement();
     faults();
     recoverable_and_rollback();
     scopes();

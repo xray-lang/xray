@@ -53,10 +53,10 @@ XrDestructurePattern *xr_parse_array_pattern(Parser *parser) {
 
         // Skip element: comma without identifier
         if (xr_parser_check(parser, TK_COMMA)) {
-            do {
-                elements[count++] = xr_pattern_skip(parser->compiler_session);
-                if (!xr_parser_healthy(parser)) return NULL;
-            } while (0);
+            XrDestructurePattern *hole = xr_pattern_skip(parser->compiler_session);
+            if (!xr_parser_healthy(parser)) return NULL;
+            hole->is_hole = true;
+            elements[count++] = hole;
             do {
                 xr_parser_advance(parser);
                 if (!xr_parser_healthy(parser)) return NULL;

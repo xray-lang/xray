@@ -99,7 +99,7 @@ void xr_compile_parser_close(Parser *parser) {
 }
 
 static XrParseStatus parser_init(Parser *output, XrCompilerSession *session, const char *source,
-                                 const char *source_file, XrArena *arena, bool trivia) {
+                                 const char *source_file, XrArena *arena) {
     XrCompileState *state = xr_compile_session_compile_state(session);
     if (!output || output->owner || !source || !xr_compiler_arena_matches_state(arena, state))
         return XR_PARSE_BAD_ARGUMENT;
@@ -118,7 +118,7 @@ static XrParseStatus parser_init(Parser *output, XrCompilerSession *session, con
         return parse_resource_status(state);
     local.type_scope = xr_parser_type_scope_new(&local, NULL);
     if (local.type_scope &&
-        xr_compile_scanner_open_source(&local.scanner, state, arena, source, trivia,xr_compile_session_request(session)) == XR_COMPILE_RESOURCE_OK &&
+        xr_compile_scanner_open_source(&local.scanner, state, arena, source, false,xr_compile_session_request(session)) == XR_COMPILE_RESOURCE_OK &&
         xr_compile_state_copy(state, output, &local, sizeof(local)) == XR_COMPILE_RESOURCE_OK)
         return XR_PARSE_OK;
     xr_compile_parser_close(&local);
@@ -127,7 +127,7 @@ static XrParseStatus parser_init(Parser *output, XrCompilerSession *session, con
 
 XrParseStatus xr_compile_parser_open(Parser *parser, XrCompilerSession *session, const char *source,
                               const char *source_file, XrArena *arena) {
-    return parser_init(parser, session, source, source_file, arena, false);
+    return parser_init(parser, session, source, source_file, arena);
 }
 
 static bool starts_top_level(const Token *token) {
@@ -145,13 +145,16 @@ static void parser_leave_failed(Parser *parser, const Parser *begin) {
     *parser = *begin;
     parser->error_count = errors;
     parser->had_error = parser->panic_mode = 1;
-    while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_EOF) &&
-           (parser->current.line <= line || !starts_top_level(&parser->current)))
+    /* An error can lie in front of the statement. Leave its first token anyway,
+     * or the same statement would be read again without end. */
+    do {
         xr_parser_advance(parser);
+    } while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_EOF) &&
+             (parser->current.line <= line || !starts_top_level(&parser->current)));
     parser->panic_mode = 0;
 }
 
-static AstNode *parse_body(Parser *parser, bool expression, bool trivia) {
+static AstNode *parse_body(Parser *parser, bool expression) {
     if (!xr_parser_healthy(parser)) return NULL;
     AstNode *program = xr_ast_program(parser->compiler_session);
     if (!program) return NULL;
@@ -167,10 +170,6 @@ static AstNode *parse_body(Parser *parser, bool expression, bool trivia) {
         xr_ast_program_add(parser->compiler_session, program, value);
         return xr_parser_healthy(parser) ? program : NULL;
     }
-    if (trivia) {
-        program->leading_comments = parser->current.leading_trivia;
-        parser->current.leading_trivia = NULL;
-    }
     while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_EOF)) {
         if (parser->max_errors > 0 && parser->error_count >= parser->max_errors) break;
         if(xr_compile_session_poll(parser->compiler_session)!=XR_COMPILE_RESOURCE_OK)return NULL;
@@ -178,14 +177,13 @@ static AstNode *parse_body(Parser *parser, bool expression, bool trivia) {
             xr_parser_synchronize(parser);
             if (!xr_parser_healthy(parser) || xr_parser_check(parser, TK_EOF)) break;
         }
+        /* What was reported on the way to this statement is not its error. */
+        parser->failed_line = 0;
         const Parser begin = *parser;
         int line = parser->current.line;
         const char *start = parser->current.start;
-        XrTrivia *leading = trivia ? parser->current.leading_trivia : NULL;
-        if (trivia) parser->current.leading_trivia = NULL;
         AstNode *declaration = xr_parse_declaration(parser);
         if (!xr_parser_healthy(parser)) return NULL;
-        if (declaration && leading) declaration->leading_comments = leading;
         if (xr_parser_check(parser, TK_SEMICOLON)) xr_parser_advance(parser);
         else if (!xr_parser_check(parser, TK_EOF) && parser->current.line == line &&
                  parser->current.type != TK_QUESTION && parser->current.type != TK_COLON) {
@@ -197,13 +195,7 @@ static AstNode *parse_body(Parser *parser, bool expression, bool trivia) {
             parser_leave_failed(parser, &begin);
             continue;
         }
-        if (declaration) {
-            if (trivia && parser->previous.trailing_trivia) {
-                declaration->trailing_comments = parser->previous.trailing_trivia;
-                parser->previous.trailing_trivia = NULL;
-            }
-            xr_ast_program_add(parser->compiler_session, program, declaration);
-        }
+        if (declaration) xr_ast_program_add(parser->compiler_session, program, declaration);
         /* Recovery can stop at the previous closing brace without consuming
          * the rejected declaration. Make progress even with unlimited errors. */
         if (parser->current.start == start && !xr_parser_check(parser, TK_EOF))
@@ -213,7 +205,7 @@ static AstNode *parse_body(Parser *parser, bool expression, bool trivia) {
 }
 
 static XrParseStatus parse_owned(XrCompilerSession *session, const char *source,
-                                  const char *file, bool observed, bool trivia,
+                                  const char *file, bool observed, bool keep_source,
                                   bool expression, const XrParseDiagnostics *diagnostics, AstNode **output) {
     if (!session || !source || !output || *output ||
         (diagnostics && diagnostics->max_errors < 0)) return XR_PARSE_BAD_ARGUMENT;
@@ -234,17 +226,21 @@ static XrParseStatus parse_owned(XrCompilerSession *session, const char *source,
         goto failure;
     }
     Parser parser = {0};
-    status = parser_init(&parser, session, source, file, arena, trivia);
+    status = parser_init(&parser, session, source, file, arena);
     if (status != XR_PARSE_OK) goto failure;
     parser.expr_value_observed = observed;
     parser.max_errors = diagnostics ? diagnostics->max_errors : 20;
     if (diagnostics)
         xr_parser_set_error_callback(&parser, diagnostics->callback, diagnostics->user_data, diagnostics->max_errors);
     parser.one_error_each = !expression;
-    AstNode *program = parse_body(&parser, expression, trivia);
+    AstNode *program = parse_body(&parser, expression);
+    if (program && keep_source && xr_parser_healthy(&parser)) {
+        program->as.program.source = xr_arena_strndup(arena, source, (size_t) (parser.scanner.end - source));
+        (void) xr_compiler_arena_capture_status(arena, state);
+    }
     status = xr_compile_parser_status(&parser);
     if (status == XR_PARSE_OK && !program) status = XR_PARSE_SYNTAX;
-    if (status == XR_PARSE_SYNTAX && !trivia && !expression && parser.error_count &&
+    if (status == XR_PARSE_SYNTAX && !keep_source && !expression && parser.error_count &&
         (!diagnostics || !diagnostics->callback))
         xr_parser_diagnostic_summary(&parser);
     status = xr_compile_parser_status(&parser);
@@ -298,7 +294,7 @@ XrParseStatus xr_compile_parse_expression_string(XrCompilerSession *session, con
 XrParseStatus xr_compile_parse_recoverable(Parser *parser, AstNode **output) {
     if (!parser || !output || *output || !parser->owner || parser->owner->closed)
         return XR_PARSE_BAD_ARGUMENT;
-    AstNode *program = parse_body(parser, false, parser->scanner.collect_trivia);
+    AstNode *program = parse_body(parser, false);
     xr_compile_parser_close(parser);
     XrParseStatus status = xr_compile_parser_status(parser);
     if (status != XR_PARSE_OK && status != XR_PARSE_SYNTAX) return status;

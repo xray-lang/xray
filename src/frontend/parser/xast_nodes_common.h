@@ -99,6 +99,24 @@ typedef struct FixedBytesLiteralNode {
     XrLiteralSourceForm source_form;
 } FixedBytesLiteralNode;
 
+/* Words that the grammar takes in any order, as the source wrote them. Each
+ * word is a flag of one owner, kept as the number of its bit plus one in four
+ * bits. The first word has the lowest four bits, and zero ends the list. */
+typedef uint32_t XrWordOrder;
+
+static inline void xr_word_order_add(XrWordOrder *order, uint32_t flag) {
+    unsigned code = 1, shift = 0;
+    for (; flag > 1; flag >>= 1) ++code;
+    while (shift < 28 && *order >> shift) shift += 4;
+    *order |= (uint32_t) code << shift;
+}
+/* Takes the first word from `order` and returns its flag, or zero at the end. */
+static inline uint32_t xr_word_order_take(XrWordOrder *order) {
+    unsigned code = *order & 15u;
+    *order >>= 4;
+    return code ? 1u << (code - 1) : 0;
+}
+
 // Public attribute node.
 typedef struct XrAttribute {
     AttributeKind kind;
@@ -112,6 +130,8 @@ typedef struct XrAttribute {
     uint32_t panic_code;
     // XrNativeEntryFlags of @native; 0 otherwise.
     uint32_t native_flags;
+    // The words of derive_flags or native_flags as the source wrote them.
+    XrWordOrder order;
     // The type arguments that @by_type implements a function for.
     XrTypeRef **types;
     int type_count, type_capacity;
@@ -120,6 +140,7 @@ typedef struct XrAttribute {
 // Destructuring pattern structure (flat only, no nesting)
 typedef struct XrDestructurePattern {
     PatternType type;
+    bool is_hole;    /* PATTERN_SKIP: nothing was written, as in `[a, , b]` */
 
     union {
         struct {
@@ -151,6 +172,9 @@ typedef struct ProgramNode {
     int capacity;
     struct XrArena *arena;
     bool owns_arena;
+    /* The text that was parsed, kept in the arena for tools that write source
+     * again; the tree itself has no comments. NULL in an ordinary compilation. */
+    const char *source;
 } ProgramNode;
 
 // Block node

@@ -22,10 +22,32 @@
 #include "../../shared/xr_derive_flags.h"
 #include <string.h>
 
+static const char *native_word(uint32_t flag) {
+    switch (flag) {
+        case XR_NATIVE_ENTRY_CTFE: return "ctfe";
+        case XR_NATIVE_ENTRY_COUNTS_VALUES: return "counts_values";
+        case XR_NATIVE_ENTRY_SUSPENDS: return "suspends";
+        case XR_NATIVE_ENTRY_TARGET: return "target";
+        case XR_NATIVE_ENTRY_MAIN: return "main";
+        case XR_NATIVE_ENTRY_UNIMPLEMENTED: return "unimplemented";
+        case XR_NATIVE_ENTRY_BUILTIN: return "builtin";
+        default: return NULL;
+    }
+}
+static const char *derive_word(uint32_t flag) {
+    switch (flag) {
+        case XR_DERIVE_INSPECT: return "Inspect";
+        case XR_DERIVE_JSON: return "JSON";
+        case XR_DERIVE_EQ: return "Eq";
+        case XR_DERIVE_HASH: return "Hash";
+        case XR_DERIVE_CLONE: return "Clone";
+        default: return NULL;
+    }
+}
+
 static void xfmt_emit_attribute(XrFmtContext *ctx, const XrAttribute *attr) {
-    if (!xfmt_healthy(ctx)) return;
-    if (!ctx || !attr)
-        return;
+    if (!xfmt_healthy(ctx) || !attr) return;
+    XrWordOrder order = attr->order;
     switch (attr->kind) {
         case ATTR_TEST:
             xfmt_write_str(ctx, "@test");
@@ -34,10 +56,10 @@ static void xfmt_emit_attribute(XrFmtContext *ctx, const XrAttribute *attr) {
             xfmt_write_str(ctx, "@test(skip)");
             break;
         case ATTR_TEST_TIMEOUT:
-            xfmt_write_fmt(ctx, "@test(timeout: %d)", attr->timeout);
-            break;
         case ATTR_TEST_PANICS:
-            xfmt_write_fmt(ctx, "@test(panics: \"E%04u\")", (unsigned)attr->panic_code);
+            xfmt_write_str(ctx, attr->kind == ATTR_TEST_TIMEOUT ? "@test(timeout: " : "@test(panics: ");
+            xfmt_emit_literal(ctx);
+            xfmt_write_char(ctx, ')');
             break;
         case ATTR_BEFORE_EACH:
         case ATTR_AFTER_EACH:
@@ -54,20 +76,17 @@ static void xfmt_emit_attribute(XrFmtContext *ctx, const XrAttribute *attr) {
             xfmt_write_str(ctx, "@deprecated");
             if (attr->str_arg) {
                 xfmt_write_char(ctx, '(');
-                xfmt_emit_escaped_inline_string(ctx, attr->str_arg, (int) xfmt_length(ctx, attr->str_arg));
+                xfmt_emit_literal(ctx);
                 xfmt_write_char(ctx, ')');
             }
             break;
         case ATTR_NATIVE:
             xfmt_write_str(ctx, "@native(");
-            xfmt_emit_escaped_inline_string(ctx, attr->str_arg, (int) xfmt_length(ctx, attr->str_arg));
-            if (attr->native_flags & XR_NATIVE_ENTRY_CTFE) xfmt_write_str(ctx, ", ctfe");
-            if (attr->native_flags & XR_NATIVE_ENTRY_COUNTS_VALUES) xfmt_write_str(ctx, ", counts_values");
-            if (attr->native_flags & XR_NATIVE_ENTRY_SUSPENDS) xfmt_write_str(ctx, ", suspends");
-            if (attr->native_flags & XR_NATIVE_ENTRY_TARGET) xfmt_write_str(ctx, ", target");
-            if (attr->native_flags & XR_NATIVE_ENTRY_MAIN) xfmt_write_str(ctx, ", main");
-            if (attr->native_flags & XR_NATIVE_ENTRY_UNIMPLEMENTED) xfmt_write_str(ctx, ", unimplemented");
-            if (attr->native_flags & XR_NATIVE_ENTRY_BUILTIN) xfmt_write_str(ctx, ", builtin");
+            xfmt_emit_literal(ctx);
+            for (uint32_t flag; (flag = xr_word_order_take(&order)) != 0;) {
+                xfmt_write_str(ctx, ", ");
+                xfmt_write_str(ctx, native_word(flag));
+            }
             xfmt_write_char(ctx, ')');
             break;
         case ATTR_BY_TYPE:
@@ -81,62 +100,39 @@ static void xfmt_emit_attribute(XrFmtContext *ctx, const XrAttribute *attr) {
             }
             xfmt_write_char(ctx, ')');
             break;
-        case ATTR_DERIVE: {
-            bool first = true;
+        case ATTR_DERIVE:
             xfmt_write_str(ctx, "@derive(");
-            if (attr->derive_flags & XR_DERIVE_INSPECT) {
-                xfmt_write_str(ctx, "Inspect");
-                first = false;
-            }
-            if (attr->derive_flags & XR_DERIVE_JSON) {
-                if (!first)
-                    xfmt_write_str(ctx, ", ");
-                xfmt_write_str(ctx, "JSON");
-                first = false;
-            }
-            if (attr->derive_flags & XR_DERIVE_EQ) {
-                if (!first)
-                    xfmt_write_str(ctx, ", ");
-                xfmt_write_str(ctx, "Eq");
-                first = false;
-            }
-            if (attr->derive_flags & XR_DERIVE_HASH) {
-                if (!first)
-                    xfmt_write_str(ctx, ", ");
-                xfmt_write_str(ctx, "Hash");
-                first = false;
-            }
-            if (attr->derive_flags & XR_DERIVE_CLONE) {
-                if (!first)
-                    xfmt_write_str(ctx, ", ");
-                xfmt_write_str(ctx, "Clone");
+            for (uint32_t flag; (flag = xr_word_order_take(&order)) != 0;) {
+                xfmt_write_str(ctx, derive_word(flag));
+                if (order) xfmt_write_str(ctx, ", ");
             }
             xfmt_write_char(ctx, ')');
             break;
-        }
         default:
             break;
     }
 }
 
-static void xfmt_emit_method_conditions(XrFmtContext *ctx, const MethodDeclNode *method) {
-    if (!xfmt_healthy(ctx)) return;
-    for (int i = 0; xfmt_healthy(ctx) && (i < method->condition_count); ++i) {
-        const XrGenericParam *condition = method->conditions[i];
-        xfmt_write_str(ctx, i ? ", " : " where ");
-        xfmt_write_str(ctx, condition->name); xfmt_write_str(ctx, ": ");
-        for (int c = 0; xfmt_healthy(ctx) && (c < condition->constraint_count); ++c) {
-            if (c) xfmt_write_str(ctx, " & ");
-            xfmt_emit_type(ctx, condition->constraints[c]);
-        }
-    }
-}
 static void xfmt_emit_attributes(XrFmtContext *ctx, XrAttribute **attrs, int count) {
     if (!xfmt_healthy(ctx)) return;
     for (int i = 0; xfmt_healthy(ctx) && (i < count); i++) {
         xfmt_write_indent(ctx);
         xfmt_emit_attribute(ctx, attrs[i]);
         xfmt_write_newline(ctx);
+    }
+}
+
+XR_FUNC void xfmt_emit_binding(XrFmtContext *ctx, const VarDeclNode *decl) {
+    if (!xfmt_healthy(ctx)) return;
+    xfmt_write_str(ctx, decl->is_const ? "const " : "var ");
+    xfmt_write_str(ctx, decl->name);
+    if (decl->type_annotation) {
+        xfmt_write_str(ctx, ": ");
+        xfmt_emit_type(ctx, decl->type_annotation);
+    }
+    if (decl->initializer) {
+        xfmt_write_str(ctx, decl->borrows ? " = ref " : " = ");
+        xfmt_emit_expression(ctx, decl->initializer);
     }
 }
 
@@ -149,17 +145,7 @@ XR_FUNC void xfmt_emit_var_decl(XrFmtContext *ctx, AstNode *node) {
     if (node->is_exported)
         xfmt_write_str(ctx, "export ");
 
-    xfmt_write_str(ctx, decl->is_const ? "const " : "var ");
-    xfmt_write_str(ctx, decl->name);
-
-    if (decl->type_annotation) {
-        xfmt_write_str(ctx, ": ");
-        xfmt_emit_type(ctx, decl->type_annotation);
-    }
-    if (decl->initializer) {
-        xfmt_write_str(ctx, decl->borrows ? " = ref " : " = ");
-        xfmt_emit_expression(ctx, decl->initializer);
-    }
+    xfmt_emit_binding(ctx, decl);
     xfmt_write_newline(ctx);
 }
 
@@ -181,11 +167,12 @@ XR_FUNC void xfmt_emit_param(XrFmtContext *ctx, const XrParamNode *param) {
         return;
     if (param->is_rest)
         xfmt_write_str(ctx, "...");
-    if (param->pattern)
-        xfmt_emit_pattern(ctx, param->pattern);
+    if (param->written_pattern)
+        xfmt_emit_pattern(ctx, param->written_pattern);
     else
         xfmt_write_str(ctx, param->name);
-    xfmt_emit_param_annotation(ctx, param->passing_mode, param->type);
+    if (!param->type_from_default)
+        xfmt_emit_param_annotation(ctx, param->passing_mode, param->type);
     if (param->default_value) {
         xfmt_write_str(ctx, " = ");
         xfmt_emit_expression(ctx, param->default_value);
@@ -214,52 +201,48 @@ static void xfmt_emit_borrow_origins(XrFmtContext *ctx, XrBorrowOriginSyntaxStat
 static bool xfmt_emit_function_modifiers(XrFmtContext *ctx, const XrFunctionModifiers *modifiers) {
     if (!modifiers) return false;
     if (xr_function_is_unsafe(modifiers)) {
-        xfmt_write_str(ctx, "unsafe");
-        xfmt_write_inline_block_comments(ctx, modifiers->unsafe.comments);
-        xfmt_write_char(ctx, ' ');
+        xfmt_write_str(ctx, "unsafe ");
     }
     if (xr_function_is_nosuspend(modifiers)) {
-        xfmt_write_str(ctx, "nosuspend");
-        xfmt_write_inline_block_comments(ctx, modifiers->nosuspend.comments);
-        xfmt_write_char(ctx, ' ');
+        xfmt_write_str(ctx, "nosuspend ");
     }
     xfmt_write_str(ctx, "fn ");
     return true;
 }
 
+static void emit_extern_qualifiers(XrFmtContext *ctx, const FunctionDeclNode *fn, bool behind) {
+    XrWordOrder order = fn->extern_order;
+    for (uint32_t flag; (flag = xr_word_order_take(&order)) != 0;) {
+        const char *word = NULL;
+        if (flag == XR_EXTERN_REENTERS || flag == XR_EXTERN_BLOCKS) {
+            if (behind) word = flag == XR_EXTERN_BLOCKS ? " blocks" : " reenters";
+        } else if (!behind) {
+            word = flag == XR_EXTERN_MAIN ? "main " : flag == XR_EXTERN_PINNED ? "pinned " : "safe ";
+        }
+        xfmt_write_str(ctx, word);
+    }
+}
+
 XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node) {
     if (!xfmt_healthy(ctx)) return;
     FunctionDeclNode *fn = &node->as.function_decl;
-    if (fn->is_extern && !fn->native) {
-        xfmt_write_indent(ctx);
-        if (fn->extern_flags & XR_EXTERN_UNSAFE_BLOCK) xfmt_write_str(ctx, "unsafe ");
-        xfmt_write_str(ctx, "extern ");
-        const char *abi = fn->extern_abi ? fn->extern_abi : "C";
-        xfmt_emit_escaped_inline_string(ctx, abi, (int) xfmt_length(ctx, abi));
-        xfmt_write_str(ctx, " {");
-        xfmt_write_newline(ctx);
-        ctx->indent_level++;
-        xfmt_emit_attributes(ctx, fn->attributes, fn->attr_count);
-    } else {
-        xfmt_emit_attributes(ctx, fn->attributes, fn->attr_count);
-    }
+    xfmt_emit_attributes(ctx, fn->attributes, fn->attr_count);
     xfmt_write_indent(ctx);
 
     if (node->is_exported)
         xfmt_write_str(ctx, "export ");
-
-    if (fn->extern_flags & XR_EXTERN_MAIN) xfmt_write_str(ctx, "main ");
-    if (fn->extern_flags & XR_EXTERN_PINNED) xfmt_write_str(ctx, "pinned ");
-    if (fn->extern_flags & XR_EXTERN_SAFE) xfmt_write_str(ctx, "safe ");
+    emit_extern_qualifiers(ctx, fn, false);
     if (!xfmt_emit_function_modifiers(ctx, fn->modifiers)) xfmt_write_str(ctx, "fn ");
     xfmt_write_str(ctx, fn->name);
     xfmt_emit_generic_params(ctx, fn->type_params, fn->type_param_count);
 
+    int pattern_count = 0;
     xfmt_write_char(ctx, '(');
     for (int i = 0; xfmt_healthy(ctx) && (i < fn->param_count); i++) {
         if (i > 0)
             xfmt_write_str(ctx, ", ");
         xfmt_emit_param(ctx, fn->params[i]);
+        pattern_count += fn->params[i]->written_pattern != NULL;
     }
     xfmt_write_char(ctx, ')');
 
@@ -270,29 +253,155 @@ XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node) {
         xfmt_emit_borrow_origins(ctx, fn->borrow_origin_syntax, fn->borrow_origins,
                                  fn->borrow_origin_count);
     }
-
-    if (fn->extern_flags & XR_EXTERN_REENTERS) xfmt_write_str(ctx, " reenters");
-    if (fn->extern_flags & XR_EXTERN_BLOCKS) xfmt_write_str(ctx, " blocks");
+    xfmt_emit_where(ctx, fn->where.items, fn->where.count);
+    emit_extern_qualifiers(ctx, fn, true);
     if (fn->body) {
+        /* The body begins with one binding for each pattern of a parameter. */
+        AstNode body = *fn->body;
+        XR_CHECK(body.type == AST_BLOCK && body.as.block.count >= pattern_count,
+                 "a function body with the bindings of its parameters");
+        if (pattern_count) body.as.block.statements += pattern_count;
+        body.as.block.count -= pattern_count;
         xfmt_write_space(ctx);
-        xfmt_emit_block(ctx, fn->body);
+        xfmt_emit_block(ctx, &body);
     }
     xfmt_write_newline(ctx);
-    if (fn->is_extern && !fn->native) {
-        ctx->indent_level--;
-        xfmt_write_indent(ctx);
-        xfmt_write_char(ctx, '}');
+}
+
+XR_FUNC int xfmt_emit_extern_block(XrFmtContext *ctx, AstNode *const *statements, int count) {
+    int written = 0;
+    xfmt_write_indent(ctx);
+    if (statements[0]->as.function_decl.extern_flags & XR_EXTERN_UNSAFE_BLOCK) xfmt_write_str(ctx, "unsafe ");
+    xfmt_write_str(ctx, "extern ");
+    xfmt_emit_literal(ctx);
+    xfmt_write_str(ctx, " {");
+    xfmt_write_newline(ctx);
+    ctx->indent_level++;
+    do {
+        xfmt_emit_function_decl(ctx, statements[written++]);
+    } while (written < count && statements[written]->type == AST_FUNCTION_DECL &&
+             statements[written]->as.function_decl.shares_extern_block);
+    ctx->indent_level--;
+    xfmt_write_indent(ctx);
+    xfmt_write_char(ctx, '}');
+    xfmt_write_newline(ctx);
+    return written;
+}
+
+/* Width of the modifiers and the name in front of the `:` of a field. */
+static int field_prefix_width(XrFmtContext *ctx, const FieldDeclNode *field) {
+    int width = (int) xfmt_length(ctx, field->name);
+    if (field->is_private)
+        width += 8;  // "private "
+    if (field->is_protected)
+        width += 10;  // "protected "
+    if (field->is_static)
+        width += 7;  // "static "
+    if (field->is_const)
+        width += 6;  // "const "
+    if (field->is_weak)
+        width += 5;  // "weak "
+    return width;
+}
+
+/* `align_width` is the column of the `:` when the fields are aligned, or 0. */
+static void emit_field(XrFmtContext *ctx, const FieldDeclNode *f, int align_width) {
+    if (!xfmt_healthy(ctx)) return;
+    xfmt_write_indent(ctx);
+    if (f->is_private)
+        xfmt_write_str(ctx, "private ");
+    if (f->is_protected)
+        xfmt_write_str(ctx, "protected ");
+    if (f->is_static)
+        xfmt_write_str(ctx, "static ");
+    if (f->is_const)
+        xfmt_write_str(ctx, "const ");
+    if (f->is_weak)
+        xfmt_write_str(ctx, "weak ");
+    xfmt_write_str(ctx, f->name);
+    if (f->field_type) {
+        for (int pad = field_prefix_width(ctx, f); xfmt_healthy(ctx) && pad < align_width; pad++)
+            xfmt_write_char(ctx, ' ');
+        xfmt_write_str(ctx, ": ");
+        if (f->is_flexible)
+            xfmt_write_str(ctx, "flex ");
+        xfmt_emit_type(ctx, f->field_type);
+    }
+    if (f->initializer) {
+        xfmt_write_str(ctx, " = ");
+        xfmt_emit_expression(ctx, f->initializer);
+    }
+    xfmt_write_newline(ctx);
+}
+
+static void emit_method_name(XrFmtContext *ctx, const MethodDeclNode *m) {
+    if (m->is_constructor || m->is_static_constructor) {
+        xfmt_write_str(ctx, XR_INIT_MEMBER_NAME);
+    } else if (m->is_operator && m->op_type == OPTYPE_LEN) {
+        /* `operator len` is stored as `__operator_len` to keep the named
+         * operator out of the ordinary member namespace; op_type carries
+         * the spelling the source used. */
+        xfmt_write_str(ctx, "operator len");
+    } else if (m->is_operator) {
+        xfmt_write_str(ctx, "operator");
+        xfmt_write_str(ctx, m->name);
+    } else {
+        xfmt_write_str(ctx, m->name);
+    }
+}
+
+static void emit_method(XrFmtContext *ctx, const MethodDeclNode *m) {
+    if (!xfmt_healthy(ctx)) return;
+    xfmt_emit_attributes(ctx, m->attributes, m->attr_count);
+    xfmt_write_indent(ctx);
+    if (m->is_private)
+        xfmt_write_str(ctx, "private ");
+    if (m->is_protected)
+        xfmt_write_str(ctx, "protected ");
+    if (m->is_override)
+        xfmt_write_str(ctx, "override ");
+    if (m->is_static)
+        xfmt_write_str(ctx, "static ");
+    else if (!m->is_constructor && m->receiver_mode == XR_PARAM_REF)
+        xfmt_write_str(ctx, "ref ");
+    xfmt_emit_function_modifiers(ctx, m->modifiers);
+    emit_method_name(ctx, m);
+    xfmt_emit_generic_params(ctx, m->type_params, m->type_param_count);
+
+    xfmt_write_char(ctx, '(');
+    for (int j = 0; xfmt_healthy(ctx) && (j < m->param_count); j++) {
+        if (j > 0)
+            xfmt_write_str(ctx, ", ");
+        xfmt_emit_param(ctx, m->params[j]);
+    }
+    xfmt_write_char(ctx, ')');
+
+    xfmt_emit_throws_clause(ctx, &m->throws_clause);
+    if (m->return_type) {
+        xfmt_write_str(ctx, " -> ");
+        xfmt_emit_type(ctx, m->return_type);
+        xfmt_emit_borrow_origins(ctx, m->borrow_origin_syntax, m->borrow_origins,
+                                 m->borrow_origin_count);
+    }
+
+    xfmt_emit_where(ctx, m->conditions, m->condition_count);
+    if (m->body) {
+        xfmt_write_space(ctx);
+        xfmt_emit_block(ctx, m->body);
         xfmt_write_newline(ctx);
     }
 }
 
-XR_FUNC void xfmt_emit_class_decl(XrFmtContext *ctx, AstNode *node) {
-    if (!xfmt_healthy(ctx)) return;
-    bool is_struct = node && node->type == AST_STRUCT_DECL;
-    bool is_union = node && node->type == AST_UNION_DECL;
-    ClassDeclNode *cls = is_union    ? &node->as.union_decl
-                         : is_struct ? &node->as.struct_decl
-                                     : &node->as.class_decl;
+static void emit_type_list(XrFmtContext *ctx, const char *word, XrTypeRef **types, int count) {
+    for (int i = 0; xfmt_healthy(ctx) && i < count; i++) {
+        xfmt_write_str(ctx, i > 0 ? ", " : word);
+        xfmt_emit_type(ctx, types[i]);
+    }
+}
+
+static void emit_class_header(XrFmtContext *ctx, const AstNode *node, const ClassDeclNode *cls) {
+    bool is_struct = node->type == AST_STRUCT_DECL;
+    bool is_union = node->type == AST_UNION_DECL;
     xfmt_emit_attributes(ctx, cls->attributes, cls->attr_count);
     xfmt_write_indent(ctx);
 
@@ -308,8 +417,11 @@ XR_FUNC void xfmt_emit_class_decl(XrFmtContext *ctx, AstNode *node) {
     xfmt_write_str(ctx, cls->name);
     if (!is_union)
         xfmt_emit_generic_params(ctx, cls->type_params, cls->type_param_count);
-    if ((is_struct || is_union) && cls->explicit_align != 0)
-        xfmt_write_fmt(ctx, " align(%u)", (unsigned) cls->explicit_align);
+    if ((is_struct || is_union) && cls->explicit_align != 0) {
+        xfmt_write_str(ctx, " align(");
+        xfmt_emit_literal(ctx);
+        xfmt_write_char(ctx, ')');
+    }
 
     if (!is_struct && !is_union && cls->super_name) {
         xfmt_write_str(ctx, " extends ");
@@ -320,273 +432,55 @@ XR_FUNC void xfmt_emit_class_decl(XrFmtContext *ctx, AstNode *node) {
         xfmt_write_str(ctx, cls->super_name);
     }
 
-    if (!is_union && cls->interface_count > 0) {
-        xfmt_write_str(ctx, " implements ");
-        for (int i = 0; xfmt_healthy(ctx) && (i < cls->interface_count); i++) {
-            if (i > 0)
-                xfmt_write_str(ctx, ", ");
-            xfmt_emit_type(ctx, cls->interfaces[i]);
-        }
-    }
-
+    if (!is_union)
+        emit_type_list(ctx, " implements ", cls->interfaces, cls->interface_count);
+    xfmt_emit_where(ctx, cls->where.items, cls->where.count);
     xfmt_write_str(ctx, " {");
     xfmt_write_newline(ctx);
+}
+
+static bool stands_before(const AstNode *a, const AstNode *b) {
+    return a->line != b->line ? a->line < b->line : a->column < b->column;
+}
+
+XR_FUNC void xfmt_emit_class_decl(XrFmtContext *ctx, AstNode *node) {
+    if (!xfmt_healthy(ctx)) return;
+    XR_CHECK(node, "a declaration to format");
+    ClassDeclNode *cls = node->type == AST_UNION_DECL    ? &node->as.union_decl
+                         : node->type == AST_STRUCT_DECL ? &node->as.struct_decl
+                                                         : &node->as.class_decl;
+    emit_class_header(ctx, node, cls);
     ctx->indent_level++;
 
-    // When alignment is enabled, compute the widest `(private )?(static )?name`
-    // prefix across fields that carry a `: type` annotation; the `:` of every
-    // such field then lands at the same column. Fields without a type are
-    // not aligned (no `:` to align), so they don't participate.
-    int max_field_prefix = 0;
-    bool align_fields = ctx->config && ctx->config->align_struct_fields && cls->field_count > 1;
-    if (align_fields) {
+    // When alignment is enabled, the `:` of every field with a type lands at
+    // the same column. Fields without a type have no `:` and do not take part.
+    int align_width = 0;
+    if (ctx->config && ctx->config->align_struct_fields && cls->field_count > 1) {
         for (int i = 0; xfmt_healthy(ctx) && (i < cls->field_count); i++) {
             FieldDeclNode *f = &cls->fields[i]->as.field_decl;
-            if (!f->field_type)
-                continue;
-            int w = (int) xfmt_length(ctx, f->name);
-            if (f->is_private)
-                w += 8;  // "private "
-            if (f->is_static)
-                w += 7;  // "static "
-            if (w > max_field_prefix)
-                max_field_prefix = w;
+            int width = f->field_type ? field_prefix_width(ctx, f) : 0;
+            if (width > align_width)
+                align_width = width;
         }
     }
 
-    // Fields
-    for (int i = 0; xfmt_healthy(ctx) && (i < cls->field_count); i++) {
-        AstNode *field = cls->fields[i];
-        FieldDeclNode *f = &field->as.field_decl;
-
-        if (field->leading_comments)
-            xfmt_write_leading_comments(ctx, field->leading_comments);
-        xfmt_write_indent(ctx);
-        if (f->is_private)
-            xfmt_write_str(ctx, "private ");
-        if (f->is_protected)
-            xfmt_write_str(ctx, "protected ");
-        if (f->is_static)
-            xfmt_write_str(ctx, "static ");
-        if (f->is_const)
-            xfmt_write_str(ctx, "const ");
-        xfmt_write_str(ctx, f->name);
-        if (f->field_type) {
-            if (align_fields) {
-                int prefix = (int) xfmt_length(ctx, f->name);
-                if (f->is_private)
-                    prefix += 8;
-                if (f->is_static)
-                    prefix += 7;
-                int pad = max_field_prefix - prefix;
-                for (int j = 0; xfmt_healthy(ctx) && (j < pad); j++)
-                    xfmt_write_char(ctx, ' ');
-            }
-            xfmt_write_str(ctx, ": ");
-            if (f->is_flexible)
-                xfmt_write_str(ctx, "flex ");
-            xfmt_emit_type(ctx, f->field_type);
-        }
-        if (f->initializer) {
-            xfmt_write_str(ctx, " = ");
-            xfmt_emit_expression(ctx, f->initializer);
-        }
-        xfmt_write_newline(ctx);
-        if (field->trailing_comments)
-            xfmt_write_trailing_comment(ctx, field->trailing_comments);
-    }
-
-    if (!is_union && cls->field_count > 0 && cls->method_count > 0) {
-        xfmt_write_newline(ctx);
-    }
-
-    // Methods — getter/setter pairs are emitted as property accessor syntax:
-    //   propname: type { fn() { ... } fn(v: type) { ... } }
-    for (int i = 0; xfmt_healthy(ctx) && (!is_union && i < cls->method_count); i++) {
-        AstNode *method = cls->methods[i];
-        MethodDeclNode *m = &method->as.method_decl;
-
-        if (method->leading_comments)
-            xfmt_write_leading_comments(ctx, method->leading_comments);
-
-        // Property accessor: emit getter/setter pair in fn() block syntax
-        if (m->is_getter || m->is_setter) {
-            // Extract base property name (strip "get:" or "set:" prefix)
-            const char *prop_name = m->name;
-            if (prop_name &&
-                (strncmp(prop_name, "get:", 4) == 0 || strncmp(prop_name, "set:", 4) == 0)) {
-                prop_name = prop_name + 4;
-            }
-
-            if (!prop_name) {
-                continue;  // Skip if property name is NULL
-            }
-
-            // Find the matching setter (if we are the getter) or skip if
-            // we already emitted this property from a preceding getter
-            MethodDeclNode *getter = m->is_getter ? m : NULL;
-            MethodDeclNode *setter = m->is_setter ? m : NULL;
-            int pair_idx = -1;
-
-            for (int j = i + 1; xfmt_healthy(ctx) && (j < cls->method_count); j++) {
-                MethodDeclNode *other = &cls->methods[j]->as.method_decl;
-                if ((other->is_getter || other->is_setter) && other->name) {
-                    const char *oname = other->name;
-                    if (strncmp(oname, "get:", 4) == 0 || strncmp(oname, "set:", 4) == 0)
-                        oname = oname + 4;
-                    if (oname && xfmt_compare(ctx, oname, prop_name) == 0) {
-                        if (other->is_getter)
-                            getter = other;
-                        if (other->is_setter)
-                            setter = other;
-                        pair_idx = j;
-                        break;
-                    }
-                }
-            }
-
-            // If this is a setter and its getter already emitted it, skip
-            if (m->is_setter && i > 0) {
-                int already_emitted = 0;
-                for (int j = 0; xfmt_healthy(ctx) && (j < i); j++) {
-                    MethodDeclNode *prev = &cls->methods[j]->as.method_decl;
-                    if (prev->is_getter && prev->name) {
-                        const char *pname = prev->name;
-                        if (strncmp(pname, "get:", 4) == 0)
-                            pname = pname + 4;
-                        if (xfmt_compare(ctx, pname, prop_name) == 0) {
-                            already_emitted = 1;
-                            break;
-                        }
-                    }
-                }
-                if (already_emitted) {
-                    if (i < cls->method_count - 1)
-                        xfmt_write_newline(ctx);
-                    continue;
-                }
-            }
-
-            xfmt_write_indent(ctx);
-            if (m->is_private)
-                xfmt_write_str(ctx, "private ");
-            if (m->is_protected)
-                xfmt_write_str(ctx, "protected ");
-            if (m->is_static)
-                xfmt_write_str(ctx, "static ");
-            xfmt_write_str(ctx, prop_name);
-
-            // Property type from getter return type or setter param type
-            XrTypeRef *prop_type = getter ? getter->return_type : NULL;
-            if (!prop_type && setter && setter->param_count > 0 && setter->params &&
-                setter->params[0])
-                prop_type = setter->params[0]->type;
-            if (prop_type) {
-                xfmt_write_str(ctx, ": ");
-                xfmt_emit_type(ctx, prop_type);
-            }
-
-            xfmt_write_str(ctx, " {");
+    /* The tree keeps fields and methods apart. Members stay in the order of
+     * the source, so a comment that introduces some of them stays in place. */
+    int field = 0, method = 0;
+    int method_count = node->type == AST_UNION_DECL ? 0 : cls->method_count;
+    while (xfmt_healthy(ctx) && (field < cls->field_count || method < method_count)) {
+        bool is_method = field == cls->field_count ||
+            (method < method_count && stands_before(cls->methods[method], cls->fields[field]));
+        if (method > 0 || (is_method && field > 0))
             xfmt_write_newline(ctx);
-            ctx->indent_level++;
-
-            // Emit getter fn
-            if (getter && getter->body) {
-                xfmt_write_indent(ctx);
-                xfmt_write_str(ctx, "fn() ");
-                xfmt_emit_block(ctx, getter->body);
-                xfmt_write_newline(ctx);
-            }
-
-            // Emit setter fn
-            if (setter && setter->body) {
-                xfmt_write_indent(ctx);
-                xfmt_write_str(ctx, "fn(");
-                for (int j = 0; xfmt_healthy(ctx) && (j < setter->param_count); j++) {
-                    if (j > 0)
-                        xfmt_write_str(ctx, ", ");
-                    xfmt_emit_param(ctx, setter->params[j]);
-                }
-                xfmt_write_str(ctx, ") ");
-                xfmt_emit_block(ctx, setter->body);
-                xfmt_write_newline(ctx);
-            }
-
-            ctx->indent_level--;
-            xfmt_write_indent(ctx);
-            xfmt_write_char(ctx, '}');
-            xfmt_write_newline(ctx);
-            if (method->trailing_comments)
-                xfmt_write_trailing_comment(ctx, method->trailing_comments);
-
-            // Skip the paired method index
-            if (pair_idx > i) {
-                // Mark it so the loop skips — swap with i+1 not feasible,
-                // rely on the "already_emitted" check above for the setter
-            }
-
-            if (i < cls->method_count - 1)
-                xfmt_write_newline(ctx);
+        if (is_method) {
+            emit_method(ctx, &cls->methods[method++]->as.method_decl);
             continue;
         }
-
-        xfmt_emit_attributes(ctx, m->attributes, m->attr_count);
-        xfmt_write_indent(ctx);
-        if (m->is_private)
-            xfmt_write_str(ctx, "private ");
-        if (m->is_protected)
-            xfmt_write_str(ctx, "protected ");
-        if (m->is_override)
-            xfmt_write_str(ctx, "override ");
-        if (m->is_static)
-            xfmt_write_str(ctx, "static ");
-        else if (!m->is_constructor && m->receiver_mode == XR_PARAM_REF)
-            xfmt_write_str(ctx, "ref ");
-        xfmt_emit_function_modifiers(ctx, m->modifiers);
-        if (m->is_constructor || m->is_static_constructor) {
-            xfmt_write_str(ctx, XR_INIT_MEMBER_NAME);
-        } else if (m->is_operator && m->op_type == OPTYPE_LEN) {
-            /* `operator len` is stored as `__operator_len` to keep the named
-             * operator out of the ordinary member namespace; op_type carries
-             * the spelling the source used. */
-            xfmt_write_str(ctx, "operator len");
-        } else if (m->is_operator) {
-            xfmt_write_str(ctx, "operator");
-            xfmt_write_str(ctx, m->name);
-        } else {
-            xfmt_write_str(ctx, m->name);
-        }
-
-        xfmt_emit_generic_params(ctx, m->type_params, m->type_param_count);
-
-        xfmt_write_char(ctx, '(');
-        for (int j = 0; xfmt_healthy(ctx) && (j < m->param_count); j++) {
-            if (j > 0)
-                xfmt_write_str(ctx, ", ");
-            xfmt_emit_param(ctx, m->params[j]);
-        }
-        xfmt_write_char(ctx, ')');
-
-        xfmt_emit_throws_clause(ctx, &m->throws_clause);
-        if (m->return_type) {
-            xfmt_write_str(ctx, " -> ");
-            xfmt_emit_type(ctx, m->return_type);
-            xfmt_emit_borrow_origins(ctx, m->borrow_origin_syntax, m->borrow_origins,
-                                     m->borrow_origin_count);
-        }
-
-        xfmt_emit_method_conditions(ctx, m);
-        if (m->body) {
-            xfmt_write_space(ctx);
-            xfmt_emit_block(ctx, m->body);
-            xfmt_write_newline(ctx);
-        }
-        if (method->trailing_comments)
-            xfmt_write_trailing_comment(ctx, method->trailing_comments);
-
-        if (i < cls->method_count - 1) {
-            xfmt_write_newline(ctx);
-        }
+        do {
+            emit_field(ctx, &cls->fields[field++]->as.field_decl, align_width);
+        } while (xfmt_healthy(ctx) && field < cls->field_count &&
+                 (method == method_count || !stands_before(cls->methods[method], cls->fields[field])));
     }
 
     ctx->indent_level--;
@@ -606,15 +500,8 @@ XR_FUNC void xfmt_emit_interface_decl(XrFmtContext *ctx, AstNode *node) {
     xfmt_write_str(ctx, iface->name);
     xfmt_emit_generic_params(ctx, iface->type_params, iface->type_param_count);
 
-    if (iface->extends_count > 0) {
-        xfmt_write_str(ctx, " extends ");
-        for (int i = 0; xfmt_healthy(ctx) && (i < iface->extends_count); i++) {
-            if (i > 0)
-                xfmt_write_str(ctx, ", ");
-            xfmt_emit_type(ctx, iface->extends[i]);
-        }
-    }
-
+    emit_type_list(ctx, " extends ", iface->extends, iface->extends_count);
+    xfmt_emit_where(ctx, iface->where.items, iface->where.count);
     xfmt_write_str(ctx, " {");
     xfmt_write_newline(ctx);
     ctx->indent_level++;
@@ -641,8 +528,6 @@ XR_FUNC void xfmt_emit_interface_decl(XrFmtContext *ctx, AstNode *node) {
     for (int i = 0; xfmt_healthy(ctx) && (i < iface->property_count); i++) {
         AstNode *prop = iface->properties[i];
         InterfacePropertyNode *p = &prop->as.interface_property;
-        if (prop->leading_comments)
-            xfmt_write_leading_comments(ctx, prop->leading_comments);
         xfmt_write_indent(ctx);
         if (p->is_readonly)
             xfmt_write_str(ctx, "const ");
@@ -660,22 +545,18 @@ XR_FUNC void xfmt_emit_interface_decl(XrFmtContext *ctx, AstNode *node) {
             xfmt_emit_type(ctx, p->prop_type);
         }
         xfmt_write_newline(ctx);
-        if (prop->trailing_comments)
-            xfmt_write_trailing_comment(ctx, prop->trailing_comments);
     }
 
     for (int i = 0; xfmt_healthy(ctx) && (i < iface->method_count); i++) {
         AstNode *method = iface->methods[i];
         InterfaceMethodNode *m = &method->as.interface_method;
 
-        if (method->leading_comments)
-            xfmt_write_leading_comments(ctx, method->leading_comments);
         xfmt_emit_attributes(ctx, m->attributes, m->attr_count);
         xfmt_write_indent(ctx);
         if (m->receiver_mode == XR_PARAM_REF)
             xfmt_write_str(ctx, "ref ");
         xfmt_emit_function_modifiers(ctx, m->modifiers);
-        xfmt_write_str(ctx, m->name);
+        xfmt_write_str(ctx, m->is_length_operator ? "operator len" : m->name);
         xfmt_emit_generic_params(ctx, m->type_params, m->type_param_count);
         xfmt_write_char(ctx, '(');
         for (int j = 0; xfmt_healthy(ctx) && (j < m->param_count); j++) {
@@ -691,9 +572,8 @@ XR_FUNC void xfmt_emit_interface_decl(XrFmtContext *ctx, AstNode *node) {
             xfmt_emit_borrow_origins(ctx, m->borrow_origin_syntax, m->borrow_origins,
                                      m->borrow_origin_count);
         }
+        xfmt_emit_where(ctx, m->where.items, m->where.count);
         xfmt_write_newline(ctx);
-        if (method->trailing_comments)
-            xfmt_write_trailing_comment(ctx, method->trailing_comments);
     }
 
     ctx->indent_level--;
@@ -713,6 +593,8 @@ XR_FUNC void xfmt_emit_enum_decl(XrFmtContext *ctx, AstNode *node) {
     xfmt_write_str(ctx, en->is_move_only ? "move enum " : "enum ");
     xfmt_write_str(ctx, en->name);
     xfmt_emit_generic_params(ctx, en->type_params, en->type_param_count);
+    emit_type_list(ctx, " implements ", en->interfaces, en->interface_count);
+    xfmt_emit_where(ctx, en->where.items, en->where.count);
     xfmt_write_str(ctx, " {");
     xfmt_write_newline(ctx);
     ctx->indent_level++;
@@ -744,40 +626,7 @@ XR_FUNC void xfmt_emit_enum_decl(XrFmtContext *ctx, AstNode *node) {
     if (en->member_count > 0 && en->method_count > 0)
         xfmt_write_newline(ctx);
     for (int i = 0; xfmt_healthy(ctx) && (i < en->method_count); i++) {
-        AstNode *method = en->methods[i];
-        MethodDeclNode *m = &method->as.method_decl;
-        if (method->leading_comments)
-            xfmt_write_leading_comments(ctx, method->leading_comments);
-        xfmt_emit_attributes(ctx, m->attributes, m->attr_count);
-        xfmt_write_indent(ctx);
-        if (m->is_static) {
-            xfmt_write_str(ctx, "static ");
-        } else if (m->receiver_mode == XR_PARAM_REF) {
-            xfmt_write_str(ctx, "ref ");
-        }
-        xfmt_emit_function_modifiers(ctx, m->modifiers);
-        xfmt_write_str(ctx, m->name);
-        xfmt_emit_generic_params(ctx, m->type_params, m->type_param_count);
-        xfmt_write_char(ctx, '(');
-        for (int j = 0; xfmt_healthy(ctx) && (j < m->param_count); j++) {
-            if (j > 0)
-                xfmt_write_str(ctx, ", ");
-            xfmt_emit_param(ctx, m->params[j]);
-        }
-        xfmt_write_char(ctx, ')');
-        xfmt_emit_throws_clause(ctx, &m->throws_clause);
-        if (m->return_type) {
-            xfmt_write_str(ctx, " -> ");
-            xfmt_emit_type(ctx, m->return_type);
-            xfmt_emit_borrow_origins(ctx, m->borrow_origin_syntax, m->borrow_origins,
-                                     m->borrow_origin_count);
-        }
-        xfmt_emit_method_conditions(ctx, m);
-        xfmt_write_char(ctx, ' ');
-        xfmt_emit_block(ctx, m->body);
-        xfmt_write_newline(ctx);
-        if (method->trailing_comments)
-            xfmt_write_trailing_comment(ctx, method->trailing_comments);
+        emit_method(ctx, &en->methods[i]->as.method_decl);
         if (i < en->method_count - 1)
             xfmt_write_newline(ctx);
     }

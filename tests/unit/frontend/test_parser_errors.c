@@ -38,7 +38,7 @@ static void same_ast(AstNode *left, AstNode *right) {
 }
 static AstNode *parse(XrCompilerSession *session, const char *source) {
     AstNode *program = NULL;
-    XrParseStatus status = xr_compile_parse(session,source,&program);
+    XrParseStatus status = xr_compile_parse_with_trivia(session,source,"parser_errors.xr",NULL,&program);
     if (status != XR_PARSE_OK) fprintf(stderr,"source: %s\n",source);
     CHECK(status == XR_PARSE_OK && program && program->type == AST_PROGRAM);
     return program;

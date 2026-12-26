@@ -939,10 +939,11 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             return true;
         case AST_FIELD_DECL:
             sig_name(s, "name", n->as.field_decl.name);
-            sig_add(s, " priv=%d prot=%d static=%d final=%d const=%d flex=%d",
+            sig_add(s, " priv=%d prot=%d static=%d final=%d const=%d flex=%d weak=%d",
                     n->as.field_decl.is_private ? 1 : 0, n->as.field_decl.is_protected ? 1 : 0,
                     n->as.field_decl.is_static ? 1 : 0, n->as.field_decl.is_final ? 1 : 0,
-                    n->as.field_decl.is_const ? 1 : 0, n->as.field_decl.is_flexible ? 1 : 0);
+                    n->as.field_decl.is_const ? 1 : 0, n->as.field_decl.is_flexible ? 1 : 0,
+                    n->as.field_decl.is_weak ? 1 : 0);
             return true;
         case AST_METHOD_DECL:
             sig_name(s, "name", n->as.method_decl.name);

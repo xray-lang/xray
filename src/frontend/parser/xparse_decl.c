@@ -244,6 +244,7 @@ static AstNode *xr_parse_global_asm_declaration(Parser *parser) {
 
     AstNode *node = xr_ast_global_asm(parser->compiler_session, text, line);
     if (!xr_parser_healthy(parser)) return NULL;
+    node->as.global_asm.fragment_count = fragment_count;
     node->column = column;
     node->end_line = close.line;
     node->end_column = close.column + 1;
@@ -317,7 +318,10 @@ static bool native_attribute_arguments(Parser *parser, XrAttribute *attr) {
             xr_parser_error_at_current(parser,
                 "@native options are ctfe, counts_values, suspends, target, main, unimplemented and builtin, "
                 "each at most once");
-        else xr_parser_advance(parser);
+        else {
+            xr_word_order_add(&attr->order, flag);
+            xr_parser_advance(parser);
+        }
         attr->native_flags |= flag;
     }
     if (xr_parser_healthy(parser)) xr_parser_consume(parser, TK_RPAREN, "expected ')' to close @native");
@@ -504,6 +508,7 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
                 } else {
                     seen_flags |= bit;
                     attr->derive_flags |= bit;
+                    xr_word_order_add(&attr->order, bit);
                 }
             } while (xr_parser_healthy(parser) && xr_parser_match(parser, TK_COMMA) && !xr_parser_check(parser, TK_RPAREN));
         }
@@ -819,7 +824,7 @@ static AstNode *xr_parse_attributed_declaration(Parser *parser) {
     return NULL;
 }
 
-static bool take_extern_qualifiers(Parser *parser, bool prefix, uint32_t *flags) {
+static bool take_extern_qualifiers(Parser *parser, bool prefix, uint32_t *flags, XrWordOrder *order) {
     while (xr_parser_healthy(parser)) {
         uint32_t bit = 0;
         if (prefix) {
@@ -841,6 +846,7 @@ static bool take_extern_qualifiers(Parser *parser, bool prefix, uint32_t *flags)
             return false;
         }
         *flags |= bit;
+        xr_word_order_add(order, bit);
         xr_parser_advance(parser);
     }
     return false;
@@ -897,7 +903,8 @@ static AstNode *xr_parse_extern_block_declaration(Parser *parser, bool unsafe_bl
         bool is_exported = xr_parser_match(parser, TK_EXPORT);
         if (!xr_parser_healthy(parser)) return NULL;
         uint32_t flags = unsafe_block ? XR_EXTERN_UNSAFE_BLOCK : 0;
-        if (unsafe_block && !take_extern_qualifiers(parser, true, &flags)) return NULL;
+        XrWordOrder order = 0;
+        if (unsafe_block && !take_extern_qualifiers(parser, true, &flags, &order)) return NULL;
         if (is_exported && xr_parser_check(parser, TK_AT)) {
             do {
                 xr_parser_error_at_current(parser,
@@ -933,7 +940,7 @@ static AstNode *xr_parse_extern_block_declaration(Parser *parser, bool unsafe_bl
         if (is_exported)
             decl->is_exported = true;
         if (decl->type == AST_FUNCTION_DECL) {
-            if (unsafe_block && !take_extern_qualifiers(parser, false, &flags)) return NULL;
+            if (unsafe_block && !take_extern_qualifiers(parser, false, &flags, &order)) return NULL;
             if (xr_parser_check(parser, TK_LBRACE)) {
                 do {
                     xr_parser_error_at_current(
@@ -945,6 +952,8 @@ static AstNode *xr_parse_extern_block_declaration(Parser *parser, bool unsafe_bl
             decl->as.function_decl.is_extern = true;
             decl->as.function_decl.extern_abi = abi;
             decl->as.function_decl.extern_flags = flags;
+            decl->as.function_decl.extern_order = order;
+            decl->as.function_decl.shares_extern_block = group->as.program.count > 0;
         } else {
             do {
                 xr_parser_error_at_current(parser,
@@ -1111,6 +1120,7 @@ AstNode *xr_parse_function_declaration(Parser *parser) {
                             default:
                                 break;
                         }
+                        param->type_from_default = param->type != NULL;
                     }
                 } else if (seen_default) {
                     do {
@@ -1175,10 +1185,8 @@ AstNode *xr_parse_function_declaration(Parser *parser) {
 
     /* `fn f<T>(x: T) -> T where T: Comparable { ... }` — after the signature so
      * long constraint lists do not push the parameters off the line. */
-    do {
-        xr_parse_where_clause(parser, type_params, type_param_count);
-        if (!xr_parser_healthy(parser)) return NULL;
-    } while (0);
+    XrWhereClause where = xr_parse_where_clause(parser, type_params, type_param_count);
+    if (!xr_parser_healthy(parser)) return NULL;
 
     // Parse function body. Functions declared in an extern block are bodyless: the implementation
     // lives in a foreign C library, so the signature stands alone (optionally
@@ -1215,6 +1223,7 @@ AstNode *xr_parse_function_declaration(Parser *parser) {
             param_var->line = destructure_decl->line = params[i]->line;
             param_var->column = destructure_decl->column = params[i]->column;
             // Don't free pattern here, it's now owned by destructure_decl
+            params[i]->written_pattern = params[i]->pattern;
             params[i]->pattern = NULL;
 
             BlockNode *block = &body->as.block;
@@ -1263,6 +1272,7 @@ AstNode *xr_parse_function_declaration(Parser *parser) {
     func_decl->as.function_decl.throws_clause = throws_clause;
     func_decl->as.function_decl.type_params = type_params;
     func_decl->as.function_decl.type_param_count = type_param_count;
+    func_decl->as.function_decl.where = where;
 
     // Restore original type_scope after parsing generic function
     if (type_param_count > 0) {
