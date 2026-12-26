@@ -1,0 +1,10 @@
+// A caller that holds the base class can still call the method.
+class Base {
+    init() {}
+    step() -> i64 { return 1 }
+}
+class Item extends Base {
+    init() { super() }
+    protected override step() -> i64 { return 2 }
+}
+print(Item().step())

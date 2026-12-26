@@ -90,7 +90,7 @@ def main():
             (b'import "./bridge" as f\nprint(f.secret())\n', alias, b"E0503: the module exports nothing with the name"),
             (b'import {Other} from "./facade"\n', alias, b"E0503: the module exports nothing with the name"),
             (b'import {Ref} from "./facade"\nprint(Ref(1).hidden())\n',
-             b'export { Cell as Ref } from "./owner"\n', b"E0377: only the class that declares this method can call it"),
+             b'export { Cell as Ref } from "./owner"\n', b"E0377: method 'hidden' is private: only 'Cell' itself can use it"),
             (direct + indirect, alias + alias, b"E0302: this name is declared twice"),
             (direct + indirect, alias + b"export struct Public { b:i64 }\n", b"E0302: this name is declared twice"),
             (direct + indirect + indirect, alias, b"E0302: this name is declared twice"),

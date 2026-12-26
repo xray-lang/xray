@@ -289,13 +289,16 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
         if (materializer && op->op!=XR_XIR_CALL) return XR_XIR_BAD_TYPE;
         uint32_t caller_module = d->functions[caller_id].module;
         uint32_t callee_module = d->functions[op->immediate].module;
-        if ((d->functions[op->immediate].member_access && !class_stage_authorized &&
-                d->functions[caller_id].nominal_owner != d->functions[op->immediate].nominal_owner) ||
+        const XrXirFunctionIdentity *target = &d->functions[op->immediate];
+        if ((!class_stage_authorized && !xr_xir_member_visible(module->types ? module->types->nominals : NULL,
+                target->nominal_owner, (XrXirMemberAccess)target->member_access, d->functions[caller_id].nominal_owner)) ||
             (uint32_t) op->immediate == d->modules[callee_module].initializer)
             return XR_XIR_BAD_STRUCTURE;
         bool imported = xr_xir_imports_callee(d,caller_module,&d->functions[op->immediate]);
+        /* A protected method is exported to no module. The classes below its
+         * owner reach it all the same, and the test above admits nobody else. */
         bool private_call = !xr_xir_module_same_scope(d,caller_module,callee_module) &&
-            !d->functions[op->immediate].exported && !materializer;
+            !target->exported && !materializer && target->member_access!=XR_XIR_MEMBER_PROTECTED;
         if (!imported || private_call) {
             if (!imported) return XR_XIR_BAD_STRUCTURE;
         }

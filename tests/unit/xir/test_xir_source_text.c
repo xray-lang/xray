@@ -521,6 +521,57 @@ static void reference_growth_snapshot(const XrXirSourceRequest *request) {
     xr_xir_compile_source_result_free(&result);
     text_physical_zero();
 }
+/* A protected member has one declaration, whichever class uses it, so an
+ * editor that follows or renames it finds the uses in every derived class. */
+static void inherited_member_references(const XrXirSourceRequest *request) {
+    static const char source[] =
+        "class Base {\n"
+        "    private kept: i64 = 1\n"
+        "    protected tag: i64 = 2\n"
+        "    init() {}\n"
+        "    protected step() -> i64 { return this.tag + this.kept }\n"
+        "}\n"
+        "class Middle extends Base {\n"
+        "    private own: i64 = 3\n"
+        "    init() { super() }\n"
+        "}\n"
+        "class Leaf extends Middle {\n"
+        "    init() { super() }\n"
+        "    use() -> i64 {\n"
+        "        this.tag += 1\n"
+        "        return this.tag + this.step()\n"
+        "    }\n"
+        "}\n"
+        "print(Leaf().use())\n";
+    static const struct { const char *name; int line, column; XrXirSourceAccess access; } uses[] = {
+        {"tag", 5, 43, XR_XIR_SOURCE_READ}, {"kept", 5, 54, XR_XIR_SOURCE_READ},
+        {"tag", 14, 14, XR_XIR_SOURCE_READ_WRITE}, {"tag", 15, 21, XR_XIR_SOURCE_READ},
+        /* A call through the class of the object also takes the method. */
+        {"step", 15, 32, XR_XIR_SOURCE_FUNCTION_VALUE}, {"step", 15, 32, XR_XIR_SOURCE_CALL},
+    };
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,NULL,source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result.snapshot);
+    const XrXirSourceSyntaxView *syntax=xr_xir_compile_source_snapshot_syntax(result.snapshot);
+    CHECK(view && view->complete && syntax && view->reference_count==syntax->reference_count);
+    unsigned found=0;
+    for (uint32_t i=0;i<view->reference_count;++i) {
+        const XrXirSourceReference *ref=&view->references[i];
+        XrXirSourceRange token=syntax->references[i];
+        if (token.module) continue;
+        const XrXirSourceDeclaration *member=&view->declarations[ref->target-1];
+        if (strcmp(member->name,"tag") && strcmp(member->name,"kept") && strcmp(member->name,"step")) continue;
+        CHECK(found<sizeof(uses)/sizeof(*uses) && !strcmp(member->name,uses[found].name));
+        CHECK(token.line==uses[found].line && token.column==uses[found].column);
+        CHECK(ref->access==uses[found].access);
+        CHECK(member->parent && !strcmp(view->declarations[member->parent-1].name,"Base"));
+        CHECK(syntax->declarations[ref->target-1].name.line==(member->name[0]=='t' ? 3 : member->name[0]=='k' ? 2 : 5));
+        ++found;
+    }
+    CHECK(found==sizeof(uses)/sizeof(*uses));
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
+}
 static void text_facts(const XrXirSourceResult *result, const char *path) {
     const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(result->snapshot);
     CHECK(view && view->complete && view->diagnostic.status == XR_XIR_OK);
@@ -1748,6 +1799,7 @@ int main(int argc,char **argv) {
             "const part:Slice<i64>=data[1:3];const n=part[0];return n+bump()}\n"
             "print(sample())\n");
         text_static_string_conversions(memory_request);
+        inherited_member_references(&memory_request);
         for(uint32_t child=0;child<3;++child) class_method_index_program(&memory_request,child);
         class_method_index_evaluation(&memory_request);
         method_root_replay(&memory_request);

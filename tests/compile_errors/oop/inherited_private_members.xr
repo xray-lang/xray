@@ -1,0 +1,23 @@
+// A private member belongs to the class that declares it. A class that extends
+// it holds the field, but cannot name it, not even in its constructor.
+class Base {
+    private count: i64 = 0
+    init() {}
+    private step() { this.count += 1 }
+    private static unit() -> i64 { return 1 }
+    total() -> i64 { return this.count }
+}
+class Item extends Base {
+    init() {
+        super()
+        this.count = 5
+    }
+    read() -> i64 { return this.count }
+    add() { this.count += 1 }
+    ofOther(other: Base) -> i64 { return other.count }
+    later() -> fn() -> i64 { return fn() -> i64 { return this.count } }
+    call() { this.step() }
+    value() { const f = this.step }
+    fixed() -> i64 { return Base.unit() }
+}
+print(Item().count)

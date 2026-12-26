@@ -1,0 +1,11 @@
+import { Shape } from "./_protected_shapes_lib"
+export class Square extends Shape {
+    private side: i64
+    protected depth: i64 = 1
+    init(id: i64, side: i64) {
+        super(id)
+        this.side = side
+    }
+    protected override area(by: i64) -> i64 { return by * this.side * this.depth }
+    protected deepen() { this.depth += 1 }
+}

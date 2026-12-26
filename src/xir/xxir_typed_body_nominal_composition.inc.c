@@ -12,7 +12,7 @@
 static bool body_nominal_composition_access(const XrXirTypedBody *body,const HirBodyNominalPlan *plan,
     const XrXirTypedNominalInfo *info,uint32_t field) {
     uint32_t owner=((HirBodyScope *)body->scopes.items)[plan->input.scope.index].nominal_owner;
-    return !(info->fields[field].flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED)) || owner==info->declaration+1;
+    return xr_xir_field_visible(body->types->nominals,info->declaration,field,owner);
 }
 static bool body_nominal_spread_producer(const XrXirTypedBody *body,const HirBodyNominalPlan *plan,
     const XrXirTypedNominalSupplier *supplier,const XrXirTypedNominalValue *value) {

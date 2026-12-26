@@ -61,7 +61,7 @@ static XrXirStatus body_place_field(XrXirTypedBody *body,const XrXirTypedPlaceIn
     }
     uint32_t owner=((HirBodyScope *)body->scopes.items)[input->scope.index].nominal_owner;
     bool own=owner==type->nominal.declaration+1;
-    if((!own&&(field.flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED)))||
+    if(!xr_xir_field_visible(body->types->nominals,type->nominal.declaration,input->field,owner)||
         ((input->access==1||input->access==3)&&!(field.flags&XR_XIR_FIELD_MUTABLE))||(input->access==2&&!own))
         return body_place_failure(input,reason,"E0377: field access is not permitted");
     row->has_field=true;row->field_mutable=(field.flags&XR_XIR_FIELD_MUTABLE)!=0;row->initializing=input->access==2&&own;

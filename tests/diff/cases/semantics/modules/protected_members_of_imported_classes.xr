@@ -1,0 +1,26 @@
+// The classes that extend an imported class use its protected members too. The
+// module that declares the class does not matter.
+import { Shape } from "./_protected_shapes_lib"
+import { Square } from "./_protected_squares_lib"
+class Tile extends Square {
+    init() {
+        super(7, 5)
+        this.scale = 9
+    }
+    work() -> string {
+        this.deepen()
+        this.scale += 1
+        this.names.push("x")
+        const area = this.area
+        return "${this.area()} ${this.area(2)} ${area(1)} ${this.scale} ${Shape.unit()} ${this.pick(1, 2, false)}"
+    }
+}
+class Plain extends Shape {
+    init() { super(1) }
+    read(other: Shape) -> i64 { return this.area() + other.scale }
+}
+const tile = Tile()
+print(tile.describe())
+print(tile.work())
+print(tile.describe())
+print(Plain().read(tile), Plain().describe())

@@ -85,17 +85,18 @@ XR_FUNC XrXirStatus xr_xir_compile_nominal_access(const XrXirCompileContext *com
     if (access == XR_XIR_NOMINAL_CONSTRUCT && identity.kind == XR_XIR_NOMINAL_STRUCT &&
         (identity.flags & XR_XIR_NOMINAL_MODULE_LITERAL) && !xr_xir_module_same_scope(scope, caller->module, declaring_module))
         return XR_XIR_BAD_TYPE;
-    if (access != XR_XIR_NOMINAL_CONSTRUCT && field >= identity.field_count) return XR_XIR_BAD_STRUCTURE;
-    uint32_t first = access == XR_XIR_NOMINAL_CONSTRUCT ? 0 : field;
-    uint32_t end = access == XR_XIR_NOMINAL_CONSTRUCT ? identity.field_count : field + 1;
-    for (uint32_t f = first; f < end; ++f) {
-
-        uint32_t flags = table->declarations ? table->declarations[declaration].fields[f].flags : identity.fields[f].flags;
-        if ((flags & (XR_XIR_FIELD_PRIVATE | XR_XIR_FIELD_PROTECTED)) && caller->nominal_owner != declaration + 1)
-            return XR_XIR_BAD_TYPE;
-        if (access == XR_XIR_NOMINAL_WRITE && !(flags & XR_XIR_FIELD_MUTABLE)) return XR_XIR_BAD_TYPE;
+    if (access == XR_XIR_NOMINAL_CONSTRUCT) {
+        /* A type builds its own values, inherited private fields included: the
+         * constructor of the base class has supplied those. */
+        if (caller->nominal_owner == declaration + 1) return XR_XIR_OK;
+        for (uint32_t f = 0; f < identity.field_count; ++f)
+            if (!xr_xir_field_visible(table, declaration, f, 0)) return XR_XIR_BAD_TYPE;
+        return XR_XIR_OK;
     }
-    return XR_XIR_OK;
+    if (field >= identity.field_count) return XR_XIR_BAD_STRUCTURE;
+    if (!xr_xir_field_visible(table, declaration, field, caller->nominal_owner)) return XR_XIR_BAD_TYPE;
+    uint32_t flags = table->declarations ? table->declarations[declaration].fields[field].flags : identity.fields[field].flags;
+    return access == XR_XIR_NOMINAL_WRITE && !(flags & XR_XIR_FIELD_MUTABLE) ? XR_XIR_BAD_TYPE : XR_XIR_OK;
 }
 
 #include "xxir_buffer_storage_auth.h"

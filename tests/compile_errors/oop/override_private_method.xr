@@ -1,0 +1,11 @@
+// A private method cannot be overridden: no class that extends this one sees it.
+class Base {
+    init() {}
+    private step() -> i64 { return 1 }
+    run() -> i64 { return this.step() }
+}
+class Item extends Base {
+    init() { super() }
+    override step() -> i64 { return 2 }
+}
+print(Item().run())

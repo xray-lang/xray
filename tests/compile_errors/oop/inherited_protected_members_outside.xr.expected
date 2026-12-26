@@ -1,0 +1,12 @@
+--> 15:43 E0377
+field 'tag' is protected: only 'Base' and the classes that extend it can use it
+--> 17:42 E0377
+method 'open' is protected: only 'Base' and the classes that extend it can use it
+--> 19:12 E0377
+field 'tag' is protected: only 'Base' and the classes that extend it can use it
+--> 20:1 E0377
+field 'extra' is protected: only 'Item' and the classes that extend it can use it
+--> 21:16 E0377
+method 'open' is protected: only 'Base' and the classes that extend it can use it
+--> 22:12 E0377
+static method 'twice' is protected: only 'Base' and the classes that extend it can use it

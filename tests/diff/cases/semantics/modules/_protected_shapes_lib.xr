@@ -1,0 +1,10 @@
+export class Shape {
+    private id: i64
+    protected scale: i64 = 2
+    protected names: Array<string> = []
+    init(id: i64) { this.id = id }
+    protected area(by: i64 = 3) -> i64 { return by * this.scale }
+    protected pick<T>(a: move T, b: move T, first: bool) -> T { return first ? a : b }
+    protected static unit() -> i64 { return 10 }
+    describe() -> string { return "${this.id}:${this.area()}:${this.area(4)}:${len(this.names)}" }
+}

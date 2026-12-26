@@ -51,7 +51,7 @@ def main(cases=CASES, negative_cases=None, family='NOMINAL_CTFE', case_semantics
             ('class','class Box{value:i8;init(value){this.value=value}}\nfn make()->Box{return Box(7)}\nconst p=comptime make()\nprint(p.value)\n',b'`comptime` cannot give a value of this type'),
             ('io','struct Pair{value:i8}\nfn make()->Pair{print(1);return Pair{value:7}}\nconst p=comptime make()\nprint(p.value)\n',b'`comptime` cannot run this: it only computes from values known while compiling'),
             ('output','struct Pair{word:i64;tag:i8}\nfn make()->Pair{return Pair{word:7,tag:1}}\nconst p=comptime make()\nprint(p.word)\n',b'error: budget'),
-            ('private-read','import {make} from "./private-result-values"\nconst p=make()\nprint(p.value)\n',b'E0377: field access is not permitted'),
+            ('private-read','import {make} from "./private-result-values"\nconst p=make()\nprint(p.value)\n',b"E0377: field 'value' is private: only 'Secret' itself can use it"),
             ('private-import','import {Secret} from "./private-inside-values"\nprint(7)\n',b'E0503: the module exports nothing with the name')]
         for name,body,message in negative:
             entry=output/(name+'.xr');entry.write_text(body,encoding='utf-8');result=invoke(name,binary,['run',str(entry)],hidden)

@@ -5,7 +5,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xty_class_hierarchy.inc.c - Public-prefix ancestry in one owned nominal pool
+ * xty_class_hierarchy.inc.c - Field-prefix ancestry in one owned nominal pool
  *
  * KEY CONCEPT:
  *   A Base view preserves the actual object and all Derived field obligations.
@@ -15,8 +15,38 @@ static bool class_extensible_header(XrXirNominalIdentity base) {
         !(base.flags & (XR_XIR_NOMINAL_FINAL | XR_XIR_NOMINAL_SENDABLE));
 }
 
-static bool class_extensible_field(XrXirNominalFieldIdentity field) {
-    return !(field.flags & (XR_XIR_FIELD_PRIVATE | XR_XIR_FIELD_PROTECTED));
+/* A derived class repeats the fields of its base class before its own, so a
+ * field belongs to the last class of the chain that is long enough to hold it. */
+XR_FUNC uint32_t xr_xir_field_declarer(const XrXirNominalTable *table, uint32_t declaration, uint32_t field) {
+    for (uint32_t depth = 0; depth < table->count; ++depth) {
+        uint32_t parent = nominal_identity_header(table, declaration).parent;
+        if (!parent || parent > table->count ||
+            field >= nominal_identity_header(table, parent - 1).field_count) break;
+        declaration = parent - 1;
+    }
+    return declaration;
+}
+
+XR_FUNC bool xr_xir_member_visible(const XrXirNominalTable *table, uint32_t owner,
+    XrXirMemberAccess access, uint32_t caller) {
+    if (access == XR_XIR_MEMBER_PUBLIC) return true;
+    if (!owner || !caller) return false;
+    if (caller == owner) return true;
+    if (access != XR_XIR_MEMBER_PROTECTED || !table) return false;
+    for (uint32_t depth = 0; depth < table->count && caller && caller <= table->count; ++depth) {
+        caller = nominal_identity_header(table, caller - 1).parent;
+        if (caller == owner) return true;
+    }
+    return false;
+}
+
+XR_FUNC bool xr_xir_field_visible(const XrXirNominalTable *table, uint32_t declaration,
+    uint32_t field, uint32_t caller) {
+    uint32_t flags = nominal_identity_field(table, declaration, field).flags;
+    XrXirMemberAccess access = flags & XR_XIR_FIELD_PRIVATE ? XR_XIR_MEMBER_PRIVATE :
+        flags & XR_XIR_FIELD_PROTECTED ? XR_XIR_MEMBER_PROTECTED : XR_XIR_MEMBER_PUBLIC;
+    return access == XR_XIR_MEMBER_PUBLIC ||
+        xr_xir_member_visible(table, xr_xir_field_declarer(table, declaration, field) + 1, access, caller);
 }
 
 XR_FUNC XrXirStatus xir_compile_class_declaration_extensible(const XrXirNominalTable *table,
@@ -25,16 +55,7 @@ XR_FUNC XrXirStatus xir_compile_class_declaration_extensible(const XrXirNominalT
         declaration >= table->count || !output) return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status = xir_receive_poll(control);
     if (status != XR_XIR_OK) return status;
-    XrXirNominalIdentity base = nominal_identity_header(table, declaration);
-    bool extensible = class_extensible_header(base);
-    uint32_t steps = 0;
-    for (uint32_t field = 0; extensible && field < base.field_count; ++field) {
-        status = xir_receive_step(control, &steps);
-        if (status != XR_XIR_OK) return status;
-        XrXirNominalFieldIdentity item = nominal_identity_field(table, declaration, field);
-        extensible = class_extensible_field(item);
-    }
-    *output = extensible;
+    *output = class_extensible_header(nominal_identity_header(table, declaration));
     return XR_XIR_OK;
 }
 
@@ -48,7 +69,6 @@ static XrXirStatus class_hierarchy_prefix(const XrXirNominalTable *table,
         XrXirStatus status=xir_receive_step(control,steps);if(status!=XR_XIR_OK)return status;
         XrXirNominalFieldIdentity a=nominal_identity_field(table,child,f);
         XrXirNominalFieldIdentity b=nominal_identity_field(table,parent,f);
-        if (!class_extensible_field(b)) return XR_XIR_BAD_TYPE;
         if (a.flags!=b.flags || a.name.length!=b.name.length ||
             memcmp(a.name.bytes,b.name.bytes,a.name.length)) return XR_XIR_BAD_STRUCTURE;
         if(table->declarations && table->declarations[child].fields[f].type!=

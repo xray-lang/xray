@@ -91,14 +91,44 @@ static void hierarchy_prefix_controls(const XrXirCompileContext *context) {
     fixture.declarations[1].fields=NULL;fixture.declarations[1].field_count=0;
     fixture.nodes[1].nominal.fields=NULL;fixture.nodes[1].nominal.field_count=0;
     CHECK(hierarchy_verify(context,&fixture)==XR_XIR_BAD_TYPE);
+    /* A field keeps its access in the classes below, and cannot gain or lose it. */
     for(unsigned mode=0;mode<2;++mode) {
         hierarchy_fixture(&fixture);
         uint32_t access=mode?XR_XIR_FIELD_PROTECTED:XR_XIR_FIELD_PRIVATE;
         for(unsigned d=0;d<3;++d)fixture.fields[d][0].flags|=access;
-        CHECK(hierarchy_verify(context,&fixture)==XR_XIR_BAD_TYPE);
-        for(unsigned d=0;d<4;++d)fixture.declarations[d].parent=0;
         CHECK(hierarchy_verify(context,&fixture)==XR_XIR_OK);
+        fixture.fields[2][0].flags^=access;
+        CHECK(hierarchy_verify(context,&fixture)==XR_XIR_BAD_STRUCTURE);
+        fixture.fields[2][0].flags^=access;fixture.fields[0][0].flags^=access;
+        CHECK(hierarchy_verify(context,&fixture)==XR_XIR_BAD_STRUCTURE);
     }
+}
+
+/* Leaf extends Derived, which extends Base; Peer stands apart. Callers and
+ * owners are one-based, and caller 0 is code outside every class. */
+static void hierarchy_member_access(void) {
+    HierarchyFixture fixture;hierarchy_fixture(&fixture);
+    static const bool open[][4][5]={
+        [XR_XIR_MEMBER_PUBLIC]={{1,1,1,1,1},{1,1,1,1,1},{1,1,1,1,1},{1,1,1,1,1}},
+        [XR_XIR_MEMBER_PRIVATE]={{0,1,0,0,0},{0,0,1,0,0},{0,0,0,1,0},{0,0,0,0,1}},
+        [XR_XIR_MEMBER_PROTECTED]={{0,1,1,1,0},{0,0,1,1,0},{0,0,0,1,0},{0,0,0,0,1}},
+    };
+    for(unsigned access=0;access<3;++access)
+        for(uint32_t owner=0;owner<4;++owner)
+            for(uint32_t caller=0;caller<5;++caller)
+                CHECK(xr_xir_member_visible(&fixture.table,owner+1,(XrXirMemberAccess)access,caller)==
+                    open[access][owner][caller]);
+    /* An object of Leaf holds count of Base, label of Derived and its own extra. */
+    static const uint32_t flags[]={0,XR_XIR_FIELD_PRIVATE,XR_XIR_FIELD_PROTECTED};
+    for(uint32_t f=0;f<3;++f) {
+        CHECK(xr_xir_field_declarer(&fixture.table,2,f)==f);
+        for(unsigned access=0;access<3;++access) {
+            for(uint32_t d=f;d<3;++d)fixture.fields[d][f].flags=flags[access];
+            for(uint32_t caller=0;caller<5;++caller)
+                CHECK(xr_xir_field_visible(&fixture.table,2,f,caller)==open[access][f][caller]);
+        }
+    }
+    CHECK(xr_xir_field_declarer(&fixture.table,3,0)==3);
 }
 
 static void hierarchy_generic_and_sendable_controls(const XrXirCompileContext *context) {
@@ -155,6 +185,7 @@ int main(void) {
     XrCompileResourceStats before={0},after={0};
     CHECK(xr_compile_resources_stats(context.resources,&before)==XR_COMPILE_RESOURCE_OK);
     hierarchy_parent_controls(&context);hierarchy_prefix_controls(&context);
+    hierarchy_member_access();
     hierarchy_generic_and_sendable_controls(&context);hierarchy_owned_forms(&context);
     CHECK(xr_compile_resources_stats(context.resources,&after)==XR_COMPILE_RESOURCE_OK);
     CHECK(before.held_bytes==after.held_bytes);

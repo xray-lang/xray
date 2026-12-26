@@ -31,7 +31,7 @@ static XrXirStatus class_method_entry(const XirClassMethodRead *input,uint32_t e
     const XrXirFunctionIdentity *identity=&domain->declarations->functions[entry];
     const XrXirNominalTable *table=types->nominals;
     if(!identity->nominal_owner || identity->nominal_owner>table->count ||
-        identity->method_kind!=XR_XIR_READ_METHOD || identity->member_access!=XR_XIR_MEMBER_PUBLIC ||
+        identity->method_kind!=XR_XIR_READ_METHOD || identity->member_access==XR_XIR_MEMBER_PRIVATE ||
         identity->native_callable || identity->test_role ||
         (identity->promises&XR_XIR_FUNCTION_GENERATOR) ||
         !out->parameter_count || !out->parameters ||
@@ -53,6 +53,10 @@ static XrXirStatus class_method_override(const XirClassMethodRead *input,uint32_
     if(status!=XR_XIR_OK)return status;
     const XirMetadataDomain *domain=input->domain;
     const XrXirFunctionIdentity *functions=domain->declarations->functions;
+    /* Whoever may call the method on a base object may call it on any object
+     * that takes its place, so an override never closes a public method. */
+    if(functions[derived].member_access!=XR_XIR_MEMBER_PUBLIC &&
+        functions[base].member_access==XR_XIR_MEMBER_PUBLIC)return XR_XIR_BAD_TYPE;
     if(((functions[derived].promises^functions[base].promises)&XR_XIR_FUNCTION_REST) || !class_method_name(&a,&b) || a.parameter_count!=b.parameter_count || a.result!=b.result ||
         a.consume_parameter_count!=b.consume_parameter_count || a.escaping_parameter_count!=b.escaping_parameter_count ||
         !xr_xir_class_is_subtype(domain->types,a.parameters[0],b.parameters[0]) ||
@@ -212,7 +216,10 @@ XR_FUNC XrXirStatus xir_compile_class_method_binding(const XrXirModule *module,c
     const XrXirDeclarations *scope=domain.declarations;
     const XrXirFunctionIdentity *target=&scope->functions[slot],*from=&scope->functions[caller];
     if(from->module>=scope->module_count || target->module>=scope->module_count ||
-        (!xr_xir_module_same_scope(scope,from->module,target->module) && !target->exported) ||
+        !xr_xir_member_visible(module->types->nominals,target->nominal_owner,(XrXirMemberAccess)target->member_access,
+            from->nominal_owner) ||
+        (!xr_xir_module_same_scope(scope,from->module,target->module) && !target->exported &&
+            target->member_access!=XR_XIR_MEMBER_PROTECTED) ||
         !xr_xir_imports_callee(scope,from->module,target))return XR_XIR_BAD_TYPE;
     *site = (XirClassMethodSite){slot,receiver,anchor.parameters[0]};
     return XR_XIR_OK;

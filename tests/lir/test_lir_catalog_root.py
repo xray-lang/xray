@@ -380,7 +380,7 @@ def run_json_public_controls(args, work):
                                  b"E0377: field access is not permitted"),
         "private-class-field": (b'class Box { private root: JSON.Value; init(root: JSON.Value) { this.root = copy root } }\n'
                                 b'const box = Box(JSON.value(1))\ntry! JSON.remove(box.root, ["x"])\n',
-                                b"E0377: field access is not permitted"),
+                                b"E0377: field 'root' is private: only 'Box' itself can use it"),
         "readonly-struct-binding": (b'struct Box { root: JSON.Object }\n'
                                     b'const root: JSON.Object = {"x": 1}\nconst box = Box{root: root}\n'
                                     b'try! JSON.remove(box.root, ["x"])\n',
@@ -1899,7 +1899,7 @@ def run_json_generic_record_encoding(args, work):
         "private-read": (
             b'import {makeReport} from "./public_generic_record_encode_provider"\n'
             b'const value = makeReport("label", 7, 0.0)\nprint(value.hidden)\n',
-            b"E0377: field access is not permitted"),
+            b"E0377: field 'hidden' is private: only 'Report' itself can use it"),
         "underived-private": (
             b"struct Hidden { private value: i64; init(value: i64) { this.value = value } }\n"
             b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
@@ -1960,7 +1960,7 @@ def run_json_generic_class_encoding(args, work):
         "private-read": (
             b'import {Display} from "./public_generic_class_encode_provider"\n'
             b'const value = Display("label", 0.0, 7)\nprint(value.hidden)\n',
-            b"E0377: field access is not permitted"),
+            b"E0377: field 'hidden' is private: only 'Display' itself can use it"),
         "underived-class": (
             b"class Plain { value: i64; init(value: i64) { this.value = value } }\n"
             b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"

@@ -1,0 +1,18 @@
+--> 13:9 E0377
+field 'count' is private: only 'Base' itself can use it
+--> 15:33 E0377
+field 'count' is private: only 'Base' itself can use it
+--> 16:13 E0377
+field 'count' is private: only 'Base' itself can use it
+--> 17:48 E0377
+field 'count' is private: only 'Base' itself can use it
+--> 18:63 E0377
+field 'count' is private: only 'Base' itself can use it
+--> 19:19 E0377
+method 'step' is private: only 'Base' itself can use it
+--> 20:30 E0377
+method 'step' is private: only 'Base' itself can use it
+--> 21:34 E0377
+static method 'unit' is private: only 'Base' itself can use it
+--> 23:14 E0377
+field 'count' is private: only 'Base' itself can use it

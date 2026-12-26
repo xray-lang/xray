@@ -39,7 +39,8 @@ def main():
         for name in ("class_field_default_initializers", "class_synth_constructor_super",
                      "derived_constructor_branches", "derived_constructor_branching_arguments",
                      "derived_constructor_nested_code", "constructor_without_fields",
-                     "inherited_constructor_cleanup_order"):
+                     "inherited_constructor_cleanup_order", "inherited_private_fields",
+                     "inherited_protected_members"):
             exercise(oop / f"{name}.xr", (oop / f"{name}.xr.expected").read_bytes())
         exercise(oop / "override_checked_valid.xr", b"auto-override-ok\n")
 
@@ -106,7 +107,6 @@ def main():
             "private": (b'class Base{private init(){}}', b'E0377: the constructor of the base class is not public'),
             "argument": (b'class Base{init(n:i64){}}', b'the constructor of the base class takes parameters, so this class needs its own constructor'),
             "missing": (b'class Item{}\nclass Base{child:Item}', b'this class cannot be constructed: a field has no default value'),
-            "hidden": (b'class Base{private n:i64=2}', b'a class with non-public fields cannot be extended yet'),
             "fallible": (b'enum Failure{Bad}\nfn fail() throws(Failure)->i64{throw Failure.Bad}\n'
                          b'class Base{n:i64=fail()}', b'a field default of a class that extends or is extended cannot throw yet'),
         }
