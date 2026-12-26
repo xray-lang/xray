@@ -157,7 +157,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
     }
     for (uint32_t a = 0; a < argument_count && good; ++a) {
         XrXirType actual = description->instance->arguments[a];
-        arguments[a] = (XrLirRecordArgument){lower_type(c, actual), lower_array_element(c, actual)};
+        arguments[a] = (XrLirRecordArgument){lower_type(c, actual), lower_array_element(c, actual), (uint32_t)actual};
         if (!arguments[a].type) good = lower_unsupported(c, "struct type argument has no canonical physical carrier");
     }
     uint32_t native = description->definition ? description->definition->native.native_id : description->identity->native.native_id;
@@ -301,7 +301,9 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 if (array_element) dependency = array_element;
             }
             ++frame->next;
-            if (record_field || tuple || enumeration) {
+            /* An Array names the layout of its rows, as a type argument too:
+             * the identity of Slot<Array<S>> needs S even without such a field. */
+            if (record || tuple || enumeration) {
                 XrXirType element = lower_inline_array_source_element(c, dependency);
                 const XrXirTypeNode *row = element ? xr_xir_type_node(c->source->types, element) : NULL;
                 if (row && (row->kind == XR_XIR_TYPE_NOMINAL || row->kind == XR_XIR_TYPE_TUPLE ||

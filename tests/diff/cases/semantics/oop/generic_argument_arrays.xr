@@ -1,0 +1,148 @@
+// The type argument of a generic class or struct can be an Array of every kind
+// of element. The element belongs to the argument: Slot<Array<Point>> and
+// Slot<Array<Name>> are two types, each with rows of its own layout.
+
+class Counter {
+    n: i64
+    init(n: i64) { this.n = n }
+    twice() -> i64 { return this.n * 2 }
+}
+
+class Label {
+    text: string
+    init(text: string) { this.text = text }
+}
+
+struct Point {
+    x: i64
+    y: i64
+}
+
+struct Name {
+    first: string
+    last: string
+}
+
+enum Color { Red, Green, Blue }
+enum Shape { Dot, Circle { radius: i64 }, Text { value: string } }
+
+class Slot<X> {
+    value: X
+    init(value: move X) { this.value = move value }
+    replace(value: move X) { this.value = move value }
+}
+
+struct Cell<X> { value: X }
+
+class Pair<A, B> {
+    first: A
+    second: B
+    init(first: move A, second: move B) {
+        this.first = move first
+        this.second = move second
+    }
+}
+
+fn double(n: i64) -> i64 { return n * 2 }
+fn negate(n: i64) -> i64 { return -n }
+
+fn describe(shape: Shape) -> string {
+    return match (shape) {
+        Shape.Dot => "dot",
+        Shape.Circle{radius} => "circle ${radius}",
+        Shape.Text{value} => "text ${value}"
+    }
+}
+
+fn classes() {
+    const slot = Slot<Array<Counter>>([Counter(1), Counter(8)])
+    const cell = Cell<Array<Counter>>{value: [Counter(3), Counter(4)]}
+    print(slot.value[1].n, cell.value[0].twice())
+}
+
+fn structs() {
+    const slot = Slot<Array<Point>>([Point{x: 1, y: 2}, Point{x: 3, y: 4}])
+    const cell = Cell<Array<Name>>{value: [Name{first: "Ada", last: "L"}]}
+    print(slot.value[1].x, slot.value[1].y, cell.value[0].first, cell.value[0].last)
+}
+
+fn enums() {
+    const slot = Slot<Array<Color>>([Color.Red, Color.Blue])
+    const cell = Cell<Array<Color>>{value: [Color.Green]}
+    print(slot.value[1] == Color.Blue, cell.value[0] == Color.Blue)
+    const shapes = Slot<Array<Shape>>([Shape.Circle{radius: 5}, Shape.Text{value: "hi"}])
+    const more = Cell<Array<Shape>>{value: [Shape.Dot, Shape.Text{value: "bye"}]}
+    print(describe(shapes.value[0]), describe(shapes.value[1]), describe(more.value[0]), describe(more.value[1]))
+}
+
+fn nullables() {
+    const numbers = Slot<Array<i64?>>([null, 7])
+    const texts = Cell<Array<string?>>{value: [null, "set"]}
+    print(numbers.value[0] ?? -1, numbers.value[1] ?? -1, texts.value[0] ?? "none", texts.value[1] ?? "none")
+    const counters = Slot<Array<Counter?>>([null, Counter(6)])
+    const points = Cell<Array<Point?>>{value: [Point{x: 9, y: 0}, null]}
+    print(counters.value[0]?.n ?? 0, counters.value[1]?.n ?? 0, points.value[0]?.x ?? 0, points.value[1]?.x ?? 0)
+}
+
+fn tuples() {
+    const slot = Slot<Array<(i64, string)>>([(1, "a"), (2, "b")])
+    const cell = Cell<Array<(string, Counter)>>{value: [("c", Counter(5))]}
+    print(slot.value[1][0], slot.value[1][1], cell.value[0][0], cell.value[0][1].n)
+}
+
+fn functions() {
+    const base = 100
+    const slot = Slot<Array<fn(i64) -> i64>>([double, negate])
+    const cell = Cell<Array<fn(i64) -> i64>>{value: [fn(n: i64) -> i64 { return n + base }]}
+    print(slot.value[0](4), slot.value[1](4), cell.value[0](4))
+}
+
+fn tables() {
+    const counts = Slot<Array<Map<string, i64>>>([{"a": 1}, {"b": 2}])
+    const points = Cell<Array<Map<string, Point>>>{value: [{"p": Point{x: 7, y: 8}}]}
+    const sets = Slot<Array<Set<string>>>([Set<string>(["x", "y"])])
+    print(counts.value[1]["b"] ?? 0, points.value[0]["p"]?.y ?? 0, sets.value[0].contains("y"))
+}
+
+fn nested() {
+    const numbers = Slot<Array<Array<i64>>>([[1], [2, 3]])
+    const counters = Cell<Array<Array<Counter>>>{value: [[Counter(4)], [Counter(5), Counter(6)]]}
+    const deep = Slot<Array<Array<Array<Name>>>>([[[Name{first: "in", last: "side"}]]])
+    print(numbers.value[1][1], counters.value[1][0].n, deep.value[0][0][0].last)
+}
+
+// The values are changed, replaced and copied like those of a plain field.
+fn edits() {
+    const slot = Slot<Array<Name>>([Name{first: "a", last: "b"}])
+    slot.value.push(Name{first: "c", last: "d"})
+    slot.value[0] = Name{first: "e", last: "f"}
+    const kept = copy slot.value
+    slot.replace([Name{first: "g", last: "h"}])
+    print(len(kept), kept[0].first, kept[1].last, len(slot.value), slot.value[0].first)
+    var cell = Cell<Array<Counter>>{value: [Counter(1)]}
+    var other = cell
+    other.value.push(Counter(2))
+    other.value[0].n = 10
+    print(len(cell.value), len(other.value), cell.value[0].n)
+}
+
+// The generic types nest, and one type can take several such arguments.
+fn combined() {
+    const inner = Slot<Slot<Array<Point>>>(Slot<Array<Point>>([Point{x: 11, y: 12}]))
+    const rows = [Cell<Array<Label>>{value: [Label("r0")]}, Cell<Array<Label>>{value: [Label("r1"), Label("r2")]}]
+    const pair = Pair<Array<Counter>, Array<Label>>([Counter(13)], [Label("l")])
+    const swapped = Pair<Array<Label>, Array<Counter>>([Label("m")], [Counter(14)])
+    print(inner.value.value[0].y, rows[1].value[1].text)
+    print(pair.first[0].n, pair.second[0].text, swapped.first[0].text, swapped.second[0].n)
+}
+
+classes()
+structs()
+enums()
+nullables()
+tuples()
+functions()
+tables()
+nested()
+edits()
+combined()

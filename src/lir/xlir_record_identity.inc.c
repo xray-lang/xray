@@ -21,6 +21,7 @@ static bool lir_record_text_valid(const char *text, uint32_t length) {
 static bool lir_record_argument_valid(const XrLirModule *m, XrLirRecordArgument argument, uint32_t earlier) {
     XrLirType type = argument.type;
     if (!xr_lir_internal_type_valid(m, type, true) || type >= XR_LIR_TYPE_COUNT + earlier) return false;
+    /* An Array names its element, a type that is there before the record. */
     if (type == XR_LIR_ARRAY)
         return xr_lir_internal_array_element(m, argument.array_element) &&
             argument.array_element < XR_LIR_TYPE_COUNT + earlier;
@@ -80,14 +81,16 @@ static bool lir_record_identity_equal(const XrLirRecordIdentity *a, const XrLirR
     if (!lir_record_declaration_equal(a, b) || a->argument_count != b->argument_count || a->role != b->role) return false;
     for (uint32_t p = 0; p < a->argument_count; ++p)
         if (a->arguments[p].type != b->arguments[p].type ||
-            a->arguments[p].array_element != b->arguments[p].array_element) return false;
+            a->arguments[p].array_element != b->arguments[p].array_element ||
+            a->arguments[p].source_type != b->arguments[p].source_type) return false;
     return true;
 }
 
 static uint32_t lir_record_identity_hash(const XrLirRecordIdentity *identity) {
     uint32_t hash = lir_declaration_hash((LirDeclarationKey){.record = identity});
     for (uint32_t p = 0; p < identity->argument_count; ++p) {
-        uint32_t argument[] = {hash, identity->arguments[p].type, identity->arguments[p].array_element};
+        uint32_t argument[] = {hash, identity->arguments[p].type, identity->arguments[p].array_element,
+            identity->arguments[p].source_type};
         hash = xr_hash_bytes(argument, sizeof(argument));
     }
     return hash;
