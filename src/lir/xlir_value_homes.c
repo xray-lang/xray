@@ -459,6 +459,10 @@ static bool lir_home_static_borrows(LirHomeCompiler *c, XrLirValueHome *values, 
                 xr_free(uses);
                 return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "static borrow use disappeared");
             }
+            /* A chain that another instruction also fills needs a real slot
+             * for that owner, even when every use only retires it. */
+            uint32_t chain = v.result ? values[v.result].stationary_owner : 0;
+            if (chain && (uses[chain] & LITERAL) && v.op != XR_LIR_STRING_LITERAL) uses[chain] |= OTHER;
             for (uint32_t a = 0; a < v.operand_count; ++a) {
                 uint32_t operand = v.operands[a];
                 if (uses[operand] & MODULE_ARRAY) {
@@ -576,9 +580,7 @@ static bool lir_home_chain_bindings(LirHomeCompiler *c, const XrLirOwnershipPlan
     return true;
 }
 
-static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id);
-static bool lir_home_endpoint_chain_start(const XrLirModule *module, const XrLirFunctionData *f, uint32_t id);
-static bool lir_home_container_chain_start(const XrLirModule *module, const XrLirFunctionData *f, uint32_t id);
+static bool lir_home_chain_start(const XrLirModule *module, const XrLirFunctionData *f, uint32_t id);
 static bool lir_home_chain_type(const LirHomeBuilder *builder, const XrLirValueData *value);
 
 /* A Cell that takes over an owner and gives it back in the same block is one
@@ -596,9 +598,7 @@ static void lir_home_chain_carried(const LirHomeBuilder *builder, LirHomeChain *
                 uint32_t source = before->operands[0];
                 const XrLirValueData *value = &f->values[source - 1];
                 if (value->block != b + 1 || !lir_home_chain_type(builder, value) ||
-                    (!value->parameter && !lir_home_chain_producer(f, source) &&
-                        !lir_home_container_chain_start(c->input, f, source) &&
-                        !lir_home_endpoint_chain_start(c->input, f, source) &&
+                    (!value->parameter && !lir_home_chain_start(c->input, f, source) &&
                         !chains[source].handoff_source)) continue;
                 chains[before->result].binding_input = source;
                 continue;
@@ -761,13 +761,11 @@ static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id) {
     case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
     case XR_LIR_OWNER_EMPTY: case XR_LIR_CLASS_TAKE:
         return true;
-    /* Reading a String Cell or module String copies the binding's owner
-     * into this value's own home. */
-    case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE: case XR_LIR_STATE_READ: {
-        if (definition->operand_count != 1) return false;
-        XrLirType binding = f->values[definition->operands[0] - 1].type;
-        return binding == XR_LIR_STRING_CELL || binding == XR_LIR_STATE_REF;
-    }
+    /* Reading a String Cell copies the binding's owner into this value's
+     * own home. */
+    case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE:
+        return definition->operand_count == 1 &&
+            f->values[definition->operands[0] - 1].type == XR_LIR_STRING_CELL;
     default:
         return false;
     }
@@ -803,7 +801,7 @@ static bool lir_home_container_chain_start(const XrLirModule *module, const XrLi
     if (definition->type == XR_LIR_ARRAY) {
         /* A held segment split from its owner chain starts at hold or unhold. */
         if (definition->op == XR_LIR_ARRAY_RETAIN || definition->op == XR_LIR_ARRAY_HOLD ||
-            definition->op == XR_LIR_ARRAY_UNHOLD || definition->op == XR_LIR_PARAMETER_ADOPT) return true;
+            definition->op == XR_LIR_ARRAY_UNHOLD) return true;
     }
     if (definition->op == XR_LIR_CALL_INTRINSIC) {
         const XrLirArrayIntrinsic *shape = xr_lir_internal_array_intrinsic(module, definition->intrinsic);
@@ -818,6 +816,16 @@ static bool lir_home_container_chain_start(const XrLirModule *module, const XrLi
     return definition->op == XR_LIR_MAP_LITERAL_NEW || definition->op == XR_LIR_MAP_RETAIN;
 }
 
+/* Whether the definition of ID fills the value's own home with a complete
+ * owner. The read of a module variable takes a reference of its own, and an
+ * adopted formal takes the reference its caller gave up, whatever the kind of
+ * the value is. Every other operation is listed with the kinds it produces. */
+static bool lir_home_chain_start(const XrLirModule *module, const XrLirFunctionData *f, uint32_t id) {
+    const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
+    if (definition && (definition->op == XR_LIR_STATE_READ || definition->op == XR_LIR_PARAMETER_ADOPT)) return true;
+    return lir_home_chain_producer(f, id) || lir_home_container_chain_start(module, f, id) ||
+        lir_home_endpoint_chain_start(module, f, id);
+}
 
 /* Every sealed MOVE chain has at most one live member at a time.
  * A certified binding round trip continues that same owner, even if the
@@ -839,8 +847,7 @@ static bool lir_home_chain_build(LirHomeBuilder *builder, const XrLirOwnershipPl
         chains[v].parent = v;
         if (!value->parameter && !chains[v].handoff_source) {
             chains[v].producer = v;
-            chains[v].rejected = !lir_home_chain_producer(f, v) &&
-                !lir_home_container_chain_start(c->input, f, v) && !lir_home_endpoint_chain_start(c->input, f, v);
+            chains[v].rejected = !lir_home_chain_start(c->input, f, v);
         }
     }
     for (uint32_t v = 1; v <= f->value_count; ++v) {
@@ -1658,12 +1665,9 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
     return lir_home_edges(b);
 }
 
-/* A row moves one nonnullable String, Array or Map Header owner between two
- * local slots and its staging slot. The move retires nothing and publishes
- * no bytes. */
-static bool lir_home_direct_header_kind(XrtValueKind kind) {
-    return kind >= XRT_VALUE_STRING && kind <= XRT_VALUE_MAP_STRING_I64;
-}
+/* A row moves one value that is a single Header owner and nothing else
+ * between two local slots. The layout alone decides this, whatever the kind
+ * of the value is. The move retires nothing and publishes no bytes. */
 static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfer transfer,
     size_t slots[2], size_t offsets[2]) {
     const XrLirValueHomes *homes = b->homes;
@@ -1680,7 +1684,7 @@ static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfe
     const XrtValuePlan *plan = NULL;
     XrtValuePlanSpec spec;
     if (xr_lir_value_layouts_at(b->layouts, from->type - 1, &key, &plan) != XR_LIR_VALUE_LAYOUT_OK ||
-        xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK || !lir_home_direct_header_kind(spec.kind) ||
+        xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK ||
         spec.owned_count != 1 || !spec.owned_offsets || spec.owned_offsets[0])
         return false;
     slots[0] = from->first_owner; slots[1] = to->first_owner;

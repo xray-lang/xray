@@ -688,6 +688,72 @@ static void local_string_words(void) {
     xr_rbc_program_destroy(program);
 }
 
+/* The typed edges of a whole program: those that move owners in the generic
+ * step, and those that one word moves. */
+typedef struct OwnerEdges { size_t generic, words; } OwnerEdges;
+static OwnerEdges owner_edges(const char *text) {
+    XrRbcProgram *program = callable_lowered(lower_with(text, false, true));
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    OwnerEdges edges = {0};
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrRbcValueCode *code = xr_rbc_module_value_code(module, f);
+        const XrRbcFunction *function = &module->functions[f];
+        for (size_t pc = 0; pc < function->code_count; ++pc) {
+            uint32_t word = function->code[pc], op = xr_rbc_word_op(word);
+            edges.words += op == XR_RBC_OWNER_EDGE;
+            edges.generic += op == XR_RBC_VALUE_ACCESS && code && (word >> 16) < code->access_count &&
+                code->accesses[word >> 16].operation == XR_RBC_VALUE_EDGE;
+        }
+    }
+    CHECK(execute(program, NULL, 0, &(uint64_t){0}) == XR_RBC_OK);
+    xr_rbc_program_destroy(program);
+    return edges;
+}
+/* A loop holds the owners it does not touch where they are. An owner that a
+ * module variable gave, or that a formal took over, keeps one slot over every
+ * edge, whatever its type is. An owner whose slot depends on the way still
+ * moves, and one word moves it. */
+static void owners_held_over_loops(void) {
+    static const char *const values[][2] = {
+        {"string", "\"a\"+string(3)"}, {"Array<i64>", "[1,2]"}, {"Array<Node>", "[Node(1)]"},
+        {"Map<string, i64>", "{\"a\":1}"}, {"Map<string, string>", "{\"a\":\"b\"}"}, {"Set<string>", "Set([\"a\"])"},
+        {"Node", "Node(1)"}, {"Pair", "Pair{name:\"a\",count:1}"}, {"Node?", "Node(1)"}, {"string?", "\"a\""},
+    };
+    static const char types[] =
+        "class Node {\n    n:i64\n    init(n:i64) { this.n=n }\n}\nstruct Pair {\n    name:string\n    count:i64\n}\n";
+    char text[1024];
+    for (size_t n = 0; n < sizeof(values) / sizeof(*values); ++n) {
+        const char *type = values[n][0], *value = values[n][1];
+        int length = snprintf(text, sizeof(text),
+            "%sfn unused(k:i64,t:%s,s:%s)->i64 {\n    var n=0\n    for (i in 0..k) { n+=i }\n    return n\n}\n"
+            "const held:%s=%s\nconst other:%s=%s\nvar total=0\nfor (i in 0..3) { total+=unused(i,held,other) }\n",
+            types, type, type, type, value, type, value);
+        CHECK(length > 0 && (size_t)length < sizeof(text));
+        OwnerEdges edges = owner_edges(text);
+        CHECK(!edges.generic && !edges.words);
+        length = snprintf(text, sizeof(text),
+            "%sfn taken(k:i64,t:move %s)->%s {\n    var n=0\n    for (i in 0..k) { n+=i }\n"
+            "    if (n>100) { return taken(k-1,move t) }\n    return t\n}\nfor (i in 0..3) { const back=taken(i,%s) }\n",
+            types, type, type, value);
+        CHECK(length > 0 && (size_t)length < sizeof(text));
+        edges = owner_edges(text);
+        CHECK(!edges.generic && !edges.words);
+    }
+    static const char *const moved[][2] = {{"Map<string, string>", "{\"a\":\"b\"}"}, {"Node", "Node(1)"}};
+    for (size_t n = 0; n < sizeof(moved) / sizeof(*moved); ++n) {
+        const char *type = moved[n][0], *value = moved[n][1];
+        int length = snprintf(text, sizeof(text),
+            "%senum Bad { No }\nfn made(k:i64) throws(Bad)->%s {\n    if (k>9) { throw Bad.No }\n    return %s\n}\n"
+            "fn kept(t:%s,k:i64)->i64 {\n    if (k>9) { return kept(t,k-1) }\n    return k\n}\n"
+            "fn held(k:i64)->i64 {\n    const t=try! made(k)\n    var n=0\n    for (i in 0..k) { n+=i }\n"
+            "    return kept(t,n)\n}\nvar total=0\nfor (i in 0..3) { total+=held(i) }\n",
+            types, type, value, type);
+        CHECK(length > 0 && (size_t)length < sizeof(text));
+        OwnerEdges edges = owner_edges(text);
+        CHECK(!edges.generic && edges.words);
+    }
+}
+
 /* Direct calls whose arguments are plain scalars, plain local owners and
  * forwarded formals, and scalar or local owner returns to a receiving caller,
  * use their own words; a value held inline, here a struct, keeps the generic
@@ -2398,6 +2464,7 @@ int main(int argc, char **argv) {
     held_drop_description();
     local_owner_array_words();
     local_string_words();
+    owners_held_over_loops();
     owner_calls();
     owner_call_kinds();
     owner_transfers();

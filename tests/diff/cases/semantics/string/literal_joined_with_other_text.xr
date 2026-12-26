@@ -1,0 +1,47 @@
+// A text literal that is only printed needs no reference of its own. When the
+// same variable may hold other text on another way, that text does need one,
+// even if nothing reads the variable any more and it is only released.
+
+fn build(n: i64) -> string {
+    var s = "x"
+    for (i in 0..n) { s += "y" }
+    return s
+}
+fn ignore(t: string) -> i64 { return 1 }
+fn take(t: move string, k: i64) -> i64 {
+    var s = "taken"
+    print(s)
+    if (k < 2) { print("literal", k) } else { s = t }
+    var n = 0
+    for (i in 0..k) { n += i }
+    return n + ignore(s)
+}
+
+const word = build(6)
+var total = 0
+
+for (k in 0..4) {
+    var s = "first"
+    print(s)
+    if (k < 2) { total += 1 } else { s = word }
+    var n = 0
+    for (i in 0..k) { n += i }
+    total += n + ignore(s)
+}
+for (k in 0..6) {
+    var s = "second"
+    print(s)
+    if (k < 2) { total += 1 } else { if (k < 4) { total += 2 } else { s = word } }
+    for (i in 0..k) { total += i }
+    total += ignore(s)
+}
+for (k in 0..4) {
+    var s = "third"
+    print(s)
+    for (j in 0..k) { total += j }
+    if (k > 1) { total += 1 } else { s = build(k) }
+    total += ignore(s)
+}
+for (k in 0..4) { total += take(build(k), k) }
+print(total)
+print(word)
