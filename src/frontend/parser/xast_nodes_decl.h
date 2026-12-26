@@ -142,7 +142,6 @@ typedef struct ClassDeclNode {
 // their own constraints: `wrap<T: Hashable>(x: T) -> int`.
 typedef struct InterfaceMethodNode {
     char *name;
-    bool is_length_operator;  // written `operator len`; the name is an internal one
     XrParamNode **params;
     int param_count;
     XrTypeRef *return_type;
@@ -217,7 +216,6 @@ typedef struct MethodDeclNode {
     const XrFunctionModifiers *modifiers;
     XrNameSpan receiver_mode_span;
     XrParamMode receiver_mode;
-    OperatorType op_type;
     XrBorrowOriginSyntaxState borrow_origin_syntax;
     int param_count;
     int required_count;
@@ -235,7 +233,6 @@ typedef struct MethodDeclNode {
     bool is_setter;
     bool is_static_constructor;
     bool is_variadic;
-    bool is_operator;
 } MethodDeclNode;
 
 // new expression node

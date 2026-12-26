@@ -600,7 +600,9 @@ def _compare_reviewed(key: str, old: dict, new: dict, has_exit: bool) -> list[st
     errors = []
     if not has_exit:
         verdict = _verdict(old)
-        if verdict != "unmatched" and _verdict(new) not in {verdict, "equal"}:
+        # A refusal that gained a number still comes from every stage alike.
+        kept = {verdict, "equal"} | ({"rejected"} if verdict == "unnumbered_rejection" else set())
+        if verdict != "unmatched" and _verdict(new) not in kept:
             errors.append(f"{key}: lost backend agreement")
         for stage in STAGES:
             if old[stage]["status"] != new[stage]["status"] and new[stage]["status"] not in ACCEPTED:

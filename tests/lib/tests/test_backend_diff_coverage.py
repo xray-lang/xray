@@ -96,6 +96,42 @@ class Coverage(unittest.TestCase):
         self.assertIn(EXTRA, self.check(1))
         self.assertEqual(self.data()["not_paired"], {EXTRA: "missing"})
 
+    def test_a_deleted_program_needs_its_reviewed_removal(self):
+        reviews = self.root / gate.REVIEWS
+        reviews.parent.mkdir(parents=True)
+        reviews.write_text("{}", encoding="utf-8")
+        self.current.write_text(EXTRA, encoding="utf-8")
+        (self.root / FIRST).unlink()
+        self.assertIn(FIRST, self.check(1))
+        self.assertEqual(self.data()["not_paired"], {FIRST: "missing"})
+        reviews.write_text(json.dumps({FIRST: {"input": "a" * 64}}), encoding="utf-8")
+        self.assertIn(FIRST, self.check(1))
+        reviews.write_text(json.dumps({FIRST: {"removed": "a" * 64}}), encoding="utf-8")
+        self.check(0)
+        self.assertEqual((self.data()["deleted"], self.data()["not_paired"]), ([FIRST], {}))
+        self.assertEqual(self.data()["removed"], [FIRST])
+        # The list may not keep an entry for a program that is gone.
+        self.current.write_text(f"{EXTRA}\n{FIRST}\n", encoding="utf-8")
+        self.assertIn(FIRST, self.check(1))
+
+    def test_a_reviewed_removal_does_not_cover_a_program_that_is_still_there(self):
+        reviews = self.root / gate.REVIEWS
+        reviews.parent.mkdir(parents=True)
+        reviews.write_text(json.dumps({EXTRA: {"removed": "a" * 64}}), encoding="utf-8")
+        self.current.write_text(FIRST, encoding="utf-8")
+        self.extra.write_bytes(b"")
+        self.assertIn(EXTRA, self.check(1))
+        self.assertEqual((self.data()["deleted"], self.data()["not_paired"]), ([], {EXTRA: "missing"}))
+
+    def test_deleted_program_without_readable_reviews_is_invalid(self):
+        self.current.write_text(EXTRA, encoding="utf-8")
+        (self.root / FIRST).unlink()
+        self.check(2)
+        reviews = self.root / gate.REVIEWS
+        reviews.parent.mkdir(parents=True)
+        reviews.write_text(json.dumps({FIRST: {"removed": "short"}}), encoding="utf-8")
+        self.assertIn("invalid review", self.check(2))
+
     def test_neither_single_backend_nor_rejection_contract_counts_as_a_pair(self):
         policy = (self.root / FIRST).with_suffix(".xr.backends.json")
         for name, rule in (("single_backend", {"backends": ["vm"]}),

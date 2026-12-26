@@ -191,7 +191,7 @@ typedef struct SourceMethodDeclForm {
     XrBorrowOriginSyntaxState borrow_origin_syntax;
     int param_count, borrow_origin_count, attr_count, base_arg_count, type_param_count, condition_count;
     bool is_constructor, is_override, is_static, is_private, is_protected, is_getter, is_setter;
-    bool is_variadic, is_static_constructor, is_operator, is_unsafe, is_nosuspend;
+    bool is_variadic, is_static_constructor, is_unsafe, is_nosuspend;
 } SourceMethodDeclForm;
 typedef SourceMethodDeclForm SourceInterfaceMethodForm;
 typedef struct SourceNewExprForm {

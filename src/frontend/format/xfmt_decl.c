@@ -334,22 +334,6 @@ static void emit_field(XrFmtContext *ctx, const FieldDeclNode *f, int align_widt
     xfmt_write_newline(ctx);
 }
 
-static void emit_method_name(XrFmtContext *ctx, const MethodDeclNode *m) {
-    if (m->is_constructor || m->is_static_constructor) {
-        xfmt_write_str(ctx, XR_INIT_MEMBER_NAME);
-    } else if (m->is_operator && m->op_type == OPTYPE_LEN) {
-        /* `operator len` is stored as `__operator_len` to keep the named
-         * operator out of the ordinary member namespace; op_type carries
-         * the spelling the source used. */
-        xfmt_write_str(ctx, "operator len");
-    } else if (m->is_operator) {
-        xfmt_write_str(ctx, "operator");
-        xfmt_write_str(ctx, m->name);
-    } else {
-        xfmt_write_str(ctx, m->name);
-    }
-}
-
 static void emit_method(XrFmtContext *ctx, const MethodDeclNode *m) {
     if (!xfmt_healthy(ctx)) return;
     xfmt_emit_attributes(ctx, m->attributes, m->attr_count);
@@ -365,7 +349,8 @@ static void emit_method(XrFmtContext *ctx, const MethodDeclNode *m) {
     else if (!m->is_constructor && m->receiver_mode == XR_PARAM_REF)
         xfmt_write_str(ctx, "ref ");
     xfmt_emit_function_modifiers(ctx, m->modifiers);
-    emit_method_name(ctx, m);
+    bool is_init = m->is_constructor || m->is_static_constructor;
+    xfmt_write_str(ctx, is_init ? XR_INIT_MEMBER_NAME : m->name);
     xfmt_emit_generic_params(ctx, m->type_params, m->type_param_count);
 
     xfmt_write_char(ctx, '(');
@@ -556,7 +541,7 @@ XR_FUNC void xfmt_emit_interface_decl(XrFmtContext *ctx, AstNode *node) {
         if (m->receiver_mode == XR_PARAM_REF)
             xfmt_write_str(ctx, "ref ");
         xfmt_emit_function_modifiers(ctx, m->modifiers);
-        xfmt_write_str(ctx, m->is_length_operator ? "operator len" : m->name);
+        xfmt_write_str(ctx, m->name);
         xfmt_emit_generic_params(ctx, m->type_params, m->type_param_count);
         xfmt_write_char(ctx, '(');
         for (int j = 0; xfmt_healthy(ctx) && (j < m->param_count); j++) {

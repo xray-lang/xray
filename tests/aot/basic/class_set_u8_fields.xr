@@ -39,7 +39,7 @@ class ByteSetBag implements Lengthable {
         return removed + len(this.values)
     }
 
-    operator len() -> i64 {
+    len() -> i64 {
         return len(this.values)
     }
 }

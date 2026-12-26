@@ -28,13 +28,13 @@ static bool source_mem_buffer(SourceContext *ctx,uint32_t ordinal) {
         decl->fields[0].type==XR_XIR_BUFFER_STORAGE && (decl->fields[0].flags&XR_XIR_FIELD_PRIVATE) &&
         source_text_same(ctx,NULL,owner->name,"Buffer");
 }
-static bool source_mem_method_contract(SourceContext *ctx,SourceName *owner,const SourceMethodDeclForm *method) {
-    if (!source_mem_buffer(ctx,owner->index) || method->is_static || method->param_count ||
-        method->receiver_mode!=XR_PARAM_READ) return false;
-    if (method->is_operator)
-        return !method->borrow_origin_syntax && !method->borrow_origin_count &&
-            source_text_same(ctx,NULL,method->name,"__operator_len");
-    return method->borrow_origin_syntax==XR_BORROW_ORIGIN_EXPLICIT_SET && method->borrow_origin_count==1 &&
+static bool source_mem_plain_method(SourceContext *ctx,SourceName *owner,const SourceMethodDeclForm *method) {
+    return source_mem_buffer(ctx,owner->index) && !method->is_static && !method->param_count &&
+        method->receiver_mode==XR_PARAM_READ;
+}
+static bool source_mem_view_method(SourceContext *ctx,SourceName *owner,const SourceMethodDeclForm *method) {
+    return source_mem_plain_method(ctx,owner,method) &&
+        method->borrow_origin_syntax==XR_BORROW_ORIGIN_EXPLICIT_SET && method->borrow_origin_count==1 &&
         method->borrow_origins && method->borrow_origins[0].kind==AST_BORROW_ORIGIN_RECEIVER &&
         source_text_same(ctx,NULL,method->name,"asBytes");
 }

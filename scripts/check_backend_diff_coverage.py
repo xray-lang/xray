@@ -3,6 +3,7 @@
 
 Compare against a trusted copy of the previous main list. This checks selection
 and membership. The differential run separately proves that each removal builds.
+A listed program may be deleted when the acceptance reviews record its removal.
 """
 from __future__ import annotations
 
@@ -15,7 +16,11 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import acceptance_reviews as reviews
+
 LIST = "tests/diff/known_failures_not_comparable.txt"
+REVIEWS = "scripts/acceptance_reviews.json"
 MAIN = f"refs/remotes/origin/main:{LIST}"
 # The initial inventory also bounds a supplied reference list. Every subsequent
 # ceiling is the exact set of still-listed cases on the preceding main revision.
@@ -96,6 +101,17 @@ def selection(runner) -> dict[str, str]:
     return selected
 
 
+def reviewed_removals(root: Path, missing: list[str]) -> list[str]:
+    """The missing programs that are gone from the tree and whose removal is recorded.
+
+    The acceptance comparison holds each record to the exact program that was
+    removed. A program that only left the selection still has its file.
+    """
+    gone = [key for key in missing if not (root / key).exists()]
+    records = reviews.load(root / REVIEWS) if gone else {}
+    return [key for key in gone if "removed" in records.get(key, {})]
+
+
 def inventory(root: Path, baseline: Path | None = None) -> dict:
     runner = runner_for(root)
     listed = read_list(root / LIST, runner.ratchet)
@@ -106,10 +122,14 @@ def inventory(root: Path, baseline: Path | None = None) -> dict:
     # a single-backend lane would otherwise resemble a newly comparable program.
     unavailable = {key: selected.get(key, "missing") for key in sorted(listed | trusted)
                    if selected.get(key) != "pair"}
+    deleted = reviewed_removals(root, [key for key, policy in unavailable.items()
+                                       if policy == "missing" and key not in listed])
+    for key in deleted:
+        del unavailable[key]
     return dict(schema=1, baseline_count=len(trusted), backend_diff_not_comparable=len(listed),
                 selected=len(selected), paired=sum(v == "pair" for v in selected.values()),
                 listed=sorted(listed), added=change.new_failures, removed=change.now_passing,
-                not_paired=unavailable)
+                deleted=deleted, not_paired=unavailable)
 
 
 def main(argv=None) -> int:

@@ -698,16 +698,6 @@ TEST(parser_oop_parameter_modes_share_annotation_parser) {
     ASSERT_EQ_INT(ctor->as.method_decl.param_count, 1);
     ASSERT_EQ_INT(ctor->as.method_decl.params[0]->passing_mode, XR_PARAM_REF);
 
-    AstNode *operator_class = parse_first("class Matrix {\n"
-                                          "  operator[]=(index: i64, value: move i64) {}\n"
-                                          "}");
-    AstNode *op = operator_class->as.class_decl.methods[0];
-    ASSERT_EQ_INT(op->type, AST_METHOD_DECL);
-    ASSERT(op->as.method_decl.is_operator);
-    ASSERT_EQ_INT(op->as.method_decl.param_count, 2);
-    ASSERT_EQ_INT(op->as.method_decl.params[0]->passing_mode, XR_PARAM_READ);
-    ASSERT_EQ_INT(op->as.method_decl.params[1]->passing_mode, XR_PARAM_MOVE);
-
     AstNode *setter_class = parse_first("class Meter {\n"
                                         "  setValue(v: ref i64) {}\n"
                                         "}");
