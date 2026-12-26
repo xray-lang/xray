@@ -783,6 +783,22 @@ static void rejected_member(void) {
     puts("member rejected at its first token: reported once, parsing goes on PASS");
 }
 
+/* Errors beyond the limit are left out, but recovery still has to skip their
+ * tokens. Members without end would use up the memory limit here. */
+static void mistakes_beyond_limit(void) {
+    static const char *const bodies[] = {
+        "x: i64 = one()\n    await", "x: i64 = 1 2 3", "as\n    x: i64", "f() { }\n    g() { }", "x: i64;\n    unsafe",
+    };
+    static const char *const kinds[] = {"class A", "struct A", "union A", "interface A", "interface", "enum A"};
+    char text[256];
+    for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k)
+        for (size_t b = 0; b < sizeof(bodies) / sizeof(bodies[0]); ++b) {
+            snprintf(text, sizeof(text), "%s {\n    = 1\n    %s\n}\nvar y = = 2\n", kinds[k], bodies[b]);
+            CHECK(mistakes_of(text, 1) == 1);
+        }
+    puts("mistakes beyond the error limit: left out, parsing ends PASS");
+}
+
 #include "parser_resources_collections.h"
 
 int main(void) {
@@ -793,6 +809,7 @@ int main(void) {
     owning_trivia_diagnostics();
     mistake_before_statement();
     rejected_member();
+    mistakes_beyond_limit();
     faults();
     recoverable_and_rollback();
     scopes();
