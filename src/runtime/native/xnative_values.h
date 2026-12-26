@@ -64,13 +64,6 @@ XR_FUNC XrtManagedStatus xrt_native_values_bound_class_plan(const XrtValueRoot *
     const XrtValueImage *, uint32_t type, const XrtValuePlan **empty);
 /* Resolve the TLS context result without publishing a partial binding. */
 struct XrtBoundClass;
-/* Private generated-C and register entry points for a never-throwing String cursor. */
-struct XrtStringBacking;
-XRAY_API XrtManagedHeader *xrt_native_iterator_rune_new(const struct XrtStringBacking *, uint32_t);
-XRAY_API bool xrt_native_iterator_rune_has_next(XrtManagedHeader *, uint32_t);
-XRAY_API uint32_t xrt_native_iterator_rune_next(XrtManagedHeader *, uint32_t);
-XRAY_API uint32_t xrt_native_iterator_rune_nth(XrtManagedHeader *, int64_t, uint32_t);
-XRAY_API void xrt_native_iterator_rune_close(XrtManagedHeader *, uint32_t);
 struct XrtPlace;
 struct XrtBatchRequest;
 /* Where the results of a batch go, one row of STRIDE bytes per item. A row whose

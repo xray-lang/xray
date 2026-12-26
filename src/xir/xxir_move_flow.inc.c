@@ -12,7 +12,7 @@
  */
 static bool move_call_parameter(const XrXirModule *module,const XrXirFunction *function,
     const XrXirInstruction *op,uint32_t argument) {
-    if(op->op==XR_XIR_CALL||op->op==XR_XIR_INVOKE||xr_xir_op_is_spawn(op->op)) {
+    if(xr_xir_op_passes_arguments(op->op)) {
         uint32_t prefix=xr_xir_op_is_scoped_spawn(op->op)?1u:0u;
         if(argument<prefix)return false;
         argument-=prefix;
@@ -225,8 +225,8 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
         if(!op||(op->op==XR_XIR_RELEASE&&op->immediate)||xr_xir_op_borrows_binding(function,op))continue;
         context->location.instruction=node->instruction;context->location.block=node->block;
         bool write=cell&&xr_xir_op_writes_binding(function,op);
-        bool executing=op->op==XR_XIR_CALL||op->op==XR_XIR_INVOKE||op->op==XR_XIR_CALL_INDIRECT||
-            op->op==XR_XIR_INVOKE_INDIRECT||xr_xir_op_is_spawn(op->op)||op->op==XR_XIR_GENERATOR_NEW;
+        bool executing=xr_xir_op_passes_arguments(op->op)||op->op==XR_XIR_CALL_INDIRECT||
+            op->op==XR_XIR_INVOKE_INDIRECT;
         bool available=(node->state&1u)!=0,captured_unavailable=!available||(node->state&6u)!=0;
         context->location.reason=XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE;
         context->location.related=move+1;

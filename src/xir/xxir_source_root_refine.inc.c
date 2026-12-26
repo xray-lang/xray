@@ -175,7 +175,10 @@ static bool source_root_instruction(SourceContext *ctx, uint32_t f, uint32_t i,
         if (!signature) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"callable flow lost its result");
         type = signature->result; break;
     }
-    case XR_XIR_INVOKE_RESULT: type = body->instructions[op->immediate].type; break;
+    /* A wait has no type of its own: what it takes keeps its declared type. */
+    case XR_XIR_INVOKE_RESULT:
+        if (!xr_xir_op_is_call_invoke(body->instructions[op->immediate].op)) return true;
+        type = body->instructions[op->immediate].type; break;
     default: return true;
     }
     return source_root_set(ctx,f,i,type,changed);

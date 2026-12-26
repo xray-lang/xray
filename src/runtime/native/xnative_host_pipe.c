@@ -279,8 +279,8 @@ static void pipe_transfer_retire(void *context) {
     (void)pipe_transfer_close(transfer);
 }
 
-static XrtTaskHandle pipe_transfer_resume(void *request, XrtTaskResult wake) {
-    XrtHostPipeTransfer *transfer = request;
+static XrtTaskHandle pipe_transfer_resume(XrtNativeWait *wait, XrtTaskResult wake) {
+    XrtHostPipeTransfer *transfer = wait->request;
     if (wake.kind == XRT_TASK_CANCELLED) transfer->cancelled = wake;
     if (transfer->cancelled.kind != XRT_TASK_CANCELLED && xrt_sched_cancel_due(xrt_execution_tasks()))
         (void)xrt_native_task_take_cancel(transfer->source, &transfer->cancelled);

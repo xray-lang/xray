@@ -1,4 +1,4 @@
-// A generator body reads no module state.
+// A generator body reads module state.
 var base = 10
 
 fn offset(n: i64) -> Iterator<i64> {

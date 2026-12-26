@@ -1,0 +1,12 @@
+// A consumer that leaves early gives the generator up, which runs the cleanups
+// that its body has registered.
+fn gen() -> Iterator<i64> {
+    defer { print("cleanup") }
+    yield 1
+    yield 2
+}
+
+for (x in gen()) {
+    print(x)
+    break
+}

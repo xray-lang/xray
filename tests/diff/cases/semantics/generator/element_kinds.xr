@@ -1,0 +1,294 @@
+// A generator hands out values of every kind. The consumer owns each one, takes
+// it with for-in or with next(), and may keep it after the generator has ended.
+
+struct Point {
+    x: i64
+    label: string
+}
+
+struct Wide {
+    a: i64
+    b: f64
+    c: string
+    d: Point
+    e: Array<i64>
+}
+
+struct Holder<T> {
+    value: T
+}
+
+enum Level {
+    Low,
+    High,
+}
+
+enum Shape {
+    Empty,
+    Named { name: string, at: Point },
+}
+
+class Node {
+    id: i64
+    name: string
+
+    init(id: i64, name: string) {
+        this.id = id
+        this.name = name
+    }
+}
+
+fn points(n: i64) -> Iterator<Point> {
+    for (i in 0..n) {
+        yield Point{ x: i, label: "p${i}" }
+    }
+}
+
+fn wide() -> Iterator<Wide> {
+    yield Wide{ a: 1, b: 2.5, c: "c", d: Point{ x: 3, label: "d" }, e: [4, 5] }
+}
+
+fn levels() -> Iterator<Level> {
+    yield Level.High
+    yield Level.Low
+}
+
+fn shapes() -> Iterator<Shape> {
+    yield Shape.Empty
+    yield Shape.Named { name: "s", at: Point{ x: 7, label: "at" } }
+}
+
+fn pairs() -> Iterator<(i64, string)> {
+    yield (1, "one")
+    yield (2, "two")
+}
+
+fn numbers() -> Iterator<i64?> {
+    yield 5
+    yield null
+}
+
+fn texts() -> Iterator<string?> {
+    yield "text"
+    yield null
+}
+
+fn places() -> Iterator<Point?> {
+    yield null
+    yield Point{ x: 8, label: "place" }
+}
+
+fn mixed() -> Iterator<i64 | string> {
+    yield 6
+    yield "six"
+}
+
+fn show(value: i64 | string) -> string {
+    if (value is string) {
+        return "text ${value}"
+    }
+    return "number"
+}
+
+fn rows(n: i64) -> Iterator<Array<Point>> {
+    for (i in 0..n) {
+        yield [Point{ x: i, label: "r${i}" }, Point{ x: i + 1, label: "last" }]
+    }
+}
+
+fn maps() -> Iterator<Map<string, Point>> {
+    yield {"k": Point{ x: 4, label: "in a map" }}
+}
+
+fn sets() -> Iterator<Set<i64>> {
+    var s = Set<i64>()
+    s.add(1)
+    s.add(2)
+    yield s
+}
+
+fn nodes(n: i64) -> Iterator<Node> {
+    const same = Node(0, "same")
+    for (_ in 0..n) {
+        yield same
+        same.id += 1
+    }
+}
+
+fn adders() -> Iterator<fn(i64) -> i64> {
+    for (i in 1..3) {
+        yield (k: i64) => k + i
+    }
+}
+
+fn counters() -> Iterator<Atomic<i64>> {
+    const shared = Atomic<i64>(1)
+    yield shared
+    shared.add(10)
+    yield shared
+}
+
+fn triples() -> Iterator<[i64; 3]> {
+    yield [1, 2, 3]
+}
+
+fn holders<T: Copyable>(value: move T) -> Iterator<Holder<T>> {
+    yield Holder<T>{ value: copy value }
+    yield Holder<T>{ value: move value }
+}
+
+fn repeated<T: Copyable>(value: move T, n: i64) -> Iterator<T> {
+    for (_ in 0..n) {
+        yield copy value
+    }
+}
+
+fn narrow() -> Iterator<u8> {
+    yield 200
+    yield 255
+}
+
+fn halves() -> Iterator<f64> {
+    yield 0.5
+    yield -1.5
+}
+
+fn runes(text: string) -> Iterator<rune> {
+    for (r in text) {
+        if (r != ' ') {
+            yield r
+        }
+    }
+}
+
+fn ticks(n: i64) -> Iterator<()> {
+    for (_ in 0..n) {
+        yield ()
+    }
+}
+
+fn generators() -> Iterator<Iterator<Point>> {
+    yield points(1)
+    yield points(2)
+}
+
+print("-- struct")
+var kept: Array<Point> = []
+for (p in points(3)) {
+    kept.push(p)
+}
+print(kept[0].label, kept[1].label, kept[2].x)
+var it = points(2)
+const first = it.next()
+print(it.hasNext(), it.next().label, it.hasNext(), first.label)
+for (w in wide()) {
+    print(w.a, w.b, w.c, w.d.label, w.e[1])
+}
+
+print("-- enum")
+for (l in levels()) {
+    print(l == Level.High)
+}
+for (s in shapes()) {
+    match (s) {
+        Shape.Named { name, at } => print(name, at.label, at.x),
+        Shape.Empty => print("empty"),
+    }
+}
+
+print("-- tuple")
+for ((n, s) in pairs()) {
+    print(n, s)
+}
+
+print("-- nullable")
+for (n in numbers()) {
+    print(n ?? -1)
+}
+for (s in texts()) {
+    print(s ?? "none")
+}
+for (p in places()) {
+    print(p?.label ?? "none")
+}
+
+print("-- union")
+for (m in mixed()) {
+    print(show(m))
+}
+
+print("-- collections")
+for (r in rows(2)) {
+    print(len(r), r[0].label, r[1].x)
+}
+for (m in maps()) {
+    print(m.get("k")?.label ?? "none")
+}
+for (s in sets()) {
+    print(len(s), s.contains(2))
+}
+for (t in triples()) {
+    print(t[0] + t[1] + t[2])
+}
+
+print("-- objects")
+var objects = nodes(2)
+const one = objects.next()
+print(one.id, one.name)
+const other = objects.next()
+print(one.id, other.id)
+for (f in adders()) {
+    print(f(40))
+}
+for (c in counters()) {
+    print(c.load())
+}
+
+print("-- type parameters")
+for (h in holders("held")) {
+    print(h.value)
+}
+for (h in holders(Point{ x: 9, label: "generic" })) {
+    print(h.value.label)
+}
+for (v in repeated([1, 2], 2)) {
+    print(len(v))
+}
+for (v in repeated(3, 2)) {
+    print(v)
+}
+
+print("-- words")
+for (b in narrow()) {
+    print(b)
+}
+for (h in halves()) {
+    print(h)
+}
+for (r in runes("a é")) {
+    print(r)
+}
+var count = 0
+for (_ in ticks(3)) {
+    count += 1
+}
+print(count)
+
+print("-- iterators")
+for (inner in generators()) {
+    for (p in inner) {
+        print(p.label)
+    }
+}
+
+fn turns(n: i64) -> Iterator<()> {
+    for (i in 0..n) {
+        print("tick", i)
+        yield ()
+    }
+}
+
+print("-- nothing but the turn")
+for (_ in turns(2)) {
+    print("tock")
+}

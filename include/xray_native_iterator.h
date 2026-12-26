@@ -3,13 +3,14 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xray_native_iterator.h - Iterator handles over a generator's producer
+ * xray_native_iterator.h - Iterator handles over a generator's body
  *
- * An Iterator owns its producer. hasNext() runs the producer to its next
- * yield and caches the element; repeated calls keep the cache. next() takes
- * the cached element, or advances first, and panics with E0432 once the
- * producer has returned. Dropping or closing an Iterator releases the
- * producer without running any of its remaining code.
+ * An Iterator owns the suspended body of its generator, or walks the runes of
+ * a String. A pull advances it to an element, which it keeps until the element
+ * is taken, so a second look finds the same one. An element is one word or one
+ * counted reference, as a channel message is. Closing an Iterator, or dropping
+ * its last owner, ends a body that stands at a yield: its cleanups run and its
+ * owners go. A body that never ran runs nothing.
  */
 #ifndef XRAY_NATIVE_ITERATOR_H
 #define XRAY_NATIVE_ITERATOR_H
@@ -21,40 +22,44 @@
 extern "C" {
 #endif
 
-struct XrtManagedFrame;
+struct XrtStringBacking;
 
-/* One backend's suspended producer. resume runs it to its next yield and
- * reports the element, or returns false once its body has returned. release
- * frees a producer that will never run again; it runs no language code. */
-typedef struct XrtIteratorProducer {
-    bool (*resume)(void *state, int64_t *element);
-    void (*release)(void *state);
-} XrtIteratorProducer;
+/* What a pull does when the body has no element left. */
+typedef enum XrtIteratorPull {
+    XRT_ITERATOR_HAS_NEXT, /* Says so. */
+    XRT_ITERATOR_NEXT,     /* Both others end the program with E0432. */
+    XRT_ITERATOR_NTH
+} XrtIteratorPull;
 
-/* Construct and return an Iterator. It owns the state from here on, also
- * when construction fails. */
-XRAY_API XrtManagedHeader *xrt_native_iterator_producer_new(bool rune,
-    const XrtIteratorProducer *producer, void *state, uint32_t source_id);
-XRAY_API bool xrt_native_iterator_i64_has_next(XrtManagedHeader *iterator, uint32_t source_id);
-XRAY_API int64_t xrt_native_iterator_i64_next(XrtManagedHeader *iterator, uint32_t source_id);
-XRAY_API int64_t xrt_native_iterator_i64_nth(XrtManagedHeader *iterator, int64_t index, uint32_t source_id);
-/* Release the producer now; the Iterator then reports no further element. */
-XRAY_API void xrt_native_iterator_i64_close(XrtManagedHeader *iterator, uint32_t source_id);
+/* START runs the body to its first yield, its end or a wait. It borrows its
+ * arguments until that step returns, and the Iterator keeps them until then. */
+XRAY_API XrtManagedHeader *xrt_native_generator_new(XrtNativeTaskOwnedStart start, const XrtTaskArgument *arguments,
+    uint32_t count, uint32_t source_id);
+/* The same for arguments that the caller packed into CONTEXT, which the
+ * Iterator takes over. PUBLISH readies them for another task. */
+typedef struct XrtGeneratorArguments {
+    void *context;
+    void (*drop)(void *context);
+    XrtManagedStatus (*publish)(void *context);
+} XrtGeneratorArguments;
+XRAY_API XrtManagedHeader *xrt_native_generator_owned_new(XrtNativeTaskOwnedStart start,
+    XrtGeneratorArguments arguments, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_iterator_rune_new(const struct XrtStringBacking *text, uint32_t source_id);
+
+/* Skips SKIP elements and finds the next one: true when the Iterator holds it.
+ * WAIT is that of a native operation, or NULL when no body of this kind of
+ * Iterator waits. False with a pending failure ends the pull. */
+XRAY_API bool xrt_native_iterator_advance(XrtNativeWait *wait, XrtManagedHeader *iterator, XrtIteratorPull pull,
+    int64_t skip, uint32_t source_id);
+/* The body ended with a business error, which every later pull finds again. */
+XRAY_API bool xrt_native_iterator_failed(const XrtManagedHeader *iterator);
+/* Moves out the element that the last pull found. */
+XRAY_API int64_t xrt_native_iterator_take_word(XrtManagedHeader *iterator);
+XRAY_API XrtManagedHeader *xrt_native_iterator_take_owner(XrtManagedHeader *iterator);
+/* The Array whose only row is the error, with one new reference. */
+XRAY_API XrtManagedHeader *xrt_native_iterator_error(const XrtManagedHeader *iterator, uint32_t source_id);
+XRAY_API void xrt_native_iterator_close(XrtManagedHeader *iterator);
 XRAY_API bool xrt_native_iterator_matches(const XrtManagedHeader *owner);
-
-/* A native generator body compiled as a step function. A yield returns a
- * step whose frame continues the body and whose result value is the element;
- * a step without a frame has returned. Generators in this form never wait. */
-typedef XrtTaskStep (*XrtGeneratorStart)(const int64_t *arguments, uint32_t count);
-#define XRT_GENERATOR_ARGUMENTS 8u
-/* Zeroed storage for a producer's state or a parked body's frame. It lives
- * as long as the Iterator that owns it, also past the scheduler's teardown. */
-XRAY_API void *xrt_native_generator_frame_allocate(size_t size, uint32_t source_id);
-XRAY_API void xrt_native_generator_frame_free(void *frame);
-XRAY_API XrtManagedHeader *xrt_native_generator_scalars_new(bool rune, XrtGeneratorStart start,
-    const int64_t *arguments, uint32_t count, uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_generator_arguments_new(bool rune,
-    XrtNativeTaskOwnedStart start, const XrtTaskArgument *arguments, uint32_t count, uint32_t source_id);
 
 #ifdef __cplusplus
 }

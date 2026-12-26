@@ -59,10 +59,12 @@ typedef union XrtTaskFrame {
     struct {
         union XrtTaskFrame *previous, *next;
         XrtFrameList *list;
-        size_t size;
+        size_t size; /* With TASK_FRAME_RETIRES. */
     } info;
     XrMaxAlignment alignment;
 } XrtTaskFrame;
+/* Marks a frame that begins with the function which disposal calls for it. */
+#define TASK_FRAME_RETIRES (SIZE_MAX / 2 + 1)
 _Static_assert(sizeof(XrtTaskFrame) % _Alignof(XrMaxAlignment) == 0,
     "Continuation payload must preserve fundamental alignment");
 
@@ -1994,12 +1996,12 @@ XRAY_API void xrt_native_task_frame_free(void *frame) {
     else list->first=record->info.next;
     if (record->info.next) record->info.next->info.previous=record->info.previous;
     xr_lock_release(&list->locked);
-    xrt_sched_meta_free(owner,record,record->info.size);
+    xrt_sched_meta_free(owner,record,record->info.size & ~TASK_FRAME_RETIRES);
 }
 XR_FUNC XrtManagedStatus xrt_sched_frame_allocate(XrtScheduler *s, size_t size, void **empty) {
     XRT_PROVEN(s && empty && !*empty, "a task frame is allocated into an empty output");
     XrtManagedStatus status=prepare(s);
-    if (status==XRT_MANAGED_OK && (!size || size>SIZE_MAX-sizeof(XrtTaskFrame))) status=XRT_MANAGED_OVERFLOW;
+    if (status==XRT_MANAGED_OK && (!size || size>=TASK_FRAME_RETIRES-sizeof(XrtTaskFrame))) status=XRT_MANAGED_OVERFLOW;
     void *block=NULL;
     if (status==XRT_MANAGED_OK) status=xrt_sched_meta_allocate(s,sizeof(XrtTaskFrame)+size,&block);
     if (status!=XRT_MANAGED_OK) return status;
@@ -2016,7 +2018,7 @@ XR_FUNC XrtManagedStatus xrt_sched_frame_allocate(XrtScheduler *s, size_t size, 
     return XRT_MANAGED_OK;
 }
 XR_FUNC size_t xrt_sched_frame_bytes(const void *frame) {
-    return frame ? ((const XrtTaskFrame *)frame - 1)->info.size : 0;
+    return frame ? ((const XrtTaskFrame *)frame - 1)->info.size & ~TASK_FRAME_RETIRES : 0;
 }
 XRAY_API XrtManagedStatus xrt_native_task_frame_allocate_checked(size_t size, void **empty) {
     return xrt_sched_frame_allocate(xrt_execution_tasks(), size, empty);
@@ -2057,6 +2059,7 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
     scope_dispose_all(s);
     if (s->root_held) xrt_channel_held_free(s,s->root_held);
     xr_free(s->deadlock);
+    frames_retire_all(s);
     frames_free_all(s);
     xrt_net_poller_drop(&s->net_poller);
 #if XR_SCHEDULER_TRACE
@@ -2757,6 +2760,7 @@ XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t sour
 }
 
 #include "xnative_task_call.inc.c"
+#include "xnative_producer.inc.c"
 #include "xnative_task_scope.inc.c"
 
 /* Task handles a value keeps beyond the code that made them, such as the

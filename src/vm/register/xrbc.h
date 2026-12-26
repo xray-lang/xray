@@ -499,9 +499,10 @@ typedef struct {
     /* A suspended call or task can deliver cancellation to this frame. */
     bool may_cancel;
     bool bool_result;
-    /* A generator body runs only as an Iterator's producer, on a stack of
-     * its own, and parks that stack at each yield. Nothing calls it. */
-    XrtValueKind generator_element;
+    /* The image row of the Iterator that a generator body yields to, or zero.
+     * The body runs on a stack of its own, which each yield parks, and only
+     * a function that yields to the same Iterator calls it. */
+    uint32_t generator;
     const char *task_name;
     uint32_t task_name_length;
     /* The Xray name a stack overflow report gives this function's frames. */
@@ -637,9 +638,6 @@ typedef enum {
     XR_RBC_VALUE_FAILURE,
     XR_RBC_UNCAUGHT_ERROR,
     XR_RBC_DEADLOCK,
-    /* A generator body parked at a yield. Its own Iterator resumes it; this
-     * is never the outcome of an execution. */
-    XR_RBC_GENERATOR_YIELD,
     XR_RBC_TEST_TIMEOUT,
     XR_RBC_CLEANUP_DOUBLE_FAILURE
 } XrRbcStatus;

@@ -1,0 +1,9 @@
+// The body lets other tasks run between two elements. The consumer sees the
+// elements alone.
+fn gen() -> Iterator<i64> {
+    yield 1
+    Task.yieldNow()
+    yield 2
+}
+
+for (x in gen()) { print(x) }

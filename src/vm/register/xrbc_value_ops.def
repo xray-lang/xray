@@ -143,21 +143,23 @@ XR_RBC_VALUE_OP(ERROR_IS, stored_error)
 XR_RBC_VALUE_OP(ERROR_NARROW, stored_error)
 XR_RBC_VALUE_OP(SCOPE_ERROR, scope_error)
 /* GENERATOR_NEW constructs result's Iterator over the generator body in
- * index, called with the scalar arguments first/count. GENERATOR_YIELD
- * parks the running body after handing out source's element; result,
- * its closing flag, reads zero when the body resumes. The pulls borrow
- * source's Iterator: HAS_NEXT and NEXT write result, CLOSE releases. */
+ * index, which receives the arguments first/count as a task does.
+ * GENERATOR_YIELD parks the running body after it handed source over, in the
+ * XrLirIteratorLane that index names. ADVANCE is the XrLirIteratorPull in
+ * index on source's Iterator, with the count of an nth in other, and result
+ * tells whether it found an element, ANSWERED whether the body did not end
+ * with an error. TAKE moves what index names out into result, and CLOSE ends
+ * the body. */
 XR_RBC_VALUE_OP(GENERATOR_NEW, iterator)
 XR_RBC_VALUE_OP(GENERATOR_YIELD, generator_yield)
-XR_RBC_VALUE_OP(ITERATOR_HAS_NEXT, iterator)
-XR_RBC_VALUE_OP(ITERATOR_NEXT, iterator)
+XR_RBC_VALUE_OP(ITERATOR_ADVANCE, iterator_advance)
+XR_RBC_VALUE_OP(ITERATOR_ANSWERED, iterator)
+XR_RBC_VALUE_OP(ITERATOR_TAKE, iterator)
 XR_RBC_VALUE_OP(ITERATOR_CLOSE, iterator)
 /* Streams make result's Receiver. PRODUCE reads source's capacity and
  * borrows other's Iterator; MERGE borrows the receivers first/count. */
 XR_RBC_VALUE_OP(CHANNEL_PRODUCE, stream)
 XR_RBC_VALUE_OP(CHANNEL_MERGE, stream)
-/* NTH reads the signed skip count from other. */
-XR_RBC_VALUE_OP(ITERATOR_NTH, iterator)
 XR_RBC_VALUE_OP(STRING_RUNE, factory)
 XR_RBC_VALUE_OP(INVOKE_INDIRECT, call)
 XR_RBC_VALUE_OP(STRING_RUNES, iterator)

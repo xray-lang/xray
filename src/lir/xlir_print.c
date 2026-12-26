@@ -137,6 +137,7 @@ static void lir_print_type(LirPrinter *p, const XrLirModule *m, XrLirType type) 
     else if (view.kind == XR_LIR_TYPE_SUM) lir_print_format(p, "sum#%" PRIu32, type);
     else if (view.kind == XR_LIR_TYPE_SENDER) lir_print_format(p, "sender#%" PRIu32, type);
     else if (view.kind == XR_LIR_TYPE_RECEIVER) lir_print_format(p, "receiver#%" PRIu32, type);
+    else if (view.kind == XR_LIR_TYPE_ITERATOR) lir_print_format(p, "iterator#%" PRIu32, type);
     else lir_print_text(p, xr_lir_type_name(type));
     while (depth) { lir_print_text(p, ">"); --depth; }
 }

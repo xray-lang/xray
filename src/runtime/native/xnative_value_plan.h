@@ -91,8 +91,9 @@ typedef struct XrtValuePlanSpec {
     size_t capture_count;
     XrtValueSignatureSpec signature;
     XrtValueEntrySpec entry;
-    const XrtValuePlan *element; /* Cell/class payload, inline Array row, Map value, Set element or Function error. */
-    const XrtValuePlan *key; /* Map key. */
+    /* Cell/class payload, inline Array row, Map value, Set or Iterator element, or Function error. */
+    const XrtValuePlan *element;
+    const XrtValuePlan *key; /* Map key, or the Array that brings the error of an Iterator. */
     const XrtValuePlan *class_parent;
     uint32_t class_storage;
     XrtManagedLease code;
@@ -304,10 +305,9 @@ static inline bool xrt_value_plan_capture(const XrtValuePlanSpec *shape) {
     case XRT_VALUE_U8: case XRT_VALUE_U16: case XRT_VALUE_U32: case XRT_VALUE_U64: case XRT_VALUE_F32: case XRT_VALUE_F64:
     case XRT_VALUE_FUNCTION: case XRT_VALUE_RECORD: case XRT_VALUE_TUPLE: case XRT_VALUE_SUM: case XRT_VALUE_NULLABLE:
     case XRT_VALUE_FIXED_INT: return true;
-    case XRT_VALUE_ERASED_ERROR: return false;
+    case XRT_VALUE_ERASED_ERROR: case XRT_VALUE_ITERATOR: return false;
     default: break;
     }
-    if (xrt_value_kind_is_iterator(shape->kind)) return false;
     return shape->size == sizeof(XrtManagedHeader *) && shape->owned_count == 1 && !shape->owned_offsets[0] &&
         !xrt_value_kind_has_fields(shape->kind);
 }

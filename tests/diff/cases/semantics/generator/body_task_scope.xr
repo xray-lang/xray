@@ -1,4 +1,4 @@
-// Scope exit joins linked children and is therefore a real suspension point.
+// The end of a task scope in the body waits for the members.
 fn work() -> i64 { return 7 }
 
 fn gen() -> Iterator<i64> {

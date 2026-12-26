@@ -212,7 +212,7 @@ static bool source_release_takes(const SourceReleases *r, const XrXirInstruction
             ctx->types.interfaces->declarations[xr_xir_required_interface(op)].methods[xr_xir_required_member(op)].signature) : NULL;
         return signature && signature->parameters[argument - 1].mode == XR_PARAM_MOVE;
     }
-    if (op->op != XR_XIR_CALL && op->op != XR_XIR_INVOKE && !xr_xir_op_is_spawn(op->op)) return false;
+    if (!xr_xir_op_passes_arguments(op->op)) return false;
     uint32_t prefix = xr_xir_op_is_scoped_spawn(op->op) ? 1u : 0u;
     const XrXirFunction *callee = &ctx->functions[op->immediate];
     return argument >= prefix && argument - prefix < callee->parameter_count &&

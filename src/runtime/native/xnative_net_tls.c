@@ -85,8 +85,8 @@ typedef struct NetHandshake {
     uint32_t source;
 } NetHandshake;
 
-static XrtTaskHandle handshake_resume(void *context, XrtTaskResult wake) {
-    NetHandshake *handshake = context;
+static XrtTaskHandle handshake_resume(XrtNativeWait *wait, XrtTaskResult wake) {
+    NetHandshake *handshake = wait->request;
     return xrt_tls_handshake_task_step(&handshake->task, wake, handshake->source);
 }
 
@@ -137,7 +137,7 @@ static int64_t handshake_begin(XrtNativeWait *wait, const XrtTlsConnectInput *in
     *handshake = (NetHandshake){.billing=io.billing, .source=source};
     xrt_net_check(xrt_tls_handshake_task_adopt(&handshake->task, io.poller, &pending), source);
     *wait = (XrtNativeWait){.request=handshake, .operations=&operations};
-    wait->ready = handshake_resume(handshake, (XrtTaskResult){0});
+    wait->ready = handshake_resume(wait, (XrtTaskResult){0});
     return wait->ready ? 0 : handshake_finish(wait, source);
 }
 
@@ -196,8 +196,8 @@ typedef struct NetTlsRead {
     uint32_t source;
 } NetTlsRead;
 
-static XrtTaskHandle tls_read_resume(void *context, XrtTaskResult wake) {
-    NetTlsRead *read = context;
+static XrtTaskHandle tls_read_resume(XrtNativeWait *wait, XrtTaskResult wake) {
+    NetTlsRead *read = wait->request;
     return xrt_tls_read_task_step(&read->task, wake, read->source);
 }
 
@@ -227,7 +227,7 @@ XRAY_API XrtManagedHeader *xrt_net_read(XrtNativeWait *wait, const XrtManagedHea
         xrt_net_check(xrt_tls_read_task_begin(&read->task, io.poller, (XrtManagedHeader *)connection, (size_t)maximum,
             UINT64_MAX), source);
         *wait = (XrtNativeWait){.request=read, .operations=&tls_read_operations};
-        wait->ready = tls_read_resume(read, (XrtTaskResult){0});
+        wait->ready = tls_read_resume(wait, (XrtTaskResult){0});
         if (wait->ready) return NULL;
     }
     XrtArrayBacking *bytes = (XrtArrayBacking *)read->bytes;
@@ -246,8 +246,8 @@ typedef struct NetTlsWrite {
     uint32_t source;
 } NetTlsWrite;
 
-static XrtTaskHandle tls_write_resume(void *context, XrtTaskResult wake) {
-    NetTlsWrite *write = context;
+static XrtTaskHandle tls_write_resume(XrtNativeWait *wait, XrtTaskResult wake) {
+    NetTlsWrite *write = wait->request;
     const XrtArrayBacking *bytes = (const XrtArrayBacking *)write->bytes;
     return xrt_tls_write_task_step(&write->task, bytes->elements, bytes->length, wake, write->source);
 }
@@ -276,7 +276,7 @@ XRAY_API int64_t xrt_net_write(XrtNativeWait *wait, const XrtManagedHeader *conn
         xrt_net_check(xrt_tls_write_task_begin(&write->task, io.poller, (XrtManagedHeader *)connection,
             ((const XrtArrayBacking *)data)->length, 0), source);
         *wait = (XrtNativeWait){.request=write, .operations=&tls_write_operations};
-        wait->ready = tls_write_resume(write, (XrtTaskResult){0});
+        wait->ready = tls_write_resume(wait, (XrtTaskResult){0});
         if (wait->ready) return -1;
     }
     XrtTlsWriteResult result = {0};

@@ -109,7 +109,7 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, bool open, siz
 }
 static bool pointer_kind(XrtValueKind kind) {
     return kind == XRT_VALUE_JSON_CONTAINER || xrt_value_kind_is_hash(kind) || xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_ERASED_ERROR ||
-        xrt_value_kind_is_iterator(kind) || kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
+        kind == XRT_VALUE_ITERATOR || kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_CELL || kind == XRT_VALUE_CLASS;
 }
 static bool scalar_layout(XrtValueKind kind, size_t *size, size_t *alignment) {
@@ -399,6 +399,14 @@ static bool channel_message_valid(const XrtValuePlan *message) {
     return message && message->view.size == sizeof(XrtManagedHeader *) && message->view.owned_count == 1 &&
         !message->view.owned_offsets[0] && !message->view.dynamic_owners && message->view.kind != XRT_VALUE_STRING;
 }
+/* A pull brings a word, nothing for Unit, or one reference, and an error comes
+ * as an Array. */
+static bool iterator_element_valid(const XrtValuePlanSpec *spec) {
+    const XrtValuePlan *element = spec->element;
+    return element && (element->view.kind == XRT_VALUE_UNIT || xrt_value_kind_is_scalar(element->view.kind) ||
+        element->view.kind == XRT_VALUE_STRING || channel_message_valid(element)) &&
+        (!spec->key || spec->key->view.kind == XRT_VALUE_ERASED_ERROR || xrt_value_kind_is_array(spec->key->view.kind));
+}
 static bool class_payload_valid(const XrtValuePlanSpec *spec) {
     if (!spec->element || spec->element->view.kind != XRT_VALUE_RECORD ||
         spec->element->view.record_scalar_optionals || spec->element->view.record_json_fields ||
@@ -568,8 +576,10 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
         (spec->kind != XRT_VALUE_CELL && spec->kind != XRT_VALUE_ARRAY_INLINE &&
             spec->kind != XRT_VALUE_CLASS && spec->kind != XRT_VALUE_FIXED_INT &&
             spec->kind != XRT_VALUE_FUNCTION && spec->kind != XRT_VALUE_SENDER &&
-            spec->kind != XRT_VALUE_RECEIVER && !xrt_value_kind_is_hash(spec->kind) && spec->element) ||
-        (xrt_value_kind_is_hash(spec->kind) ? !hash_type_valid(spec) : spec->key != NULL) ||
+            spec->kind != XRT_VALUE_RECEIVER && spec->kind != XRT_VALUE_ITERATOR &&
+            !xrt_value_kind_is_hash(spec->kind) && spec->element) ||
+        (xrt_value_kind_is_hash(spec->kind) ? !hash_type_valid(spec) :
+            spec->kind == XRT_VALUE_ITERATOR ? !iterator_element_valid(spec) : spec->key != NULL) ||
         ((spec->kind == XRT_VALUE_SENDER || spec->kind == XRT_VALUE_RECEIVER) &&
             !channel_message_valid(spec->element)) ||
         (spec->kind != XRT_VALUE_CLASS && (spec->class_parent || spec->class_storage)) ||

@@ -108,14 +108,15 @@ static bool lower_selected_edge(LowerFunction *f, uint32_t from, uint32_t ordina
      * edge and its business error on the second, and each target takes it.
      * A group join produces no value, only the business error. */
     bool await = term->op == XR_LIR_TASK_AWAIT || (term->op == XR_LIR_SCOPE_JOIN && term->edge_count == 2);
-    const XrXirInstruction *call = invoke || await ? lower_term(c, f->source, from) : NULL;
-    uint32_t target = invoke ? call->targets[ordinal] : 0;
+    const bool pull = f->pull.iterator.id != 0;
+    const XrXirInstruction *call = invoke || await || pull ? lower_term(c, f->source, from) : NULL;
+    uint32_t target = invoke || pull ? call->targets[ordinal] : 0;
     XrLirType produced = invoke ?
         (ordinal ? lower_type(c,lower_origin_error(c,f->source,call)) : term->type) :
         await ? (ordinal ? lower_type(c,lower_task_error(c,xr_xir_operand_type(f->source,call->args[0]))) : term->type) :
         XR_LIR_UNIT;
     uint32_t offset = produced != XR_LIR_UNIT;
-    uint32_t forwarded = invoke ? lower_invoke_parameter(f,target) != XR_LIR_TYPE_INVALID : await && offset;
+    uint32_t forwarded = invoke || pull ? lower_invoke_parameter(f,target) != XR_LIR_TYPE_INVALID : await && offset;
     if (count > UINT32_MAX - offset || edge->argument_count > UINT32_MAX - forwarded)
         return lower_unsupported(c, "selected edge parameter capacity");
     XrLirType *types = lower_alloc(c, (size_t)count + offset, sizeof(*types));
@@ -158,6 +159,11 @@ static bool lower_selected_edge(LowerFunction *f, uint32_t from, uint32_t ordina
             XrLirArrayShape shape = {c->module->functions[f->function.id - 1].values[owners->values[i].id - 1].array_element};
             good = lower_build(c, xr_lir_set_array_shape(c->module, parameters[i], &shape));
         }
+    }
+    if (good && pull) {
+        const uint32_t crossed = owners->positions[f->pull.iterator.id - 1];
+        good = lower_pull_edge(f, block, call, ordinal, crossed ? parameters[crossed - 1] : f->pull.iterator,
+            forwarded ? &arguments[0] : NULL);
     }
     if (good && (term->op == XR_LIR_CONDBR || (invoke && lower_leaves_loans(f, from, call))))
         good = lower_edge_empties(f, from, ordinal, block, edge) && (!invoke ||
@@ -246,7 +252,8 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
     if (term->edge_count < 2 && !unwrap && !lower_unwind_keeps(f, tree, &term->edges[0]))
         return !term->edge_count || lower_edge_owners(f, f->blocks[b], term);
     bool invoke = xr_lir_typed_invoke(term->op);
-    bool managed = invoke || unwrap || lower_view_loans_leave(f, b);
+    const bool pull = f->pull.iterator.id != 0;
+    bool managed = invoke || unwrap || pull || lower_view_loans_leave(f, b);
     for (uint32_t cell = 0; cell < f->cell_count && tree; ++cell) managed |= lower_unwind_owner(f, tree, cell);
     for (uint32_t e = 0; e < term->edge_count; ++e)
         for (uint32_t a = 0; a < term->edges[e].argument_count; ++a)
@@ -261,6 +268,7 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
     }
     if (invoke) capacity += term->operand_count;
     if (tree) capacity += f->cell_count;
+    capacity += pull;
     XrLirValue *owners = lower_alloc(c, capacity, sizeof(*owners));
     uint32_t values = c->module->functions[f->function.id - 1].value_count;
     uint32_t *positions = lower_alloc(c, values, sizeof(*positions));
@@ -277,6 +285,11 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
                 positions[id.id - 1] = ++count;
             }
         }
+    /* The block behind each edge of a pull takes something out of the Iterator. */
+    if (pull && lower_managed_type(c, lower_value_type(f, f->pull.iterator)) && !lower_unowned_value(f, f->pull.iterator)) {
+        owners[count] = f->pull.iterator;
+        positions[f->pull.iterator.id - 1] = ++count;
+    }
     bool good = true;
     /* An owner that only the cleanup reads still crosses every ordinary
      * edge, and the block behind that edge retires it. */

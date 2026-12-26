@@ -40,7 +40,11 @@ typedef enum XrLirTypeKind {
     /* The two ends of a channel. The element is the message. Channels of
      * integers and of Strings keep their builtin numbers instead. */
     XR_LIR_TYPE_SENDER,
-    XR_LIR_TYPE_RECEIVER
+    XR_LIR_TYPE_RECEIVER,
+    /* The handle that owns the body of a generator. The element is what the
+     * body yields, as a channel carries a message, or Unit. The count names
+     * the row of the Array that brings the error of the body, or zero. */
+    XR_LIR_TYPE_ITERATOR
 } XrLirTypeKind;
 
 typedef struct XrLirTypeView {
@@ -312,6 +316,41 @@ static inline XrLirType xr_lir_channel_element(const XrLirModule *module, XrLirT
         shape.kind == (sending ? XR_LIR_TYPE_SENDER : XR_LIR_TYPE_RECEIVER) ? shape.element : XR_LIR_TYPE_INVALID;
 }
 XR_FUNC XrLirType xr_lir_channel_array_element(const XrLirModule *, XrLirType endpoint);
+/* ERROR is the row of the Array that brings an error, XR_LIR_ERASED_ERROR where
+ * the reference itself does, or no type. */
+XR_FUNC XrLirStatus xr_lir_iterator_type(XrLirModule *, XrLirType element, XrLirType array_element, XrLirType error,
+    XrLirType *output);
+static inline bool xr_lir_iterator_view(const XrLirModule *module, XrLirType type, XrLirTypeView *shape) {
+    return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, shape) == XR_LIR_OK &&
+        shape->kind == XR_LIR_TYPE_ITERATOR;
+}
+static inline bool xr_lir_iterator_handle(const XrLirModule *module, XrLirType type) {
+    XrLirTypeView shape;
+    return xr_lir_iterator_view(module, type, &shape);
+}
+/* What a pull of an Iterator transports, or no type for any other value. */
+static inline XrLirType xr_lir_iterator_element(const XrLirModule *module, XrLirType type) {
+    XrLirTypeView shape;
+    return xr_lir_iterator_view(module, type, &shape) ? shape.element : XR_LIR_TYPE_INVALID;
+}
+static inline XrLirType xr_lir_iterator_error(const XrLirModule *module, XrLirType type) {
+    XrLirTypeView shape;
+    return xr_lir_iterator_view(module, type, &shape) ? (XrLirType)shape.count : XR_LIR_TYPE_INVALID;
+}
+/* The type of the value that brings an ERROR of such an Iterator. */
+static inline XrLirType xr_lir_iterator_error_carrier(XrLirType error) {
+    return error == XR_LIR_TYPE_INVALID || error == XR_LIR_ERASED_ERROR ? error : XR_LIR_ARRAY;
+}
+static inline XrLirType xr_lir_iterator_error_row(XrLirType error) {
+    return error == XR_LIR_ERASED_ERROR ? XR_LIR_TYPE_INVALID : error;
+}
+XR_FUNC XrLirType xr_lir_iterator_array_element(const XrLirModule *, XrLirType iterator);
+/* What an Iterator keeps for its body as it is: one word or one reference. Any
+ * other argument comes to the body in an Array. */
+static inline bool xr_lir_generator_argument(const XrLirModule *module, XrLirType type) {
+    return xr_lir_word_scalar(type) || xr_lir_iterator_handle(module, type) || xr_lir_task_handle(type) ||
+        (xr_lir_task_owner_argument(module, type) && !xr_lir_net_argument_storage(module, type));
+}
 static inline bool xr_lir_channel_endpoint(const XrLirModule *module, XrLirType type) {
     return xr_lir_channel_element(module, type, true) || xr_lir_channel_element(module, type, false);
 }

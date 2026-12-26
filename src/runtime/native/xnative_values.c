@@ -12,6 +12,7 @@
  */
 #include "base/xmax_align.h"
 #include "xnative_task.h"
+#include "xnative_task_record.h"
 #include "xnative_values.h"
 #include "xnative_tls_context_storage.h"
 #include "xnative_json_host.h"

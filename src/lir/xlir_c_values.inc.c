@@ -72,7 +72,7 @@ static bool c_value_mark(LirC *c, uint8_t *needed, size_t count, XrLirType type)
     /* A channel endpoint needs its own row: a stream's receiver arrives
      * without the Channel pair whose layout would otherwise bring it in. */
     if ((type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE || type==XR_LIR_STRING || xr_lir_atomic_handle(type) ||
-        xr_lir_iterator_handle(type) || xr_lir_channel_endpoint(c->request->module, type) || type == XR_LIR_MAP_STRING_I64 ||
+        xr_lir_iterator_handle(c->request->module, type) || xr_lir_channel_endpoint(c->request->module, type) || type == XR_LIR_MAP_STRING_I64 ||
         xr_lir_failure_snapshot(type) || type >= XR_LIR_TYPE_COUNT)
         needed[type] = 1;
     return true;
@@ -152,7 +152,8 @@ static void c_values_prepare(LirC *c) {
     for (uint32_t i = 0; i < c->constructed_count; ++i) {
         XrLirTypeKind kind = c->constructed_types[i].shape.kind;
         if (kind == XR_LIR_TYPE_RECORD || kind == XR_LIR_TYPE_TUPLE || kind == XR_LIR_TYPE_NULLABLE ||
-            kind == XR_LIR_TYPE_CLASS || kind == XR_LIR_TYPE_SENDER || kind == XR_LIR_TYPE_RECEIVER)
+            kind == XR_LIR_TYPE_CLASS || kind == XR_LIR_TYPE_SENDER || kind == XR_LIR_TYPE_RECEIVER ||
+            kind == XR_LIR_TYPE_ITERATOR)
             needed[XR_LIR_TYPE_COUNT + i] = 1;
         class_values |= kind == XR_LIR_TYPE_CLASS;
     }

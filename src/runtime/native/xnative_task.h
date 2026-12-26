@@ -5,6 +5,7 @@
  */
 #ifndef XNATIVE_TASK_H
 #define XNATIVE_TASK_H
+#include "xray_native_iterator.h"
 #include "xray_native_task.h"
 #include "xnative_values.h"
 #include "xnative_timer.h"
@@ -464,6 +465,19 @@ XR_FUNC XrtManagedStatus xrt_sched_await(XrtScheduler *, XrtTaskHandle, XrtTaskR
  * for a root whose execution keeps frames there across waits and unwinds
  * them itself. */
 XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep, uint32_t source_id, bool native_frames);
+/* The body of a generator, owned by the one Iterator that names it. */
+typedef struct XrtProducer XrtProducer;
+XR_FUNC XrtProducer *xrt_producer_new(XrtNativeTaskOwnedStart, XrtGeneratorArguments, uint32_t source);
+/* OWNER names the producer from here on and is cleared when it ends. */
+XR_FUNC void xrt_producer_own(XrtProducer *, XrtProducer **owner);
+/* Runs the body from its start, a yield or the wait that INPUT ends. The step
+ * names what stopped it, or nothing once the body has ended. */
+XR_FUNC XrtTaskStep xrt_producer_run(XrtProducer *, XrtTaskResult input);
+/* Ends the body wherever it stands and frees the producer. */
+XR_FUNC void xrt_producer_close(XrtProducer *);
+/* Its Iterator moves to another task before the body has started. */
+XR_FUNC XrtManagedStatus xrt_producer_publish(XrtProducer *);
+XR_FUNC XrtManagedStatus xrt_native_iterator_publish(XrtManagedHeader *);
 /* An observation owns the queued contenders until it settles or is abandoned. */
 XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *, XrtTaskHandle input,
     int64_t milliseconds, uint32_t source, XrtTaskHandle *empty);

@@ -1,0 +1,61 @@
+-- struct
+p0 p1 2
+true p1 false p0
+1 2.5 c d 5
+-- enum
+true
+false
+empty
+s at 7
+-- tuple
+1 one
+2 two
+-- nullable
+5
+-1
+text
+none
+none
+place
+-- union
+number
+text six
+-- collections
+2 r0 1
+2 r1 2
+in a map
+2 true
+6
+-- objects
+0 same
+1 1
+41
+42
+1
+11
+-- type parameters
+held
+held
+generic
+generic
+2
+2
+3
+3
+-- words
+200
+255
+0.5
+-1.5
+a
+é
+3
+-- iterators
+p0
+p0
+p1
+-- nothing but the turn
+tick 0
+tock
+tick 1
+tock

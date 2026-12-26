@@ -1,4 +1,4 @@
-// A generator body that registers cleanup is outside this slice.
+// The cleanup of a generator body runs when the body ends.
 fn guarded(n: i64) -> Iterator<i64> {
     defer {
         print("closed")

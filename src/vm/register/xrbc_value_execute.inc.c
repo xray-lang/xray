@@ -18,7 +18,7 @@
 #include "xray_native_values.h"
 
 typedef struct RbcValueActivation RbcValueActivation;
-static bool rbc_generator_construct(XrRbcStack *, RbcValueActivation *, XrRbcValueAccess, uint32_t source);
+static void rbc_generator_construct(XrRbcStack *, RbcValueActivation *, XrRbcValueAccess, uint32_t source);
 static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *, RbcValueActivation *, XrRbcValueAccess,
     uint32_t source, XrtTaskScope *, XrtTaskHandle *empty);
 typedef struct RbcValueOrigin { RbcValueActivation *activation; uint32_t value; } RbcValueOrigin;
@@ -2355,57 +2355,35 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     return XRT_MANAGED_OK;
 }
 
-/* A new Iterator binds its generator's scalar arguments; the pulls borrow
- * the Iterator and drive the producer on this thread. */
-/* True when the operation failed and left its failure pending. */
-static bool rbc_value_iterator(XrRbcStack *stack, RbcValueActivation *activation, XrRbcValueAccess access,
+/* Everything on an Iterator that runs none of its body, except to end it. */
+static XrtManagedStatus rbc_value_iterator(XrRbcStack *stack, RbcValueActivation *activation, XrRbcValueAccess access,
     uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
+    const XrLirValueHome *home = access.result ? rbc_value_home(activation->code, access.result) : NULL;
+    if (access.operation == XR_RBC_VALUE_GENERATOR_NEW) {
+        rbc_generator_construct(stack, activation, access, source);
+        return XRT_MANAGED_OK;
+    }
     if (access.operation == XR_RBC_VALUE_STRING_RUNES) {
         const XrtStringBacking *text = NULL;
         XrtManagedStatus status = rbc_value_string_borrow(activation, access.source, &text);
-        if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-        XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations,
-            rbc_value_home(activation->code, access.result)->first_owner);
-        XR_CHECK(home, "a rune Iterator lands in a frame home");
-        XrtManagedHeader *iterator = xrt_native_iterator_rune_new(text, source);
-        if (exec->status != XRT_STATUS_OK) return true;
-        xrt_managed_home_store(home, iterator);
-        return false;
+        return status != XRT_MANAGED_OK ? status :
+            rbc_value_store_owner(activation, home->first_owner, status, xrt_native_iterator_rune_new(text, source));
     }
-    if (access.operation == XR_RBC_VALUE_GENERATOR_NEW) return rbc_generator_construct(stack, activation, access, source);
     const XrtManagedHeader *borrowed = NULL;
     XrtManagedStatus status = rbc_value_header(activation, access.source, &borrowed);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
+    if (status != XRT_MANAGED_OK) return status;
     XrtManagedHeader *iterator = (XrtManagedHeader *)borrowed;
-    bool rune = activation->image->types[rbc_value_home(activation->code, access.source)->type - 1].kind ==
-        XRT_VALUE_ITERATOR_RUNE;
-    uint64_t bits;
-    switch (access.operation) {
-    case XR_RBC_VALUE_ITERATOR_CLOSE:
-        if (rune) xrt_native_iterator_rune_close(iterator, source);
-        else xrt_native_iterator_i64_close(iterator, source);
-        return false;
-    case XR_RBC_VALUE_ITERATOR_HAS_NEXT:
-        bits = rune ? xrt_native_iterator_rune_has_next(iterator, source) :
-            xrt_native_iterator_i64_has_next(iterator, source);
-        break;
-    case XR_RBC_VALUE_ITERATOR_NTH: {
-        int64_t index;
-        memcpy(&index, &rbc_value_register(stack, activation, access.other)->bits, sizeof(index));
-        bits = rune ? xrt_native_iterator_rune_nth(iterator, index, source) :
-            (uint64_t)xrt_native_iterator_i64_nth(iterator, index, source);
-        break;
+    if (access.operation == XR_RBC_VALUE_ITERATOR_CLOSE) xrt_native_iterator_close(iterator);
+    else if (access.operation == XR_RBC_VALUE_ITERATOR_ANSWERED)
+        rbc_value_register(stack, activation, access.result)->bits = !xrt_native_iterator_failed(iterator);
+    else if (home && home->type)
+        return rbc_value_store_owner(activation, home->first_owner, status, access.index == XR_LIR_ITERATOR_ERROR ?
+            xrt_native_iterator_error(iterator, source) : xrt_native_iterator_take_owner(iterator));
+    else {
+        const int64_t word = xrt_native_iterator_take_word(iterator);
+        if (access.result) memcpy(&rbc_value_register(stack, activation, access.result)->bits, &word, sizeof(word));
     }
-    default:
-        bits = rune ? xrt_native_iterator_rune_next(iterator, source) :
-            (uint64_t)xrt_native_iterator_i64_next(iterator, source);
-        break;
-    }
-    if (exec->status != XRT_STATUS_OK) return true;
-    /* The producer ran on its own stack; this activation's registers stay put. */
-    rbc_value_register(stack,activation,access.result)->bits = bits;
-    return false;
+    return status;
 }
 
 static XrtManagedStatus rbc_value_stream_source(RbcValueActivation *activation, uint32_t value, XrtManagedHeader **out) {

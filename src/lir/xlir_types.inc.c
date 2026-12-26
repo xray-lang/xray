@@ -42,8 +42,8 @@ static bool lir_channel_kind(XrLirTypeKind kind) {
 }
 /* Whether the row's Array payload names its element beside the shape. */
 static bool lir_array_payload_shape(XrLirTypeView shape) {
-    return shape.element == XR_LIR_ARRAY &&
-        (shape.kind == XR_LIR_TYPE_NULLABLE || shape.kind == XR_LIR_TYPE_MAP || lir_channel_kind(shape.kind));
+    return shape.element == XR_LIR_ARRAY && (shape.kind == XR_LIR_TYPE_NULLABLE ||
+        shape.kind == XR_LIR_TYPE_MAP || shape.kind == XR_LIR_TYPE_ITERATOR || lir_channel_kind(shape.kind));
 }
 
 static uint32_t lir_type_hash(XrLirTypeView shape, const XrLirCallableType *callable,
@@ -424,6 +424,15 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal || shape.element == XR_LIR_I64 ||
             shape.element == XR_LIR_STRING ||
             (!xr_lir_channel_scalar(shape.element) && !xr_lir_task_owner_argument(m, shape.element))) return false;
+        *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
+        return true;
+    }
+    if (shape.kind == XR_LIR_TYPE_ITERATOR) {
+        const XrLirType error = (XrLirType)shape.count;
+        if (shape.element >= XR_LIR_TYPE_COUNT + ordinal || error >= XR_LIR_TYPE_COUNT + ordinal ||
+            (shape.element != XR_LIR_UNIT && !xr_lir_word_scalar(shape.element) &&
+                !xr_lir_task_owner_argument(m, shape.element) && !xr_lir_iterator_handle(m, shape.element)) ||
+            (xr_lir_iterator_error_row(error) && (xr_lir_task_handle(error) || !xr_lir_internal_array_element(m, error)))) return false;
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
         return true;
     }
@@ -931,6 +940,15 @@ XR_FUNC XrLirType xr_lir_channel_array_element(const XrLirModule *m, XrLirType t
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
     return row && lir_channel_kind(row->shape.kind) ? row->cell_element : XR_LIR_TYPE_INVALID;
 }
+XR_FUNC XrLirStatus xr_lir_iterator_type(XrLirModule *m, XrLirType element, XrLirType array_element, XrLirType error,
+    XrLirType *output) {
+    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_ITERATOR, element, (uint32_t)error}, NULL, array_element, 0,
+        NULL, (LirNominalType){0}, NULL, output);
+}
+XR_FUNC XrLirType xr_lir_iterator_array_element(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    return row && row->shape.kind == XR_LIR_TYPE_ITERATOR ? row->cell_element : XR_LIR_TYPE_INVALID;
+}
 XR_FUNC XrLirStatus xr_lir_tuple_type(XrLirModule *m, const XrLirRecordField *fields,
     uint32_t count, XrLirType *output) {
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_TUPLE, 0, count}, NULL, 0, 0, fields, (LirNominalType){0}, NULL, output);
@@ -1323,7 +1341,7 @@ XR_FUNC bool xr_lir_function_owner_type(const XrLirModule *m, XrLirType type) {
 
 XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *m, XrLirType type) {
     return xr_lir_function_owner_type(m, type) || xr_lir_cell_value_type(m, type, NULL) || xr_lir_runtime_handle(m, type) || xr_lir_failure_snapshot(type) ||
-        xr_lir_iterator_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_hash_type(m, type) ||
+        xr_lir_iterator_handle(m, type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_hash_type(m, type) ||
         (xr_lir_boxed_type(m, type) && !xr_lir_internal_constructed_data(m, type)->plain);
 }
 
@@ -1451,7 +1469,7 @@ XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *m, XrLirType type,
         case XR_LIR_ERASED_ERROR:
         case XR_LIR_SENDER_STRING: case XR_LIR_RECEIVER_STRING:
         case XR_LIR_ATOMIC_F64: case XR_LIR_ATOMIC_BOOL: case XR_LIR_ATOMIC_I64:
-        case XR_LIR_SENDER_I64: case XR_LIR_RECEIVER_I64: case XR_LIR_ITERATOR_I64: case XR_LIR_ITERATOR_RUNE:
+        case XR_LIR_SENDER_I64: case XR_LIR_RECEIVER_I64:
         case XR_LIR_STRING: case XR_LIR_ARRAY: case XR_LIR_MAP_STRING_I64:
             layout.size = 8; layout.alignment = 8; layout.managed = true; break;
         default: return XR_LIR_UNSUPPORTED;

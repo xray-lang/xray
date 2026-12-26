@@ -224,8 +224,8 @@ static XrtManagedStatus accept_publish(XrtAcceptRequest *request, XrOsAcceptResu
     return status;
 }
 
-static XrtTaskHandle accept_wait_resume(void *context, XrtTaskResult wake) {
-    ((XrtAcceptRequest *)context)->wake = wake;
+static XrtTaskHandle accept_wait_resume(XrtNativeWait *wait, XrtTaskResult wake) {
+    ((XrtAcceptRequest *)wait->request)->wake = wake;
     return NULL;
 }
 

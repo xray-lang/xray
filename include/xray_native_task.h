@@ -65,11 +65,13 @@ typedef enum XrtTaskResultKind {
      * String or an Array delivers it as the only row of one. */
     XRT_TASK_ARRAY,
     /* Internal resumable call results. A null managed field is None. */
-    XRT_TASK_NET_SOCKET, XRT_TASK_NULLABLE_ARRAY_U8
+    XRT_TASK_NET_SOCKET, XRT_TASK_NULLABLE_ARRAY_U8,
+    /* Any one counted reference, which a generator yields. */
+    XRT_TASK_OWNER
 } XrtTaskResultKind;
 static inline bool xrt_task_managed_kind(XrtTaskResultKind kind) {
     return kind == XRT_TASK_STRING || kind == XRT_TASK_ARRAY ||
-        kind == XRT_TASK_NET_SOCKET || kind == XRT_TASK_NULLABLE_ARRAY_U8;
+        kind == XRT_TASK_NET_SOCKET || kind == XRT_TASK_NULLABLE_ARRAY_U8 || kind == XRT_TASK_OWNER;
 }
 struct XrtExecutionFailure;
 typedef struct XrtTaskResult {
@@ -89,16 +91,21 @@ typedef struct XrtTaskResult {
  * function once more for the answer, with the same wait and no other argument.
  * A cancellation is such a wake too: the answer reports it as the pending
  * status. */
+typedef struct XrtNativeWait XrtNativeWait;
 typedef struct XrtNativeWaitOps {
     /* Returns what the task parks for next, or NULL when the answer is ready. */
-    XrtTaskHandle (*resume)(void *request, XrtTaskResult wake);
+    XrtTaskHandle (*resume)(XrtNativeWait *, XrtTaskResult wake);
     void (*drop)(void *request);
 } XrtNativeWaitOps;
-typedef struct XrtNativeWait {
+struct XrtNativeWait {
     void *request;
     XrtTaskHandle ready;
     const XrtNativeWaitOps *operations;
-} XrtNativeWait;
+    /* How the task parks when the operation runs code that waits: what the
+     * step of that code says of its own wait. */
+    bool cancel_masked, completion_only;
+    uint32_t source_id;
+};
 XRAY_API void xrt_native_wait_resume(XrtNativeWait *, XrtTaskResult wake);
 XRAY_API void xrt_native_wait_drop(XrtNativeWait *);
 XRAY_API void *xrt_native_wait_spill(size_t frame_size, XrtNativeWait *, uint32_t source_id);
@@ -150,6 +157,10 @@ typedef XrtTaskStep (*XrtTaskResume)(void *frame, XrtTaskResult dependency);
 typedef void (*XrtTaskFrameDrop)(void *frame);
 /* A continuation yields its own turn without acquiring a dependency. */
 #define XRT_TASK_YIELD ((XrtTaskHandle)(uintptr_t)2)
+/* A generator body stands at a yield. The result of the step is the element: a
+ * word, an owner that the step gives away, or, of kind XRT_TASK_ERROR, the
+ * Array with the error that ended the body. Only an Iterator receives it. */
+#define XRT_TASK_PRODUCED ((XrtTaskHandle)(uintptr_t)3)
 struct XrtTaskStep {
     /* A zero wait_for completes the task with result. XRT_TASK_YIELD gives up a turn
      * without a dependency. For a wait or yield the scheduler owns the

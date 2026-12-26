@@ -26,7 +26,8 @@ static bool lower_record_description(Lower *c, XrXirType type, XrXirTypeDescript
     return description->nominal_kind == XR_XIR_NOMINAL_STRUCT && !native &&
         !(flags & ~(XR_XIR_NOMINAL_MODULE_LITERAL | XR_XIR_NOMINAL_ALIGN_MASK));
 }
-/* Whether an Array<ELEMENT> keeps the whole value of each element in its row. */
+/* Whether an Array<ELEMENT> keeps the whole value of each element in its row.
+ * The only Array of an error union brings the error of a generator. */
 static bool lower_inline_row(Lower *c, XrXirType element) {
     const XrXirTypes *types = c->source->types;
     XrXirTaskResultType outcome = {0};
@@ -34,7 +35,7 @@ static bool lower_inline_row(Lower *c, XrXirType element) {
     const XrXirTypeNode *row = xr_xir_type_node(types, element);
     XrXirTypeDescription description = {0};
     return row && (lower_hash_type(c, element) || row->kind == XR_XIR_TYPE_TUPLE || row->kind == XR_XIR_TYPE_FIXED_ARRAY ||
-        row->kind == XR_XIR_TYPE_DATA_UNION ||
+        row->kind == XR_XIR_TYPE_DATA_UNION || row->kind == XR_XIR_TYPE_UNION ||
         row->kind == XR_XIR_TYPE_CALLABLE || row->kind == XR_XIR_TYPE_NULLABLE ||
         (row->kind == XR_XIR_TYPE_NOMINAL && (xr_xir_type_is_class(types, element) || xr_xir_type_is_enum(types, element) ||
             lower_record_description(c, element, &description))));
@@ -171,6 +172,31 @@ static bool lower_channel_finish(Lower *c, XrXirType type, const XrXirTypeNode *
     return lower_build(c, xr_lir_channel_type(c->module, node->kind == XR_XIR_TYPE_SENDER, message, element,
         &c->constructed_types[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
 }
+/* The handle of a generator, once the type of its element is there. The element
+ * travels as a message does. An erased error is one reference, and any other
+ * comes in an Array of its own. */
+static bool lower_iterator_finish(Lower *c, XrXirType type, const XrXirTypeNode *node) {
+    XrXirType inline_element = lower_inline_array_source_element(c, node->element);
+    if (inline_element &&
+        !lower_build(c, xr_lir_require_inline_array_element(c->module, lower_type(c, inline_element)))) return false;
+    XrLirType element = lower_type(c, node->element), error = XR_LIR_TYPE_INVALID;
+    XrLirType array_element = element == XR_LIR_ARRAY ? lower_array_element(c, node->element) : XR_LIR_TYPE_INVALID;
+    if (lower_element_boxes(c, element)) {
+        if (!lower_receive_array_row(c, node->element)) return false;
+        array_element = lower_array_row(c, node->element);
+        element = XR_LIR_ARRAY;
+        if (!array_element) return lower_unsupported(c, "generator element type");
+    }
+    if (node->result == XR_XIR_ERROR) error = XR_LIR_ERASED_ERROR;
+    else if (!lower_empty_error(node->result)) {
+        if (!lower_receive_array_row(c, node->result)) return false;
+        error = lower_array_row(c, node->result);
+        if (!error) return lower_unsupported(c, "generator error type");
+    }
+    c->arrays |= element == XR_LIR_ARRAY || error;
+    return lower_build(c, xr_lir_iterator_type(c->module, element, array_element, error,
+        &c->constructed_types[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
+}
 /* A Map or a Set, once the types of its key and its value are there. */
 static bool lower_hash_finish(Lower *c, XrXirType type, const XrXirTypeNode *node) {
     XrLirType *output = &c->constructed_types[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE];
@@ -224,8 +250,9 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
         bool callable = node && node->kind == XR_XIR_TYPE_CALLABLE;
         bool tuple = node && node->kind == XR_XIR_TYPE_TUPLE;
         bool channel = node && xr_xir_type_kind_is_channel_endpoint(node->kind);
+        bool iterator = node && node->kind == XR_XIR_TYPE_ITERATOR;
         /* A row with one payload of its own. */
-        bool holder = node && (node->kind == XR_XIR_TYPE_NULLABLE || channel);
+        bool holder = node && (node->kind == XR_XIR_TYPE_NULLABLE || channel || iterator);
         if (!node || (!record && !enumeration && !callable && !tuple && !hash && !holder)) {
             good = lower_unsupported(c, "Nullable payload has no inline POD layout"); break;
         }
@@ -310,6 +337,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             if (!good || received) continue;
             if (child->kind == XR_XIR_TYPE_NULLABLE || child->kind == XR_XIR_TYPE_NOMINAL ||
                 child->kind == XR_XIR_TYPE_CALLABLE || child->kind == XR_XIR_TYPE_TUPLE ||
+                child->kind == XR_XIR_TYPE_ITERATOR ||
                 xr_xir_type_kind_is_channel_endpoint(child->kind) || lower_hash_type(c, dependency)) {
                 if (depth == capacity) { good = lower_unsupported(c, "cyclic canonical record dependency"); break; }
                 frames[depth++] = (LowerRecordFrame){dependency, 0};
@@ -322,6 +350,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
         else if (callable) good = lower_receive_callable(c, frame->type, node);
         else if (tuple) good = lower_tuple_finish(c, frame->type, node);
         else if (channel) good = lower_channel_finish(c, frame->type, node);
+        else if (iterator) good = lower_iterator_finish(c, frame->type, node);
         else if (hash) good = lower_hash_finish(c, frame->type, node);
         else {
             XrXirType inline_element = lower_inline_array_source_element(c, node->element);

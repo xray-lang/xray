@@ -3,68 +3,65 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_values_iterator.inc.c - Iterator handles that own a generator's producer
+ * xnative_values_iterator.inc.c - Iterator handles that own the body of a generator
  *
- * The Iterator caches at most one element. Its producer runs only inside
- * hasNext() or next() on the consumer's thread; a release, from close or
- * from the last drop, frees the producer's state without running its code.
- * A generator frame owns its parked values. A String Rune cursor keeps
- * one immutable String and advances its byte offset in place.
+ * KEY CONCEPT:
+ *   The Iterator holds at most one element that its body yielded. The body
+ *   runs only while someone pulls, on the task of the consumer, and a wait in
+ *   it is a wait of that task: the pull parks and passes every wake on. A
+ *   String Rune cursor keeps one immutable String and advances its byte offset
+ *   in place.
  */
 #include "xray_native_iterator.h"
 
-enum { ITERATOR_READY, ITERATOR_CACHED, ITERATOR_DONE };
-typedef enum { ITERATOR_I64_PRODUCER, ITERATOR_RUNE_PRODUCER, ITERATOR_STRING_RUNES } NativeIteratorKind;
+typedef enum {
+    ITERATOR_READY, ITERATOR_CACHED,
+    /* The body ended, by itself or with the business error in ELEMENT. While
+     * it runs, a pull of its own finds the Iterator done as well. */
+    ITERATOR_DONE, ITERATOR_FAILED
+} NativeIteratorPhase;
 
 typedef struct NativeIterator {
     XrtManagedHeader header;
-    union {
-        struct {
-            const XrtIteratorProducer *producer;
-            void *state;
-        } generator;
-        struct {
-            const XrtStringBacking *text;
-            size_t byte_cursor;
-        } runes;
-    } input;
-    int64_t element;
-    uint8_t phase;
-    NativeIteratorKind kind;
+    XrtProducer *producer; /* NULL once the body ended, or for a String. */
+    const XrtStringBacking *text;
+    size_t byte_cursor;
+    XrtTaskResult element;
+    NativeIteratorPhase phase;
 } NativeIterator;
 
-static void native_iterator_release(NativeIterator *iterator) {
+/* A pull whose body waits. It keeps the Iterator until its answer. */
+typedef struct IteratorWait {
+    NativeIterator *iterator;
+    int64_t skip;
+    XrtExecutionFailure failure;
+    bool masked; /* The cleanup mask of the consumer. */
+} IteratorWait;
+
+static void iterator_element_drop(NativeIterator *iterator) {
+    XrtTaskResult element = iterator->element;
+    iterator->element = (XrtTaskResult){0};
+    if (xrt_task_managed_kind(element.kind) || element.kind == XRT_TASK_ERROR) xrt_managed_drop(element.managed);
+}
+static void iterator_end(NativeIterator *iterator) {
+    const XrtStringBacking *text = iterator->text;
     iterator->phase = ITERATOR_DONE;
-    if (iterator->kind == ITERATOR_STRING_RUNES) {
-        const XrtStringBacking *text = iterator->input.runes.text;
-        iterator->input.runes.text = NULL;
-        xrt_managed_drop((XrtManagedHeader *)text);
-    } else {
-        void *state = iterator->input.generator.state;
-        iterator->input.generator.state = NULL;
-        if (state) iterator->input.generator.producer->release(state);
-    }
+    iterator->text = NULL;
+    if (text) xrt_managed_drop((XrtManagedHeader *)text);
+    if (iterator->producer) xrt_producer_close(iterator->producer);
+    iterator_element_drop(iterator);
 }
 static void iterator_drop(XrtManagedHeader *owner, void *context) {
     (void)context;
-    native_iterator_release((NativeIterator *)owner);
-}
-static void iterator_finish(void *context) {
-    /* The state is still here only when no Iterator adopted it. */
-    NativeIterator *pending = context;
-    if (pending->kind != ITERATOR_STRING_RUNES) native_iterator_release(pending);
+    iterator_end((NativeIterator *)owner);
 }
 static const XrtRuntimeTypeSpec iterator_spec = {
     .fixed_size = sizeof(NativeIterator), .alignment = _Alignof(NativeIterator),
     .capacity_offset = SIZE_MAX, .drop_payload = iterator_drop
 };
 
-static bool iterator_matches(const XrtManagedHeader *owner, bool rune) {
-    return owner && xrt_managed_layout_matches_static(owner, &iterator_spec) &&
-        (((const NativeIterator *)owner)->kind != ITERATOR_I64_PRODUCER) == rune;
-}
-XR_FUNC bool xrt_native_iterator_matches(const XrtManagedHeader *owner) {
-    return iterator_matches(owner, false);
+XR_FUNCDEF bool xrt_native_iterator_matches(const XrtManagedHeader *owner) {
+    return owner && xrt_managed_layout_matches_static(owner, &iterator_spec);
 }
 static XrtManagedStatus native_iterator_ops(struct XrtNativeValues *values) {
     if (values->iterator_ops) return XRT_MANAGED_OK;
@@ -74,263 +71,192 @@ static XrtManagedStatus native_iterator_ops(struct XrtNativeValues *values) {
     if (plan) xrt_runtime_type_plan_drop(plan);
     return status;
 }
-static XrtManagedStatus iterator_initialize(XrtManagedHeader *owner, void *context) {
-    NativeIterator *iterator = (NativeIterator *)owner, *pending = context;
-    iterator->kind = pending->kind;
-    if (pending->kind == ITERATOR_STRING_RUNES) {
-        const XrtStringBacking *text = pending->input.runes.text;
-        if (!xrt_managed_retain((XrtManagedHeader *)text)) return XRT_MANAGED_REFCOUNT;
-        iterator->input.runes.text = text;
-        iterator->input.runes.byte_cursor = 0;
-    } else {
-        iterator->input.generator = pending->input.generator;
-        pending->input.generator.state = NULL;
-    }
-    iterator->element = 0;
-    iterator->phase = ITERATOR_READY;
-    return XRT_MANAGED_OK;
-}
-
-XRAY_API XrtManagedHeader *xrt_native_iterator_producer_new(bool rune,
-    const XrtIteratorProducer *producer, void *state, uint32_t source) {
-    NativeIterator pending = {.input.generator = {producer, state},
-        .kind = rune ? ITERATOR_RUNE_PRODUCER : ITERATOR_I64_PRODUCER};
-    XRT_PROVEN(producer && producer->resume && producer->release && state,
-        "an iterator producer names its callbacks and state");
+static NativeIterator *iterator_new(uint32_t source) {
     XrtExec *exec = xrt_exec_current();
     struct XrtNativeValues *values = native_family(exec, source);
     XrtManagedStatus status = native_iterator_ops(values);
-    XrtManagedSlotConstruction init = {.initialize = iterator_initialize, .finish = iterator_finish,
-        .context = &pending};
+    /* A cleared payload is a READY Iterator over nothing. */
+    XrtManagedPending pending = {0};
     XrtManagedHeader *made = NULL;
-    if (status == XRT_MANAGED_OK)
-        status = xrt_managed_construct(values->iterator_ops, sizeof(NativeIterator), &init, &made);
-    else iterator_finish(&pending);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_prepare(values->iterator_ops, sizeof(NativeIterator), &pending);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, &made);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return made;
+    return (NativeIterator *)made;
 }
-
-/* Generated C and the register VM use these typed runtime entry points.
- * The immutable String is borrowed until slot initialization acquires it.
- * A failure returns NULL, zero or false with the failure pending. */
+XRAY_API XrtManagedHeader *xrt_native_generator_owned_new(XrtNativeTaskOwnedStart start,
+    XrtGeneratorArguments arguments, uint32_t source) {
+    XRT_PROVEN(start && (!arguments.context || (arguments.drop && arguments.publish)),
+        "a generator names its start and what its arguments need");
+    XrtProducer *producer = xrt_producer_new(start, arguments, source);
+    NativeIterator *iterator = iterator_new(source);
+    xrt_producer_own(producer, &iterator->producer);
+    return &iterator->header;
+}
 XRAY_API XrtManagedHeader *xrt_native_iterator_rune_new(const XrtStringBacking *text, uint32_t source) {
     XRT_PROVEN(xrt_backing_string_matches((const XrtManagedHeader *)text), "a rune iterator walks a String");
-    XrtExec *exec = xrt_exec_current();
-    struct XrtNativeValues *values = native_family(exec, source);
-    XrtManagedStatus status = native_iterator_ops(values);
-    NativeIterator pending = {.input.runes = {.text = text}, .kind = ITERATOR_STRING_RUNES};
-    const XrtManagedSlotConstruction init = {.initialize=iterator_initialize,.finish=iterator_finish,.context=&pending};
-    XrtManagedHeader *made = NULL;
-    if (status == XRT_MANAGED_OK)
-        status = xrt_managed_construct(values->iterator_ops, sizeof(NativeIterator), &init, &made);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return made;
+    NativeIterator *iterator = iterator_new(source);
+    if (!xrt_managed_retain((XrtManagedHeader *)text))
+        xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
+    iterator->text = text;
+    return &iterator->header;
 }
 
-static NativeIterator *native_iterator(XrtManagedHeader *owner, bool rune, uint32_t source) {
-    XRT_PROVEN(iterator_matches(owner, rune), "an iterator operation receives an iterator of its element kind");
-    (void)rune; (void)source;
-    return (NativeIterator *)owner;
-}
-
-static bool native_iterator_resume(NativeIterator *iterator, int64_t *element, uint32_t source) {
-    if (iterator->kind != ITERATOR_STRING_RUNES) {
-        bool has = iterator->input.generator.producer->resume(iterator->input.generator.state, element);
-        if (has && iterator->kind == ITERATOR_RUNE_PRODUCER &&
-            (*element < 0 || *element > UINT32_MAX || !xr_text_rune_is_scalar((uint32_t)*element))) {
-            xrt_fatal_static(xrt_exec_current(), 422, NULL, source);
-        }
-        return has;
-    }
+static void iterator_rune(NativeIterator *iterator, uint32_t source) {
     uint32_t rune = 0;
     bool has = false;
-    XrtManagedStatus status = xrt_string_backing_rune_next(iterator->input.runes.text,
-        &iterator->input.runes.byte_cursor, &rune, &has);
+    XrtManagedStatus status = xrt_string_backing_rune_next(iterator->text, &iterator->byte_cursor, &rune, &has);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    *element = rune;
-    return has;
+    if (has) {
+        iterator->element = (XrtTaskResult){.kind=XRT_TASK_VALUE, .value=rune};
+        iterator->phase = ITERATOR_CACHED;
+    } else iterator_end(iterator);
+}
+/* Runs the body until the element after *SKIP others, its end, or a wait, for
+ * which it answers true and leaves the step. A failed body leaves its failure
+ * pending. */
+static bool iterator_run(NativeIterator *iterator, int64_t *skip, XrtTaskResult input, XrtTaskStep *step) {
+    for (;;) {
+        iterator->phase = ITERATOR_DONE;
+        *step = xrt_producer_run(iterator->producer, input);
+        if (step->wait_for && step->wait_for != XRT_TASK_PRODUCED) return true;
+        if (!step->wait_for) {
+            iterator_end(iterator);
+            return false;
+        }
+        iterator->element = step->result;
+        iterator->phase = step->result.kind == XRT_TASK_ERROR ? ITERATOR_FAILED : ITERATOR_CACHED;
+        if (iterator->phase == ITERATOR_FAILED || !*skip) return false;
+        --*skip;
+        iterator_element_drop(iterator);
+        input = (XrtTaskResult){.kind=XRT_TASK_VALUE};
+    }
 }
 
-static bool native_iterator_has_next(NativeIterator *iterator, uint32_t source) {
-    if (iterator->phase != ITERATOR_READY) return iterator->phase == ITERATOR_CACHED;
-    /* A cancelled producer releases its state when the iterator is dropped. */
-    iterator->phase = ITERATOR_DONE;
-    int64_t element = 0;
-    if (native_iterator_resume(iterator, &element, source)) {
-        iterator->element = element;
-        iterator->phase = ITERATOR_CACHED;
-        return true;
+typedef struct IteratorWake {
+    IteratorWait *request;
+    XrtTaskResult input;
+    XrtTaskStep step;
+    bool waits;
+} IteratorWake;
+static void iterator_wake(void *context) {
+    IteratorWake *wake = context;
+    wake->waits = iterator_run(wake->request->iterator, &wake->request->skip, wake->input, &wake->step);
+}
+static void iterator_wait_describe(XrtNativeWait *wait, const XrtTaskStep *step) {
+    wait->ready = step->wait_for;
+    wait->cancel_masked = step->cancel_masked;
+    wait->completion_only = step->completion_only;
+    wait->source_id = step->wait_source;
+}
+/* The task resumes with the mask of the body, and the consumer goes on with
+ * its own. */
+static XrtTaskHandle iterator_wait_resume(XrtNativeWait *wait, XrtTaskResult input) {
+    IteratorWait *request = wait->request;
+    IteratorWake wake = {.request=request, .input=input};
+    if (!xrt_execution_task_guard(iterator_wake, &wake, &request->failure) || !wake.waits) {
+        xrt_sched_set_cancel_mask(xrt_execution_tasks(), request->masked);
+        return NULL;
     }
-    if (xrt_exec_current()->status != XRT_STATUS_OK) return false;
-    native_iterator_release(iterator);
+    iterator_wait_describe(wait, &wake.step);
+    return wait->ready;
+}
+static void iterator_wait_drop(void *context) {
+    IteratorWait *request = context;
+    XrtManagedHeader *iterator = &request->iterator->header;
+    xrt_execution_failure_drop(&request->failure);
+    xrt_native_task_frame_free(request);
+    xrt_managed_drop(iterator);
+}
+static void iterator_wait_begin(XrtNativeWait *wait, NativeIterator *iterator, const XrtTaskStep *step, int64_t skip,
+    uint32_t source) {
+    static const XrtNativeWaitOps operations = {iterator_wait_resume, iterator_wait_drop};
+    XR_CHECK(wait, "only a pull that can park runs a body that waits");
+    XrtScheduler *s = xrt_execution_tasks();
+    void *memory = NULL;
+    XrtManagedStatus status = xrt_sched_frame_allocate(s, sizeof(IteratorWait), &memory);
+    if (status == XRT_MANAGED_OK && !xrt_managed_retain(&iterator->header)) status = XRT_MANAGED_REFCOUNT;
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
+    IteratorWait *request = memory;
+    *request = (IteratorWait){.iterator=iterator, .skip=skip, .masked=xrt_sched_cancel_masked(s)};
+    *wait = (XrtNativeWait){.request=request, .operations=&operations};
+    iterator_wait_describe(wait, step);
+}
+static bool iterator_found(const NativeIterator *iterator, XrtIteratorPull pull, uint32_t source) {
+    if (iterator->phase == ITERATOR_CACHED) return true;
+    if (iterator->phase == ITERATOR_DONE && pull != XRT_ITERATOR_HAS_NEXT)
+        xrt_fatal_static(xrt_exec_current(), XR_ERR_ITERATOR_EXHAUSTED,
+            pull == XRT_ITERATOR_NTH ? XR_ERROR_CORE_ITERATOR_EXHAUSTED_NTH_MSG : NULL, source);
     return false;
 }
-
-static int64_t native_iterator_next(NativeIterator *iterator, uint32_t source) {
-    if (!native_iterator_has_next(iterator, source)) {
-        XrtExec *exec = xrt_exec_current();
-        if (exec->status == XRT_STATUS_OK) xrt_fatal_static(exec, XR_ERR_ITERATOR_EXHAUSTED, NULL, source);
-        return 0;
-    }
-    iterator->phase = ITERATOR_READY;
-    return iterator->element;
+/* The end of a wait. A body that failed fails the pull. */
+static bool iterator_wait_finish(XrtNativeWait *wait, XrtIteratorPull pull, uint32_t source) {
+    IteratorWait *request = wait->request;
+    XrtExecutionFailure failure = request->failure;
+    request->failure = (XrtExecutionFailure){0};
+    const bool failed = failure.kind != 0;
+    if (failed) (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
+    const bool found = !failed && iterator_found(request->iterator, pull, source);
+    xrt_native_wait_drop(wait);
+    return found;
 }
 
-static int64_t native_iterator_nth(XrtManagedHeader *owner, bool rune, int64_t index, uint32_t source) {
-    if (index < 0) {
-        xrt_fatal_static(xrt_exec_current(), XR_ERR_INDEX_OUT_OF_BOUNDS,
-            XR_ERROR_CORE_ITERATOR_NTH_NEGATIVE_MSG, source);
-    }
-    NativeIterator *iterator = native_iterator(owner, rune, source);
-    for (;;) {
-        if (!native_iterator_has_next(iterator, source)) {
-            XrtExec *exec = xrt_exec_current();
-            if (exec->status == XRT_STATUS_OK)
-                xrt_fatal_static(exec, XR_ERR_ITERATOR_EXHAUSTED, XR_ERROR_CORE_ITERATOR_EXHAUSTED_NTH_MSG, source);
-            return 0;
-        }
+XRAY_API bool xrt_native_iterator_advance(XrtNativeWait *wait, XrtManagedHeader *owner, XrtIteratorPull pull,
+    int64_t skip, uint32_t source) {
+    if (wait && wait->request) return iterator_wait_finish(wait, pull, source);
+    XRT_PROVEN(xrt_native_iterator_matches(owner), "a pull receives an Iterator");
+    NativeIterator *iterator = (NativeIterator *)owner;
+    if (XR_UNLIKELY(skip < 0))
+        xrt_fatal_static(xrt_exec_current(), XR_ERR_INDEX_OUT_OF_BOUNDS, XR_ERROR_CORE_ITERATOR_NTH_NEGATIVE_MSG, source);
+    if (skip && iterator->phase == ITERATOR_CACHED) {
+        --skip;
+        iterator_element_drop(iterator);
         iterator->phase = ITERATOR_READY;
-        if (!index) return iterator->element;
-        --index;
     }
-}
-
-XRAY_API bool xrt_native_iterator_i64_has_next(XrtManagedHeader *owner, uint32_t source) {
-    return native_iterator_has_next(native_iterator(owner, false, source), source);
-}
-XRAY_API int64_t xrt_native_iterator_i64_next(XrtManagedHeader *owner, uint32_t source) {
-    return native_iterator_next(native_iterator(owner, false, source), source);
-}
-XRAY_API int64_t xrt_native_iterator_i64_nth(XrtManagedHeader *owner, int64_t index, uint32_t source) {
-    return native_iterator_nth(owner, false, index, source);
-}
-XRAY_API void xrt_native_iterator_i64_close(XrtManagedHeader *owner, uint32_t source) {
-    native_iterator_release(native_iterator(owner, false, source));
-}
-
-XRAY_API bool xrt_native_iterator_rune_has_next(XrtManagedHeader *owner, uint32_t source) {
-    return native_iterator_has_next(native_iterator(owner, true, source), source);
-}
-XRAY_API uint32_t xrt_native_iterator_rune_next(XrtManagedHeader *owner, uint32_t source) {
-    return (uint32_t)native_iterator_next(native_iterator(owner, true, source), source);
-}
-XRAY_API uint32_t xrt_native_iterator_rune_nth(XrtManagedHeader *owner, int64_t index, uint32_t source) {
-    return (uint32_t)native_iterator_nth(owner, true, index, source);
-}
-XRAY_API void xrt_native_iterator_rune_close(XrtManagedHeader *owner, uint32_t source) {
-    native_iterator_release(native_iterator(owner, true, source));
-}
-
-/* A producer's state and a parked body's frame belong to its Iterator. A
- * managed owner keeps the Iterator, and a panic can leave that owner for
- * execution teardown, after the scheduler has freed its own task frames. So
- * these frames come from the execution's metadata, which teardown retires
- * only after every managed owner is gone. */
-typedef union GeneratorFrame {
-    struct { XrtBillingOwner *billing; size_t bytes; } info;
-    XrMaxAlignment alignment;
-} GeneratorFrame;
-
-XRAY_API void *xrt_native_generator_frame_allocate(size_t size, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    struct XrtNativeValues *values = native_values(exec, source);
-    XrtManagedStatus status = !size || size > SIZE_MAX - sizeof(GeneratorFrame) ? XRT_MANAGED_OVERFLOW : XRT_MANAGED_OK;
-    void *block = NULL;
-    if (status == XRT_MANAGED_OK)
-        status = xrt_managed_metadata_allocate(values->billing, sizeof(GeneratorFrame) + size, &block);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    GeneratorFrame *frame = block;
-    frame->info.billing = values->billing;
-    frame->info.bytes = sizeof(GeneratorFrame) + size;
-    memset(frame + 1, 0, size);
-    return frame + 1;
-}
-XRAY_API void xrt_native_generator_frame_free(void *payload) {
-    if (!payload) return;
-    GeneratorFrame *frame = (GeneratorFrame *)payload - 1;
-    xrt_managed_metadata_free(frame->info.billing, frame, frame->info.bytes);
-}
-
-/* A native generator body: its start runs it to the first yield, and each
- * later step resumes the frame that yield left. */
-typedef struct NativeStepProducer {
-    XrtGeneratorStart start;
-    XrtNativeTaskOwnedStart start_arguments;
-    XrtTaskStep parked;
-    uint32_t count, retained;
-    union {
-        int64_t scalars[XRT_GENERATOR_ARGUMENTS];
-        XrtTaskArgument typed[XRT_GENERATOR_ARGUMENTS];
-    } arguments;
-} NativeStepProducer;
-
-static bool native_step_resume(void *context, int64_t *element) {
-    NativeStepProducer *producer = context;
-    XrtTaskStep next;
-    if (producer->start_arguments) {
-        XrtNativeTaskOwnedStart start = producer->start_arguments;
-        producer->start_arguments = NULL;
-        next = start(producer->arguments.typed);
-    } else if (producer->start) {
-        XrtGeneratorStart start = producer->start;
-        producer->start = NULL;
-        next = start(producer->arguments.scalars, producer->count);
-    } else {
-        next = producer->parked.resume(producer->parked.frame, (XrtTaskResult){.kind = XRT_TASK_VALUE});
-    }
-    /* A failed body returns with its failure pending; its parked frame
-     * goes when the Iterator is released. */
-    if (XR_UNLIKELY(next.failed)) return false;
-    XR_CHECK(!next.wait_for && !!next.frame == !!next.drop_frame && !!next.frame == !!next.resume,
-        "a generator step either yields its frame or returns");
-    if (producer->parked.drop_frame &&
-        (producer->parked.frame != next.frame || producer->parked.drop_frame != next.drop_frame))
-        producer->parked.drop_frame(producer->parked.frame);
-    producer->parked = next.frame ? next : (XrtTaskStep){0};
-    if (!next.frame) return false;
-    *element = next.result.value;
-    return true;
-}
-static void native_step_release(void *context) {
-    NativeStepProducer *producer = context;
-    if (producer->parked.drop_frame) producer->parked.drop_frame(producer->parked.frame);
-    for (uint32_t a = 0; a < producer->retained; ++a)
-        if (producer->arguments.typed[a].kind == XRT_TASK_ARGUMENT_STRING)
-            xrt_managed_drop(producer->arguments.typed[a].as.managed);
-    xrt_native_generator_frame_free(producer);
-}
-static const XrtIteratorProducer native_step_producer = {native_step_resume, native_step_release};
-
-XRAY_API XrtManagedHeader *xrt_native_generator_scalars_new(bool rune, XrtGeneratorStart start,
-    const int64_t *arguments, uint32_t count, uint32_t source) {
-    XRT_PROVEN(start && count <= XRT_GENERATOR_ARGUMENTS && (!count || arguments),
-        "the LIR verifier bounds generator arguments");
-    NativeStepProducer *producer = xrt_native_generator_frame_allocate(sizeof(*producer), source);
-    if (!producer) return NULL;
-    producer->start = start;
-    producer->count = count;
-    if (count) memcpy(producer->arguments.scalars, arguments, (size_t)count * sizeof(*arguments));
-    return xrt_native_iterator_producer_new(rune, &native_step_producer, producer, source);
-}
-
-XRAY_API XrtManagedHeader *xrt_native_generator_arguments_new(bool rune,
-    XrtNativeTaskOwnedStart start, const XrtTaskArgument *arguments, uint32_t count, uint32_t source) {
-    XRT_PROVEN(start && count && count <= XRT_GENERATOR_ARGUMENTS && arguments,
-        "the LIR verifier bounds generator arguments");
-    for (uint32_t a = 0; a < count; ++a)
-        XRT_PROVEN(arguments[a].kind == XRT_TASK_ARGUMENT_I64 ||
-            (arguments[a].kind == XRT_TASK_ARGUMENT_BOOL && (uint64_t)arguments[a].as.scalar <= 1u) ||
-            (arguments[a].kind == XRT_TASK_ARGUMENT_STRING && xrt_backing_string_matches(arguments[a].as.managed)),
-            "a generator argument is an i64, a Boolean or a String");
-    NativeStepProducer *producer = xrt_native_generator_frame_allocate(sizeof(*producer), source);
-    if (!producer) return NULL;
-    producer->start_arguments = start;
-    for (uint32_t a = 0; a < count; ++a) {
-        if (arguments[a].kind == XRT_TASK_ARGUMENT_STRING && !xrt_managed_retain(arguments[a].as.managed)) {
-            native_step_release(producer);
-            xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
+    if (iterator->phase == ITERATOR_READY && iterator->text) {
+        for (iterator_rune(iterator, source); skip && iterator->phase == ITERATOR_CACHED; --skip)
+            iterator_rune(iterator, source);
+    } else if (iterator->phase == ITERATOR_READY) {
+        XrtTaskStep step;
+        if (iterator_run(iterator, &skip, (XrtTaskResult){.kind=XRT_TASK_VALUE}, &step)) {
+            iterator_wait_begin(wait, iterator, &step, skip, source);
+            return false;
         }
-        producer->arguments.typed[producer->retained++] = arguments[a];
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return false;
     }
-    return xrt_native_iterator_producer_new(rune, &native_step_producer, producer, source);
+    return iterator_found(iterator, pull, source);
+}
+XRAY_API bool xrt_native_iterator_failed(const XrtManagedHeader *owner) {
+    return ((const NativeIterator *)owner)->phase == ITERATOR_FAILED;
+}
+XRAY_API int64_t xrt_native_iterator_take_word(XrtManagedHeader *owner) {
+    NativeIterator *iterator = (NativeIterator *)owner;
+    XRT_PROVEN(iterator->phase == ITERATOR_CACHED && iterator->element.kind == XRT_TASK_VALUE,
+        "a word is taken after the pull that found it");
+    iterator->phase = ITERATOR_READY;
+    return iterator->element.value;
+}
+XRAY_API XrtManagedHeader *xrt_native_iterator_take_owner(XrtManagedHeader *owner) {
+    NativeIterator *iterator = (NativeIterator *)owner;
+    XRT_PROVEN(iterator->phase == ITERATOR_CACHED && iterator->element.kind == XRT_TASK_OWNER && iterator->element.managed,
+        "an owner is taken after the pull that found it");
+    XrtManagedHeader *element = iterator->element.managed;
+    iterator->element = (XrtTaskResult){0};
+    iterator->phase = ITERATOR_READY;
+    return element;
+}
+XRAY_API XrtManagedHeader *xrt_native_iterator_error(const XrtManagedHeader *owner, uint32_t source) {
+    const NativeIterator *iterator = (const NativeIterator *)owner;
+    XRT_PROVEN(iterator->phase == ITERATOR_FAILED && iterator->element.managed, "a failed Iterator keeps its error");
+    if (!xrt_managed_retain(iterator->element.managed))
+        xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
+    return iterator->element.managed;
+}
+XRAY_API void xrt_native_iterator_close(XrtManagedHeader *owner) {
+    XRT_PROVEN(xrt_native_iterator_matches(owner), "a close receives an Iterator");
+    iterator_end((NativeIterator *)owner);
+}
+/* The Iterator moves to another task before its body has started. */
+XR_FUNC XrtManagedStatus xrt_native_iterator_publish(XrtManagedHeader *owner) {
+    XrtProducer *producer = ((NativeIterator *)owner)->producer;
+    return producer ? xrt_producer_publish(producer) : XRT_MANAGED_OK;
 }

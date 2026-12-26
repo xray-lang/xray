@@ -102,8 +102,8 @@ typedef struct NetTransfer {
     NetTransferKind kind;
 } NetTransfer;
 
-static XrtTaskHandle transfer_resume(void *context, XrtTaskResult wake) {
-    NetTransfer *transfer = context;
+static XrtTaskHandle transfer_resume(XrtNativeWait *wait, XrtTaskResult wake) {
+    NetTransfer *transfer = wait->request;
     XrtArrayBacking *bytes = (XrtArrayBacking *)transfer->bytes;
     switch (transfer->kind) {
     case NET_TCP_READ:
@@ -141,7 +141,7 @@ static bool transfer_start(XrtNativeWait *wait, NetTransfer *transfer, XrtManage
     static const XrtNativeWaitOps operations = {transfer_resume, transfer_drop};
     xrt_net_check(started, transfer->source);
     *wait = (XrtNativeWait){.request=transfer, .operations=&operations};
-    wait->ready = transfer_resume(transfer, (XrtTaskResult){0});
+    wait->ready = transfer_resume(wait, (XrtTaskResult){0});
     return !wait->ready;
 }
 

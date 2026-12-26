@@ -41,7 +41,7 @@ static void task_call_return(void *context) {
 static XrtTaskStep task_call_resume(void *context, XrtTaskResult input);
 
 static XrtTaskStep task_call_park(TaskCallChain *chain) {
-    return (XrtTaskStep){.wait_for=chain->inner.wait_for, .resume=task_call_resume,
+    return (XrtTaskStep){.result=chain->inner.result, .wait_for=chain->inner.wait_for, .resume=task_call_resume,
         .frame=chain, .drop_frame=task_call_drop, .cancel_masked=chain->inner.cancel_masked,
         .completion_only=chain->inner.completion_only, .wait_source=chain->inner.wait_source};
 }
@@ -67,6 +67,12 @@ static XrtTaskStep task_call_wait(TaskCallChain *chain, XrtTaskStep next) {
 static XrtTaskStep task_call_resume(void *context, XrtTaskResult input) {
     TaskCallChain *chain = context;
     bool owns_input = false;
+    if (chain->inner.wait_for == XRT_TASK_PRODUCED) {
+        /* The body of a generator goes on under the mask of whoever pulls now. */
+        const bool masked = xrt_native_task_cancel_masked();
+        chain->inner.cancel_masked = masked;
+        for (XrtTaskCaller *caller = chain->first; caller; caller = caller->next) caller->cancel_masked = masked;
+    }
     for (;;) {
         /* A fatal return leaves the current frame on the chain for its owner. */
         TaskReturn call = {.current=chain->inner, .input=input};

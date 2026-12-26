@@ -1,3 +1,4 @@
+// So is a tuple that holds such a copy.
 fn leak(data: Array<i64>) -> Iterator<(Array<i64>, i64)> {
     yield (copy data, len(data))
 }

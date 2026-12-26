@@ -104,6 +104,8 @@ EXEMPT = {
     "E0311": "dead: bytecode-compiler capacity limit, nothing checks it today",
     # -- Static type errors, superseded wholesale by the analyzer's own codes.
     "E0321": "dead: superseded by the analyzer's E0354",
+    # -- A ban that the language gave up.
+    "E0386": "dead: a generator may register a `defer`; nothing emits the code",
     # -- Runtime (E04xx): thrown once the program is already running.
     "E0400": "runtime: src/vm/xvm_parallel_ops.c:274, src/coro/xthread_obj.c:498",
     "E0401": "runtime: src/vm/xvm_props.c:96",

@@ -1,4 +1,4 @@
-// A generator body starts no task.
+// A generator body starts a task and waits for it.
 fn work() -> i64 {
     return 1
 }

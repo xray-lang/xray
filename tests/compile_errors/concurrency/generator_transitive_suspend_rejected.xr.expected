@@ -1,2 +1,0 @@
---> 11:11 E0385
-generator 'gen' cannot reach the scheduler; call to `helper` is not allowed in a body that uses `yield expr`

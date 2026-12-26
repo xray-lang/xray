@@ -1,5 +1,4 @@
-// The rule is an effect, not a syntax check: a called function that suspends is
-// rejected exactly like an inline `await`.
+// The body calls a function that waits.
 fn work() -> i64 { return 7 }
 
 fn helper() -> i64 {

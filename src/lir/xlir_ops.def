@@ -242,15 +242,24 @@ XR_LIR_OP(TASK_QUERY, "task_query", 0)
  * or the union of its error and the expiry in front of it. */
 XR_LIR_OP(TASK_TIMEOUT, "task_timeout", 2)
 /* A generator's Iterator owns the suspended producer. GENERATOR_NEW binds the
- * callee generator body to its arguments without running it. GENERATOR_YIELD
- * hands one element to the driver and parks the body; its I1 result is true
- * when the body resumes only to close, which then leaves through its exit
- * path. HAS_NEXT advances the producer until it yields or returns and keeps
- * a yielded element until NEXT takes it. CLOSE abandons a parked producer. */
+ * callee, a generator body, to its arguments without running it.
+ * GENERATOR_YIELD takes one element over, hands it to whoever pulls and parks
+ * the body until the next pull. A body that its consumer abandons fails there
+ * as a cancelled wait does. A Unit element has no operand. With
+ * XR_LIR_ITERATOR_ERROR in bits the operand is the Array with the business
+ * error that ends the body. */
 XR_LIR_OP(GENERATOR_NEW, "generator_new", -1)
-XR_LIR_OP(GENERATOR_YIELD, "generator_yield", 1)
-XR_LIR_OP(ITERATOR_HAS_NEXT, "iterator_has_next", 1)
-XR_LIR_OP(ITERATOR_NEXT, "iterator_next", 1)
+XR_LIR_OP(GENERATOR_YIELD, "generator_yield", -1)
+/* ADVANCE runs the body to the next element, which the Iterator then keeps, and
+ * tells whether there is one. An nth pull names how many others it skips. bits
+ * is the XrLirIteratorPull, with XR_LIR_PULL_WAITS where the body can wait.
+ * ANSWERED tells whether the pull got an answer, which it did not if the body
+ * ended with a business error. TAKE moves the element out, or the Array with
+ * that error if bits is XR_LIR_ITERATOR_ERROR.
+ * CLOSE abandons a parked body. */
+XR_LIR_OP(ITERATOR_ADVANCE, "iterator_advance", -1)
+XR_LIR_OP(ITERATOR_ANSWERED, "iterator_answered", 1)
+XR_LIR_OP(ITERATOR_TAKE, "iterator_take", 1)
 XR_LIR_OP(ITERATOR_CLOSE, "iterator_close", 1)
 /* A stream is a receiver fed by runtime pump tasks; the result owns it.
  * PRODUCE borrows its Iterator, a fresh one from a generator call, and the
@@ -262,7 +271,6 @@ XR_LIR_OP(CHANNEL_MERGE, "channel_merge", -1)
  * panic; it may run again. THREAD_DONE reports whether the body returned. */
 XR_LIR_OP(THREAD_JOIN, "thread_join", 1)
 XR_LIR_OP(THREAD_DONE, "thread_done", 1)
-XR_LIR_OP(ITERATOR_NTH, "iterator_nth", 2)
 XR_LIR_OP(RUNE_FROM_I64, "rune_from_i64", 1)
 XR_LIR_OP(STRING_RUNE, "string_rune", 1)
 /* Borrows the callable followed by its arguments. Only the selected

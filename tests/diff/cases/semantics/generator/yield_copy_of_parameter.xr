@@ -1,3 +1,4 @@
+// A copy of a borrowed argument is a value of the body, which it may hand out.
 fn leak(data: Array<i64>) -> Iterator<Array<i64>> {
     yield copy data
 }

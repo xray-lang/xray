@@ -181,9 +181,24 @@ static void frames_adopt(XrtScheduler *s) {
     }
 }
 
+/* With no runner left: the frames whose owners outlive the scheduler let go of
+ * what they hold and leave the list. One may release another. */
+static void frames_retire_all(XrtScheduler *s) {
+    frames_adopt(s);
+    for (XrtTaskFrame *frame = s->frames.first; frame;) {
+        if (!(frame->info.size & TASK_FRAME_RETIRES)) {
+            frame = frame->info.next;
+            continue;
+        }
+        XrtTaskFrameDrop retire;
+        memcpy(&retire, frame + 1, sizeof(retire));
+        retire(frame + 1);
+        frame = s->frames.first;
+    }
+}
+
 /* With no runner left: frees every frame that no task or scope released. */
 static void frames_free_all(XrtScheduler *s) {
-    frames_adopt(s);
     while (s->frames.first) xrt_native_task_frame_free(s->frames.first + 1);
 }
 

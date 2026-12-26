@@ -41,6 +41,10 @@ static bool source_iterator_consume(SourceContext *ctx,SourceNode *node,SourceVa
     /* The way to a handler can take more than one block. */
     body->recipes[origin].instruction.targets[0] = body->block_count;
     if (!begin_block(ctx)) return false;
+    if (element == XR_XIR_UNIT) {
+        *value = (SourceValue){.id=UINT32_MAX, .type=XR_XIR_UNIT,.place={0}};
+        return true;
+    }
     return source_recipe_append(ctx,
         (XrXirInstruction) {XR_XIR_INVOKE_RESULT, element, {0}, {0}, origin, {0}}, value);
 }

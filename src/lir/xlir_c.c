@@ -317,12 +317,11 @@ static void c_format(LirC *c, const char *format, ...) {
 }
 static bool c_managed_leaf(const LirC *c, XrLirType type) {
     return xr_lir_channel_endpoint(c->request->module, type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
-        xr_lir_iterator_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY ||
+        xr_lir_iterator_handle(c->request->module, type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY ||
         xr_lir_hash_type(c->request->module, type);
 }
 static const char *c_builtin_type(XrLirType type) {
-    if (xr_lir_channel_endpoint(NULL, type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
-        xr_lir_iterator_handle(type)) return "XrtManagedHeader *";
+    if (xr_lir_channel_endpoint(NULL, type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type)) return "XrtManagedHeader *";
     if (xr_lir_task_handle(type)) return "XrtTaskHandle";
     if (type == XR_LIR_TASK_GROUP) return "XrtTaskScope *";
     if (type == XR_LIR_I64_CELL) return "int64_t *";
@@ -1144,15 +1143,18 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             break;
         case XR_LIR_STRING_RUNES: case XR_LIR_GENERATOR_NEW: case XR_LIR_GENERATOR_YIELD:
-        case XR_LIR_ITERATOR_HAS_NEXT: case XR_LIR_ITERATOR_NEXT: case XR_LIR_ITERATOR_NTH: case XR_LIR_ITERATOR_CLOSE:
-            /* A generator body is a step function its Iterator drives; each
-             * yield is a continuation boundary of that body. */
+        case XR_LIR_ITERATOR_ADVANCE: case XR_LIR_ITERATOR_ANSWERED: case XR_LIR_ITERATOR_TAKE:
+        case XR_LIR_ITERATOR_CLOSE:
+            /* A generator body is a step function its Iterator drives. It
+             * stops at each yield, and a pull stops where the body waits.
+             * Its frames and its cleanups belong to the scheduler. */
             c->runtime = c->iterators = true;
+            c->tasks |= v->op == XR_LIR_GENERATOR_NEW || xr_lir_internal_suspends(v);
             if (v->op == XR_LIR_GENERATOR_NEW) {
                 c_visit(c, v->callee);
                 c->seen[v->callee - 1] |= LIR_C_STEP_WORKER;
             }
-            if (v->op == XR_LIR_GENERATOR_YIELD) c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
+            if (xr_lir_internal_suspends(v)) c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "iterator source map overflow");
                 else ++c->location_count;
@@ -1509,7 +1511,7 @@ static void c_signature(LirC *c, bool definition) {
     if (c_task_step(c, c->function.id)) {
         uint32_t count = xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types);
         bool state = count != c->view.parameter_count;
-        bool mixed = c_tagged_arguments(c, c->view.generator, count, c->view.parameter_types);
+        bool mixed = c_tagged_arguments(c, c->function.id);
         bool typed = c_step_struct_arguments(c, c->function.id);
         char typed_arguments[64];
         if (typed) {
@@ -3079,7 +3081,12 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         c_consumed_arguments_end(c, moved);
         return;
     }
-    if (xr_lir_generator_op(v->op)) { c_generator_instruction(c, v); return; }
+    if (xr_lir_generator_op(v->op)) {
+        const bool moved = c_consumed_arguments_begin(c, v);
+        c_generator_instruction(c, v);
+        c_consumed_arguments_end(c, moved);
+        return;
+    }
     if (c_task_call_site(c, v)) {
         const bool moved = c_consumed_arguments_begin(c, v);
         if (v->op == XR_LIR_INVOKE_INDIRECT) c_task_invoke_value(c, v);
@@ -3703,15 +3710,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_text(c, "bool present, ok, ready, discard; } XrlDirectStepResult;\n");
     }
     if (c->overflow_checks) c_text(c, "#include \"xray_native_overflow.h\"\n");
-    if (c->iterators) {
-        c_text(c, "#include \"xray_native_iterator.h\"\n"
-            "struct XrtStringBacking;\n"
-            "XRAY_API XrtManagedHeader *xrt_native_iterator_rune_new(const struct XrtStringBacking *, uint32_t);\n"
-            "XRAY_API bool xrt_native_iterator_rune_has_next(XrtManagedHeader *, uint32_t);\n"
-            "XRAY_API uint32_t xrt_native_iterator_rune_next(XrtManagedHeader *, uint32_t);\n"
-            "XRAY_API uint32_t xrt_native_iterator_rune_nth(XrtManagedHeader *, int64_t, uint32_t);\n"
-            "XRAY_API void xrt_native_iterator_rune_close(XrtManagedHeader *, uint32_t);\n");
-    }
+    if (c->iterators) c_text(c, "#include \"xray_native_iterator.h\"\n");
     if (c->callables) c_text(c,"#include \"xray_native_function.h\"\n");
     if (c->runtime || c->runtime_header)
         c_text(c, "#include \"xray_native_runtime.h\"\n\n");

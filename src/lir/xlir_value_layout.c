@@ -171,6 +171,11 @@ static XrLirValueLayoutStatus row_dependency(const XrLirModule *module, const Xr
     case XR_LIR_TYPE_SENDER: case XR_LIR_TYPE_RECEIVER:
         return n || xr_lir_channel_scalar(shape.element) ? XR_LIR_VALUE_LAYOUT_OK :
             shaped_row(set, shape.element, xr_lir_channel_array_element(module, type), index);
+    case XR_LIR_TYPE_ITERATOR:
+        if (!n) return shaped_row(set, shape.element, xr_lir_iterator_array_element(module, type), index);
+        return n == 1 && shape.count ? shaped_row(set, xr_lir_iterator_error_carrier((XrLirType)shape.count),
+            xr_lir_iterator_error_row((XrLirType)shape.count), index) :
+            XR_LIR_VALUE_LAYOUT_OK;
     case XR_LIR_TYPE_CLASS:
         if (n == 1 && xr_lir_class_parent(module, type))
             return shaped_row(set, xr_lir_class_parent(module, type), 0, index);
@@ -259,8 +264,6 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
     case XR_LIR_SENDER_I64: kind = XRT_VALUE_SENDER_I64; size = alignment = 8; break;
     case XR_LIR_RECEIVER_I64: kind = XRT_VALUE_RECEIVER_I64; size = alignment = 8; break;
     case XR_LIR_ERASED_ERROR: kind = XRT_VALUE_ERASED_ERROR; size = alignment = sizeof(void *); break;
-    case XR_LIR_ITERATOR_I64: kind = XRT_VALUE_ITERATOR_I64; size = alignment = sizeof(void *); break;
-    case XR_LIR_ITERATOR_RUNE: kind = XRT_VALUE_ITERATOR_RUNE; size = alignment = sizeof(void *); break;
     case XR_LIR_STRING: kind = XRT_VALUE_STRING; size = alignment = 8; break;
     case XR_LIR_JSON_CONTAINER: kind = XRT_VALUE_JSON_CONTAINER; size = alignment = sizeof(void *); break;
     case XR_LIR_MAP_STRING_I64: kind = XRT_VALUE_MAP_STRING_I64; size = alignment = 8; break;
@@ -272,7 +275,7 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
     }
     *spec = (XrtValuePlanSpec){.kind=kind, .size=size, .alignment=alignment};
     if (xrt_value_kind_is_handle(kind) || kind == XRT_VALUE_ERASED_ERROR ||
-        xrt_value_kind_is_iterator(kind) || kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
+        kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_JSON_CONTAINER)
         spec->owned_count = 1;
     return XR_LIR_VALUE_LAYOUT_OK;
@@ -368,6 +371,14 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, const Xr
             .kind=scalar ? (sending ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64) :
                 sending ? XRT_VALUE_SENDER : XRT_VALUE_RECEIVER,
             .element=scalar ? NULL : indirect_dependency(set, shape.element, xr_lir_channel_array_element(module, type))};
+        return extent_add(scratch_bytes,1,sizeof(size_t)) ? XR_LIR_VALUE_LAYOUT_OK : XR_LIR_VALUE_LAYOUT_OVERFLOW;
+    }
+    if (shape.kind == XR_LIR_TYPE_ITERATOR) {
+        *spec = (XrtValuePlanSpec){.kind=XRT_VALUE_ITERATOR,.size=sizeof(void *),.alignment=alignof(void *),
+            .owned_count=1,
+            .element=indirect_dependency(set, shape.element, xr_lir_iterator_array_element(module, type)),
+            .key=shape.count ? indirect_dependency(set, xr_lir_iterator_error_carrier((XrLirType)shape.count),
+                xr_lir_iterator_error_row((XrLirType)shape.count)) : NULL};
         return extent_add(scratch_bytes,1,sizeof(size_t)) ? XR_LIR_VALUE_LAYOUT_OK : XR_LIR_VALUE_LAYOUT_OVERFLOW;
     }
     if (shape.kind == XR_LIR_TYPE_SLICE) {
@@ -515,7 +526,7 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
     XrtValuePlanSpec *spec, void *scratch) {
     size_t *owned;
     if (spec->kind == XRT_VALUE_CELL || spec->kind == XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(spec->kind) ||
-        xrt_value_kind_is_hash(spec->kind)) {
+        spec->kind == XRT_VALUE_ITERATOR || xrt_value_kind_is_hash(spec->kind)) {
         owned = scratch; *owned = 0; spec->owned_offsets = owned;
         return;
     }
@@ -648,7 +659,7 @@ static bool row_defers_contents(const XrLirModule *module, const XrLirValueLayou
         xr_lir_type_view(module, key.type, &shape) != XR_LIR_OK)
         return key.type == XR_LIR_ARRAY && !key.environment_function;
     return shape.kind == XR_LIR_TYPE_MAP || shape.kind == XR_LIR_TYPE_SET || shape.kind == XR_LIR_TYPE_CALLABLE ||
-        shape.kind == XR_LIR_TYPE_SENDER || shape.kind == XR_LIR_TYPE_RECEIVER;
+        shape.kind == XR_LIR_TYPE_SENDER || shape.kind == XR_LIR_TYPE_RECEIVER || shape.kind == XR_LIR_TYPE_ITERATOR;
 }
 static XrLirValueLayoutStatus row_ready(const XrLirModule *module, const XrLirValueLayouts *set, size_t row, bool *ready) {
     size_t index = 0;
@@ -810,7 +821,7 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_create(const XrLirModule 
         status = memory_status(xrt_value_plan_view(set->values[i].plan, &spec));
         if (status == XR_LIR_VALUE_LAYOUT_OK && (xrt_value_kind_has_fields(spec.kind) || spec.kind == XRT_VALUE_NULLABLE ||
             spec.kind == XRT_VALUE_CELL || spec.kind == XRT_VALUE_CLASS || spec.kind == XRT_VALUE_SUM ||
-            xrt_value_kind_is_channel_endpoint(spec.kind) ||
+            xrt_value_kind_is_channel_endpoint(spec.kind) || spec.kind == XRT_VALUE_ITERATOR ||
             xrt_value_kind_is_hash(spec.kind))) {
             XR_CHECK(set->type_count < set->constructed, "each ownership fact belongs to one generated constructed plan");
             set->types[set->type_count++] = (XrLirOwnershipTypeFact){(XrLirType)i, !xrt_value_spec_owner_free(&spec)};

@@ -29,6 +29,7 @@ typedef struct ChannelPump {
     XrtBillingOwner *billing;
     XrtManagedHeader *source, *sender;
     XrtChannelI64Wait wait;
+    XrtNativeWait pull; /* Of an Iterator whose body waits. */
     int64_t element;
     uint32_t index, source_id;
     /* The source is an Iterator rather than a receiver. */
@@ -46,6 +47,7 @@ typedef struct ChannelPump {
  * before the stream can close. */
 static void pump_release(ChannelPump *pump) {
     xrt_native_channel_i64_wait_drop(&pump->wait);
+    xrt_native_wait_drop(&pump->pull);
     XrtManagedHeader *source = pump->source, *sender = pump->sender;
     pump->source = pump->sender = NULL;
     if (source) xrt_managed_drop(source);
@@ -75,6 +77,12 @@ typedef struct PumpTurn {
 } PumpTurn;
 
 static XrtTaskStep pump_resume(void *frame, XrtTaskResult dependency);
+static XrtTaskStep pump_park_pull(ChannelPump *pump) {
+    pump->parked = true;
+    return (XrtTaskStep){.wait_for=pump->pull.ready, .resume=pump_resume, .frame=pump, .drop_frame=pump_free,
+        .cancel_masked=pump->pull.cancel_masked, .completion_only=pump->pull.completion_only,
+        .wait_source=pump->pull.source_id};
+}
 static XrtTaskStep pump_park(ChannelPump *pump) {
     pump->parked = true;
     return (XrtTaskStep){.wait_for=pump->wait.ready, .resume=pump_resume, .frame=pump,
@@ -90,6 +98,13 @@ static void pump_turn(void *context) {
     PumpTurn *turn = context;
     ChannelPump *pump = turn->pump;
     XrtScheduler *scheduler = xrt_execution_tasks();
+    if (pump->pull.ready) {
+        xrt_native_wait_resume(&pump->pull, turn->dependency);
+        if (pump->pull.ready) {
+            turn->step = pump_park_pull(pump);
+            return;
+        }
+    }
     if (pump->wait.ready) {
         if (xrt_native_task_result_status(turn->dependency, pump->source_id)) return;
         XrtChannelI64Result answer = xrt_native_channel_i64_finish_status(&pump->wait, pump->source_id);
@@ -106,14 +121,18 @@ static void pump_turn(void *context) {
     for (;;) {
         if (!pump->holding) {
             if (pump->iterator) {
-                bool more = xrt_native_iterator_i64_has_next(pump->source, pump->source_id);
+                bool more = xrt_native_iterator_advance(&pump->pull, pump->source, XRT_ITERATOR_HAS_NEXT, 0,
+                    pump->source_id);
                 if (xrt_exec_current()->status != XRT_STATUS_OK) return;
+                if (pump->pull.ready) {
+                    turn->step = pump_park_pull(pump);
+                    return;
+                }
                 if (!more) {
                     turn->step = pump_done(pump);
                     return;
                 }
-                pump->element = xrt_native_iterator_i64_next(pump->source, pump->source_id);
-                if (xrt_exec_current()->status != XRT_STATUS_OK) return;
+                pump->element = xrt_native_iterator_take_word(pump->source);
             } else {
                 XrtChannelI64Result answer = xrt_native_channel_i64_recv_begin_status(scheduler, pump->source,
                     &pump->wait, pump->source_id);
@@ -185,6 +204,11 @@ static XrtManagedStatus pump_spawn(XrtScheduler *scheduler, XrtManagedHeader *so
         return XRT_MANAGED_REFCOUNT;
     }
     pump->sender = sender;
+    if (iterator) status = xrt_native_iterator_publish(source);
+    if (status != XRT_MANAGED_OK) {
+        pump_free(pump);
+        return status;
+    }
     XrtManagedPublication publication = {.billing=scheduler->billing};
     (void)xrt_managed_publication_add(&publication, source);
     (void)xrt_managed_publication_add(&publication, sender);

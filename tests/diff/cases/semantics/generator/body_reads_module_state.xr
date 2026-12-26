@@ -1,0 +1,24 @@
+// The body reads and writes module variables when it runs, not when the
+// generator is called.
+
+var total = 0
+var suffix = "early"
+const names: Array<string> = ["a", "b", "c"]
+
+fn each() -> Iterator<string> {
+    for (n in names) {
+        total += 1
+        yield "${n}${total} ${suffix}"
+    }
+}
+
+var it = each()
+suffix = "late"
+print(total)
+print(it.next())
+total = 10
+print(it.next(), it.hasNext(), total)
+for (x in each()) {
+    print(x)
+}
+print(total)
