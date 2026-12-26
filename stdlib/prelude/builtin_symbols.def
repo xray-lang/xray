@@ -134,7 +134,7 @@ XR_BUILTIN_PRELUDE_TYPE("OsMutex",       0, XR_TINSTANCE, SIMPLE)
 XR_BUILTIN_PRELUDE_TYPE("OsOnce",        0, XR_TINSTANCE, SIMPLE)
 XR_BUILTIN_PRELUDE_TYPE("OsRwLock",      0, XR_TINSTANCE, SIMPLE)
 XR_BUILTIN_PRELUDE_TYPE("Path",          0, XR_TINSTANCE, SIMPLE)
-XR_BUILTIN_PRELUDE_TYPE("Range",         0, XR_TINSTANCE, SIMPLE)
+XR_BUILTIN_PRELUDE_TYPE("Range",         1, XR_TINSTANCE, GENERIC_1)
 XR_BUILTIN_PRELUDE_TYPE("Set",           1, XR_TSET,      GENERIC_1)
 /* Slice<T> is a borrowed view, not a heap object: a slice value is a tagged
  * XR_IS_SLICE_REF fat reference, so it has no GC type id. Its element storage
@@ -254,6 +254,7 @@ XR_BUILTIN_PREDICATE("AtomicValue", 0, ATOMIC_VALUE)
 XR_BUILTIN_PREDICATE("AtomicNumber", 0, ATOMIC_NUMBER)
 XR_BUILTIN_PREDICATE("AtomicBoolean", 0, ATOMIC_BOOLEAN)
 XR_BUILTIN_PREDICATE("Copyable", 0, COPYABLE)
+XR_BUILTIN_PREDICATE("Integer", 0, INTEGER)
 XR_BUILTIN_IFACE("Equatable",  0)
 /* Every enum value satisfies Error, and nothing else does: `throw` already
  * requires an enum error value (E0370), so this is the type of "the error a

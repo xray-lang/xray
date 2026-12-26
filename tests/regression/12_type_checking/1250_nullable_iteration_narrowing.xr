@@ -63,7 +63,7 @@ fn test_asserted_array_len() {
 
 @test
 fn test_narrowed_range_iterates() {
-    var r: Range? = 1..5
+    var r: Range<i64>? = 1..5
     var sum = 0
     if (r != null) {
         for (i in r) {
@@ -75,7 +75,7 @@ fn test_narrowed_range_iterates() {
 
 @test
 fn test_asserted_range_iterates() {
-    var r: Range? = 1..=4
+    var r: Range<i64>? = 1..=4
     var sum = 0
     for (i in r!) {
         sum = sum + i
@@ -85,7 +85,7 @@ fn test_asserted_range_iterates() {
 
 @test
 fn test_narrowed_range_len() {
-    var r: Range? = 3..9
+    var r: Range<i64>? = 3..9
     var n = 0
     if (r != null) {
         n = len(r)

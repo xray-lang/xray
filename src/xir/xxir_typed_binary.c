@@ -16,6 +16,11 @@ static XrXirStatus binary_failure(const char **reason,XrXirStatus status,const c
         *reason = message;
     return status;
 }
+/* Whether an operand is an integer, also where a type parameter stands for one. */
+static bool binary_integer(const XrXirTypedConversionContext *context, XrXirType type) {
+    return xr_xir_type_is_integer(type) || (xr_xir_type_is_parameter(type) && context->proof &&
+        xr_xir_compile_type_markers_prove(context->compile, context->proof, type, XR_XIR_CONSTRAINT_INTEGER) == XR_XIR_OK);
+}
 static XrXirStatus binary_operation(const XrXirTypedConversionContext *context,
     const XrXirTypedBinaryInput *input,XrXirTypedBinary *node,XrXirType *target,const char **reason) {
     XrXirType left=input->left,right=input->right;
@@ -62,12 +67,15 @@ static XrXirStatus binary_operation(const XrXirTypedConversionContext *context,
         }
         node->result=operation>=XR_XIR_TYPED_BINARY_LT?XR_XIR_BOOL:*target;
     } else {
-        if(!xr_xir_type_is_integer(left) || !xr_xir_type_is_integer(right))
+        if(!binary_integer(context,left) || !binary_integer(context,right))
             return binary_failure(reason,XR_XIR_BAD_TYPE,left!=XR_XIR_STRING && right!=XR_XIR_STRING &&
                 (xr_xir_type_is_nullable(context->types,left) || xr_xir_type_is_nullable(context->types,right)) ?
                 XR_XIR_MAY_BE_NULL : "E0324: this operator does not take values of these types");
         bool shift=operation==XR_XIR_TYPED_BINARY_SHL || operation==XR_XIR_TYPED_BINARY_SHR;
-        if(!shift) {
+        if(!shift && left!=right) {
+            /* A type parameter can stand for any integer type, so none other joins it. */
+            if(xr_xir_type_is_parameter(left) || xr_xir_type_is_parameter(right))
+                return binary_failure(reason,XR_XIR_BAD_TYPE,"E0324: this operator does not take values of these types");
             if(xr_xir_integer_signed(left)!=xr_xir_integer_signed(right))
                 return binary_failure(reason,XR_XIR_BAD_TYPE,"integer signedness requires an explicit cast");
             *target=xr_xir_integer_bits(left)<xr_xir_integer_bits(right)?right:left;

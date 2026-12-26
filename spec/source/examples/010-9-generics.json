@@ -35,6 +35,14 @@
       }
     }
   },
+  "generics-integer": {
+    "fence": "xray @id=generics-integer @run",
+    "code": "fn sum<T: Integer>(values: Array<T>) -> T {\n    var total: T = 0\n    for (value in values) { total += value }\n    return total\n}\n\nfn below<T: Integer>(end: T) -> Range<T> { return 0..end }\n\nconst small: Array<u8> = [1, 2, 3]\nprint(sum(small), sum([-5, 9]), below(4 as u16).toArray())",
+    "output": "6 4 [0, 1, 2, 3]\n",
+    "trivia": {
+      "en": {}
+    }
+  },
   "generics-copyable-missing": {
     "fence": "xray @id=generics-copyable-missing @error=E0358",
     "code": "fn twice<T>(x: T) -> (T, T) {\n    return (copy x, copy x)     // error: T 没有声明 Copyable\n}\n\nprint(twice(1))",

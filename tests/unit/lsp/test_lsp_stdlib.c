@@ -99,17 +99,17 @@ TEST(generated_parallel_exports_preserve_effects) {
     const XlspSymbolInfo *map = xlsp_stdlib_find_symbol(parallel, "map");
     ASSERT(map != NULL);
     ASSERT_STR_EQ(map->signature,
-                  "fn(range: Range, body: nosuspend fn(i64) -> T, options?: Options) "
+                  "fn(range: Range<i64>, body: nosuspend fn(i64) -> T, options?: Options) "
                   "throws(ParallelError): Array<T>");
     const XlspSymbolInfo *map_into = xlsp_stdlib_find_symbol(parallel, "mapInto");
     ASSERT(map_into != NULL);
     ASSERT_STR_EQ(map_into->signature,
-                  "fn(range: Range, output: ref Array<T>, body: nosuspend fn(i64) -> T, "
+                  "fn(range: Range<i64>, output: ref Array<T>, body: nosuspend fn(i64) -> T, "
                   "options?: Options) throws(ParallelError): ()");
     const XlspSymbolInfo *reduce = xlsp_stdlib_find_symbol(parallel, "reduce");
     ASSERT(reduce != NULL);
     ASSERT_STR_EQ(reduce->signature,
-                  "fn(range: Range, initial: move A, body: nosuspend fn(i64) -> A, combine: nosuspend fn(A, A) -> A, "
+                  "fn(range: Range<i64>, initial: move A, body: nosuspend fn(i64) -> A, combine: nosuspend fn(A, A) -> A, "
                   "options?: Options) throws(ParallelError): A");
 }
 

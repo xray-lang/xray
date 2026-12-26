@@ -2243,7 +2243,9 @@ static bool source_cast_target(SourceContext *ctx,SourceNode *node,XrXirTypedCas
 static bool source_json_number_check(SourceContext *, SourceValue, XrXirType, XrXirType, SourceValue *);
 static bool source_cast_emit(SourceContext *ctx,SourceNode *node,const XrXirTypedCastTarget *target,SourceValue input,SourceValue *value) {
     XrXirTypedCast typed;const char *reason=NULL;
-    XrXirStatus status=xr_xir_typed_cast_check(&ctx->types,target,input.type,ctx->request,&typed,&reason);
+    /* Every integer type converts as i64 does. */
+    const XrXirType operand=source_is_integer_parameter(ctx,input.type)?XR_XIR_I64:input.type;
+    XrXirStatus status=xr_xir_typed_cast_check(&ctx->types,target,operand,ctx->request,&typed,&reason);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason);
     if(typed.kind==XR_XIR_TYPED_CAST_IDENTITY){*value=input;return true;}
     if (typed.kind==XR_XIR_TYPED_CAST_JSON_SCALAR_OPTION) {
@@ -2283,7 +2285,7 @@ static bool source_scalar_text(SourceContext *ctx,SourceNode *node,SourceValue i
         return source_string_literal(ctx,node,text.bytes,text.length,value);
     }
     if (input.type!=XR_XIR_UNIT && input.type!=XR_XIR_STRING && input.type!=XR_XIR_BOOL && input.type!=XR_XIR_RUNE &&
-        !xr_xir_type_is_number(input.type)) {
+        !xr_xir_type_is_number(input.type) && !source_is_integer_parameter(ctx,input.type)) {
         /* Display reads an evaluated shared view. Only the owned snapshot
          * reaches the formatter. Its loan still ends at the original last use. */
         XrXirType owned;
@@ -2356,7 +2358,9 @@ static bool source_explicit_cast(SourceContext *ctx,SourceNode *node,SourceValue
         if (!source_known_type(ctx, cast.expr, &operand)) return false;
         if (operand.present && operand.type == XR_XIR_JSON_VALUE && !source_type(ctx, cast.type, &type)) return false;
     } else if (!source_type(ctx,cast.type,&type)) return false;
-    if(!source_cast_target(ctx,node,(XrXirTypedCastTargetInput){.role=XR_XIR_TYPED_CAST_EXPLICIT,.target=type,.safe=cast.is_safe},&target))return false;
+    const bool any=!cast.is_safe && source_is_integer_parameter(ctx,type);
+    if(!source_cast_target(ctx,node,(XrXirTypedCastTargetInput){.role=XR_XIR_TYPED_CAST_EXPLICIT,
+        .target=any?XR_XIR_I64:type,.safe=cast.is_safe},&target))return false;
     SourceExpectedType context={0};
     if(target.kind==XR_XIR_TYPED_CAST_NUMBER) {
         SourceInteger literal;
@@ -2364,7 +2368,17 @@ static bool source_explicit_cast(SourceContext *ctx,SourceNode *node,SourceValue
         XrXirTypedCastLiteralContext hint=xr_xir_typed_cast_literal_context(&target,literal.present,literal.negative,literal.magnitude);
         context=(SourceExpectedType){hint.present,hint.type,false};
     }
-    return source_expression(ctx, cast.expr, context, &input) && source_cast_emit(ctx, node, &target, input, value);
+    if (!source_expression(ctx, cast.expr, context, &input)) return false;
+    if (any) {
+        XrXirTypedCast typed;
+        const char *reason = NULL;
+        const XrXirType operand = source_is_integer_parameter(ctx, input.type) ? XR_XIR_I64 : input.type;
+        XrXirStatus status = xr_xir_typed_cast_check(&ctx->types, &target, operand, ctx->request, &typed, &reason);
+        typed.target = type;
+        return status == XR_XIR_OK ? source_recipe_record(ctx, xr_xir_typed_cast_instruction(&typed, input.id), value) :
+            source_fail(ctx, node, status, reason);
+    }
+    return source_cast_emit(ctx, node, &target, input, value);
 }
 #include "xxir_source_binary_plan.inc.c"
 static bool source_arithmetic(SourceContext *ctx, SourceNode *node, SourceValue *value) {
@@ -2375,7 +2389,11 @@ static bool source_arithmetic(SourceContext *ctx, SourceNode *node, SourceValue 
         XrXirTypedUnaryInput input={.origin={source_origin(ctx, node),range.module,range.line,range.column,range.end_line,range.end_column},
             .operation=source_operator(node) == XR_HIR_NEGATE?XR_XIR_TYPED_UNARY_NEGATE:XR_XIR_TYPED_UNARY_COMPLEMENT,.operand=right.type};
         XrXirTypedUnary typed;const char *reason=NULL;
+        /* All bits of a type parameter are no digits that every integer type holds. */
+        const bool any=source_operator(node) == XR_HIR_NEGATE && source_is_integer_parameter(ctx,right.type);
+        if (any) input.operand=XR_XIR_I64;
         XrXirStatus status=xr_xir_typed_unary_check(&ctx->types,&input,ctx->request,&typed,&reason);
+        if (any && status==XR_XIR_OK) typed.type=right.type;
         if (status == XR_XIR_BAD_TYPE && strcmp(reason, XR_XIR_MAY_BE_NULL))
             return source_fail_types(ctx, node, status, reason, right.type, NULL, right.type);
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason);

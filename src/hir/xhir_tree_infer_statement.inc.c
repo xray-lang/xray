@@ -264,7 +264,7 @@ static void iterated_types(HirTyper *t, XrHirTypeId collection, bool pair, XrHir
         if (node->kind == XR_XIR_TYPE_RECEIVER) /* each turn receives */
             (void)prelude_type(t, "Recv", &element, 1);
     } else if (is_range(t, collection)) {
-        element = scalar(XR_XIR_I64);
+        element = range_element(t, collection);
     } else if (node && node->kind == XR_XIR_TYPE_NOMINAL) {
         XrHirDefId method = find_member(t, xr_hir_pool_definition(t->tree, collection),
             xr_hir_tree_intern(t->tree, "iterator", 8));
@@ -286,8 +286,7 @@ static void visit_for_in(HirTyper *t, XrHirId node) {
     XrHirId range = node_at(t, child_of(t, node, 2))->kind == XR_HIR_NODE_RANGE ? child_of(t, node, 2) : 0;
     XrHirTypeId first, second;
     if (range) { /* counts by itself, without a Range value */
-        infer_children(t, range, 0, scalar(XR_XIR_I64));
-        second = scalar(XR_XIR_I64);
+        second = infer_ends(t, range, 0);
         first = node_at(t, node)->flags & XR_HIR_FLAG_PAIR ? 0 : second;
     } else {
         iterated_types(t, infer_child(t, node, 2, HIR_FREE), node_at(t, node)->flags & XR_HIR_FLAG_PAIR, &first,

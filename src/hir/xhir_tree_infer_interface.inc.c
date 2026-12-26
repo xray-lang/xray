@@ -53,26 +53,55 @@ static XrHirDefId bound_member(HirTyper *t, XrHirSyntaxId bound, XrHirTextId nam
     return found;
 }
 
-/* The member `name` that the constraints of a type parameter ask for. They
- * stand on the parameter or on a method that asks for more. */
-static XrHirDefId constrained_member(HirTyper *t, XrHirTypeId type, XrHirTextId name, HirBinder *binder) {
-    XrHirDefId found = 0;
-    for (XrHirDefId owner = t->here.owner; owner && !found; owner = def_at(t, owner)->parent) {
-        XrHirSyntaxId conditions = signature_of(t, owner)->conditions;
-        for (uint32_t i = 0; !found && i < listed_types(t, conditions); ++i) {
-            XrHirSyntaxId row = listed_type(t, conditions, i);
-            if (!row || parameter_type(t, syntax_at(t, row)->target) != type)
-                continue;
-            for (uint32_t c = 0; !found && c < syntax_at(t, row)->count; ++c)
-                found = bound_member(t, listed_type(t, row, c), name, binder);
-        }
-        for (uint32_t i = 0; !found && i < own_parameters(t, owner); ++i) {
-            XrHirDefId at = signature_of(t, owner)->first_type_parameter + i;
-            for (uint32_t c = 0; !found && parameter_type(t, at) == type && c < listed_types(t, def_at(t, at)->type); ++c)
-                found = bound_member(t, listed_type(t, def_at(t, at)->type, c), name, binder);
+/* The bounds of a type parameter, list by list. They stand on the parameter or
+ * on a method that asks for more. */
+typedef struct HirBounds {
+    XrHirTypeId type;
+    XrHirDefId owner;
+    uint32_t at;
+} HirBounds;
+
+static XrHirSyntaxId next_bounds(HirTyper *t, HirBounds *walk) {
+    for (; walk->owner; walk->owner = def_at(t, walk->owner)->parent, walk->at = 0) {
+        const XrHirSyntaxId conditions = signature_of(t, walk->owner)->conditions;
+        const uint32_t asked = listed_types(t, conditions), own = own_parameters(t, walk->owner);
+        while (walk->at < asked + own) {
+            const uint32_t i = walk->at++;
+            const XrHirSyntaxId row = i < asked ? listed_type(t, conditions, i) : 0;
+            const XrHirDefId parameter = i < asked ? row ? syntax_at(t, row)->target : 0 :
+                signature_of(t, walk->owner)->first_type_parameter + i - asked;
+            const XrHirSyntaxId bounds = i < asked ? row : def_at(t, parameter)->type;
+            if (bounds && parameter_type(t, parameter) == walk->type)
+                return bounds;
         }
     }
+    return 0;
+}
+
+/* The member `name` that the constraints of a type parameter ask for. */
+static XrHirDefId constrained_member(HirTyper *t, XrHirTypeId type, XrHirTextId name, HirBinder *binder) {
+    HirBounds walk = {type, t->here.owner, 0};
+    XrHirDefId found = 0;
+    for (XrHirSyntaxId list; !found && (list = next_bounds(t, &walk)) != 0;)
+        for (uint32_t c = 0; !found && c < listed_types(t, list); ++c)
+            found = bound_member(t, listed_type(t, list, c), name, binder);
     return found;
+}
+
+/* Whether a type parameter stands for one of the integer types, whichever it
+ * is, so its values compute with one another. */
+static bool is_integer_parameter(HirTyper *t, XrHirTypeId type) {
+    HirBounds walk = {type, t->here.owner, 0};
+    if (!xr_xir_type_is_parameter(xr_hir_type_of(type)))
+        return false;
+    for (XrHirSyntaxId list; (list = next_bounds(t, &walk)) != 0;)
+        for (uint32_t c = 0; c < listed_types(t, list); ++c) {
+            const XrHirSyntaxId bound = listed_type(t, list, c);
+            const XrHirDefId target = bound ? syntax_at(t, bound)->target : 0;
+            if (target && def_at(t, target)->module == UINT32_MAX && names(t, def_at(t, target)->name, "Integer"))
+                return true;
+        }
+    return false;
 }
 
 static bool implements(HirTyper *t, XrHirDefId owner, XrHirDefId interface) {

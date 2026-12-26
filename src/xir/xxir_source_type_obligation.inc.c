@@ -337,6 +337,30 @@ static bool source_move_only_field(SourceContext *ctx, uint32_t declaration, XrX
     message[text.used] = 0;
     return true;
 }
+/* The first place that writes TYPE, whose arguments its declaration does not
+ * take. Every type without a parameter is checked by itself and has no place. */
+static bool source_type_use_refused(SourceContext *ctx, XrXirType type) {
+    const XrXirNominalType *use = &xr_xir_type_node(&ctx->types, type)->nominal;
+    const XrHirTreeView *view = &ctx->tree->view;
+    for (uint32_t m = 0; m < view->module_count; ++m) {
+        for (uint32_t t = 0; t < view->modules[m].type_count; ++t) {
+            const SourceTypeRef *ref = source_written_type(ctx, view->modules[m].first_type + t);
+            if (ref->row.kind != XR_HIR_SYNTAX_NAMED || ref->row.count != use->argument_count) continue;
+            const SourceName *name = source_tree_name(ctx, ref->row.target);
+            bool same = name && name->kind == SOURCE_NOMINAL && name->index == use->declaration;
+            for (uint32_t a = 0; same && a < ref->row.count; ++a) {
+                SourceTypeRef *argument = source_type_children(ctx, ref)[a];
+                XrXirType scalar = XR_XIR_UNIT;
+                same = argument->row.kind != XR_HIR_SYNTAX_SCALAR ||
+                    (source_type(ctx, argument, &scalar) && scalar == use->arguments[a]);
+            }
+            if (!same) continue;
+            ctx->module = m;
+            return source_fail_at(ctx, (int)ref->row.line, (int)ref->row.column, XR_XIR_BAD_TYPE, SOURCE_ARGUMENT_REFUSED);
+        }
+    }
+    return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, SOURCE_ARGUMENT_REFUSED);
+}
 /* Reports a failed declaration pass at the declaration and part it stopped at. */
 static bool source_declaration_failure(SourceContext *ctx, const XrXirModule *module, const XrXirConstraintSite *site,
     XrXirStatus status, const char *fallback) {
@@ -347,6 +371,9 @@ static bool source_declaration_failure(SourceContext *ctx, const XrXirModule *mo
     const char *lead = site->markers == XR_XIR_CONSTRAINT_SENDABLE ? "E0358: a field of a Sendable class must be Sendable" :
         site->markers == XR_XIR_CONSTRAINT_ERROR ? "E0358: an error must be Copyable" : NULL;
     if (status != XR_XIR_BAD_TYPE || site->part == XR_XIR_SITE_NONE) return source_fail(ctx, NULL, status, fallback);
+    if (site->owner.kind == XR_XIR_CONTEXT_CLOSED) return source_type_use_refused(ctx, site->type);
+    if (!site->markers && site->part != XR_XIR_SITE_WHOLE && xr_xir_type_node(&ctx->types, site->type))
+        fallback = SOURCE_ARGUMENT_REFUSED;
     if (site->owner.kind == XR_XIR_CONTEXT_FUNCTION && site->owner.declaration < ctx->function_count) {
         uint32_t f = site->owner.declaration, count = 0;
         SourceTypeRef *result = NULL;

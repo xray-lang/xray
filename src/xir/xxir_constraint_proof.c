@@ -63,6 +63,17 @@ static XrXirStatus constraint_step(ConstraintWork *work) {
     return xir_receive_step(work->control, &work->rows);
 }
 
+/* Canonical closed predicates do not acquire user interface conformances. */
+static uint32_t constraint_marker_closure(uint32_t markers) {
+    if (markers & (XR_XIR_CONSTRAINT_ATOMIC_NUMBER | XR_XIR_CONSTRAINT_ATOMIC_BOOLEAN))
+        markers |= XR_XIR_CONSTRAINT_ATOMIC_VALUE;
+    if (markers & XR_XIR_CONSTRAINT_INTEGER) markers |= XR_XIR_CONSTRAINT_EQUAL | XR_XIR_CONSTRAINT_HASHABLE;
+    if (markers & (XR_XIR_CONSTRAINT_ATOMIC_VALUE | XR_XIR_CONSTRAINT_INTEGER))
+        markers |= XR_XIR_CONSTRAINT_SENDABLE | XR_XIR_CONSTRAINT_COPYABLE;
+    if (markers & XR_XIR_CONSTRAINT_ERROR) markers |= XR_XIR_CONSTRAINT_COPYABLE;
+    return markers;
+}
+
 /* The independent type proof has already checked ordered arguments and their
  * declaration bounds. Phantom arguments do not acquire an Equal obligation. */
 static XrXirStatus constraint_equal_enum(const XrXirTypes *types,
@@ -110,7 +121,7 @@ static XrXirStatus constraint_equal(const XrXirConstraintEnvironment *environmen
         if (type == XR_XIR_BOOL || type == XR_XIR_RUNE || xr_xir_type_is_number(type) || type == XR_XIR_STRING) return XR_XIR_OK;
         if (id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT) {
             const XrXirConstraint *fact = constraint_fact(environment,id-XR_XIR_TYPE_PARAMETER_BASE);
-            return fact && (fact->markers & XR_XIR_CONSTRAINT_EQUAL) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+            return fact && (constraint_marker_closure(fact->markers) & XR_XIR_CONSTRAINT_EQUAL) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
         }
         const XrXirTypeNode *node = xr_xir_type_node(environment->types,type);
         if (node && node->kind==XR_XIR_TYPE_NOMINAL)
@@ -122,13 +133,12 @@ static XrXirStatus constraint_equal(const XrXirConstraintEnvironment *environmen
         type = node->element;
     }
 }
-/* Canonical closed predicates do not acquire user interface conformances. */
-static uint32_t constraint_marker_closure(uint32_t markers) {
-    if (markers & (XR_XIR_CONSTRAINT_ATOMIC_NUMBER | XR_XIR_CONSTRAINT_ATOMIC_BOOLEAN))
-        markers |= XR_XIR_CONSTRAINT_ATOMIC_VALUE;
-    if (markers & XR_XIR_CONSTRAINT_ATOMIC_VALUE) markers |= XR_XIR_CONSTRAINT_SENDABLE | XR_XIR_CONSTRAINT_COPYABLE;
-    if (markers & XR_XIR_CONSTRAINT_ERROR) markers |= XR_XIR_CONSTRAINT_COPYABLE;
-    return markers;
+/* Whether a type is one of the integer types, or a parameter that stands for one. */
+static XrXirStatus constraint_integer(const XrXirConstraintEnvironment *environment, XrXirType type) {
+    if (xr_xir_type_is_integer(type)) return XR_XIR_OK;
+    if (!xr_xir_type_is_parameter(type)) return XR_XIR_BAD_TYPE;
+    const XrXirConstraint *fact = constraint_fact(environment, (uint32_t)type - XR_XIR_TYPE_PARAMETER_BASE);
+    return fact && fact->markers & XR_XIR_CONSTRAINT_INTEGER ? XR_XIR_OK : XR_XIR_BAD_TYPE;
 }
 static XrXirStatus constraint_atomic(const XrXirConstraintEnvironment *environment,
     XrXirType type,uint32_t required) {
@@ -149,7 +159,7 @@ static XrXirStatus constraint_hashable(const XrXirConstraintEnvironment *environ
     uint32_t id = (uint32_t)type;
     if (id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT) {
         const XrXirConstraint *fact = constraint_fact(environment, id - XR_XIR_TYPE_PARAMETER_BASE);
-        if (fact && (fact->markers & XR_XIR_CONSTRAINT_HASHABLE)) return XR_XIR_OK;
+        if (fact && (constraint_marker_closure(fact->markers) & XR_XIR_CONSTRAINT_HASHABLE)) return XR_XIR_OK;
     }
     /* The witness reader observes the authentic body owner's signatures.
      * Synthetic conformance pools have no ordinal map into that owner and
@@ -468,6 +478,7 @@ static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environm
         required &= ~XR_XIR_CONSTRAINT_COPYABLE;
         if (!required) return XR_XIR_OK;
     }
+    if (required & XR_XIR_CONSTRAINT_INTEGER) return constraint_integer(environment, type); /* and so all the rest */
     const XrXirTypeNode *expression=xr_xir_type_node(types,type);
     if (expression && expression->kind==XR_XIR_TYPE_DATA_UNION) {
         if(required & ~XR_XIR_CONSTRAINT_SENDABLE)return XR_XIR_BAD_TYPE;

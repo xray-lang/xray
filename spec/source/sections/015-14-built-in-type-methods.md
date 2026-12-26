@@ -326,17 +326,17 @@ try! JSON.set(payload, path, "Ada", true)
 
 JSON 标量 `null`、`bool`、`i64`、`f64`、`string` 可在有明确 `JSON.Value` 目标时隐式 widening；struct、数组和其他复合值仍通过 `JSON.value(...)` 显式编码。`{"name": "alice"}` 是 Map 字面量；在 `JSON.Object` 上下文中，键为 string，值按现有标量规则进入 JSON.Value。固定字段的类型化解码目标使用 struct。
 
-### 14.12 `Range`
+### 14.12 `Range<T>`
 
-`a..b` 是半开区间 `[a, b)`，`a..=b` 是闭区间 `[a, b]`；两种范围都可用于表达式、`for-in` 和 `match` 范围模式。
+`a..b` 是半开区间 `[a, b)`，`a..=b` 是闭区间 `[a, b]`；两种范围都可用于表达式、`for-in` 和 `match` 范围模式。`T` 是八种定宽整数之一，两端如何决定它见 §3.9。
 
-也可调用 `Range(start: i64, end: i64, inclusive: bool)`；三个参数都必填，没有默认值或步长参数。`inclusive` 为 `false` 时是半开区间，为 `true` 时是闭区间；内部步长固定为 1。`start`、`end` 公开只读；起点大于终点时仍为空范围。
+也可调用 `Range<T>(start: T, end: T, inclusive: bool)`；三个参数都必填，没有默认值或步长参数。`inclusive` 为 `false` 时是半开区间，为 `true` 时是闭区间；步长总是 1。`start`、`end` 公开只读；起点大于终点时仍为空范围。
 
 | 成员 | 说明 |
 |--|--|
 | `start` / `end` | 起点与声明的终点 |
 | `contains(x)` | 按半开或闭区间语义判断 `x` 是否在范围内 |
-| `toArray()` | 按迭代顺序生成独立的 `Array<i64>` |
+| `toArray()` | 按迭代顺序生成独立的 `Array<T>` |
 | `toString()` | 返回 `a..b` 或 `a..=b` 形式的字符串 |
 | `iterator()` | 迭代协议；惰性产出与 `toArray()` 相同的元素序列 |
 | `count()` / `len(range)` | 返回范围中的元素数量 |
@@ -752,17 +752,17 @@ try! JSON.set(payload, path, "Ada", true)
 
 JSON scalars (`null`, `bool`, `i64`, `f64`, and `string`) widen implicitly with an explicit `JSON.Value` target. Structs, arrays and other composites still require explicit `JSON.value(...)` encoding. `{"name": "alice"}` is a Map literal; under `JSON.Object`, keys are strings and values use existing scalar widening into JSON.Value. Fixed-field typed decoding targets are structs.
 
-### 14.12 `Range`
+### 14.12 `Range<T>`
 
-`a..b` is the half-open interval `[a, b)`, while `a..=b` is the inclusive interval `[a, b]`. Both forms work in expressions, `for-in`, and range patterns in `match`.
+`a..b` is the half-open interval `[a, b)`, while `a..=b` is the inclusive interval `[a, b]`. Both forms work in expressions, `for-in`, and range patterns in `match`. `T` is one of the eight fixed-width integers; §3.9 says how the ends decide it.
 
-`Range(start: i64, end: i64, inclusive: bool)` also constructs a range. All three arguments are required; there are no defaults or step argument. `false` selects a half-open interval and `true` an inclusive interval; the internal step is always 1. `start` and `end` are public and read-only. A start greater than the endpoint still produces an empty range.
+`Range<T>(start: T, end: T, inclusive: bool)` also constructs a range. All three arguments are required; there are no defaults or step argument. `false` selects a half-open interval and `true` an inclusive interval; the step is always 1. `start` and `end` are public and read-only. A start greater than the endpoint still produces an empty range.
 
 | Member | Description |
 |--|--|
 | `start` / `end` | The start and the declared endpoint |
 | `contains(x)` | Tests membership using the range's half-open or inclusive semantics |
-| `toArray()` | Produces an independent `Array<i64>` in iteration order |
+| `toArray()` | Produces an independent `Array<T>` in iteration order |
 | `toString()` | Returns an `a..b` or `a..=b` string |
 | `iterator()` | iteration protocol; yields the same elements as `toArray()`, lazily |
 | `count()` / `len(range)` | Returns the number of elements in the range |

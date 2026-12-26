@@ -857,6 +857,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `AtomicNumber` |
 | `AtomicValue` |
 | `Equal` |
+| `Integer` |
 
 **故意不提供的名字**
 
@@ -1224,9 +1225,9 @@ Map 的裸标识符键是变量值，不能把 `{name: value}` 当作命名字�
 
 任意精度整数。见 §14.8。
 
-#### 2.4.9 `Range`
+#### 2.4.9 `Range<T>`
 
-`Range` 表示整数区间，由 `a..b` 或 `a..=b` 产生：
+`Range<T>` 表示整数区间，由 `a..b` 或 `a..=b` 产生。`T` 是八种定宽整数之一，由两端决定（§3.9）：
 
 - `a..b` 是半开区间 `[a, b)`，不包含终点 `b`。
 - `a..=b` 是闭区间 `[a, b]`，包含终点 `b`。
@@ -2446,11 +2447,18 @@ for (i in 0..n+1) { print(i) }   // 端点先算：0..(n+1)
 ```
 <!-- /xr-source -->
 
-- 类型 `Range`（仅 i64 范围）。
+- **类型 `Range<T>`，`T` 由两端决定**，是八种定宽整数之一：
+  - 两端类型相同，取这个类型；一端只由字面量组成，取另一端的类型。`n` 为 `u8` 时，`0..n` 是 `Range<u8>`。
+  - 两端同为有符号或同为无符号而宽度不同，取较宽的那个。
+  - 两端都只由字面量组成，取所在位置要求的 `Range<T>`；没有要求时是 `Range<i64>`。
+  - 所在位置要求 `Range<T>` 时，两端各自按 `T` 检查，可以像其他整数那样加宽。
+  - 有符号与无符号混用，或有一端是浮点数，报 `E0324`；用 `as` 换算其中一端。
+- 已有的区间不会改变类型：`Range<i32>` 的值不能当作 `Range<i64>`。
+- `for-in` 的变量、`start`、`end`、`contains` 的参数和 `toArray()` 的元素都是 `T`；`len(range)` 与 `count()` 是 `i64`。
 - **优先级（见 §3.1）**：`..` / `..=` 比所有算术运算符（`* / % + - << >>`）都松，故端点先结合——`0..n+1` 是 `0..(n+1)`，`1..2*3` 是 `1..(2*3)`；它比比较与逻辑运算符紧，故 `0..n == 0..m` 是 `(0..n) == (0..m)`。
 - **非结合**：范围不能链式书写，`a..b..c` 是语法错误；确需嵌套时给端点加括号。
 - `a..b` 是半开区间 `[a, b)`：`a` 包含、`b` 不包含。
-- `a..=b` 是闭区间 `[a, b]`：两端都包含。
+- `a..=b` 是闭区间 `[a, b]`：两端都包含。终点可以是 `T` 的最大值，迭代不会越过它：`Range<u8>` 的 `0..=255` 恰好有 256 个数。
 - `for-in`、`Range.contains`、`len(range)`、`Range.toArray()`、`match` 中的范围模式全部遵循对应端点语义。
 - 主要用途：`for-in` 循环、模式匹配中的范围判定。
 
@@ -3019,7 +3027,7 @@ for ((i, c) in "hi".entries()) { print("${i}-${c}") }
 | `Map<K, V>` | key | (key, value) |
 | `JSON.Object` / Map | key | (key, value) |
 | `string` | `rune` | (index, rune) |
-| `Range`（`a..b`） | i64 | — |
+| `Range<T>`（`a..b`） | T | — |
 | 仅含无 payload 变体的具体 enum 类型 `E` | `E` 的实际值（声明顺序） | — |
 | 含 payload 变体的 enum 类型 `E` | **编译错误**；使用 `E.variants` | — |
 | `EnumVariants<E>` | `EnumVariant<E>` 描述符（声明顺序） | — |
@@ -4430,7 +4438,7 @@ fn describe(s: Shape) -> string {
 
 **约束**：
 
-- 接口可继承其他接口（`extends`）；支持泛型 `interface Container<T>` 与受约束 `interface Stats<T: Numeric>`。
+- 接口可继承其他接口（`extends`）；支持泛型 `interface Container<T>` 与受约束 `interface Stats<T: Integer>`。
 - 类 / struct 用 `implements I1, I2, ...` 声明实现一个或多个接口（**显式**，不存在隐式实现）。
 - 实现类**必须**提供所有接口成员（方法同名同参同返回；属性同名同类型）。
 - 接口方法声明中的**返回类型可省略**（默认 `()`）。
@@ -5955,7 +5963,7 @@ b
 - **签名里写出的类型已经是承诺。** 函数、方法或接口方法的参数、返回类型里出现 `Array<T>`、`Set<T>`、`Map<K, V>`、通道端点、`Task<T, E>`，或错误类型带有 `T` 时，它的 `T` 就是 `Copyable`，不必再写。类型的参数声明为 `Copyable` 时，`Queue<T>` 这样的写法同样如此。
 - **函数体里写出的类型不是承诺。** 签名没有提到时，函数体里的 `Array<T>` 报 `E0358`。
 - **类型的参数写在类型声明上。** class、struct、enum 和接口的类型参数不从字段或方法推出。只有某个方法需要时，用 `where T: Copyable` 写在那个方法上。
-- `Error` 与三个 Atomic 谓词都蕴含 `Copyable`。
+- `Error`、`Integer` 与三个 Atomic 谓词都蕴含 `Copyable`。
 
 名字、字段或元素里已有的 `T` 放进另一处时，原处仍持有它，所以要写明怎么处理：`move x` 交出整个变量，`copy x` 留两份，`exchange(ref place, next)` 换进另一个值。都不写报 `E0397`；值只是借来的（§2.14.3）时报 `E0383`。函数返回自己的局部，或这个局部的一部分时，原处随函数结束，不用写。
 
@@ -5966,6 +5974,30 @@ fn twice<T>(x: T) -> (T, T) {
 }
 
 print(twice(1))
+```
+<!-- /xr-source -->
+
+**整数：`Integer`**：`Integer` 是内置谓词，恰为八种定宽整数 `i8`、`i16`、`i32`、`i64`、`u8`、`u16`、`u32`、`u64`，用户不能 implements 它。`T: Integer` 的值彼此可以用 `+` `-` `*` `/` `%`、`&` `|` `^` `<<` `>>` 和比较运算符，可以取负，可以用 `as` 与任何数值类型互相换算，可以写进字符串插值。它蕴含 `Equal`、`Hashable`、`Sendable` 与 `Copyable`，而且和其他整数一样，放到别处不用写 `copy`。
+
+- 运算只在同一个 `T` 之间成立。`T` 与 `i64`，或者两个不同的类型参数，报 `E0324`；要混用就写 `as`。
+- 字面量必须对 `T` 可能是的每个类型都放得下，所以只能是 `0` 到 `127`，超出时报 `E0352`；其他数写 `200 as T`。
+- `~` 与 `T` 自己的方法不可用；`T` 的宽度在定义处并不知道。
+
+<!-- xr-source:example generics-integer -->
+```xray @run
+fn sum<T: Integer>(values: Array<T>) -> T {
+    var total: T = 0
+    for (value in values) { total += value }
+    return total
+}
+
+fn below<T: Integer>(end: T) -> Range<T> { return 0..end }
+
+const small: Array<u8> = [1, 2, 3]
+print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
+```
+```output
+6 4 [0, 1, 2, 3]
 ```
 <!-- /xr-source -->
 
@@ -7658,17 +7690,17 @@ try! JSON.set(payload, path, "Ada", true)
 
 JSON 标量 `null`、`bool`、`i64`、`f64`、`string` 可在有明确 `JSON.Value` 目标时隐式 widening；struct、数组和其他复合值仍通过 `JSON.value(...)` 显式编码。`{"name": "alice"}` 是 Map 字面量；在 `JSON.Object` 上下文中，键为 string，值按现有标量规则进入 JSON.Value。固定字段的类型化解码目标使用 struct。
 
-### 14.12 `Range`
+### 14.12 `Range<T>`
 
-`a..b` 是半开区间 `[a, b)`，`a..=b` 是闭区间 `[a, b]`；两种范围都可用于表达式、`for-in` 和 `match` 范围模式。
+`a..b` 是半开区间 `[a, b)`，`a..=b` 是闭区间 `[a, b]`；两种范围都可用于表达式、`for-in` 和 `match` 范围模式。`T` 是八种定宽整数之一，两端如何决定它见 §3.9。
 
-也可调用 `Range(start: i64, end: i64, inclusive: bool)`；三个参数都必填，没有默认值或步长参数。`inclusive` 为 `false` 时是半开区间，为 `true` 时是闭区间；内部步长固定为 1。`start`、`end` 公开只读；起点大于终点时仍为空范围。
+也可调用 `Range<T>(start: T, end: T, inclusive: bool)`；三个参数都必填，没有默认值或步长参数。`inclusive` 为 `false` 时是半开区间，为 `true` 时是闭区间；步长总是 1。`start`、`end` 公开只读；起点大于终点时仍为空范围。
 
 | 成员 | 说明 |
 |--|--|
 | `start` / `end` | 起点与声明的终点 |
 | `contains(x)` | 按半开或闭区间语义判断 `x` 是否在范围内 |
-| `toArray()` | 按迭代顺序生成独立的 `Array<i64>` |
+| `toArray()` | 按迭代顺序生成独立的 `Array<T>` |
 | `toString()` | 返回 `a..b` 或 `a..=b` 形式的字符串 |
 | `iterator()` | 迭代协议；惰性产出与 `toArray()` 相同的元素序列 |
 | `count()` / `len(range)` | 返回范围中的元素数量 |

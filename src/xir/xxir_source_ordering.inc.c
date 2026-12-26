@@ -119,7 +119,7 @@ static bool source_prelude_bind(SourceContext *ctx,SourceName *symbol,XrXirNomin
     }
     if(source_text_same(ctx,symbol->node,symbol->name,"Range")) {
         if(!owned || source_item(ctx, symbol->node) != XR_HIR_DEF_CLASS || record->kind!=XR_XIR_NOMINAL_CLASS ||
-            record->exported!=1 || source_class_decl_form(ctx, symbol->node).type_param_count)
+            record->exported!=1 || source_class_decl_form(ctx, symbol->node).type_param_count!=1)
             return source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"canonical Range source owner is invalid");
         return true;
     }

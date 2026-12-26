@@ -106,7 +106,7 @@ static bool source_counter_open(SourceContext *ctx, SourceValue first, SourceVal
     SourceFunction *body = &ctx->bodies[ctx->function];
     counter->head = body->block_count; counter->bound = bound; counter->inclusive = inclusive; counter->last_branch = 0;
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{counter->head},0,{0}},NULL) || !begin_block(ctx)) return false;
-    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,XR_XIR_I64,{counter->cursor.id},{0},0,{0}},&counter->index) ||
+    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,first.type,{counter->cursor.id},{0},0,{0}},&counter->index) ||
         !source_recipe_record(ctx,(XrXirInstruction){inclusive ? XR_XIR_LE_INT : XR_XIR_LT_INT,XR_XIR_BOOL,{counter->index.id,bound.id},{0},0,{0}},&condition))
         return false;
     uint32_t entry = body->block_count;
@@ -125,7 +125,7 @@ static bool source_counter_close(SourceContext *ctx, SourceCounter *counter) {
         if ((!ctx->returned && !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{step},0,{0}},NULL)) ||
             !patch_exits(ctx,counter->loop.continues,step) || !begin_block(ctx)) return false;
         if (counter->inclusive) {
-            /* The end bound itself may be the largest i64, so stop before stepping past it. */
+            /* The end bound itself may be the largest number of its type, so stop before stepping past it. */
             SourceValue more;
             if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_LT_INT,XR_XIR_BOOL,{counter->index.id,counter->bound.id},{0},0,{0}},&more)) return false;
             counter->last_branch = body->count;
@@ -133,8 +133,8 @@ static bool source_counter_close(SourceContext *ctx, SourceCounter *counter) {
             if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_BRANCH,XR_XIR_UNIT,{more.id},{next_block,0},0,{0}},NULL) || !begin_block(ctx)) return false;
         }
         SourceValue one, next;
-        if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},1,{0}},&one) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ADD_INT,XR_XIR_I64,{counter->index.id,one.id},{0},0,{0}},&next) ||
+        if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,counter->index.type,{0},{0},1,{0}},&one) ||
+            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ADD_INT,counter->index.type,{counter->index.id,one.id},{0},0,{0}},&next) ||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{counter->cursor.id,next.id},{0},0,{0}},NULL) ||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{counter->head},0,{0}},NULL)) return false;
     }
@@ -177,19 +177,9 @@ static bool source_hash_iteration(SourceContext *ctx, SourceNode *node, SourceVa
     ctx->loop = counter.loop.parent;
     return ok && source_counter_close(ctx, &counter);
 }
-/* `a..b` and `a..=b` count an i64 cursor; both endpoints are evaluated once, start first. */
-static bool source_range_bounds(SourceContext *ctx, SourceNode *node, SourceValue *start, SourceValue *end) {
-    SourceRangeForm range = source_range_form(ctx, source_for_in_stmt_form(ctx, node).collection);
-    if (!range.start || !range.end) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"range requires both endpoints");
-    SourceExpectedType expected = {true,XR_XIR_I64, false};
-    if (!source_expression(ctx,range.start,expected,start) || !source_expression(ctx,range.end,expected,end)) return false;
-    if (start->type != XR_XIR_I64 || end->type != XR_XIR_I64)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"range endpoints must be i64");
-    return true;
-}
 /* The stored Range is one evaluated snapshot. Its public fields and
  * contains(end) distinguish the two endpoint conventions without using the
- * private flag, a saturating count, or arithmetic past either i64 limit. */
+ * private flag, a saturating count, or arithmetic past either limit of its type. */
 static bool source_stored_range_loop(SourceContext *ctx,SourceNode *node,SourceValue range) {
     if(source_for_in_stmt_form(ctx, node).is_keyvalue)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"a range for-in binds one name");
@@ -252,7 +242,7 @@ static bool source_for_in(SourceContext *ctx, SourceNode *node) {
     SourceValue array = {0}, bound, first;
     XrXirType element_type = XR_XIR_I64;
     if (counting) {
-        if (!source_range_bounds(ctx,node,&first,&bound)) return false;
+        if (!source_range_ends(ctx,syntax.collection,XR_XIR_UNIT,&first,&bound)) return false;
     } else {
         if (!source_iteration_receiver(ctx,node,&array)) return false;
         const XrXirTypeNode *iter=xr_xir_type_node(&ctx->types,array.type);

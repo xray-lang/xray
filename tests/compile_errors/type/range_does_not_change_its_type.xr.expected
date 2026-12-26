@@ -1,0 +1,2 @@
+--> 3:26 E0352
+`Range<i32>` instead of `Range<i64>`

@@ -435,11 +435,18 @@ for (i in 0..n+1) { print(i) }   // 端点先算：0..(n+1)
 ```
 <!-- /xr-source -->
 
-- 类型 `Range`（仅 i64 范围）。
+- **类型 `Range<T>`，`T` 由两端决定**，是八种定宽整数之一：
+  - 两端类型相同，取这个类型；一端只由字面量组成，取另一端的类型。`n` 为 `u8` 时，`0..n` 是 `Range<u8>`。
+  - 两端同为有符号或同为无符号而宽度不同，取较宽的那个。
+  - 两端都只由字面量组成，取所在位置要求的 `Range<T>`；没有要求时是 `Range<i64>`。
+  - 所在位置要求 `Range<T>` 时，两端各自按 `T` 检查，可以像其他整数那样加宽。
+  - 有符号与无符号混用，或有一端是浮点数，报 `E0324`；用 `as` 换算其中一端。
+- 已有的区间不会改变类型：`Range<i32>` 的值不能当作 `Range<i64>`。
+- `for-in` 的变量、`start`、`end`、`contains` 的参数和 `toArray()` 的元素都是 `T`；`len(range)` 与 `count()` 是 `i64`。
 - **优先级（见 §3.1）**：`..` / `..=` 比所有算术运算符（`* / % + - << >>`）都松，故端点先结合——`0..n+1` 是 `0..(n+1)`，`1..2*3` 是 `1..(2*3)`；它比比较与逻辑运算符紧，故 `0..n == 0..m` 是 `(0..n) == (0..m)`。
 - **非结合**：范围不能链式书写，`a..b..c` 是语法错误；确需嵌套时给端点加括号。
 - `a..b` 是半开区间 `[a, b)`：`a` 包含、`b` 不包含。
-- `a..=b` 是闭区间 `[a, b]`：两端都包含。
+- `a..=b` 是闭区间 `[a, b]`：两端都包含。终点可以是 `T` 的最大值，迭代不会越过它：`Range<u8>` 的 `0..=255` 恰好有 256 个数。
 - `for-in`、`Range.contains`、`len(range)`、`Range.toArray()`、`match` 中的范围模式全部遵循对应端点语义。
 - 主要用途：`for-in` 循环、模式匹配中的范围判定。
 
@@ -1266,11 +1273,18 @@ for (i in 0..n+1) { print(i) }   // endpoint binds first: 0..(n+1)
 ```
 <!-- /xr-source -->
 
-- Type: `Range` (i64 ranges only).
+- **The type is `Range<T>`, and the ends decide `T`**, which is one of the eight fixed-width integers:
+  - Two ends of the same type give that type. When one end consists of literals only, it takes the type of the other: with a `u8` named `n`, `0..n` is a `Range<u8>`.
+  - Two signed ends, or two unsigned ones, of different widths give the wider type.
+  - When both ends consist of literals only, the range is the `Range<T>` that its place asks for, and otherwise a `Range<i64>`.
+  - Where the place asks for a `Range<T>`, each end is checked against `T` by itself and can widen like any other integer.
+  - A signed end with an unsigned one, or an end that is a floating-point number, is refused with `E0324`; convert one of them with `as`.
+- A range that exists does not change its type: a `Range<i32>` is no `Range<i64>`.
+- The variable of a `for-in`, `start`, `end`, the argument of `contains` and the elements of `toArray()` have the type `T`; `len(range)` and `count()` are `i64`.
 - **Precedence (see §3.1)**: `..` / `..=` bind looser than every arithmetic operator (`* / % + - << >>`), so endpoints group first — `0..n+1` is `0..(n+1)` and `1..2*3` is `1..(2*3)`; they bind tighter than comparison and logical operators, so `0..n == 0..m` is `(0..n) == (0..m)`.
 - **Non-associative**: ranges do not chain; `a..b..c` is a syntax error. Parenthesize an endpoint if a nested range is intended.
 - `a..b` is the half-open interval `[a, b)`: `a` is included, `b` is not.
-- `a..=b` is the inclusive interval `[a, b]`: both endpoints are included.
+- `a..=b` is the inclusive interval `[a, b]`: both endpoints are included. The end can be the largest number of `T`, and no iteration steps past it: `0..=255` as a `Range<u8>` has exactly 256 numbers.
 - `for-in`, `Range.contains`, `len(range)`, `Range.toArray()`, and range patterns in `match` all use the corresponding endpoint semantics.
 - Primary uses: `for-in` loops, range checks in pattern matching.
 

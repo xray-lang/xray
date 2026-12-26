@@ -142,7 +142,7 @@ b
 - **签名里写出的类型已经是承诺。** 函数、方法或接口方法的参数、返回类型里出现 `Array<T>`、`Set<T>`、`Map<K, V>`、通道端点、`Task<T, E>`，或错误类型带有 `T` 时，它的 `T` 就是 `Copyable`，不必再写。类型的参数声明为 `Copyable` 时，`Queue<T>` 这样的写法同样如此。
 - **函数体里写出的类型不是承诺。** 签名没有提到时，函数体里的 `Array<T>` 报 `E0358`。
 - **类型的参数写在类型声明上。** class、struct、enum 和接口的类型参数不从字段或方法推出。只有某个方法需要时，用 `where T: Copyable` 写在那个方法上。
-- `Error` 与三个 Atomic 谓词都蕴含 `Copyable`。
+- `Error`、`Integer` 与三个 Atomic 谓词都蕴含 `Copyable`。
 
 名字、字段或元素里已有的 `T` 放进另一处时，原处仍持有它，所以要写明怎么处理：`move x` 交出整个变量，`copy x` 留两份，`exchange(ref place, next)` 换进另一个值。都不写报 `E0397`；值只是借来的（§2.14.3）时报 `E0383`。函数返回自己的局部，或这个局部的一部分时，原处随函数结束，不用写。
 
@@ -153,6 +153,30 @@ fn twice<T>(x: T) -> (T, T) {
 }
 
 print(twice(1))
+```
+<!-- /xr-source -->
+
+**整数：`Integer`**：`Integer` 是内置谓词，恰为八种定宽整数 `i8`、`i16`、`i32`、`i64`、`u8`、`u16`、`u32`、`u64`，用户不能 implements 它。`T: Integer` 的值彼此可以用 `+` `-` `*` `/` `%`、`&` `|` `^` `<<` `>>` 和比较运算符，可以取负，可以用 `as` 与任何数值类型互相换算，可以写进字符串插值。它蕴含 `Equal`、`Hashable`、`Sendable` 与 `Copyable`，而且和其他整数一样，放到别处不用写 `copy`。
+
+- 运算只在同一个 `T` 之间成立。`T` 与 `i64`，或者两个不同的类型参数，报 `E0324`；要混用就写 `as`。
+- 字面量必须对 `T` 可能是的每个类型都放得下，所以只能是 `0` 到 `127`，超出时报 `E0352`；其他数写 `200 as T`。
+- `~` 与 `T` 自己的方法不可用；`T` 的宽度在定义处并不知道。
+
+<!-- xr-source:example generics-integer -->
+```xray @id=generics-integer @run
+fn sum<T: Integer>(values: Array<T>) -> T {
+    var total: T = 0
+    for (value in values) { total += value }
+    return total
+}
+
+fn below<T: Integer>(end: T) -> Range<T> { return 0..end }
+
+const small: Array<u8> = [1, 2, 3]
+print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
+```
+```output
+6 4 [0, 1, 2, 3]
 ```
 <!-- /xr-source -->
 
@@ -527,7 +551,7 @@ b
 - **A type written in the signature is a promise.** When a parameter or the result of a function, a method or an interface method names `Array<T>`, `Set<T>`, `Map<K, V>`, a channel endpoint or `Task<T, E>`, or its error type names `T`, then that `T` is `Copyable` and need not say so. The same holds for `Queue<T>` when the parameter of that type is declared `Copyable`.
 - **A type written in the body is not.** When the signature does not mention it, `Array<T>` in a body is refused with `E0358`.
 - **A type says it in its declaration.** Type parameters of classes, structs, enums and interfaces take nothing from fields or methods. When one method alone needs it, that method says `where T: Copyable`.
-- `Error` and the three Atomic predicates entail `Copyable`.
+- `Error`, `Integer` and the three Atomic predicates entail `Copyable`.
 
 A `T` that a name, a field or an element already holds stays there when it is put somewhere else, so the program says what happens to it: `move x` gives the whole variable away, `copy x` keeps both, and `exchange(ref place, next)` leaves another value there. Without a word this is `E0397`, or `E0383` when the value is only borrowed (§2.14.3). A function that returns its own local, or a part of one, needs no word, because that place ends with the function.
 
@@ -538,6 +562,30 @@ fn twice<T>(x: T) -> (T, T) {
 }
 
 print(twice(1))
+```
+<!-- /xr-source -->
+
+**Integers: `Integer`**: `Integer` is a built-in predicate, exactly the eight fixed-width integers `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32` and `u64`; users cannot implement it. Values of a `T: Integer` take `+` `-` `*` `/` `%`, `&` `|` `^` `<<` `>>` and the comparisons among each other. They can be negated, converted from and to every numeric type with `as`, and written into a string interpolation. `Integer` entails `Equal`, `Hashable`, `Sendable` and `Copyable`, and like any other integer such a value needs no `copy` when it is put somewhere else.
+
+- An operator takes two values of the same `T`. A `T` with an `i64`, or two different type parameters, is `E0324`; write `as` to mix them.
+- A literal has to fit every type that `T` can be, so it is a number from `0` to `127`, and anything else is `E0352`; write `200 as T` for another one.
+- `~` and methods of `T` itself are not available, because the definition does not know how wide `T` is.
+
+<!-- xr-source:example generics-integer -->
+```xray @id=generics-integer @run
+fn sum<T: Integer>(values: Array<T>) -> T {
+    var total: T = 0
+    for (value in values) { total += value }
+    return total
+}
+
+fn below<T: Integer>(end: T) -> Range<T> { return 0..end }
+
+const small: Array<u8> = [1, 2, 3]
+print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
+```
+```output
+6 4 [0, 1, 2, 3]
 ```
 <!-- /xr-source -->
 

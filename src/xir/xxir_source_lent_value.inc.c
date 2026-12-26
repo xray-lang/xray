@@ -22,25 +22,32 @@ typedef enum SourceKeeper {
     SOURCE_KEEPER_TAKER
 } SourceKeeper;
 
+/* Whether a type parameter stands for types that this file knows nothing of.
+ * An integer is an integer whichever type it has. */
+static bool source_type_is_open(SourceContext *ctx, XrXirType type) {
+    return xr_xir_type_is_parameter(type) && !source_is_integer_parameter(ctx, type);
+}
+
 /* Whether values of a type have a container in them, or could have one. */
-static bool source_type_has_container(const XrXirTypes *types, XrXirType type, uint32_t depth) {
-    if (type == XR_XIR_JSON_VALUE || xr_xir_type_is_parameter(type) || depth == 128) return true;
+static bool source_type_has_container(SourceContext *ctx, XrXirType type, uint32_t depth) {
+    if (type == XR_XIR_JSON_VALUE || source_type_is_open(ctx, type) || depth == 128) return true;
+    const XrXirTypes *types = &ctx->types;
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
     if (!node) return false;
     switch (node->kind) {
     case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_MAP: case XR_XIR_TYPE_SET:
         return true;
     case XR_XIR_TYPE_NULLABLE: case XR_XIR_TYPE_FIXED_ARRAY:
-        return source_type_has_container(types, node->element, depth + 1);
+        return source_type_has_container(ctx, node->element, depth + 1);
     case XR_XIR_TYPE_TUPLE: case XR_XIR_TYPE_DATA_UNION:
         for (uint32_t i = 0; i < node->parameter_count; ++i)
-            if (source_type_has_container(types, node->parameters[i].type, depth + 1)) return true;
+            if (source_type_has_container(ctx, node->parameters[i].type, depth + 1)) return true;
         return false;
     case XR_XIR_TYPE_NOMINAL:
         if (xr_xir_type_is_class(types, type)) return false;
         if (xr_xir_type_move_only(types, type) != XR_XIR_UNIT) return true;
         for (uint32_t i = 0; i < node->nominal.field_count; ++i)
-            if (source_type_has_container(types, node->nominal.fields[i], depth + 1)) return true;
+            if (source_type_has_container(ctx, node->nominal.fields[i], depth + 1)) return true;
         return false;
     default:
         return false;
@@ -49,20 +56,21 @@ static bool source_type_has_container(const XrXirTypes *types, XrXirType type, u
 
 /* Whether a value of this type is one of a type parameter, or has one in it. A
  * container only takes elements that can be copied, so it answers for them. */
-static bool source_type_has_parameter(const XrXirTypes *types, XrXirType type, uint32_t depth) {
+static bool source_type_has_parameter(SourceContext *ctx, XrXirType type, uint32_t depth) {
+    const XrXirTypes *types = &ctx->types;
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
-    if (xr_xir_type_is_parameter(type) || depth == 128) return true;
+    if (source_type_is_open(ctx, type) || depth == 128) return true;
     if (!node || !node->parameter_span) return false;
     switch (node->kind) {
     case XR_XIR_TYPE_NULLABLE: case XR_XIR_TYPE_FIXED_ARRAY:
-        return source_type_has_parameter(types, node->element, depth + 1);
+        return source_type_has_parameter(ctx, node->element, depth + 1);
     case XR_XIR_TYPE_TUPLE: case XR_XIR_TYPE_DATA_UNION:
         for (uint32_t i = 0; i < node->parameter_count; ++i)
-            if (source_type_has_parameter(types, node->parameters[i].type, depth + 1)) return true;
+            if (source_type_has_parameter(ctx, node->parameters[i].type, depth + 1)) return true;
         return false;
     case XR_XIR_TYPE_NOMINAL:
         for (uint32_t i = 0; !xr_xir_type_is_class(types, type) && i < node->nominal.field_count; ++i)
-            if (source_type_has_parameter(types, node->nominal.fields[i], depth + 1)) return true;
+            if (source_type_has_parameter(ctx, node->nominal.fields[i], depth + 1)) return true;
         return false;
     default:
         return false;
@@ -70,21 +78,21 @@ static bool source_type_has_parameter(const XrXirTypes *types, XrXirType type, u
 }
 
 /* Whether there may be no second value for one of this type. */
-static bool source_type_stands_alone(const XrXirTypes *types, XrXirType type) {
-    return source_type_has_parameter(types, type, 0) || xr_xir_type_move_only(types, type) != XR_XIR_UNIT;
+static bool source_type_stands_alone(SourceContext *ctx, XrXirType type) {
+    return source_type_has_parameter(ctx, type, 0) || xr_xir_type_move_only(&ctx->types, type) != XR_XIR_UNIT;
 }
 
 /* Whether what is lent of a value of this type has a container in it. */
-static bool source_lent_type(const XrXirTypes *types, XrXirType type, SourceLent lent) {
-    if (lent == SOURCE_LENT_WHOLE) return source_type_has_container(types, type, 0);
-    const XrXirTypeNode *node = lent == SOURCE_LENT_ELEMENTS ? xr_xir_type_node(types, type) : NULL;
+static bool source_lent_type(SourceContext *ctx, XrXirType type, SourceLent lent) {
+    if (lent == SOURCE_LENT_WHOLE) return source_type_has_container(ctx, type, 0);
+    const XrXirTypeNode *node = lent == SOURCE_LENT_ELEMENTS ? xr_xir_type_node(&ctx->types, type) : NULL;
     if (!node) return false;
     switch (node->kind) {
     case XR_XIR_TYPE_MAP:
-        return source_type_has_container(types, node->element, 0) || source_type_has_container(types, node->result, 0);
+        return source_type_has_container(ctx, node->element, 0) || source_type_has_container(ctx, node->result, 0);
     case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_SET: case XR_XIR_TYPE_FIXED_ARRAY:
     case XR_XIR_TYPE_SLICE: case XR_XIR_TYPE_MUT_SLICE:
-        return source_type_has_container(types, node->element, 0);
+        return source_type_has_container(ctx, node->element, 0);
     default:
         return false;
     }
@@ -242,7 +250,7 @@ static bool source_type_once(SourceContext *ctx, XrXirType type) {
     XrXirDeclarations declarations;
     const XrXirModule module = source_module_view(ctx, &declarations);
     const XrXirProofContext proof = {&module, {XR_XIR_CONTEXT_FUNCTION, ctx->function, 0}};
-    return source_type_stands_alone(&ctx->types, type) && !source_obligation_holds(ctx, &proof, type, XR_XIR_CONSTRAINT_COPYABLE);
+    return source_type_stands_alone(ctx, type) && !source_obligation_holds(ctx, &proof, type, XR_XIR_CONSTRAINT_COPYABLE);
 }
 
 /* A name for a part of a value cannot give that part away when somebody else
@@ -258,7 +266,7 @@ static bool source_move_part(SourceContext *ctx, const SourceNode *name, XrXirTy
     char message[400], type_name[80];
     XrHirLent place;
     if (!source_once_name(ctx, type, type_name, sizeof(type_name))) return false;
-    if (part->flags & XR_HIR_DEF_LENT && (once || source_type_has_container(&ctx->types, type, 0)))
+    if (part->flags & XR_HIR_DEF_LENT && (once || source_type_has_container(ctx, type, 0)))
         snprintf(message, sizeof(message), "E0383: `%.60s` is a part of a value that is only borrowed here, so it cannot be "
             "given away%s", source_variable_form(ctx, name).name, once ? "" : "; use `copy`");
     else if (once && xr_hir_tree_placed(view, part->whole, &place))
@@ -332,11 +340,36 @@ static bool source_handed_over(SourceContext *ctx, const SourceNode *argument, X
     if (!source_applied_fields(ctx)) return false;
     /* A number that becomes a JSON value on the way holds no container. */
     if (!source_known_type(ctx, (const SourceNode *)&view->nodes[place.value - 1], &known)) return false;
-    if (!source_type_has_container(&ctx->types, type, 0) || (known.present && !source_type_has_container(&ctx->types, known.type, 0)))
+    if (!source_type_has_container(ctx, type, 0) || (known.present && !source_type_has_container(ctx, known.type, 0)))
         return source_copied_freely(ctx, &place, value, SOURCE_KEEPER_TAKER, known.present ? known.type : type);
     if (known.present) type = known.type;
     if (xr_hir_tree_lent(view, place.value, &lent)) return source_lent_refused(ctx, &lent, SOURCE_KEEPER_TAKER, type);
     return source_second_refused(ctx, &place, SOURCE_KEEPER_TAKER, type);
+}
+
+/* Goes into the function around a node when a type of it has parameters, for
+ * the function says what they stand for. A node comes after the ones around it. */
+static void source_enter_around(SourceContext *ctx, XrHirId node, XrXirType type) {
+    const XrHirTreeView *view = &ctx->tree->view;
+    const XrXirTypeNode *open = xr_xir_type_node(&ctx->types, type);
+    XrHirId nearest = 0;
+    if (!xr_xir_type_is_parameter(type) && !(open && open->parameter_span)) return;
+    ctx->function = ctx->module;
+    for (uint32_t f = 0; f < ctx->function_count; ++f) {
+        const SourceNode *root = ctx->bodies[f].node;
+        const XrHirId first = root && !(root->row.flags & SOURCE_MADE) ? source_row_ordinal(ctx, root) + 1 : 0;
+        XrHirId last = first;
+        for (XrHirId next = first > nearest && first <= node ? first : 0; next; last = next ? next : last) {
+            const XrHirNode *row = &view->nodes[last - 1];
+            next = 0;
+            for (uint32_t c = 0; c < row->count; ++c)
+                if (view->links[row->first + c] > next) next = view->links[row->first + c];
+        }
+        if (first > nearest && first <= node && last >= node) {
+            nearest = first;
+            ctx->function = f;
+        }
+    }
 }
 
 /* `elements` asks for what a spread takes out of the value. */
@@ -351,12 +384,14 @@ static bool source_lent_free(SourceContext *ctx, XrHirId value, SourceKeeper kee
             return true;
         if (!source_known_type(ctx, (const SourceNode *)&view->nodes[place.value - 1], &known)) return false;
         if (!known.present || elements || place.parts) return true;
-        return source_type_stands_alone(&ctx->types, known.type) ? source_second_refused(ctx, &place, keeper, known.type) :
+        source_enter_around(ctx, value, known.type);
+        return source_type_stands_alone(ctx, known.type) ? source_second_refused(ctx, &place, keeper, known.type) :
             source_copied_freely(ctx, &place, value, keeper, known.type);
     }
     if (!source_known_type(ctx, (const SourceNode *)&view->nodes[lent.value - 1], &known)) return false;
     if (!known.present) return true;
-    if (source_lent_type(&ctx->types, known.type, elements || lent.parts ? SOURCE_LENT_ELEMENTS : SOURCE_LENT_WHOLE))
+    source_enter_around(ctx, value, known.type);
+    if (source_lent_type(ctx, known.type, elements || lent.parts ? SOURCE_LENT_ELEMENTS : SOURCE_LENT_WHOLE))
         return source_lent_refused(ctx, &lent, keeper, known.type);
     return elements || lent.parts || source_copied_freely(ctx, &lent, value, keeper, known.type);
 }
@@ -373,6 +408,7 @@ static bool source_lent_fields(SourceContext *ctx, const XrHirNode *literal, XrH
     const XrXirTypeNode *type = known.present ? xr_xir_type_node(&ctx->types, known.type) : NULL;
     if (!type || type->kind != XR_XIR_TYPE_NOMINAL) return true;
     const XrXirNominalDeclaration *declared = &ctx->nominals.declarations[type->nominal.declaration];
+    source_enter_around(ctx, spread, known.type);
     for (uint32_t f = 0; f < type->nominal.field_count; ++f) {
         bool named = false;
         for (uint32_t i = 1; !named && literal->data && i < literal->count; ++i) {
@@ -381,9 +417,9 @@ static bool source_lent_fields(SourceContext *ctx, const XrHirNode *literal, XrH
             named = length == declared->fields[f].name.length && !memcmp(name, declared->fields[f].name.bytes, length);
         }
         if (named) continue;
-        if (!borrowed && source_type_stands_alone(&ctx->types, type->nominal.fields[f]))
+        if (!borrowed && source_type_stands_alone(ctx, type->nominal.fields[f]))
             return source_second_refused(ctx, &lent, SOURCE_KEEPER_PART, type->nominal.fields[f]);
-        if (borrowed && source_type_has_container(&ctx->types, type->nominal.fields[f], 0))
+        if (borrowed && source_type_has_container(ctx, type->nominal.fields[f], 0))
             return source_lent_refused(ctx, &lent, SOURCE_KEEPER_PART, type->nominal.fields[f]);
     }
     return true;

@@ -1,0 +1,5 @@
+// Both ends of a range count in one integer type. A signed and an unsigned
+// one have none in common.
+const from: i32 = 1
+const to: u32 = 5
+for (i in from..to) { print(i) }
