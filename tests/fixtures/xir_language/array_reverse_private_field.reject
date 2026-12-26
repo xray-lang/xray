@@ -1,1 +1,1 @@
-E0377: field access is not permitted
+E0377: field 'items' is private: only 'Buffer' itself can use it

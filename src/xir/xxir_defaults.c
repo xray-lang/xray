@@ -18,6 +18,7 @@
 #include "../types/xty_nominal.h"
 #include "xxir_generic.h"
 #include "../types/xty_match_internal.h"
+#include "../types/xty_class_hierarchy_internal.h"
 #include "xxir_internal.h"
 #include "xxir_implementation.h"
 #include "../base/xmalloc.h"
@@ -168,8 +169,10 @@ XR_FUNC XrXirStatus xir_compile_default_call_verify(const XrXirCompileContext *c
     const XrXirDeclarations *d=m->declarations;
     const XrXirFunctionIdentity *f=&d->functions[a->owner],*c=&d->functions[caller];
 
-    if ((f->member_access && c->nominal_owner!=f->nominal_owner) ||
-        !xr_xir_imports_callee(d,c->module,f) || (!xr_xir_module_same_scope(d,c->module,f->module) && !f->exported))
+    if (!xr_xir_member_visible(m->types ? m->types->nominals : NULL, f->nominal_owner,
+            (XrXirMemberAccess)f->member_access, c->nominal_owner) ||
+        !xr_xir_imports_callee(d,c->module,f) || (!xr_xir_module_same_scope(d,c->module,f->module) && !f->exported &&
+            f->member_access != XR_XIR_MEMBER_PROTECTED))
         return XR_XIR_BAD_STRUCTURE;
     XrXirInstruction call=*op; call.immediate=a->owner;
     s=xr_xir_compile_generic_call(b, m, caller, &call);

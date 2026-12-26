@@ -775,6 +775,7 @@ class Dog extends Animal {
 - 不能在 `super(...)` 之前访问 `this`。
 - **覆写父类方法必须写 `override`**；该修饰符只用于类实例方法，不用于字段、构造器、静态方法、struct 或 enum。顺序为可选可见性、`override`；class 方法不声明 `ref` receiver。
 - 同名不同签不是重载，也不是隐藏；必须改名或使用默认参数 / 命名工厂。
+- 除覆写外，派生类不能声明与继承成员同名的字段或方法，静态方法也一样。父类链上的 `private` 成员虽然不可访问，名称仍被占用。违反报 `E0374`。
 - 父类标 `final class` 则不可继承。
 - `super.method()` 可在重写的方法体内调用被屏蔽的父类方法。
 
@@ -784,8 +785,8 @@ class Dog extends Animal {
 |--|--|--|
 | （无） | 字段/方法 | 默认 public——公开可见 |
 | `private` | 字段/方法 | 仅声明类内部可访问（含同类其它实例）；子类与外部访问均报 `E0377` |
-| `protected` | 字段/方法 | 声明类及其子类内部可访问；外部访问报 `E0377` |
-| `override` | 类实例方法 | 必须匹配非私有父方法的签名与 receiver 权限；不可降低为 private |
+| `protected` | 字段/方法 | 声明类及其子类内部可访问；外部访问报 `E0377`。只看代码写在哪个类里，不看对象的类型：子类也可以访问参数 `other: Base` 的 `protected` 成员 |
+| `override` | 类实例方法 | 必须匹配非私有父方法的签名与 receiver 权限；不可降低可见性：公开方法的覆写仍须公开，`protected` 方法的覆写可以保持 `protected` 或改为公开，违反报 `E0374` |
 | `static` | 字段/方法 | 类级别，不属于实例；调用为 `ClassName.method()` |
 | `const` | 字段 | 不可变字段——只能在声明类的构造器中经 `this` 赋值一次，之后重写报 `E0378` |
 | `final` | 类声明前缀 | `final class C` 禁止继承；`final` 不用于字段或方法 |
@@ -2317,6 +2318,7 @@ class Dog extends Animal {
 - `this` must not be accessed before `super(...)`.
 - **Overriding requires `override`**, only on class instance methods. Fields, constructors, static methods, struct and enum methods cannot declare it. Modifier order is optional visibility followed by `override`; class methods do not declare `ref` receivers.
 - Same-name different-signature methods are not overloads or hiding; rename the method or use default arguments / named factories.
+- Apart from an override, a derived class cannot declare a field or method, static methods included, with the name of an inherited member. A `private` member of the parent chain is not accessible, but its name stays taken. A violation reports `E0374`.
 - A `final class` cannot be inherited.
 - `super.method()` invokes the shadowed parent method from inside an override.
 
@@ -2326,8 +2328,8 @@ class Dog extends Animal {
 |--|--|--|
 | (none) | field/method | Default public—externally visible |
 | `private` | field/method | Accessible only inside the declaring class (including other instances of the same class); subclass and external access report `E0377` |
-| `protected` | field/method | Accessible inside the declaring class and its subclasses; external access reports `E0377` |
-| `override` | class instance method | Requires a matching non-private inherited signature and receiver contract; cannot narrow visibility to private |
+| `protected` | field/method | Accessible inside the declaring class and its subclasses; external access reports `E0377`. What counts is the class that contains the code, not the type of the object: a subclass may also access a `protected` member of a parameter `other: Base` |
+| `override` | class instance method | Requires a matching non-private inherited signature and receiver contract; cannot narrow visibility: the override of a public method stays public, and the override of a `protected` method may stay `protected` or become public; a violation reports `E0374` |
 | `static` | field/method | Class-level, not part of an instance; called as `ClassName.method()` |
 | `const` | field | Immutable field—assignable once via `this` in the declaring class's constructor; later writes report `E0378` |
 | `final` | class declaration prefix | `final class C` cannot be inherited; `final` is not used on fields or methods |

@@ -49,8 +49,7 @@ static bool source_static_select(SourceContext *ctx, SourceNode *node, SourceNam
     if (!identity) return false;
     if (identity->method_kind != XR_XIR_STATIC_METHOD)
         return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "only a static method can be called on a type");
-    if (identity->member_access && ctx->identities[ctx->function].nominal_owner != identity->nominal_owner)
-        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0377: only the class that declares this static method can call it");
+    if (!source_method_visible(ctx, identity)) return ground_only || source_method_refused(ctx, node, method);
     if (ground_only) {
         /* A concrete result needs no argument completion or use-site reference. */
         if (!arguments.count && !ctx->nominals.declarations[owner->index].parameter_count &&
@@ -95,18 +94,15 @@ static bool source_static_value(SourceContext *ctx, SourceNode *node, SourceStat
         source_query_target_token_reference(ctx,node,
             selected->method->declaration, XR_XIR_SOURCE_FUNCTION_VALUE) && source_recipe_record(ctx, op, value);
 }
+/* A class below the owner can replace every method that it can see. */
 static bool source_class_virtual_method(SourceContext *ctx,SourceName *method) {
     const XrXirFunctionIdentity *identity=&ctx->identities[method->index];
-    if(identity->method_kind!=XR_XIR_READ_METHOD || identity->member_access || !identity->nominal_owner ||
-        (identity->promises&XR_XIR_FUNCTION_GENERATOR))return false;
+    if(identity->method_kind!=XR_XIR_READ_METHOD || identity->member_access==XR_XIR_MEMBER_PRIVATE ||
+        !identity->nominal_owner || (identity->promises&XR_XIR_FUNCTION_GENERATOR))return false;
     const XrXirNominalDeclaration *owner=&ctx->nominals.declarations[identity->nominal_owner-1];
     if(owner->kind!=XR_XIR_NOMINAL_CLASS || owner->native.native_id || owner->parameter_count ||
         ctx->generics[method->index].parameter_count)return false;
-    if(owner->parent)return true;
-    if(owner->flags&(XR_XIR_NOMINAL_FINAL|XR_XIR_NOMINAL_SENDABLE))return false;
-    for(uint32_t f=0;f<owner->field_count;++f)
-        if(owner->fields[f].flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED))return false;
-    return true;
+    return owner->parent || !(owner->flags&(XR_XIR_NOMINAL_FINAL|XR_XIR_NOMINAL_SENDABLE));
 }
 /* The method of the nearest ancestor class that a method replaces. */
 static SourceName *source_overridden_method(SourceContext *ctx, uint32_t function) {
@@ -220,8 +216,8 @@ static const XrXirFunctionIdentity *source_called_method(SourceContext *ctx, Sou
         (void) source_static_method_refused(ctx, node, receiver, method->name);
         return NULL;
     }
-    if (identity->member_access && ctx->identities[ctx->function].nominal_owner != identity->nominal_owner) {
-        (void) source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0377: only the class that declares this method can call it");
+    if (!source_method_visible(ctx, identity)) {
+        (void) source_method_refused(ctx, node, method);
         return NULL;
     }
     return identity;
@@ -428,8 +424,7 @@ static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName
     if (!source_method_receiver_imported(ctx, node, receiver.type, identity)) return false;
     if (identity->method_kind == XR_XIR_STATIC_METHOD)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a static method is named through its type, not through a value");
-    if (identity->member_access && ctx->identities[ctx->function].nominal_owner != identity->nominal_owner)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "method value requires its declaration owner");
+    if (!source_method_visible(ctx, identity)) return source_method_refused(ctx, node, method);
     if (!source_unsafe_value(ctx, node, method->index)) return false;
     if(source_class_virtual_method(ctx,method)) {
         if(type_arguments->count)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a method that can be overridden takes no type arguments");

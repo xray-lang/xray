@@ -19,6 +19,7 @@
 #include "xxir_map.h"
 #include "../types/xty_json_domain.h"
 #include "../types/xty_interface.h"
+#include "../types/xty_class_hierarchy_internal.h"
 #include "../types/xcompile_memory.h"
 #include "../base/xchecks.h"
 #include "../base/xhash.h"

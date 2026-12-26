@@ -91,7 +91,7 @@
   "context_get": {"source_error": ":3:9: error: E0380: there is no field with this name: `get`"},
   "context_display": {"source_error": ":2:1: error: a value of this type cannot be shown as text"},
   "context_capture_intrinsic": {"source_error": ":1:11: error: E0351: there is no value with this name here: `__contextCapture`"},
-  "context_chain_field": {"source_error": ":2:9: error: E0377: field access is not permitted"},
+  "context_chain_field": {"source_error": ":2:9: error: E0377: field '_chain' is private: only 'Context' itself can use it"},
   "context_extends": {"source_error": ":1:7: error: E0350: class 'Context' is final and cannot be extended"},
   "context_key_display": {"source_error": ":2:10: error: ContextKey has no display; read its value with .get()"},
   "context_key_set": {"source_error": ":2:7: error: ContextKey has no set; bind a value with provide (key: value) { }"},

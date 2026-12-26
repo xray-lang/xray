@@ -1,0 +1,44 @@
+// A class that extends another holds the private fields of its base. Only the
+// methods of the base use them, whatever class the object has.
+class Counter {
+    private count: i64 = 0
+    private log: Array<string> = []
+    init(start: i64) { this.count = start }
+    add(n: i64) {
+        this.count += n
+        this.log.push("+${n}")
+    }
+    total() -> i64 { return this.count }
+    history() -> string { return "${len(this.log)}:${this.log.join(",")}" }
+    same(other: Counter) -> bool { return this.count == other.count }
+}
+class Named extends Counter {
+    private name: string
+    init(name: string, start: i64) {
+        super(start)
+        this.name = name
+    }
+    label() -> string { return "${this.name}=${this.total()}" }
+}
+class Loud extends Named {
+    private marks: i64 = 3
+    init(name: string) { super(name, 10) }
+    override add(n: i64) { this.marks += n }
+    shout() -> string {
+        this.marks += 1
+        return "${this.label()} ${this.marks}"
+    }
+}
+
+const named = Named("a", 4)
+named.add(2)
+named.add(3)
+print(named.label(), named.history())
+const loud = Loud("b")
+loud.add(5)
+print(loud.shout(), loud.shout(), loud.history())
+print(named.same(Counter(9)), Counter(10).same(loud), loud.same(named))
+const all: Array<Counter> = [named, loud, Counter(1)]
+for (one in all) { one.add(100) }
+for (one in all) { print(one.total()) }
+print(loud.shout())

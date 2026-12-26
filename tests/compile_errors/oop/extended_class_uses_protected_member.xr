@@ -1,0 +1,10 @@
+// The access goes one way: a class cannot use what a class that extends it adds.
+class Base {
+    init() {}
+    read(item: Item) -> i64 { return item.extra }
+}
+class Item extends Base {
+    protected extra: i64 = 4
+    init() { super() }
+}
+print(Base().read(Item()))

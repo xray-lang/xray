@@ -1,0 +1,2 @@
+--> 4:43 E0377
+field 'extra' is protected: only 'Item' and the classes that extend it can use it

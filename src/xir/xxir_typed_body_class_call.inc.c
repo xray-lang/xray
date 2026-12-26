@@ -10,8 +10,6 @@
  *   Defaults and access modes belong to the static method declaration. The
  *   physical indirect call omits only the receiver held by its real producer.
  */
-#include "../types/xty_class_hierarchy_internal.h"
-
 static bool body_class_call_bound(const HirBodySignature *call) {
     return call->declaration.family==XR_XIR_TYPED_CALL_FUNCTION&&call->declaration.receiver_count==1&&
         call->declaration.parameter_offset==1&&call->declaration.callable!=XR_XIR_UNIT;
@@ -32,7 +30,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_call_method(XrXirTypedBody *body,XrXirType
     const XrXirFunctionIdentity *identity=&(*body->declarations.identities)[call.declaration.function];
     const XrXirTypeNode *type=xr_xir_callable_signature(body->types,callable);
     const XrXirTypeNode *receiver=xr_xir_type_node(body->types,call.parameters[0].type);
-    if(identity->method_kind!=XR_XIR_READ_METHOD||identity->member_access||!identity->nominal_owner||
+    if(identity->method_kind!=XR_XIR_READ_METHOD||identity->member_access==XR_XIR_MEMBER_PRIVATE||!identity->nominal_owner||
         !receiver||receiver->kind!=XR_XIR_TYPE_NOMINAL||receiver->nominal.declaration!=identity->nominal_owner-1||
         !xr_xir_type_is_class(body->types,call.parameters[0].type)||call.parameters[0].mode!=XR_PARAM_READ||
         !type||!(type->flags&XR_XIR_CALLABLE_REST)!=!(identity->promises&XR_XIR_FUNCTION_REST)||type->parameter_count!=call.argument_count-1||

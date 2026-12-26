@@ -1,0 +1,22 @@
+// A protected member is for the class that declares it and for the classes that
+// extend it. A function, another class and the top level are outside of them.
+class Base {
+    protected tag: i64 = 3
+    init() {}
+    protected open() -> i64 { return this.tag }
+    protected static twice(n: i64) -> i64 { return n * 2 }
+}
+class Item extends Base {
+    protected extra: i64 = 4
+    init() { super() }
+}
+class Other {
+    init() {}
+    read(item: Item) -> i64 { return item.tag }
+}
+fn call(item: Item) -> i64 { return item.open() }
+var item = Item()
+print(item.tag)
+item.extra = 5
+const f = item.open
+print(Base.twice(2))

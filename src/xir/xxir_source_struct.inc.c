@@ -441,6 +441,10 @@ static bool source_struct_field(SourceContext *ctx,SourceNode *node,XrXirType ty
     if(status==XR_XIR_BAD_TYPE && source_text_same(ctx,node,name,"set") && source_context_key_type(ctx,type))
         return source_fail(ctx,node,status,"ContextKey has no set; bind a value with provide (key: value) { }");
     if(!source_hir_nominal_status(ctx,node,status,reason))return false;
+    if(!xr_xir_field_visible(&ctx->nominals,info.declaration,field,ctx->identities[ctx->function].nominal_owner))
+        return source_member_refused(ctx,node,"field",(XrXirLiteral){name,(uint32_t)length},
+            xr_xir_field_declarer(&ctx->nominals,info.declaration,field)+1,
+            info.fields[field].flags&XR_XIR_FIELD_PRIVATE?XR_XIR_MEMBER_PRIVATE:XR_XIR_MEMBER_PROTECTED);
     XrXirTypedPlaceAction selected;
     if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_SELECT,.value=type,
         .type=info.fields[field].declared,.field=field,.access=write},&selected)||

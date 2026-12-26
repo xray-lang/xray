@@ -24,11 +24,6 @@ static const char *source_class_stage_refusal(SourceContext *ctx,SourceNode **no
     if(type.explicit_final)return "a final class cannot extend another class yet";
     for(int i=0;i<type.interface_count;++i)
         if(source_sendable_marker(ctx,type.interfaces[i]))return "a Sendable class cannot extend another class yet";
-    for(int f=0;f<type.field_count;++f)
-        if(source_item(ctx, type.fields[f]) != XR_HIR_DEF_FIELD || source_field_decl_form(ctx, type.fields[f]).is_private ||
-            source_field_decl_form(ctx, type.fields[f]).is_protected) {
-            *node=type.fields[f];return "a derived class cannot have non-public fields yet";
-        }
     SourceNode *constructor=source_class_constructor(ctx,&type);
     if(!constructor)return NULL;
     SourceMethodDeclForm method = source_method_decl_form(ctx, constructor);

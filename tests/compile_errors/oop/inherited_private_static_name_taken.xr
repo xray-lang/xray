@@ -1,0 +1,11 @@
+// The name of a private static method stays taken in the classes that extend its class.
+class Base {
+    init() {}
+    private static unit() -> i64 { return 1 }
+    run() -> i64 { return Base.unit() }
+}
+class Item extends Base {
+    init() { super() }
+    private static unit() -> i64 { return 2 }
+}
+print(Item().run())

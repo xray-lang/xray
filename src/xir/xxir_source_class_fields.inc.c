@@ -5,7 +5,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_source_class_fields.inc.c - Definition-owned public parent field prefixes
+ * xxir_source_class_fields.inc.c - Definition-owned parent field prefixes
  *
  * KEY CONCEPT:
  *   Parent fields keep their original query identity and complete type projection.
@@ -19,6 +19,31 @@ typedef struct SourceFieldBuild {
     uint32_t *members;
 } SourceFieldBuild;
 typedef struct SourceFieldFrame { SourceName *symbol,*parent; } SourceFieldFrame;
+/* Say who may use a member, because a name that exists and is refused is
+ * otherwise hard to tell from one that is missing. */
+static bool source_member_refused(SourceContext *ctx,SourceNode *node,const char *kind,
+    XrXirLiteral name,uint32_t owner,XrXirMemberAccess access) {
+    const XrXirNominalDeclaration *declarer=&ctx->nominals.declarations[owner-1];
+    const bool inherited=access==XR_XIR_MEMBER_PROTECTED && declarer->kind==XR_XIR_NOMINAL_CLASS;
+    char message[sizeof(ctx->diagnostic.message)];
+    if(source_format(ctx,message,sizeof(message),"E0377: %s '%.*s' is %s: only '%.*s' %s use it",kind,
+            (int)name.length,(const char *)name.bytes,access==XR_XIR_MEMBER_PROTECTED?"protected":"private",
+            (int)declarer->name.length,(const char *)declarer->name.bytes,
+            inherited?"and the classes that extend it can":"itself can")!=XR_DIAG_OK)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0377: this member is not public");
+    return source_fail(ctx,node,XR_XIR_BAD_TYPE,message);
+}
+static bool source_method_visible(const SourceContext *ctx,const XrXirFunctionIdentity *method) {
+    return xr_xir_member_visible(&ctx->nominals,method->nominal_owner,
+        (XrXirMemberAccess)method->member_access,ctx->identities[ctx->function].nominal_owner);
+}
+static bool source_method_refused(SourceContext *ctx,SourceNode *node,const SourceName *method) {
+    const XrXirFunctionIdentity *identity=&ctx->identities[method->index];
+    const XrXirFunction *function=&ctx->functions[method->index];
+    return source_member_refused(ctx,node,identity->method_kind==XR_XIR_STATIC_METHOD?"static method":"method",
+        (XrXirLiteral){function->name,function->name_length},identity->nominal_owner,
+        (XrXirMemberAccess)identity->member_access);
+}
 /* Say which property of the parent stands against inheritance. */
 static bool source_class_parent_open(SourceContext *ctx,SourceName *symbol,const XrXirNominalDeclaration *base) {
     char message[256];
@@ -56,6 +81,16 @@ static SourceName *source_class_parent(SourceContext *ctx,SourceName *symbol,Sou
     const XrXirNominalDeclaration *base=&ctx->nominals.declarations[parent->index];
     return source_class_parent_open(ctx,symbol,base)?parent:NULL;
 }
+/* The name may be private to a class that this one never shows, so say whose it is. */
+static bool source_field_hides(SourceContext *ctx,SourceNode *node,uint32_t declaration,uint32_t prior,const char *name) {
+    const XrXirNominalDeclaration *base=&ctx->nominals.declarations[xr_xir_field_declarer(&ctx->nominals,declaration,prior)];
+    char message[sizeof(ctx->diagnostic.message)];
+    if(source_format(ctx,message,sizeof(message),
+            "E0374: a derived field cannot hide an inherited member: '%.*s' already has a field '%s'",
+            (int)base->name.length,(const char *)base->name.bytes,name)!=XR_DIAG_OK)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0374: a derived field cannot hide an inherited member");
+    return source_fail(ctx,node,XR_XIR_BAD_TYPE,message);
+}
 static bool source_field_build_rows(SourceContext *ctx,SourceFieldBuild *build) {
     SourceName *symbol=build->symbol;SourceClassDeclForm *syntax=build->syntax;
     for(uint32_t own=0;own<(uint32_t)syntax->field_count;++own) {
@@ -77,7 +112,7 @@ static bool source_field_build_rows(SourceContext *ctx,SourceFieldBuild *build) 
             if(build->fields[f].name.length==build->fields[prior].name.length &&
                 source_span_same(ctx,node,field.name,build->fields[prior].name.bytes,
                     build->fields[prior].name.length))
-                return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0374: a derived field cannot hide an inherited member");
+                return source_field_hides(ctx,node,symbol->index,prior,field.name);
         SourceName member={0};member.name=source_owned_text(ctx,field.name);member.node=node;
         if(!member.name)return false;
         member.type=build->types[f];member.mutable=(build->fields[f].flags&XR_XIR_FIELD_MUTABLE)!=0;
@@ -94,9 +129,6 @@ static bool source_nominal_field_rows(SourceContext *ctx,SourceFieldFrame frame,
     uint32_t prefix=0;
     if(parent) {
         XrXirNominalDeclaration base=ctx->nominals.declarations[parent->index];prefix=base.field_count;
-        for(uint32_t f=0;f<prefix;++f)
-            if(base.fields[f].flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED))
-                return source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,"a class with non-public fields cannot be extended yet");
         ((XrXirNominalDeclaration *)ctx->nominals.declarations)[symbol->index].parent=parent->index+1;
     }
     ctx->module=symbol->module;ctx->function=symbol->module;

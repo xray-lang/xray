@@ -1,0 +1,11 @@
+// The name of a private field stays taken in the classes that extend its class.
+class Base {
+    private count: i64 = 0
+    init() {}
+    total() -> i64 { return this.count }
+}
+class Item extends Base {
+    count: i64 = 1
+    init() { super() }
+}
+print(Item().total())

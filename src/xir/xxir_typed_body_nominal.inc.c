@@ -611,7 +611,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_helper(XrXirTypedBody *body,const 
     XrXirTypedNominalDefaults defaults={0};if(!xr_xir_typed_body_nominal_defaults(body,info.declaration,&defaults)||input->field>=defaults.count)return XR_XIR_BAD_STRUCTURE;
     uint32_t function=defaults.fields[input->field];
     uint32_t owner=((HirBodyScope *)body->scopes.items)[input->scope.index].nominal_owner;
-    if(owner!=info.declaration+1&&(info.fields[input->field].flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED)))
+    if(!xr_xir_field_visible(body->types->nominals,info.declaration,input->field,owner))
         return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"E0381: this literal must also give the fields that have no default value");
     XrXirTypedNominalField field={0};XrXirStatus status=xr_xir_typed_body_nominal_field(body,input->shape,input->pool,input->field,&field,reason);
     if (status != XR_XIR_OK)
@@ -733,8 +733,8 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_select(XrXirTypedBody *body,XrXirT
             continue;
         if(row.composed && row.suppliers[f].kind==XR_XIR_TYPED_NOMINAL_DEFAULT)return XR_XIR_BAD_STRUCTURE;
         if(row.input.kind==XR_XIR_TYPED_NOMINAL_STRUCT_LITERAL&&
-            ((HirBodyScope *)body->scopes.items)[row.input.scope.index].nominal_owner!=info.declaration+1&&
-            (info.fields[row.begin+f].flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED)))
+            !xr_xir_field_visible(body->types->nominals,info.declaration,row.begin+f,
+                ((HirBodyScope *)body->scopes.items)[row.input.scope.index].nominal_owner))
             return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"E0377: field access is not permitted");
         if(row.present[f])return body_nominal_failure(reason,XR_XIR_BAD_TYPE,info.kind==XR_XIR_NOMINAL_ENUM?"E0380: the variant has no such field, or it is given twice":"this field is given twice");
         row.present[f]=1;((HirBodyNominalPlan *)body->nominal_plans.items)[plan.index].selected=f;*out=f;return XR_XIR_OK;

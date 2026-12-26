@@ -1,0 +1,84 @@
+// A class uses the protected fields and methods of every class above it: it
+// reads and changes them in place, overrides them and takes them as values.
+struct Point { x: i64
+ y: i64 }
+enum Fault { TooBig { size: i64 } }
+class Shape {
+    private id: i64
+    protected scale: i64 = 2
+    protected at: Point = Point{x: 1, y: 2}
+    protected names: Array<string> = []
+    protected note: string? = null
+    init(id: i64) { this.id = id }
+    protected area(by: i64 = 3) -> i64 { return by * this.scale }
+    protected sum(...parts: i64) -> i64 {
+        var total = 0
+        for (part in parts) { total += part }
+        return total
+    }
+    protected pick<T>(a: move T, b: move T, first: bool) -> T { return first ? a : b }
+    protected fit(size: i64) throws(Fault) -> i64 {
+        if (size > this.scale) { throw Fault.TooBig{size: size} }
+        return size
+    }
+    protected static unit(n: i64) -> i64 { return n * 10 }
+    describe() -> string {
+        return "${this.id} ${this.area()} ${this.at.x},${this.at.y} [${this.names.join("+")}]"
+    }
+}
+class Square extends Shape {
+    protected side: i64
+    init(id: i64, side: i64) {
+        super(id)
+        this.side = side
+        this.scale = this.scale + 1
+        this.names.push("square")
+    }
+    protected override area(by: i64) -> i64 { return by * this.side * this.scale }
+    protected grow(by: i64) -> i64 {
+        this.scale += by
+        return this.scale
+    }
+}
+class Tile extends Square {
+    init() {
+        super(7, 5)
+        this.at.x = 40
+    }
+    // A method may become public where it is overridden.
+    override grow(by: i64) -> i64 {
+        this.side += by
+        return this.side
+    }
+    edit() -> string {
+        this.names.push("tile")
+        this.names[0] = "first"
+        this.at.y += 1
+        this.note = "noted"
+        var place = ref this.scale
+        place = place * 2
+        return "${this.scale} ${this.note ?? "none"}"
+    }
+    calls() -> string {
+        const area = this.area
+        const unit = Shape.unit
+        const later = fn(n: i64) -> i64 { return n + this.side }
+        return "${this.area()} ${this.area(1)} ${area(2)} ${unit(3)} ${Shape.unit(4)} ${later(100)}"
+    }
+    more() -> string { return "${this.sum(1, 2, 3)} ${this.pick("a", "b", false)}" }
+    fits(size: i64) -> string {
+        try { return "fits ${this.fit(size)}" } catch (e) { return "too big" }
+    }
+    scaleOf(other: Shape) -> i64 { return other.scale }
+}
+
+const tile = Tile()
+print(tile.describe())
+print(tile.edit())
+print(tile.describe())
+print(tile.calls())
+print(tile.grow(1), tile.more())
+print(tile.fits(6), tile.fits(7))
+print(tile.scaleOf(Shape(1)), tile.scaleOf(Square(2, 2)), tile.scaleOf(tile))
+const shapes: Array<Shape> = [Shape(1), Square(2, 4), tile]
+for (shape in shapes) { print(shape.describe()) }

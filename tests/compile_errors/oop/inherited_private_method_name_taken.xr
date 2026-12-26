@@ -1,0 +1,11 @@
+// The name of a private method stays taken in the classes that extend its class.
+class Base {
+    init() {}
+    private step() -> i64 { return 1 }
+    run() -> i64 { return this.step() }
+}
+class Item extends Base {
+    init() { super() }
+    private step() -> i64 { return 2 }
+}
+print(Item().run())
