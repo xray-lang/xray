@@ -266,7 +266,6 @@ enum {
     XR_HIR_DEF_OVERRIDE = 1u << 11,
     XR_HIR_DEF_GETTER = 1u << 12,
     XR_HIR_DEF_SETTER = 1u << 13,
-    XR_HIR_DEF_OPERATOR = 1u << 14,
     XR_HIR_DEF_GENERATOR = 1u << 15,
     XR_HIR_DEF_EXTERN = 1u << 16,
     XR_HIR_DEF_UNSAFE = 1u << 17,
@@ -345,7 +344,7 @@ typedef struct XrHirSignature {
     XrHirSyntaxId conditions; /* list of constrained type parameters */
     uint32_t first_attribute, attribute_count;
     uint32_t first_origin, origin_count, origin_syntax;
-    uint32_t operator_kind, extern_flags, alignment;
+    uint32_t extern_flags, alignment;
     XrHirTextId extern_abi;
 } XrHirSignature;
 

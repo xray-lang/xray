@@ -168,12 +168,20 @@ static bool enum_method_starts(Parser *parser) {
                       xr_parser_check(parser, TK_REF) || xr_parser_check_name(parser, "ref") ||
                       xr_parser_check(parser, TK_MOVE) || xr_parser_check_name(parser, "move") ||
                       xr_parser_check(parser, TK_UNSAFE) || xr_parser_check(parser, TK_FN) ||
+                      xr_parser_check(parser, TK_OPERATOR) ||
                       enum_name_starts_method(parser));
 }
 
 static AstNode *parse_enum_method(Parser *parser, bool is_static, XrParamMode receiver_mode) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_enum_method: NULL parser");
+
+    if (xr_parser_check(parser, TK_OPERATOR)) {
+        int member_line = parser->current.line;
+        xr_parser_error_at_current(parser, XR_PARSER_NO_OPERATOR_MEMBERS);
+        xr_parser_skip_invalid_construct(parser, member_line, enum_method_starts, true);
+        return NULL;
+    }
 
     do {
         xr_parser_consume(parser, TK_NAME, "expected enum method name");

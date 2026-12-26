@@ -98,7 +98,7 @@ static SourceNode *source_integer_nominal_entry(SourceIntegerInputs *inputs, int
     SourceClassDeclForm nominal = source_class_decl_form(inputs->ctx, decl);
     SourceMethodDeclForm method = source_method_decl_form(inputs->ctx, owner);
     if (nominal.interface_count || method.is_override || (nominal.super_name && method.is_constructor) ||
-        method.is_static_constructor || method.is_operator || method.is_getter || method.is_setter)
+        method.is_static_constructor || method.is_getter || method.is_setter)
         return decl;
     int ordinal = 0;
     while (ordinal < nominal.method_count && nominal.methods[ordinal] != owner) {
@@ -124,7 +124,7 @@ static SourceNode *source_integer_nominal_entry(SourceIntegerInputs *inputs, int
         SourceNode *member = inputs->members[i];
         SourceMethodDeclForm m = source_method_decl_form(inputs->ctx, member);
         if (member == helper || m.is_constructor || m.is_static_constructor ||
-            m.is_operator || m.is_getter || m.is_setter || m.attr_count) {
+            m.is_getter || m.is_setter || m.attr_count) {
             methods[count++] = member;
             inputs->selected[i] = true;
         }

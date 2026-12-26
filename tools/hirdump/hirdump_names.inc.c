@@ -113,7 +113,7 @@ static bool leads_to(const XrHirTreeView *view, XrHirDefId definition, uint32_t 
     return starts_at(span, range) || starts_at(span, name);
 }
 
-/* `len(x)` may run an operator of x and a template may run toString. The
+/* `len(x)` may run a method of x and a template may run toString. The
  * compiler chose those from a type; the source does not name them there. */
 static bool is_spelled(const XrModuleSpec *spec, XrXirSourceRange at, const char *name) {
     const char *line = spec->source_text;
@@ -171,11 +171,15 @@ static void compare_references(DumpProgram *program, const XrXirSourceView *sour
                 program->modules[key.module].name, written.line, written.column);
         if (agreed || waiting)
             continue;
-        if (!is_spelled(&program->graph->specs[key.module], written, declared->name)) {
+        const XrHirDefinition *target = reached ? &program->view->definitions[reached - 1] : NULL;
+        /* The method can have the name of the built-in function that runs it. */
+        bool built_in = target && target->kind == XR_HIR_DEF_BUILTIN_FUNCTION &&
+            declared->kind == XR_XIR_SOURCE_FUNCTION && declared->parent &&
+            source->declarations[declared->parent - 1].kind == XR_XIR_SOURCE_TYPE;
+        if (built_in || !is_spelled(&program->graph->specs[key.module], written, declared->name)) {
             ++totals->implied;
             continue;
         }
-        const XrHirDefinition *target = reached ? &program->view->definitions[reached - 1] : NULL;
         uint64_t *counter = found ? &totals->disagreed : &totals->absent;
         if (++*counter > DUMP_EXAMPLE_LIMIT)
             continue;

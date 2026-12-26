@@ -483,9 +483,8 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             if ((method.is_private && method.is_protected) ||
                 (method.is_override && (source_item(ctx, owner->node) != XR_HIR_DEF_CLASS || method.is_static || method.type_param_count ||
                     !ctx->nominals.declarations[d].parent)) || method.is_getter || method.is_setter || method.is_static_constructor ||
-                (method.is_operator && !source_mem_method_contract(ctx,owner,&method)) ||
                 (method.receiver_mode != XR_PARAM_READ && !by_reference) || method.attr_count ||
-                ((method.borrow_origin_count || method.borrow_origin_syntax) && !source_mem_method_contract(ctx,owner,&method)) ||
+                ((method.borrow_origin_count || method.borrow_origin_syntax) && !source_mem_view_method(ctx,owner,&method)) ||
                 !method.body || method.param_count < 0 || method.param_count >= 65536)
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of method declaration is not supported");
             if (enumeration) {

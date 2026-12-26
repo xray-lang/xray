@@ -8,7 +8,7 @@
  * xast_types.h - AST node type enums
  *
  * KEY CONCEPT:
- *   Defines all AST node types and operator types for the parser.
+ *   Defines all AST node types for the parser.
  */
 
 #ifndef XAST_TYPES_H
@@ -16,28 +16,6 @@
 
 #include "../../shared/xr_source_words.h"
 #include <stdbool.h>
-
-// Operator types for operator overloading
-typedef enum {
-    OPTYPE_ADD,            // +
-    OPTYPE_SUB,            // -
-    OPTYPE_MUL,            // *
-    OPTYPE_DIV,            // /
-    OPTYPE_MOD,            // %
-    OPTYPE_BAND,           // & (bitwise and)
-    OPTYPE_BOR,            // | (bitwise or)
-    OPTYPE_BXOR,           // ^ (bitwise xor)
-    OPTYPE_EQ,             // ==
-    OPTYPE_NE,             // !=
-    OPTYPE_LT,             // <
-    OPTYPE_LE,             // <=
-    OPTYPE_GT,             // >
-    OPTYPE_GE,             // >=
-    OPTYPE_UNARY,          // Unary: -, !, ~
-    OPTYPE_SUBSCRIPT,      // Subscript: []
-    OPTYPE_SUBSCRIPT_SET,  // Subscript assign: []=
-    OPTYPE_LEN             // named operator len()
-} OperatorType;
 
 // AST node types
 typedef enum {

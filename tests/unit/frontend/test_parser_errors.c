@@ -178,8 +178,6 @@ int main(void) {
         "interface I { run() throws(E) -> i64 }\nclass C implements I { init() throws(E) {} run() throws(E) -> i64 { return 1 } }",
         "class C { static init() {} }",
         "class C { static init() throws(Error) {} }",
-        "interface I { operator len() throws(E) -> i64 }",
-        "class C { operator len() throws(E) -> i64 { return 1 } }",
         "extern \"C\" { fn f() throws(E) -> i64 }",
         "var f = fn() throws(E) {}",
         "var f = fn<E:Error>() throws(E) -> i64 { return 1 }",

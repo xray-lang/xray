@@ -206,9 +206,9 @@ static void mem_direct_source_rejections(const XrXirCompileContext *context,cons
     char *original=NULL;CHECK(xr_compile_resources_alloc(context->resources,(size_t)bytes+1,(void **)&original)==XR_COMPILE_RESOURCE_OK);
     CHECK(fread(original,1,(size_t)bytes,file)==(size_t)bytes&&!fclose(file));original[bytes]=0;
     const char *old[]={"asBytes() -> Slice<u8> from this { return __bufferAsBytes(this._storage) }",
-        "operator len() -> i64 { return __bufferLength(this._storage) }","borrowPtr() -> MutPtr<u8> { return __bufferBorrowPtr(this._storage) }"};
+        "len() -> i64 { return __bufferLength(this._storage) }","borrowPtr() -> MutPtr<u8> { return __bufferBorrowPtr(this._storage) }"};
     const char *replacement[]={"asBytes() -> Slice<u8> from this { __bufferResize(this._storage,8); return __bufferAsBytes(this._storage) }",
-        "operator len() -> i64 { __bufferResize(this._storage,8); return __bufferLength(this._storage) }",
+        "len() -> i64 { __bufferResize(this._storage,8); return __bufferLength(this._storage) }",
         "borrowPtr() -> MutPtr<u8> {const p=__bufferBorrowPtr(this._storage);unsafe{p[0]=1 as u8};return __bufferBorrowPtr(this._storage)}"};
     const char *main_text[]={"import mem\nfn use(b:mem.Buffer)->i64{const old=b.asBytes();const next=b.asBytes();return len(old)+len(next)}\n",
         "import mem\nfn use(b:mem.Buffer)->i64{const old=b.asBytes();const n=len(b);return len(old)+n}\n",

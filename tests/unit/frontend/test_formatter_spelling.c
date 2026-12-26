@@ -136,9 +136,7 @@ TEST(declarations_keep_their_shape) {
                "fn f([a, b]: Array<i64>, x: i64, (c, d): (i64, i64)) {\n    print(a)\n}\n",
                "var [a, , b] = c\nvar [d, _, e] = f\nvar (g, _) = h\nvar (i,) = j\n",
                "class A {\n    f(x = 1, y: i64 = 2) {\n    }\n}\n",
-               "interface A {\n    operator len() throws(E) -> i64\n    length() -> i64\n}\n",
-               "class A {\n    operator len() -> i64 {\n        return 1\n    }\n\n"
-               "    operator[]=(a: i64, b: i64) {\n    }\n\n    operator==(a: A) -> bool {\n        return b\n    }\n}\n");
+               "interface A {\n    len() throws(E) -> i64\n    length() -> i64\n}\n");
 }
 
 TEST(branch_heads_with_literals_are_aligned) {

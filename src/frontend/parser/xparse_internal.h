@@ -293,6 +293,8 @@ XR_FUNC void xr_parse_borrow_origin_set(Parser *parser, XrBorrowOriginSyntaxStat
 /* ========== OOP Parsing ========== */
 
 XR_FUNC AstNode *xr_parse_class_declaration(Parser *parser);
+#define XR_PARSER_NO_OPERATOR_MEMBERS \
+    "a type cannot define operators; write a method with a name instead"
 XR_FUNC AstNode *xr_parse_struct_declaration(Parser *parser);
 XR_FUNC AstNode *xr_parse_union_declaration(Parser *parser);
 XR_FUNC AstNode *xr_parse_interface_declaration(Parser *parser);
@@ -301,7 +303,6 @@ XR_FUNC AstNode *xr_parse_interface_member(Parser *parser);
 XR_FUNC AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_method_out);
 XR_FUNC AstNode *xr_parse_method_declaration(Parser *parser, const char *name, int name_line,
                                              int name_column, bool is_private, bool is_static);
-XR_FUNC AstNode *xr_parse_operator_method(Parser *parser, bool is_private, bool is_static);
 XR_FUNC AstNode *xr_parse_static_constructor(Parser *parser, bool is_private);
 
 /* ========== Module System ========== */

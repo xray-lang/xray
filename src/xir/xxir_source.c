@@ -1714,10 +1714,11 @@ static bool source_mem_length_marker(SourceContext *ctx,uint32_t nominal,const S
     uint32_t saved=ctx->module;ctx->module=ctx->nominal_sources[nominal]->module;
     bool shadowed=visible_name(ctx,source_type_ref_form(ctx, ref).name)!=NULL;ctx->module=saved;
     if (shadowed) return false;
-    SourceName *method=find_name(ctx,ctx->nominal_methods[nominal],"__operator_len");
+    SourceName *method=find_name(ctx,ctx->nominal_methods[nominal],"len");
     if (!method || !method->node || !source_is_method(ctx, method->node)) return false;
     SourceMethodDeclForm declared=source_method_decl_form(ctx, method->node);
-    if (!source_mem_method_contract(ctx,ctx->nominal_sources[nominal],&declared)) return false;
+    if (!source_mem_plain_method(ctx,ctx->nominal_sources[nominal],&declared) || declared.borrow_origin_syntax)
+        return false;
     const XrXirFunction *body=&ctx->functions[method->index];
     return body->parameter_count==1 && body->result==XR_XIR_I64 && body->error_type==XR_XIR_NEVER &&
         !ctx->generics[method->index].parameter_count;
@@ -1727,7 +1728,7 @@ static bool source_mem_length(SourceContext *ctx,SourceNode *node,SourceValue re
     if (!type || type->kind!=XR_XIR_TYPE_NOMINAL || !source_mem_buffer(ctx,type->nominal.declaration))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,xr_xir_type_is_nullable(&ctx->types,receiver.type) ?
             XR_XIR_MAY_BE_NULL : "E0352: `len` does not take a value of this type");
-    SourceName *method=source_method_find(ctx,receiver.type,"__operator_len");
+    SourceName *method=source_method_find(ctx,receiver.type,"len");
     const XrXirFunctionIdentity *id=source_method_identity(ctx,node,method);
     if (!id) return false;
     const XrXirFunction *body=&ctx->functions[method->index];

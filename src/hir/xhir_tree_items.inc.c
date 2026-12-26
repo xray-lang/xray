@@ -54,7 +54,7 @@ static void declare_methods(HirBuilder *b, XrHirDefId owner, AstNode *const *met
             def_at(b, member)->flags = (method->is_static ? XR_HIR_DEF_STATIC : 0u) |
                 (method->is_private ? XR_HIR_DEF_PRIVATE : 0u) | (method->is_protected ? XR_HIR_DEF_PROTECTED : 0u) |
                 (method->is_override ? XR_HIR_DEF_OVERRIDE : 0u) | (method->is_getter ? XR_HIR_DEF_GETTER : 0u) |
-                (method->is_setter ? XR_HIR_DEF_SETTER : 0u) | (method->is_operator ? XR_HIR_DEF_OPERATOR : 0u) |
+                (method->is_setter ? XR_HIR_DEF_SETTER : 0u) |
                 (method->is_static_constructor ? XR_HIR_DEF_TYPE_INIT : 0u);
         declare_member(b, owner, member);
     }
@@ -397,7 +397,7 @@ typedef struct HirCallable {
     const XrFunctionModifiers *modifiers;
     const AstNode *body;
     AstNode *const *base; int base_count;
-    uint32_t flags, operator_kind, extern_flags;
+    uint32_t flags, extern_flags;
     const char *extern_abi;
     bool receiver;
     XrParamMode receiver_mode;
@@ -414,7 +414,6 @@ static HirCallable callable_of(const AstNode *syntax) {
             .origin_count = m->borrow_origin_count, .origin_syntax = m->borrow_origin_syntax,
             .result = m->return_type, .throws = &m->throws_clause, .modifiers = m->modifiers, .body = m->body,
             .base = m->base_args, .base_count = m->base_arg_count,
-            .operator_kind = m->is_operator ? (uint32_t)m->op_type : 0,
             .receiver = !m->is_static && !m->is_static_constructor, .receiver_mode = m->receiver_mode,
             .receiver_at = m->receiver_mode_span};
     }
@@ -503,7 +502,7 @@ static XrHirId build_function(HirBuilder *b, const AstNode *syntax, XrHirDefId d
     XrHirSignature signature = {.origin_syntax = callable.origin_syntax,
         .throws_line = position_span(callable.throws->line, 1).line,
         .throws_column = position_span(callable.throws->column, 1).line,
-        .operator_kind = callable.operator_kind, .extern_flags = callable.extern_flags};
+        .extern_flags = callable.extern_flags};
     type_parameters(b, definition, syntax, callable.types, callable.type_count, &signature);
     b->function = definition;
     b->loop = NULL;

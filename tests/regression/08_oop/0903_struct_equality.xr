@@ -1,23 +1,15 @@
 // Test: struct equality comparison
-// Expected: == on structs without operator== uses deep comparison
+// Expected: == on structs compares every field
 
 struct Point {
     x: f64
     y: f64
 }
-struct Vec2 {
-    x: f64
-    y: f64
-
-    operator ==(other: Vec2) -> bool {
-        return this.x == other.x && this.y == other.y
-    }
-}
 
 @test
 fn test_struct_equality() {
 
-    // === Deep equality (no operator== defined) ===
+    // === Deep equality ===
     var a = Point{x: 1.0, y: 2.0}
     var b = Point{x: 1.0, y: 2.0}
     var c = Point{x: 3.0, y: 4.0}
@@ -32,13 +24,4 @@ fn test_struct_equality() {
     // === After modification, no longer equal ===
     d.x = 99.0
     expect(!(a == d))
-
-    // === Struct with operator== ===
-
-    var v1 = Vec2{x: 1.0, y: 2.0}
-    var v2 = Vec2{x: 1.0, y: 2.0}
-    var v3 = Vec2{x: 5.0, y: 6.0}
-
-    expect(v1 == v2)
-    expect(!(v1 == v3))
 }

@@ -1,5 +1,5 @@
 class LegacyHash implements Hashable {
-    operator==(other: LegacyHash) -> bool {
+    equals(other: LegacyHash) -> bool {
         return true
     }
 

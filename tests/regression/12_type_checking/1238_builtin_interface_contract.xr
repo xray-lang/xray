@@ -4,12 +4,12 @@
 // Pairs with 1237_prelude_interface_shadowing.xr: that file declares its own
 // `interface Lengthable` and must not inherit the builtin contract; this file
 // declares none, so `implements Lengthable` resolves to the builtin and its
-// `operator len() -> int` requirement is what makes len(bag) legal.
+// `len() -> i64` requirement is what makes len(bag) legal.
 
 class Bag implements Lengthable {
     n: i64
     init(n: i64) { this.n = n }
-    operator len() -> i64 { return this.n }
+    len() -> i64 { return this.n }
 }
 
 @test

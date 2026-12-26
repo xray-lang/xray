@@ -736,7 +736,7 @@ static SourceMethodDeclForm source_method_decl_form(const SourceContext *ctx, co
         .is_static = flags & XR_HIR_DEF_STATIC, .is_private = flags & XR_HIR_DEF_PRIVATE,
         .is_protected = flags & XR_HIR_DEF_PROTECTED, .is_getter = flags & XR_HIR_DEF_GETTER,
         .is_setter = flags & XR_HIR_DEF_SETTER, .is_static_constructor = flags & XR_HIR_DEF_TYPE_INIT,
-        .is_operator = flags & XR_HIR_DEF_OPERATOR, .is_unsafe = flags & XR_HIR_DEF_UNSAFE,
+        .is_unsafe = flags & XR_HIR_DEF_UNSAFE,
         .is_nosuspend = flags & XR_HIR_DEF_NO_SUSPEND};
     if (receiver) form.receiver_mode_span = (XrNameSpan){(int)receiver->range.line, (int)receiver->range.column};
     form.params = source_parameters(ctx, node, &form.param_count);

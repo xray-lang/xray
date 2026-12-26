@@ -170,7 +170,7 @@ fn test_stack() {
         ref pop() -> i64? { return this.items.pop() }
         peek() -> i64 { return this.items[len(this.items) - 1] }
         isEmpty() -> bool { return len(this.items) == 0 }
-        operator len() -> i64 { return len(this.items) }
+        len() -> i64 { return len(this.items) }
     }
     
     var s = Stack()
