@@ -363,7 +363,7 @@ static XrtTaskStep cancel_spawn(void *context, uint32_t worker, const int64_t *a
     CHECK(!count);
     const ProcessProbe *probe = context;
     XrtScheduler *scheduler = xrt_execution_tasks();
-    XrtTaskHandle running = xrt_task_current(scheduler);
+    XrtTaskHandle running = (XrtTaskHandle)xrt_task_current(scheduler);
     CHECK(running && xrt_sched_cancel(scheduler, running, 1) == XRT_MANAGED_OK);
     const XrOsProcessText args_child[] = {PROCESS_TEXT("--owned-cancel-probe")};
     const XrtHostProcessRequest request = {.launch={.program=probe->executable,

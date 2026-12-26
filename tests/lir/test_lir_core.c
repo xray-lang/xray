@@ -2800,7 +2800,7 @@ static void tasks_are_released_on_the_failure_path(void) {
         test_branch(m, normal, done, NULL, 0);
         test_return(m, done, (XrLirValue){0});
         for (unsigned n = 0; n < 3; ++n) {
-            for (uint32_t p = 0; p < (n < 2 ? 2 : 1); ++p) OK(xr_lir_block_parameter(m, path[n], p, &status[p]));
+            for (uint32_t p = 0; p < (n < 2 ? 2u : 1u); ++p) OK(xr_lir_block_parameter(m, path[n], p, &status[p]));
             if (n == 1 && variant == RELEASED) task_release(m, path[n], status[1]);
             if (n < 2) test_branch(m, path[n], path[n + 1], status, n ? 1 : 2);
             else OK(xr_lir_set_terminator(m, path[n], &(XrLirInstruction){.op=XR_LIR_FAIL_RETURN, .type=XR_LIR_UNIT,
