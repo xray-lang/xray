@@ -96,7 +96,6 @@ class Known:
     verdict: str
     detail: str  # a regular expression over the detail
     tolerated: bool = False
-    varies: bool = False  # only some C compilers show it, so agreement is no change
 
     def covers(self, verdict: str, detail: str) -> bool:
         return verdict == self.verdict and re.search(self.detail, detail) is not None
@@ -109,9 +108,6 @@ KNOWN_DEFECTS = (
     Known("a conditional expression is refused between `?` and `:`",
           "fn f(a: bool, b: bool) -> i64 { return a ? b ? 1 : 2 : 3 }\nprint(f(true, false))\n", Outcome("ok", "", b"2\n"),
           "refused", "expected ':' in ternary expression"),
-    Known("a closure cannot read a `ref` parameter of the function around it",
-          "fn f(v: ref i64) { print([1].map((a) => a + v)) }\nvar n = 3\nf(ref n)\n", Outcome("ok", "", b"[4]\n"),
-          "refused", "instruction type or signature mismatch"),
     Known("an unused product of two equal products cannot be compiled",
           'fn f(v: i64) {\n    const w = (v * v) * (v * v)\n    print("x")\n}\nf(1)\n', Outcome("ok", "", b"x\n"),
           "refused", "value numbering failed", tolerated=True),
@@ -125,9 +121,6 @@ KNOWN_DEFECTS = (
     Known("spilled module array borrows preserve their address",
           "const t = [1, 2]\nfn f(a: i64) {\n" + "    if (len(t) < a) { return }\n" * 300 + "    print(a)\n}\nf(1)\n",
           Outcome("ok", "", b"1\n"), AGREE, r"^$"),
-    Known("comparing an integer with itself does not survive the C compiler",
-          "fn f(a: i64) { print(a == a) }\nf(3)\n", Outcome("ok", "", b"true\n"),
-          "native-wrong", "self-comparison|tautological", tolerated=True, varies=True),
 )
 
 
@@ -218,7 +211,7 @@ class Harness:
         """Why a known defect no longer behaves as recorded, if so."""
         known = KNOWN_DEFECTS[index]
         verdict, detail = self.compare(known.source, known.expected, self.work / f"known{index}")
-        if known.covers(verdict, detail) or known.varies and verdict == AGREE:
+        if known.covers(verdict, detail):
             return None
         return f"{known.name}: recorded as {known.verdict}, now {verdict} {detail}".rstrip()
 
