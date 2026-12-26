@@ -1,0 +1,22 @@
+// A thread or a task that starts a method keeps the object of the call, and so
+// does a method value that has a name first.
+import sys
+struct Rows {
+    items: Array<i64>
+    sum(extra: i64) -> i64 {
+        var total = extra
+        for (item in this.items) { total += item }
+        return total
+    }
+}
+fn thread(rows: Rows) -> i64 {
+    return sys.Thread.spawn(rows.sum(1)).join()
+}
+fn task(rows: Rows) -> i64 {
+    return await go rows.sum(1)
+}
+fn named(rows: Rows) -> i64 {
+    const sum = rows.sum
+    return await go sum(1)
+}
+print(thread(Rows{items: [4]}), task(Rows{items: [4]}), named(Rows{items: [4]}))

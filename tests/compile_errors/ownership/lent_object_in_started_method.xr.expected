@@ -1,0 +1,6 @@
+--> 13:29 E0383
+`rows` is only borrowed here, so a thread cannot have it, because it may run after the call; give the thread a `copy`
+--> 16:21 E0383
+`rows` is only borrowed here, so a task cannot have it, because it may run after the call; give the task a `copy`
+--> 20:18 E0383
+this function value uses `rows`, which is only borrowed here, so it cannot escape through a task or thread; let it use a `copy`
