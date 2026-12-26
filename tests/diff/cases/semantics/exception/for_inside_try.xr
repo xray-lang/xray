@@ -1,0 +1,33 @@
+// A loop over text cannot fail, so it adds nothing to the errors that the
+// `try` around it catches.
+enum Bad { Empty }
+fn check(text: string) throws(Bad) -> i64 {
+    if (len(text) == 0) { throw Bad.Empty }
+    return len(text)
+}
+fn before(text: string) -> i64 {
+    var total = 0
+    try {
+        total += check(text)
+        for (r in text.runes()) { total += 1 }
+    } catch (e) { total = -1 }
+    return total
+}
+fn inside(text: string, each: string) -> i64 {
+    var total = 0
+    try {
+        for (r in text.runes()) { total += check(each) }
+    } catch (e: Bad) { total = -total - 1 }
+    return total
+}
+fn after(text: string) -> i64 {
+    var total = 0
+    try {
+        for (r in text.runes()) { total += 1 }
+        total += check(text)
+    } catch (e) { total = -1 }
+    return total
+}
+print(before("ab"), before(""))
+print(inside("abc", "de"), inside("abc", ""), inside("", ""))
+print(after("ab"), after(""))
