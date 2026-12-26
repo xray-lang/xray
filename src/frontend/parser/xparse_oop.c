@@ -110,7 +110,17 @@ static bool current_can_start_class_member_after_recovery(Parser *parser) {
     return xr_parser_check(parser, TK_NAME) || xr_parser_check(parser, TK_PRIVATE) ||
            xr_parser_check(parser, TK_PROTECTED) || xr_parser_check(parser, TK_CONST) ||
            xr_parser_check(parser, TK_STATIC) || xr_parser_check(parser, TK_UNSAFE) ||
-           xr_parser_check(parser, TK_FINAL) || xr_parser_check(parser, TK_OPERATOR);
+           xr_parser_check(parser, TK_FINAL) || xr_parser_check(parser, TK_OPERATOR) ||
+           xr_parser_check(parser, TK_AT);
+}
+
+/* Leave a member that was rejected before any of its tokens was taken. The usual
+ * recovery stops at once behind a closing bracket or a semicolon, and the same
+ * member would be read again without end. */
+static void leave_untaken_member(Parser *parser, const Token *begin) {
+    if (!xr_parser_healthy(parser) || parser->current.start != begin->start) return;
+    xr_parser_skip_invalid_construct(parser, begin->line,
+                                     current_can_start_class_member_after_recovery, true);
 }
 
 static AstNode *reject_removed_member_modifier(Parser *parser, bool *is_method_out,
@@ -322,10 +332,14 @@ AstNode *xr_parse_class_declaration(Parser *parser) {
 
         // Determine if this is a method or field
         bool is_method = false;
+        const Token begin = parser->current;
         AstNode *member = xr_parse_field_declaration(parser, true, &is_method);
         if (!xr_parser_healthy(parser)) return NULL;
-        if (!member)
+        if (!member) {
+            leave_untaken_member(parser, &begin);
+            if (!xr_parser_healthy(parser)) return NULL;
             continue;
+        }
 
         if (is_method) {
             do {
@@ -550,10 +564,14 @@ AstNode *xr_parse_struct_declaration(Parser *parser) {
         }
 
         bool is_method = false;
+        const Token begin = parser->current;
         AstNode *member = xr_parse_field_declaration(parser, false, &is_method);
         if (!xr_parser_healthy(parser)) return NULL;
-        if (!member)
+        if (!member) {
+            leave_untaken_member(parser, &begin);
+            if (!xr_parser_healthy(parser)) return NULL;
             continue;
+        }
 
         if (is_method) {
             do {
