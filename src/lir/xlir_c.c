@@ -3279,8 +3279,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (xr_lir_range_point(c->request->module, v)) {
-        c_text(c, "    xrt_require_range(");
-        for (uint32_t p = 0; p < 3; ++p) {
+        if (v->operand_count == 2) c_format(c, "    xrt_require_range_index(%s, ", c_exec(c));
+        else c_text(c, "    xrt_require_range(");
+        for (uint32_t p = 0; p < v->operand_count; ++p) {
             if (p) c_text(c, ", ");
             c_value(c, v->operands[p]);
         }

@@ -92,14 +92,18 @@ static XrRbcStatus xr_rbc_aggregate_state_step(const XrRbcModule *module, XrRbcS
 
 static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_step(const XrRbcModule *module, XrRbcStack *stack,
     XrRbcFrame *frame, const XrRbcFunction *f, uint32_t index, uint32_t source) {
-    if (f->aggregate_accesses[index].operation == XR_RBC_RANGE_CHECK) {
+    if (f->aggregate_accesses[index].operation == XR_RBC_RANGE_CHECK ||
+        f->aggregate_accesses[index].operation == XR_RBC_INDEX_CHECK) {
         XrRbcAggregateAccess access = f->aggregate_accesses[index];
         int64_t arguments[3];
-        for (uint32_t p = 0; p < 3; ++p) {
+        for (uint32_t p = 0; p < access.count; ++p) {
             uint64_t bits = xr_rbc_aggregate_scalar(stack, frame, f->aggregate_operands[access.first + p])->bits;
             memcpy(&arguments[p], &bits, sizeof(bits));
         }
-        xrt_require_range(arguments[0], arguments[1], arguments[2], source);
+        if (access.operation == XR_RBC_INDEX_CHECK)
+            xrt_require_range_index(xrt_exec_current(), arguments[0], arguments[1], source);
+        else
+            xrt_require_range(arguments[0], arguments[1], arguments[2], source);
         return XR_RBC_OK;
     }
     XrRbcAggregateAccess access = f->aggregate_accesses[index];

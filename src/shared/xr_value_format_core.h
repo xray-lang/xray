@@ -173,7 +173,7 @@ XR_VALUE_FORMAT_FUNCTION const char *xr_value_format_panic_message(uint32_t code
 
 /* Borrow the message while its panic owner is alive; preserve every byte. */
 XR_VALUE_FORMAT_FUNCTION int xr_value_format_panic(XrValueFormatSink sink, uint32_t code,
-                                                   int has_bounds, int64_t index, uint64_t length,
+                                                   XrPanicBounds bounds, int64_t index, uint64_t length,
                                                    int has_message, const uint8_t *message,
                                                     size_t message_size, int color) {
     char prefix[128];
@@ -184,9 +184,9 @@ XR_VALUE_FORMAT_FUNCTION int xr_value_format_panic(XrValueFormatSink sink, uint3
         return 0;
     if (has_message)
         return xr_value_format_write(sink, message, message_size) && xr_value_format_text(sink, "\n");
-    if (code == 430u && has_bounds) {
-        size = snprintf(prefix, sizeof(prefix), "array index out of range: %" PRId64
-                         " (length %" PRIu64 ")\n", index, length);
+    if (code == 430u && bounds != XR_PANIC_BOUNDS_NONE) {
+        size = snprintf(prefix, sizeof(prefix), "%s index out of range: %" PRId64
+                         " (length %" PRIu64 ")\n", bounds == XR_PANIC_BOUNDS_RANGE ? "range" : "array", index, length);
         return size >= 0 && (size_t)size < sizeof(prefix) &&
                xr_value_format_write(sink, prefix, (size_t)size);
     }

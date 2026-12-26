@@ -5,7 +5,6 @@
 # coverage limit, not a divergence. Regenerate by running the lane and
 # recording the first diagnostic the refusal printed.
 tests/diff/cases/basic/arrays.xr  # error: E0353: only a MutSlice can be written through an index
-tests/diff/cases/basic/ranges.xr  # INDEX_CHECK is not supported by LIR lowering yet
 tests/diff/cases/basic/strings.xr  # error: E0384: store the string in a variable before borrowing its bytes
 tests/diff/cases/limits/select_cases_over_32.xr  # error: E0368: Tuple fields require a compile-time integer subscript
 tests/diff/cases/match/adt_enum_payload_tostring.xr  # error: a value of this type cannot be shown as text
@@ -154,7 +153,6 @@ tests/diff/cases/semantics/ownership/in_readonly_user_method_names.xr  # error: 
 tests/diff/cases/semantics/ownership/in_ref_heap_borrows.xr  # error: a constructor parameter needs a type
 tests/diff/cases/semantics/ownership/shared_class_copy_go.xr  # error: E0358: the Task argument `c` must be Sendable: class `Config` does not implement Sendable
 tests/diff/cases/semantics/ownership/stack_closure_cell_capture.xr  # FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-tests/diff/cases/semantics/range_inclusive.xr  # INDEX_CHECK is not supported by LIR lowering yet
 tests/diff/cases/semantics/slice/array_expression_view.xr  # error: E0353: only a MutSlice can be written through an index
 tests/diff/cases/semantics/slice/ref_range_place.xr  # error: a ref parameter cannot be a Slice or a MutSlice
 tests/diff/cases/semantics/slice/slice_arg_to_tagged_factory.xr  # error: E0322: a range can be taken only of an Array or a view

@@ -8,8 +8,6 @@ print(forward.contains(5)) // true
 print(forward.contains(6)) // false
 print(forward[0])          // 2
 print(forward[3])          // 5
-print(forward[-1])         // current null display: 0
-print(forward[4])          // current null display: 0
 print(forward)             // 2..6
 
 var inclusive = 9223372036854775806..=9223372036854775807

@@ -443,6 +443,7 @@ for (i in 0..n+1) { print(i) }   // 端点先算：0..(n+1)
   - 有符号与无符号混用，或有一端是浮点数，报 `E0324`；用 `as` 换算其中一端。
 - 已有的区间不会改变类型：`Range<i32>` 的值不能当作 `Range<i64>`。
 - `for-in` 的变量、`start`、`end`、`contains` 的参数和 `toArray()` 的元素都是 `T`；`len(range)` 与 `count()` 是 `i64`。
+- `range[i]` 是从起点数第 `i` 个值，类型是 `T`；`i` 是 `i64`，有效范围是 `0 <= i < len(range)`，越界是 panic（`E0430`）。
 - **优先级（见 §3.1）**：`..` / `..=` 比所有算术运算符（`* / % + - << >>`）都松，故端点先结合——`0..n+1` 是 `0..(n+1)`，`1..2*3` 是 `1..(2*3)`；它比比较与逻辑运算符紧，故 `0..n == 0..m` 是 `(0..n) == (0..m)`。
 - **非结合**：范围不能链式书写，`a..b..c` 是语法错误；确需嵌套时给端点加括号。
 - `a..b` 是半开区间 `[a, b)`：`a` 包含、`b` 不包含。
@@ -1281,6 +1282,7 @@ for (i in 0..n+1) { print(i) }   // endpoint binds first: 0..(n+1)
   - A signed end with an unsigned one, or an end that is a floating-point number, is refused with `E0324`; convert one of them with `as`.
 - A range that exists does not change its type: a `Range<i32>` is no `Range<i64>`.
 - The variable of a `for-in`, `start`, `end`, the argument of `contains` and the elements of `toArray()` have the type `T`; `len(range)` and `count()` are `i64`.
+- `range[i]` is the value number `i` from the start and has the type `T`. `i` is an `i64` with `0 <= i < len(range)`, and any other index panics (`E0430`).
 - **Precedence (see §3.1)**: `..` / `..=` bind looser than every arithmetic operator (`* / % + - << >>`), so endpoints group first — `0..n+1` is `0..(n+1)` and `1..2*3` is `1..(2*3)`; they bind tighter than comparison and logical operators, so `0..n == 0..m` is `(0..n) == (0..m)`.
 - **Non-associative**: ranges do not chain; `a..b..c` is a syntax error. Parenthesize an endpoint if a nested range is intended.
 - `a..b` is the half-open interval `[a, b)`: `a` is included, `b` is not.

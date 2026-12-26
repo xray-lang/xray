@@ -243,15 +243,22 @@ static void malformed_checked_inputs(void) {
 }
 
 static void diagnostic_copy_failure(void) {
-    SourceFixture fixture = source_fixture(
-        "fn answer()->i64{const values=1..4\nreturn values[0]}\nprint(answer())\n");
+    SourceFixture fixture = source_fixture("fn answer()->i64{return 42}\nprint(answer())\n");
+    /* No source program ends a block with this, so nothing ever lowers it. */
+    const XrXirModule *module = xr_xir_compile_artifact_module(fixture.closed);
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrXirFunction *body = &module->functions[f];
+        if (body->name_length == 6 && !memcmp(body->name, "answer", 6))
+            *(XrXirInstruction *)&body->instructions[body->instruction_count - 1] =
+                (XrXirInstruction){.op = XR_XIR_CONST_INT, .type = XR_XIR_I64, .immediate = 42};
+    }
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
     attempts = 0;
     fail_at = SIZE_MAX;
     CHECK(xr_lir_lower_program_checked(&request, &output, &failure) == XR_LIR_UNSUPPORTED);
-    CHECK(strstr(failure.diagnostic.message,"INDEX_CHECK"));
+    CHECK(strstr(failure.diagnostic.message, "block terminator CONST_INT"));
     CHECK(!output.module && failure.owned_path && failure.diagnostic.source.path == failure.owned_path);
     CHECK(attempts > 0);
     size_t path_point = attempts - 1;

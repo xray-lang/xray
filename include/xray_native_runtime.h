@@ -230,6 +230,11 @@ XRAY_API void xrt_unwind_end(XrtExec *exec);
  * context, sets its status and returns it; none of them leaves the caller. */
 XRT_API_NORET void xrt_fatal_typed(XrtExec *exec, uint32_t code, uint32_t source_id);
 XRT_API_NORET void xrt_fatal_index(XrtExec *exec, uint32_t source_id, int64_t index, uint64_t length);
+XRT_API_NORET void xrt_fatal_range_index(XrtExec *exec, uint32_t source_id, int64_t index, uint64_t length);
+/* An index into the values of a range of `length` values. */
+static inline void xrt_require_range_index(XrtExec *exec, int64_t index, int64_t length, uint32_t source_id) {
+    if (index < 0 || index >= length) xrt_fatal_range_index(exec, source_id, index, (uint64_t)length);
+}
 XRT_API_NORET void xrt_fatal_null_unwrap(XrtExec *exec, uint32_t source_id);
 XRT_API_NORET void xrt_fatal_try_assert(XrtExec *exec, const struct XrtValueImage *image, const uint8_t *metadata,
     size_t metadata_size, const void *error, size_t error_size, uint32_t source_id);

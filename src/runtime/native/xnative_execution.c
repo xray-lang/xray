@@ -1454,7 +1454,11 @@ XRAY_API XrtStatus xrt_assert_check(XrtExec *exec, uint8_t condition, const XrtS
 }
 XRT_API_NORET void xrt_fatal_index(XrtExec *exec, uint32_t source_id, int64_t index, uint64_t length) {
     execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TYPED_PANIC,
-        .detail.panic={.code=430,.source_id=source_id,.index=index,.length=length,.has_bounds=true}});
+        .detail.panic={.code=430,.source_id=source_id,.index=index,.length=length,.bounds=XR_PANIC_BOUNDS_ARRAY}});
+}
+XRT_API_NORET void xrt_fatal_range_index(XrtExec *exec, uint32_t source_id, int64_t index, uint64_t length) {
+    execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TYPED_PANIC,
+        .detail.panic={.code=430,.source_id=source_id,.index=index,.length=length,.bounds=XR_PANIC_BOUNDS_RANGE}});
 }
 
 /* Only roots that can schedule work reference this lifecycle. Keeping
@@ -2175,7 +2179,7 @@ XR_FUNC bool xrt_uncaught_error_report(const XrtErrorSnapshot *failure) {
 }
 XR_FUNC bool xrt_message_panic_format(uint32_t code, const char *message, size_t length,
     const XrtSourceLocation *source, const XrValueFormatSink *sink) {
-    if (!sink || !xr_value_format_panic(*sink, code, 0, 0, 0, 1, (const uint8_t *)message, length, 0)) return false;
+    if (!sink || !xr_value_format_panic(*sink, code, XR_PANIC_BOUNDS_NONE, 0, 0, 1, (const uint8_t *)message, length, 0)) return false;
     if (code != 445 || !source) return true;
     char position[48];
     int written = snprintf(position, sizeof(position), ":%u:%u\n", source->line, source->column);
@@ -2185,7 +2189,7 @@ XR_FUNC bool xrt_message_panic_format(uint32_t code, const char *message, size_t
 }
 XR_FUNC bool xrt_typed_panic_format(const XrtArithmeticPanic *panic, const XrValueFormatSink *sink) {
     const char *message = panic->static_message;
-    return xr_value_format_panic(*sink, panic->code, panic->has_bounds, panic->index, panic->length, message != NULL,
+    return xr_value_format_panic(*sink, panic->code, panic->bounds, panic->index, panic->length, message != NULL,
         (const uint8_t *)message, message ? strlen(message) : 0, 0);
 }
 

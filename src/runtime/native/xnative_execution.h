@@ -20,6 +20,7 @@
 #include "xnative_managed.h"
 #include "xray_native_map.h"
 #include "xnative_test_session.h"
+#include "shared/xr_error_messages.h"
 
 /* Native configuration observes the same process environment as guest I/O.
  * Release the independently owned setting through this paired interface. */
@@ -38,7 +39,7 @@ typedef struct XrtArithmeticPanic {
     const char *static_message; /* Process-lifetime text, or the default for code. */
     int64_t index;
     uint64_t length;
-    bool has_bounds;
+    XrPanicBounds bounds;
 } XrtArithmeticPanic;
 
 typedef enum XrtHostClockReason {

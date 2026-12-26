@@ -953,7 +953,8 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
         rbc_managed_kind(f->result_kind) || f->array_access_count != 0;
     bool range = false;
     for (size_t n = 0; n < f->aggregate_access_count; ++n) {
-        range |= f->aggregate_accesses[n].operation == XR_RBC_RANGE_CHECK;
+        range |= f->aggregate_accesses[n].operation == XR_RBC_RANGE_CHECK ||
+            f->aggregate_accesses[n].operation == XR_RBC_INDEX_CHECK;
     }
     bool numeric_conversion = false, scalar_cells = false, typed_native = false, spill_arguments = false;
     bool package_call = false, unwinding = false;

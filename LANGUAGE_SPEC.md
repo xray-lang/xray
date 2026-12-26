@@ -2483,6 +2483,7 @@ for (i in 0..n+1) { print(i) }   // endpoint binds first: 0..(n+1)
   - A signed end with an unsigned one, or an end that is a floating-point number, is refused with `E0324`; convert one of them with `as`.
 - A range that exists does not change its type: a `Range<i32>` is no `Range<i64>`.
 - The variable of a `for-in`, `start`, `end`, the argument of `contains` and the elements of `toArray()` have the type `T`; `len(range)` and `count()` are `i64`.
+- `range[i]` is the value number `i` from the start and has the type `T`. `i` is an `i64` with `0 <= i < len(range)`, and any other index panics (`E0430`).
 - **Precedence (see §3.1)**: `..` / `..=` bind looser than every arithmetic operator (`* / % + - << >>`), so endpoints group first — `0..n+1` is `0..(n+1)` and `1..2*3` is `1..(2*3)`; they bind tighter than comparison and logical operators, so `0..n == 0..m` is `(0..n) == (0..m)`.
 - **Non-associative**: ranges do not chain; `a..b..c` is a syntax error. Parenthesize an endpoint if a nested range is intended.
 - `a..b` is the half-open interval `[a, b)`: `a` is included, `b` is not.
