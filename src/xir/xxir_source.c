@@ -1531,6 +1531,12 @@ static SourceName *source_ref_binding(SourceContext *ctx, SourceNode *node) {
     SourceNode *root = source_ref_root_syntax(ctx,node);
     return root ? visible_name(ctx,source_is(root, XR_HIR_NODE_THIS) ? "this" : source_variable_form(ctx, root).name) : NULL;
 }
+/* Why the place that starts at ROOT cannot be changed. */
+static const char *source_read_only(SourceContext *ctx, const SourceName *root) {
+    return root && !root->mutable && source_text_same(ctx, NULL, root->name, "this") ?
+        "E0353: this method only reads `this`; write `ref` in front of its name to let it change the value" :
+        "E0353: only a `var`, or a field or element of one, can be changed here";
+}
 static bool source_reference_place(SourceContext *ctx, SourceNode *node, bool receiver, SourceValue *cell);
 static bool source_lent_receiver(SourceContext *ctx, SourceNode *object, SourceValue *receiver);
 static bool source_move_part(SourceContext *ctx, const SourceNode *name, XrXirType type);
@@ -2781,6 +2787,11 @@ static bool source_name_assignment(SourceContext *ctx, SourceNode *node) {
     SourceName *symbol = visible_name(ctx, source_assignment_form(ctx, node).name);
     SourceValue assigned;
     if(!symbol)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0351: there is no value with this name here");
+    const SourceNode *place = source_child(ctx, node, 0);
+    if (place && source_is(place, XR_HIR_NODE_THIS) && !symbol->mutable)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, xr_xir_type_is_class(&ctx->types, symbol->type) ?
+            "E0353: `this` is always the object that the method was called on; change its fields instead" :
+            source_read_only(ctx, symbol));
     XrXirTypedBindingAction preparation;
     if(!source_hir_binding_use(ctx,node,symbol,XR_XIR_TYPED_BINDING_ASSIGN,(SourceValue){0},&preparation)||
         !source_hir_binding_emitted(ctx,&preparation,NULL,ctx->bodies[ctx->function].count))return false;

@@ -182,14 +182,18 @@ static XrHirId name_place(HirBuilder *b, const AstNode *origin, const char *name
     return node;
 }
 
+static XrHirId name_receiver(HirBuilder *b, XrHirId node) {
+    node_at(b, node)->data = b->receiver;
+    note_capture(b, node, b->receiver);
+    return node;
+}
+
 static XrHirId build_this(HirBuilder *b, const AstNode *syntax) {
     if (!b->receiver)
         return poison(b, syntax, XR_HIR_NODE_THIS, XR_HIR_POISON_NO_RECEIVER, NULL);
     XrHirId node = open_node(b, XR_HIR_NODE_THIS, syntax);
     mark_place(b, node, NULL, syntax->as.this_expr.access_marker_span);
-    node_at(b, node)->data = b->receiver;
-    note_capture(b, node, b->receiver);
-    return node;
+    return name_receiver(b, node);
 }
 
 /* The definition an expression names, once imports and aliases are followed. */
@@ -544,7 +548,14 @@ static XrHirId build_assign(HirBuilder *b, const AstNode *syntax) {
     const AstNode *value = NULL;
     if (syntax->type == AST_ASSIGNMENT) {
         const char *name = syntax->as.assignment.name;
-        place = name_place(b, syntax, name, name_span(syntax->line, syntax->column, name));
+        const XrHirSpan at = name_span(syntax->line, syntax->column, name);
+        if (b->receiver && !strcmp(name, "this")) {
+            place = open_hidden(b, XR_HIR_NODE_THIS, syntax);
+            set_span(b, place, at);
+            name_receiver(b, place);
+        } else {
+            place = name_place(b, syntax, name, at);
+        }
         value = syntax->as.assignment.value;
     } else if (syntax->type == AST_MEMBER_SET) {
         const MemberSetNode *set = &syntax->as.member_set;

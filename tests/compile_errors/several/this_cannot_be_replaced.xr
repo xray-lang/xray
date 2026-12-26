@@ -1,0 +1,23 @@
+struct Point {
+    x: i64
+    all: Array<i64>
+    clear() { this = Point{x: 0, all: []} }
+    move1() { this.x = 1 }
+    add() { this.all.push(1) }
+    ref grow() { this.all.push(1) }
+    call() { this.grow() }
+    static zero() { this = Point{x: 0, all: []} }
+}
+enum Light {
+    Red, Green
+    next() { this = Light.Green }
+}
+class Counter {
+    n: i64 = 0
+    clear() { this = Counter() }
+}
+move struct Token {
+    id: i64
+    ref keep(next: Token) { this = next }
+    ref twice(next: move Token) { this = next }
+}

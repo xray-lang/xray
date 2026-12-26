@@ -148,7 +148,9 @@ static bool source_path_start(SourceContext *ctx, SourceNode *node, SourceNode *
     if(root&&!source_hir_binding_receive(ctx,node,root,&binding))return false;
     XrXirTypedPlaceAction root_action;
     if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_ROOT,
-        .root=binding,.type=root?root->type:XR_XIR_UNIT,.reference=use==SOURCE_PLACE_REFERENCE},&root_action))return false;
+        .root=binding,.type=root?root->type:XR_XIR_UNIT,.reference=use==SOURCE_PLACE_REFERENCE,
+        .failure=root&&!root->mutable&&source_text_same(ctx,NULL,root->name,"this")?source_read_only(ctx,root):NULL},
+        &root_action))return false;
     const SourceName saved = *root;
     if (!source_query_reference(ctx,source_ref_root_syntax(ctx,node),root,root,
         use==SOURCE_PLACE_READ?XR_XIR_SOURCE_READ:XR_XIR_SOURCE_READ_WRITE)) return false;
@@ -216,7 +218,7 @@ static bool source_reference_root(SourceContext *ctx, SourceNode *node, bool rec
     SourceName *root=source_ref_binding(ctx,node);
     const SourceNarrowing known=receiver?source_narrowing(ctx,node,root):(SourceNarrowing){0,XR_XIR_UNIT};
     const bool whole=root_node==node&&!known.layers&&!known.member;
-    if(!source_path_object(ctx,node)&&!source_hir_reference(ctx,node,root,!whole,"E0353: only a `var`, or a field or element of one, can be changed here"))return false;
+    if(!source_path_object(ctx,node)&&!source_hir_reference(ctx,node,root,!whole,source_read_only(ctx,root)))return false;
     if (whole) {
         return source_query_reference(ctx,node,root,root,XR_XIR_SOURCE_READ_WRITE) &&
             source_binding_root(ctx,root,cell);

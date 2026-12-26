@@ -1898,8 +1898,9 @@ static AstNode *parse_assignment(Parser *parser, AstNode *left) {
     int column = left->column;
 
     // Variable assignment: x = 10
-    if (left->type == AST_VARIABLE) {
-        char *name = ast_strdup(parser->compiler_session, left->as.variable.name);
+    /* `this = v` puts another value where the receiver of a `ref` method is. */
+    if (left->type == AST_VARIABLE || left->type == AST_THIS_EXPR) {
+        char *name = ast_strdup(parser->compiler_session, left->type == AST_VARIABLE ? left->as.variable.name : "this");
         if (!xr_parser_healthy(parser)) return NULL;
         AstNode *value = xr_parse_expression(parser);
         if (!xr_parser_healthy(parser)) return NULL;

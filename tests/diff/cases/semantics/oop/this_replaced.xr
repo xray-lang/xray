@@ -1,0 +1,111 @@
+// A `ref` method may put another value where its receiver is.
+enum Light {
+    Red, Green, Broken { why: string }
+
+    ref next() {
+        match (this) {
+            Light.Red => { this = Light.Green },
+            _ => { this = Light.Red }
+        }
+    }
+    ref fail(why: string) { this = Light.Broken { why: why } }
+    shown() -> string {
+        return match (this) {
+            Light.Broken { why } => "broken: ${why}",
+            _ => this.name
+        }
+    }
+}
+enum Side {
+    Left, Right
+    ref turn() { this = this == Side.Left ? Side.Right : Side.Left }
+}
+struct Point {
+    x: i64
+    y: i64
+    ref swap() { this = Point{x: this.y, y: this.x} }
+    ref reset(to: Point) -> Point {
+        const old = this
+        this = to
+        this.x += 1
+        return old
+    }
+}
+struct Names {
+    all: Array<string>
+    ref only(name: string) { this = Names{all: [name]} }
+    ref twice() { this = Names{all: this.all.concat(this.all)} }
+}
+struct Count {
+    names: Array<string>
+    n: i64
+    ref walk() {
+        for (name in this.names) {
+            this = Count{names: ["z"], n: this.n + 1}
+            print(name, this.names, this.n)
+        }
+    }
+    ref checked(n: i64) throws(Low) { this = Count{names: [], n: atLeastZero(n)} }
+    ref later() { defer { print("at the end", this.n) }; this = Count{names: [], n: 9} }
+    ref taken() -> Count { return exchange(ref this, Count{names: [], n: 1}) }
+}
+enum Low { Low }
+fn atLeastZero(n: i64) throws(Low) -> i64 {
+    if (n < 0) { throw Low.Low }
+    return n
+}
+move struct Token {
+    id: i64
+    ref swap(next: move Token) { this = move next }
+}
+struct Slot<T> {
+    held: T
+    ref put(next: move Slot<T>) { this = move next }
+}
+
+var light = Light.Red
+light.next()
+print(light.name)
+light.next()
+print(light.name)
+light.fail("lamp")
+print(light.shown())
+
+var side = Side.Left
+side.turn()
+print(side.name)
+
+var p = Point{x: 1, y: 2}
+p.swap()
+print(p.x, p.y)
+const old = p.reset(Point{x: 7, y: 8})
+print(old.x, old.y, p.x, p.y)
+
+var rows = [Point{x: 3, y: 4}, Point{x: 5, y: 6}]
+rows[1].swap()
+print(rows[1].x, rows[1].y, rows[0].x)
+
+fn run() {
+    var names = Names{all: ["a", "b"]}
+    const kept = names
+    names.twice()
+    print(names.all, kept.all)
+    names.only("c")
+    print(names.all)
+    var slot = Slot<string>{held: "x"}
+    slot.put(Slot<string>{held: "y"})
+    print(slot.held)
+    var count = Count{names: ["a", "b"], n: 0}
+    count.walk()
+    try { count.checked(-1) } catch (e) { print("still", count.n) }
+    count.later()
+    print(count.taken().n, count.n)
+    var token = Token{id: 1}
+    token.swap(Token{id: 2})
+    print(token.id)
+    var lights = [Light.Red, Light.Green]
+    for (i in 0..2) { lights[i].next() }
+    lights[0].fail("bulb")
+    print(lights.map((l) => l.shown()))
+}
+run()

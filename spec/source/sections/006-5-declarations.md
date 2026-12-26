@@ -942,7 +942,7 @@ main()
 
 可复制 struct 按字段声明类型保留逻辑副本：Array 等拥有式容器字段保持值语义，class 与同步字段只复制身份引用。字段可以是 Array 或 class；不能将 struct 限制为仅含标量和 string，也不能把 struct 复制误写为复制整个 class 对象图。字段仍须满足初始化、存储及可复制性要求（§2.14.6）。
 
-struct / enum 修改自身值语义部分的方法显式使用 `ref` receiver；只读 receiver 可以保存可复制副本，不能直接修改自身。任何方法都不能接管它的接收者，因为调用处看不出值被交出；`move finish()` 是语法错误。需要接管时，声明带 `move` 参数的函数或静态方法，例如 `static finish(builder: move Builder)`，调用写 `Builder.finish(move builder)`。完整聚合、receiver 和借用声明族的实现资格见 §17。
+struct / enum 修改自身值语义部分的方法显式使用 `ref` receiver；只读 receiver 可以保存可复制副本，不能直接修改自身。`ref` 方法里可以写 `this = v`，把调用处那个位置的值整个换掉，规则与给 `ref` 参数赋值相同；enum 没有可写的字段，这是它的 `ref` 方法改变自身的写法，例如 `ref next() { this = Light.Green }`。只读方法和 class 方法里不能给 `this` 赋值。任何方法都不能接管它的接收者，因为调用处看不出值被交出；`move finish()` 是语法错误。需要接管时，声明带 `move` 参数的函数或静态方法，例如 `static finish(builder: move Builder)`，调用写 `Builder.finish(move builder)`。完整聚合、receiver 和借用声明族的实现资格见 §17。
 
 <!-- xr-source:grammar 006-5-declarations-grammar-04 -->
 ```ebnf
@@ -2485,7 +2485,7 @@ Named-value calls obey the contracts above, with complete implementation qualifi
 
 A copyable struct preserves logical copies according to the declared type of each field. Owned container fields such as Array retain value semantics; class and synchronized fields copy identity references only. Fields may be Arrays or classes. Structs are not restricted to scalars and strings, and copying a struct does not copy an entire class object graph. Fields still satisfy initialization, storage, and copyability requirements (§2.14.6).
 
-A struct / enum method that mutates its own value-semantic components explicitly uses a `ref` receiver. A READ receiver may save a copyable value but cannot mutate itself directly. No method can take over its receiver, because the call would not show that the value goes away; `move finish()` is a syntax error. Declare a function or a static method with a `move` parameter instead, such as `static finish(builder: move Builder)`, and call it as `Builder.finish(move builder)`. See §17 for implementation qualification of complete aggregate, receiver, and borrow declaration families.
+A struct / enum method that mutates its own value-semantic components explicitly uses a `ref` receiver. A READ receiver may save a copyable value but cannot mutate itself directly. A `ref` method may write `this = v` to replace the whole value in the place that it was called on, by the rules of an assignment to a `ref` parameter. An enum has no field to write to, so this is how its `ref` methods change it, as in `ref next() { this = Light.Green }`. A READ method and a class method cannot assign to `this`. No method can take over its receiver, because the call would not show that the value goes away; `move finish()` is a syntax error. Declare a function or a static method with a `move` parameter instead, such as `static finish(builder: move Builder)`, and call it as `Builder.finish(move builder)`. See §17 for implementation qualification of complete aggregate, receiver, and borrow declaration families.
 
 <!-- xr-source:grammar 006-5-declarations-grammar-04 -->
 ```ebnf

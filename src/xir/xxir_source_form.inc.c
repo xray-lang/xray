@@ -141,10 +141,10 @@ static bool source_is_construction(const SourceContext *ctx, const SourceNode *n
 static bool source_is_call(const SourceContext *ctx, const SourceNode *node) {
     return source_is(node, XR_HIR_NODE_CALL) && !source_is_super_call(ctx, node) && !source_is_construction(ctx, node);
 }
-/* What an assignment stores to: a name, a member or an element. */
+/* What an assignment stores to: a name or `this`, a member or an element. */
 static bool source_is_name_assignment(const SourceContext *ctx, const SourceNode *node) {
     const SourceNode *place = source_child(ctx, node, 0);
-    return source_is(node, XR_HIR_NODE_ASSIGN) && (!place || source_is_name(place));
+    return source_is(node, XR_HIR_NODE_ASSIGN) && (!place || source_is_name(place) || source_is(place, XR_HIR_NODE_THIS));
 }
 static bool source_writes_element(const SourceContext *ctx, const SourceNode *node) {
     const SourceNode *place = source_child(ctx, node, 0);
