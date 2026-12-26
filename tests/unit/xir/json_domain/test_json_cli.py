@@ -125,11 +125,8 @@ def main() -> int:
         'const values:Array<JSON.Value>=[JSON.value("雪"),7]\nconst root=JSON.value(values)\n',
         'const object:Map<string,JSON.Value>={"snow":JSON.value("雪")}\nconst root=JSON.value(object)\n',
         'var path:JSON.Path=["user",0,"name"]\nvar same:Array<string|i64>=path\n',
-        'class Map{}\nclass Array{}\nvar object:JSON.Object={"x":1}\nvar path:JSON.Path=["x",0]\n',
-        'class JSON{}\nvar user:JSON=JSON()\n',
-        'fn f(){var value:JSON.Value=null;type JSON=i64}\n',
-        'fn unrelated<T>(){type JSON=i64}\nvar object:JSON.Object={"x":1}\n',
-        'type Saved=JSON.Value\nfn f(){type JSON=i64;var value:Saved=null}\n',
+        'var object:JSON.Object={"x":1}\nvar path:JSON.Path=["x",0]\n',
+        'fn unrelated<JSON>(){}\nvar object:JSON.Object={"x":1}\n',
     ]
     negatives=[
         'var value:JSON=null\n',
@@ -140,9 +137,7 @@ def main() -> int:
         'const value=JSON.value(Map<i64,JSON.Value>())\n',
         'var object:JSON.Object={}\nvar value:JSON.Value=object\n',
         'struct Item{x:i64}\nvar item=Item{x:1}\nvar value:JSON.Value=item\n',
-        'class JSON{}\nvar value:JSON.Value=null\n',
         'const JSON=1\nvar value:JSON.Value=null\n',
-        'type JSON=i64\nvar value:JSON.Value=null\n',
         'fn f<JSON>(value:JSON){var bad:JSON.Value=null}\n',
         'var value:JSON.Value=1\nvar n=value.x\n',
         'var value:JSON.Value=1\nvar n=value[0]\n',
@@ -156,16 +151,8 @@ def main() -> int:
         for i,source in enumerate(positives):check(binary,folder/f"positive-{i}.xr",source,True)
         for i,source in enumerate(negatives):check(binary,folder/f"negative-{i}.xr",source,False)
         alias_refusals=[
-            'fn f(){type JSON=i64;var value:JSON.Value=null}\n',
-            'fn f(){type JSON=i64;var value:JSON.Value?=null}\n',
-            'fn f(){type JSON=i64;var object:JSON.Object={"x":1}}\n',
-            'fn f(){type JSON=i64;var path:JSON.Path=["x",0]}\n',
-            'fn f<T>(){type JSON=i64;var object:JSON.Object={}}\n',
-            'fn f(){{type JSON=i64};var value:JSON.Value=null}\n',
-            'type JSON=i64\nvar value:JSON.Value=null\n',
-            'type JSON=i64\nvar object:JSON.Object={}\n',
-            'type JSON=i64\nvar path:JSON.Path=[]\n',
-            'fn f<JSON>(){var value:JSON.Value=null}\n',
+            'fn f(){type Other=i64;var value:Other.Value=null}\n',
+            'fn f<T>(){type Other=i64;var value:Other.Value?=null}\n',
             'type Other=i64\nvar value:Other.Value=null\n',
         ]
         for i,source in enumerate(alias_refusals):

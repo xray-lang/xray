@@ -1,5 +1,4 @@
 import "./producer" as producer
-import "./shadow" as shadow
 var trace=0
 var roots:Array<Array<i64>>=[[1,2]]
 var state:Array<i64>=[1,2,3]
@@ -30,7 +29,6 @@ export fn negativeReserve()->i64{
 }
 export fn overflow()->Array<i64>{return Array<i64>.withCapacity(9223372036854775807)}
 export fn text()->Array<string>{return producer.text()}
-export fn shadowControl()->bool{return shadow.control()}
 export fn widened()->bool{const n:i32=4;var xs=Array<i64>.withCapacity(n);const result=xs.reserve(n);return len(xs)==0&&len(result)==0&&xs.capacity>=4&&result.capacity==xs.capacity}
 export fn saved()->Array<i64>{return state}
 export fn committed()->Array<i64>{return state.reserve(13)}

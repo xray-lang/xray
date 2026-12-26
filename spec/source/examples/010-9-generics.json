@@ -1,7 +1,7 @@
 {
   "generics-basic": {
     "fence": "xray @id=generics-basic @check",
-    "code": "// 泛型函数\nfn identity<T>(x: move T) -> T {\n    return x\n}\n\nvar a = identity<i64>(42)\nvar b = identity(\"hello\")               // 推断 T=string\n\n// 泛型类\nclass Box<T> {\n    value: T\n    init(v: move T) { this.value = move v }\n    get() -> T where T: Copyable { return copy this.value }\n}\n\nvar b1 = Box<i64>(42)\nvar b2 = Box<string>(\"hi\")\n\n// 多参数泛型\nclass Pair<K, V> {\n    key: K\n    value: V\n    init(k: move K, v: move V) {\n        this.key = move k; this.value = move v\n    }\n}\n\n// 泛型接口\ninterface Comparable<T> {\n    compareTo(other: T) -> i64\n}\n\n// 泛型 type alias：透明语法替换，不产生新类型\ntype PairAlias<T> = (T, T)",
+    "code": "// 泛型函数\nfn identity<T>(x: move T) -> T {\n    return x\n}\n\nvar a = identity<i64>(42)\nvar b = identity(\"hello\")               // 推断 T=string\n\n// 泛型类\nclass Box<T> {\n    value: T\n    init(v: move T) { this.value = move v }\n    get() -> T where T: Copyable { return copy this.value }\n}\n\nvar b1 = Box<i64>(42)\nvar b2 = Box<string>(\"hi\")\n\n// 多参数泛型\nclass Pair<K, V> {\n    key: K\n    value: V\n    init(k: move K, v: move V) {\n        this.key = move k; this.value = move v\n    }\n}\n\n// 泛型接口\ninterface Ranked<T> {\n    compareTo(other: T) -> i64\n}\n\n// 泛型 type alias：透明语法替换，不产生新类型\ntype PairAlias<T> = (T, T)",
     "trivia": {
       "en": {
         "0": "// Generic function\n",

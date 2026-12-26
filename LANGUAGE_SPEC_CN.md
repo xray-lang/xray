@@ -340,7 +340,7 @@ IdContinue ::= IdStart | '0'..'9'
 类型注解中写 `unknown` 会被解析器拒绝；它不是词法关键字，表达式位置仍可作为普通标识符使用。
 
 > **注意**：以下名字**不是**词法关键字，而是 `stdlib/prelude/builtin_symbols.def` 自动引入的类型符号：
-> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `TestFailure` · `Path` · `Range` · `Receiver` · `Regex` · `Sender` · `Set` · `Slice` · `Thread`。
+> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `TestFailure` · `Path` · `Range` · `Receiver` · `Sender` · `Set` · `Slice` · `Thread`。
 > `Channel` 是构造端点对的 prelude 函数。
 > `DateTime`、`Logger` 等模块类型必须从对应模块显式 import。
 > 这些名字**不可被重新声明**：`class Array {}`、`enum TaskResult {}`、`interface Stringable {}` 一律是编译错误。
@@ -5863,7 +5863,7 @@ class Pair<K, V> {
 }
 
 // 泛型接口
-interface Comparable<T> {
+interface Ranked<T> {
     compareTo(other: T) -> i64
 }
 
@@ -5906,11 +5906,11 @@ fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
 **有限值相等操作约束（合同冻结，正式实施 PENDING）**：`Equal` 是内置谓词，
 不是用户可 implements 的接口。首域为 bool、八种定宽整数、f32/f64、string 和递归 Array<T>
 （T: Equal）。`<T: Equal>` 与 `where T: Equal` 相同并合取其他条件；无约束 T 的未调用定义
-也不能使用相等操作或转发到 expectEqual。Comparable、Hashable 或同名用户接口不能补此证明。
+也不能使用相等操作或转发到 expectEqual。Comparable、Hashable 不能补此证明。
 它只授同T的 ==、!= 与 expectEqual，不承诺自反性、排序、键等价、显示、成员或构造权限。
 名义/derive、nullable、Map/Set/JSON 等其余域待逐族准入，未实施者明确拒绝，见 §17.33。
 
-**Atomic 闭合类型谓词（2026-10-05 冻结，实施待完成）**：prelude 的 canonical `AtomicValue` 恰为 `{i64, f64, bool}`，`AtomicNumber` 恰为 `{i64, f64}`，`AtomicBoolean` 恰为 `{bool}`。Number/Boolean 蕴含 Value，Value 蕴含 Sendable；不额外授予接口、成员、反射、构造权限或隐含 Equal 证明。用户不能 implements 这些 canonical 谓词；可见的同名用户声明按普通名称解析，不获得内建身份。
+**Atomic 闭合类型谓词（2026-10-05 冻结，实施待完成）**：prelude 的 canonical `AtomicValue` 恰为 `{i64, f64, bool}`，`AtomicNumber` 恰为 `{i64, f64}`，`AtomicBoolean` 恰为 `{bool}`。Number/Boolean 蕴含 Value，Value 蕴含 Sendable；不额外授予接口、成员、反射、构造权限或隐含 Equal 证明。用户不能 implements 这些 canonical 谓词；用户也不能声明同名的类型。
 
 `Atomic<T: AtomicValue>` 的类型使用、构造及共有方法在定义处要求 Value 证明；add/sub/fetchAdd/fetchSub 的方法 `where T: AtomicNumber`、toggle 的 `where T: AtomicBoolean` 只约束该方法。复用 `<T: C>`、`&` 与方法 where 现有语法，无新增 union 约束语法。未调用的无约束 `T` 定义同样拒绝，不等实例化、不从描述查询补证明；Checked 上特化后复验，普通实例在 Program 封存前完成。
 

@@ -1,7 +1,7 @@
 const trace=Atomic(0)
 fn step(n:i64)->i64{const prior=trace.load();trace.fetchAdd(prior*9+n);return n}
-struct Receiver{value:i64;read(first:i64,second:i64=step(3),third:i64=step(4))->i64{return trace.load()}}
-fn receiver()->Receiver{step(1);return Receiver{value:41}}
+struct Reader{value:i64;read(first:i64,second:i64=step(3),third:i64=step(4))->i64{return trace.load()}}
+fn receiver()->Reader{step(1);return Reader{value:41}}
 fn text()->string{return "default"+"-owned"}
 fn take(value:string=text())->string{return value}
 fn delayed()->i64{Task.yieldNow();return 41}

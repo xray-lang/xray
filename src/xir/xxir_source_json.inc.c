@@ -4,15 +4,7 @@
 #include "xxir_typed_conversion.h"
 #include "xxir_prelude_source_internal.h"
 static bool source_json_namespace_available(SourceContext *ctx) {
-    if(source_native_type_shadowed(ctx,"JSON"))return false;
-    /* Alias declarations occupy the ordinary type namespace as well. */
-    SourceNode *module=source_module_root(ctx, ctx->module);
-    for(int i=0;i<source_program_form(ctx, module).count;++i) {
-        SourceNode *item=source_program_form(ctx, module).statements[i];
-        if(!source_request_poll(ctx,item))return false;
-        if(source_item(ctx, item) == XR_HIR_DEF_ALIAS && source_text_same(ctx,item,source_type_alias_form(ctx, item).name,"JSON"))return false;
-    }
-    return ctx->diagnostic.status==XR_XIR_OK;
+    return !source_native_type_shadowed(ctx,"JSON") && ctx->diagnostic.status==XR_XIR_OK;
 }
 static SourceName *source_json_declaration(SourceContext *ctx, uint32_t module, const char *name) {
     if (!module) return NULL;

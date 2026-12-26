@@ -1,4 +1,4 @@
-class Array<T: Copyable>{value:T
+class Holder<T: Copyable>{value:T
  init(value:move T){this.value=move value}
  private entries()->T{return copy this.value}}
-export fn main()->i64{const xs=Array<i64>(7);return xs.entries()}
+export fn main()->i64{const xs=Holder<i64>(7);return xs.entries()}

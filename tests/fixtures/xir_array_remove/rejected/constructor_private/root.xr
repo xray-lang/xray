@@ -1,2 +1,2 @@
-class Array<T: Copyable>{value:T private init(value:move T){this.value=move value} pop()->T{return copy this.value} shift()->T{return copy this.value}}
-fn unused(){const v=Array<i64>(7)}
+class Holder<T: Copyable>{value:T private init(value:move T){this.value=move value} pop()->T{return copy this.value} shift()->T{return copy this.value}}
+fn unused(){const v=Holder<i64>(7)}

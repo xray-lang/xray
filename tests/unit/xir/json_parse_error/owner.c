@@ -67,9 +67,6 @@ static void check_with_rest_identity(const XrXirSourceRequest *request) {
         "const remaining: JSON.Object = {\"extra\": 7}\n"
         "const constructed = JSON.WithRest<i64>{value: 4, rest: remaining}\n"
         "const known: i64 = constructed.value\n", NULL, XR_XIR_OK);
-    check_borrowed_reason(request,
-        "class JSON {}\nconst wrong = JSON.WithRest<i64>{value: 4, rest: {}}\n",
-        NULL, XR_XIR_BAD_TYPE, "E0352: a struct literal needs the name of a struct");
     check_borrowed_reason(request, "fn wrong(parts: JSON.WithRest<i64, string>) {}\n", NULL,
         XR_XIR_BAD_TYPE, "E0357: this type takes another number of type arguments");
     check_borrowed_reason(request, "fn wrong(parts: JSON.WithRest) {}\n", NULL,
@@ -78,8 +75,6 @@ static void check_with_rest_identity(const XrXirSourceRequest *request) {
         "struct WithRest<T> { value: T }\n"
         "fn wrong(parts: JSON.WithRest<i64>) -> WithRest<i64> { return parts }\n",
         NULL, XR_XIR_BAD_TYPE, NULL);
-    check_borrowed_reason(request, "class JSON {}\nfn wrong(parts: JSON.WithRest<i64>) {}\n",
-        NULL, XR_XIR_BAD_TYPE, "E0351: there is no type with this name here");
 }
 
 static void check_generation(XrXirSourceGenerations *history, const char *source, XrXirStatus expected) {
@@ -117,10 +112,9 @@ static void check_history_shadow(const XrXirCompileContext *context) {
     check_generation(history, "fn genuineValid()->bool { return JSON.isValid(\"true\") }\n", XR_XIR_BAD_STRUCTURE);
     check_generation(history, "fn genuineInt()->bool { return JSON.isInt(7) }\n", XR_XIR_BAD_STRUCTURE);
     check_generation(history,
-        "class JSON { static isValid(n:i64)->i64 { return n+35 } static isInt(n:i64)->i64 { return n+35 } }\n"
+        "struct Checker { base: i64; isInt(n:i64)->i64 { return n+this.base } }\n"
+        "const JSON = Checker{base: 35}\n"
         "fn same()->i64 { return JSON.isInt(7) }\n", XR_XIR_OK);
-    check_generation(history, "fn historicalValid()->i64 { return JSON.isValid(7) }\n", XR_XIR_OK);
-    check_generation(history, "fn historicalInt()->i64 { return JSON.isInt(7) }\n", XR_XIR_OK);
     xr_xir_compile_source_generations_free(history);
 
     for (size_t i = 0; i < sizeof(files) / sizeof(*files); ++i) CHECK(xr_test_unlink(paths[i]) == 0);

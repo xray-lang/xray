@@ -21,12 +21,6 @@ static bool source_collection_json_hint(SourceContext *ctx,SourceNode *node,
     }
     bool available=source_json_namespace_available(ctx);
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;
-    if(available) {
-        SourceCollectionAliasLookup lookup={.ctx=ctx,.site=node,.name="JSON"};
-        if(!source_collection_alias_at(source_module_root(ctx, ctx->module),&lookup))return false;
-        if(!lookup.found)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"JSON repair lost its lexical site");
-        available=!lookup.shadowed;
-    }
     *output=available;return true;
 }
 static bool source_collection_json_text(SourceContext *ctx,XrValueFormatSink sink,SourceNode *node) {

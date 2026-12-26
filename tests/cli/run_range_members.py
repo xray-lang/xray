@@ -103,15 +103,13 @@ EXPECTED_STDOUT = (
     "1 1\n3 1\n"
 )
 
-# A spelling, a matching method or a text conversion does not establish
-# canonical Range identity or an implementation of Stringable.
+# A matching method or a text conversion does not establish an implementation
+# of Stringable.
 REJECTIONS = (
     ('var r = 1..=3\nfor (i, v in r) { print(i, v) }', "a range for-in binds one name"),
     ('var r = 1..=3\nfor (i in r) { i = 2 }', "E0353: only a `var` can be assigned to"),
-    ('class Range { start: i64 = 1\nend: i64 = 3\ncontains(value: i64) -> bool { return true } }\n'
-     'for (i in Range()) { print(i) }', "E0323: `for` cannot go through a value of this type"),
-    ('class Range { toString() -> string { return "fake" } }\nprint(Range())',
-     "a value of this type cannot be shown as text"),
+    ('class Span { start: i64 = 1\nend: i64 = 3\ncontains(value: i64) -> bool { return true } }\n'
+     'for (i in Span()) { print(i) }', "E0323: `for` cannot go through a value of this type"),
     ('class Other { toString() -> string { return "fake" } }\nprint(string(Other()))',
      "a value of this type cannot be shown as text"),
     ('fn text<T: Stringable>(v: T) -> string { return v.toString() }\nprint(text(1..3))',

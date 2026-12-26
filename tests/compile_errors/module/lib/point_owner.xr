@@ -1,0 +1,2 @@
+// Imported by builtin_name_import_renamed.xr.
+export struct Point { x: i64 }

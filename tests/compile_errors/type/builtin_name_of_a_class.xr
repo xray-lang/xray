@@ -1,0 +1,9 @@
+// The names of built-in types are reserved: a type annotation, a construction
+// and a static member such as `Array.withCapacity` would not agree on which of
+// two types with one name is meant.
+class Array {
+    tag: string
+    init(tag: string) { this.tag = tag }
+}
+
+print(Array("mine").tag)

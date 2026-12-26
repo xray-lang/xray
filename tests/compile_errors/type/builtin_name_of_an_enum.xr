@@ -1,0 +1,6 @@
+// The runtime makes values of this enum: awaitResult() returns the built-in
+// TaskResult, and a declaration of the same name would only hide the type of
+// that value, not replace it.
+enum TaskResult { Foo, Bar }
+
+print(1)

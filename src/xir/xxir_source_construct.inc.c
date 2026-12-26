@@ -254,8 +254,39 @@ static bool source_reexport_items(SourceContext *ctx,SourceNode *node) {
     }
     return true;
 }
+/* A type outside the standard library cannot have the name of a type of the
+ * language, not even through `import { Point as Array }`: a type annotation,
+ * a construction and a static member would not agree on which one is meant. */
+static bool source_type_names_own(SourceContext *ctx) {
+    const XrHirTreeView *view = &ctx->tree->view;
+    /* The declarations that the compiler itself writes are those of the language. */
+    for (uint32_t d = 0; !ctx->core_factory && d < view->definition_count; ++d) {
+        const XrHirDefinition *row = &view->definitions[d];
+        if (row->module >= view->module_count) continue;
+        const XrModuleSpec *spec = &ctx->graph->specs[row->module];
+        if (spec->authority.kind == XR_MODULE_IDENTITY_STDLIB || spec->host) continue;
+        const bool renamed = row->kind == XR_HIR_DEF_IMPORT && row->flags & XR_HIR_DEF_RENAMED && row->target;
+        switch (renamed ? view->definitions[row->target - 1].kind : row->kind) {
+        case XR_HIR_DEF_CLASS: case XR_HIR_DEF_STRUCT: case XR_HIR_DEF_UNION: case XR_HIR_DEF_ENUM:
+        case XR_HIR_DEF_INTERFACE: case XR_HIR_DEF_ALIAS: break;
+        default: continue;
+        }
+        if (!source_request_poll(ctx, NULL)) return false;
+        const char *name = view->bytes + view->texts[row->name - 1].offset;
+        const XrHirDefId built_in = xr_hir_tree_find(ctx->tree->tree, 0, name, source_text_size(ctx, name));
+        const uint32_t kind = built_in ? view->definitions[built_in - 1].kind : XR_HIR_DEF_NONE;
+        if (kind != XR_HIR_DEF_BUILTIN_TYPE && kind != XR_HIR_DEF_BUILTIN_NAMESPACE && !source_prelude_declares(ctx, name)) continue;
+        char message[256];
+        ctx->module = row->module;
+        return source_fail_at(ctx, (int)row->range.line, (int)row->range.column, XR_XIR_BAD_STRUCTURE,
+            source_format(ctx, message, sizeof(message), "E0350: `%.80s` is the name of a built-in type; choose another name",
+                name) == XR_DIAG_OK ? message : "E0350: this is the name of a built-in type; choose another name");
+    }
+    return true;
+}
 static bool source_items_prepare(SourceContext *ctx) {
     if(ctx->items)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"module items already prepared");
+    if(!source_type_names_own(ctx))return false;
     if(!source_item_resource(ctx,NULL,xr_hir_items_new(ctx->compile.resources,&ctx->items)))return false;
     uint32_t previous_module=ctx->module;
     for(uint32_t m=0;m<(uint32_t)ctx->graph->spec_count;++m) {

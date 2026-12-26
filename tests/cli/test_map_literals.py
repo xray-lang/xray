@@ -233,21 +233,16 @@ def collection_types(binary: str, root: Path) -> None:
         'struct Item { value:i64 }\nvar user={"name":"A","item":Item{value:1}}\n',
         'const n:i8=1\nvar user={"name":"A","n":n}\n',
         'var user={1:"A",2:30}\n',
-        'class JSON {}\nvar user={"name":"A","age":30}\n',
-        'type JSON=i64\nvar user={"name":"A","age":30}\n',
         'fn test<JSON>() { var user={"name":"A","age":30} }\n',
         'fn test() { const JSON=1; var user={"name":"A","age":30} }\n',
-        'fn test() { type JSON=i64; var user={"name":"A","age":30} }\n',
-        'fn test<T>() { type JSON=i64; var user={"name":"A","age":30} }\n',
-        'fn test() {{ type JSON=i64 }; var user={"name":"A","age":30}}\n',
     ):
         path.write_text(source, encoding='utf-8')
         lines = command([binary, 'check', str(path)], False).stderr.decode('utf-8').splitlines()
         assert sum('error: E0326:' in line for line in lines) == 1, lines
         assert not any('for JSON data' in line for line in lines), lines
     for source in (
-        'fn test() { var user={"name":"A","age":30}; type JSON=i64 }\n',
-        'fn unrelated<T>() {type JSON=i64}\nvar user={"name":"A","age":30}\n',
+        'fn test() { var user={"name":"A","age":30} }\n',
+        'fn unrelated<JSON>() {}\nvar user={"name":"A","age":30}\n',
     ):
         path.write_text(source, encoding='utf-8')
         lines = command([binary, 'check', str(path)], False).stderr.decode('utf-8').splitlines()
@@ -332,21 +327,13 @@ def constructor_visibility(binary: str, root: Path) -> None:
     ):
         binding = 'user' if name == 'Map' else 'values'
         phrase = 'to keep both types in one ' + name
-        alias = f'type {name}' + ('<K,V>' if name == 'Map' else '<T>') + ' = i64'
         shadowed = [
-            f'class {name}{{}}\n{statement}\n',
-            f'struct {name}{{}}\n{statement}\n',
-            f'enum {name}{{A}}\n{statement}\n',
             f'fn {name}(){{}}\n{statement}\n',
             f'const {name}=1\n{statement}\n',
             f'var {name}=1\n{statement}\n',
             f'fn f<{name}>(){{{statement}}}\n',
             f'fn f(){{const {name}=1;{statement}}}\n',
             f'import "./constructor-library" as {name}\n{statement}\n',
-            f'import {{Thing as {name}}} from "./constructor-library"\n{statement}\n',
-            alias + '\n' + statement + '\n',
-            f'fn f(){{{alias};{statement}}}\n',
-            f'fn earlier(){{{alias}}}\n{statement}\n',
         ]
         for source in shadowed:
             path.write_text(source, encoding='utf-8')
@@ -356,13 +343,10 @@ def constructor_visibility(binary: str, root: Path) -> None:
                 assert any('for JSON data' in line for line in lines), lines
                 path.write_text(source.replace('var '+binding+'=', 'var '+binding+':JSON.Object='), encoding='utf-8')
                 command([binary, 'check', str(path)])
-        # Parser aliases obey written order; generic owners alone open temporary scopes.
         for source in (
             statement + '\n',
             f'fn f(){{{statement}}}\n',
-            f'fn unrelated<T>(){{{alias}}}\n{statement}\n',
-            f'{statement}\n{alias}\n',
-            f'fn f(){{{statement};{alias}}}\n',
+            f'fn unrelated<{name}>(){{}}\n{statement}\n',
         ):
             path.write_text(source, encoding='utf-8')
             lines = command([binary, 'check', str(path)], False).stderr.decode('utf-8').splitlines()

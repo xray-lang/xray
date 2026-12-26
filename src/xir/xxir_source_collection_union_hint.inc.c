@@ -43,7 +43,7 @@ static bool source_collection_union_hint(SourceContext *ctx,SourceNode *node,
     const XrXirTypedCollectionInput *input,SourceCollectionUnionHint *out) {
     *out=(SourceCollectionUnionHint){0};
     bool constructor_visible=false;
-    if(!source_collection_union_constructor_visible(ctx,node,input->kind==XR_XIR_TYPED_COLLECTION_MAP,&constructor_visible))return false;
+    if(!source_collection_union_constructor_visible(ctx,input->kind==XR_XIR_TYPED_COLLECTION_MAP,&constructor_visible))return false;
     if(!constructor_visible)return true;
     XrXirType *values=source_alloc(ctx,input->count,sizeof(*values));if(!values)return false;
     bool map=input->kind==XR_XIR_TYPED_COLLECTION_MAP;XrXirType key=XR_XIR_UNIT;

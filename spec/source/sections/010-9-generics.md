@@ -52,7 +52,7 @@ class Pair<K, V> {
 }
 
 // 泛型接口
-interface Comparable<T> {
+interface Ranked<T> {
     compareTo(other: T) -> i64
 }
 
@@ -95,11 +95,11 @@ fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
 **有限值相等操作约束（合同冻结，正式实施 PENDING）**：`Equal` 是内置谓词，
 不是用户可 implements 的接口。首域为 bool、八种定宽整数、f32/f64、string 和递归 Array<T>
 （T: Equal）。`<T: Equal>` 与 `where T: Equal` 相同并合取其他条件；无约束 T 的未调用定义
-也不能使用相等操作或转发到 expectEqual。Comparable、Hashable 或同名用户接口不能补此证明。
+也不能使用相等操作或转发到 expectEqual。Comparable、Hashable 不能补此证明。
 它只授同T的 ==、!= 与 expectEqual，不承诺自反性、排序、键等价、显示、成员或构造权限。
 名义/derive、nullable、Map/Set/JSON 等其余域待逐族准入，未实施者明确拒绝，见 §17.33。
 
-**Atomic 闭合类型谓词（2026-10-05 冻结，实施待完成）**：prelude 的 canonical `AtomicValue` 恰为 `{i64, f64, bool}`，`AtomicNumber` 恰为 `{i64, f64}`，`AtomicBoolean` 恰为 `{bool}`。Number/Boolean 蕴含 Value，Value 蕴含 Sendable；不额外授予接口、成员、反射、构造权限或隐含 Equal 证明。用户不能 implements 这些 canonical 谓词；可见的同名用户声明按普通名称解析，不获得内建身份。
+**Atomic 闭合类型谓词（2026-10-05 冻结，实施待完成）**：prelude 的 canonical `AtomicValue` 恰为 `{i64, f64, bool}`，`AtomicNumber` 恰为 `{i64, f64}`，`AtomicBoolean` 恰为 `{bool}`。Number/Boolean 蕴含 Value，Value 蕴含 Sendable；不额外授予接口、成员、反射、构造权限或隐含 Equal 证明。用户不能 implements 这些 canonical 谓词；用户也不能声明同名的类型。
 
 `Atomic<T: AtomicValue>` 的类型使用、构造及共有方法在定义处要求 Value 证明；add/sub/fetchAdd/fetchSub 的方法 `where T: AtomicNumber`、toggle 的 `where T: AtomicBoolean` 只约束该方法。复用 `<T: C>`、`&` 与方法 where 现有语法，无新增 union 约束语法。未调用的无约束 `T` 定义同样拒绝，不等实例化、不从描述查询补证明；Checked 上特化后复验，普通实例在 Program 封存前完成。
 
@@ -430,7 +430,7 @@ class Pair<K, V> {
 }
 
 // Generic interface
-interface Comparable<T> {
+interface Ranked<T> {
     compareTo(other: T) -> i64
 }
 
@@ -478,13 +478,13 @@ fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
 `Equal` is a built-in predicate rather than a user-implementable interface. Its first domain is
 bool, the eight fixed-width integers, f32/f64, string and recursive Array<T> where T: Equal.
 `<T: Equal>` and `where T: Equal` mean the same condition and conjoin other requirements.
-An unused unconstrained T definition cannot compare or forward to expectEqual. Comparable,
-Hashable and a same-named user interface do not supply this proof. Equal grants only same-T
+An unused unconstrained T definition cannot compare or forward to expectEqual. Comparable
+and Hashable do not supply this proof. Equal grants only same-T
 ==, != and expectEqual, without reflexivity, ordering, key equivalence, display, member or
 construction authority. Nominal/derive, nullable, Map/Set/JSON and other domains require
 separate admission; unimplemented operations reject explicitly. See §17.33.
 
-**Closed Atomic type predicates (frozen 2026-10-05; implementation pending)**: canonical prelude `AtomicValue` is exactly `{i64, f64, bool}`, `AtomicNumber` exactly `{i64, f64}`, and `AtomicBoolean` exactly `{bool}`. Number/Boolean entail Value, and Value entails Sendable. They grant no extra interface, member, reflection or construction permission, or implicit Equal proof. Users cannot implement these canonical predicates; visible same-named user declarations resolve normally and acquire no built-in identity.
+**Closed Atomic type predicates (frozen 2026-10-05; implementation pending)**: canonical prelude `AtomicValue` is exactly `{i64, f64, bool}`, `AtomicNumber` exactly `{i64, f64}`, and `AtomicBoolean` exactly `{bool}`. Number/Boolean entail Value, and Value entails Sendable. They grant no extra interface, member, reflection or construction permission, or implicit Equal proof. Users cannot implement these canonical predicates or declare a type with one of these names.
 
 Type uses, construction and common methods of `Atomic<T: AtomicValue>` require a Value proof at definition time. Method `where T: AtomicNumber` governs add/sub/fetchAdd/fetchSub; `where T: AtomicBoolean` governs toggle without restricting the other methods. Reuse existing `<T: C>`, `&`, and method-where syntax rather than introducing union constraints. Unused definitions with unconstrained `T` reject too. Instantiation and description queries cannot supply missing proofs. Specialize Checked content and reverify it; ordinary instances exist before Program sealing.
 

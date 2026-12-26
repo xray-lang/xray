@@ -1,3 +1,0 @@
-interface Hashable {}
-struct Token implements Hashable {value:i64}
-var counts:Map<Token,i64>={}

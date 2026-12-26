@@ -2617,7 +2617,7 @@
         "path": "spec/source/sections/010-9-generics.md",
         "fence_id": "generics-basic"
       },
-      "body_sha256": "9e2c8b6a6bd6fb91f619449fe6c2734ed4076f60a186105be8d3acf073e479fa",
+      "body_sha256": "5618fc499118245a30e3e7bc5253282b8da7a39f77c045fc5fcd9f5a4b33d178",
       "responsibility": "Check generic declarations. The receipts record the example before a parameter had to be `move`, and its value moved on, for the value to be kept.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -5471,7 +5471,7 @@
         "path": "spec/source/sections/010-9-generics.md",
         "fence_id": "generics-basic"
       },
-      "body_sha256": "a3bc78ccc26324962e44e0aca252e03be53e5bdadc656475665db5cb0e459e89",
+      "body_sha256": "68076bd44128764cb5b1cf8cb12c2d8b6b90e5c6158f9a54ddf227ef27e083e3",
       "responsibility": "Check generic declarations. The receipts record the example before a parameter had to be `move`, and its value moved on, for the value to be kept.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {

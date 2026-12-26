@@ -1,2 +1,2 @@
---> 1:1 E0350
-interface 'Stringable' redeclares the builtin 'Stringable'
+--> 1:11 E0350
+`Stringable` is the name of a built-in type; choose another name

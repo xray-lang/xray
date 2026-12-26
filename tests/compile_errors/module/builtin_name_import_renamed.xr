@@ -1,0 +1,6 @@
+// A library may give its own types any name, but an import cannot rename one to
+// the name of a built-in type.
+import { Point as Array } from "./lib/point_owner"
+
+const point = Array{x: 1}
+print(point.x)
