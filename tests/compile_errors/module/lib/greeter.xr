@@ -1,0 +1,9 @@
+class Base {
+    greet(name: string = "base") -> string { return name }
+}
+export class Child extends Base {
+    override greet(name: string) -> string { return "child ${name}" }
+}
+export class Open {
+    greet(name: string = "open") -> string { return name }
+}

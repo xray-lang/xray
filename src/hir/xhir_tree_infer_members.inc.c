@@ -365,7 +365,7 @@ static XrHirTypeId defaults_error(HirTyper *t, XrHirDefId callable, const HirPie
         for (uint32_t i = pieces->first; i < pieces->first + pieces->count && !given; ++i)
             given = piece_at(t, i)->parameter == p + 1;
         if (!given)
-            error = with_error(t, error, initial_error(t, node_at(t, parameters_of(t, callable).nodes[p])->data));
+            error = with_error(t, error, initial_error(t, node_at(t, parameters_of(t, callable).defaults[p])->data));
     }
     return error;
 }

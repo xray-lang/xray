@@ -49,13 +49,26 @@ static bool source_default_binding_get(SourceContext *ctx, SourceNode *node,
     XrXirStatus status = xr_xir_compile_default_lookup(&ctx->compile, &module, owner, ordinal, binding);
     return status == XR_XIR_OK || source_fail(ctx, node, status, "parameter default lookup failed");
 }
+static SourceName *source_overridden_method(SourceContext *, uint32_t);
+static bool source_nominal_declaration_imported(SourceContext *, SourceNode *, uint32_t, const char *, const char *);
+/* The method whose declaration has the default arguments. An override has none
+ * of its own, so a call does the same through every type of its receiver. */
+static uint32_t source_default_declarer(SourceContext *ctx, uint32_t function) {
+    while (ctx->identities[function].promises & XR_XIR_FUNCTION_OVERRIDE) {
+        const SourceName *base = source_overridden_method(ctx, function);
+        if (!base) break;
+        function = base->index;
+    }
+    return function;
+}
 static bool source_argument_arity(SourceContext *ctx, SourceNode *node, uint32_t index, uint32_t supplied) {
     uint32_t count = ctx->functions[index].parameter_count;
     if (ctx->identities[index].promises & XR_XIR_FUNCTION_REST) --count;
     if (supplied > count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0355: too many call arguments");
+    const uint32_t declarer = supplied < count ? source_default_declarer(ctx, index) : index;
     for (uint32_t p = supplied; p < count; ++p) {
         const XrXirDefaultBinding *binding = NULL;
-        if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_default_binding_get(ctx, node, index, p, &binding)) return false;
+        if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_default_binding_get(ctx, node, declarer, p, &binding)) return false;
         if (!binding) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0355: missing required call argument");
     }
     return true;
@@ -63,9 +76,13 @@ static bool source_argument_arity(SourceContext *ctx, SourceNode *node, uint32_t
 static bool source_argument_default(SourceContext *ctx, SourceNode *node, uint32_t index, uint32_t parameter,
     SourceSubstitution *substitution, SourceValue *value) {
     const XrXirDefaultBinding *binding = NULL;
-    if (!source_default_binding_get(ctx, node, index, parameter, &binding)) return false;
+    const uint32_t declarer = source_default_declarer(ctx, index);
+    if (declarer != index && !source_nominal_declaration_imported(ctx, node, ctx->identities[declarer].nominal_owner - 1,
+            "omitting this argument requires importing the module that declares its default",
+            "the default of this argument belongs to a method of a type that is not exported")) return false;
+    if (!source_default_binding_get(ctx, node, declarer, parameter, &binding)) return false;
     if (!binding) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "parameter default binding is missing");
-    XrXirInstruction op = {XR_XIR_CALL_DEFAULT, XR_XIR_UNIT, {0}, {index, parameter}, 0, {0}};
+    XrXirInstruction op = {XR_XIR_CALL_DEFAULT, XR_XIR_UNIT, {0}, {declarer, parameter}, 0, {0}};
     return ((ctx)->diagnostic.status == XR_XIR_OK) &&
         source_substitute(ctx, substitution, ctx->functions[index].parameters[parameter], 0, &op.type) &&
         source_type_arguments(ctx, node, substitution->types, substitution->count, &op) && source_recipe_record(ctx, op, value);
