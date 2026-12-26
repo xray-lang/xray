@@ -352,6 +352,7 @@ typedef struct SourceFunction {
     SourceOptionalScope *optional_scope;
     SourceTryRegion *active_try,*try_regions;
     bool infer_errors, infer_initializer;
+    bool initializer_open; /* It runs a generated body whose errors were still open. */
     uint32_t unsafe_depth;
     SourceInitializerState initializer_state;
     XrXirType initializer_seed, initializer_bound;

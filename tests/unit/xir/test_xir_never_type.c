@@ -556,7 +556,7 @@ static void check_imported_default_bound(const XrXirArtifact *artifact,bool wide
         const XrXirFunction *helper=&module->functions[binding->function];
         CHECK(helper->result==XR_XIR_I64 && helper->error_type==(wide?XR_XIR_ERROR:XR_XIR_NEVER));
         for (uint32_t i=0;i<helper->instruction_count;++i)
-            if (helper->instructions[i].op==XR_XIR_CALL) {
+            if (helper->instructions[i].op==(wide?XR_XIR_INVOKE:XR_XIR_CALL)) {
                 CHECK(helper->instructions[i].immediate==callee);
                 found=true;
             }

@@ -1,0 +1,57 @@
+// A default value that throws is an error of the call that leaves the argument
+// out, and a call that gives the argument does not run it.
+enum Missing { Name }
+
+var asked = 0
+fn ask(found: bool) throws(Missing) -> i64 {
+    asked += 1
+    if (!found) { throw Missing.Name }
+    return asked
+}
+
+fn plain(n: i64 = ask(false)) -> i64 { return n }
+fn two(n: i64 = ask(true), m: i64 = ask(false)) -> string { return "${n} ${m}" }
+
+class Reader {
+    base: i64
+    init(base: i64 = ask(true)) { this.base = base }
+    read(n: i64 = ask(false)) -> i64 { return this.base + n }
+}
+
+fn handsOn() throws(Missing) -> i64 { return plain() + 1 }
+fn handsOnSecond() throws(Missing) -> string { return two() }
+fn handsOnMethod(reader: Reader) throws(Missing) -> i64 { return reader.read() }
+fn handsOnUnion() throws(Error) -> i64 { return plain() }
+fn makes() throws(Missing) -> i64 { return Reader().base }
+
+print(plain(4))
+print(asked)
+try { print(handsOn()) } catch (e) { print("caught ${e}") }
+try { print(handsOnSecond()) } catch (e) { print("caught ${e}") }
+print(asked)
+const reader = Reader(10)
+try { print(handsOnMethod(reader)) } catch (e) { print("caught ${e}") }
+try { print(handsOnUnion()) } catch (e) { print("caught an error") }
+print(try! makes())
+fn after() throws(Missing) -> i64 {
+    defer { print("left") }
+    return plain()
+}
+try { print(after()) } catch (e) { print("caught ${e}") }
+print(asked)
+
+class Counter { start: i64 = ask(false) }
+struct Pair {
+    left: i64 = ask(true)
+    right: i64 = ask(false)
+}
+fn counter() throws(Missing) -> i64 { return Counter().start }
+fn pair() throws(Missing) -> i64 { return Pair{}.left }
+fn halfPair() throws(Missing) -> i64 { return Pair{right: 1}.left }
+try { print(counter()) } catch (e) { print("caught ${e}") }
+try { print(pair()) } catch (e) { print("caught ${e}") }
+print(try! halfPair())
+try { print(plain()) } catch (e) { print("caught ${e}") }
+const direct = () => plain()
+try { print(direct()) } catch (e) { print("caught ${e}") }
+print(asked)

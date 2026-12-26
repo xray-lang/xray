@@ -1,0 +1,28 @@
+// Defaults that run one another: the errors of each are the errors of all that it
+// runs, however the declarations are ordered.
+enum Missing { Name }
+var depth = 0
+fn more(limit: i64) -> bool { depth += 1
+ return depth < limit }
+fn ask(found: bool) throws(Missing) -> i64 {
+    if (!found) { throw Missing.Name }
+    return 1
+}
+class A { n: i64 = more(4) ? B().m + 10 : 0 }
+class B { m: i64 = more(4) ? A().n + 100 : 1 }
+print(A().n, depth)
+depth = 0
+class C { n: i64 = more(4) ? D().m + 10 : ask(false) }
+class D { m: i64 = more(4) ? C().n + 100 : ask(true) }
+fn c() throws(Missing) -> i64 { return C().n }
+fn d() throws(Missing) -> i64 { return D().m }
+try { print(c(), depth) } catch (e) { print("caught ${e}", depth) }
+depth = 0
+try { print(d(), depth) } catch (e) { print("caught ${e}", depth) }
+struct Inner { v: i64 = ask(false) }
+struct Outer { inner: Inner = Inner{}  k: i64 = 2 }
+fn outer() throws(Missing) -> i64 { return Outer{}.k }
+fn viaDefault(o: Outer = Outer{}) -> i64 { return o.k }
+fn viaDefaultCall() throws(Missing) -> i64 { return viaDefault() }
+try { print(outer()) } catch (e) { print("caught ${e}") }
+try { print(viaDefaultCall()) } catch (e) { print("caught ${e}") }
