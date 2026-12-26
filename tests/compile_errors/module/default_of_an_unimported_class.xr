@@ -1,0 +1,4 @@
+import { OpenChild } from "./lib/open_greeter"
+
+print(OpenChild().greet("given"))
+print(OpenChild().greet())

@@ -164,6 +164,7 @@ typedef struct XrXirTypedSignatureInput {
     XrXirTypedBodyOrigin origin;
     XrXirTypedCallFamily family;
     uint32_t function,count,receiver_count,parameter_offset,interface_declaration,interface_member,callee_value;
+    uint32_t declarer; /* the method that an override goes back to, plus one: its declaration has the default arguments */
     bool runs_member; /* the first argument of the function is the receiver of a built-in type */
     XrXirType callable,receiver_type;
     const XrXirType *native_parameters;

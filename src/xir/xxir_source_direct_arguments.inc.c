@@ -121,6 +121,7 @@ static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
         .fixed_arguments=request->fixed_generic_values,
         .json_path_root=request->json_path_root};
     plan.declaration.function=index;
+    if (identity->promises & XR_XIR_FUNCTION_OVERRIDE) plan.declaration.declarer=source_default_declarer(ctx,index)+1;
     plan.declaration.runs_member=request->runs_member;
     plan.caller_coordinates=expectation;
     if(identity->promises&XR_XIR_FUNCTION_REST) {

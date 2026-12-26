@@ -1,0 +1,4 @@
+import { Open } from "./greeter"
+export class OpenChild extends Open {
+    override greet(name: string) -> string { return "child ${name}" }
+}
