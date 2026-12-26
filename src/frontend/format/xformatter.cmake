@@ -5,6 +5,7 @@ add_library(xray_frontend_format STATIC
     ${CMAKE_CURRENT_LIST_DIR}/xfmt_stmt.c
     ${CMAKE_CURRENT_LIST_DIR}/xfmt_decl.c
     ${CMAKE_CURRENT_LIST_DIR}/xfmt_type.c
+    ${CMAKE_CURRENT_LIST_DIR}/xfmt_tokens.c
     ${CMAKE_CURRENT_LIST_DIR}/xfmt_comments.c
     ${CMAKE_CURRENT_LIST_DIR}/xfmt_literal.c)
 target_link_libraries(xray_frontend_format PUBLIC xray_compiler_parser)

@@ -16,12 +16,13 @@
 #include <string.h>
 
 static int refused_line;
+static XrFmtStatus refusal;
 static XrFmtStatus format_or_refuse(XrCompileState *state, AstNode *ast, const XrFmtConfig *config,
     XrFmtOutput *output) {
     if (!refused_line) return xr_compile_format_ast(state, ast, config, output);
     output->refused_line = refused_line;
     refused_line = 0;    /* the next file formats */
-    return XR_FMT_COMMENTS_DIFFER;
+    return refusal;
 }
 #define xr_compile_format_ast format_or_refuse
 #include "app/cli/xcmd_fmt.c"
@@ -51,12 +52,16 @@ static int format_files(const char **paths, int count) {
 int main(void) {
     static const char first[] = "print( 1 ) // one\n", second[] = "print( 2 ) // two\n";
     const char *paths[] = {"comment_guard_first.xr", "comment_guard_second.xr"};
-    write_file(paths[0], first);
-    write_file(paths[1], second);
-    refused_line = 1;
-    CHECK(format_files(paths, 2) == XR_CLI_EXIT_FAIL);
-    check_file(paths[0], first);
-    check_file(paths[1], "print(2)  // two\n");
+    static const XrFmtStatus refusals[] = {XR_FMT_COMMENTS_DIFFER, XR_FMT_CODE_DIFFERS};
+    for (int i = 0; i < 2; ++i) {
+        write_file(paths[0], first);
+        write_file(paths[1], second);
+        refused_line = 1;
+        refusal = refusals[i];
+        CHECK(format_files(paths, 2) == XR_CLI_EXIT_FAIL);
+        check_file(paths[0], first);
+        check_file(paths[1], "print(2)  // two\n");
+    }
     CHECK(format_files(paths, 2) == XR_CLI_EXIT_OK);
     check_file(paths[0], "print(1)  // one\n");
     CHECK(!remove(paths[0]) && !remove(paths[1]));

@@ -455,7 +455,7 @@ static void xr_parse_reject_postfix_param_mode(Parser *parser) {
 
 typedef struct XrFunctionTypePrefix {
     XrCallableRootSyntax root;
-    bool nosuspend, repeated;
+    bool nosuspend, nosuspend_first, repeated;
 } XrFunctionTypePrefix;
 
 /* Keep names available as ordinary type references unless they qualify fn. */
@@ -469,6 +469,7 @@ static bool xr_parse_function_type_prefix(Parser *parser, XrFunctionTypePrefix *
         if (xr_parser_check_name(parser, "nosuspend")) {
             prefix->repeated |= prefix->nosuspend;
             prefix->nosuspend = true;
+            prefix->nosuspend_first = prefix->root == XR_CALLABLE_ROOT_OMITTED;
         } else {
             XrCallableRootSyntax root = xr_parser_check_name(parser, "main") ? XR_CALLABLE_ROOT_MAIN :
                 xr_parser_check_name(parser, "sendable") ? XR_CALLABLE_ROOT_SENDABLE :
@@ -700,6 +701,17 @@ XR_FUNC XrParamNode *xr_parse_parameter_at(Parser *parser, uint32_t flags, int p
 XR_FUNC XrParamNode *xr_parse_parameter(Parser *parser, uint32_t flags) {
     if (!xr_parser_healthy(parser)) return NULL;
     return xr_parse_parameter_at(parser, flags, -1);
+}
+
+/* `result` is what `name` stands for. Keep the name when it is an alias, so
+ * that the type can be written again as the source has it. */
+static XrTypeRef *keep_alias_name(Parser *parser, XrTypeRef *result, const char *name,
+                                  XrTypeRef **args, int arg_count) {
+    if (!xr_parser_healthy(parser) || !result) return NULL;
+    if (result->name && !xr_parser_compare_string(parser, result->name, name)) return result;
+    result->written = arg_count ? xr_tref_generic(parser->compiler_session, name, args, arg_count)
+                                : xr_tref_named(parser->compiler_session, name);
+    return xr_parser_healthy(parser) ? result : NULL;
 }
 
 /* ---- Base type (no trailing ? or |) ---- */
@@ -965,6 +977,7 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
         if (result) {
             result->throws_clause = throws_clause;
             result->requires_nosuspend = prefix.nosuspend;
+            result->nosuspend_first = prefix.nosuspend_first;
             result->callable_root = prefix.root;
             result->function_rest = function_rest;
         }
@@ -1081,9 +1094,8 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
          * (a trailing comma) is the 1-tuple. This mirrors the expression side
          * and spec 2.7. */
         if (count == 1 && !saw_comma) {
-            XrTypeRef *grouped = elems[0];
-
-            return grouped;
+            ++elems[0]->groups;
+            return elems[0];
         }
         if (count == 0) {
 
@@ -1203,15 +1215,17 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
             if (!xr_parser_healthy(parser)) return NULL;
             if (result && result->name && xr_parser_compare_string(parser, result->name, temp_name) == 0)
                 result->name_span = (XrTypeNameSpan) {selected_token.line, selected_token.column, selected_token.length};
-            return xr_parser_healthy(parser) ? result : NULL;
+            return keep_alias_name(parser, result, temp_name, type_args, type_arg_count);
         }
 
         /* Check parser's type scope for aliases and generic params */
         if (parser->type_scope) {
             XrTypeAlias *alias = xr_type_scope_lookup(parser->type_scope, temp_name);
             if (!xr_parser_healthy(parser)) return NULL;
-            if (alias)
-                return expand_type_alias(parser, alias, name_token, NULL, 0);
+            if (alias) {
+                XrTypeRef *result = expand_type_alias(parser, alias, name_token, NULL, 0);
+                return keep_alias_name(parser, result, temp_name, NULL, 0);
+            }
         }
 
         /* Plain named type (class, enum, prelude — resolved in analyzer) */
@@ -1381,17 +1395,19 @@ XrGenericParam **xr_parse_generic_params(Parser *parser, int *out_count) {
     return params;
 }
 
-void xr_parse_where_clause(Parser *parser, XrGenericParam **params, int param_count) {
-    if (!xr_parser_healthy(parser)) return;
+XrWhereClause xr_parse_where_clause(Parser *parser, XrGenericParam **params, int param_count) {
+    XrWhereClause clause = {0};
+    int capacity = 0;
+    if (!xr_parser_healthy(parser)) return clause;
     XR_DCHECK(parser != NULL, "xr_parse_where_clause: NULL parser");
 
     if (!xr_parser_match(parser, TK_WHERE))
-        return;
+        return clause;
 
     if (param_count <= 0) {
         do {
             xr_parser_error(parser, "'where' requires type parameters to constrain");
-            if (!xr_parser_healthy(parser)) return;
+            if (!xr_parser_healthy(parser)) return clause;
         } while (0);
         /* Still parse the clause so the rest of the declaration stays in sync. */
     }
@@ -1399,7 +1415,7 @@ void xr_parse_where_clause(Parser *parser, XrGenericParam **params, int param_co
     do {
         do {
             xr_parser_consume(parser, TK_NAME, "expected type parameter name after 'where'");
-            if (!xr_parser_healthy(parser)) return;
+            if (!xr_parser_healthy(parser)) return clause;
         } while (0);
         Token subject = parser->previous;
 
@@ -1408,7 +1424,7 @@ void xr_parse_where_clause(Parser *parser, XrGenericParam **params, int param_co
             if (params[i] && params[i]->name &&
                 xr_parser_compare_string_n(parser, params[i]->name, subject.start, (size_t) subject.length) == 0 &&
                 xr_parser_read_byte(parser, params[i]->name + subject.length) == '\0') {
-                if (!xr_parser_healthy(parser)) return;
+                if (!xr_parser_healthy(parser)) return clause;
                 target = params[i];
                 break;
             }
@@ -1419,17 +1435,17 @@ void xr_parse_where_clause(Parser *parser, XrGenericParam **params, int param_co
                      subject.length, subject.start);
             do {
                 xr_parser_error(parser, msg);
-                if (!xr_parser_healthy(parser)) return;
+                if (!xr_parser_healthy(parser)) return clause;
             } while (0);
         }
 
         do {
             xr_parser_consume(parser, TK_COLON, "expected ':' after type parameter in 'where'");
-            if (!xr_parser_healthy(parser)) return;
+            if (!xr_parser_healthy(parser)) return clause;
         } while (0);
         int added_count = 0;
         XrTypeRef **added = xr_parse_constraint_list(parser, &added_count);
-        if (!xr_parser_healthy(parser)) return;
+        if (!xr_parser_healthy(parser)) return clause;
         if (!target || added_count <= 0)
             continue;
 
@@ -1439,27 +1455,27 @@ void xr_parse_where_clause(Parser *parser, XrGenericParam **params, int param_co
         if (target->constraint_count < 0 || added_count > INT_MAX - target->constraint_count) {
             do {
                 xr_parser_error(parser, "where constraint count exceeds parser limits");
-                if (!xr_parser_healthy(parser)) return;
+                if (!xr_parser_healthy(parser)) return clause;
             } while (0);
-            return;
+            return clause;
         }
         int merged_count = target->constraint_count + added_count;
         if ((size_t)merged_count > SIZE_MAX / sizeof(XrTypeRef *)) {
             do {
                 xr_parser_error(parser, "where constraint storage exceeds parser limits");
-                if (!xr_parser_healthy(parser)) return;
+                if (!xr_parser_healthy(parser)) return clause;
             } while (0);
-            return;
+            return clause;
         }
         XrTypeRef **merged = (XrTypeRef **) ast_alloc_array(
             parser->compiler_session, sizeof(XrTypeRef *), (size_t) merged_count);
-        if (!xr_parser_healthy(parser)) return;
+        if (!xr_parser_healthy(parser)) return clause;
         if (!merged) {
             do {
                 xr_parser_error(parser, "where constraint allocation failed");
-                if (!xr_parser_healthy(parser)) return;
+                if (!xr_parser_healthy(parser)) return clause;
             } while (0);
-            return;
+            return clause;
         }
         for (int i = 0; xr_parser_healthy(parser) && (i < target->constraint_count); i++)
             merged[i] = target->constraints[i];
@@ -1467,8 +1483,14 @@ void xr_parse_where_clause(Parser *parser, XrGenericParam **params, int param_co
             merged[target->constraint_count + i] = added[i];
         target->constraints = merged;
         target->constraint_count = merged_count;
+        target->where_count += added_count;
 
+        XrGenericParam *item = ast_alloc(parser->compiler_session, sizeof(*item));
+        if (!xr_parser_healthy(parser)) return clause;
+        *item = (XrGenericParam) {.name = target->name, .constraints = added, .constraint_count = added_count};
+        XR_PARSE_PUSH(parser, clause.items, clause.count, capacity, item);
     } while (xr_parser_healthy(parser) && xr_parser_match(parser, TK_COMMA));
+    return clause;
 }
 XrGenericParam **xr_parse_method_conditions(Parser *parser, int *out_count) {
     if (!xr_parser_healthy(parser)) return NULL;

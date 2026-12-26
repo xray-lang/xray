@@ -107,7 +107,8 @@ XR_FUNC void xfmt_emit_throws_clause(XrFmtContext *ctx, const XrThrowsClause *cl
 }
 XR_FUNC void xfmt_emit_type(XrFmtContext *ctx, XrTypeRef *type) {
     if (!xfmt_healthy(ctx) || !type) return;
-    xr_compile_tref_write(ctx->state, type, &(XrTypeRefSink) {ctx, type_text, type_length});
+    xr_compile_tref_write(ctx->state, type, &(XrTypeRefSink) {
+        .user = ctx, .text = type_text, .length = type_length, .as_written = true});
 }
 XR_FUNC void xfmt_emit_param_annotation(XrFmtContext *ctx, XrParamMode mode, XrTypeRef *tref) {
     if (!xfmt_healthy(ctx)) return;
@@ -121,6 +122,21 @@ XR_FUNC void xfmt_emit_param_annotation(XrFmtContext *ctx, XrParamMode mode, XrT
     xfmt_emit_type(ctx, tref);
 }
 
+static void emit_constraints(XrFmtContext *ctx, const XrGenericParam *param, int count) {
+    for (int i = 0; xfmt_healthy(ctx) && i < count; i++) {
+        xfmt_write_str(ctx, i > 0 ? " & " : ": ");
+        xfmt_emit_type(ctx, param->constraints[i]);
+    }
+}
+
+XR_FUNC void xfmt_emit_where(XrFmtContext *ctx, XrGenericParam *const *items, int count) {
+    for (int i = 0; xfmt_healthy(ctx) && i < count; ++i) {
+        xfmt_write_str(ctx, i ? ", " : " where ");
+        xfmt_write_str(ctx, items[i]->name);
+        emit_constraints(ctx, items[i], items[i]->constraint_count);
+    }
+}
+
 // Format generic type parameters <T, U: A & B & ...>
 XR_FUNC void xfmt_emit_generic_params(XrFmtContext *ctx, XrGenericParam **params, int count) {
     if (!xfmt_healthy(ctx)) return;
@@ -132,14 +148,7 @@ XR_FUNC void xfmt_emit_generic_params(XrFmtContext *ctx, XrGenericParam **params
         if (i > 0)
             xfmt_write_str(ctx, ", ");
         xfmt_write_str(ctx, params[i]->name);
-        if (params[i]->constraint_count > 0 && params[i]->constraints) {
-            xfmt_write_str(ctx, ": ");
-            for (int j = 0; xfmt_healthy(ctx) && (j < params[i]->constraint_count); j++) {
-                if (j > 0)
-                    xfmt_write_str(ctx, " & ");
-                xfmt_emit_type(ctx, params[i]->constraints[j]);
-            }
-        }
+        emit_constraints(ctx, params[i], params[i]->constraint_count - params[i]->where_count);
     }
     xfmt_write_char(ctx, '>');
 }
@@ -203,7 +212,7 @@ XR_FUNC void xfmt_emit_pattern(XrFmtContext *ctx, XrDestructurePattern *pattern)
             break;
 
         case PATTERN_SKIP:
-            xfmt_write_char(ctx, '_');
+            if (!pattern->is_hole) xfmt_write_char(ctx, '_');
             break;
     }
 }

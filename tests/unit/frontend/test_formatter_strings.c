@@ -14,9 +14,9 @@
  *   containing a literal `"`, `\`, newline, or control byte became a
  *   syntax error, and backtick templates simply do not lex any more.
  *
- *   xfmt_literal.c now re-escapes payloads properly. The AST retains
- *   escape mode and source form, so the formatter preserves raw and
- *   block semantics while choosing a safe variable-length fence.
+ *   xfmt_literal.c now writes the text that the source has. Only the
+ *   lines of a block move to the new indentation, behind the smallest
+ *   number of quotes that is safe for its lines.
  *
  *   This test pins the round-trip property:
  *
@@ -34,9 +34,9 @@
  *
  *   The test uses ONLY the public formatter / parser APIs already
  *   exercised by test_formatter_comments.c, so a regression in any
- *   of (lexer escape parsing / parser literal lowering / formatter
- *   re-escape table / template-part splitting) shows up here as a
- *   round-trip mismatch.
+ *   of (lexer escape parsing / parser literal lowering / the order in
+ *   which the formatter takes the literals / template-part splitting)
+ *   shows up here as a round-trip mismatch.
  */
 
 #include "../test_framework.h"
@@ -144,8 +144,7 @@ static char *build_raw_let(const char *payload) {
 TEST(regular_string_round_trip_basic) {
     // Each row: a regular string source, with no parser-rejected
     // bytes in its payload. Round-trip must be a fixed point AND
-    // contain a `"`-quoted form (never reverts to raw-string form
-    // since raw lexeme is dropped at parse time).
+    // contain a `"`-quoted form (never reverts to raw-string form).
     static const char *kSources[] = {
         "var s = \"hello\";\n",
         "var s = \"with space\";\n",
@@ -166,9 +165,8 @@ TEST(regular_string_round_trip_basic) {
         char *out = assert_round_trip(kSources[i], "regular_basic");
         ASSERT_NOT_NULL(out);
         // The payload appears between the FIRST two `"` of the output.
-        // We do not pin its exact form (escape table can evolve), only
-        // that the output uses double quotes -- never backticks and
-        // never raw-string `r"`.
+        // Another test pins its exact form. This one requires double
+        // quotes -- never backticks and never raw-string `r"`.
         ASSERT_FALSE(strstr(out, "`") != NULL);
         ASSERT_FALSE(strstr(out, " r\"") != NULL);
         xr_compile_resources_free(out);
@@ -434,20 +432,52 @@ TEST(decimal_spelling_round_trip) {
     xr_compile_resources_free(out);
 }
 
-TEST(formatter_preserves_binary_ast_payload) {
-    AstNode literal={0}; literal.type=AST_LITERAL_STRING;
-    literal.as.literal.kind=LITERAL_KIND_STRING;
-    literal.as.literal.raw_value.string_val="a\0b";
-    literal.as.literal.string_length=3;
-    literal.as.literal.escape_mode=XR_LITERAL_ESCAPED;
-    literal.as.literal.source_form=XR_LITERAL_INLINE;
-    AstNode statement = {0};
+TEST(literals_keep_the_text_of_the_source) {
+    static const char *kLiterals[] = {
+        /* integers */
+        "0xFF", "0Xff", "0x0F_F0", "0b1010", "0o17", "007", "1_000_000", "18446744073709551615",
+        "0xFFFF_FFFF_FFFF_FFFF", "100n", "0xFFn",
+        /* decimals */
+        "0.50", "1E5", "1e+5", "1_234.5_678e-0_2",
+        /* runes */
+        "'\\u{1F600}'", "'\\u{41}'", "'\\n'", "'\\0'", "'\\''", "'\"'", "'\xC3\xA9'",
+        /* strings */
+        "\"a\\x41\\u{1F600}\\tb\"", "\"a\\0b\\x00c\"", "\"\\u{e9}\xC3\xA9\"", "\"a\tb\"", "\"it's \\\"q\\\"\"",
+        "\"$a \\$ \\${b}\"", "r\"\\x41 ${a}\"", "r\"C:\\\"", "b\"\\x00\\xFF\"", "br\"\\n\"", "c\"a\\x41\"",
+        "cr\"\\x41\"", "re\"(?i)\\d+/${a}\"",
+        /* interpolations */
+        "\"${a}\"", "\"\\x41${a}\\u{41}${b}\\t\"", "\"${}a${}\"", "\"${f(\"\\x41${0x1}\", 0x2)}\\x42\"",
+        "\"${match (a) { 0x1 => '\\u{41}', _ => 'b' }}\"",
+    };
+    for (size_t i = 0; i < sizeof(kLiterals) / sizeof(kLiterals[0]); i++) {
+        char source[256];
+        snprintf(source, sizeof(source), "var s = %s\nf(0x1, s)\n", kLiterals[i]);
+        char *out = assert_round_trip(source, "source_text");
+        ASSERT_NOT_NULL(out);
+        if (strstr(kLiterals[i], "match")) {
+            ASSERT_TRUE(strstr(out, "0x1 => '\\u{41}'") != NULL);
+        } else {
+            ASSERT_STR_EQ(out, source);
+        }
+        xr_compile_resources_free(out);
+    }
+}
+
+/* A tree without a text has no spelling to keep. */
+TEST(literal_without_source_is_an_error) {
+    AstNode literal = {0}, statement = {0};
+    literal.type = AST_LITERAL_STRING;
+    literal.as.literal.kind = LITERAL_KIND_STRING;
+    literal.as.literal.raw_value.string_val = "a";
+    literal.as.literal.string_length = 1;
     statement.type = AST_EXPR_STMT;
     statement.as.expr_stmt = &literal;
-    char *formatted=fixture_format(&statement, NULL);
-    ASSERT_NOT_NULL(formatted);
-    ASSERT_STR_EQ(formatted,"\"a\\0b\"\n");
-    xr_compile_resources_free(formatted);
+    XrFmtOutput output = {0};
+    ASSERT_EQ_INT(xr_compile_format_ast(xr_compile_session_compile_state(g_session), &statement, NULL, &output),
+                  XR_FMT_BAD_ARGUMENT);
+    ASSERT_TRUE(output.text == NULL);
+    teardown();    /* the session keeps the error */
+    setup();
 }
 
 TEST_MAIN_BEGIN()
@@ -455,7 +485,8 @@ setup();
 RUN_TEST_SUITE("string / template round-trip");
 RUN_TEST(regular_string_round_trip_basic);
 RUN_TEST(decimal_spelling_round_trip);
-RUN_TEST(formatter_preserves_binary_ast_payload);
+RUN_TEST(literals_keep_the_text_of_the_source);
+RUN_TEST(literal_without_source_is_an_error);
 RUN_TEST(raw_string_form_is_preserved);
 RUN_TEST(template_string_round_trip);
 RUN_TEST(idempotence_after_two_passes);

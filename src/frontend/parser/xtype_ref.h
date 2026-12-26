@@ -80,6 +80,8 @@ typedef struct XrTypeRef {
     bool function_rest;               /* FUNCTION: final READ element type */
     bool parameter_escaping;           /* Explicit qualifier on a parameter type occurrence. */
     bool requires_nosuspend;           /* FUNCTION: explicit source type qualifier */
+    bool nosuspend_first;              /* FUNCTION: written before the execution bound */
+    uint16_t groups;                   /* Parentheses that the source wrote around the type. */
     XrCallableRootSyntax callable_root; /* FUNCTION: explicit root execution bound */
     XrThrowsClause throws_clause;      /* FUNCTION: explicit source error clause */
     int fixed_length;                  /* FIXED_ARRAY: literal length if known, 0 otherwise */
@@ -95,6 +97,9 @@ typedef struct XrTypeRef {
     /* Exact final name token, including qualified spellings with whitespace.
      * Synthesized and alias-expanded references have no source token. */
     XrTypeNameSpan name_span;
+    /* The alias and its arguments where the source names one and the other
+     * fields hold what it stands for; NULL elsewhere. */
+    struct XrTypeRef *written;
 } XrTypeRef;
 
 /* ========== Arena Constructors ========================================
@@ -193,6 +198,7 @@ typedef struct XrTypeRefSink {
     void *user;
     void (*text)(void *user, const char *bytes, size_t length);
     void (*length)(void *user, struct AstNode *expression);
+    bool as_written;    /* aliases, parentheses and word order as in the source */
 } XrTypeRefSink;
 
 /* Write the source spelling of a type. Stops early when the state fails. */

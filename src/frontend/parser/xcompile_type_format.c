@@ -16,6 +16,7 @@ typedef struct TypeWriter {
 } TypeWriter;
 
 static void put_type(const TypeWriter *w, const XrTypeRef *t);
+static void put_base(const TypeWriter *w, const XrTypeRef *t);
 
 static bool healthy(const TypeWriter *w) {
     return xr_compile_state_status(w->state) == XR_COMPILE_RESOURCE_OK;
@@ -35,14 +36,19 @@ static void put_types(const TypeWriter *w, XrTypeRef *const *types, int count) {
     }
 }
 
+/* A type whose place needs parentheses, unless the source brings its own. */
+static void put_grouped(const TypeWriter *w, const XrTypeRef *t, bool grouped) {
+    if (t && w->sink->as_written && (t->groups || t->written)) grouped = false;
+    if (grouped) put(w, "(");
+    put_type(w, t);
+    if (grouped) put(w, ")");
+}
+
 /* Without parentheses the result type of a function takes the rest of the union. */
 static void put_union(const TypeWriter *w, XrTypeRef *const *types, int count) {
     for (int i = 0; i < count && healthy(w); ++i) {
-        bool grouped = types[i] && types[i]->kind == XR_TREF_FUNCTION;
         if (i > 0) put(w, " | ");
-        if (grouped) put(w, "(");
-        put_type(w, types[i]);
-        if (grouped) put(w, ")");
+        put_grouped(w, types[i], types[i] && types[i]->kind == XR_TREF_FUNCTION);
     }
 }
 
@@ -59,11 +65,13 @@ static void put_borrow_origins(const TypeWriter *w, const XrTypeRef *t) {
 }
 
 static void put_function(const TypeWriter *w, const XrTypeRef *t) {
+    bool nosuspend_first = w->sink->as_written && t->nosuspend_first;
     if (t->parameter_escaping) put(w, "escaping ");
+    if (nosuspend_first) put(w, "nosuspend ");
     if (t->callable_root == XR_CALLABLE_ROOT_MAIN) put(w, "main ");
     if (t->callable_root == XR_CALLABLE_ROOT_SENDABLE) put(w, "sendable ");
     if (t->callable_root == XR_CALLABLE_ROOT_PINNED) put(w, "pinned ");
-    if (t->requires_nosuspend) put(w, "nosuspend ");
+    if (t->requires_nosuspend && !nosuspend_first) put(w, "nosuspend ");
     put(w, "fn(");
     int count = t->nchildren > 0 ? t->nchildren - 1 : 0;
     for (int i = 0; i < count && healthy(w); ++i) {
@@ -119,6 +127,13 @@ static void put_type(const TypeWriter *w, const XrTypeRef *t) {
         put(w, "?");
         return;
     }
+    int groups = w->sink->as_written ? t->groups : 0;
+    for (int i = 0; i < groups; ++i) put(w, "(");
+    put_base(w, w->sink->as_written && t->written ? t->written : t);
+    for (int i = 0; i < groups; ++i) put(w, ")");
+}
+
+static void put_base(const TypeWriter *w, const XrTypeRef *t) {
     switch ((XrTypeRefKind) t->kind) {
         case XR_TREF_SCALAR: {
             const char *name = xr_scalar_rep_name(t->scalar_rep);
@@ -141,10 +156,8 @@ static void put_type(const TypeWriter *w, const XrTypeRef *t) {
             break;
         case XR_TREF_OPTIONAL: {
             const XrTypeRef *inner = t->children[0];
-            bool grouped = inner && (inner->kind == XR_TREF_FUNCTION || inner->kind == XR_TREF_UNION);
-            if (grouped) put(w, "(");
-            put_type(w, inner);
-            put(w, grouped ? ")?" : "?");
+            put_grouped(w, inner, inner && (inner->kind == XR_TREF_FUNCTION || inner->kind == XR_TREF_UNION));
+            put(w, "?");
             break;
         }
         case XR_TREF_UNION: put_union(w, t->children, t->nchildren); break;
@@ -184,7 +197,7 @@ XR_FUNC int xr_compile_tref_to_string_buf(XrCompileState *state, const XrTypeRef
         return -1;
     }
     TextBuffer buffer = {buf, 0, cap};
-    xr_compile_tref_write(state, t, &(XrTypeRefSink) {&buffer, buffer_text, NULL});
+    xr_compile_tref_write(state, t, &(XrTypeRefSink) {.user = &buffer, .text = buffer_text});
     buf[buffer.length] = '\0';
     return buffer.length;
 }

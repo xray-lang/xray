@@ -9,16 +9,12 @@
  *
  * KEY CONCEPT:
  *   xfmt_emit_expression() is the single dispatch entry that other
- *   formatter modules (stmt, decl) call into. Literal strings and
- *   template strings delegate to xfmt_literal.c so re-escaping stays
- *   in one place.
+ *   formatter modules (stmt, decl) call into. xfmt_literal.c writes
+ *   the literals, with the text that the source has.
  */
 
 #include "xfmt_internal.h"
 #include "xfmt_literal.h"
-#include "../../base/xmalloc.h"
-#include "../../base/xutf8.h"
-#include <string.h>
 
 // ----------------------------------------------------------------------------
 // Leaf-shaped expressions
@@ -29,75 +25,16 @@ static void fmt_literal(XrFmtContext *ctx, AstNode *node) {
     xfmt_write_indent(ctx);
 
     switch (node->type) {
+        case AST_LITERAL_STRING:
+            xfmt_emit_string(ctx, node, xfmt_emit_expression);
+            break;
         case AST_LITERAL_INT:
-            if (node->as.literal.int_overflows_i64)
-                xfmt_write_fmt(ctx, "%llu", (unsigned long long) node->as.literal.int_bits);
-            else
-                xfmt_write_fmt(ctx, "%lld", (long long) node->as.literal.raw_value.int_val);
-            break;
         case AST_LITERAL_FLOAT:
-            if (node->as.literal.decimal_text) xfmt_write_str(ctx, node->as.literal.decimal_text);
-            else xfmt_emit_float_literal(ctx, node->as.literal.raw_value.float_val);
-            break;
         case AST_LITERAL_BIGINT:
-            xfmt_write_str(ctx, node->as.literal.raw_value.bigint_val);
-            xfmt_write_char(ctx, 'n');
-            break;
-        case AST_LITERAL_STRING: {
-            xfmt_emit_string_literal(ctx, node);
-            break;
-        }
-        case AST_FIXED_BYTES_LITERAL: {
-            xfmt_emit_fixed_bytes_literal(ctx, node);
-            break;
-        }
-        case AST_LITERAL_RUNE: {
-            uint32_t cp = node->as.literal.raw_value.rune_val;
-            xfmt_write_char(ctx, '\'');
-            switch (cp) {
-                case '\n':
-                    xfmt_write_str(ctx, "\\n");
-                    break;
-                case '\r':
-                    xfmt_write_str(ctx, "\\r");
-                    break;
-                case '\t':
-                    xfmt_write_str(ctx, "\\t");
-                    break;
-                case '\\':
-                    xfmt_write_str(ctx, "\\\\");
-                    break;
-                case '\'':
-                    xfmt_write_str(ctx, "\\'");
-                    break;
-                case '\b':
-                    xfmt_write_str(ctx, "\\b");
-                    break;
-                case '\f':
-                    xfmt_write_str(ctx, "\\f");
-                    break;
-                case '\0':
-                    xfmt_write_str(ctx, "\\0");
-                    break;
-                default: {
-                    if (cp < 0x20) {
-                        xfmt_write_fmt(ctx, "\\u{%X}", cp);
-                    } else {
-                        char buf[XR_UTF8_MAX_BYTES + 1];
-                        int n = xr_utf8_encode(cp, buf);
-                        if (n > 0) {
-                            buf[n] = '\0';
-                            xfmt_write_str(ctx, buf);
-                        }
-                    }
-                    break;
-                }
-            }
-            xfmt_write_char(ctx, '\'');
-            break;
-        }
+        case AST_FIXED_BYTES_LITERAL:
+        case AST_LITERAL_RUNE:
         case AST_LITERAL_REGEX:
-            xfmt_emit_regex_literal(ctx, node);
+            xfmt_emit_literal(ctx);
             break;
         case AST_LITERAL_NULL:
             xfmt_write_str(ctx, "null");
@@ -268,11 +205,8 @@ static void fmt_new_expr(XrFmtContext *ctx, AstNode *node) {
 
 static void fmt_template_string(XrFmtContext *ctx, AstNode *node) {
     if (!xfmt_healthy(ctx)) return;
-    // Backticks were dropped from the lexer; emit a canonical
-    // double-quoted template via xfmt_emit_template_string. The
-    // helper escapes literal parts and `$` to keep round-trip safe.
     xfmt_write_indent(ctx);
-    xfmt_emit_template_string(ctx, node, xfmt_emit_expression);
+    xfmt_emit_string(ctx, node, xfmt_emit_expression);
 }
 
 // Emit `pattern (if (guard))?` for one match arm. Returns the number of
@@ -300,6 +234,13 @@ static int fmt_match_arm_head(XrFmtContext *ctx, MatchArmNode *ma) {
     return width < 0 ? 0 : width;
 }
 
+static void fmt_match_arm_body(XrFmtContext *ctx, MatchArmNode *ma) {
+    if (ma->body->type == AST_BLOCK)
+        xfmt_emit_block(ctx, ma->body);
+    else
+        xfmt_emit_unvalued(ctx, ma->body);
+}
+
 static void fmt_match_expr(XrFmtContext *ctx, AstNode *node) {
     if (!xfmt_healthy(ctx)) return;
     xfmt_write_indent(ctx);
@@ -313,36 +254,32 @@ static void fmt_match_expr(XrFmtContext *ctx, AstNode *node) {
     AstNode **arms = node->as.match_expr.arms;
 
     // Pass 1: when alignment is enabled and there is more than one arm,
-    // dry-run each arm's `pattern (guard)?` head into the output buffer,
-    // measure its on-line width, then truncate the buffer back. Patterns
-    // that emit a newline (e.g. attached leading comments, multi-line
-    // destructure) report width=-1 and are not aligned individually.
+    // write each arm, measure the width of its `pattern (guard)?` head, then
+    // truncate the buffer back. The body is written only because its literals
+    // come before those of the next head. A match inside it is not aligned
+    // here, so nesting does not double the work at every level. Heads with a
+    // line break report width=-1 and are not aligned individually.
     int *widths = NULL;
     int max_width = 0;
-    bool align = ctx->config && ctx->config->align_branch_arrows && arm_count > 1;
+    bool align = !ctx->measuring && ctx->config->align_branch_arrows && arm_count > 1;
     if (align) {
         widths = xfmt_alloc_array(ctx, (size_t)arm_count, sizeof(int));
         if (!widths) return;
     }
     if (align) {
+        XfmtSnapshot before;
+        xfmt_snapshot(ctx, &before);
+        ctx->measuring = true;
         for (int i = 0; xfmt_healthy(ctx) && (i < arm_count); i++) {
             MatchArmNode *ma = &arms[i]->as.match_arm;
-            size_t saved_len = ctx->length;
-            int saved_col = ctx->column;
-            int saved_line_start = ctx->line_start;
-
-            int w = fmt_match_arm_head(ctx, ma);
-            widths[i] = w;
-            if (w > max_width)
-                max_width = w;
-
-            // Rollback. Trivia data is AST-attached and re-emitting it
-            // in pass 2 is deterministic, so this dry-run is idempotent.
-            ctx->length = saved_len;
-            if (xfmt_healthy(ctx)) ctx->output[ctx->length] = '\0';
-            ctx->column = saved_col;
-            ctx->line_start = saved_line_start;
+            widths[i] = fmt_match_arm_head(ctx, ma);
+            if (widths[i] > max_width)
+                max_width = widths[i];
+            fmt_match_arm_body(ctx, ma);
+            xfmt_rollback_text(ctx, &before);
         }
+        xfmt_rollback(ctx, &before);
+        ctx->measuring = false;
     }
 
     // Pass 2: real emission. Pad each arm's head to max_width before
@@ -359,11 +296,7 @@ static void fmt_match_expr(XrFmtContext *ctx, AstNode *node) {
         }
         xfmt_write_str(ctx, " => ");
 
-        if (ma->body->type == AST_BLOCK) {
-            xfmt_emit_block(ctx, ma->body);
-        } else {
-            xfmt_emit_unvalued(ctx, ma->body);
-        }
+        fmt_match_arm_body(ctx, ma);
         xfmt_write_char(ctx, ',');
         xfmt_write_newline(ctx);
     }
@@ -818,10 +751,18 @@ XR_FUNC void xfmt_emit_expression(XrFmtContext *ctx, AstNode *node) {
                 }
                 xfmt_write_str(ctx, " => ");
                 if (is_expr_body) {
-                    bool literal = arrow_expr->type == AST_MAP_LITERAL;
-                    if (literal) xfmt_write_char(ctx, '(');
-                    xfmt_emit_expression(ctx, arrow_expr);
-                    if (literal) xfmt_write_char(ctx, ')');
+                    /* Behind an arrow a brace opens a block. */
+                    bool brace = arrow_expr->type == AST_MAP_LITERAL;
+                    XfmtSnapshot before;
+                    xfmt_snapshot(ctx, &before);
+                    if (!brace) xfmt_emit_expression(ctx, arrow_expr);
+                    brace |= xfmt_healthy(ctx) && ctx->output[before.length] == '{';
+                    if (brace) {
+                        xfmt_rollback(ctx, &before);
+                        xfmt_write_char(ctx, '(');
+                        xfmt_emit_expression(ctx, arrow_expr);
+                        xfmt_write_char(ctx, ')');
+                    }
                 } else {
                     xfmt_emit_block(ctx, fn->body);
                 }
@@ -872,19 +813,18 @@ XR_FUNC void xfmt_emit_expression(XrFmtContext *ctx, AstNode *node) {
             if (go->link_mode == XR_LINK_LINKED)
                 xfmt_write_str(ctx, "linked ");
             xfmt_write_str(ctx, "go");
-            if (go->main_domain || go->pinned || go->background || go->name) {
+            if (go->option_order) {
                 xfmt_write_char(ctx, '(');
-                if (go->main_domain) xfmt_write_str(ctx, "main");
-                if (go->pinned) xfmt_write_str(ctx, "pinned");
-                if (go->background) {
-                    if (go->main_domain || go->pinned) xfmt_write_str(ctx, ", ");
-                    xfmt_write_str(ctx, "background");
-                }
-                if (go->name) {
-                    if (go->main_domain || go->pinned || go->background) xfmt_write_str(ctx, ", ");
-                    xfmt_write_str(ctx, "name: \"");
-                    xfmt_write_str(ctx, go->name);
-                    xfmt_write_char(ctx, '"');
+                XrWordOrder order = go->option_order;
+                for (uint32_t option; (option = xr_word_order_take(&order)) != 0;) {
+                    if (option == XR_GO_OPTION_NAME) {
+                        xfmt_write_str(ctx, "name: ");
+                        xfmt_emit_literal(ctx);
+                    } else {
+                        xfmt_write_str(ctx, option == XR_GO_OPTION_MAIN ? "main" :
+                            option == XR_GO_OPTION_PINNED ? "pinned" : "background");
+                    }
+                    if (order) xfmt_write_str(ctx, ", ");
                 }
                 xfmt_write_str(ctx, ") ");
             } else {
@@ -992,11 +932,10 @@ XR_FUNC void xfmt_emit_expression(XrFmtContext *ctx, AstNode *node) {
                 if (i > 0)
                     xfmt_write_str(ctx, ", ");
                 AstNode *sub = pa->patterns[i];
-                bool shorthand =
-                    sub && sub->type == AST_PATTERN_LITERAL && sub->as.pattern_literal.value &&
-                    sub->as.pattern_literal.value->type == AST_VARIABLE && pa->field_names[i] &&
-                    xfmt_compare(ctx, sub->as.pattern_literal.value->as.variable.name, pa->field_names[i]) ==
-                        0;
+                /* `{ field }` binds the name of the field where it stands. */
+                const AstNode *binding = sub && sub->type == AST_PATTERN_LITERAL ? sub->as.pattern_literal.value : NULL;
+                bool shorthand = binding && binding->type == AST_VARIABLE &&
+                    binding->line == pa->field_name_spans[i].line && binding->column == pa->field_name_spans[i].column;
                 xfmt_write_str(ctx, pa->field_names[i]);
                 if (!shorthand) {
                     xfmt_write_str(ctx, ": ");

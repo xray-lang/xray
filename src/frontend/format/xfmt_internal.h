@@ -12,12 +12,13 @@
  *   It is now split into thematic modules:
  *
  *       xfmt.c         entry / config / init / public API
+ *       xfmt_tokens.c  reads the tokens of a text, compares source and output
  *       xfmt_comments.c  puts the comments of the source into the output
  *       xfmt_type.c    type, generic-args, destructure-pattern, op strings
  *       xfmt_expr.c    expression-shaped AST nodes
  *       xfmt_stmt.c    statement / control-flow / program
  *       xfmt_decl.c    var / func / class / interface / enum / type alias
- *       xfmt_literal.c re-escaping string / template emission
+ *       xfmt_literal.c literals with the text of the source
  *
  *   This header declares the few helpers that need to cross those
  *   translation units. All declarations carry XR_FUNC and use the
@@ -29,6 +30,7 @@
 #define XFMT_INTERNAL_H
 
 #include "xfmt.h"
+#include "xfmt_tokens.h"
 #include "../parser/xast.h"
 #include "../../base/xdefs.h"
 #include "../../shared/xr_param_mode.h"
@@ -42,7 +44,9 @@ typedef struct XrFmtContext {
     const XrFmtConfig *config;
     XrCompileState *state;
     XrFmtStatus local_status;
-    const char *source;    /* text of the program, or NULL when it is not known */
+    XfmtText *source;    /* tokens of the program's text, or NULL when it is not known */
+    int literal_at;      /* the literals before this token of the source are written */
+    bool measuring;      /* the text is written to measure it and removed again */
     int refused_line;
 } XrFmtContext;
 
@@ -50,7 +54,6 @@ XR_FUNC bool xfmt_healthy(const XrFmtContext *ctx);
 XR_FUNC void xfmt_fail(XrFmtContext *ctx, XrCompileResourceStatus status);
 XR_FUNC void *xfmt_alloc_array(XrFmtContext *ctx, size_t count, size_t size);
 XR_FUNC size_t xfmt_length(XrFmtContext *ctx, const char *text);
-XR_FUNC int xfmt_compare(XrFmtContext *ctx, const char *left, const char *right);
 XR_FUNC void xfmt_write_bytes(XrFmtContext *ctx, const char *bytes, size_t length);
 XR_FUNC void xfmt_node(XrFmtContext *ctx, AstNode *node);
 XR_FUNC void xfmt_type(XrFmtContext *ctx, XrTypeRef *type);
@@ -79,11 +82,14 @@ typedef struct XfmtSnapshot {
     int column;
     int line_start;
     int indent_level;
+    int literal_at;
     bool block_literal_closed;
 } XfmtSnapshot;
 
 XR_FUNC void xfmt_snapshot(XrFmtContext *ctx, XfmtSnapshot *snap);
 XR_FUNC void xfmt_rollback(XrFmtContext *ctx, const XfmtSnapshot *snap);
+// Removes the text only, so the literals that were written stay taken.
+XR_FUNC void xfmt_rollback_text(XrFmtContext *ctx, const XfmtSnapshot *snap);
 
 // Returns true if the region written since `snap` contains no newline AND
 // the current column is within max_line_length. Use to decide whether the
@@ -94,11 +100,12 @@ XR_FUNC bool xfmt_fits_on_line(XrFmtContext *ctx, const XfmtSnapshot *snap);
 // Comments (defined in xfmt_comments.c)
 // ---------------------------------------------------------------------------
 
-// The emitters write no comments. This puts every comment of ctx->source into
-// the finished output, or refuses the output when a comment would be missing,
-// repeated, changed or out of order.
-XR_FUNC void xfmt_write_comments(XrFmtContext *ctx);
-XR_FUNC void xfmt_refuse_comments(XrFmtContext *ctx, int line);
+// The emitters write no comments. This compares the finished output with
+// ctx->source and puts every comment of the source into it. The output is
+// refused when code or a comment would be missing, repeated, changed or out of
+// order.
+XR_FUNC void xfmt_write_comments(XrFmtContext *ctx, XrArena *arena);
+XR_FUNC void xfmt_refuse(XrFmtContext *ctx, XrFmtStatus status, int line);
 
 // ---------------------------------------------------------------------------
 // Type / generic / destructure-pattern / operator-string helpers
@@ -111,6 +118,8 @@ XR_FUNC void xfmt_emit_type(XrFmtContext *ctx, XrTypeRef *tref);
 XR_FUNC void xfmt_emit_param_annotation(XrFmtContext *ctx, XrParamMode mode, XrTypeRef *tref);
 XR_FUNC void xfmt_emit_param(XrFmtContext *ctx, const XrParamNode *param);
 XR_FUNC void xfmt_emit_generic_params(XrFmtContext *ctx, XrGenericParam **params, int count);
+/* ` where T: A & B, U: C`, as the source wrote it. */
+XR_FUNC void xfmt_emit_where(XrFmtContext *ctx, XrGenericParam *const *items, int count);
 XR_FUNC void xfmt_emit_generic_args(XrFmtContext *ctx, XrTypeRef **args, int count);
 XR_FUNC void xfmt_emit_pattern(XrFmtContext *ctx, XrDestructurePattern *pattern);
 XR_FUNC const char *xfmt_binary_op(AstNodeType type);
@@ -136,6 +145,9 @@ XR_FUNC void xfmt_emit_binding(XrFmtContext *ctx, const VarDeclNode *decl);
 XR_FUNC void xfmt_emit_var_decl(XrFmtContext *ctx, AstNode *node);
 XR_FUNC void xfmt_emit_destructure_decl(XrFmtContext *ctx, AstNode *node);
 XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node);
+/* Writes the `extern` block of the first statement and returns how many of the
+ * statements it holds. */
+XR_FUNC int xfmt_emit_extern_block(XrFmtContext *ctx, AstNode *const *statements, int count);
 XR_FUNC void xfmt_emit_class_decl(XrFmtContext *ctx, AstNode *node);
 XR_FUNC void xfmt_emit_interface_decl(XrFmtContext *ctx, AstNode *node);
 XR_FUNC void xfmt_emit_enum_decl(XrFmtContext *ctx, AstNode *node);

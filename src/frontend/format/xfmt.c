@@ -62,13 +62,6 @@ XR_FUNC size_t xfmt_length(XrFmtContext *ctx, const char *text) {
     }
     return length;
 }
-XR_FUNC int xfmt_compare(XrFmtContext *ctx, const char *left, const char *right) {
-    if (!xfmt_healthy(ctx)) return 1;
-    for (;;) {
-        unsigned char a = (unsigned char)*left++, b = (unsigned char)*right++;
-        if (a != b || !a) return (a > b) - (a < b);
-    }
-}
 XR_FUNC bool xfmt_ensure_capacity(XrFmtContext *ctx, size_t additional) {
     if (!xfmt_healthy(ctx)) return false;
     if (additional > INT_MAX - 1u || ctx->length > INT_MAX - 1u - additional) {
@@ -132,7 +125,7 @@ XR_FUNC void xfmt_write_str(XrFmtContext *ctx, const char *text) {
     xfmt_write_bytes(ctx, text, length);
 }
 XR_FUNC void xfmt_write_fmt(XrFmtContext *ctx, const char *format, ...) {
-    /* Numeric spelling uses bounded stack scratch; exceeding it is a local
+    /* This uses bounded stack scratch; exceeding it is a local
      * formatter limit and does not poison the shared memory owner. */
     char buffer[1024];
     if (!xfmt_healthy(ctx)) return;
@@ -166,14 +159,18 @@ XR_FUNC void xfmt_write_indent(XrFmtContext *ctx) {
 XR_FUNC void xfmt_write_newline(XrFmtContext *ctx) { xfmt_write_char(ctx, '\n'); }
 XR_FUNC void xfmt_write_space(XrFmtContext *ctx) { xfmt_write_char(ctx, ' '); }
 XR_FUNC void xfmt_snapshot(XrFmtContext *ctx, XfmtSnapshot *snapshot) {
-    *snapshot = (XfmtSnapshot){ctx->length,ctx->column,ctx->line_start,ctx->indent_level,ctx->block_literal_closed};
+    *snapshot = (XfmtSnapshot){ctx->length,ctx->column,ctx->line_start,ctx->indent_level,ctx->literal_at,ctx->block_literal_closed};
 }
-XR_FUNC void xfmt_rollback(XrFmtContext *ctx, const XfmtSnapshot *snapshot) {
+XR_FUNC void xfmt_rollback_text(XrFmtContext *ctx, const XfmtSnapshot *snapshot) {
     if (!xfmt_healthy(ctx)) return;
     ctx->length = snapshot->length;
     ctx->output[ctx->length] = 0;
     ctx->column = snapshot->column; ctx->line_start = snapshot->line_start;
     ctx->indent_level = snapshot->indent_level; ctx->block_literal_closed = snapshot->block_literal_closed;
+}
+XR_FUNC void xfmt_rollback(XrFmtContext *ctx, const XfmtSnapshot *snapshot) {
+    xfmt_rollback_text(ctx, snapshot);
+    if (xfmt_healthy(ctx)) ctx->literal_at = snapshot->literal_at;
 }
 XR_FUNC bool xfmt_fits_on_line(XrFmtContext *ctx, const XfmtSnapshot *snapshot) {
     for (size_t i = snapshot->length; i < ctx->length; ++i) {
@@ -182,9 +179,9 @@ XR_FUNC bool xfmt_fits_on_line(XrFmtContext *ctx, const XfmtSnapshot *snapshot) 
     return xfmt_healthy(ctx) && ctx->column <= ctx->config->max_line_length;
 }
 
-XR_FUNC void xfmt_refuse_comments(XrFmtContext *ctx, int line) {
+XR_FUNC void xfmt_refuse(XrFmtContext *ctx, XrFmtStatus status, int line) {
     if (!xfmt_healthy(ctx)) return;
-    ctx->local_status = XR_FMT_COMMENTS_DIFFER;
+    ctx->local_status = status;
     ctx->refused_line = line;
 }
 XR_FUNC void xfmt_node(XrFmtContext *ctx, AstNode *node) {
@@ -215,19 +212,35 @@ XR_FUNC XrFmtStatus xr_compile_format_ast(XrCompileState *state, AstNode *ast,
         return XR_FMT_BAD_ARGUMENT;
     XrFmtContext ctx = {0};
     ctx.state = state; ctx.config = &ctx.configuration; ctx.line_start = 1;
-    if (ast->type == AST_PROGRAM) ctx.source = ast->as.program.source;
     if (xr_compile_state_copy(state, &ctx.configuration, config ? config : &xfmt_default_config,
         sizeof(ctx.configuration)) != XR_COMPILE_RESOURCE_OK) return fmt_status(state);
     if (ctx.config->indent_size < 0 || ctx.config->max_line_length < 0) return XR_FMT_BAD_ARGUMENT;
+    /* The arena holds the comments of all texts that are read here. */
+    XrArena arena = {0};
+    XrArenaBacking backing;
+    XfmtText source = {0};
+    if (ast->type == AST_PROGRAM) {
+        ctx.source = &source;
+        (void)xr_compiler_arena_state_backing(state, &backing);
+        (void)xr_arena_open(&arena, 32 * 1024, &backing);
+        (void)xr_compiler_arena_capture_status(&arena, state);
+        if (xfmt_healthy(&ctx)) xfmt_read_text(&ctx, &arena, ast->as.program.source, &source);
+    }
     if (xfmt_ensure_capacity(&ctx, 0) && xfmt_healthy(&ctx)) ctx.output[0] = 0;
     xfmt_node(&ctx, ast);
     if (xfmt_healthy(&ctx) && config && config->trailing_newline && ctx.length &&
         ctx.output[ctx.length - 1] != '\n') xfmt_write_char(&ctx, '\n');
-    xfmt_write_comments(&ctx);
+    if (ctx.source) {
+        xfmt_write_comments(&ctx, &arena);
+        xfmt_free_text(&source);
+        xr_arena_destroy(&arena);
+    }
     XrFmtStatus status = ctx.local_status != XR_FMT_OK ? ctx.local_status : fmt_status(state);
     if (status == XR_FMT_OK) *output = (XrFmtOutput){.text = ctx.output, .length = ctx.length};
-    else xr_compile_state_free(ctx.output);
-    if (status == XR_FMT_COMMENTS_DIFFER) output->refused_line = ctx.refused_line;
+    else {
+        xr_compile_state_free(ctx.output);
+        output->refused_line = ctx.refused_line;
+    }
     return status;
 }
 XR_FUNC void xr_compile_format_output_free(XrFmtOutput *output) {

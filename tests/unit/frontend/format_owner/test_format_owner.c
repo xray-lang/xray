@@ -241,8 +241,9 @@ static void scratch_local_limit(void) {
     puts("scratch 1023 accepted/1024 local limit PASS");
 }
 
-/* What the check says of `result` as the formatted text of `text`. */
-static XrFmtStatus check_comments(const char *text, const char *plain, const char *result, int *line) {
+/* What the checks say of `result` as the formatted text of `text`: the check of
+ * the comments when `plain` is the text without them, else that of the code. */
+static XrFmtStatus check_texts(const char *text, const char *plain, const char *result, int *line) {
     XrCompileResources *resources = NULL;
     XrCompileState *state = NULL;
     CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
@@ -252,16 +253,18 @@ static XrFmtStatus check_comments(const char *text, const char *plain, const cha
     CHECK(xr_compiler_arena_state_backing(state, &backing) == XR_ARENA_OK);
     CHECK(xr_arena_open(&arena, 1024, &backing) == XR_ARENA_OK);
     XrFmtContext ctx = {.state = state, .config = &xfmt_default_config};
-    XfmtWeave w = {.ctx = &ctx};
-    read_text(&ctx, &arena, text, &w.source);
-    read_text(&ctx, &arena, plain, &w.plain);
+    XfmtText written = {0};
+    XfmtWeave w = {.ctx = &ctx, .source = &written};
+    xfmt_read_text(&ctx, &arena, text, &written);
+    xfmt_read_text(&ctx, &arena, plain ? plain : result, &w.plain);
     CHECK(xfmt_healthy(&ctx));
-    check_result(&w, &arena, result);
+    if (plain) check_result(&w, &arena, result);
+    else xfmt_pair_texts(&ctx, &written, &w.plain);
     CHECK(xr_compile_state_status(state) == XR_COMPILE_RESOURCE_OK);
     XrFmtStatus status = ctx.local_status;
     *line = ctx.refused_line;
-    free_text(&w.source);
-    free_text(&w.plain);
+    xfmt_free_text(&written);
+    xfmt_free_text(&w.plain);
     xr_arena_destroy(&arena);
     xr_compile_state_release(state);
     xr_compile_resources_release(resources);
@@ -290,7 +293,7 @@ static void comment_guard(void) {
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         int line = 0;
-        XrFmtStatus status = check_comments(text, plain, cases[i].result, &line);
+        XrFmtStatus status = check_texts(text, plain, cases[i].result, &line);
         if (status != (cases[i].line ? XR_FMT_COMMENTS_DIFFER : XR_FMT_OK) || line != cases[i].line) {
             fprintf(stderr, "comment guard case %zu: status=%d line=%d\n", i, (int) status, line);
             exit(1);
@@ -299,8 +302,62 @@ static void comment_guard(void) {
     puts("missing, repeated, changed, moved and added comments are refused PASS");
 }
 
+static void code_guard(void) {
+    static const struct { const char *source, *result; int line; } cases[] = {
+        /* layout and separators */
+        {"f(a, b,)\n", "f(a,\n  b)\n", 0},
+        {"a(); b()\n", "a()\nb()\n", 0},
+        {"var a: Array<Array<i64>>= b\n", "var a: Array<Array<i64> > = b\n", 0},
+        {"var a: i64?? = b\n", "var a: i64? ? = b\n", 0},
+        /* a function written as an arrow */
+        {"var f = fn(x) { return x }\n", "var f = x => x\n", 0},
+        {"var f = fn(x: i64, y) { return x }\n", "var f = (x: i64, y) => x\n", 0},
+        {"var f = fn() { g(); h() }\n", "var f = () => {\n    g()\n    h()\n}\n", 0},
+        {"var f = (x) => x\n", "var f = x => x\n", 0},
+        {"var f = x => { return { a: x } }\n", "var f = x => ({ a: x })\n", 0},
+        {"f(fn(x) { return fn(y) { return x } }, z)\n", "f(x => y => x, z)\n", 0},
+        /* the same block with another margin and number of quotes */
+        {"var s = \"\"\"\"\n    a\n      b\n\n    \"\"\"\"\n", "var s = \"\"\"\na\n  b\n\n\"\"\"\n", 0},
+        {"var s = \"\"\"\n  a ${b}\n    c\n  \"\"\"\n", "var s = \"\"\"\na ${b}\n  c\n\"\"\"\n", 0},
+        /* another spelling */
+        {"a(0xFF)\n", "a(255)\n", 1},
+        {"a()\nb(\"\\x41\")\n", "a()\nb(\"A\")\n", 2},
+        {"a()\nb('\\u{41}')\n", "a()\nb('A')\n", 2},
+        {"type M = fn()\nvar m: M = f\n", "type M = fn()\nvar m: fn() = f\n", 2},
+        {"var s = r\"a\"\n", "var s = \"a\"\n", 1},
+        {"var s = \"a${0x1}\"\n", "var s = \"a${1}\"\n", 1},
+        /* missing, added and moved code */
+        {"a()\nb()\n", "a()\n", 2},
+        {"a()\n", "a()\nb()\n", 1},
+        {"a()\nb()\n", "b()\na()\n", 1},
+        {"(a)\n", "a\n", 1},
+        {"a + b\n", "a - b\n", 1},
+        /* an arrow with other code, and an arrow where the source has none */
+        {"var f = fn(x) { return x }\n", "var f = (x, y) => x\n", 1},
+        {"var f = fn(x) { return x }\n", "var f = x => (x)\n", 1},
+        {"var f = fn(x) -> T { return x }\n", "var f = x => x\n", 1},
+        {"var f = x => {\n  g()\n  return x\n}\n", "var f = x => {\n  g()\n  x\n}\n", 3},
+        {"var f = x => { return x }\n", "var f = x => { x }\n", 1},
+        {"var f = x => x\n", "var f = fn(x) { return x }\n", 1},
+        /* a block with other lines */
+        {"var s = \"\"\"\n  a\n    b\n  \"\"\"\n", "var s = \"\"\"\na\nb\n\"\"\"\n", 1},
+        {"var s = \"\"\"\n  a\n  b\n  \"\"\"\n", "var s = \"\"\"\na\nc\n\"\"\"\n", 1},
+        {"var s = \"\"\"\n  a\n  \"\"\"\n", "var s = \"\"\"\na\n\n\"\"\"\n", 1},
+        {"var s = r\"\"\"\n  a\n  \"\"\"\n", "var s = b\"\"\"\na\n\"\"\"\n", 1},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        int line = 0;
+        XrFmtStatus status = check_texts(cases[i].source, NULL, cases[i].result, &line);
+        if (status != (cases[i].line ? XR_FMT_CODE_DIFFERS : XR_FMT_OK) || line != cases[i].line) {
+            fprintf(stderr, "code guard case %zu: status=%d line=%d\n", i, (int) status, line);
+            exit(1);
+        }
+    }
+    puts("respelled, missing, added and moved code is refused PASS");
+}
+
 /* A syntax that the formatter does not know is written as a comment, so the
- * result has one that the source does not. Nothing is returned. */
+ * code of the source is missing in the result. Nothing is returned. */
 static void refused_output(void) {
     reset();
     XrCompileResources *resources = NULL;
@@ -309,11 +366,11 @@ static void refused_output(void) {
     CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
     CHECK(xr_compile_session_new(resources, &session) == XR_COMPILE_RESOURCE_OK);
     CHECK(xr_compile_parse_with_trivia(session, "print(1)\nprint(2) // kept\n", "refused.xr", NULL, &ast) == XR_PARSE_OK);
-    AstNode *statement = ast->as.program.statements[0];
+    AstNode *statement = ast->as.program.statements[1];
     AstNodeType known = statement->type;
     XrFmtOutput out = {0};
     statement->type = (AstNodeType) 9999;
-    CHECK(xr_compile_format_ast(xr_compile_session_compile_state(session), ast, NULL, &out) == XR_FMT_COMMENTS_DIFFER);
+    CHECK(xr_compile_format_ast(xr_compile_session_compile_state(session), ast, NULL, &out) == XR_FMT_CODE_DIFFERS);
     CHECK(!out.text && !out.length && out.refused_line == 2);
     statement->type = known;
     out = (XrFmtOutput) {0};
@@ -336,7 +393,7 @@ static void refused_output(void) {
 
 int main(void) {
     scalar_output();scratch_local_limit();
-    reset();comment_guard();refused_output();
+    reset();comment_guard();code_guard();refused_output();
     scratch_faults_and_depth();
     reset();output_and_foreign();reset();growth_and_types();
     XrCompileResourceStats baseline={0};reset();CHECK(pipeline(&limits,&baseline,SIZE_MAX)==XR_FMT_OK);

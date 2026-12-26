@@ -22,10 +22,32 @@
 #include "../../shared/xr_derive_flags.h"
 #include <string.h>
 
+static const char *native_word(uint32_t flag) {
+    switch (flag) {
+        case XR_NATIVE_ENTRY_CTFE: return "ctfe";
+        case XR_NATIVE_ENTRY_COUNTS_VALUES: return "counts_values";
+        case XR_NATIVE_ENTRY_SUSPENDS: return "suspends";
+        case XR_NATIVE_ENTRY_TARGET: return "target";
+        case XR_NATIVE_ENTRY_MAIN: return "main";
+        case XR_NATIVE_ENTRY_UNIMPLEMENTED: return "unimplemented";
+        case XR_NATIVE_ENTRY_BUILTIN: return "builtin";
+        default: return NULL;
+    }
+}
+static const char *derive_word(uint32_t flag) {
+    switch (flag) {
+        case XR_DERIVE_INSPECT: return "Inspect";
+        case XR_DERIVE_JSON: return "JSON";
+        case XR_DERIVE_EQ: return "Eq";
+        case XR_DERIVE_HASH: return "Hash";
+        case XR_DERIVE_CLONE: return "Clone";
+        default: return NULL;
+    }
+}
+
 static void xfmt_emit_attribute(XrFmtContext *ctx, const XrAttribute *attr) {
-    if (!xfmt_healthy(ctx)) return;
-    if (!ctx || !attr)
-        return;
+    if (!xfmt_healthy(ctx) || !attr) return;
+    XrWordOrder order = attr->order;
     switch (attr->kind) {
         case ATTR_TEST:
             xfmt_write_str(ctx, "@test");
@@ -34,10 +56,10 @@ static void xfmt_emit_attribute(XrFmtContext *ctx, const XrAttribute *attr) {
             xfmt_write_str(ctx, "@test(skip)");
             break;
         case ATTR_TEST_TIMEOUT:
-            xfmt_write_fmt(ctx, "@test(timeout: %d)", attr->timeout);
-            break;
         case ATTR_TEST_PANICS:
-            xfmt_write_fmt(ctx, "@test(panics: \"E%04u\")", (unsigned)attr->panic_code);
+            xfmt_write_str(ctx, attr->kind == ATTR_TEST_TIMEOUT ? "@test(timeout: " : "@test(panics: ");
+            xfmt_emit_literal(ctx);
+            xfmt_write_char(ctx, ')');
             break;
         case ATTR_BEFORE_EACH:
         case ATTR_AFTER_EACH:
@@ -54,20 +76,17 @@ static void xfmt_emit_attribute(XrFmtContext *ctx, const XrAttribute *attr) {
             xfmt_write_str(ctx, "@deprecated");
             if (attr->str_arg) {
                 xfmt_write_char(ctx, '(');
-                xfmt_emit_escaped_inline_string(ctx, attr->str_arg, (int) xfmt_length(ctx, attr->str_arg));
+                xfmt_emit_literal(ctx);
                 xfmt_write_char(ctx, ')');
             }
             break;
         case ATTR_NATIVE:
             xfmt_write_str(ctx, "@native(");
-            xfmt_emit_escaped_inline_string(ctx, attr->str_arg, (int) xfmt_length(ctx, attr->str_arg));
-            if (attr->native_flags & XR_NATIVE_ENTRY_CTFE) xfmt_write_str(ctx, ", ctfe");
-            if (attr->native_flags & XR_NATIVE_ENTRY_COUNTS_VALUES) xfmt_write_str(ctx, ", counts_values");
-            if (attr->native_flags & XR_NATIVE_ENTRY_SUSPENDS) xfmt_write_str(ctx, ", suspends");
-            if (attr->native_flags & XR_NATIVE_ENTRY_TARGET) xfmt_write_str(ctx, ", target");
-            if (attr->native_flags & XR_NATIVE_ENTRY_MAIN) xfmt_write_str(ctx, ", main");
-            if (attr->native_flags & XR_NATIVE_ENTRY_UNIMPLEMENTED) xfmt_write_str(ctx, ", unimplemented");
-            if (attr->native_flags & XR_NATIVE_ENTRY_BUILTIN) xfmt_write_str(ctx, ", builtin");
+            xfmt_emit_literal(ctx);
+            for (uint32_t flag; (flag = xr_word_order_take(&order)) != 0;) {
+                xfmt_write_str(ctx, ", ");
+                xfmt_write_str(ctx, native_word(flag));
+            }
             xfmt_write_char(ctx, ')');
             break;
         case ATTR_BY_TYPE:
@@ -81,56 +100,19 @@ static void xfmt_emit_attribute(XrFmtContext *ctx, const XrAttribute *attr) {
             }
             xfmt_write_char(ctx, ')');
             break;
-        case ATTR_DERIVE: {
-            bool first = true;
+        case ATTR_DERIVE:
             xfmt_write_str(ctx, "@derive(");
-            if (attr->derive_flags & XR_DERIVE_INSPECT) {
-                xfmt_write_str(ctx, "Inspect");
-                first = false;
-            }
-            if (attr->derive_flags & XR_DERIVE_JSON) {
-                if (!first)
-                    xfmt_write_str(ctx, ", ");
-                xfmt_write_str(ctx, "JSON");
-                first = false;
-            }
-            if (attr->derive_flags & XR_DERIVE_EQ) {
-                if (!first)
-                    xfmt_write_str(ctx, ", ");
-                xfmt_write_str(ctx, "Eq");
-                first = false;
-            }
-            if (attr->derive_flags & XR_DERIVE_HASH) {
-                if (!first)
-                    xfmt_write_str(ctx, ", ");
-                xfmt_write_str(ctx, "Hash");
-                first = false;
-            }
-            if (attr->derive_flags & XR_DERIVE_CLONE) {
-                if (!first)
-                    xfmt_write_str(ctx, ", ");
-                xfmt_write_str(ctx, "Clone");
+            for (uint32_t flag; (flag = xr_word_order_take(&order)) != 0;) {
+                xfmt_write_str(ctx, derive_word(flag));
+                if (order) xfmt_write_str(ctx, ", ");
             }
             xfmt_write_char(ctx, ')');
             break;
-        }
         default:
             break;
     }
 }
 
-static void xfmt_emit_method_conditions(XrFmtContext *ctx, const MethodDeclNode *method) {
-    if (!xfmt_healthy(ctx)) return;
-    for (int i = 0; xfmt_healthy(ctx) && (i < method->condition_count); ++i) {
-        const XrGenericParam *condition = method->conditions[i];
-        xfmt_write_str(ctx, i ? ", " : " where ");
-        xfmt_write_str(ctx, condition->name); xfmt_write_str(ctx, ": ");
-        for (int c = 0; xfmt_healthy(ctx) && (c < condition->constraint_count); ++c) {
-            if (c) xfmt_write_str(ctx, " & ");
-            xfmt_emit_type(ctx, condition->constraints[c]);
-        }
-    }
-}
 static void xfmt_emit_attributes(XrFmtContext *ctx, XrAttribute **attrs, int count) {
     if (!xfmt_healthy(ctx)) return;
     for (int i = 0; xfmt_healthy(ctx) && (i < count); i++) {
@@ -185,11 +167,12 @@ XR_FUNC void xfmt_emit_param(XrFmtContext *ctx, const XrParamNode *param) {
         return;
     if (param->is_rest)
         xfmt_write_str(ctx, "...");
-    if (param->pattern)
-        xfmt_emit_pattern(ctx, param->pattern);
+    if (param->written_pattern)
+        xfmt_emit_pattern(ctx, param->written_pattern);
     else
         xfmt_write_str(ctx, param->name);
-    xfmt_emit_param_annotation(ctx, param->passing_mode, param->type);
+    if (!param->type_from_default)
+        xfmt_emit_param_annotation(ctx, param->passing_mode, param->type);
     if (param->default_value) {
         xfmt_write_str(ctx, " = ");
         xfmt_emit_expression(ctx, param->default_value);
@@ -227,39 +210,39 @@ static bool xfmt_emit_function_modifiers(XrFmtContext *ctx, const XrFunctionModi
     return true;
 }
 
+static void emit_extern_qualifiers(XrFmtContext *ctx, const FunctionDeclNode *fn, bool behind) {
+    XrWordOrder order = fn->extern_order;
+    for (uint32_t flag; (flag = xr_word_order_take(&order)) != 0;) {
+        const char *word = NULL;
+        if (flag == XR_EXTERN_REENTERS || flag == XR_EXTERN_BLOCKS) {
+            if (behind) word = flag == XR_EXTERN_BLOCKS ? " blocks" : " reenters";
+        } else if (!behind) {
+            word = flag == XR_EXTERN_MAIN ? "main " : flag == XR_EXTERN_PINNED ? "pinned " : "safe ";
+        }
+        xfmt_write_str(ctx, word);
+    }
+}
+
 XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node) {
     if (!xfmt_healthy(ctx)) return;
     FunctionDeclNode *fn = &node->as.function_decl;
-    if (fn->is_extern && !fn->native) {
-        xfmt_write_indent(ctx);
-        if (fn->extern_flags & XR_EXTERN_UNSAFE_BLOCK) xfmt_write_str(ctx, "unsafe ");
-        xfmt_write_str(ctx, "extern ");
-        const char *abi = fn->extern_abi ? fn->extern_abi : "C";
-        xfmt_emit_escaped_inline_string(ctx, abi, (int) xfmt_length(ctx, abi));
-        xfmt_write_str(ctx, " {");
-        xfmt_write_newline(ctx);
-        ctx->indent_level++;
-        xfmt_emit_attributes(ctx, fn->attributes, fn->attr_count);
-    } else {
-        xfmt_emit_attributes(ctx, fn->attributes, fn->attr_count);
-    }
+    xfmt_emit_attributes(ctx, fn->attributes, fn->attr_count);
     xfmt_write_indent(ctx);
 
     if (node->is_exported)
         xfmt_write_str(ctx, "export ");
-
-    if (fn->extern_flags & XR_EXTERN_MAIN) xfmt_write_str(ctx, "main ");
-    if (fn->extern_flags & XR_EXTERN_PINNED) xfmt_write_str(ctx, "pinned ");
-    if (fn->extern_flags & XR_EXTERN_SAFE) xfmt_write_str(ctx, "safe ");
+    emit_extern_qualifiers(ctx, fn, false);
     if (!xfmt_emit_function_modifiers(ctx, fn->modifiers)) xfmt_write_str(ctx, "fn ");
     xfmt_write_str(ctx, fn->name);
     xfmt_emit_generic_params(ctx, fn->type_params, fn->type_param_count);
 
+    int pattern_count = 0;
     xfmt_write_char(ctx, '(');
     for (int i = 0; xfmt_healthy(ctx) && (i < fn->param_count); i++) {
         if (i > 0)
             xfmt_write_str(ctx, ", ");
         xfmt_emit_param(ctx, fn->params[i]);
+        pattern_count += fn->params[i]->written_pattern != NULL;
     }
     xfmt_write_char(ctx, ')');
 
@@ -270,20 +253,39 @@ XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node) {
         xfmt_emit_borrow_origins(ctx, fn->borrow_origin_syntax, fn->borrow_origins,
                                  fn->borrow_origin_count);
     }
-
-    if (fn->extern_flags & XR_EXTERN_REENTERS) xfmt_write_str(ctx, " reenters");
-    if (fn->extern_flags & XR_EXTERN_BLOCKS) xfmt_write_str(ctx, " blocks");
+    xfmt_emit_where(ctx, fn->where.items, fn->where.count);
+    emit_extern_qualifiers(ctx, fn, true);
     if (fn->body) {
+        /* The body begins with one binding for each pattern of a parameter. */
+        AstNode body = *fn->body;
+        XR_CHECK(body.type == AST_BLOCK && body.as.block.count >= pattern_count,
+                 "a function body with the bindings of its parameters");
+        if (pattern_count) body.as.block.statements += pattern_count;
+        body.as.block.count -= pattern_count;
         xfmt_write_space(ctx);
-        xfmt_emit_block(ctx, fn->body);
+        xfmt_emit_block(ctx, &body);
     }
     xfmt_write_newline(ctx);
-    if (fn->is_extern && !fn->native) {
-        ctx->indent_level--;
-        xfmt_write_indent(ctx);
-        xfmt_write_char(ctx, '}');
-        xfmt_write_newline(ctx);
-    }
+}
+
+XR_FUNC int xfmt_emit_extern_block(XrFmtContext *ctx, AstNode *const *statements, int count) {
+    int written = 0;
+    xfmt_write_indent(ctx);
+    if (statements[0]->as.function_decl.extern_flags & XR_EXTERN_UNSAFE_BLOCK) xfmt_write_str(ctx, "unsafe ");
+    xfmt_write_str(ctx, "extern ");
+    xfmt_emit_literal(ctx);
+    xfmt_write_str(ctx, " {");
+    xfmt_write_newline(ctx);
+    ctx->indent_level++;
+    do {
+        xfmt_emit_function_decl(ctx, statements[written++]);
+    } while (written < count && statements[written]->type == AST_FUNCTION_DECL &&
+             statements[written]->as.function_decl.shares_extern_block);
+    ctx->indent_level--;
+    xfmt_write_indent(ctx);
+    xfmt_write_char(ctx, '}');
+    xfmt_write_newline(ctx);
+    return written;
 }
 
 /* Width of the modifiers and the name in front of the `:` of a field. */
@@ -382,7 +384,7 @@ static void emit_method(XrFmtContext *ctx, const MethodDeclNode *m) {
                                  m->borrow_origin_count);
     }
 
-    xfmt_emit_method_conditions(ctx, m);
+    xfmt_emit_where(ctx, m->conditions, m->condition_count);
     if (m->body) {
         xfmt_write_space(ctx);
         xfmt_emit_block(ctx, m->body);
@@ -415,8 +417,11 @@ static void emit_class_header(XrFmtContext *ctx, const AstNode *node, const Clas
     xfmt_write_str(ctx, cls->name);
     if (!is_union)
         xfmt_emit_generic_params(ctx, cls->type_params, cls->type_param_count);
-    if ((is_struct || is_union) && cls->explicit_align != 0)
-        xfmt_write_fmt(ctx, " align(%u)", (unsigned) cls->explicit_align);
+    if ((is_struct || is_union) && cls->explicit_align != 0) {
+        xfmt_write_str(ctx, " align(");
+        xfmt_emit_literal(ctx);
+        xfmt_write_char(ctx, ')');
+    }
 
     if (!is_struct && !is_union && cls->super_name) {
         xfmt_write_str(ctx, " extends ");
@@ -429,6 +434,7 @@ static void emit_class_header(XrFmtContext *ctx, const AstNode *node, const Clas
 
     if (!is_union)
         emit_type_list(ctx, " implements ", cls->interfaces, cls->interface_count);
+    xfmt_emit_where(ctx, cls->where.items, cls->where.count);
     xfmt_write_str(ctx, " {");
     xfmt_write_newline(ctx);
 }
@@ -495,6 +501,7 @@ XR_FUNC void xfmt_emit_interface_decl(XrFmtContext *ctx, AstNode *node) {
     xfmt_emit_generic_params(ctx, iface->type_params, iface->type_param_count);
 
     emit_type_list(ctx, " extends ", iface->extends, iface->extends_count);
+    xfmt_emit_where(ctx, iface->where.items, iface->where.count);
     xfmt_write_str(ctx, " {");
     xfmt_write_newline(ctx);
     ctx->indent_level++;
@@ -549,7 +556,7 @@ XR_FUNC void xfmt_emit_interface_decl(XrFmtContext *ctx, AstNode *node) {
         if (m->receiver_mode == XR_PARAM_REF)
             xfmt_write_str(ctx, "ref ");
         xfmt_emit_function_modifiers(ctx, m->modifiers);
-        xfmt_write_str(ctx, m->name);
+        xfmt_write_str(ctx, m->is_length_operator ? "operator len" : m->name);
         xfmt_emit_generic_params(ctx, m->type_params, m->type_param_count);
         xfmt_write_char(ctx, '(');
         for (int j = 0; xfmt_healthy(ctx) && (j < m->param_count); j++) {
@@ -565,6 +572,7 @@ XR_FUNC void xfmt_emit_interface_decl(XrFmtContext *ctx, AstNode *node) {
             xfmt_emit_borrow_origins(ctx, m->borrow_origin_syntax, m->borrow_origins,
                                      m->borrow_origin_count);
         }
+        xfmt_emit_where(ctx, m->where.items, m->where.count);
         xfmt_write_newline(ctx);
     }
 
@@ -586,6 +594,7 @@ XR_FUNC void xfmt_emit_enum_decl(XrFmtContext *ctx, AstNode *node) {
     xfmt_write_str(ctx, en->name);
     xfmt_emit_generic_params(ctx, en->type_params, en->type_param_count);
     emit_type_list(ctx, " implements ", en->interfaces, en->interface_count);
+    xfmt_emit_where(ctx, en->where.items, en->where.count);
     xfmt_write_str(ctx, " {");
     xfmt_write_newline(ctx);
     ctx->indent_level++;

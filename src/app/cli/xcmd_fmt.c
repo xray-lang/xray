@@ -124,9 +124,9 @@ static void fmt_file(FmtWork *work, const char *path) {
         goto cleanup;
     }
     XrFmtStatus formatted=xr_compile_format_ast(xr_compile_session_compile_state(session),ast,&work->config,&output);
-    if(formatted==XR_FMT_COMMENTS_DIFFER) {
-        fprintf(stderr,"xray fmt: %s:%d: formatting would lose or change a comment; the file is unchanged\n",
-            path,output.refused_line);
+    if(formatted==XR_FMT_COMMENTS_DIFFER || formatted==XR_FMT_CODE_DIFFERS) {
+        fprintf(stderr,"xray fmt: %s:%d: formatting would %s; the file is unchanged\n",path,output.refused_line,
+            formatted==XR_FMT_CODE_DIFFERS ? "change the code here" : "lose or change a comment");
         fmt_failure(work,XR_CLI_EXIT_FAIL,false);
         goto cleanup;
     }
