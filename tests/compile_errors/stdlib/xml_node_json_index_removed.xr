@@ -1,4 +1,4 @@
-// Guard: nodes are a typed `XmlNode` ADT; the legacy `node["tag"]` Json-index
+// Guard: nodes are a typed `xml.Node` values; the legacy `node["tag"]` Json-index
 // consumption form is gone.
 import xml
 

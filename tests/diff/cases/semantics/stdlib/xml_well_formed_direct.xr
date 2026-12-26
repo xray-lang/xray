@@ -3,26 +3,26 @@
 // expat, but for the name with U+203F, which the fifth edition added. The
 // places are counted by hand, as lines and characters from 1.
 import xml
-import { XmlAttribute, XmlDiagnostic, XmlError, XmlErrorKind, XmlName, XmlNode } from xml
+import { Attribute, Node, Problem, XmlError } from xml
 
-fn kindName(kind: XmlErrorKind) -> string {
-    if (kind == XmlErrorKind.InvalidAttr) { return "InvalidAttr" }
-    if (kind == XmlErrorKind.InvalidTag) { return "InvalidTag" }
-    if (kind == XmlErrorKind.InvalidComment) { return "InvalidComment" }
-    if (kind == XmlErrorKind.UnterminatedAttr) { return "UnterminatedAttr" }
-    if (kind == XmlErrorKind.UnterminatedDoctype) { return "UnterminatedDoctype" }
-    if (kind == XmlErrorKind.UnclosedTag) { return "UnclosedTag" }
-    if (kind == XmlErrorKind.InvalidCharacter) { return "InvalidCharacter" }
-    if (kind == XmlErrorKind.InvalidText) { return "InvalidText" }
-    if (kind == XmlErrorKind.InvalidPI) { return "InvalidPI" }
-    return "another kind"
+fn problemName(problem: Problem) -> string {
+    if (problem == Problem.InvalidAttribute) { return "InvalidAttribute" }
+    if (problem == Problem.InvalidTag) { return "InvalidTag" }
+    if (problem == Problem.InvalidComment) { return "InvalidComment" }
+    if (problem == Problem.UnterminatedAttribute) { return "UnterminatedAttribute" }
+    if (problem == Problem.UnterminatedDoctype) { return "UnterminatedDoctype" }
+    if (problem == Problem.UnclosedTag) { return "UnclosedTag" }
+    if (problem == Problem.InvalidCharacter) { return "InvalidCharacter" }
+    if (problem == Problem.InvalidText) { return "InvalidText" }
+    if (problem == Problem.InvalidProcessingInstruction) { return "InvalidProcessingInstruction" }
+    return "another problem"
 }
 
-fn write(node: XmlNode, indent: i64 = 0) {
+fn write(node: Node, indent: i64 = 0) {
     try {
         print(xml.stringify(node, indent: indent, declaration: false))
     } catch (e: XmlError) {
-        print(match (e) { XmlError.Write { message } => "refused: " + message, _ => "another error" })
+        print(match (e) { XmlError.At { problem, line, column, message } => "refused ${line}:${column}: ${message}" })
     }
 }
 
@@ -30,10 +30,7 @@ fn show(text: string, indent: i64 = 0) {
     try {
         write(xml.parse(text, preserveComments: true), indent: indent)
     } catch (e: XmlError) {
-        print(match (e) {
-            XmlError.Parse { diagnostic: d } => "${kindName(d.kind)} ${d.line}:${d.column}",
-            _ => "another error",
-        })
+        print(match (e) { XmlError.At { problem, line, column, message } => "${problemName(problem)} ${line}:${column}" })
     }
 }
 
@@ -48,7 +45,7 @@ show("<a\u{37E}/>")
 // An attribute is found by the name the document writes.
 const item = try! xml.parse("<item a:id=\"1\" id=\"2\" xml:lang=\"en\" b:only=\"3\"/>")
 for (key in ["id", "a:id", "xml:lang", "lang", "only", "b:only", ""]) {
-    print("${key} = " + (xml.attr(item, key) ?? "none"))
+    print("${key} = " + (item.attr(key) ?? "none"))
 }
 
 // Attributes are apart, and '<' does not stand in their values.
@@ -73,13 +70,13 @@ show("<!-- a -- b --><a/>")
 // Text keeps its whitespace when the output is indented.
 show("<p>Hello <b>world</b>!</p>", indent: 2)
 show("<doc><p>one <b><i>two</i><!--c--></b></p><list><li>1</li><li/></list><q><![CDATA[x]]></q></doc>", indent: 2)
-write(xml.element("r", children: [xml.element("a"), xml.comment("c"), xml.element("b", children: [xml.element("c")])]), indent: 4)
+write(Node.element("r", children: [Node.element("a"), Node.Comment { content: "c" }, Node.element("b", children: [Node.element("c")])]), indent: 4)
 
 // Attribute values come back as they were written.
 const special = "a\nb\tc\rd \"e\" 'f' <g> & é"
-const attributed = xml.element("a", attrs: [XmlAttribute(XmlName("", "v"), special)], children: [xml.text("x\ry\nz")])
+const attributed = Node.element("a", attributes: [Attribute("v", special)], children: [Node.Text { content: "x\ry\nz" }])
 write(attributed)
-print(xml.attr(try! xml.parse(try! xml.stringify(attributed)), "v")! == special)
+print(try! xml.parse(try! xml.stringify(attributed)).attr("v")! == special)
 
 // A character outside XML is refused wherever it stands.
 show("<a>\u{1}</a>")
@@ -116,30 +113,30 @@ show("<?xml version='1.0' standalone='yes' encoding='UTF-8'?><a/>")
 show("<?xml version='1.0' standalone='maybe'?><a/>")
 
 // A node without a form in XML is refused.
-write(xml.comment("a --> <evil/> <!-- b"))
-write(xml.comment("a-"))
-write(xml.comment("a - b"))
-write(xml.element("a b"))
-write(xml.element(""))
-write(xml.element("a", attrs: [XmlAttribute(XmlName("", "x=\"\" y"), "1")]))
-write(xml.element("a", attrs: [XmlAttribute(XmlName("", "x"), "1"), XmlAttribute(XmlName("", "x"), "2")]))
-write(xml.element("a", attrs: [XmlAttribute(XmlName("p", "x"), "1"), XmlAttribute(XmlName("", "x"), "2")]))
-write(xml.text("a\0b"))
-write(xml.text("\u{FFFE}"))
-write(xml.text("tab\tand \u{FFFD} and \u{7F}"))
-write(xml.cdata("\u{1}"))
-write(XmlNode.ProcessingInstruction { target: "php", data: "echo 1 ?> <evil/>" })
-write(XmlNode.ProcessingInstruction { target: "XML", data: "" })
-write(XmlNode.ProcessingInstruction { target: "xml-stylesheet", data: "href=\"a.css\"" })
+write(Node.Comment { content: "a --> <evil/> <!-- b" })
+write(Node.Comment { content: "a-" })
+write(Node.Comment { content: "a - b" })
+write(Node.element("a b"))
+write(Node.element(""))
+write(Node.element("a", attributes: [Attribute("x=\"\" y", "1")]))
+write(Node.element("a", attributes: [Attribute("x", "1"), Attribute("x", "2")]))
+write(Node.element("a", attributes: [Attribute("p:x", "1"), Attribute("x", "2")]))
+write(Node.Text { content: "a\0b" })
+write(Node.Text { content: "\u{FFFE}" })
+write(Node.Text { content: "tab\tand \u{FFFD} and \u{7F}" })
+write(Node.CData { content: "\u{1}" })
+write(Node.ProcessingInstruction { target: "php", data: "echo 1 ?> <evil/>" })
+write(Node.ProcessingInstruction { target: "XML", data: "" })
+write(Node.ProcessingInstruction { target: "xml-stylesheet", data: "href=\"a.css\"" })
 try {
-    print(xml.stringify(xml.element("a"), encoding: "UTF-8\"?><evil/>"))
+    print(xml.stringify(Node.element("a"), encoding: "UTF-8\"?><evil/>"))
 } catch (e: XmlError) { print("refused encoding") }
-print(try! xml.stringify(xml.element("a"), indent: 1))
+print(try! xml.stringify(Node.element("a"), indent: 1))
 
-fn nested(depth: i64) -> XmlNode {
-    var node = xml.element("a")
-    for (var i = 1; i < depth; i++) { node = xml.element("a", children: [node]) }
+fn nested(depth: i64) -> Node {
+    var node = Node.element("a")
+    for (var i = 1; i < depth; i++) { node = Node.element("a", children: [node]) }
     return node
 }
-print(xml.tag(try! xml.parse(try! xml.stringify(nested(256)))) ?? "none")
-write(nested(400))
+print(try! xml.parse(try! xml.stringify(nested(256)), maxDepth: 256).tag() ?? "none")
+write(nested(257))

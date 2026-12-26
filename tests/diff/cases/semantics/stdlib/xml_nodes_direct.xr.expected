@@ -1,0 +1,60 @@
+root: tag svg, name s:svg, id 7, 4 attributes, 4 children, text 'one two <3> four'
+child: tag none, name none, id none, 0 attributes, 0 children, text 'one '
+child: tag b, name b, id none, 0 attributes, 3 children, text 'two <3> four'
+child: tag none, name none, id none, 0 attributes, 0 children, text ''
+child: tag empty, name empty, id none, 0 attributes, 0 children, text ''
+document: tag none, name none, id none, 0 attributes, 2 children, text 'one two <3> four'
+instruction: tag none, name none, id none, 0 attributes, 0 children, text ''
+empty document: tag none, name none, id none, 0 attributes, 0 children, text ''
+id = 7
+s:id = 8
+xmlns = urn:main
+xmlns:s = urn:s
+svg = none
+namespace '' = urn:main
+namespace 's' = urn:s
+namespace 'id' = none
+namespace 'b' = none
+none
+'' 'xmlns' xmlns = urn:main
+'xmlns' 's' xmlns:s = urn:s
+'' 'id' id = 7
+'s' 'id' s:id = 8
+a is '' and 'a', true
+a:b is 'a' and 'b', true
+a:b:c is 'a' and 'b:c', true
+:a is '' and ':a', true
+a: is '' and 'a:', true
+ is '' and '', true
+4 5 6
+<p><s:q>x</s:q><s:q>x</s:q></p>
+read r, 0 mistakes
+MaxDepthExceeded 1:385, the same in the report: true, left r
+read r, 0 mistakes
+MaxDepthExceeded 1:769, the same in the report: true, left r
+read r, 0 mistakes
+MaxDepthExceeded 2:1, the same in the report: true, left r
+MaxDepthExceeded 1:1, the same in the report: true, left nothing
+MaxDepthExceeded 1:1, the same in the report: true, left nothing
+InvalidTag 3:7, the same in the report: true, left nothing
+MismatchedTag 2:8, the same in the report: true, left a
+InvalidEntity 1:4, the same in the report: true, left a
+<?xml version="1.0" encoding="UTF-8"?>
+<!--n-->
+<?p d?>
+<a/>
+<!--n-->
+
+<?xml version="1.0" encoding="UTF-8"?>
+<a/> 	
+MultipleRoots 0:0 a document has more than one root element
+InvalidTag 0:0 a document has no root element
+InvalidTag 0:0 a document has no root element
+UnexpectedDocumentText 0:0 a document holds text outside its root element
+UnexpectedDocumentText 0:0 a document holds text outside its root element
+InvalidTag 0:0 a document stands inside another node
+InvalidTag 0:0 a document stands inside another node
+InvalidTag 0:0 only a document or an element follows an XML declaration
+<!--n-->
+InvalidTag 0:0 only a document or an element follows an XML declaration
+a &lt; b
