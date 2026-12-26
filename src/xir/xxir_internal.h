@@ -136,11 +136,10 @@ typedef struct XirEffectConversion {
 } XirEffectConversion;
 XR_FUNC XrXirStatus xir_effects_construction_conversion(const XrXirCompileContext *,
     const XrXirEffects *,uint32_t function,uint32_t instruction,const XirEffectConversion *);
-/* Only constants emitted from the actual value's callable type accept a new
- * bound. Parameter, generic storage and independently seeded facts stay owned
- * by their original producers. */
-XR_FUNC XrXirStatus xir_effects_construction_value_bound(const XrXirCompileContext *,
-    const XrXirEffects *,uint32_t function,uint32_t instruction,uint32_t root_mask);
+/* Takes the bounds that the types of BODY now set, for its parameters, its
+ * values and what they hold. Facts with another source stay as recorded. */
+XR_FUNC XrXirStatus xir_effects_construction_types(const XrXirCompileContext *,
+    const XrXirEffects *,uint32_t function,const XrXirTypes *types,const XrXirFunction *body);
 XR_FUNC XrXirStatus xir_effects_construction_close(const XrXirCompileContext *,
     const XrXirEffects *,XrCompileRequestControl *);
 /* A ledger identity guard grants no source, type or execution proof. */

@@ -43,6 +43,29 @@ static const RootParameterSourceOracle rps_capture_oracles[]={
      "export fn run()->i64{const fixed:fn()->i64=pure;return capture(fixed)}\nprint(run())\n",false,true,7,"7\n",2}
 };
 
+/* The type of a function value is refined after its uses exist. Reading the
+ * written artifact back verifies that every use still has the same type. */
+#define RPS_FLOW \
+    "fn one()->i64{return 1}\nfn two()->i64{return 2}\n" \
+    "fn show(f:fn()->i64){print(f())}\n" \
+    "fn sum(a:Array<fn()->i64>)->i64{return a[0]()+a[1]()}\n"
+static const RootParameterSourceOracle rps_flow_oracles[]={
+    {"flow-loop.xr",RPS_FLOW "for(f in [one,two]){show(()=>{return f()})}\n",false,false,0,"1\n2\n",4},
+    {"flow-loop-local.xr",RPS_FLOW "fn run(){for(f in [one,two]){show(()=>{return f()})}}\nrun()\n",false,false,0,"1\n2\n",4},
+    {"flow-map.xr",RPS_FLOW "for(k,f in {\"a\":one}){show(()=>{return f()+len(k)})}\n",false,false,0,"2\n",2},
+    {"flow-tuple.xr",RPS_FLOW "match((one,2)){(f,n)=>show(()=>{return f()+n})}\n",false,false,0,"3\n",2},
+    {"flow-self.xr",RPS_FLOW "fn run(){fn down(n:i64)->i64{return n==0?5:down(n-1)}\nshow(()=>{return down(3)})}\nrun()\n",
+     false,false,0,"5\n",2},
+    {"flow-module-array.xr",RPS_FLOW "const a=[one,two]\nfor(f in a){show(()=>{return f()+a[1]()})}\n",
+     false,false,0,"3\n4\n",4},
+    {"flow-module-tuple.xr",RPS_FLOW "const t=(one,2)\nconst (f,n)=t\nshow(()=>{return f()+n})\n",false,false,0,"3\n",2},
+    {"flow-written-type.xr",RPS_FLOW "fn run(){const a=[one,two]\nshow(()=>{return sum(a)})}\nrun()\n",false,false,0,"3\n",2},
+    {"flow-written-type-module.xr",RPS_FLOW "const a=[one,two]\nprint(sum(a))\nvar b:Array<fn()->i64>=[]\nb.push(a[1])\n",
+     false,false,0,"3\n",2},
+    {"flow-written-type-result.xr",RPS_FLOW "fn run(){const make=()=>{return [one,two]}\nprint(sum(make()))}\nrun()\n",
+     false,false,0,"3\n",2}
+};
+
 static void rps_write(const RootParameterSourceOracle *oracle) {
     char path[1024];CHECK(snprintf(path,sizeof(path),"%s/%s",XR_ROOT_PARAMETER_SOURCE_FIXTURES,oracle->file)>0);
     FILE *file=NULL;
@@ -138,6 +161,7 @@ static RootParameterSourceOperation rps_compiler_operation(unsigned fixture) {
 static void rps_write_all(void) {
     for(size_t i=0;i<sizeof(rps_oracles)/sizeof(rps_oracles[0]);++i)rps_write(&rps_oracles[i]);
     for(size_t i=0;i<sizeof(rps_capture_oracles)/sizeof(rps_capture_oracles[0]);++i)rps_write(&rps_capture_oracles[i]);
+    for(size_t i=0;i<sizeof(rps_flow_oracles)/sizeof(rps_flow_oracles[0]);++i)rps_write(&rps_flow_oracles[i]);
 }
 static void rps_compiler_physical(FILE *report) {
     CHECK(!source_program_compile_live && !source_program_compile_bytes);
@@ -246,6 +270,13 @@ int main(int argc, char **argv) {
             operation.oracle=&rps_capture_oracles[i];
             CHECK(rps_operation(&owner.context,&operation)==XR_XIR_OK);library_compile_owner_drop(&owner);
         }
+        size_t refused=0;
+        for (size_t i=0;i<sizeof(rps_flow_oracles)/sizeof(rps_flow_oracles[0]);++i) {
+            LibraryCompileOwner owner={0};CHECK(library_compile_owner_new(&owner,&library_compile_limits)==XR_XIR_OK);
+            operation=(RootParameterSourceOperation){&rps_flow_oracles[i],false};
+            refused+=rps_operation(&owner.context,&operation)!=XR_XIR_OK;library_compile_owner_drop(&owner);
+        }
+        CHECK(!refused);
     }
     library_compile_observer_free();return 0;
 }

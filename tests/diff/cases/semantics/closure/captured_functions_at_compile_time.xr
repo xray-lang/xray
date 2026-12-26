@@ -1,0 +1,30 @@
+// A program that computes something with `comptime` is read again before that
+// runs. Functions that a loop, a Map or a container names and that a function
+// captures are the same there, and `comptime` can run such code itself.
+fn one() -> i64 { return 1 }
+fn two() -> i64 { return 2 }
+fn call(f: fn() -> i64) -> i64 { return f() }
+fn sum(acts: Array<fn() -> i64>) -> i64 {
+    var total = 0
+    for (f in acts) { total += f() }
+    return total
+}
+
+fn loops(k: i64) -> i64 {
+    var total = 0
+    for (f in [one, two, fn() -> i64 { return k }]) { total = total * 10 + call(() => { return f() }) }
+    return total
+}
+fn containers() -> i64 {
+    const acts = [one, two]
+    return call(() => { return sum(acts) * 10 + acts[1]() })
+}
+
+const list = [one, two]
+const first = comptime loops(3)
+const second = comptime containers()
+print(first, loops(3), loops(4))
+print(second, containers())
+for (f in list) { print(call(() => { return f() + first })) }
+for (k, f in {"a": one, "bb": two}) { print(call(() => { return f() * 10 + len(k) })) }
+print(call(() => { return sum(list) + second }))

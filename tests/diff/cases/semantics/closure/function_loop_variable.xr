@@ -1,0 +1,107 @@
+// The variable of a loop over functions is an ordinary value: the round calls
+// it, hands it on, or keeps it in a function of its own. The functions capture
+// something or nothing, read a module variable, throw or wait.
+import time
+
+enum Fault { Low, High }
+
+const base = 100
+var changed = 5
+
+fn one() -> i64 { return 1 }
+fn two() -> i64 { return 2 }
+fn reads() -> i64 { return base + changed }
+fn waits() -> i64 {
+    time.sleep(1)
+    return 30
+}
+fn adds(k: i64) -> fn() -> i64 { return fn() -> i64 { return one() + k } }
+fn text(tag: string) -> fn() -> i64 { return fn() -> i64 { return len(tag) } }
+fn even(n: i64) throws(Fault) -> i64 {
+    if (n % 2 == 1) { throw Fault.High }
+    return n
+}
+fn small(n: i64) throws(Fault) -> i64 {
+    if (n > 3) { throw Fault.Low }
+    return n * 10
+}
+
+fn show(tag: string, f: fn() -> i64) { print(tag, f()) }
+fn twice(f: fn() -> i64) -> i64 { return f() + f() }
+fn tried(f: fn(i64) throws(Fault) -> i64, n: i64) -> string {
+    try { return "${f(n)}" } catch (e: Fault) {
+        return match (e) { Fault.Low => "low", Fault.High => "high" }
+    }
+}
+
+for (f in [one, two]) { show("top", () => { return f() }) }
+for (f in [one, two]) { print("top direct", f(), twice(f)) }
+for (f in [reads, one]) { show("top reads", () => { return f() }) }
+changed = 6
+for (f in [reads, one]) { show("top reads", () => { return f() }) }
+for (f in [adds(10), text("abcd"), two]) {
+    print("top captures", f(), twice(f))
+    show("top captures", () => { return f() + 1 })
+}
+for (f in [waits, one, adds(2)]) {
+    print("top waits", f())
+    show("top waits", () => { return f() + 1 })
+}
+for (f in [even, small]) {
+    for (n in 1..5) { print("top throws", n, tried(f, n), tried((x: i64) => { return f(x) + 1 }, n)) }
+}
+
+fn plain() {
+    for (f in [one, two]) {
+        print("in", f(), twice(f))
+        show("in", () => { return f() })
+        const deeper = () => { return twice(() => { return f() }) }
+        show("in twice", deeper)
+    }
+    for (i, f in [reads, two]) { show("in reads", () => { return f() + i }) }
+}
+
+fn captures(k: i64) {
+    const word = "w${k}"
+    for (f in [adds(k), text(word), fn() -> i64 { return k * len(word) }]) {
+        print("in captures", f(), twice(f))
+        show("in captures", () => { return f() + k })
+    }
+}
+
+fn waiting(k: i64) {
+    var total = 0
+    for (f in [waits, adds(k), fn() -> i64 {
+        time.sleep(1)
+        return k
+    }]) {
+        total += f()
+        const sum = total
+        show("in waits", () => { return f() + sum })
+    }
+}
+
+fn throwing(k: i64) {
+    for (f in [even, small, fn(n: i64) throws(Fault) -> i64 {
+        if (n == k) { throw Fault.Low }
+        return n + k
+    }]) {
+        for (n in 2..5) { print("in throws", n, tried(f, n), tried((x: i64) => { return f(x) + 1 }, n)) }
+    }
+}
+
+// What a round keeps is still there after the loop.
+fn kept(k: i64) {
+    var later: Array<fn() -> i64> = []
+    for (f in [one, adds(k), text("kept${k}")]) {
+        if (f() == 1) { continue }
+        later.push(() => { return f() * 2 })
+    }
+    for (g in later) { show("kept", () => { return g() + 1 }) }
+}
+
+plain()
+captures(7)
+waiting(4)
+throwing(3)
+kept(8)

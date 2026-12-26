@@ -1,0 +1,53 @@
+// A function that a pattern, a loop over a Map or a nested Array gives a name
+// is captured like any other value, and so is the container it came from.
+var step = 1
+
+fn one() -> i64 { return 1 }
+fn two() -> i64 { return 2 }
+fn moves() -> i64 { return 10 * step }
+fn adds(k: i64) -> fn() -> i64 { return fn() -> i64 { return 100 + k } }
+fn show(tag: string, f: fn() -> i64) { print(tag, f()) }
+fn table() -> Array<fn() -> i64> { return [two, adds(5)] }
+
+const list = [one, two]
+const names = {"a": one, "bb": moves}
+const pair = (two, 7)
+const rows = [[one], [two, one]]
+
+for (f in list) { show("list", () => { return f() }) }
+show("list", () => { return list[1]() })
+for (k, f in names) { show("map", () => { return f() + len(k) }) }
+const (g, n) = pair
+show("pair", () => { return g() + n })
+for (row in rows) {
+    for (f in row) { show("rows", () => { return f() + len(row) }) }
+    show("row", () => { return row[0]() })
+}
+for (f in table()) { show("table", () => { return f() }) }
+match (list) {
+    [f, ..rest] => show("rest", () => { return f() * 10 + rest[0]() }),
+    _ => print("none")
+}
+match (pair) { (f, k) => show("match", () => { return f() * k }) }
+
+fn local(k: i64) {
+    const held = [one, moves, adds(k)]
+    for (f in held) { show("in list", () => { return f() }) }
+    show("in list", () => { return held[2]() })
+    for (key, f in {"a": adds(k), "bb": two}) { show("in map", () => { return f() + len(key) }) }
+    const (first, last) = (adds(k), two)
+    show("in pair", () => { return first() + last() })
+    const nested = [[adds(k)], [two, adds(k + 1)]]
+    for (row in nested) {
+        for (f in row) { show("in rows", () => { return f() + len(row) }) }
+    }
+    match (held) {
+        [f, ..rest] => show("in rest", () => { return f() + rest[1]() }),
+        _ => print("none")
+    }
+    fn down(n: i64) -> i64 { return n == 0 ? k : down(n - 1) + 1 }
+    show("in self", () => { return down(3) })
+}
+
+step = 2
+local(4)

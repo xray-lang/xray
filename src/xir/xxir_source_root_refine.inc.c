@@ -11,51 +11,6 @@
  *   stays fixed, and no unclosed graph fact is published as permission.
  */
 #include "xxir_source_root_types.inc.c"
-/* Nested identities cannot weaken. A fixed composite freezes its construction
- * dependencies; independent direct reference sites can still retain precision. */
-static bool source_root_lock(SourceContext *ctx, uint32_t f) {
-    const XrXirFunction *body = &ctx->functions[f];
-    SourceRootValue *flow = ctx->bodies[f].root_values;
-    bool changed = true;
-    for (uint32_t i = 0; i < body->instruction_count; ++i) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        const XrXirInstruction *op = &body->instructions[i];
-        if (flow[i].kind == 1 && !xr_xir_type_is_callable(&ctx->types,op->type) && source_root_type(ctx,op->type))
-            flow[i].kind = 3;
-        if (op->op == XR_XIR_ARRAY_SET || op->op == XR_XIR_ARRAY_PUSH || op->op == XR_XIR_MAP_SET) {
-            bool table = xr_xir_op_uses_operand_table(op->op);
-            uint32_t count = table ? op->args[1] : 2;
-            for (uint32_t a = 0; a < count; ++a) {
-                uint32_t input = table ? body->operands[op->args[0] + a] : op->args[a];
-                if (input >= body->parameter_count && input - body->parameter_count < body->instruction_count &&
-                    source_root_type(ctx,source_root_operand(ctx,f,input)))
-                    flow[input - body->parameter_count].kind = 3;
-            }
-        }
-    }
-    while (changed) {
-        changed = false;
-        for (uint32_t i = 0; i < body->instruction_count; ++i) {
-            if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (flow[i].kind != 3) continue;
-            const XrXirInstruction *op = &body->instructions[i];
-            bool table = xr_xir_op_uses_operand_table(op->op);
-            uint32_t count = table ? op->args[1] : source_recipe_roles[op->op].values;
-            if (op->op == XR_XIR_RETURN)
-                count = body->result != XR_XIR_UNIT && !(ctx->identities[f].promises & XR_XIR_FUNCTION_GENERATOR);
-            for (uint32_t a = 0; a < count; ++a) {
-                if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-                if (op->op == XR_XIR_PHI && !(a % 2)) continue;
-                uint32_t input = table ? body->operands[op->args[0] + a] : op->args[a];
-                if (input >= body->parameter_count && input - body->parameter_count < body->instruction_count &&
-                    flow[input - body->parameter_count].kind != 3) {
-                    flow[input - body->parameter_count].kind = 3; changed = true;
-                }
-            }
-        }
-    }
-    return ctx->diagnostic.status == XR_XIR_OK;
-}
 static bool source_root_reference(SourceContext *ctx, uint32_t f, uint32_t i,
     const XrXirEffects *effects, bool *changed) {
     const XrXirInstruction *op = &ctx->functions[f].instructions[i];
@@ -207,6 +162,7 @@ struct SourceRootFlow {
     SourceName **slot_names;
 };
 #include "xxir_source_root_slots.inc.c"
+#include "xxir_source_root_freeze.inc.c"
 static bool source_root_value_bottom(SourceContext *ctx, uint32_t f, uint32_t i) {
     SourceRootValue *flow = &ctx->bodies[f].root_values[i];
     if (flow->kind == 1 || flow->kind == 3 || !source_root_type(ctx,flow->declared))
@@ -224,18 +180,20 @@ static bool source_root_value_bottom(SourceContext *ctx, uint32_t f, uint32_t i)
     default: return true;
     }
 }
+/* The factory of a generator hands its captures on to the generator itself. */
+static bool source_root_captures_values(const XrXirInstruction *op) {
+    return (op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_GENERATOR_NEW) && op->args[1];
+}
 static bool source_root_prepare(SourceContext *ctx) {
     if (ctx->root_flow) return true;
     SourceRootFlow *flow = source_alloc(ctx,1,sizeof(*flow));
     if (!flow) return false;
     uint32_t count = 0;
     for (uint32_t f = 0; f < ctx->function_count; ++f) {
-        if (ctx->bodies[f].root_values && !source_root_lock(ctx,f)) return false;
         for (uint32_t i = 0; i < ctx->functions[f].instruction_count; ++i) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (ctx->bodies[f].root_values && !source_root_value_bottom(ctx,f,i)) return false;
             const XrXirInstruction *op = &ctx->functions[f].instructions[i];
-            if (op->op == XR_XIR_FUNCTION_REF && op->args[1]) {
+            if (source_root_captures_values(op)) {
                 if (count == UINT32_MAX) return source_fail(ctx,NULL,XR_XIR_BUDGET,"capture flow count exhausted");
                 ++count;
             }
@@ -247,23 +205,30 @@ static bool source_root_prepare(SourceContext *ctx) {
     for (uint32_t f = 0; f < ctx->function_count; ++f) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         flow->capture_heads[f] = UINT32_MAX;
-        XrXirType *parameters = (XrXirType *)ctx->functions[f].parameters;
-        for (uint32_t p = 0; p < ctx->bodies[f].root_capture_count; ++p)
-            if (ctx->bodies[f].root_captures[p] && !source_root_bottom_type(ctx,parameters[p],0,&parameters[p])) return false;
     }
     uint32_t at = 0;
     for (uint32_t f = 0; f < ctx->function_count; ++f)
         for (uint32_t i = 0; i < ctx->functions[f].instruction_count; ++i) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             const XrXirInstruction *op = &ctx->functions[f].instructions[i];
-            if (op->op != XR_XIR_FUNCTION_REF || !op->args[1]) continue;
+            if (!source_root_captures_values(op)) continue;
             if (op->immediate<0 || (uint64_t)op->immediate>=ctx->function_count)
                 return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"capture edge lost its lexical owner");
             uint32_t target = (uint32_t)op->immediate;
             flow->captures[at] = (SourceRootCaptureEdge){f,i,flow->capture_heads[target]};
             flow->capture_heads[target] = at++;
         }
-    ctx->root_flow = flow; return source_root_slots_prepare(ctx);
+    ctx->root_flow = flow;
+    if (!source_root_slots_prepare(ctx) || !source_root_freeze(ctx)) return false;
+    for (uint32_t f = 0; f < ctx->function_count; ++f) {
+        if (!ctx->bodies[f].root_values) continue;
+        for (uint32_t i = 0; i < ctx->functions[f].instruction_count; ++i)
+            if (!source_root_value_bottom(ctx,f,i)) return false;
+        XrXirType *parameters = (XrXirType *)ctx->functions[f].parameters;
+        for (uint32_t p = 0; p < ctx->bodies[f].root_capture_count; ++p)
+            if (ctx->bodies[f].root_captures[p] && !source_root_bottom_type(ctx,parameters[p],0,&parameters[p])) return false;
+    }
+    return true;
 }
 static bool source_root_captures(SourceContext *ctx, bool *changed) {
     SourceRootFlow *flow = ctx->root_flow;
@@ -326,7 +291,11 @@ static XrXirStatus source_root_refine(void *opaque, const XrXirEffects *effects,
         }
         if (!source_root_captures(ctx,&again) || !source_root_cell_identities(ctx,effects,&again) ||
             !source_root_slots(ctx,&again)) goto failure;
-        XrXirStatus status = xir_effects_construction_close(&ctx->compile,effects,ctx->request);
+        XrXirStatus status = XR_XIR_OK;
+        for (uint32_t f = 0; status == XR_XIR_OK && f < ctx->function_count; ++f)
+            if (ctx->bodies[f].root_values)
+                status = xir_effects_construction_types(&ctx->compile,effects,f,&ctx->types,&ctx->functions[f]);
+        if (status == XR_XIR_OK) status = xir_effects_construction_close(&ctx->compile,effects,ctx->request);
         if (status != XR_XIR_OK) {source_fail(ctx,NULL,status,"the functions these values may call could not be determined"); goto failure;}
         if (again) *changed = true;
     }

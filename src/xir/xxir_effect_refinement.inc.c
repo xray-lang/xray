@@ -10,22 +10,16 @@
  *   Source normalization updates an existing physical value's conversion.
  *   Constants and formal leaves remain equation inputs.
  */
-XR_FUNC XrXirStatus xir_effects_construction_value_bound(const XrXirCompileContext *memory,
-    const XrXirEffects *effects,uint32_t function,uint32_t instruction,uint32_t mask) {
+XR_FUNC XrXirStatus xir_effects_construction_types(const XrXirCompileContext *memory,
+    const XrXirEffects *effects,uint32_t function,const XrXirTypes *types,const XrXirFunction *body) {
     EffectCheckedRoots *roots = effects ? effects->checked_roots : NULL;
     if (!roots || !xir_effects_prepared_execution(effects) ||
         !xir_effects_context_matches(memory,effects,effects->count) || function >= roots->templates ||
-        (mask & ~XR_XIR_CALLABLE_ROOT_FACTS)) return XR_XIR_BAD_STRUCTURE;
+        !types || !body) return XR_XIR_BAD_STRUCTURE;
     EffectCheckFunction row = roots->function[function];
-    if (instruction >= row.values-row.parameters) return XR_XIR_BAD_STRUCTURE;
-    EffectCheckNode *node = &roots->node[row.first+row.parameters+instruction];
-    if (!node->type_bound) return XR_XIR_OK;
-    uint8_t bound = effect_root_node_mask(mask);
-    if ((!node->refined_type_bound && node->root_seed == bound) ||
-        (node->refined_type_bound && node->bound == bound)) return XR_XIR_OK;
-    node->refined_type_bound = true;
-    node->bound = bound;
-    roots->refinement_dirty = true;
+    if (body->parameter_count != row.parameters || body->instruction_count != row.values-row.parameters)
+        return XR_XIR_BAD_STRUCTURE;
+    if (effect_check_type_masks(roots,function,types,body,true)) roots->refinement_dirty = true;
     return XR_XIR_OK;
 }
 
@@ -76,6 +70,19 @@ static void effect_refinement_conversion(EffectCheckedRoots *roots,uint32_t func
     node->suspend_seed = 0;
     if (weaken && !precise_suspend && suspend_bound)
         effect_check_suspend_seed(roots,id,suspend_bound,value-row.parameters);
+}
+
+/* The type of what the declaration's node SOURCE stands for was refined. A
+ * fact that the type still allows keeps the witness it was recorded with. */
+static void effect_refinement_type_mask(EffectCheckedRoots *roots,uint32_t id,
+    const EffectCheckNode *source,uint32_t instruction) {
+    EffectCheckNode *node = &roots->node[id];
+    if (!source->refined_type_mask) return;
+    node->type_mask = source->type_mask;
+    if (!node->type_bound) return;
+    node->root_seed &= node->type_mask;
+    effect_check_seed(roots,id,node->type_mask,(XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT,
+        instruction,UINT32_MAX,UINT32_MAX,0});
 }
 
 /* Derived unions are disposable. Their original constants and formal leaves
@@ -135,15 +142,17 @@ XR_FUNC XrXirStatus xir_effects_construction_close(const XrXirCompileContext *me
     if (!roots->refinement_dirty) return XR_XIR_OK;
     for (uint32_t f = 0; f < roots->functions; ++f) {
         EffectCheckFunction row = roots->function[f], declaration = roots->function[row.declaration];
-        for (uint32_t v = row.parameters; v < row.values; ++v) {
+        for (uint32_t v = 0; v < row.values; ++v) {
             const EffectCheckNode *source = &roots->node[declaration.first+v];
+            const EffectCheckNode *contents = &roots->node[declaration.contents+v];
+            uint32_t instruction = v < row.parameters ? UINT32_MAX : v-row.parameters;
             if (source->refined_conversion) effect_refinement_conversion(roots,f,v,source);
-            if (source->refined_type_bound) {
-                uint32_t id = row.first+v;
-                roots->node[id].root_seed = 0;
-                effect_check_seed(roots,id,source->bound,(XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT,
-                    v-row.parameters,UINT32_MAX,UINT32_MAX,0});
-            }
+            effect_refinement_type_mask(roots,row.first+v,source,instruction);
+            effect_refinement_type_mask(roots,row.contents+v,contents,instruction);
+            if (v >= row.parameters) continue;
+            /* A closure whose captures are not at hand is held to these. */
+            if (source->refined_type_mask && !source->cell) roots->node[row.first+v].bound = source->type_mask;
+            if (contents->refined_type_mask && !source->cell) roots->node[row.contents+v].bound = contents->type_mask;
         }
     }
     effect_refinement_reset(roots);
