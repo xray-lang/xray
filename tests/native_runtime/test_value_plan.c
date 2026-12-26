@@ -899,9 +899,16 @@ static void record_with_task_array(void) {
     XrtValueSlotSpec field = {tasks, 0, "tasks", 5, 0};
     size_t offset = 0;
     XrtValuePlanSpec spec = {.kind=XRT_VALUE_RECORD, .size=sizeof(void *), .alignment=alignof(void *),
-        .fields=&field, .field_count=1, .owned_offsets=&offset, .owned_count=1, .record_array_rows=true};
+        .fields=&field, .field_count=1, .owned_offsets=&offset, .owned_count=1};
     XrtValuePlan *record = new_plan(&fixture, spec);
+    /* Tasks are counted references, so the record announces no Array of rows. */
+    spec.record_array_rows = true;
+    CHECK(!xrt_value_plan_admits(&spec, NULL));
+    /* The record is an ordinary value and fills the rows of an Array. */
+    shape.element = record;
+    XrtValuePlan *records = new_plan(&fixture, shape);
 
+    xrt_value_plan_drop(records);
     xrt_value_plan_drop(record);
     xrt_value_plan_drop(tasks);
     xrt_value_plan_drop(task);

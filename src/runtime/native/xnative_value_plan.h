@@ -242,6 +242,11 @@ static inline bool xrt_value_plan_nested_array_element(const XrtValuePlanSpec *s
     return shape->kind == XRT_VALUE_ARRAY_INLINE ? shape->element != NULL :
         xrt_value_kind_is_scalar_array(shape->kind) && !shape->element;
 }
+/* A row that is one counted reference, other than an object of a class. */
+static inline bool xrt_value_plan_owner_row(const XrtValuePlanSpec *shape) {
+    return xrt_value_plan_nested_array_element(shape) || xrt_value_kind_is_map_or_set(shape->kind) ||
+        xrt_value_kind_is_handle(shape->kind);
+}
 
 static inline bool xrt_value_plan_collection_union(const XrtValuePlanSpec *shape) {
     const size_t alignment = _Alignof(XrtManagedHeader *);

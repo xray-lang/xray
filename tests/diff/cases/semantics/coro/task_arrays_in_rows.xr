@@ -1,0 +1,93 @@
+// A struct, a tuple or an enum that holds an Array of tasks, atomics or channel
+// ends is an ordinary value: it goes into Arrays and Maps, and `copy` gives it
+// an Array of its own with the same tasks.
+import time
+
+struct Batch {
+    name: string
+    tasks: Array<Task<i64>>
+}
+struct Meters {
+    name: string
+    counts: Array<Atomic<i64>>
+}
+struct Outlets {
+    ends: Array<Sender<i64>>
+}
+enum Work {
+    Idle,
+    Busy { tasks: Array<Task<string>> },
+}
+class Board {
+    batches: Array<Batch>
+    init(batches: move Array<Batch>) { this.batches = batches }
+}
+
+fn number(n: i64) -> i64 { time.sleep(1); return n * 10 }
+fn text(n: i64) -> string { time.sleep(1); return "t${n}" }
+fn sum(tasks: Array<Task<i64>>) -> i64 {
+    var total = 0
+    for (task in tasks) { total += await task }
+    return total
+}
+fn describe(work: Work) -> string {
+    return match (work) {
+        Work.Idle => "idle",
+        Work.Busy { tasks } => await tasks[0],
+    }
+}
+
+fn in_arrays() {
+    var list = [Batch{name: "a", tasks: [go number(1), go number(2)]}]
+    list.push(Batch{name: "b", tasks: [go number(3)]})
+    print(len(list), sum(list[0].tasks), await list[1].tasks[0])
+
+    var other = copy list
+    other[0].tasks.push(go number(4))
+    other[1] = Batch{name: "c", tasks: []}
+    print(len(list[0].tasks), len(other[0].tasks), sum(other[0].tasks))
+    print(list[1].name, other[1].name, len(other[1].tasks))
+}
+
+fn in_maps() {
+    var named = {"x": Batch{name: "x", tasks: [go number(5)]}}
+    named["y"] = Batch{name: "y", tasks: [go number(6), go number(7)]}
+    for (key in ["x", "y", "z"]) {
+        const found = named.get(key)
+        if (found == null) { print(key, "none") } else { print(key, sum(found.tasks)) }
+    }
+}
+
+fn in_other_values() {
+    const pairs = [("p", [go number(8)]), ("q", [go number(9), go number(1)])]
+    for (pair in pairs) { print(pair[0], sum(pair[1])) }
+
+    const works = [Work.Idle, Work.Busy { tasks: [go text(1), go text(2)] }]
+    for (work in works) { print(describe(work)) }
+
+    const board = Board([Batch{name: "m", tasks: [go number(2)]}])
+    board.batches.push(Batch{name: "n", tasks: [go number(3)]})
+    print(len(board.batches), sum(board.batches[0].tasks), sum(board.batches[1].tasks))
+}
+
+fn other_handles() {
+    const meters = [Meters{name: "m", counts: [Atomic(1), Atomic(2)]}]
+    meters[0].counts[1].store(7)
+    print(meters[0].name, meters[0].counts[0].load(), meters[0].counts[1].load())
+
+    const (sender, receiver) = Channel<i64>(2)
+    const outlets = [Outlets{ends: [sender, sender]}]
+    _ = outlets[0].ends[0].send(3)
+    _ = outlets[0].ends[1].send(4)
+    for (i in 0..2) {
+        match (receiver.recv()) {
+            Recv.Value { value } => print("received", value),
+            _ => print("none"),
+        }
+    }
+}
+
+in_arrays()
+in_maps()
+in_other_values()
+other_handles()

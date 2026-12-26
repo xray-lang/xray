@@ -129,18 +129,9 @@ static const XrtValuePlan *nullable_leaf(const XrtValuePlan *plan) {
     return plan;
 }
 
-static bool record_nested_array(const XrtValuePlanSpec *spec) {
-    return spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
-        xrt_value_plan_nested_array_element(&spec->element->view);
-}
-
-static bool record_map_array(const XrtValuePlanSpec *spec) {
-    return spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
-        xrt_value_kind_is_map_or_set(spec->element->view.kind);
-}
-
-static bool record_inline_scalar_array(const XrtValuePlanSpec *spec) {
-    return record_nested_array(spec) || (spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
+/* An Array whose rows are one counted reference each, or an optional scalar or String. */
+static bool record_leaf_row_array(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element && (xrt_value_plan_owner_row(&spec->element->view) ||
         xrt_value_plan_nullable_array_payload(&spec->element->view) != XRT_VALUE_KIND_COUNT);
 }
 
@@ -156,7 +147,7 @@ static bool function_array(const XrtValuePlanSpec *spec) {
 static bool record_checked_array(const XrtValuePlanSpec *spec) {
     if (spec->kind == XRT_VALUE_ARRAY_BOOL || spec->kind == XRT_VALUE_ARRAY_F64 ||
         spec->kind == XRT_VALUE_ARRAY_STRING) return true;
-    return record_inline_scalar_array(spec) || record_map_array(spec) || function_array(spec) ||
+    return record_leaf_row_array(spec) || function_array(spec) ||
         (spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
         spec->element->view.json_scalar && spec->element->view.sum.variant_count == XR_XIR_JSON_ARM_COUNT);
 }
@@ -182,7 +173,7 @@ static bool managed_nullable(const XrtValuePlan *plan) {
 
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
     if (xrt_value_kind_is_map_or_set(spec->kind) ||
-        record_inline_scalar_array(spec) || record_map_array(spec) ||
+        record_leaf_row_array(spec) ||
         xrt_value_kind_is_handle(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
         const XrtValuePlan *element = spec->nullable.element;
