@@ -3,11 +3,3 @@
 # Every line is `<corpus-relative path>::<test name> | <first diagnostic>`. The
 # list may only shrink. scripts/check_regression_corpus.py fails when a listed
 # test disappears or passes; `--update` then moves it back to xir_passing.txt.
-08_error_handling/0830_throw_catch_value_return.xr::auto_propagation | throwing callable parameter or success carrier is not supported by LIR lowering yet
-08_error_handling/0830_throw_catch_value_return.xr::basic_throw_catch | throwing callable parameter or success carrier is not supported by LIR lowering yet
-08_error_handling/0830_throw_catch_value_return.xr::catch_on_error | throwing callable parameter or success carrier is not supported by LIR lowering yet
-08_error_handling/0830_throw_catch_value_return.xr::catch_preserves_error_value | throwing callable parameter or success carrier is not supported by LIR lowering yet
-08_error_handling/0830_throw_catch_value_return.xr::defer_runs_on_throw | throwing callable parameter or success carrier is not supported by LIR lowering yet
-08_error_handling/0830_throw_catch_value_return.xr::multi_catch_typed | throwing callable parameter or success carrier is not supported by LIR lowering yet
-08_error_handling/0830_throw_catch_value_return.xr::nested_try_catch | throwing callable parameter or success carrier is not supported by LIR lowering yet
-08_error_handling/0830_throw_catch_value_return.xr::typed_catch | throwing callable parameter or success carrier is not supported by LIR lowering yet
