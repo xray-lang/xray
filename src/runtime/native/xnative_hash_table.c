@@ -300,7 +300,7 @@ static XR_AINLINE void hash_key_release(const XrtHashLayout *layout, uint64_t ke
     if (layout->key == XRT_VALUE_STRING) xrt_managed_drop(&hash_key_text(key)->managed);
 }
 /* An unpublished table is built in insertion order without holes, so its
- * ranks are filled in once at the end. */
+ * ranks are filled in once at the end. Without a VALUE the row stays vacated. */
 static XrtManagedStatus hash_build_append(XrtHashBacking *table, const XrtHashLayout *layout,
     uint64_t key, uint64_t hash, const void *value) {
     size_t entry = table->length, mask = table->capacity - 1, bucket = (size_t)hash & mask;
@@ -308,7 +308,7 @@ static XrtManagedStatus hash_build_append(XrtHashBacking *table, const XrtHashLa
     while (hash_row(table, layout, bucket)->bucket) bucket = (bucket + 1) & mask;
     if (!hash_key_retain(layout, key)) return XRT_MANAGED_REFCOUNT;
     XrtHashRow *row = hash_row(table, layout, entry);
-    XrtManagedStatus status = hash_value_copy(layout, value, hash_value(row));
+    XrtManagedStatus status = value ? hash_value_copy(layout, value, hash_value(row)) : XRT_MANAGED_OK;
     if (status != XRT_MANAGED_OK) {
         hash_key_release(layout, key);
         return status;
@@ -335,6 +335,11 @@ static XrtManagedStatus hash_value_replace(const XrtHashLayout *layout, XrtHashR
     xrt_value_drop(layout->value, hash_value(row));
     memcpy(hash_value(row), value, layout->value_size);
     return XRT_MANAGED_OK;
+}
+/* Releases a value and leaves an empty owner in its row. */
+static void hash_value_vacate(const XrtHashLayout *layout, XrtHashRow *row) {
+    if (layout->value) xrt_value_drop(layout->value, hash_value(row));
+    if (layout->value_size) memset(hash_value(row), 0, layout->value_size);
 }
 
 static void hash_swap_values(const XrtHashLayout *layout, XrtHashRow *left, XrtHashRow *right) {
@@ -381,8 +386,7 @@ static void hash_remove(XrtHashBacking *table, const XrtHashLayout *layout, cons
     uint64_t key = tail->key.bits;
     tail->key.bits = tail->hash = 0;
     tail->entry_order = 0;
-    if (layout->value) xrt_value_drop(layout->value, hash_value(tail));
-    if (layout->value_size) memset(hash_value(tail), 0, layout->value_size);
+    hash_value_vacate(layout, tail);
     hash_key_release(layout, key);
 }
 static void hash_clear(XrtHashBacking *table, const XrtHashLayout *layout) {
@@ -397,8 +401,7 @@ static void hash_clear(XrtHashBacking *table, const XrtHashLayout *layout) {
         uint64_t key = row->key.bits;
         row->key.bits = row->hash = 0;
         row->entry_order = 0;
-        if (layout->value) xrt_value_drop(layout->value, hash_value(row));
-        if (layout->value_size) memset(hash_value(row), 0, layout->value_size);
+        hash_value_vacate(layout, row);
         hash_key_release(layout, key);
     }
 }
@@ -613,7 +616,9 @@ static XrtManagedStatus hash_try_edit(XrtManagedHeader *owner, void *context) {
         row = hash_find(table, layout, update->key, &edit->probe);
         edit->capacity = table->capacity;
         if (update->operation == XRT_MAP_UPDATE_REMOVE) edit->applied = !row;
-        else if (!row) {
+        else if (update->operation == XRT_MAP_UPDATE_VACATE) {
+            if (!row) return XRT_MANAGED_ARGUMENT;
+        } else if (!row) {
             XrtManagedStatus status = hash_capacity(table->capacity, table->length + 1, layout->stride, &edit->capacity);
             if (status != XRT_MANAGED_OK) return status;
         } else edit->applied = !layout->value_size && !update->value;
@@ -625,7 +630,8 @@ static XrtManagedStatus hash_try_edit(XrtManagedHeader *owner, void *context) {
     else if (update->operation == XRT_MAP_UPDATE_REMOVE) {
         hash_remove(table, layout, &edit->probe);
         edit->removed = true;
-    } else if (row) status = hash_value_replace(layout, row, update->value);
+    } else if (update->operation == XRT_MAP_UPDATE_VACATE) hash_value_vacate(layout, row);
+    else if (row) status = hash_value_replace(layout, row, update->value);
     else {
         XrtHashRow *next = hash_row(table, layout, table->length);
         if (!hash_key_retain(layout, update->key)) return XRT_MANAGED_REFCOUNT;
@@ -648,20 +654,21 @@ static XrtManagedStatus hash_edit_copy(XrtManagedOps *ops, HashEdit *edit, XrtMa
     XrtManagedStatus status = hash_prepare(ops, layout, edit->capacity, &pending);
     if (status != XRT_MANAGED_OK) return status;
     XrtHashBacking *table = (XrtHashBacking *)pending.value;
-    const bool set = update->operation == XRT_MAP_UPDATE_SET;
+    const bool set = update->operation == XRT_MAP_UPDATE_SET, removes = update->operation == XRT_MAP_UPDATE_REMOVE;
     if (update->operation != XRT_MAP_UPDATE_CLEAR) {
         for (size_t p = 0; p < source->order_count && status == XRT_MANAGED_OK; ++p) {
             size_t entry = hash_row(source, layout, p)->order;
-            if (!entry || (!set && entry == edit->probe.entry)) continue;
+            const bool edited = entry == edit->probe.entry;
+            if (!entry || (removes && edited)) continue;
             XrtHashRow *row = hash_row(source, layout, entry - 1);
-            status = hash_build_append(table, layout, row->key.bits, row->hash,
-                set && entry == edit->probe.entry ? update->value : hash_value(row));
+            /* A vacated row has no value in the update either. */
+            status = hash_build_append(table, layout, row->key.bits, row->hash, edited ? update->value : hash_value(row));
         }
         if (status == XRT_MANAGED_OK && set && !edit->probe.entry)
             status = hash_build_append(table, layout, update->key, edit->probe.hash, update->value);
     }
     status = hash_finish(&pending, layout, status, empty);
-    if (status == XRT_MANAGED_OK) edit->removed = update->operation == XRT_MAP_UPDATE_REMOVE;
+    if (status == XRT_MANAGED_OK) edit->removed = removes;
     return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_hash_copy_create(const XrtManagedHeader *owner, XrtManagedHeader **empty) {

@@ -136,3 +136,40 @@ static void map_borrowed_literal_fault_and_skip(void) {
     xr_rbc_program_destroy(program);
     CHECK(!live_allocations);
 }
+
+XrRbcProgram *rbc_map_push_fixture(unsigned place, unsigned pushes, const char **name, size_t *turn);
+
+static size_t map_push_allocations(XrRbcProgram *program, uint64_t expected) {
+    XrRbcExecution *execution = NULL;
+    CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
+    XrtBillingOwner *billing = NULL;
+    CHECK(xrt_native_values_prepare(&execution->values, &billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
+    size_t before = xrt_billing_owner_stats(billing).allocations;
+    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+    uint64_t result = 0;
+    CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK && xr_rbc_outcome_bits(outcome, &result) &&
+        result == expected);
+    size_t made = xrt_billing_owner_stats(billing).allocations - before;
+    xr_rbc_execution_free(&execution);
+    xr_rbc_outcome_free(&outcome);
+    xrt_billing_owner_drop(billing);
+    xr_rbc_program_destroy(program);
+    CHECK(!live_allocations);
+    return made;
+}
+
+/* What a Map holds has one owner while it is edited. The first edit copies what
+ * the snapshot shares. After that only growth allocates, and four times as many
+ * additions double the capacity twice more. */
+static void map_pushes_keep_one_owner(void) {
+    enum { FEW = 32, MANY = 128 };
+    const char *name = NULL;
+    size_t turn = 0;
+    XrRbcProgram *program = NULL;
+    for (unsigned place = 0; (program = rbc_map_push_fixture(place, FEW, &name, &turn)); ++place) {
+        size_t few = map_push_allocations(program, 2 * FEW + 8);
+        size_t many = map_push_allocations(rbc_map_push_fixture(place, MANY, &name, &turn), 2 * MANY + 8);
+        printf("pushes into a Map, %s: %zu/%zu allocations\n", name, few, many);
+        CHECK(many == few + 2 + (MANY - FEW) * turn);
+    }
+}

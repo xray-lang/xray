@@ -112,7 +112,7 @@ static XrtManagedStatus rbc_hash_change(const XrRbcModule *module, XrRbcStack *s
     RbcHashType type = {module, stack, rbc_value_binding(activation->code, args[0])->type};
     const XrtValueImageType *table = &activation->image->types[type.type - 1];
     XrtHashUpdate update = {.operation = access.index == XR_LIR_MAP_OP_SET ? XRT_MAP_UPDATE_SET :
-        access.index == XR_LIR_MAP_OP_REMOVE ? XRT_MAP_UPDATE_REMOVE : XRT_MAP_UPDATE_CLEAR};
+        access.index == XR_LIR_MAP_OP_VACATE ? XRT_MAP_UPDATE_VACATE : access.index == XR_LIR_MAP_OP_REMOVE ? XRT_MAP_UPDATE_REMOVE : XRT_MAP_UPDATE_CLEAR};
     XrtExternalOwner external;
     XrtPlace place;
     XrtManagedStatus status = rbc_value_binding_place(module, stack, rbc_value_origin(activation, args[0]),

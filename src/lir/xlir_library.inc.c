@@ -133,7 +133,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
             for (uint32_t n = 0; n < LIR_HASH_TYPE_ROWS; ++n, ++id) {
                 const XrLirMapOperation operation = (XrLirMapOperation)(XR_LIR_MAP_OP_NEW + n);
                 LirMapSignature shape;
-                if (table == (operation >= XR_LIR_MAP_OP_SET && operation <= XR_LIR_MAP_OP_CLEAR) ||
+                if (table == xr_lir_map_changes(operation) ||
                     !lir_hash_signature(m, operation, type, &shape)) continue;
                 memcpy(hash_parameters, shape.parameters, sizeof(shape.parameters));
                 entries[count++] = (XrLirIntrinsic){id, hash_parameters, shape.count, shape.result, true, (uint32_t)operation};

@@ -1,0 +1,55 @@
+// Each function adds N values to an Array or a Map that a Map holds, after a
+// copy was made. Every line but the first ends the work of one call.
+struct Bag { tag: i64; items: Array<i64> }
+class Box { map: Map<string, Array<i64>> = {"k": [7]} }
+fn add(list: ref Array<i64>, i: i64) { list.push(i) }
+
+fn value(n: i64) -> i64 {
+    var b: Map<string, Array<i64>> = {"k": [7], "other": [1]}
+    const saved = b
+    for (i in 0..n) { b["k"].push(i) }
+    return len(b["k"]) + len(saved["k"])
+}
+fn record(n: i64) -> i64 {
+    var b: Map<i64, Bag> = {3: Bag{tag: 1, items: [7]}}
+    const saved = b
+    for (i in 0..n) { b[3].items.push(i) }
+    return len(b[3].items) + len(saved[3].items)
+}
+fn nested(n: i64) -> i64 {
+    var b: Map<string, Map<i64, i64>> = {"k": {0: 7}}
+    const saved = b
+    for (i in 0..n) { b["k"][i + 1] = i }
+    return len(b["k"]) + len(saved["k"])
+}
+fn inner(n: i64) -> i64 {
+    var b: Map<string, Map<i64, Array<i64>>> = {"k": {5: [7]}}
+    const saved = b
+    for (i in 0..n) { b["k"][5].push(i) }
+    return len(b["k"][5]) + len(saved["k"][5])
+}
+fn lent(n: i64) -> i64 {
+    var b: Map<string, Array<i64>> = {"k": [7]}
+    const saved = b
+    for (i in 0..n) { add(ref b["k"], i) }
+    return len(b["k"]) + len(saved["k"])
+}
+fn field(n: i64) -> i64 {
+    const b = Box()
+    const saved = b.map
+    for (i in 0..n) { b.map["k"].push(i) }
+    return len(b.map["k"]) + len(saved["k"])
+}
+print(0)
+print(value(32))
+print(value(128))
+print(record(32))
+print(record(128))
+print(nested(32))
+print(nested(128))
+print(inner(32))
+print(inner(128))
+print(lent(32))
+print(lent(128))
+print(field(32))
+print(field(128))

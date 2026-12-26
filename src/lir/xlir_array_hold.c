@@ -505,12 +505,14 @@ static bool hold_active(Hold *c, uint32_t block, uint32_t ordinal, const XrLirIn
     return role && hold_chain(c, role == HOLD_ROLE_GET || role == HOLD_ROLE_LEN || role == HOLD_ROLE_TEXT_LEN ?
         v->operands[0] : c->source[at]);
 }
-/* Whether V takes a record or an Array apart, or releases it. None of these
- * operations fails. */
+/* Whether V takes a record, an Array or a Map apart, or releases it. None of
+ * these operations fails. */
 static bool hold_takes_apart(const Hold *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_RECORD_FIELD || v->op == XR_LIR_VALUE_DROP || v->op == XR_LIR_ARRAY_DROP ||
-        v->op == XR_LIR_STRING_DROP || v->op == XR_LIR_MAP_DROP || (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_ARRAY_CELL) ||
-        hold_array_operation(c, v) == XR_LIR_ARRAY_OP_VACATE;
+        v->op == XR_LIR_STRING_DROP || v->op == XR_LIR_MAP_DROP ||
+        (v->op == XR_LIR_CELL_NEW && (v->type == XR_LIR_ARRAY_CELL || xr_lir_hash_ref_payload(c->input, v->type))) ||
+        hold_array_operation(c, v) == XR_LIR_ARRAY_OP_VACATE ||
+        xr_lir_internal_map_role(c->input, v) == XR_LIR_MAP_OP_VACATE;
 }
 /* Whether the instruction behind ORDINAL leaves VALUE unheld as well: it uses
  * the owner, or it may retire what VALUE was read from. Until then both share

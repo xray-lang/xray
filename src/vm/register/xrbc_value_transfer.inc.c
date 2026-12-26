@@ -160,7 +160,7 @@ static bool rbc_value_array_transfer(RbcStringAdmission *state,const XrRbcValueC
 }
 static bool rbc_value_map_transfer(RbcStringAdmission *state,const XrRbcValueCode *code,XrRbcValueAccess access) {
     const uint32_t *args=rbc_value_arguments(code,access);
-    bool mutate=access.index==XR_LIR_MAP_OP_SET || access.index==XR_LIR_MAP_OP_REMOVE || access.index==XR_LIR_MAP_OP_CLEAR;
+    const bool mutate = xr_lir_map_changes(access.index);
     uint32_t first=0;
     if (mutate) {
         if (!rbc_value_flow_binding(state,code,args[0],true)) return false;

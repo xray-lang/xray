@@ -27,8 +27,7 @@ static bool lir_forward_role(const XrLirModule *m, const XrLirInstructionView *o
         if (op->op==XR_LIR_MAP_CELL_DROP) return true;
         XrLirIntrinsic entry={0};
         return op->op==XR_LIR_CALL_INTRINSIC && xr_lir_intrinsic_view(m,op->intrinsic,&entry)==XR_LIR_OK &&
-            xr_lir_map_intrinsic_valid(m,&entry) && (entry.operation==XR_LIR_MAP_OP_SET ||
-            entry.operation==XR_LIR_MAP_OP_REMOVE || entry.operation==XR_LIR_MAP_OP_CLEAR);
+            xr_lir_map_intrinsic_valid(m,&entry) && xr_lir_map_changes(entry.operation);
     }
     if (xr_lir_cell_load(op->op)) return op->type==XR_LIR_ARRAY;
     if (op->op==XR_LIR_ARRAY_CELL_DROP) return true;

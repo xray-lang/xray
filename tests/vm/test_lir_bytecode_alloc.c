@@ -1376,6 +1376,7 @@ int main(int argc, char **argv) {
     record_compiler_failures();
     map_compiler_failures();
     map_borrowed_literal_fault_and_skip();
+    map_pushes_keep_one_owner();
     composition_compiler_failures();
     tuple_compiler_failures();
     tuple_outcome_buffer_failure();

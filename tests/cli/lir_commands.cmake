@@ -1198,6 +1198,11 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     set_tests_properties(test_native_task_frame_memory PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;allocations"
         ENVIRONMENT "XRAY_WORKERS=1")
 
+    xray_add_task_probe(test_native_map_value_growth map_value_growth map_value_growth_probe.c)
+    target_include_directories(test_native_map_value_growth PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    add_test(NAME test_native_map_value_growth COMMAND test_native_map_value_growth)
+    set_tests_properties(test_native_map_value_growth PROPERTIES TIMEOUT 30 LABELS "lir;native;ownership;allocations")
+
     xray_add_task_probe(test_native_channel_ready_frames channel_blocking/buffered_drain channel_frame_probe.c)
     xray_add_task_probe(test_native_channel_pending_frames channel_blocking/rendezvous channel_frame_probe.c)
     target_compile_definitions(test_native_channel_pending_frames PRIVATE XR_CHANNEL_EXPECT_PENDING=1)

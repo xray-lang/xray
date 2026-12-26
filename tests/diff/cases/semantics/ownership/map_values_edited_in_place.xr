@@ -1,0 +1,141 @@
+// A value that a Map holds is edited where it is, at any depth. A copy of the
+// Map or of the value that was made before keeps its contents.
+import time
+
+enum Bad { No }
+enum Pack { Items { list: Array<i64> }, Text { s: string }, None }
+struct Row { items: Array<i64>; name: string }
+struct Table { rows: Map<string, Row>; best: Map<bool, Array<string>> }
+class Node { kids: Array<i64> = []; seen: Map<i64, Array<i64>> = {1: [1]} }
+
+fn arrays() {
+    var m: Map<string, Array<i64>> = {"a": [1], "b": [2]}
+    const saved = m
+    const inner = m["a"]
+    m["a"].push(3)
+    m["b"][0] = 9
+    m["a"].push(len(m["a"]))
+    m["a"].push(m["a"][0])
+    m["a"][1] = m["a"][0] + m["b"][0]
+    print(m, saved, inner)
+    for (k in m.keys()) { m[k].push(len(m[k])) }
+    const held = m["b"]
+    for (k, v in m) { m[k].push(v[0]) }
+    print(m, held, len(saved["a"]))
+    var o: Map<string, Array<i64>?> = {"p": [1], "q": null}
+    const maybe = o
+    o["p"]!.push(2)
+    print(o, maybe)
+}
+fn deeper() {
+    var r: Map<i64, Row> = {1: Row{items: [1], name: "one"}, 2: Row{items: [2], name: "two"}}
+    const rows = r
+    const one = r[1]
+    r[1].items.push(5)
+    r[2].name = "deux"
+    r[2].name += "!"
+    print(r[1].items, r[2].name, rows[1].items, rows[2].name, one.items)
+    var n: Map<string, Map<string, Array<i64>>> = {"x": {"y": [1]}}
+    const deep = n
+    const mid = n["x"]
+    n["x"]["y"].push(2)
+    n["x"]["z"] = [3]
+    n["x"].delete("y")
+    print(n, deep, mid)
+    var s: Map<i64, Set<string>> = {0: Set(["a"])}
+    const sets = s
+    s[0].add("b")
+    s[0].delete("a")
+    print(s, sets)
+    var l: Array<Map<string, Array<i64>>> = [{"k": [1]}]
+    const lists = l
+    l[0]["k"].push(2)
+    l[0]["k"].clear()
+    l[0]["k"].push(3)
+    print(l, lists)
+    var t = Table{rows: {"r": Row{items: [], name: "r"}}, best: {true: ["t"]}}
+    const tables = t
+    t.rows["r"].items.push(1)
+    t.best[true].push("u")
+    print(t.rows["r"].items, t.best, tables.rows["r"].items, tables.best)
+}
+
+fn swap(p: ref Pack) {
+    p = match (p) {
+        Pack.Items { list } => Pack.Text { s: "n${len(list)}" },
+        Pack.Text { s } => Pack.Items { list: [len(s)] },
+        Pack.None => Pack.Items { list: [] }
+    }
+}
+fn show(p: Pack) -> string {
+    return match (p) { Pack.Items { list } => "items ${list}", Pack.Text { s } => "text ${s}", Pack.None => "none" }
+}
+fn turn(p: ref string?) { p = p == null ? "was null" : null }
+fn count(p: ref JSON.Object) { p["n"] = JSON.value(len(p)) }
+fn kinds() {
+    var a: Map<string, Pack> = {"x": Pack.Items { list: [1, 2] }, "y": Pack.None, "z": Pack.Text { s: "abc" }}
+    const before = a
+    for (k in before.keys()) { swap(ref a[k]) }
+    for (k in before.keys()) { print(k, show(a[k]), show(before[k])) }
+    var d: Map<string, string?> = {"n": null, "s": "s"}
+    const texts = d
+    turn(ref d["n"])
+    turn(ref d["s"])
+    print(d, texts)
+    var g: Map<string, JSON.Object> = {"o": {"a": 1}}
+    const objects = g
+    count(ref g["o"])
+    g["o"]["b"] = JSON.value("t")
+    print(try! JSON.stringify(g["o"]), try! JSON.stringify(objects["o"]))
+}
+
+fn grow(list: ref Array<i64>, bad: bool) throws(Bad) {
+    list.push(100)
+    if (bad) { throw Bad.No }
+    list.push(200)
+}
+fn slow(list: ref Array<i64>, bad: bool) throws(Bad) {
+    list.push(10)
+    time.sleep(1)
+    if (bad) { throw Bad.No }
+    list.push(20)
+}
+fn both(m: ref Map<string, Array<i64>>, bad: bool) throws(Bad) {
+    m["a"].push(-1)
+    grow(ref m["a"], bad)
+    m["a"].push(-2)
+}
+fn exits() {
+    var m: Map<string, Array<i64>> = {"a": [1]}
+    const saved = m
+    for (bad in [true, false]) {
+        try { grow(ref m["a"], bad) } catch (e: Bad) { print("caught", m) }
+        try { slow(ref m["a"], bad) } catch (e: Bad) { print("caught", m) }
+        try { both(ref m, bad) } catch (e: Bad) { print("caught", m) }
+    }
+    print(m, saved)
+}
+
+var module: Map<string, Array<i64>> = {"a": [1]}
+fn next() -> i64 {
+    module["a"].push(7)
+    return len(module["a"])
+}
+fn objects() {
+    const node = Node()
+    var m: Map<string, Node> = {"n": node}
+    m["n"].kids.push(4)
+    const seen = node.seen
+    m["n"].seen[1].push(2)
+    print(node.kids, node.seen, seen)
+}
+
+arrays()
+deeper()
+kinds()
+exits()
+objects()
+const start = module
+module["a"].push(next())
+module["a"][0] = next()
+print(module, start)

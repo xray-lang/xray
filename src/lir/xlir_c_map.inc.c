@@ -157,7 +157,7 @@ static void c_hash_change(LirC *c, const XrLirInstructionView *v, uint32_t role,
     c_text(c, "xrt_native_hash_update_place("); c_value(c, v->operands[0]); c_text(c, ", ");
     c_hash_type(c, binding->type);
     c_format(c, "&(const XrtHashUpdate){%s, ", role == XR_LIR_MAP_OP_SET ? "XRT_MAP_UPDATE_SET" :
-        role == XR_LIR_MAP_OP_REMOVE ? "XRT_MAP_UPDATE_REMOVE" : "XRT_MAP_UPDATE_CLEAR");
+        role == XR_LIR_MAP_OP_VACATE ? "XRT_MAP_UPDATE_VACATE" : role == XR_LIR_MAP_OP_REMOVE ? "XRT_MAP_UPDATE_REMOVE" : "XRT_MAP_UPDATE_CLEAR");
     if (v->operand_count > 1) c_hash_key(c, v->operands[1]); else c_text(c, "0");
     c_format(c, ", %s}, UINT32_C(%" PRIu32 ")); }\n", item ? "&xrl_item" : "NULL", source);
 }
@@ -201,7 +201,7 @@ static bool c_hash_answers(LirC *c, const XrLirInstructionView *v, uint32_t role
 }
 /* An operation on a Map or Set of a constructed type. */
 static void c_hash_call(LirC *c, const XrLirInstructionView *v, uint32_t role, uint32_t source) {
-    if (role >= XR_LIR_MAP_OP_SET && role <= XR_LIR_MAP_OP_CLEAR) { c_hash_change(c, v, role, source); return; }
+    if (xr_lir_map_changes(role)) { c_hash_change(c, v, role, source); return; }
     const XrLirValueHome *result = &c->homes->values[v->result];
     if (result->owner_count || result->value_home) c_values_ensure(c, source);
     switch (role) {

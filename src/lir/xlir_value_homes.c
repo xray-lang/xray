@@ -1030,8 +1030,7 @@ static bool lir_landing_chain(const XrLirFunctionData *f, uint32_t formal, XrLir
 static bool lir_landing_map_change(const XrLirModule *module, const XrLirInstructionView *i) {
     XrLirIntrinsic entry;
     return i->op == XR_LIR_CALL_INTRINSIC && xr_lir_intrinsic_view(module, i->intrinsic, &entry) == XR_LIR_OK &&
-        xr_lir_map_intrinsic_valid(module, &entry) && (entry.operation == XR_LIR_MAP_OP_SET ||
-            entry.operation == XR_LIR_MAP_OP_REMOVE || entry.operation == XR_LIR_MAP_OP_CLEAR);
+        xr_lir_map_intrinsic_valid(module, &entry) && xr_lir_map_changes(entry.operation);
 }
 /* The two ways to have the content of a Cell: the Cell keeps an owner of its
  * own, or gives up the one it has. */

@@ -121,7 +121,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     }
     *handled = true;
     const bool construct = operation == XR_LIR_MAP_OP_NEW;
-    const bool mutation = operation >= XR_LIR_MAP_OP_SET && operation <= XR_LIR_MAP_OP_CLEAR;
+    const bool mutation = xr_lir_map_changes(operation);
     const bool grouped = op->op == XR_XIR_MAP_NEW || op->op == XR_XIR_SET_NEW || op->op == XR_XIR_MAP_SET;
     const uint32_t count = grouped ? op->args[1] : lower_operand_count(f->owner, f->source, op);
     const uint32_t source = construct ? UINT32_MAX : lower_operand_at(f->source, op, 0);
