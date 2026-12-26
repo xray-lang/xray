@@ -735,11 +735,15 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         site = ctx->bodies[location.function].node;
         ctx->module = ctx->bodies[location.function].module;
     }
-    const char *cause = location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED ?
+    const bool stream = source_check_operation(ctx, location) == XR_XIR_CHANNEL_PRODUCE;
+    const char *cause = location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED ? stream ?
+        "`produce` cannot run a generator that uses module variables only the main program may use" :
         "`go` cannot start a function that uses module variables only the main program may use" :
-        location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ?
+        location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ? stream ?
+        "`produce` cannot run this generator: what it runs is not known, and it may use variables of the main program" :
         "`go` cannot start this function: what it runs is not known, and it may use variables of the main program" :
-        location.reason == XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED ?
+        location.reason == XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED ? stream ?
+        "`produce` cannot run a generator that needs a thread of its own" :
         "this task needs a thread of its own; start it with go(pinned)" :
         location.reason == XR_XIR_DIAGNOSTIC_THREAD_SUSPEND ?
         "sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending" :

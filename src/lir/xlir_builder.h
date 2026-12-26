@@ -43,7 +43,7 @@ typedef struct XrLirFunctionSpec {
     uint32_t task_name_offset, task_name_length;
     uint32_t task_error_literal; /* Nonzero for a worker with an owned error payload. */
     bool package_main_only, package_pinned, package_blocks;
-    XrLirType generator; /* Element type of a generator body, or zero. */
+    XrLirType generator; /* The Iterator that drives a generator body, or zero. */
     /* Suspension includes cancellation. Business errors follow the declared type. */
     bool may_suspend, suspend_conditional;
 } XrLirFunctionSpec;

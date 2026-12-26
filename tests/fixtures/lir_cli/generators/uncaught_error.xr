@@ -1,0 +1,26 @@
+// An error that nothing catches ends the program. The Iterators that module
+// variables hold close as they do behind the last statement.
+
+enum Bad {
+    Broken,
+}
+
+fn count(name: string) -> Iterator<i64> {
+    defer { print("closed ${name}") }
+    yield 1
+    yield 2
+}
+
+var one = count("one")
+var rest: Array<Iterator<i64>> = []
+
+fn fail() throws(Bad) {
+    const local = count("local")
+    print(local.next(), one.next())
+    rest.push(count("rest"))
+    print(rest[0].next())
+    throw Bad.Broken
+}
+
+fail()
+print("not reached")

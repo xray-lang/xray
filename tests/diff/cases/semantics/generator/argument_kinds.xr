@@ -1,0 +1,145 @@
+// A generator takes arguments of every kind and of any number. Its body runs
+// long after the call, so the Iterator keeps what it was given: a later write
+// of the caller changes nothing in the generator, except in an object, which
+// both of them share.
+
+struct Point {
+    x: i64
+    label: string
+}
+
+enum Shape {
+    Empty,
+    Named { name: string, at: Point },
+}
+
+class Node {
+    label: string
+
+    init(label: string) {
+        this.label = label
+    }
+}
+
+fn all(a: i64, b: bool, c: string, d: f64, e: Point, f: Shape, g: Array<string>, h: Map<string, i64>,
+    i: (i64, string), j: string?, k: Node, l: escaping fn(i64) -> i64, m: rune, n: u8, o: i64 | string,
+    p: [i64; 2]) -> Iterator<string> {
+    yield "${a} ${b} ${c} ${d}"
+    yield "${e.label} ${len(g)} ${h.get("k") ?? 0} ${i[0]} ${i[1]}"
+    yield "${j ?? "null"} ${k.label} ${l(4)} ${m} ${n}"
+    if (o is string) {
+        yield o
+    }
+    match (f) {
+        Shape.Named { name, at } => { yield "${name} ${at.x}" },
+        Shape.Empty => { yield "empty" },
+    }
+    yield "${p[0]} ${p[1]}"
+}
+
+fn elements(items: Array<i64>, bonus: Point) -> Iterator<i64> {
+    for (i in items) {
+        yield i + bonus.x
+    }
+}
+
+fn taken(items: move Array<string>, last: move string) -> Iterator<string> {
+    items.push(last)
+    for (i in items) {
+        yield copy i
+    }
+}
+
+fn labels(node: Node, n: i64) -> Iterator<string> {
+    for (_ in 0..n) {
+        yield node.label
+    }
+}
+
+fn received(rx: Receiver<i64>, total: Atomic<i64>) -> Iterator<i64> {
+    for (v in rx) {
+        total.add(v)
+        yield v
+    }
+}
+
+fn mapped<T, U>(source: move Iterator<T>, f: escaping fn(T) -> U) -> Iterator<U> {
+    for (x in source) {
+        yield f(x)
+    }
+}
+
+fn paired<A: Copyable, B: Copyable>(a: Array<A>, b: Array<B>) -> Iterator<(A, B)> {
+    const n = len(a) < len(b) ? len(a) : len(b)
+    for (i in 0..n) {
+        yield (copy a[i], copy b[i])
+    }
+}
+
+fn optional(text: string = "default", times: i64 = 1) -> Iterator<string> {
+    for (_ in 0..times) {
+        yield text
+    }
+}
+
+fn spread(first: i64, ...rest: i64) -> Iterator<i64> {
+    yield first
+    for (r in rest) {
+        yield r
+    }
+}
+
+print("-- many")
+for (x in all(1, true, "c", 2.5, Point{ x: 3, label: "e" }, Shape.Named { name: "f", at: Point{ x: 9, label: "" } },
+        ["a", "b"], {"k": 7}, (8, "i"), null, Node("node"), (v: i64) => v * 2, 'm', 200, "text", [5, 6])) {
+    print(x)
+}
+
+print("-- kept")
+var items = [1, 2]
+var bonus = Point{ x: 10, label: "b" }
+var it = elements(items, bonus)
+print(it.next())
+items[1] = 50
+items.push(60)
+bonus.x = 100
+print(it.next(), it.hasNext(), items)
+
+print("-- moved")
+for (t in taken(["a", "b"], "c")) {
+    print(t)
+}
+
+print("-- shared")
+const node = Node("old")
+var names = labels(node, 2)
+print(names.next())
+node.label = "new"
+print(names.next())
+
+print("-- channel")
+const (tx, rx) = Channel<i64>(3)
+const total = Atomic<i64>(0)
+for (i in 1..4) {
+    _ = tx.send(i)
+}
+tx.close()
+for (v in received(rx, total)) {
+    print(v, total.load())
+}
+
+print("-- iterators")
+for (s in mapped(paired([1, 2, 3], ["a", "b"]), (p: (i64, string)) => "${p[1]}${p[0]}")) {
+    print(s)
+}
+
+print("-- defaults")
+for (s in optional()) {
+    print(s)
+}
+for (s in optional("twice", 2)) {
+    print(s)
+}
+for (n in spread(1, 2, 3)) {
+    print(n)
+}

@@ -164,6 +164,25 @@ static XrXirStatus declaration_dispatch_trace(void *opaque, const XirSuspendCaus
         function, trace->diagnostic) : XR_XIR_OK;
 }
 
+/* Why a new task cannot run a body that needs this authority. */
+static XrXirDiagnosticReason declaration_root_refusal(XrXirRootEffects root) {
+    return root.requires_root ? XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED :
+        root.unresolved ? XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED :
+        root.requires_pinned ? XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED : XR_XIR_DIAGNOSTIC_NONE;
+}
+/* The pump of a stream runs the body of its generator on a task of its own. */
+static XrXirStatus declaration_stream_verify(const XrXirCompileContext *remaining, const XrXirModule *module,
+    const XrXirEffects *facts, const XrXirInstruction *generator, XrXirDiagnosticReason *reason) {
+    const uint32_t callee = (uint32_t)generator->immediate;
+    XrXirStatus status = xir_compile_task_arguments_verified(remaining, module, callee);
+    if (status == XR_XIR_BAD_TYPE) *reason = XR_XIR_DIAGNOSTIC_TASK_SENDABLE;
+    if (status != XR_XIR_OK) return status;
+    const XrXirEffectFacts body = xir_effects_declaration_read(remaining, facts, callee, NULL);
+    if (body.status != XR_XIR_OK) return body.status;
+    *reason = declaration_root_refusal(body.root);
+    return *reason == XR_XIR_DIAGNOSTIC_NONE ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+}
+
 static XrXirStatus declaration_effects_verify(XirEffectInput input,
     XrXirCompileContext *remaining, XrXirDiagnostic *diagnostic, const XrXirEffects *prepared, XrXirEffects **output, EffectDeclarationAdmission admission) {
     const XrXirModule *module=input.module;
@@ -193,7 +212,8 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
         for (uint32_t i = 0; i < module->functions[f].instruction_count; ++i) {
 
             XrXirOp op = module->functions[f].instructions[i].op;
-            if (xr_xir_op_is_spawn(op) || xir_parallel_range_call(module, &module->functions[f].instructions[i]) ||
+            if (xr_xir_op_is_spawn(op) || op == XR_XIR_CHANNEL_PRODUCE ||
+                xir_parallel_range_call(module, &module->functions[f].instructions[i]) ||
                 op == XR_XIR_TASK_AWAIT || op==XR_XIR_TASK_AWAIT_RESULT || op == XR_XIR_TASK_TIMEOUT ||
                 op == XR_XIR_FUNCTION_REF || op == XR_XIR_CLASS_METHOD_REF ||
                 op==XR_XIR_GENERATOR_NEW || op==XR_XIR_ITERATOR_HAS_NEXT || (op==XR_XIR_ITERATOR_NEXT || op==XR_XIR_ITERATOR_NTH || op==XR_XIR_ITERATOR_CLOSE) ||
@@ -224,16 +244,18 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
                 if (status != XR_XIR_OK) *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i, reason, 0};
                 continue;
             }
+            if (op->op == XR_XIR_CHANNEL_PRODUCE) {
+                XrXirDiagnosticReason reason = XR_XIR_DIAGNOSTIC_NONE;
+                status = declaration_stream_verify(remaining, module, facts, xr_xir_started_call(function, op), &reason);
+                if (status != XR_XIR_OK) *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i, reason, 0};
+                continue;
+            }
             if (!xr_xir_op_is_spawn(op->op)) continue;
             XrXirRootEffects root = {0};
             if (!xr_xir_op_is_main_spawn(op->op))
                 status = xir_effects_spawn_read(remaining, facts, f, i, xr_xir_op_is_pinned_spawn(op->op), &root);
-            XrXirDiagnosticReason reason = XR_XIR_DIAGNOSTIC_NONE;
-            if (status == XR_XIR_BAD_TYPE) {
-                if (root.requires_root) reason = XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED;
-                else if (root.unresolved) reason = XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED;
-                else if (root.requires_pinned) reason = XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED;
-            }
+            XrXirDiagnosticReason reason = status == XR_XIR_BAD_TYPE ? declaration_root_refusal(root) :
+                XR_XIR_DIAGNOSTIC_NONE;
             if (status == XR_XIR_OK) status = xir_compile_worker_error_verify(remaining,module,(uint32_t)op->immediate);
             /* A thread's body runs on its own OS thread to its end. */
             if (status == XR_XIR_OK && xr_xir_type_is_thread(module->types, op->type)) {

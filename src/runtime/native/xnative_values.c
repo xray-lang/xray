@@ -12,6 +12,7 @@
  */
 #include "base/xmax_align.h"
 #include "xnative_task.h"
+#include "xnative_task_record.h"
 #include "xnative_values.h"
 #include "xnative_tls_context_storage.h"
 #include "xnative_json_host.h"
@@ -91,6 +92,8 @@ struct XrtNativeValues {
     _Atomic(NativeEnvironmentType *) environments;
     XrtModuleState *state;
     const XrtValueImage *state_image;
+    /* The same State, or the one of bytecode, whose plans have no image. */
+    XrtModuleState *members;
     XrOsFileMetadataOwner metadata;
     XrtHostDirectories directories;
     XrtHostPipes pipes;
@@ -444,14 +447,19 @@ XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *owne
 }
 
 XR_FUNCDEF XrtModuleState *xrt_native_values_worker_state(const XrtValueRoot *root) {
-    return root && root->managed ? xrt_module_worker_view(root->managed->state) : NULL;
+    return root && root->managed ? xrt_module_worker_view(root->managed->members) : NULL;
 }
 XR_FUNCDEF XrtModuleState *xrt_native_values_root_state(const XrtValueRoot *root) {
-    return root && root->managed ? root->managed->state : NULL;
+    return root && root->managed ? root->managed->members : NULL;
 }
 XR_FUNCDEF void xrt_native_values_borrow_literals(XrtValueRoot *root, XrtLiteralRegistry *registry) {
     if (root && root->managed && !atomic_load_explicit(&root->managed->literals.tables, memory_order_acquire))
         root->managed->borrowed_literals = registry;
+}
+XR_FUNCDEF void xrt_native_values_use_members(XrtValueRoot *root, XrtModuleState *state) {
+    XR_CHECK(root && root->managed && state && !root->managed->members, "a prepared value root borrows one live State");
+    root->managed->members = state;
+    xrt_native_values_borrow_literals(root, xrt_module_literal_registry(state));
 }
 XR_FUNCDEF void xrt_native_values_use_state(XrtValueRoot *root, XrtModuleState *state,
     const XrtValueImage *image) {
@@ -459,7 +467,7 @@ XR_FUNCDEF void xrt_native_values_use_state(XrtValueRoot *root, XrtModuleState *
         "a prepared native root borrows its one live State and image");
     root->managed->state = state;
     root->managed->state_image = image;
-    xrt_native_values_borrow_literals(root, xrt_module_literal_registry(state));
+    xrt_native_values_use_members(root, state);
 }
 static NativeEnvironmentImage *find_environment_image(NativeEnvironmentImage *image,
     const XrtValueImage *source, XrtManagedLease code) {
@@ -2139,6 +2147,7 @@ static void native_values_retire_managed(struct XrtNativeValues *values) {
     xrt_backing_types_drop(&values->backings);
     values->state = NULL;
     values->state_image = NULL;
+    values->members = NULL;
     values->borrowed_literals = NULL;
 }
 

@@ -91,20 +91,23 @@ static XrHirTypeId call_builtin(HirTyper *t, XrHirId node, XrHirDefId target) {
         (void)read_listed(t, node, &listed, 0);
         return gives_plain(t, string);
     }
-    bool produces = names(t, name, "produce");
-    if (!produces && !names(t, name, "merge")) {
-        infer_arguments(t, node, 0);
-        return 0;
-    }
-    XrHirTypeId integers = stream_of(t, scalar(XR_XIR_I64));
-    if (produces) {
+    if (names(t, name, "produce")) {
         const HirListed listed = {{NULL}, {scalar(XR_XIR_I64), any}, 2, 2, false};
-        (void)read_listed(t, node, &listed, 0);
-        return gives_plain(t, integers);
+        const XrXirTypeNode *source = xr_hir_pool_node(t->tree, read_listed(t, node, &listed, 1));
+        bool pulled = source && source->kind == XR_XIR_TYPE_ITERATOR;
+        return gives_plain(t, pulled ? stream_of(t, xr_hir_type_id(source->element)) : 0);
     }
-    const HirListed listed = {{NULL}, {array_of(t, integers)}, 1, 1, false};
-    (void)read_listed(t, node, &listed, 0);
-    return gives_plain(t, integers);
+    if (names(t, name, "merge")) { /* `merge<T>(sources: Array<Receiver<T>>)` */
+        XrHirTypeId source = xr_hir_pool_of(t->tree, XR_XIR_TYPE_RECEIVER, scalar((XrXirType)XR_XIR_TYPE_PARAMETER_BASE));
+        const HirListed listed = {{NULL}, {array_of(t, source)}, 1, 1, false};
+        HirBinder binder = {{0}, 1};
+        HirPieces pieces = open_listed(t, node, &listed);
+        solve_pieces(t, &pieces, &binder, 0, 0);
+        close_pieces(t, &pieces);
+        return gives_plain(t, binder.with[0] ? stream_of(t, binder.with[0]) : 0);
+    }
+    infer_arguments(t, node, 0);
+    return 0;
 }
 
 /* ---- Native functions of a library ---- */

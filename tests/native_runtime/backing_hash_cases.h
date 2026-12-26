@@ -399,7 +399,7 @@ static void hash_guarded_place(void) {
     XrtMapLiteralDuplicate duplicate = {0};
     ArrayFieldGuard field = {.ready=true};
     OK(xrt_hash_literal_create(test.ops, &empty, NULL, &duplicate, &field.owner));
-    XrtExternalOwner external = {&field.owner, &field.busy, array_field_guard, &field, NULL};
+    XrtExternalOwner external = {.owner=&field.owner, .busy=&field.busy, .preflight=array_field_guard, .context=&field};
     const XrtPlace place = {.external=&external, .nulls=XRT_PLACE_NONNULL};
     const XrtHashResolver resolver = {hash_case_ops, &test};
     XrtHashUpdate update = {XRT_MAP_UPDATE_SET, 7, &test.texts[0]};

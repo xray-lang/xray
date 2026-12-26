@@ -1,0 +1,13 @@
+// The body calls a function that waits.
+fn work() -> i64 { return 7 }
+
+fn helper() -> i64 {
+    var t = go work()
+    return await t
+}
+
+fn gen() -> Iterator<i64> {
+    yield helper()
+}
+
+for (x in gen()) { print(x) }

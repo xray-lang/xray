@@ -38,10 +38,9 @@ typedef enum XrtValueKind {
     XRT_VALUE_SENDER_STRING, XRT_VALUE_RECEIVER_STRING,
     XRT_VALUE_ATOMIC_I64, XRT_VALUE_ATOMIC_BOOL, XRT_VALUE_ATOMIC_F64,
     XRT_VALUE_ERASED_ERROR,
-    XRT_VALUE_ITERATOR_I64,
+    XRT_VALUE_ITERATOR, /* The element names what a pull brings. */
     XRT_VALUE_JSON_CONTAINER, /* An owning reference used only in the JSON sum. */
     XRT_VALUE_ARRAY_BOOL,
-    XRT_VALUE_ITERATOR_RUNE,
     XRT_VALUE_ARRAY_RUNE,
     XRT_VALUE_MUTABLE_WINDOW_U8, XRT_VALUE_SLICE_U64, XRT_VALUE_MUTABLE_WINDOW_U64,
     XRT_VALUE_ARRAY_U32, XRT_VALUE_SLICE_U32, XRT_VALUE_MUTABLE_WINDOW_U32,
@@ -56,9 +55,6 @@ typedef enum XrtValueKind {
     XRT_VALUE_TASK,
     XRT_VALUE_KIND_COUNT
 } XrtValueKind;
-static inline int xrt_value_kind_is_iterator(XrtValueKind kind) {
-    return kind == XRT_VALUE_ITERATOR_I64 || kind == XRT_VALUE_ITERATOR_RUNE;
-}
 static inline int xrt_value_kind_is_mutable_window(XrtValueKind kind) {
     return kind == XRT_VALUE_MUTABLE_WINDOW_U8 || kind == XRT_VALUE_MUTABLE_WINDOW_U32 ||
         kind == XRT_VALUE_MUTABLE_WINDOW_U64 || kind == XRT_VALUE_MUTABLE_WINDOW_I64;
@@ -92,9 +88,10 @@ static inline XrtValueKind xrt_value_channel_message(XrtValueKind kind) {
     return XRT_VALUE_KIND_COUNT;
 }
 /* One counted reference to an object of the runtime: an Atomic, an end of a
- * channel or a task. Copies of it share that object. */
+ * channel, a task or an Iterator. Copies of it share that object. */
 static inline int xrt_value_kind_is_handle(XrtValueKind kind) {
-    return xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind) || kind == XRT_VALUE_TASK;
+    return xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind) || kind == XRT_VALUE_TASK ||
+        kind == XRT_VALUE_ITERATOR;
 }
 /* Mutability received from the Checked field for the admitted Class Array
  * path. A flag describes the field and leaves access to the checked operation. */
@@ -165,7 +162,7 @@ enum {
  * them. Types that contain each other do so through one of these. */
 static inline int xrt_value_kind_defers_contents(XrtValueKind kind) {
     return kind == XRT_VALUE_ARRAY_INLINE || xrt_value_kind_is_hash(kind) || kind == XRT_VALUE_FUNCTION ||
-        kind == XRT_VALUE_SENDER || kind == XRT_VALUE_RECEIVER || kind == XRT_VALUE_CLASS;
+        kind == XRT_VALUE_SENDER || kind == XRT_VALUE_RECEIVER || kind == XRT_VALUE_CLASS || kind == XRT_VALUE_ITERATOR;
 }
 
 static inline int xrt_value_kind_is_display_leaf(XrtValueKind kind) {
@@ -197,7 +194,7 @@ typedef struct XrtValueImageType {
     uint32_t nullable_element, result, flags, throws;
     size_t nullable_tag, nullable_payload;
     uint32_t entry_ordinal, entry_signature, element; /* Function elements name their typed error. */
-    uint32_t key; /* Map key, or the error of a task. */
+    uint32_t key; /* Map key, the error of a task, or the Array that brings the error of an Iterator. */
     uint32_t class_parent; /* Earlier concrete class row, zero for a root. */
     uint32_t class_storage; /* Governed host storage identity, zero for an ordinary class. */
     /* Tagged sum: tag bytes precede one overlapping variant payload. Variant

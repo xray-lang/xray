@@ -22,12 +22,7 @@ wrong-diagnostic binding/027_comptime_block_for_condition_call.xr
 wrong-diagnostic cleanup/defer_call_throws.xr
 wrong-diagnostic closure/036_go_lambda_capture_var.xr
 wrong-diagnostic closure/038_go_variable_bound_capture_var.xr
-no-diagnostic concurrency/generator_await_rejected.xr
-no-diagnostic concurrency/generator_yield_now_rejected.xr
-no-diagnostic concurrency/generator_defer_rejected.xr
 wrong-diagnostic concurrency/generator_dynamic_call_rejected.xr
-no-diagnostic concurrency/generator_scope_rejected.xr
-no-diagnostic concurrency/generator_transitive_suspend_rejected.xr
 wrong-diagnostic concurrency/go_capture_mutable_multiple_coroutines.xr
 wrong-diagnostic concurrency/go_capture_mutable_read_rejected.xr
 wrong-diagnostic concurrency/sys_threadlocal_suspendable_init_rejected.xr
@@ -104,9 +99,7 @@ wrong-diagnostic ownership/100_ref_super_constructor_requires_marker.xr
 wrong-diagnostic ownership/146_move_const_parameter_rejected.xr
 wrong-diagnostic ownership/156_imported_ref_call_requires_marker.xr
 wrong-diagnostic ownership/158_imported_const_function_value_ref_call_requires_marker.xr
-no-diagnostic ownership/171_in_generator_yield_escape.xr
 wrong-diagnostic ownership/172_ref_alias_generator_yield_escape.xr
-no-diagnostic ownership/176_in_generator_yield_tuple_escape.xr
 wrong-diagnostic ownership/177_go_rejects_nonshareable_interior_mutable_const.xr
 wrong-diagnostic ownership/179_move_rejects_container_stored_root.xr
 wrong-diagnostic ownership/180_move_rejects_field_stored_root.xr

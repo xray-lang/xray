@@ -78,6 +78,12 @@ XRAY_API XrtModuleStatus xrt_module_state_new(XrtModuleLayout *, XrtBillingOwner
 /* These borrows expire after the execution has drained all submitted tasks. */
 XRAY_API XrtModuleState *xrt_module_worker_view(const XrtModuleState *);
 XRAY_API XrtModuleState *xrt_native_worker_state(void);
+/* Around code that takes a part out of an object or a member and puts it back.
+ * A generator that is released in between runs its cleanups behind the end,
+ * where they find every value whole. Edits nest. One that waits ends there,
+ * since only its own task can reach the value. */
+XRAY_API void xrt_native_edit_begin(void);
+XRAY_API void xrt_native_edit_end(void);
 XRAY_API void xrt_module_state_drop(XrtModuleState **);
 XRAY_API XrtModuleStatus xrt_module_begin(XrtModuleState *, uint32_t module);
 XRAY_API XrtModuleStatus xrt_module_ready(XrtModuleState *, uint32_t module);

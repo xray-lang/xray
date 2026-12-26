@@ -166,6 +166,11 @@ XR_FUNC XrtManagedStatus xrt_managed_publication_add(XrtManagedPublication *, Xr
 XR_FUNC XrtManagedStatus xrt_managed_publication_apply(XrtManagedPublication *);
 XR_FUNC XrtManagedStatus xrt_managed_publication_commit(XrtManagedPublication *);
 XR_FUNC void xrt_managed_publication_discard(XrtManagedPublication *);
+/* The same collection as a walk over everything that an owner reaches, shared
+ * and immortal objects included. A synchronized object is not entered. The
+ * walk is only ever discarded, and its nodes serve until then. */
+XR_FUNC XrtManagedStatus xrt_managed_reach_slot(void *publication, XrtManagedHeader **slot);
+XR_FUNC XrtManagedHeader **xrt_managed_reach_nodes(XrtManagedPublication *);
 XR_FUNC XrtManagedStatus xrt_managed_publish(XrtBillingOwner *, XrtManagedHeader *);
 
 /* Execution-lifetime marking of the value graph under one or more roots.

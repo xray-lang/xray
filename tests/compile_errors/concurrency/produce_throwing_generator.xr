@@ -1,0 +1,11 @@
+// Nobody could catch an error of the generator that a stream runs.
+enum Fault { Low }
+
+fn risky(n: i64) -> Iterator<string, Fault> {
+    if (n < 0) { throw Fault.Low }
+    yield "one"
+}
+
+for (s in produce(1, risky(1))) {
+    print(s)
+}

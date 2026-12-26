@@ -653,6 +653,9 @@ XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
         return m->array_intrinsics ? m->array_intrinsics[index].result_element : XR_LIR_TYPE_INVALID;
     }
     if (v->op == XR_LIR_OWNER_EMPTY) return (XrLirType)v->bits;
+    if (input && v->op == XR_LIR_ITERATOR_TAKE)
+        return v->bits == XR_LIR_ITERATOR_ERROR ? xr_lir_iterator_error_row(xr_lir_iterator_error(m, input->type)) :
+            xr_lir_iterator_array_element(m, input->type);
     if (input && (v->op == XR_LIR_CELL_NEW || xr_lir_cell_load(v->op) || v->op == XR_LIR_ARRAY_RETAIN ||
         v->op == XR_LIR_ARRAY_BORROW || v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_HOLD ||
         v->op == XR_LIR_ARRAY_UNHOLD || v->op == XR_LIR_PARAMETER_ADOPT))

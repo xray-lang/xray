@@ -46,6 +46,21 @@ static inline bool xr_xir_op_creates_task(XrXirOp op) {
         op == XR_XIR_CHANNEL_MERGE;
 }
 
+/* The call that makes the Iterator VALUE of a stream. A stream takes no other
+ * Iterator, so nothing else can hold it and its body has not started. */
+static inline const XrXirInstruction *xr_xir_stream_generator(const XrXirFunction *function, uint32_t value) {
+    if (value < function->parameter_count || value - function->parameter_count >= function->instruction_count)
+        return NULL;
+    const XrXirInstruction *made = &function->instructions[value - function->parameter_count];
+    return made->op == XR_XIR_CALL || made->op == XR_XIR_GENERATOR_NEW ? made : NULL;
+}
+/* The call whose body a new task runs: a spawn itself, or the generator of a
+ * stream. */
+static inline const XrXirInstruction *xr_xir_started_call(const XrXirFunction *function, const XrXirInstruction *op) {
+    return xr_xir_op_is_spawn(op->op) ? op :
+        op->op == XR_XIR_CHANNEL_PRODUCE ? xr_xir_stream_generator(function, op->args[1]) : NULL;
+}
+
 /* Cell<Unit> stores initialization and ownership without an SSA payload. */
 static inline bool xr_xir_cell_is_unit(const XrXirTypes *types, XrXirType cell) {
     return xr_xir_type_is_cell(types, cell) && xr_xir_cell_element(types, cell) == XR_XIR_UNIT;
@@ -284,9 +299,13 @@ static inline uint32_t xr_xir_required_interface(const XrXirInstruction *op) {
 }
 static inline uint32_t xr_xir_required_member(const XrXirInstruction *op) { return (uint32_t)op->immediate; }
 
+/* Passes its values to the parameters of the function that it names, now or,
+ * for a task and a generator, when the body starts. */
+static inline bool xr_xir_op_passes_arguments(XrXirOp op) {
+    return op == XR_XIR_CALL || op == XR_XIR_INVOKE || xr_xir_op_is_spawn(op) || op == XR_XIR_GENERATOR_NEW;
+}
 static inline bool xr_xir_op_references_function(XrXirOp op) {
-    return op == XR_XIR_CALL || op == XR_XIR_INVOKE || op == XR_XIR_FUNCTION_REF ||
-        xr_xir_op_is_spawn(op) || op == XR_XIR_GENERATOR_NEW;
+    return xr_xir_op_passes_arguments(op) || op == XR_XIR_FUNCTION_REF;
 }
 /* A scoped spawn's first value belongs to its lexical owner, not the worker.
  * Callers still validate the complete operand table and actual group proof. */
@@ -303,10 +322,15 @@ static inline bool xr_xir_function_is_generator(const XrXirModule *module,uint32
 static inline XrXirType xr_xir_function_completion(const XrXirModule *module,uint32_t function) {
     return xr_xir_function_is_generator(module,function) ? XR_XIR_UNIT : module->functions[function].result;
 }
-/* The values that a return of FUNCTION reads. The end of a generator reads none,
- * whatever its Iterator yields. */
-static inline uint32_t xr_xir_return_operands(const XrXirModule *module, const XrXirFunction *function) {
-    return xr_xir_function_completion(module, (uint32_t) (function - module->functions)) != XR_XIR_UNIT;
+/* A return and a yield read as many values as the signature of the function
+ * says: none for Unit. The end of a generator reads none, whatever its
+ * Iterator yields. */
+static inline bool xr_xir_op_answers(XrXirOp op) {
+    return op == XR_XIR_RETURN || op == XR_XIR_GENERATOR_YIELD;
+}
+static inline uint32_t xr_xir_answer_operands(const XrXirModule *module, const XrXirFunction *function, XrXirOp op) {
+    return (op == XR_XIR_GENERATOR_YIELD ? xr_xir_iterator_element(module->types, function->result) :
+        xr_xir_function_completion(module, (uint32_t) (function - module->functions))) != XR_XIR_UNIT;
 }
 /* Prior module/declaration verification is required; roles do not grant access. */
 static inline bool xr_xir_function_has_go_role(const XrXirModule *module, uint32_t function) {

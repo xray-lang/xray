@@ -72,7 +72,12 @@ struct XrtModuleState {
     XrtManagedHeader **immortal;
     size_t immortal_count, immortal_capacity;
     uint32_t construction_count, publication_count;
+    /* The edits that have a part of some object or member out right now. */
+    uint32_t edits;
+    /* Set while an operation works on a member. */
     bool busy;
+    /* What waits for the end of both. */
+    void (*waiting)(void);
 };
 
 static bool module_extent(size_t *bytes, size_t count, size_t stride) {
@@ -114,6 +119,40 @@ XR_FUNCDEF XrtManagedStatus xrt_module_state_class(const XrtModuleState *state, 
 static void *module_payload(const XrtModuleState *state, uint32_t slot) {
     return state->payload + state->layout->view.slots[slot].offset;
 }
+/* Ends an operation on a member. What waited for that may use every member. */
+static void module_leave(XrtModuleState *state) {
+    state->busy = false;
+    if (XR_LIKELY(!state->waiting) || state->edits) return;
+    void (*waiting)(void) = state->waiting;
+    state->waiting = NULL;
+    waiting();
+}
+XR_FUNCDEF bool xrt_module_state_defer(XrtModuleState *state, void (*run)(void)) {
+    if (!state || (!state->busy && !state->edits)) return false;
+    XR_CHECK(state->owner == state && (!state->waiting || state->waiting == run), "one drain waits for the owner of a State");
+    state->waiting = run;
+    return true;
+}
+XR_FUNCDEF void xrt_module_state_edit_begin(XrtModuleState *state) {
+    if (state) ++state->edits;
+}
+XR_FUNCDEF void xrt_module_state_edit_end(XrtModuleState *state) {
+    if (!state || !state->edits) return;
+    XR_CHECK(!state->busy, "an edit ends outside any State operation");
+    --state->edits;
+    module_leave(state);
+}
+XR_FUNCDEF void xrt_module_state_edits_wait(XrtModuleState *state) {
+    if (!state || !state->edits) return;
+    XR_CHECK(!state->busy, "a task waits outside any State operation");
+    state->edits = 0;
+    module_leave(state);
+}
+XR_FUNCDEF void xrt_module_state_edits_abandon(XrtModuleState *state) {
+    if (!state) return;
+    state->edits = 0;
+    state->waiting = NULL;
+}
 static bool module_reference_valid(const XrtModuleRef *reference) {
     if (!reference || !reference->state || !reference->state->layout ||
         reference->slot >= reference->state->layout->view.slot_count) return false;
@@ -141,6 +180,9 @@ XRAY_API bool xrt_module_reference_ready(const XrtModuleRef *reference) {
 static bool module_frozen_slot(const XrtModuleRef *reference) {
     return reference->required_flags == SLOT_PUBLISHED && !module_slot_mutable(reference->state, reference->slot);
 }
+static void module_binding_left(void *context) {
+    module_leave(((const XrtModuleRef *)context)->state);
+}
 /* A String reference can be passed before a member's initializer runs.
  * Check readiness at the actual access, before any owner is read or edited. */
 static XrtManagedStatus module_binding_guard(void *context, XrtPlaceAction action) {
@@ -162,7 +204,7 @@ XRAY_API XrtModuleStatus xrt_module_external_owner(const XrtModuleRef *reference
     XRT_PROVEN(leaf < spec->owned_count, "a State binding names an owned leaf");
     *out = (XrtExternalOwner){(XrtManagedHeader **)((uint8_t *)module_payload(state, reference->slot) +
         spec->owned_offsets[leaf]), module_frozen_slot(reference) ? NULL : &state->busy,
-        module_binding_guard, (void *)reference, NULL};
+        module_binding_guard, (void *)reference, NULL, module_binding_left};
     return XRT_MANAGED_OK;
 }
 XR_UNUSED static bool module_owners_empty(const XrtValuePlanSpec *spec, const uint8_t *value) {
@@ -318,7 +360,7 @@ XRAY_API XrtModuleStatus xrt_module_replace(XrtModuleRef *reference, const void 
     state->busy = true;
     XrtManagedStatus status = module_prepare_copy(state, type, value, false);
     if (status == XRT_MANAGED_OK) module_install(state, type, module_payload(state, reference->slot));
-    state->busy = false;
+    module_leave(state);
     return status;
 }
 
@@ -431,6 +473,22 @@ XRAY_API void xrt_module_state_drop(XrtModuleState **owner) {
     xrt_module_layout_drop(&state->layout);
     xrt_managed_metadata_free_aligned(billing, state, bytes, alignment);
     xrt_billing_owner_drop(billing);
+}
+static XrtManagedStatus module_reach_slot(XrtModuleState *state, uint32_t slot, XrtManagedPublication *walk) {
+    const ModuleType *type = module_slot_type(state, slot);
+    if (!type->spec.owned_count && !type->spec.dynamic_owners) return XRT_MANAGED_OK;
+    return xrt_value_owners_traverse(type->plan, module_payload(state, slot), xrt_managed_reach_slot, walk);
+}
+XR_FUNCDEF XrtManagedStatus xrt_module_state_reach(XrtModuleState *state, XrtManagedPublication *walk) {
+    XRT_PROVEN(state && state->owner == state && !state->busy && !state->edits && walk,
+        "a walk starts from every whole member of a State");
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    for (uint32_t n = 0; status == XRT_MANAGED_OK && n < state->publication_count; ++n)
+        status = module_reach_slot(state, state->publication[n], walk);
+    for (uint32_t n = 0; status == XRT_MANAGED_OK && n < state->construction_count; ++n)
+        if (state->flags[state->construction[n]] == SLOT_CONSTRUCTED)
+            status = module_reach_slot(state, state->construction[n], walk);
+    return status;
 }
 XR_UNUSED static bool module_dependencies_ready(const XrtModuleState *state, uint32_t module) {
     XrtModuleSpec spec = state->layout->view.modules[module];

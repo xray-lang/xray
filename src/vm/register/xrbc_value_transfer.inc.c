@@ -170,6 +170,19 @@ static bool rbc_value_map_transfer(RbcStringAdmission *state,const XrRbcValueCod
         if (!rbc_value_flow_kept(state,code,args[p])) return false;
     return !access.result || rbc_value_flow_taken(state,code,access.result);
 }
+/* Every argument that a task or a generator receives is there to read. */
+static bool rbc_task_arguments_flow(RbcStringAdmission *state, const XrRbcValueCode *code, XrRbcValueAccess access) {
+    const uint32_t *args = rbc_value_arguments(code, access);
+    RbcValueEdgeState incoming;
+    for (uint32_t p = 0; p < access.count; ++p) {
+        if (rbc_task_argument(state->module, code, args[p])) {
+            if (!rbc_value_flow_read(state, code, args[p], &incoming) ||
+                (rbc_value_kind(state->module, code, args[p]) == XRT_VALUE_FUNCTION &&
+                 incoming.storage != RBC_CLOSURE_OWNED)) return false;
+        } else if (!rbc_value_flow_bits(state, code, args[p])) return false;
+    }
+    return true;
+}
 static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     const XrRbcValueCode *code=rbc_value_code(state->module,state->function);
     if (!code || !code->accesses || index>=code->access_count) return false;
@@ -242,8 +255,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_ATOMIC_TOGGLE: case XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE:
     case XR_RBC_VALUE_ATOMIC_FETCH_ADD: case XR_RBC_VALUE_ATOMIC_SWAP:
     case XR_RBC_VALUE_ATOMIC_NEW: case XR_RBC_VALUE_ATOMIC_LOAD: case XR_RBC_VALUE_ATOMIC_STORE:
-    case XR_RBC_VALUE_GENERATOR_YIELD: case XR_RBC_VALUE_ITERATOR_HAS_NEXT: case XR_RBC_VALUE_ITERATOR_NEXT:
-    case XR_RBC_VALUE_ITERATOR_NTH: case XR_RBC_VALUE_ITERATOR_CLOSE:
+    case XR_RBC_VALUE_ITERATOR_ADVANCE: case XR_RBC_VALUE_ITERATOR_ANSWERED: case XR_RBC_VALUE_ITERATOR_TAKE:
+    case XR_RBC_VALUE_ITERATOR_CLOSE:
     case XR_RBC_VALUE_CHANNEL_NEW: case XR_RBC_VALUE_CHANNEL_TRY_SEND: case XR_RBC_VALUE_CHANNEL_TRY_RECV:
     case XR_RBC_VALUE_CHANNEL_CAPACITY: case XR_RBC_VALUE_CHANNEL_IS_CLOSED: case XR_RBC_VALUE_CHANNEL_CLOSE: {
         XrtValueKind sender = rbc_value_kind(state->module, code, access.source);
@@ -266,26 +279,10 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_STRING_RUNES:
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
-    case XR_RBC_VALUE_GENERATOR_NEW: {
-        const uint32_t *args = rbc_value_arguments(code, access);
-        for (uint32_t p = 0; p < access.count; ++p) {
-            if (rbc_value_kind(state->module,code,args[p]) == XRT_VALUE_STRING) {
-                if (!rbc_value_flow_read(state, code, args[p], &incoming)) return false;
-            } else if (!rbc_value_flow_bits(state, code, args[p])) return false;
-        }
-        return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
-    }
-    case XR_RBC_VALUE_TASK_SPAWN: {
-        const uint32_t *args = rbc_value_arguments(code, access);
-        for (uint32_t p = 0; p < access.count; ++p) {
-            if (rbc_task_argument(state->module, code, args[p])) {
-                if (!rbc_value_flow_read(state, code, args[p], &incoming) ||
-                    (rbc_value_kind(state->module, code, args[p]) == XRT_VALUE_FUNCTION &&
-                     incoming.storage!=RBC_CLOSURE_OWNED)) return false;
-            } else if (!rbc_value_flow_bits(state, code, args[p])) return false;
-        }
-        return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
-    }
+    case XR_RBC_VALUE_GENERATOR_YIELD: return !access.source || rbc_value_flow_read(state, code, access.source, &incoming);
+    case XR_RBC_VALUE_GENERATOR_NEW: case XR_RBC_VALUE_TASK_SPAWN:
+        return rbc_task_arguments_flow(state, code, access) &&
+            rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_ARRAY_HELD_DROP:
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE: {
         uint32_t view=access.window;

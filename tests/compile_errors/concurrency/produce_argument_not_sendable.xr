@@ -1,0 +1,15 @@
+// The body of the generator runs on the task of the stream, so each argument
+// of its call must be Sendable.
+class Box {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+
+fn boxed(box: Box) -> Iterator<i64> {
+    yield box.n
+}
+
+const box = Box(1)
+for (n in produce(1, boxed(box))) {
+    print(n)
+}

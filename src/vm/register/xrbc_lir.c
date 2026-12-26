@@ -44,8 +44,6 @@
 #include <string.h>
 #include <stdatomic.h>
 
-/* A generator call carries its arguments in the runtime's fixed producer record. */
-XR_STATIC_ASSERT(XR_LIR_GENERATOR_ARGUMENTS == XRT_GENERATOR_ARGUMENTS, "LIR and runtime agree on generator arguments");
 XR_STATIC_ASSERT(XR_LIR_STREAM_SOURCES == XRT_STREAM_SOURCES, "LIR and runtime agree on merge sources");
 
 /* Code leases retain only executable assets and raw descriptions. No runtime
@@ -597,7 +595,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
     for (uint32_t value = 1; value <= v->value_count; ++value) {
         XrLirType type;
         if (xr_lir_value_type(input, (XrLirValue) {input, f.id, value}, &type) != XR_LIR_OK ||
-            (!rbc_lir_scalar(type) && !xr_lir_runtime_handle(input, type) && !xr_lir_failure_snapshot(type) && !xr_lir_iterator_handle(type) && type != XR_LIR_TASK_GROUP && type != XR_LIR_I64_CELL && type != XR_LIR_I64_REF && type != XR_LIR_STRING && type != XR_LIR_STRING_CELL &&
+            (!rbc_lir_scalar(type) && !xr_lir_runtime_handle(input, type) && !xr_lir_failure_snapshot(type) && type != XR_LIR_TASK_GROUP && type != XR_LIR_I64_CELL && type != XR_LIR_I64_REF && type != XR_LIR_STRING && type != XR_LIR_STRING_CELL &&
              type != XR_LIR_STATE && type != XR_LIR_STATE_REF &&
              type != XR_LIR_VIEW_FRAME && type != XR_LIR_VIEW_CELL && type != XR_LIR_SLICE_I64 &&
              type != XR_LIR_MAP_STRING_I64 && type != XR_LIR_MAP_STRING_I64_CELL && type != XR_LIR_MAP_STRING_I64_REF &&
@@ -743,6 +741,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_CALL: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
     case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN:
     case XR_LIR_UNWIND_BEGIN: case XR_LIR_UNWIND_CONTINUE: case XR_LIR_UNWIND_END:
+    case XR_LIR_EDIT_MARK:
     case XR_LIR_CANCEL_MASK: case XR_LIR_CANCEL_UNMASK:
     case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT: case XR_LIR_STRING_DECODE:
     case XR_LIR_RETURN_ERROR: case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
@@ -1793,6 +1792,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_UNWIND_CONTINUE, 0, 0, 0, 0);
     case XR_LIR_UNWIND_END:
         return rbc_lir_emit(c, XR_RBC_UNWIND_END, 0, 0, 0, 0);
+    case XR_LIR_EDIT_MARK:
+        return rbc_lir_emit(c, XR_RBC_EDIT_MARK, (uint32_t)i->bits, 0, 0, 0);
     case XR_LIR_CANCEL_MASK:
         return rbc_lir_emit(c, XR_RBC_CANCEL_MASK, result, 0, 0, 0);
     case XR_LIR_CANCEL_UNMASK:
@@ -2347,6 +2348,8 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
      * move with it during compaction. */
     if ((!c->invoke_edges && (!rbc_lir_thread_jumps(c) || !rbc_lir_compact_jumps(c))) ||
         !rbc_lir_cells_compact(c) || !rbc_lir_assign_replicas(c)) return false;
+    uint32_t generator = 0;
+    if (c->view.generator && !rbc_lir_image_row(c, c->view.generator, &generator)) return false;
     XrLirArrayShape array_result={0};
     if(c->view.result==XR_LIR_ARRAY && xr_lir_array_result_view(c->input,c->function,&array_result)!=XR_LIR_OK)
         return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"cannot read owned Array result shape");
@@ -2401,8 +2404,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         .environment_size=c->environment_size,
         .unit_result=c->view.result==XR_LIR_UNIT, .bool_result=c->view.result==XR_LIR_I1,
         .may_cancel=c->view.may_suspend || c->deadline_root,
-        .generator_element=c->view.generator == XR_LIR_RUNE ? XRT_VALUE_RUNE :
-            c->view.generator == XR_LIR_I64 ? XRT_VALUE_I64 : XRT_VALUE_UNIT,
+        .generator=generator,
         .aggregate_result_type=rbc_lir_aggregate_type(c->input, c->view.result) ?
             rbc_lir_aggregate_ordinal(c, c->view.result) + 1 : 0};
     if (target.callable)

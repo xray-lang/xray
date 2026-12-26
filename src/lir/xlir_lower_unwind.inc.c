@@ -38,8 +38,8 @@ static bool lower_unwinds(const Lower *c, const XrXirFunction *f, const XrXirIns
             xr_xir_operand_type(f, (uint32_t)op->immediate));
         return !signature || !(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND);
     }
-    /* A pull runs its generator to the next element without a wait. */
-    case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH: return false;
+    case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH:
+        return lower_iterator_waits(c, xr_xir_operand_type(f, op->args[0]));
     default: return xr_xir_instruction_may_cancel(op);
     }
 }

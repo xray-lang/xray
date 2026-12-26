@@ -29,6 +29,9 @@ static void lir_import_need(LirImport *import, XrLirType type, XrLirType element
         import->pending[import->count++] = parts[p] - XR_LIR_TYPE_COUNT;
     }
 }
+static bool lir_count_names_type(XrLirTypeKind kind) {
+    return kind == XR_LIR_TYPE_MAP || kind == XR_LIR_TYPE_TASK || kind == XR_LIR_TYPE_ITERATOR;
+}
 static XrLirType lir_imported(const LirImport *import, XrLirType type) {
     return type < XR_LIR_TYPE_COUNT ? type : import->mapping[type - XR_LIR_TYPE_COUNT];
 }
@@ -39,8 +42,7 @@ static XrLirStatus lir_import_mark(XrLirModule *target, LirImport *import, XrLir
     while (import->count) {
         const XrLirTypeData *data = &import->source->types[import->pending[--import->count]];
         lir_import_need(import, data->shape.element, data->cell_element);
-        if (data->shape.kind == XR_LIR_TYPE_MAP || data->shape.kind == XR_LIR_TYPE_TASK)
-            lir_import_need(import, (XrLirType)data->shape.count, XR_LIR_TYPE_INVALID);
+        if (lir_count_names_type(data->shape.kind)) lir_import_need(import, (XrLirType)data->shape.count, XR_LIR_TYPE_INVALID);
         lir_import_need(import, data->class_parent, XR_LIR_TYPE_INVALID);
         const uint32_t held = lir_row_fields(data);
         for (uint32_t f = 0; f < held; ++f) lir_import_need(import, data->fields[f].type, data->fields[f].array_element);
@@ -86,8 +88,7 @@ static XrLirStatus lir_import_row(XrLirModule *target, LirImport *import, uint32
     }
     XrLirTypeView shape = data->shape;
     shape.element = lir_imported(import, shape.element);
-    if (shape.kind == XR_LIR_TYPE_MAP || shape.kind == XR_LIR_TYPE_TASK)
-        shape.count = lir_imported(import, (XrLirType)shape.count);
+    if (lir_count_names_type(shape.kind)) shape.count = lir_imported(import, (XrLirType)shape.count);
     const uint32_t before = target->type_count;
     XrLirStatus status;
     if (data->recursive) {

@@ -100,7 +100,7 @@ typedef struct LowerAdapterShape {
     /* What the callee takes in place of an Array that brings it into a task as
      * its only row, or no type. */
     const LowerBoxedParameter *boxed;
-    XrLirType row; /* Of the Array that carries the result out of a task. */
+    XrLirType row, yielded; /* Of the Array that carries the result out of a task, or an error out of a generator. */
     uint32_t *consumed;
     XrLirFunctionCallableParameter *contracts;
     uint32_t count, captures, consumed_count, contract_count;
@@ -161,7 +161,7 @@ static bool lower_adapter_body(Lower *c, const LowerAdapterShape *shape, const X
     call->operands = arguments;
     call->operand_count = shape->count;
     const LowerDispatchArm arm = {.arguments=arguments,.owners=owners,.owner_count=owned,.result=call->type,.error=spec->error,
-        .array_result={array_result},.row=shape->row,.parameters=shape->count,.source=call->source};
+        .array_result={array_result},.row=shape->row,.yielded=shape->yielded,.parameters=shape->count,.source=call->source};
     good = good && lower_class_dispatch_leave(c, block, &arm, call, thrown, spec->may_suspend);
     xr_free(owners);
     xr_free(arguments);

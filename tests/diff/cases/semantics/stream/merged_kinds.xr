@@ -1,0 +1,156 @@
+// merge forwards the elements of several streams of one type into one stream.
+// Those of one source keep their order; those of different sources mix.
+
+struct Point {
+    x: i64
+    label: string
+}
+
+enum Shape {
+    Empty,
+    Named { name: string },
+}
+
+final class Token implements Sendable {
+    const id: i64
+
+    init(id: i64) {
+        this.id = id
+    }
+}
+
+fn points(name: string, n: i64) -> Iterator<Point> {
+    for (i in 0..n) {
+        yield Point{ x: i, label: name }
+    }
+}
+
+fn words(name: string, n: i64) -> Iterator<string> {
+    for (i in 0..n) {
+        yield "${name}${i}"
+    }
+}
+
+fn shapes(n: i64) -> Iterator<Shape> {
+    for (i in 0..n) {
+        yield Shape.Named { name: "s${i}" }
+        yield Shape.Empty
+    }
+}
+
+fn rows(n: i64) -> Iterator<Array<i64>> {
+    for (i in 0..n) {
+        yield [i, i * 10]
+    }
+}
+
+fn tables(n: i64) -> Iterator<Map<string, i64>> {
+    for (i in 0..n) {
+        yield {"n": i}
+    }
+}
+
+fn tokens(n: i64) -> Iterator<Token> {
+    for (i in 0..n) {
+        yield Token(i)
+    }
+}
+
+fn maybe(n: i64) -> Iterator<string?> {
+    for (i in 0..n) {
+        yield i % 2 == 0 ? "even" : null
+    }
+}
+
+fn pairs(n: i64) -> Iterator<(i64, string)> {
+    for (i in 0..n) {
+        yield (i, "pair")
+    }
+}
+
+fn mixed(n: i64) -> Iterator<i64 | string> {
+    for (i in 0..n) {
+        yield i
+        yield "text"
+    }
+}
+
+fn number(value: i64 | string) -> i64 {
+    if (value is i64) {
+        return value
+    }
+    return 0
+}
+
+fn runes(text: string) -> Iterator<rune> {
+    for (r in text) {
+        yield r
+    }
+}
+
+print("-- each source keeps its order")
+var next = {"a": 0, "b": 0, "c": 0}
+var ordered = true
+for (p in merge([produce(0, points("a", 20)), produce(1, points("b", 20)), produce(8, points("c", 20))])) {
+    ordered = ordered && (next.get(p.label) ?? -1) == p.x
+    next[p.label] = p.x + 1
+}
+print(ordered, next.get("a") ?? -1, next.get("b") ?? -1, next.get("c") ?? -1)
+
+print("-- strings")
+var all: Array<string> = []
+for (w in merge([produce(2, words("x", 3)), produce(0, words("y", 3))])) {
+    all.push(w)
+}
+all.sort()
+print(all)
+
+print("-- one source")
+for (s in merge([produce(1, shapes(2))])) {
+    print(match (s) { Shape.Named { name } => name, Shape.Empty => "empty" })
+}
+for (r in merge([produce(1, rows(2))])) {
+    print(r)
+}
+for ((n, s) in merge([produce(1, pairs(2))])) {
+    print(n, s)
+}
+for (s in merge([produce(1, maybe(3))])) {
+    print(s ?? "none")
+}
+for (r in merge([produce(0, runes("añ"))])) {
+    print(r)
+}
+
+print("-- totals")
+var sum = 0
+for (t in merge([produce(1, tables(5)), produce(1, tables(6))])) {
+    sum += t.get("n") ?? 100
+}
+print(sum)
+sum = 0
+for (t in merge([produce(0, tokens(5)), produce(3, tokens(6))])) {
+    sum += t.id
+}
+print(sum)
+var texts = 0
+sum = 0
+for (m in merge([produce(1, mixed(4)), produce(1, mixed(3))])) {
+    texts += (m is string) ? 1 : 0
+    sum += number(m)
+}
+print(texts, sum)
+
+print("-- a stream of streams, and the ends of channels")
+for (w in merge([merge([produce(1, words("inner", 2))])])) {
+    print(w)
+}
+const (tx, rx) = Channel<Point>(2)
+_ = tx.send(Point{ x: 1, label: "sent" })
+tx.close()
+var labels: Array<string> = []
+for (p in merge([rx, produce(1, points("made", 1))])) {
+    labels.push(p.label)
+}
+labels.sort()
+print(labels)

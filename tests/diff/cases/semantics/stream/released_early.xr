@@ -1,0 +1,179 @@
+// A stream whose receivers are all gone gives its generator up: the cleanups
+// that the body has registered run once, from the innermost scope outwards,
+// and the elements that nobody read go with it.
+
+import time
+
+struct Point {
+    x: i64
+    label: string
+}
+
+final class Token implements Sendable {
+    const id: i64
+
+    init(id: i64) {
+        this.id = id
+    }
+}
+
+// The cleanups run on the task of the stream, after its consumer has gone on.
+// They record what they do, so the program can wait for them.
+fn points(order: Atomic<i64>) -> Iterator<Point> {
+    const name = "outer"
+    defer {
+        order.store(order.load() * 10 + len(name))
+    }
+    var i = 0
+    while (true) {
+        const p = Point{ x: i, label: "p${i}" }
+        defer {
+            if (p.x == 2) {
+                order.store(order.load() * 10 + len(p.label))
+            }
+        }
+        yield copy p
+        i += 1
+    }
+}
+
+fn tokens(done: Atomic<i64>) -> Iterator<Token> {
+    defer {
+        done.add(1)
+    }
+    var i = 0
+    while (true) {
+        yield Token(i)
+        i += 1
+    }
+}
+
+fn rows(done: Atomic<i64>) -> Iterator<Array<string>> {
+    defer {
+        done.add(1)
+    }
+    while (true) {
+        yield ["a", "b"]
+    }
+}
+
+fn unused(begun: Atomic<i64>, done: Atomic<i64>) -> Iterator<string> {
+    begun.add(1)
+    defer {
+        done.add(1)
+    }
+    while (true) {
+        yield "unused"
+    }
+}
+
+fn settled(done: Atomic<i64>, count: i64) {
+    while (done.load() < count) {
+        time.sleep(1)
+    }
+    time.sleep(5)
+    print("cleanups", done.load())
+}
+
+fn take(source: Receiver<Point>, n: i64) -> string {
+    var last = ""
+    for (p in source) {
+        last = p.label
+        if (p.x + 1 == n) {
+            break
+        }
+    }
+    return last
+}
+
+print("-- a loop that stops")
+fn stopped() {
+    const order = Atomic<i64>(0)
+    // The body goes on to the yield of p2 once p1 is read, and stops there.
+    print(take(produce(0, points(order)), 2))
+    settled(order, 25)
+}
+stopped()
+
+print("-- unread elements")
+fn unread(capacity: i64) {
+    const done = Atomic<i64>(0)
+    for (_ in 0..20) {
+        const objects = produce(capacity, tokens(done))
+        const all = produce(capacity, rows(done))
+        for (t in objects) {
+            if (t.id == 1) {
+                break
+            }
+        }
+        for (r in all) {
+            if (len(r) == 2) {
+                break
+            }
+        }
+    }
+    settled(done, 40)
+}
+unread(0)
+unread(3)
+
+print("-- a second receiver")
+fn shared() {
+    const done = Atomic<i64>(0)
+    const first = produce(1, tokens(done))
+    const second = first
+    print(first.recvOr(Token(-1)).id, second.recvOr(Token(-1)).id)
+    settled(done, 0)
+    print(second.recvOr(Token(-1)).id)
+}
+shared()
+
+// A body that never ran has registered no cleanup.
+print("-- nothing read")
+fn dropped() {
+    const begun = Atomic<i64>(0)
+    const done = Atomic<i64>(0)
+    for (i in 0..20) {
+        const rx = produce(i % 3, unused(begun, done))
+    }
+    while (begun.load() != done.load()) {
+        time.sleep(1)
+    }
+    print("each cleanup ran")
+}
+dropped()
+
+print("-- a consumer that is cancelled")
+fn consume(source: Receiver<Token>, read: Atomic<i64>) {
+    for (t in source) {
+        read.store(t.id)
+        Task.yieldNow()
+    }
+}
+fn givenUp() {
+    const done = Atomic<i64>(0)
+    const read = Atomic<i64>(0)
+    var reader = go consume(produce(1, tokens(done)), read)
+    while (read.load() < 3) {
+        time.sleep(1)
+    }
+    reader.cancel()
+    print(match (reader.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "finished" })
+    settled(done, 1)
+}
+givenUp()
+
+print("-- merged")
+fn merged() {
+    const done = Atomic<i64>(0)
+    var read = 0
+    for (r in merge([produce(1, rows(done)), produce(0, rows(done))])) {
+        read += len(r)
+        if (read == 10) {
+            break
+        }
+    }
+    print(read)
+    settled(done, 2)
+}
+merged()

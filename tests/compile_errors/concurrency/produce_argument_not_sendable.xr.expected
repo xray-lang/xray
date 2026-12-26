@@ -1,0 +1,2 @@
+--> 13:1 E0358
+the generator argument `box` must be Sendable: class `Box` does not implement Sendable

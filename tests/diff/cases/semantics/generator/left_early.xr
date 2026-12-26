@@ -1,0 +1,128 @@
+// A generator that nobody pulls from any more runs the cleanups that its body
+// has registered, once and from the innermost scope outwards, and runs nothing
+// else. A body that never ran has registered none.
+
+import time
+
+struct Point {
+    x: i64
+    label: string
+}
+
+fn points(name: string, n: i64) -> Iterator<Point> {
+    const all = [Point{ x: -1, label: name }]
+    defer {
+        print(name, "outer", len(all))
+    }
+    for (i in 0..n) {
+        const p = Point{ x: i, label: "${name}${i}" }
+        defer {
+            print(name, "inner", p.x)
+        }
+        yield copy p
+        print(name, "goes on")
+    }
+    print(name, "ends")
+}
+
+fn chosen(source: move Iterator<Point>, odd: bool) -> Iterator<Point> {
+    defer {
+        print("chosen closed")
+    }
+    for (p in source) {
+        if ((p.x % 2 == 1) == odd) {
+            yield p
+        }
+    }
+}
+
+fn slow(n: i64) -> Iterator<string> {
+    defer {
+        print("slow closed")
+    }
+    for (i in 0..n) {
+        time.sleep(1)
+        yield "s${i}"
+    }
+}
+
+fn first(n: i64) -> string {
+    for (p in points("f", n)) {
+        return p.label
+    }
+    return "none"
+}
+
+enum Fault {
+    Stop,
+}
+
+fn stops(n: i64) throws(Fault) {
+    for (p in points("t", n)) {
+        if (p.x == 0) {
+            throw Fault.Stop
+        }
+    }
+}
+
+print("-- break")
+for (p in points("a", 3)) {
+    print(p.label)
+    if (p.x == 1) {
+        break
+    }
+}
+
+print("-- return")
+print(first(2))
+
+print("-- throw")
+try {
+    stops(2)
+} catch (e) {
+    print("caught")
+}
+
+print("-- end of the scope")
+fn held() {
+    var it = points("h", 2)
+    print(it.next().label)
+    var unused = points("u", 2)
+    print("scope ends")
+}
+held()
+
+print("-- another value")
+fn replaced() {
+    var it = points("r", 2)
+    print(it.next().label)
+    it = points("s", 1)
+    print("replaced")
+    print(it.next().label, it.hasNext())
+}
+replaced()
+
+print("-- one inside another")
+for (p in chosen(points("n", 5), true)) {
+    print(p.label)
+    break
+}
+
+print("-- while the body waits")
+for (s in slow(3)) {
+    print(s)
+    if (s == "s1") {
+        break
+    }
+}
+fn consume() {
+    for (s in slow(1000000)) {
+        if (s == "s0") {
+            print("started")
+        }
+    }
+}
+var task = go consume()
+time.sleep(30)
+task.cancel()
+print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "finished" })

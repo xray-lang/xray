@@ -272,6 +272,7 @@ XR_FUNC XrXirEffectFacts xir_effects_declaration_read(const XrXirCompileContext 
 /* Sets one row of XirInstructionEffect bits for each instruction. */
 XR_FUNC XrXirStatus xir_effects_instructions_read(const XrXirCompileContext *context, XirEffectInput input,
     const XrXirEffects *effects, uint32_t function, uint8_t *facts);
+XR_FUNC XrXirStatus xir_compile_task_arguments_verified(const XrXirCompileContext *, const XrXirModule *, uint32_t callee);
 XR_FUNC XrXirStatus xir_compile_task_transfer_verified(const XrXirCompileContext *,
     const XrXirModule *, uint32_t, bool transfer);
 

@@ -1,0 +1,8 @@
+// A generic generator says itself that a stream may run it.
+fn repeated<T: Copyable>(value: move T) -> Iterator<T> {
+    yield copy value
+}
+
+for (s in produce(1, repeated("text"))) {
+    print(s)
+}

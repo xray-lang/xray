@@ -1,0 +1,180 @@
+== capacity 0
+-- struct
+p0 p1 2
+1 2.5 c d 5
+-- enum
+true
+false
+empty
+s at 7
+-- string
+received w0
+w1
+w2
+nothing left
+-- tuple
+1 one
+2 two
+-- nullable
+5
+-1
+text
+none
+none
+place
+-- union
+number
+text six
+-- collections
+2 r0 1
+2 r1 2
+[["g0", "mine"], ["g0", "g1"], ["g0", "g1", "g2"]]
+in a map
+2 true
+6
+-- objects
+0 same
+1 t1
+2 t2
+0 same
+11
+end 0
+end 1
+-- type parameters
+held
+held
+generic
+generic
+2
+2
+-- words
+200
+255
+0.5
+-1.5
+true
+false
+a
+é
+-- task
+12
+== capacity 1
+-- struct
+p0 p1 2
+1 2.5 c d 5
+-- enum
+true
+false
+empty
+s at 7
+-- string
+received w0
+w1
+w2
+nothing left
+-- tuple
+1 one
+2 two
+-- nullable
+5
+-1
+text
+none
+none
+place
+-- union
+number
+text six
+-- collections
+2 r0 1
+2 r1 2
+[["g0", "mine"], ["g0", "g1"], ["g0", "g1", "g2"]]
+in a map
+2 true
+6
+-- objects
+0 same
+1 t1
+2 t2
+0 same
+11
+end 0
+end 1
+-- type parameters
+held
+held
+generic
+generic
+2
+2
+-- words
+200
+255
+0.5
+-1.5
+true
+false
+a
+é
+-- task
+12
+== capacity 8
+-- struct
+p0 p1 2
+1 2.5 c d 5
+-- enum
+true
+false
+empty
+s at 7
+-- string
+received w0
+w1
+w2
+nothing left
+-- tuple
+1 one
+2 two
+-- nullable
+5
+-1
+text
+none
+none
+place
+-- union
+number
+text six
+-- collections
+2 r0 1
+2 r1 2
+[["g0", "mine"], ["g0", "g1"], ["g0", "g1", "g2"]]
+in a map
+2 true
+6
+-- objects
+0 same
+1 t1
+2 t2
+0 same
+11
+end 0
+end 1
+-- type parameters
+held
+held
+generic
+generic
+2
+2
+-- words
+200
+255
+0.5
+-1.5
+true
+false
+a
+é
+-- task
+12

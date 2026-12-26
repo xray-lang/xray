@@ -11,6 +11,7 @@
 #include "base/xchecks.h"
 #include "os/os_random.h"
 #include "xray_native_channel.h"
+#include "xray_native_iterator.h"
 #include "xray_native_values.h"
 #include "xnative_execution.h"
 #include "xnative_status.h"
@@ -121,6 +122,54 @@ XR_UNUSED static bool task_managed_argument_matches(XrtTaskArgument value) {
     default: return false;
     }
 }
+/* The room for tagged arguments and what follows them. */
+static size_t task_arguments_bytes(XrtExec *exec, const XrtTaskArgument *borrowed, uint32_t count, size_t overhead,
+    uint32_t source) {
+    size_t functions = 0;
+    for (uint32_t i = 0; i < count; ++i) functions += borrowed[i].kind == XRT_TASK_ARGUMENT_FUNCTION;
+    const size_t each = sizeof(XrtTaskArgument) + sizeof(XrtFunction);
+    if (count > (SIZE_MAX - overhead) / each) xrt_fatal_managed(exec, XRT_MANAGED_OVERFLOW, source);
+    return overhead + count * sizeof(XrtTaskArgument) + functions * sizeof(XrtFunction);
+}
+/* Copies the arguments behind their empty owner, with references of its own. */
+static void task_arguments_capture(XrtExec *exec, ChannelTaskArguments *owner, const XrtTaskArgument *borrowed,
+    uint32_t count, uint32_t source) {
+    XrtTaskArgument *values = (XrtTaskArgument *)(owner + 1);
+    XrtFunction *bindings = (XrtFunction *)(values + count);
+    for (uint32_t i = 0; i < count; ++i) {
+        XrtTaskArgument value = borrowed[i];
+        XrtManagedStatus status = XRT_MANAGED_OK;
+        XRT_PROVEN(value.kind != XRT_TASK_ARGUMENT_BOOL || (uint64_t)value.as.scalar <= 1u,
+            "a Bool task argument has a canonical representation");
+        if (value.kind == XRT_TASK_ARGUMENT_FUNCTION) {
+            if (!task_function_matches(value.as.function)) status = XRT_MANAGED_ARGUMENT;
+            else if (!value.moved && value.as.function->owner && !xrt_managed_retain(value.as.function->owner))
+                status = XRT_MANAGED_REFCOUNT;
+            if (status == XRT_MANAGED_OK) {
+                *bindings = *value.as.function;
+                value.as.function_offset = (size_t)((unsigned char *)bindings - (unsigned char *)&values[i]);
+                ++bindings;
+            }
+        } else if (!task_argument_scalar(value.kind)) {
+            XRT_PROVEN(task_managed_argument_matches(value), "a task argument matches its declared kind");
+            if (!value.moved && !xrt_managed_retain(value.as.managed)) status = XRT_MANAGED_REFCOUNT;
+        }
+        if (status != XRT_MANAGED_OK) {
+            drop_task_arguments(values);
+            xrt_fatal_managed(exec, status, source);
+        }
+        values[owner->initialized++] = value;
+    }
+}
+/* What another task receives stops being counted by one thread alone. */
+static XrtManagedStatus task_arguments_publish(const ChannelTaskArguments *owner) {
+    const XrtTaskArgument *values = (const XrtTaskArgument *)(owner + 1);
+    XrtManagedPublication publication = {.billing=owner->scheduler->billing};
+    for (uint32_t i = 0; i < owner->initialized; ++i)
+        if (!task_argument_scalar(values[i].kind))
+            (void)xrt_managed_publication_add(&publication, task_argument_owner(&values[i]));
+    return xrt_managed_publication_commit(&publication);
+}
 typedef enum ArgumentTaskRoute { ARGUMENT_WORKER, ARGUMENT_MAIN, ARGUMENT_ATOMIC } ArgumentTaskRoute;
 /* Zero with the failure recorded in exec when the task cannot be started;
  * every argument this call retained is released first. site is the spawn's
@@ -131,9 +180,6 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
     uint32_t source = site & ~XRT_TASK_SITE_MARKS;
     XRT_PROVEN(worker && count && borrowed, "a spawn names its worker and its arguments");
     size_t overhead = sizeof(ChannelTaskArguments) + (route == ARGUMENT_ATOMIC ? sizeof(AtomicTaskArguments) : 0);
-    if (sizeof(XrtTaskArgument) > (SIZE_MAX - overhead) / count) {
-        xrt_fatal_managed(exec, XRT_MANAGED_OVERFLOW, source);
-    }
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (route == ARGUMENT_ATOMIC) {
         bool atomic = false;
@@ -147,14 +193,7 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
 #endif
     XrtScheduler *s = xrt_execution_tasks();
     XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
-    size_t bytes = overhead + count * sizeof(XrtTaskArgument);
-    for (uint32_t i = 0; i < count; ++i) {
-        if (borrowed[i].kind != XRT_TASK_ARGUMENT_FUNCTION) continue;
-        if (bytes > SIZE_MAX - sizeof(XrtFunction)) {
-            xrt_fatal_managed(exec, XRT_MANAGED_OVERFLOW, source);
-        }
-        bytes += sizeof(XrtFunction);
-    }
+    size_t bytes = task_arguments_bytes(exec, borrowed, count, overhead, source);
     if (bytes > INT32_MAX) {
         xrt_fatal_managed(exec, XRT_MANAGED_OVERFLOW, source);
     }
@@ -170,32 +209,7 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
     ChannelTaskArguments *owner = memory;
     *owner = (ChannelTaskArguments){.scheduler=s,.bytes=held ? 0u : (uint32_t)bytes};
     XrtTaskArgument *values = (XrtTaskArgument *)(owner + 1);
-    XrtFunction *bindings = (XrtFunction *)(values + count);
-    for (uint32_t i = 0; i < count; ++i) {
-        XrtTaskArgument value = borrowed[i];
-        XRT_PROVEN(value.kind != XRT_TASK_ARGUMENT_BOOL || (uint64_t)value.as.scalar <= 1u,
-            "a Bool task argument has a canonical representation");
-        if (value.kind == XRT_TASK_ARGUMENT_FUNCTION) {
-            if (!task_function_matches(value.as.function)) status = XRT_MANAGED_ARGUMENT;
-            else if (!value.moved && value.as.function->owner && !xrt_managed_retain(value.as.function->owner))
-                status = XRT_MANAGED_REFCOUNT;
-            if (status != XRT_MANAGED_OK) {
-                drop_task_arguments(values);
-                xrt_fatal_managed(exec, status, source);
-            }
-            *bindings = *value.as.function;
-            value.as.function_offset = (size_t)((unsigned char *)bindings - (unsigned char *)&values[i]);
-            ++bindings;
-        } else if (!task_argument_scalar(value.kind)) {
-            XRT_PROVEN(task_managed_argument_matches(value), "a task argument matches its declared kind");
-            if (!value.moved && !xrt_managed_retain(value.as.managed)) status = XRT_MANAGED_REFCOUNT;
-            if (status != XRT_MANAGED_OK) {
-                drop_task_arguments(values);
-                xrt_fatal_managed(exec, status, source);
-            }
-        }
-        values[owner->initialized++] = value;
-    }
+    task_arguments_capture(exec, owner, borrowed, count, source);
     if (route == ARGUMENT_ATOMIC) {
         AtomicTaskArguments *atomic = (AtomicTaskArguments *)(values + count);
         XrtExecutionLoan loan = xrt_execution_loan_capture();
@@ -210,11 +224,7 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
         if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
         return task;
     }
-    XrtManagedPublication publication = {.billing=s->billing};
-    for (uint32_t i = 0; i < count; ++i)
-        if (!task_argument_scalar(values[i].kind))
-            (void)xrt_managed_publication_add(&publication, task_argument_owner(&values[i]));
-    status = xrt_managed_publication_commit(&publication);
+    status = task_arguments_publish(owner);
     if (status != XRT_MANAGED_OK) {
         drop_task_arguments(values);
         xrt_fatal_managed(exec, status, source);
@@ -246,6 +256,28 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_atomic_arguments_status(XrtNativeTa
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main_arguments_status(XrtNativeTaskOwnedStart worker,
     const XrtTaskArgument *arguments, uint32_t count, uint32_t source, const char *name, uint32_t name_length) {
     return spawn_arguments_entry(worker,arguments,count,source,name,name_length,ARGUMENT_MAIN,NULL);
+}
+
+static XrtManagedStatus publish_generator_arguments(void *context) {
+    return task_arguments_publish((const ChannelTaskArguments *)context - 1);
+}
+/* A generator keeps its arguments as a task does until its body has stopped once. */
+XRAY_API XrtManagedHeader *xrt_native_generator_new(XrtNativeTaskOwnedStart start, const XrtTaskArgument *arguments,
+    uint32_t count, uint32_t source) {
+    if (!count) return xrt_native_generator_owned_new(start, (XrtGeneratorArguments){0}, source);
+    XrtExec *exec = xrt_exec_current();
+    XrtScheduler *s = xrt_execution_tasks();
+    const size_t bytes = task_arguments_bytes(exec, arguments, count, sizeof(ChannelTaskArguments), source);
+    if (bytes > INT32_MAX) xrt_fatal_managed(exec, XRT_MANAGED_OVERFLOW, source);
+    XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values, &s->billing);
+    void *memory = NULL;
+    if (status == XRT_MANAGED_OK) status = xrt_managed_metadata_allocate(s->billing, bytes, &memory);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
+    ChannelTaskArguments *owner = memory;
+    *owner = (ChannelTaskArguments){.scheduler=s, .bytes=(uint32_t)bytes};
+    task_arguments_capture(exec, owner, arguments, count, source);
+    return xrt_native_generator_owned_new(start, (XrtGeneratorArguments){.context=owner + 1,
+        .drop=drop_task_arguments, .publish=publish_generator_arguments}, source);
 }
 
 XRAY_API void xrt_native_channel_i64_wait_drop(XrtChannelI64Wait *wait) {

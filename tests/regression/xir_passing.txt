@@ -329,6 +329,8 @@
 04_control_flow/0420_for.xr::test_for_start_from_one
 04_control_flow/0420_for.xr::test_for_step_three
 04_control_flow/0420_for.xr::test_for_step_two
+04_control_flow/0431_for_in_try_scope.xr::test_array_for_in_variable_visible_inside_try
+04_control_flow/0431_for_in_try_scope.xr::test_generator_for_in_variable_visible_inside_try
 04_control_flow/0441_match_tuple.xr::test_match_tuple_all_literal
 04_control_flow/0441_match_tuple.xr::test_match_tuple_binding
 04_control_flow/0441_match_tuple.xr::test_match_tuple_binding_with_guard

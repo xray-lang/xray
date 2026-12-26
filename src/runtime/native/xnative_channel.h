@@ -99,6 +99,10 @@ XR_FUNC XrtChannelOwnerResult xrt_channel_owner_begin(XrtExec *, XrtScheduler *,
 /* A channel whose messages are the references ELEMENT describes. */
 XR_FUNC void xrt_channel_owner_new(int64_t capacity, const XrtValuePlan *element, XrtManagedHeader **sender,
     XrtManagedHeader **receiver, uint32_t source);
+/* The stream of an Iterator whose elements ELEMENT describes, or the builtin
+ * KIND without it. */
+XR_FUNC XrtManagedHeader *xrt_channel_produce(int64_t capacity, XrtManagedHeader *iterator, XrtValueKind kind,
+    const XrtValuePlan *element, uint32_t source);
 XR_FUNC bool xrt_channel_wait_finish(XrtChannelWait *, XrtChannelResult);
 XR_FUNC bool xrt_channel_wait_cancel(XrtChannelWait *);
 XR_FUNC void xrt_channel_wait_drop(XrtChannelWait *);

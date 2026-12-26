@@ -5,6 +5,7 @@
  */
 #ifndef XNATIVE_TASK_H
 #define XNATIVE_TASK_H
+#include "xray_native_iterator.h"
 #include "xray_native_task.h"
 #include "xnative_values.h"
 #include "xnative_timer.h"
@@ -91,6 +92,12 @@ struct XrtScheduler {
     XrtTaskScope *scopes;
     XrtTaskBinding *root_bindings;
     XrtTaskProvide *root_provides;
+    /* Of the program root and its main tasks: how many generators they made
+     * that have not ended, and those that lost their Iterator while a value
+     * was being edited, in the order of release. */
+    size_t main_producers;
+    struct XrtProducer *closing, *closing_last;
+    bool closing_drains;
     /* What the handles share, made before the first record. */
     struct XrtTaskDomain *task_domain;
     /* The records whose last handle another thread released, newest first.
@@ -461,6 +468,25 @@ XR_FUNC XrtManagedStatus xrt_sched_await(XrtScheduler *, XrtTaskHandle, XrtTaskR
  * for a root whose execution keeps frames there across waits and unwinds
  * them itself. */
 XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep, uint32_t source_id, bool native_frames);
+/* The body of a generator, owned by the one Iterator that names it. */
+typedef struct XrtProducer XrtProducer;
+XR_FUNC XrtProducer *xrt_producer_new(XrtNativeTaskOwnedStart, XrtGeneratorArguments, uint32_t source);
+/* OWNER names the producer from here on and is cleared when it ends. */
+XR_FUNC void xrt_producer_own(XrtProducer *, XrtProducer **owner);
+/* Runs the body from its start, a yield or the wait that INPUT ends. The step
+ * names what stopped it, or nothing once the body has ended. */
+XR_FUNC XrtTaskStep xrt_producer_run(XrtProducer *, XrtTaskResult input);
+/* Ends the body wherever it stands and frees the producer. */
+XR_FUNC void xrt_producer_close(XrtProducer *);
+/* The same for a body whose Iterator lost its last owner, which can happen in
+ * the middle of an edit. Then the body ends right behind that edit. */
+XR_FUNC void xrt_producer_release(XrtProducer *);
+/* Its Iterator moves to another task before the body has started. */
+XR_FUNC XrtManagedStatus xrt_producer_publish(XrtProducer *);
+XR_FUNC XrtManagedStatus xrt_native_iterator_publish(XrtManagedHeader *);
+/* The program ends. Closes what its variables still hold, in the order of the
+ * variables, while each of them is whole. */
+XR_FUNC void xrt_native_iterators_end(XrtScheduler *);
 /* An observation owns the queued contenders until it settles or is abandoned. */
 XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *, XrtTaskHandle input,
     int64_t milliseconds, uint32_t source, XrtTaskHandle *empty);

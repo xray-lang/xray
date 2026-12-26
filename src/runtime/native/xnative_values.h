@@ -44,12 +44,12 @@ XR_FUNC XrtManagedStatus xrt_native_values_prepare_shared_billing(XrtValueRoot *
 /* Reads the root's billing owner. A missing or untracked owner leaves the
  * output untouched. */
 XR_FUNC bool xrt_native_values_live_counters(const XrtValueRoot *, XrtManagedLiveValues *);
-/* Borrow the same pair of descriptors for native and bytecode operations in this root. */
-XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *, const XrtChannelTypes **, XrtValuePlan **);
 /* Prepare both endpoints atomically: a channel of ELEMENT messages, or of the
  * builtin kind without one. Only the runtime entry reports physical failure. */
 XR_FUNC XrtManagedStatus xrt_native_values_channel_new(XrtValueRoot *, XrtValueKind, const XrtValuePlan *element,
     int64_t capacity, uint32_t source, XrtManagedHeader **sender, XrtManagedHeader **receiver);
+/* The plan of the messages that row ELEMENT of the image describes. */
+XR_FUNC const XrtValuePlan *xrt_native_values_channel_message(const XrtValueImage *, uint32_t element, uint32_t source);
 /* The execution has already created any frame presented for publication. */
 XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *);
 /* Borrow the one cold setup owned by this execution context. All values keep
@@ -64,13 +64,6 @@ XR_FUNC XrtManagedStatus xrt_native_values_bound_class_plan(const XrtValueRoot *
     const XrtValueImage *, uint32_t type, const XrtValuePlan **empty);
 /* Resolve the TLS context result without publishing a partial binding. */
 struct XrtBoundClass;
-/* Private generated-C and register entry points for a never-throwing String cursor. */
-struct XrtStringBacking;
-XRAY_API XrtManagedHeader *xrt_native_iterator_rune_new(const struct XrtStringBacking *, uint32_t);
-XRAY_API bool xrt_native_iterator_rune_has_next(XrtManagedHeader *, uint32_t);
-XRAY_API uint32_t xrt_native_iterator_rune_next(XrtManagedHeader *, uint32_t);
-XRAY_API uint32_t xrt_native_iterator_rune_nth(XrtManagedHeader *, int64_t, uint32_t);
-XRAY_API void xrt_native_iterator_rune_close(XrtManagedHeader *, uint32_t);
 struct XrtPlace;
 struct XrtBatchRequest;
 /* Where the results of a batch go, one row of STRIDE bytes per item. A row whose
@@ -118,6 +111,8 @@ XR_FUNC XrtModuleState *xrt_native_values_root_state(const XrtValueRoot *);
  * root then makes its literals in the State's registry, because members of
  * the State keep them after the root retires. */
 XR_FUNC void xrt_native_values_use_state(XrtValueRoot *, XrtModuleState *, const XrtValueImage *);
+/* The same without an image that names its plans. */
+XR_FUNC void xrt_native_values_use_members(XrtValueRoot *, XrtModuleState *);
 /* The registry this root makes and finds literals through. */
 XR_FUNC XrtLiteralRegistry *xrt_native_values_literals(const XrtValueRoot *);
 /* Make and find literals through a longer-lived owner's registry instead of

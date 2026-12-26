@@ -578,13 +578,23 @@ static bool lower_path_instruction(LowerFunction *f, uint32_t b, uint32_t i, boo
     if (op->op != XR_XIR_PLACE_WRITE) return lower_path_read(f, b, &path, &f->values[source->parameter_count + i]);
     XrLirValue value = {0};
     LowerPathRoot place;
+    /* The part that the new value replaces ends while its container is apart. */
+    const bool marked = lower_path_cell(f, &path) == UINT32_MAX && lower_edit_closes(c, lower_path_contents(&path));
     return lower_value(f, op->args[1], &value) && lower_path_start(f, &path, &place) &&
-        lower_path_exchange(f, f->blocks[b], &path, place, NULL, &value);
+        lower_edit_mark(f, f->blocks[b], marked, true) &&
+        lower_path_exchange(f, f->blocks[b], &path, place, NULL, &value) &&
+        lower_edit_mark(f, f->blocks[b], marked, false);
 }
 
 /* The binding stays apart while an operation of its own edits one part. */
 static bool lower_edits_apart(const LowerFunction *f, const XrXirInstruction *op) {
     return xr_xir_operand_role(op->op, 0) == XR_XIR_OPERAND_WRITE && !lower_unwinds(f->owner, f->source, op);
+}
+/* A call can release anything while it has the part. An operation releases only
+ * what the part holds. */
+static bool lower_part_marked(const LowerFunction *f, const XrXirInstruction *op, const LowerPath *path) {
+    return lower_path_cell(f, path) == UINT32_MAX && (lower_edits_apart(f, op) ?
+        lower_edit_closes(f->owner, lower_path_contents(path)) : lower_edits_visible(f->owner));
 }
 static void lower_way_end(LowerFunction *f) {
     if (f->way) lower_way_free(f->way);
@@ -682,7 +692,8 @@ static bool lower_parts_open(LowerFunction *f, uint32_t b, const XrXirInstructio
             continue;
         }
         LowerPathRoot place;
-        bool good = lower_path_start(f, &path, &place);
+        bool good = lower_path_start(f, &path, &place) &&
+            lower_edit_mark(f, f->blocks[b], lower_part_marked(f, op, &path), true);
         if (good && lower_edits_apart(f, op)) {
             XR_CHECK(!f->way, "an operation edits one part");
             f->way = lower_alloc(c, 1, sizeof(*f->way));
@@ -720,7 +731,9 @@ static bool lower_parts_close(LowerFunction *f, uint32_t b, const XrXirInstructi
             f->hosts[cell] = (LowerPathRoot){0};
         }
         lower_way_end(f);
-        if (!good || !lower_path_root_end(f, f->blocks[b], &place) || !lower_path_drop(f, f->blocks[b], state)) return false;
+        if (!good || !lower_path_root_end(f, f->blocks[b], &place) || !lower_path_drop(f, f->blocks[b], state) ||
+            !lower_edit_mark(f, f->blocks[b], lower_edits_part(op) && lower_part_marked(f, op, &path), false))
+            return false;
         *state = (XrLirValue){0};
     }
     f->key_count = 0;
@@ -772,7 +785,8 @@ static bool lower_part_return(LowerFunction *f, XrLirBlock block, uint32_t part,
     return lower_loan_take(f, block, cell, &owner) &&
         (!path->object || lower_host_return(f, block, path, cell, &place)) &&
         lower_path_exchange(f, block, path, place, NULL, &owner) &&
-        lower_path_root_end(f, block, &place) && lower_path_drop(f, block, &owner);
+        lower_path_root_end(f, block, &place) && lower_path_drop(f, block, &owner) &&
+        lower_edit_mark(f, block, !state && lower_edits_visible(f->owner), false);
 }
 /* The parts of the bindings with state CELL return in BLOCK. With UINT32_MAX
  * those return whose bindings a reference names. */

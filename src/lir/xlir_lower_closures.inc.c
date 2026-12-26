@@ -384,8 +384,7 @@ static bool lower_closure_admit(Lower *c, const LowerClosure *row) {
         XrLirType physical = lower_type(c, type);
         bool cell = physical == XR_LIR_I64_CELL || physical == XR_LIR_MAP_STRING_I64_CELL ||
             lower_box_type(c, xr_xir_cell_element(c->source->types, type)) != XR_LIR_TYPE_INVALID;
-        if (cell || (!xr_xir_type_is_cell(c->source->types, type) &&
-                !xr_lir_iterator_handle(physical) && (xr_lir_environment_type(c->module, physical) ||
+        if (cell || (!xr_xir_type_is_cell(c->source->types, type) && (xr_lir_environment_type(c->module, physical) ||
                     (!heap && (lir_pod_scalar(physical) < XR_POD_SCALAR_COUNT || lower_managed_type(c, physical)))))) continue;
         return lower_unsupported(c, "FUNCTION_REF captured physical binding transport");
     }

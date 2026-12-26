@@ -502,37 +502,45 @@ static bool source_slot_failure(SourceContext *ctx, const XrXirModule *module, X
     }
     return false;
 }
-/* A spawn whose worker does not carry its values across: the same proofs as
- * the transfer check, in its order, explaining the first that fails. Leading
- * worker parameters that the source did not write are captures. */
-static bool source_transfer_message(SourceContext *ctx, const XrXirModule *module, uint32_t callee, bool thread,
-    char *message, size_t capacity) {
+/* The first argument that the body of CALLEE cannot take to a task of its own.
+ * Leading parameters that the source did not write are captures. */
+static bool source_argument_message(SourceContext *ctx, const XrXirProofContext *proof, uint32_t callee,
+    const char *kind, char *message, size_t capacity) {
     const XrXirFunction *worker = &ctx->functions[callee];
-    const char *kind = thread ? "Thread" : "Task";
+    char lead[160];
+    uint32_t count = 0;
+    SourceTypeRef *result = NULL;
+    SourceParameter **params = source_obligation_params(ctx, ctx->bodies[callee].node, &count, &result);
+    uint32_t offset = worker->parameter_count > count ? worker->parameter_count - count : 0;
+    for (uint32_t p = 0; p < worker->parameter_count; ++p) {
+        if (source_obligation_holds(ctx, proof, worker->parameters[p], XR_XIR_CONSTRAINT_SENDABLE)) continue;
+        const char *name = params && p >= offset ? source_parameter_form(ctx, params[p - offset]).name : NULL;
+        if (name) snprintf(lead, sizeof(lead), "E0358: the %s argument `%s` must be Sendable", kind, name);
+        else snprintf(lead, sizeof(lead), "E0358: a value the %s captures must be Sendable", kind);
+        return source_obligation_message(ctx, proof, worker->parameters[p], XR_XIR_CONSTRAINT_SENDABLE,
+            lead, message, capacity);
+    }
+    return false;
+}
+/* A started call whose body does not carry its values across: the same proofs
+ * as the transfer check, in its order, explaining the first that fails. The
+ * elements of a generator leave it through its stream, not as a result. */
+static bool source_transfer_message(SourceContext *ctx, const XrXirModule *module, uint32_t callee, const char *kind,
+    bool generator, char *message, size_t capacity) {
+    const XrXirFunction *worker = &ctx->functions[callee];
     char lead[160];
     XrXirProofContext proof = {module, {XR_XIR_CONTEXT_FUNCTION, callee, 0}};
+    if (generator) return source_argument_message(ctx, &proof, callee, kind, message, capacity);
     if (!source_obligation_holds(ctx, &proof, worker->result, XR_XIR_CONSTRAINT_SENDABLE))
         return snprintf(lead, sizeof(lead), "E0358: a %s result must be Sendable", kind) > 0 &&
             source_obligation_message(ctx, &proof, worker->result, XR_XIR_CONSTRAINT_SENDABLE, lead, message, capacity);
     if (!source_obligation_holds(ctx, &proof, worker->error_type, XR_XIR_CONSTRAINT_SENDABLE))
         return snprintf(lead, sizeof(lead), "E0358: a %s error must be Sendable", kind) > 0 &&
             source_obligation_message(ctx, &proof, worker->error_type, XR_XIR_CONSTRAINT_SENDABLE, lead, message, capacity);
-    uint32_t count = 0;
-    SourceTypeRef *result = NULL;
-    SourceParameter **params = source_obligation_params(ctx, ctx->bodies[callee].node, &count, &result);
-    uint32_t offset = worker->parameter_count > count ? worker->parameter_count - count : 0;
-    for (uint32_t p = 0; p < worker->parameter_count; ++p) {
-        if (source_obligation_holds(ctx, &proof, worker->parameters[p], XR_XIR_CONSTRAINT_SENDABLE)) continue;
-        const char *name = params && p >= offset ? source_parameter_form(ctx, params[p - offset]).name : NULL;
-        if (name) snprintf(lead, sizeof(lead), "E0358: the %s argument `%s` must be Sendable", kind, name);
-        else snprintf(lead, sizeof(lead), "E0358: a value the %s captures must be Sendable", kind);
-        return source_obligation_message(ctx, &proof, worker->parameters[p], XR_XIR_CONSTRAINT_SENDABLE,
-            lead, message, capacity);
-    }
-    return false;
+    return source_argument_message(ctx, &proof, callee, kind, message, capacity);
 }
 /* A constructed-XIR check failed for a type. Explains the instruction's own
- * type at its source point, the spawn whose worker cannot take its values, or
+ * type at its source point, the started call whose body cannot take its values, or
  * the module slot that fails, and reports true; false leaves the failure to
  * the general report. */
 static bool source_type_check_failure(SourceContext *ctx, XrXirDiagnostic location, XrXirStatus status) {
@@ -551,13 +559,15 @@ static bool source_type_check_failure(SourceContext *ctx, XrXirDiagnostic locati
     const XrXirInstruction *op = &ctx->functions[f].instructions[location.instruction];
     XrXirProofContext proof = {&module, {XR_XIR_CONTEXT_FUNCTION, f, 0}};
     if (range.line <= 0) return false;
-    if (transfer && (!xr_xir_op_is_spawn(op->op) || (uint64_t) op->immediate >= ctx->function_count)) return false;
+    const XrXirInstruction *started = transfer ? xr_xir_started_call(&ctx->functions[f], op) : NULL;
+    if (transfer && (!started || (uint64_t) started->immediate >= ctx->function_count)) return false;
     if (!transfer && source_obligation_use_holds(ctx, &proof, op->type)) return false;
     char message[sizeof(ctx->diagnostic.message)];
     uint32_t saved = ctx->function, saved_module = ctx->module;
-    ctx->function = transfer ? (uint32_t) op->immediate : f; ctx->module = range.module;
-    bool explained = transfer ? source_transfer_message(ctx, &module, (uint32_t) op->immediate,
-        xr_xir_type_is_thread(&ctx->types, op->type), message, sizeof(message)) :
+    ctx->function = started ? (uint32_t) started->immediate : f; ctx->module = range.module;
+    bool explained = started ? source_transfer_message(ctx, &module, (uint32_t) started->immediate,
+        started != op ? "generator" : xr_xir_type_is_thread(&ctx->types, op->type) ? "Thread" : "Task", started != op,
+        message, sizeof(message)) :
         source_obligation_message(ctx, &proof, op->type, 0, NULL, message, sizeof(message));
     ctx->function = saved;
     if (!explained) { ctx->module = saved_module; return false; }

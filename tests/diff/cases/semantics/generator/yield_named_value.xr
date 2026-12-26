@@ -1,0 +1,94 @@
+// A body may go on using a name that it has yielded. The consumer then has a
+// value of its own, which later writes of the body do not reach. An object is
+// the same one on both sides.
+
+struct Point {
+    x: i64
+    label: string
+}
+
+class Node {
+    id: i64
+
+    init(id: i64) {
+        this.id = id
+    }
+}
+
+fn growing(n: i64) -> Iterator<Array<string>> {
+    var items = ["first"]
+    for (i in 0..n) {
+        yield items
+        items.push("i${i}")
+    }
+    yield move items
+}
+
+fn moving(n: i64) -> Iterator<Point> {
+    var p = Point{ x: 0, label: "p${n}" }
+    for (_ in 0..n) {
+        yield p
+        p.x += 1
+        p.label = p.label + "'"
+    }
+}
+
+fn counting(n: i64) -> Iterator<Node> {
+    const node = Node(0)
+    for (_ in 0..n) {
+        yield node
+        node.id += 1
+    }
+}
+
+fn twice(text: string) -> Iterator<string> {
+    const s = "${text}!"
+    yield s
+    yield s
+    yield "${s}${len(s)}"
+}
+
+fn field(p: move Point) -> Iterator<string> {
+    yield p.label
+    p.label = "changed"
+    yield p.label
+}
+
+fn elements(items: Array<Point>) -> Iterator<Point> {
+    yield items[1]
+    for (i in items) {
+        yield i
+    }
+}
+
+var kept: Array<Array<string>> = []
+for (items in growing(2)) {
+    kept.push(move items)
+}
+print(kept)
+
+var it = growing(1)
+var mine = it.next()
+mine.push("mine")
+print(mine, it.next())
+
+for (p in moving(3)) {
+    print(p.x, p.label)
+}
+
+var nodes: Array<Node> = []
+for (n in counting(2)) {
+    nodes.push(n)
+    print(n.id)
+}
+print(nodes[0].id, nodes[1].id)
+
+for (s in twice("t")) {
+    print(s)
+}
+for (s in field(Point{ x: 1, label: "label" })) {
+    print(s)
+}
+for (p in elements([Point{ x: 1, label: "a" }, Point{ x: 2, label: "b" }])) {
+    print(p.x, p.label)
+}

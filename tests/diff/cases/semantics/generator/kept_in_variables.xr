@@ -1,0 +1,71 @@
+// Functions can use a module variable that holds an Iterator, alone or inside
+// another value. A new value closes what the variable had. What the variables
+// hold when the program ends closes behind its last statement, each body once
+// and in the order of the variables.
+
+import { feed, refill, report } from "./_kept_iterator_lib"
+
+fn count(name: string, n: i64) -> Iterator<i64> {
+    defer { print("closed ${name}") }
+    for (i in 0..n) {
+        yield i
+    }
+}
+
+class Desk {
+    source: Iterator<i64>?
+
+    init() {
+        this.source = null
+    }
+}
+
+const fixed = count("fixed", 5)
+var current = count("current", 5)
+var maybe: Iterator<i64>? = null
+var items: Array<Iterator<i64>> = []
+var named: Map<string, Iterator<i64>> = {}
+var pair = (count("pair", 5), "text")
+const desk = Desk()
+var idle = count("idle", 5)
+
+fn read() {
+    print(fixed.next(), current.next(), maybe?.next() ?? -1, pair[0].next(), desk.source?.next() ?? -1)
+}
+
+fn change() {
+    current = count("second", 5)
+    maybe = count("maybe", 5)
+    desk.source = maybe
+    items.push(current)
+    items.push(count("item", 5))
+    named["a"] = items[1]
+    named["b"] = count("named", 5)
+}
+
+fn drop() {
+    maybe = null
+    print("still in the desk")
+    desk.source = null
+    items.clear()
+    print("item is named", named["a"].next(), named["b"].next())
+    named.delete("a")
+    items = [count("last", 5)]
+    print(items[0].next())
+}
+
+fn renew(it: ref Iterator<i64>) {
+    it = count("from a call", 5)
+}
+
+read()
+change()
+read()
+drop()
+renew(ref current)
+print("renewed", current.next())
+print(feed())
+refill()
+print(feed(), feed())
+report()
+print("end")

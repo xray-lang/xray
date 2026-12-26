@@ -1,0 +1,2 @@
+--> 5:39 E0352
+`Receiver<i64>` instead of `Receiver<string>`

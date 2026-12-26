@@ -354,6 +354,12 @@ static void unsupported(void) {
              "proven acyclic allocation layout");
     rejected("class Loop{edges:Array<Link>;init(){this.edges=[]}}\nstruct Link{target:Loop?}\n"
              "const root=Loop()\n", "proven acyclic allocation layout");
+    /* A body that stands at a yield holds its arguments and its values. */
+    rejected("class Own{next:Iterator<i64>?; init(){this.next=null}}\n"
+             "fn walk(own: Own)->Iterator<i64>{yield 1\nif(own.next==null){yield 2}}\n"
+             "fn tie(){const own=Own()\nown.next=walk(own)}\ntie()\n", "proven acyclic allocation layout");
+    rejected("class Own{next:Array<Iterator<Own>>; init(){this.next=[]}}\nconst root=Own()\n",
+             "proven acyclic allocation layout");
 }
 
 static void class_parent_views(const char *programs) {

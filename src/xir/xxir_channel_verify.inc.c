@@ -37,17 +37,18 @@ static XrXirStatus channel_uses(const Graph *graph, const XrXirFunction *functio
         return role_operand(function, graph, context, instruction, 0, XR_XIR_I64);
     }
 
-    /* A stream's sources: an Iterator for produce, receivers for merge. Both
-     * stream i64 elements. */
+    /* A stream's sources: the Iterator of a generator call for produce,
+     * receivers for merge. A stream carries what its sources hand over, and
+     * nobody could catch an error of its source. */
     if (op->op == XR_XIR_CHANNEL_PRODUCE || op->op == XR_XIR_CHANNEL_MERGE) {
-        if (!xr_xir_type_is_receiver(types, op->type) || xr_xir_channel_element(types, op->type) != XR_XIR_I64)
-            return XR_XIR_BAD_TYPE;
+        if (!xr_xir_type_is_receiver(types, op->type)) return XR_XIR_BAD_TYPE;
         XrXirStatus status = type_use_context(context, context->location.function, op->type);
         if (op->op == XR_XIR_CHANNEL_PRODUCE) {
-            uint32_t iterator = op->args[1];
-            if (iterator >= (uint64_t)function->parameter_count + function->instruction_count) return XR_XIR_BAD_VALUE;
-            XrXirType source = xr_xir_operand_type(function, iterator);
-            if (xr_xir_iterator_element(types, source) != XR_XIR_I64) return XR_XIR_BAD_TYPE;
+            if (!xr_xir_stream_generator(function, op->args[1])) return XR_XIR_BAD_VALUE;
+            XrXirType source = xr_xir_operand_type(function, op->args[1]);
+            const XrXirTypeNode *iterator = xr_xir_type_node(types, source);
+            if (!iterator || iterator->kind != XR_XIR_TYPE_ITERATOR || iterator->result != XR_XIR_NEVER ||
+                iterator->element != xr_xir_channel_element(types, op->type)) return XR_XIR_BAD_TYPE;
             if (status == XR_XIR_OK) status = role_operand(function, graph, context, instruction, 0, XR_XIR_I64);
             if (status == XR_XIR_OK) status = role_operand(function, graph, context, instruction, 1, source);
             return status;

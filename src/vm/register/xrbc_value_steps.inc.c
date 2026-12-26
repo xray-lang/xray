@@ -659,20 +659,53 @@ RBC_VALUE_STEP(channel_select) {
     return rbc_value_channel_done(stack, rbc_channel_select(module, stack, activation, *access, source), pc, source);
 }
 RBC_VALUE_STEP(stream) {
-    return rbc_value_step_settled(stack, rbc_value_stream(stack, activation, *access, source), pc, source);
+    return rbc_value_step_settled(stack, rbc_value_stream(module, stack, activation, *access, source), pc, source);
 }
 RBC_VALUE_STEP(iterator) {
-    stack->frames[stack->depth - 1].pc = pc;
-    return rbc_value_iterator(stack, activation, *access, source) ? rbc_failure_pending : XR_RBC_OK;
+    return rbc_value_step_done(stack, rbc_value_iterator(stack, activation, *access, source), pc, source);
 }
+/* A body that waits parks the task of its consumer with the frame at this
+ * word, which then passes what woke it on to the body. */
+RBC_VALUE_STEP(iterator_advance) {
+    XrtNativeWait *wait = (access->index & XR_LIR_PULL_WAITS) ? &stack->native_wait : NULL;
+    if (stack->guarded_wait) {
+        stack->resuming_wait = false;
+        xrt_native_wait_resume(wait, stack->guarded_dependency);
+        stack->guarded_dependency = (XrtTaskResult){0};
+    }
+    if (!stack->native_wait.ready) {
+        const XrtManagedHeader *iterator = NULL;
+        XrtManagedStatus status = rbc_value_header(activation, access->source, &iterator);
+        if (status != XRT_MANAGED_OK) return rbc_value_step_done(stack, status, pc, source);
+        const XrtIteratorPull pull = (XrtIteratorPull)(access->index & ~(uint32_t)XR_LIR_PULL_WAITS);
+        int64_t skip = 0;
+        if (pull == XRT_ITERATOR_NTH) memcpy(&skip, &rbc_value_register(stack, activation, access->other)->bits, sizeof(skip));
+        const bool found = xrt_native_iterator_advance(wait, (XrtManagedHeader *)iterator, pull, skip, source);
+        rbc_value_register(stack, activation, access->result)->bits = found;
+    }
+    stack->guarded_wait = stack->native_wait.ready != NULL;
+    if (!stack->guarded_wait) return rbc_value_step_checked(stack, XRT_MANAGED_OK, pc, source);
+    stack->scheduler = xrt_execution_tasks();
+    stack->task_wait = stack->native_wait.ready;
+    stack->await_result = stack->native_wait.completion_only;
+    stack->task_wait_source = stack->native_wait.source_id ? stack->native_wait.source_id : source;
+    return rbc_value_step_done(stack, XRT_MANAGED_OK, pc - 1, source);
+}
+/* The body goes on behind this word, or stops there if its consumer abandons
+ * it, as a cancelled task does. */
 RBC_VALUE_STEP(generator_yield) {
-    stack->frames[stack->depth - 1].pc = pc;
-    if (!stack->generator || stack->depth != 1) return XR_RBC_INVALID;
-    stack->generator_element = rbc_value_register(stack, activation, access->source)->bits;
-    /* Only a release ends a parked body, and a release runs none of its
-     * code, so every resumption continues it. */
-    rbc_value_register(stack, activation, access->result)->bits = 0;
-    return XR_RBC_GENERATOR_YIELD;
+    XrtTaskResult produced = {.kind=XRT_TASK_VALUE};
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    if (access->source && activation->code->locations[access->source].kind == XR_RBC_VALUE_NOWHERE) {
+        produced.kind = access->index == XR_LIR_ITERATOR_ERROR ? XRT_TASK_ERROR : XRT_TASK_OWNER;
+        status = rbc_channel_message_take(activation, access->source, &produced.managed);
+    } else if (access->source)
+        memcpy(&produced.value, &rbc_value_register(stack, activation, access->source)->bits, sizeof(produced.value));
+    stack->produced = produced;
+    stack->scheduler = xrt_execution_tasks();
+    stack->task_wait = XRT_TASK_PRODUCED;
+    stack->task_wait_source = source;
+    return rbc_value_step_done(stack, status, pc, source);
 }
 
 /* Atomics, protected slots and Buffer pointers. */

@@ -18,8 +18,7 @@ static bool lower_slice_effect_kind(XirModuleEffectTermKind source, XrLirSliceEf
     }
 }
 static bool lower_slice_effect_span(Lower *c, XirModuleEffectExportView source,
-    XirModuleEffectSpan span, XrLirSliceEffectSpan *output, XrLirSliceEffect *terms, size_t *used,
-    bool storage_access) {
+    XirModuleEffectSpan span, XrLirSliceEffectSpan *output, XrLirSliceEffect *terms, size_t *used) {
     if (span.first > source.term_count || span.count > source.term_count - span.first)
         return lower_unsupported(c,"Slice effect span has no completed source");
     const XrXirDeclarations *d = c->source->declarations;
@@ -31,17 +30,9 @@ static bool lower_slice_effect_span(Lower *c, XirModuleEffectExportView source,
         term.identity = from.identity;
         if (term.kind == XR_LIR_SLICE_EFFECT_SLOT) {
             if (from.identity >= source.slot_count || !c->state_slots ||
-                source.slots[from.identity].module != d->slots[from.identity].module)
+                source.slots[from.identity].module != d->slots[from.identity].module ||
+                c->state_slots[from.identity] == UINT32_MAX)
                 return lower_unsupported(c,"Slice effect slot has no receiving storage");
-            if (c->state_slots[from.identity] == UINT32_MAX) {
-                /* The root reads its verified local Task or Iterator directly from its
-                 * producer. Its access has no physical module storage to borrow. */
-                if (storage_access && source.slots[from.identity].module == d->root_module &&
-                    c->function == d->modules[d->root_module].initializer && c->script_locals &&
-                    c->script_locals[from.identity] && c->script_locals[from.identity] != UINT32_MAX)
-                    continue;
-                return lower_unsupported(c,"Slice effect slot has no receiving storage");
-            }
             term.identity = c->state_slots[from.identity];
         }
         terms[(*used)++] = term;
@@ -149,9 +140,9 @@ static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView sour
         XrLirSliceFunctionFact row = {.function=target,
             .parameter_count=c->module->functions[target - 1].parameter_count,
             .result_parameter=UINT32_MAX,.available=source.module_access_complete};
-        good = lower_slice_effect_span(c,source,from->access,&row.access,terms,&used,true) &&
-            lower_slice_effect_span(c,source,from->write,&row.write,terms,&used,true) &&
-            lower_slice_effect_span(c,source,from->result_origin,&row.result_origin,terms,&used,false);
+        good = lower_slice_effect_span(c,source,from->access,&row.access,terms,&used) &&
+            lower_slice_effect_span(c,source,from->write,&row.write,terms,&used) &&
+            lower_slice_effect_span(c,source,from->result_origin,&row.result_origin,terms,&used);
         row.callback_loans=(XrLirSliceEffectSpan){from->callback_loans.count?borrowed:0,from->callback_loans.count};
         for (size_t p=0;good && p<from->callback_loans.count;++p) {
             XirModuleCallbackLoan relation=source.callback_loans[from->callback_loans.first+p];

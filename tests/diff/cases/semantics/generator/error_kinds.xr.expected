@@ -1,0 +1,51 @@
+-- one error type
+p0
+p1
+points closed
+done
+p0
+p1
+points closed
+bad 2 end 2
+p0
+p1
+points closed
+worse
+-- found again
+p1 p2
+points closed
+bad 3 end 2
+bad 3 end 2
+bad 3 end 2
+-- a union of errors
+p0!
+points closed
+either closed
+done
+p0!
+points closed
+either closed
+bad 1 end 2
+p0!
+points closed
+either closed
+worse
+p0!
+points closed
+either closed
+n is 3
+-- any error
+p0!?
+points closed
+either closed
+caught
+p0!?
+points closed
+either closed
+caught
+-- caught in the body
+ok0
+after 0
+caught 1 0
+ok2
+after 2

@@ -92,16 +92,19 @@ XRAY_API void xrt_native_channel_i64_wait_drop(XrtChannelI64Wait *);
 /* A stream is a receiver fed by pump tasks; the creator holds only the
  * receiver. produce moves an unstarted Iterator into one pump that sends its
  * elements into a stream of the given capacity and closes it once the
- * Iterator is exhausted. merge starts one forwarder per source receiver into
- * an unbuffered stream that closes once every source has closed. Releasing
+ * Iterator is exhausted. ELEMENT names the messages as it does for a channel;
+ * the owner form takes the row of the image that describes them. merge starts
+ * one forwarder per source receiver into an unbuffered stream of the messages
+ * of those sources, which closes once every source has closed. Releasing
  * every receiver ends the pumps at their next send, which releases their
- * sources. A pump's panic is raised by the receive that reads the end of the
- * stream and counts as observed. The result goes to the frame slot. A merge
- * has at least one and at most XRT_STREAM_SOURCES sources. */
+ * sources. The result goes to the frame slot. A merge has at least one and at
+ * most XRT_STREAM_SOURCES sources. */
 #define XRT_STREAM_SOURCES 64u
-XRAY_API XrtManagedHeader *xrt_native_channel_produce_i64(int64_t capacity, XrtManagedHeader *iterator,
-    uint32_t source);
-XRAY_API XrtManagedHeader *xrt_native_channel_merge_i64(XrtManagedHeader *const *receivers, uint32_t count,
+XRAY_API XrtManagedHeader *xrt_native_channel_produce(int64_t capacity, XrtManagedHeader *iterator,
+    XrtValueKind element, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_channel_owner_produce(int64_t capacity, XrtManagedHeader *iterator,
+    const XrtValueImage *, uint32_t element, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_channel_merge(XrtManagedHeader *const *receivers, uint32_t count,
     uint32_t source);
 /* Allocate a zeroed suspension frame. On success immediately move the token
  * into it. On failure the registration is revoked before unwinding. */

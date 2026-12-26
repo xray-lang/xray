@@ -2921,21 +2921,42 @@ static void cancel_unmask_reads_a_mask(void) {
     }
 }
 
+/* A mark opens an edit or ends one. */
+static void edit_mark_opens_or_ends(void) {
+    for (uint64_t bits = 0; bits < 3; ++bits) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction f = test_function(m, "marked", NULL, 0, XR_LIR_UNIT);
+        XrLirBlock entry = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, entry));
+        XrLirStatus status = xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_EDIT_MARK,
+            .type=XR_LIR_UNIT, .bits=bits});
+        if (bits < 2) {
+            OK(status);
+            test_return(m, entry, (XrLirValue){0});
+            OK(xr_lir_module_finish(m, NULL));
+        } else CHECK(status == XR_LIR_VERIFY_ERROR);
+        xr_lir_module_destroy(m);
+    }
+}
+
 /* An Iterator is an ordinary owner. A loop closes it and then drops it. */
 static void iterator_is_dropped_once(void) {
     enum { CLOSED, KEPT, DROPPED_TWICE, USED_AFTER_DROP, CLOSED_AFTER_DROP, VARIANTS };
     for (unsigned variant = CLOSED; variant < VARIANTS; ++variant) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
-        XrLirType string = XR_LIR_STRING;
+        XrLirType string = XR_LIR_STRING, iterator = XR_LIR_TYPE_INVALID;
+        OK(xr_lir_iterator_type(m, XR_LIR_RUNE, XR_LIR_TYPE_INVALID, XR_LIR_TYPE_INVALID, &iterator));
         XrLirFunction f = test_function(m, "each", &string, 1, XR_LIR_UNIT);
         XrLirBlock entry = test_block(m, f, NULL, 0);
         OK(xr_lir_set_entry(m, f, entry));
         XrLirValue text, runes = {0}, more = {0};
         OK(xr_lir_function_parameter(m, f, 0, &text));
-        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_RUNES, .type=XR_LIR_ITERATOR_RUNE,
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_RUNES, .type=iterator,
             .operands=&text, .operand_count=1}, &runes));
-        XrLirInstruction test = {.op=XR_LIR_ITERATOR_HAS_NEXT, .type=XR_LIR_I1, .operands=&runes, .operand_count=1};
+        XrLirInstruction test = {.op=XR_LIR_ITERATOR_ADVANCE, .type=XR_LIR_I1, .bits=XR_LIR_PULL_HAS_NEXT,
+            .operands=&runes, .operand_count=1};
         XrLirInstruction close = {.op=XR_LIR_ITERATOR_CLOSE, .type=XR_LIR_UNIT, .operands=&runes, .operand_count=1};
         XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT, .operands=&runes, .operand_count=1};
         OK(xr_lir_emit_value(m, entry, &test, &more));
@@ -3376,6 +3397,7 @@ int main(void) {
     tasks_are_released_on_the_failure_path();
     cancellation_set_aside_is_balanced();
     cancel_unmask_reads_a_mask();
+    edit_mark_opens_or_ends();
     iterator_is_dropped_once();
     range_catalog_receivers();
     callable_type_owners();

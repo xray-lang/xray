@@ -138,6 +138,7 @@ static void lir_print_type(LirPrinter *p, const XrLirModule *m, XrLirType type) 
     else if (view.kind == XR_LIR_TYPE_SENDER) lir_print_format(p, "sender#%" PRIu32, type);
     else if (view.kind == XR_LIR_TYPE_RECEIVER) lir_print_format(p, "receiver#%" PRIu32, type);
     else if (view.kind == XR_LIR_TYPE_TASK) lir_print_format(p, "task#%" PRIu32, type);
+    else if (view.kind == XR_LIR_TYPE_ITERATOR) lir_print_format(p, "iterator#%" PRIu32, type);
     else lir_print_text(p, xr_lir_type_name(type));
     while (depth) { lir_print_text(p, ">"); --depth; }
 }
@@ -227,6 +228,7 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         lir_print_text(p, " ");
         lir_print_type(p, m, displayed);
         if (v->op == XR_LIR_SCOPE_BEGIN && v->bits) lir_print_text(p, " isolated");
+        if (v->op == XR_LIR_EDIT_MARK) lir_print_text(p, v->bits ? " open" : " end");
         if (xr_lir_internal_separates(v)) lir_print_text(p, " separate");
         lir_print_text(p, " ");
         if (v->op == XR_LIR_CALL_NATIVE) {

@@ -11,6 +11,22 @@
  *   nothing stays open. A value that a direct form never made owns nothing.
  */
 
+/* The cleanups of a generator can reach the variables of the modules and all
+ * that is behind them, and they find each of these whole. No binding of a
+ * function is in their reach. */
+static bool lower_edits_visible(const Lower *c) {
+    return c->generator_cleanups && c->state_layout.slot_count;
+}
+/* Whether an edit of such CONTENTS can end a generator. */
+static bool lower_edit_closes(Lower *c, XrXirType contents) {
+    return lower_edits_visible(c) &&
+        xr_lir_internal_type_closes(c->module, lower_type(c, contents), lower_array_element(c, contents));
+}
+static bool lower_edit_mark(LowerFunction *f, XrLirBlock block, bool marked, bool open) {
+    const XrLirInstruction mark = {.op=XR_LIR_EDIT_MARK, .type=XR_LIR_UNIT, .bits=open, .source=lower_source(f->owner)};
+    return !marked || lower_build(f->owner, xr_lir_emit_effect(f->owner->module, block, &mark));
+}
+
 /* Ends HELD and leaves its slot empty. */
 static bool lower_block_drop(LowerFunction *f, XrLirBlock block, XrLirValue *held) {
     XrLirInstruction drop = {.op=lower_drop_operation(lower_value_type(f, *held)), .type=XR_LIR_UNIT,

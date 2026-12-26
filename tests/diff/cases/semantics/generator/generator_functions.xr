@@ -1,0 +1,151 @@
+// A generator can be a method, a closure, a function value, a member of an
+// interface or a part of a recursion, and its Iterator passes through functions
+// as any other value does.
+
+struct Point {
+    x: i64
+    label: string
+}
+
+struct Span {
+    from: i64
+    to: i64
+
+    points(label: string) -> Iterator<Point> {
+        for (i in this.from..this.to) {
+            yield Point{ x: i, label: "${label}${i}" }
+        }
+    }
+}
+
+class Shelf {
+    items: Array<string>
+
+    init(items: move Array<string>) {
+        this.items = items
+    }
+
+    longer(n: i64) -> Iterator<string> {
+        for (i in this.items) {
+            if (len(i) > n) {
+                yield i
+            }
+        }
+    }
+
+    iterator() -> Iterator<string> {
+        return this.longer(0)
+    }
+}
+
+interface Source {
+    items() -> Iterator<Point>
+}
+
+class Fixed implements Source {
+    n: i64
+
+    init(n: i64) {
+        this.n = n
+    }
+
+    items() -> Iterator<Point> {
+        for (i in 0..this.n) {
+            yield Point{ x: i, label: "fixed${i}" }
+        }
+    }
+}
+
+class Handed implements Source {
+    init() {}
+
+    items() -> Iterator<Point> {
+        return Span{ from: 5, to: 6 }.points("handed")
+    }
+}
+
+fn show<T: Source>(source: T) {
+    for (p in source.items()) {
+        print(p.label)
+    }
+}
+
+fn permutations(items: Array<string>) -> Iterator<Array<string>> {
+    if (len(items) == 0) {
+        yield []
+    }
+    for (i in 0..len(items)) {
+        var rest: Array<string> = []
+        for (k in 0..len(items)) {
+            if (k != i) {
+                rest.push(items[k])
+            }
+        }
+        for (p in permutations(rest)) {
+            yield [items[i], ...p]
+        }
+    }
+}
+
+fn doubled(n: i64) -> Iterator<string> {
+    for (i in 0..n) {
+        yield "d${i * 2}"
+    }
+}
+
+fn total(source: move Iterator<Point>) -> i64 {
+    var sum = 0
+    for (p in source) {
+        sum += p.x
+    }
+    return sum
+}
+
+print("-- methods")
+for (p in Span{ from: 2, to: 4 }.points("s")) {
+    print(p.label)
+}
+const shelf = Shelf(["a", "bb", "ccc"])
+for (s in shelf.longer(1)) {
+    print(s)
+}
+for (s in shelf) {
+    print(s)
+}
+
+print("-- interfaces")
+show(Fixed(2))
+show(Handed())
+
+print("-- function values")
+fn closures(base: string) {
+    const made = fn(n: i64) -> Iterator<string> {
+        for (i in 0..n) {
+            yield "${base}${i}"
+        }
+    }
+    for (s in made(2)) {
+        print(s)
+    }
+    const all: Array<fn(i64) -> Iterator<string>> = [doubled, (n: i64) => doubled(n + 1)]
+    for (f in all) {
+        for (s in f(1)) {
+            print(s)
+        }
+    }
+}
+closures("c")
+
+print("-- recursion")
+for (p in permutations(["x", "y", "z"])) {
+    print(p)
+}
+
+print("-- handed on")
+print(total(Span{ from: 0, to: 5 }.points("t")))
+fn pulled() {
+    var it = Span{ from: 0, to: 4 }.points("q")
+    print(it.next().label, it.next().label)
+    print(total(move it))
+}
+pulled()

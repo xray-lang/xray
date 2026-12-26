@@ -42,6 +42,8 @@ static void place_location(XrtPlace place, PlaceLocation *output) {
         location.slot.owner = place.external->owner;
         location.slot.busy = place.external->busy;
         location.slot.cell_domain = place.external->cell_domain;
+        location.slot.left = place.external->left;
+        location.slot.left_context = place.external->context;
     }
     XRT_PROVEN(xrt_managed_domain_valid(location.slot), "a place selects at most one domain");
     *output = location;

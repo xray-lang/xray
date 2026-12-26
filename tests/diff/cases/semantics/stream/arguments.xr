@@ -1,0 +1,118 @@
+// The generator call that produce takes gives its arguments to another task.
+// A later write of the caller changes nothing in the generator.
+
+import { rowsOf } from "./_stream_lib"
+
+struct Point {
+    x: i64
+    label: string
+}
+
+enum Shape {
+    Empty,
+    Named { name: string, at: Point },
+}
+
+final class Token implements Sendable {
+    const label: string
+
+    init(label: string) {
+        this.label = label
+    }
+}
+
+fn all(a: i64, b: bool, c: string, d: f64, e: Point, f: Shape, g: Array<string>, h: Map<string, i64>,
+    i: (i64, string), j: string?, k: Token, m: rune, n: u8, o: i64 | string, p: [i64; 2]) -> Iterator<string> {
+    yield "${a} ${b} ${c} ${d}"
+    yield "${e.label} ${len(g)} ${h.get("k") ?? 0} ${i[0]} ${i[1]}"
+    yield "${j ?? "null"} ${k.label} ${m} ${n}"
+    if (o is string) {
+        yield o
+    }
+    match (f) {
+        Shape.Named { name, at } => { yield "${name} ${at.x}" },
+        Shape.Empty => { yield "empty" },
+    }
+    yield "${p[0]} ${p[1]}"
+}
+
+fn elements(items: Array<Point>, bonus: Point) -> Iterator<Point> {
+    for (p in items) {
+        yield Point{ x: p.x + bonus.x, label: p.label + bonus.label }
+    }
+}
+
+fn taken(items: move Array<string>, last: move string) -> Iterator<string> {
+    items.push(last)
+    for (i in items) {
+        yield copy i
+    }
+}
+
+fn paired<A: Copyable & Sendable, B: Copyable & Sendable>(a: Array<A>, b: Array<B>) -> Iterator<(A, B)> {
+    const n = len(a) < len(b) ? len(a) : len(b)
+    for (i in 0..n) {
+        yield (copy a[i], copy b[i])
+    }
+}
+
+fn optional(text: string = "default", times: i64 = 1) -> Iterator<string> {
+    for (_ in 0..times) {
+        yield text
+    }
+}
+
+fn spread(first: string, ...rest: string) -> Iterator<string> {
+    yield first
+    for (r in rest) {
+        yield r
+    }
+}
+
+print("-- many")
+for (x in produce(1, all(1, true, "c", 2.5, Point{ x: 3, label: "e" },
+        Shape.Named { name: "f", at: Point{ x: 9, label: "" } }, ["a", "b"], {"k": 7}, (8, "i"), null,
+        Token("token"), 'm', 200, "text", [5, 6]))) {
+    print(x)
+}
+
+print("-- kept")
+var items = [Point{ x: 1, label: "a" }, Point{ x: 2, label: "b" }]
+var bonus = Point{ x: 10, label: "+" }
+const kept = produce(0, elements(items, bonus))
+items.push(Point{ x: 3, label: "late" })
+items[0].x = 100
+bonus.x = 1000
+for (p in kept) {
+    print(p.x, p.label)
+}
+print(len(items), items[0].x)
+
+print("-- moved")
+fn moved() {
+    const names = ["n1", "n2"]
+    const last = "n3"
+    for (n in produce(2, taken(move names, move last))) {
+        print(n)
+    }
+}
+moved()
+
+print("-- forms of a call")
+for ((n, s) in produce(1, paired([1, 2, 3], ["one", "two"]))) {
+    print(n, s)
+}
+for (t in produce(1, optional())) {
+    print(t)
+}
+for (t in produce(1, optional("twice", 2))) {
+    print(t)
+}
+for (t in produce(1, spread("first", "second", "third"))) {
+    print(t)
+}
+
+print("-- another module")
+for (r in produce(1, rowsOf(["x", "y"]))) {
+    print(r.n, r.text)
+}

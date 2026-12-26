@@ -7,12 +7,14 @@ typedef struct LowerDispatchArm {
     XrLirType receiver, result, error; /* of the helper */
     XrLirArrayShape array_result;
     XrLirType row; /* Of the Array that carries the result out of a task. */
+    XrLirType yielded; /* Of the Array in which a generator hands its error over. */
     uint32_t parameters;
     XrLirSource source;
 } LowerDispatchArm;
 
 static bool lower_class_dispatch_error(Lower *, const LowerDispatchArm *, XrLirBlock, XrLirType);
 static bool lower_task_wrap(Lower *, XrLirBlock, XrLirType row, XrLirSource, bool owned, XrLirValue *);
+static bool lower_generator_fail(Lower *, XrLirBlock, XrLirType row, XrLirSource, XrLirValue error);
 static bool lower_dispatch_indirect(const XrLirInstruction *call) {
     return !call->callee.id;
 }
@@ -82,6 +84,8 @@ static bool lower_class_dispatch_error(Lower *c, const LowerDispatchArm *arm, Xr
     if (c->module->functions[dispatch.id - 1].may_suspend &&
         !lower_synthetic_status_projected(c, dispatch, &block, thrown, &error, arm->source, arm->owners,
             arm->owner_count)) return false;
+    if (arm->yielded)
+        return lower_dispatch_retire(c, block, arm) && lower_generator_fail(c, block, arm->yielded, arm->source, error);
     return lower_dispatch_retire(c, block, arm) && lower_error_carried(c, block, arm->error, true, &error) &&
         lower_build(c, xr_lir_set_terminator(c->module, block, &leave));
 }

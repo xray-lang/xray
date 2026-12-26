@@ -91,8 +91,9 @@ typedef struct XrtValuePlanSpec {
     size_t capture_count;
     XrtValueSignatureSpec signature;
     XrtValueEntrySpec entry;
-    const XrtValuePlan *element; /* Cell/class payload, inline Array row, Map value, Set element, Function error or Task result. */
-    const XrtValuePlan *key; /* Map key or Task error. */
+    /* Cell/class payload, inline Array row, Map value, Set or Iterator element, Function error or Task result. */
+    const XrtValuePlan *element;
+    const XrtValuePlan *key; /* Map key, Task error, or the Array that brings the error of an Iterator. */
     const XrtValuePlan *class_parent;
     uint32_t class_storage;
     XrtManagedLease code;
@@ -314,10 +315,11 @@ static inline bool xrt_value_plan_capture(const XrtValuePlanSpec *shape) {
     case XRT_VALUE_ERASED_ERROR: return false;
     default: break;
     }
-    if (xrt_value_kind_is_iterator(shape->kind)) return false;
     return shape->size == sizeof(XrtManagedHeader *) && shape->owned_count == 1 && !shape->owned_offsets[0] &&
         !xrt_value_kind_has_fields(shape->kind);
 }
+/* OWNER is an object of a handle kind. */
+XR_FUNC bool xrt_value_handle_matches(const XrtManagedHeader *owner, XrtValueKind);
 /* This describes, but does not acquire, a reference. RuntimeTypePlan takes its
  * own reference when it receives the lease; ValuePlan never owns that plan. */
 XR_FUNC XrtManagedLease xrt_value_plan_lease(XrtValuePlan *);

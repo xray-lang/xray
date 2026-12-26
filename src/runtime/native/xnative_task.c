@@ -60,10 +60,12 @@ typedef union XrtTaskFrame {
     struct {
         union XrtTaskFrame *previous, *next;
         XrtFrameList *list;
-        size_t size;
+        size_t size; /* With TASK_FRAME_RETIRES. */
     } info;
     XrMaxAlignment alignment;
 } XrtTaskFrame;
+/* Marks a frame that begins with the function which disposal calls for it. */
+#define TASK_FRAME_RETIRES (SIZE_MAX / 2 + 1)
 _Static_assert(sizeof(XrtTaskFrame) % _Alignof(XrMaxAlignment) == 0,
     "Continuation payload must preserve fundamental alignment");
 
@@ -1535,6 +1537,7 @@ static bool run_one(XrtScheduler *s, XrtTask *t) {
     /* No branch hint here: with one, clang moves the rest of every step into
      * a cold section. */
     if (exec->status != XRT_STATUS_OK) return true;
+    if (next.wait_for && (t->affinity_main || t->root_continuation)) xrt_execution_edits_wait();
     if (XR_UNLIKELY(exec->replaced || exec->unwinding)) step_settle_cleanup(t, exec, next.wait_for != NULL);
     if (t->own_frame_root) XR_CHECK(dispatch_bind_frames(dispatch, dispatch->idle_frames) == &t->frame_root,
         "a task step restores its native frame binding");
@@ -1953,12 +1956,12 @@ XRAY_API void xrt_native_task_frame_free(void *frame) {
     else list->first=record->info.next;
     if (record->info.next) record->info.next->info.previous=record->info.previous;
     xr_lock_release(&list->locked);
-    xrt_sched_meta_free(owner,record,record->info.size);
+    xrt_sched_meta_free(owner,record,record->info.size & ~TASK_FRAME_RETIRES);
 }
 XR_FUNC XrtManagedStatus xrt_sched_frame_allocate(XrtScheduler *s, size_t size, void **empty) {
     XRT_PROVEN(s && empty && !*empty, "a task frame is allocated into an empty output");
     XrtManagedStatus status=prepare(s);
-    if (status==XRT_MANAGED_OK && (!size || size>SIZE_MAX-sizeof(XrtTaskFrame))) status=XRT_MANAGED_OVERFLOW;
+    if (status==XRT_MANAGED_OK && (!size || size>=TASK_FRAME_RETIRES-sizeof(XrtTaskFrame))) status=XRT_MANAGED_OVERFLOW;
     void *block=NULL;
     if (status==XRT_MANAGED_OK) status=xrt_sched_meta_allocate(s,sizeof(XrtTaskFrame)+size,&block);
     if (status!=XRT_MANAGED_OK) return status;
@@ -1975,7 +1978,7 @@ XR_FUNC XrtManagedStatus xrt_sched_frame_allocate(XrtScheduler *s, size_t size, 
     return XRT_MANAGED_OK;
 }
 XR_FUNC size_t xrt_sched_frame_bytes(const void *frame) {
-    return frame ? ((const XrtTaskFrame *)frame - 1)->info.size : 0;
+    return frame ? ((const XrtTaskFrame *)frame - 1)->info.size & ~TASK_FRAME_RETIRES : 0;
 }
 XRAY_API XrtManagedStatus xrt_native_task_frame_allocate_checked(size_t size, void **empty) {
     return xrt_sched_frame_allocate(xrt_execution_tasks(), size, empty);
@@ -2014,6 +2017,7 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
     scope_dispose_all(s);
     if (s->root_held) xrt_channel_held_free(s,s->root_held);
     xr_free(s->deadlock);
+    frames_retire_all(s);
     frames_free_all(s);
     xrt_net_poller_drop(&s->net_poller);
     /* Nothing of the scheduler holds a handle any more. Its slabs stay until
@@ -2578,6 +2582,7 @@ static void root_body(void *context) {
         xrt_cleanup_move(exec,r->exec);
         XrtTaskStep next=step.resume(step.frame,ready);
         if (root_step_failed()) return;
+        if (next.wait_for) xrt_execution_edits_wait();
         xrt_cleanup_move(r->exec,exec);
         if (next.result.failure) {
             /* The continuation propagates the dependency's borrowed failure;
@@ -2625,6 +2630,7 @@ XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep step,uint32_t source,bool
         "a root step drives from the entry thread outside the drive loop");
     XRT_PROVEN(step.wait_for!=XRT_TASK_YIELD || yield_step_valid(&step),
         "a yielding root step resumes and owns its frame");
+    xrt_execution_edits_wait();
     RootLoop r={.scheduler=s,.dispatch={.scheduler=s},.previous_dispatch=xrt_task_dispatch,.step=step,
         .exec=xrt_exec_boundary(),.native_frames=native_frames};
     xrt_task_dispatch = &r.dispatch;
@@ -2650,6 +2656,7 @@ XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t sour
 }
 
 #include "xnative_task_call.inc.c"
+#include "xnative_producer.inc.c"
 #include "xnative_task_scope.inc.c"
 
 XR_FUNC void xrt_task_handle_observe(XrtTaskHandle id) {

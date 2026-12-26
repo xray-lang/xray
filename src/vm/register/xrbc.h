@@ -158,6 +158,7 @@
     X(UNWIND_BEGIN, NONE) \
     X(UNWIND_CONTINUE, NONE) \
     X(UNWIND_END, NONE) \
+    X(EDIT_MARK, A) \
     X(MATCH_FAIL, NONE) \
     X(CONTEXT_CAPTURE, A) \
     X(TASK_NAME, ABX) \
@@ -469,9 +470,10 @@ typedef struct {
     /* A suspended call or task can deliver cancellation to this frame. */
     bool may_cancel;
     bool bool_result;
-    /* A generator body runs only as an Iterator's producer, on a stack of
-     * its own, and parks that stack at each yield. Nothing calls it. */
-    XrtValueKind generator_element;
+    /* The image row of the Iterator that a generator body yields to, or zero.
+     * The body runs on a stack of its own, which each yield parks, and only
+     * a function that yields to the same Iterator calls it. */
+    uint32_t generator;
     const char *task_name;
     uint32_t task_name_length;
     /* The Xray name a stack overflow report gives this function's frames. */
@@ -607,9 +609,6 @@ typedef enum {
     XR_RBC_VALUE_FAILURE,
     XR_RBC_UNCAUGHT_ERROR,
     XR_RBC_DEADLOCK,
-    /* A generator body parked at a yield. Its own Iterator resumes it; this
-     * is never the outcome of an execution. */
-    XR_RBC_GENERATOR_YIELD,
     XR_RBC_TEST_TIMEOUT,
     XR_RBC_CLEANUP_DOUBLE_FAILURE
 } XrRbcStatus;
@@ -653,6 +652,9 @@ typedef struct XrRbcOutcome XrRbcOutcome;
 // pending status to A. FAIL_RETURN leaves the frame with that status pending.
 // UNWIND_BEGIN sets the status aside while cleanup runs, UNWIND_CONTINUE drops
 // a second one that landed there, and UNWIND_END restores the first. They nest.
+// EDIT_MARK opens an edit when A is one and ends it when A is zero. In between a
+// part of an object is out of its place, and a generator that is released there
+// ends behind the last edit. Edits nest too.
 // CANCEL_MASK writes the task's mask to A and sets it; CANCEL_UNMASK restores A.
 // SCOPE_BEGIN A,B opens the task group of A. When B is one, a member that fails
 // stops no other, and the group passes on the errors of all that failed.

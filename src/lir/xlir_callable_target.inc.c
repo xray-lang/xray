@@ -9,9 +9,10 @@
 XR_FUNC bool xr_lir_internal_callee_consumes(const XrLirModule *m, XrLirOp op, uint32_t callee,
     XrLirType callable, uint32_t a) {
     if (op == XR_LIR_SCOPED_GO && !a) return false;
-    if (op == XR_LIR_CALL || op == XR_LIR_INVOKE || op == XR_LIR_GO || op == XR_LIR_SCOPED_GO)
+    if (op == XR_LIR_CALL || op == XR_LIR_INVOKE || op == XR_LIR_GO || op == XR_LIR_SCOPED_GO || op == XR_LIR_GENERATOR_NEW)
         return callee && callee <= m->function_count &&
             xr_lir_internal_consumes(&m->functions[callee - 1], a - (op == XR_LIR_SCOPED_GO));
+    if (op == XR_LIR_GENERATOR_YIELD) return !a && xr_lir_block_owner_type(m, callable);
     if (xr_lir_channel_send(op)) return a == 1 && xr_lir_channel_owner_message(m, callable, true);
     XrLirCallableType signature;
     return a && (op == XR_LIR_CALL_INDIRECT || op == XR_LIR_INVOKE_INDIRECT) &&

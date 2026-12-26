@@ -67,11 +67,8 @@ enum XrLirBuiltinType {
     XR_LIR_SENDER_STRING, XR_LIR_RECEIVER_STRING,
     XR_LIR_ATOMIC_I64, XR_LIR_ATOMIC_BOOL, XR_LIR_ATOMIC_F64,
     XR_LIR_ERASED_ERROR,
-    /* Owned handle to a lazy Iterator<i64, Never> whose producer is a generator. */
-    XR_LIR_ITERATOR_I64,
     XR_LIR_JSON_CONTAINER, /* Physical JSON arm, never an SSA value type. */
     XR_LIR_RUNE,
-    XR_LIR_ITERATOR_RUNE,
     XR_LIR_TYPE_COUNT
 };
 
@@ -81,19 +78,6 @@ static inline bool xr_lir_atomic_handle(XrLirType type) {
 static inline XrLirType xr_lir_atomic_payload(XrLirType type) {
     if (type == XR_LIR_ATOMIC_F64) return XR_LIR_F64;
     return type == XR_LIR_ATOMIC_BOOL ? XR_LIR_I1 : type == XR_LIR_ATOMIC_I64 ? XR_LIR_I64 : XR_LIR_TYPE_INVALID;
-}
-
-/* A generator binds at most this many scalar arguments in its Iterator. */
-#define XR_LIR_GENERATOR_ARGUMENTS 8u
-static inline XrLirType xr_lir_iterator_element(XrLirType type) {
-    switch (type) {
-    case XR_LIR_ITERATOR_I64: return XR_LIR_I64;
-    case XR_LIR_ITERATOR_RUNE: return XR_LIR_RUNE;
-    default: return XR_LIR_TYPE_INVALID;
-    }
-}
-static inline bool xr_lir_iterator_handle(XrLirType type) {
-    return xr_lir_iterator_element(type) != XR_LIR_TYPE_INVALID;
 }
 
 static inline bool xr_lir_failure_snapshot(XrLirType type) {
@@ -219,9 +203,17 @@ static inline uint32_t xr_lir_batch_callback(XrLirOp op) {
     return op == XR_LIR_PARALLEL_FILL ? 5 : 6;
 }
 static inline bool xr_lir_generator_op(XrLirOp op) {
-    return (op >= XR_LIR_GENERATOR_NEW && op <= XR_LIR_ITERATOR_CLOSE) ||
-        op == XR_LIR_ITERATOR_NTH || op == XR_LIR_STRING_RUNES;
+    return (op >= XR_LIR_GENERATOR_NEW && op <= XR_LIR_ITERATOR_CLOSE) || op == XR_LIR_STRING_RUNES;
 }
+/* What a yield hands over and what a take receives. */
+typedef enum XrLirIteratorLane { XR_LIR_ITERATOR_VALUE, XR_LIR_ITERATOR_ERROR } XrLirIteratorLane;
+typedef enum XrLirIteratorPull {
+    XR_LIR_PULL_HAS_NEXT,
+    XR_LIR_PULL_NEXT,
+    XR_LIR_PULL_NTH,
+    /* The body of an Iterator of this type can wait, so the pull can park. */
+    XR_LIR_PULL_WAITS = 4
+} XrLirIteratorPull;
 typedef enum XrLirRuneProperty {
     XR_LIR_RUNE_LETTER,
     XR_LIR_RUNE_NUMBER,
@@ -316,8 +308,8 @@ typedef struct XrLirFunctionView {
     /* A package C function bound to the root thread, to its caller's
      * pinned thread, or that may block its thread. */
     bool package_main_only, package_pinned, package_blocks;
-    /* The element type of a generator body, or zero. A generator body runs
-     * only through its Iterator: GENERATOR_NEW binds its arguments and each
+    /* The type of the Iterator that drives a generator body, or zero. The body
+     * runs only through it: GENERATOR_NEW binds its arguments and each
      * pull resumes it until its next GENERATOR_YIELD or its return. */
     XrLirType generator;
     /* Business errors follow the declaration. Cancellation is delivered only

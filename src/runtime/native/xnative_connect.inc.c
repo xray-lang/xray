@@ -978,8 +978,8 @@ static void connect_service_join(XrtScheduler *s) {
     connect_service_drop(s->billing, service);
 }
 
-static XrtTaskHandle connect_wait_resume(void *context, XrtTaskResult wake) {
-    ((XrtConnectRequest *)context)->wake = wake;
+static XrtTaskHandle connect_wait_resume(XrtNativeWait *wait, XrtTaskResult wake) {
+    ((XrtConnectRequest *)wait->request)->wake = wake;
     return NULL;
 }
 

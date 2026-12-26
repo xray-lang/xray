@@ -132,7 +132,7 @@ static bool affine_call(XrXirOp op) {
 }
 static uint32_t affine_operands(const AffineCheck *a,const XrXirInstruction *op) {
     if (op->op==XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(a->module->types,op->type)) return 0;
-    if (op->op==XR_XIR_RETURN) return xr_xir_return_operands(a->module,a->function);
+    if (xr_xir_op_answers(op->op)) return xr_xir_answer_operands(a->module,a->function,op->op);
     if (xr_xir_op_stores_contents(op->op)) return xr_xir_stored_contents_operands(a->module->types,a->function,op);
     return xr_xir_op_uses_operand_table(op->op) ? op->args[1] : affine_rules[op->op].operands;
 }
@@ -189,7 +189,7 @@ static XrXirStatus affine_instruction(AffineCheck *a,uint32_t i,bool check,XrXir
     }
     bool call=affine_call(op->op),capture=op->op==XR_XIR_FUNCTION_REF;
     bool aggregate=op->op==XR_XIR_NULLABLE_SOME || op->op==XR_XIR_TUPLE_NEW;
-    bool consume=op->op==XR_XIR_RETURN || op->op==XR_XIR_VALUE_TAKE;
+    bool consume=xr_xir_op_answers(op->op) || op->op==XR_XIR_VALUE_TAKE;
     bool shared_copy=op->op==XR_XIR_COPY || op->op==XR_XIR_OWNED_RETAIN ||
         op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_NULLABLE_UNWRAP;
     bool definition=op->op==XR_XIR_NULLABLE_NONE || op->op==XR_XIR_NULLABLE_SOME ||

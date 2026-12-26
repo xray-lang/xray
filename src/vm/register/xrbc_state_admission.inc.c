@@ -60,12 +60,12 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
             return false;
         if (type->kind == XRT_VALUE_ARRAY_INLINE &&
             (!type->element || !xrt_value_image_inline_array_element(image, type->element - 1))) return false;
-        /* A task names its result and, when it may throw, its error as its key. */
-        if (type->kind == XRT_VALUE_TASK ? !type->element :
+        /* A task or an Iterator names what it delivers and, when it may throw,
+         * how its error arrives as its key. */
+        if (type->kind == XRT_VALUE_TASK || type->kind == XRT_VALUE_ITERATOR ? !type->element :
             xrt_value_kind_is_hash(type->kind) ? !type->element || (type->kind == XRT_VALUE_MAP) != (type->key != 0) :
             type->key != 0) return false;
-        if ((xrt_value_kind_is_hash(type->kind) || xrt_value_kind_is_handle(type->kind) ||
-             xrt_value_kind_is_iterator(type->kind)) &&
+        if ((xrt_value_kind_is_hash(type->kind) || xrt_value_kind_is_handle(type->kind)) &&
             (type->size != sizeof(XrtManagedHeader *) || type->alignment != _Alignof(XrtManagedHeader *) ||
              type->owned_count != 1 || image->owned_offsets[type->first_owned])) return false;
         if (type->kind == XRT_VALUE_CLASS &&

@@ -118,9 +118,8 @@ static bool lower_consumed_inventory(Lower *c) {
     for (uint32_t f = 0; f < count; ++f) {
         if (!lower_consuming_candidate(c, f)) continue;
         const XrXirFunction *body = &c->source->functions[f];
-        /* An Iterator keeps the arguments of its body and passes them again. */
         if (body->consume_parameter_count) {
-            c->adopting[f] = !lower_generator_body(c, f);
+            c->adopting[f] = true;
             continue;
         }
         XrXirFunctionEffects control = {0};
@@ -296,7 +295,7 @@ static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstru
     const LowerClassCall *method, XrLirValue *arguments, uint32_t count, XrLirFunction *selected) {
     Lower *c = f->owner;
     bool indirect = !method && (call->op == XR_XIR_CALL_INDIRECT || call->op == XR_XIR_INVOKE_INDIRECT);
-    bool twin = !method && !indirect && !xr_xir_op_is_spawn(call->op) && c->consuming &&
+    bool twin = !method && (call->op == XR_XIR_CALL || call->op == XR_XIR_INVOKE) && c->consuming &&
         c->consuming[call->immediate].id;
     if (twin) *selected = c->consuming[call->immediate];
     for (uint32_t p = 0; p < call->args[1] + (method != NULL); ++p) {
@@ -313,14 +312,14 @@ static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstru
     return true;
 }
 
-/* Puts each argument that needs one into an Array that leaves with the spawn.
- * A scoped spawn has its group as the FIRST argument. */
+/* Puts each argument that needs one into an Array that leaves with the spawn
+ * or with the new Iterator. A scoped spawn has its group as the FIRST argument. */
 static bool lower_task_arguments(LowerFunction *f, uint32_t b, const XrXirInstruction *op, XrLirValue *arguments) {
     Lower *c = f->owner;
     const XrXirFunction *worker = &c->source->functions[op->immediate];
     const uint32_t first = xr_xir_op_is_scoped_spawn(op->op);
     for (uint32_t p = 0; p < worker->parameter_count; ++p) {
-        if (!lower_task_boxes(c, lower_type(c, worker->parameters[p]))) continue;
+        if (!lower_argument_boxes(c, op, lower_type(c, worker->parameters[p]))) continue;
         if (!lower_task_wrap(c, f->blocks[b], lower_array_row(c, worker->parameters[p]), lower_source(c),
                 lower_call_consumes(c, f->source, op, NULL, first + p), &arguments[first + p])) return false;
     }

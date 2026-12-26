@@ -47,6 +47,9 @@ static bool source_generator_yield(SourceContext *ctx,SourceNode *node,bool top)
     if (!source_only(ctx, node) || !source_expression(ctx,source_only(ctx, node),
         (SourceExpectedType){true,element,false},&value)) return false;
     if (value.type!=element) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"yield element differs from Iterator result");
+    /* The consumer takes the element. A copy leaves a name its value. */
+    if (element!=XR_XIR_UNIT && !source_is(source_only(ctx, node),XR_HIR_NODE_MOVE) &&
+        !source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_COPY,.type=element,.args={value.id}},&value)) return false;
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_GENERATOR_YIELD,XR_XIR_UNIT,
         {element==XR_XIR_UNIT ? 0 : value.id,0},{0},0,{0}},NULL);
 }

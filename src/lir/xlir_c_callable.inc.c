@@ -36,7 +36,7 @@ static bool c_step_typed_arguments(LirC *c, uint32_t count, const XrLirType *typ
     return false;
 }
 static bool c_step_struct_arguments(LirC *c, uint32_t function);
-static bool c_tagged_arguments(const LirC *c, bool generator, uint32_t count, const XrLirType *types);
+static bool c_tagged_arguments(const LirC *c, uint32_t id);
 static const char *c_task_argument_kind(const LirC *c, XrLirType type);
 static const char *c_task_argument_member(XrLirType type);
 /* How a suspending function value returns to its caller. A scalar takes one
@@ -423,8 +423,7 @@ static void c_callable_step_body_call(LirC *c, uint32_t function, XrLirFunctionV
     XrLirClosureTarget closure, bool placed) {
     c_format(c,"xrl_step_body%" PRIu32 "(NULL, (XrtTaskResult){0}",function);
     const uint32_t non_state = target.parameter_count - closure.state_capture;
-    const bool tagged = !c_step_struct_arguments(c,function) &&
-        c_tagged_arguments(c,target.generator,non_state,target.parameter_types);
+    const bool tagged = !c_step_struct_arguments(c,function) && c_tagged_arguments(c,function);
     if (non_state || placed) {
         if (c_step_struct_arguments(c,function))
             c_format(c,", &(XrlStepArgs%" PRIu32 "){",function);

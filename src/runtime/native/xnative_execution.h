@@ -368,6 +368,11 @@ typedef struct XrtExecutionLoan {
 } XrtExecutionLoan;
 XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void);
 XR_FUNC bool xrt_execution_root_driver(const struct XrtScheduler *);
+/* The variables that the program root and its main tasks write, NULL in any
+ * other task, which finds no value of theirs in the middle of an edit. */
+XR_FUNC XrtModuleState *xrt_execution_main_state(void);
+/* The running program root or main task is about to wait. */
+XR_FUNC void xrt_execution_edits_wait(void);
 /* frames and metadata are the runner's own chain and query slot; see
  * XrtValueBinding. */
 XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *, struct XrtManagedRoot **frames,

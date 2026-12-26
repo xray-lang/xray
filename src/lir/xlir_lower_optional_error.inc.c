@@ -32,11 +32,8 @@ static void lower_count_operand_uses(const Lower *c,const XrXirFunction *f,uint8
         if (table) {
             count=op->args[1];
             args=count ? f->operands+op->args[0] : NULL;
-        } else if (op->op==XR_XIR_RETURN) {
-            count=f->result!=XR_XIR_UNIT &&
-                !xr_xir_function_is_generator(c->source,c->function);
-        } else if (op->op==XR_XIR_GENERATOR_YIELD) {
-            count=xr_xir_iterator_element(c->source->types,f->result)!=XR_XIR_UNIT;
+        } else if (xr_xir_op_answers(op->op)) {
+            count=xr_xir_answer_operands(c->source,f,op->op);
         } else if (op->op==XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(c->source->types,op->type)) {
             count=0;
         } else if (xr_xir_op_stores_contents(op->op)) {
@@ -66,7 +63,8 @@ static const XrXirInstruction *lower_forwarded_error_call(const XrXirFunction *f
         value!=f->parameter_count+landing->first ||
         exit->targets[0]!=join) return NULL;
     const XrXirInstruction *call=&f->instructions[marker->immediate];
-    return (call->op == XR_XIR_INVOKE || call->op == XR_XIR_INVOKE_INDIRECT || call->op == XR_XIR_TASK_AWAIT) &&
+    return (call->op == XR_XIR_INVOKE || call->op == XR_XIR_INVOKE_INDIRECT || call->op == XR_XIR_TASK_AWAIT ||
+        lower_iterator_pull(call->op)) &&
         call->targets[1] == block ? call : NULL;
 }
 
@@ -125,7 +123,7 @@ static bool lower_optional_errors(Lower *c,const XrXirFunction *f) {
         const XrXirBlock *block=&f->blocks[b];
         const XrXirInstruction *term=&f->instructions[block->first+block->count-1];
         if (term->op!=XR_XIR_INVOKE && term->op!=XR_XIR_INVOKE_INDIRECT &&
-            (term->op!=XR_XIR_TASK_AWAIT || lower_edge_count(c,f,term)!=2)) continue;
+            ((term->op!=XR_XIR_TASK_AWAIT && !lower_iterator_pull(term->op)) || lower_edge_count(c,f,term)!=2)) continue;
         uint32_t failure=term->targets[1];
         const XrXirBlock *landing=&f->blocks[failure];
         const XrXirInstruction *exit=&f->instructions[landing->first+landing->count-1];

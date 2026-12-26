@@ -2,13 +2,13 @@ enum GenErr {
     Msg { s: string }
 }
 
-fn gen() -> Iterator<i64> {
+fn gen() -> Iterator<i64, GenErr> {
     yield 1
     throw GenErr.Msg { s: "boom" }
 }
 
 try {
-    var it = gen().iterator()
+    var it = gen()
     while (it.hasNext()) {
         var x = it.next()
         print("x " + string(x))

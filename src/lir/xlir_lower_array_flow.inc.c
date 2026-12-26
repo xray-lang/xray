@@ -23,7 +23,7 @@ static uint32_t lower_operand_count(const Lower *c, const XrXirFunction *f, cons
     /* An optional without a payload names no value; its operand is a filler. */
     if (op->op == XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(c->source->types, op->type)) return 0;
     return lower_grouped_operands(op->op) ? op->args[1] :
-        op->op == XR_XIR_RETURN ? xr_xir_return_operands(c->source, f) : arity[op->op];
+        xr_xir_op_answers(op->op) ? xr_xir_answer_operands(c->source, f, op->op) : arity[op->op];
 }
 /* A reference to a whole binding names the binding. */
 static uint32_t lower_operand_at(const XrXirFunction *f, const XrXirInstruction *op, uint32_t a) {

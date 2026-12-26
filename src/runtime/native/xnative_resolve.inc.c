@@ -185,8 +185,8 @@ static XrtManagedStatus resolve_publish(const XrOsResolveRows *rows, XrtManagedH
     return status;
 }
 
-static XrtTaskHandle resolve_wait_resume(void *context, XrtTaskResult wake) {
-    ((XrtResolveRequest *)context)->wake = wake;
+static XrtTaskHandle resolve_wait_resume(XrtNativeWait *wait, XrtTaskResult wake) {
+    ((XrtResolveRequest *)wait->request)->wake = wake;
     return NULL;
 }
 

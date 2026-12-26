@@ -1,0 +1,18 @@
+// Only the main program may use a module variable, so no stream runs a
+// generator that does, also when only a function that it calls does.
+var total = 0
+
+fn add(n: i64) {
+    total += n
+}
+
+fn counting(n: i64) -> Iterator<string> {
+    add(n)
+    yield "counted"
+}
+
+fn run() {
+    const words = produce(1, counting(1))
+}
+
+run()

@@ -1,0 +1,92 @@
+// A generator hands out tasks as it does any other value. Each handle is one
+// more reference to its task, and carries the error of it. A function value
+// that keeps a variable of its own is an element as well, and an argument.
+struct Point {
+    x: i64
+    label: string
+}
+enum Fault {
+    Low,
+    Text { why: string }
+}
+struct Job {
+    name: string
+    task: Task<Point, Fault>
+}
+
+fn why(e: Fault) -> string { return match (e) { Fault.Low => "low", Fault.Text { why } => why } }
+fn point(n: i64) throws(Fault) -> Point {
+    if (n < 0) { throw Fault.Low }
+    Task.yieldNow()
+    if (n > 9) { throw Fault.Text { why: "too big: ${n}" } }
+    return Point{x: n, label: "p${n}"}
+}
+fn square(n: i64) -> i64 { return n * n }
+
+fn squares(n: i64) -> Iterator<Task<i64>> {
+    for (i in 0..n) { yield go square(i) }
+}
+fn jobs() -> Iterator<Job> {
+    yield Job{name: "good", task: go point(3)}
+    yield Job{name: "low", task: go point(-3)}
+    yield Job{name: "big", task: go point(30)}
+}
+// The generator waits for tasks that its caller started.
+fn waited(tasks: Array<Task<i64>>, last: Task<i64>) -> Iterator<i64> {
+    for (t in tasks) { yield await t }
+    yield await last
+}
+fn labels(tasks: Array<Task<Point, Fault>>) -> Iterator<string, Fault> {
+    for (t in tasks) { yield (await t).label }
+}
+fn counters(n: i64) -> Iterator<fn() -> i64> {
+    for (i in 0..n) {
+        var total = i * 10
+        yield () => {
+            total += 1
+            return total
+        }
+    }
+}
+fn called(step: escaping fn() -> i64, n: i64) -> Iterator<i64> {
+    for (_ in 0..n) { yield step() }
+}
+
+fn elements() {
+    var sum = 0
+    for (t in squares(5)) { sum += await t }
+    print(sum)
+    var kept: Array<Task<i64>> = []
+    for (t in squares(4)) { kept.push(t) }
+    print(await kept[3], await kept[1], await kept[3])
+    for (job in jobs()) {
+        try { print(job.name, (await job.task).label) } catch (e: Fault) { print(job.name, why(e)) }
+    }
+}
+fn arguments() {
+    var total = 0
+    for (v in waited([go square(2), go square(3)], go square(4))) { total += v }
+    print(total)
+    try {
+        for (text in labels([go point(1), go point(2), go point(-1), go point(4)])) { print(text) }
+    } catch (e: Fault) { print(why(e)) }
+}
+fn functions() {
+    var kept: Array<fn() -> i64> = []
+    for (next in counters(3)) {
+        print(next(), next())
+        kept.push(next)
+    }
+    print(kept[0](), kept[2](), kept[2]())
+    var seen = 100
+    const step = () => {
+        seen += 1
+        return seen
+    }
+    for (v in called(step, 3)) { print(v) }
+    print(seen)
+}
+
+elements()
+arguments()
+functions()

@@ -1,0 +1,44 @@
+-- break
+a0
+a goes on
+a inner 0
+a1
+a inner 1
+a outer 1
+-- return
+f inner 0
+f outer 1
+f0
+-- throw
+t inner 0
+t outer 1
+caught
+-- end of the scope
+h0
+scope ends
+h inner 0
+h outer 1
+-- another value
+r0
+r inner 0
+r outer 1
+replaced
+s goes on
+s inner 0
+s ends
+s outer 1
+s0 false
+-- one inside another
+n goes on
+n inner 0
+n1
+n inner 1
+n outer 1
+chosen closed
+-- while the body waits
+s0
+s1
+slow closed
+started
+slow closed
+cancelled

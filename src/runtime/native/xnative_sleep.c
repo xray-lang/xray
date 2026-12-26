@@ -212,8 +212,8 @@ XRAY_API bool xrt_native_sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t s
     return sleep_begin(xrt_exec_current(), ms, empty, source, false) != XRT_STATUS_OK;
 }
 
-static XrtTaskHandle sleep_resume(void *request, XrtTaskResult wake) {
-    ((XrtSleepOperation *)request)->wake = wake;
+static XrtTaskHandle sleep_resume(XrtNativeWait *wait, XrtTaskResult wake) {
+    ((XrtSleepOperation *)wait->request)->wake = wake;
     return NULL;
 }
 static void sleep_drop(void *request) {
@@ -271,7 +271,7 @@ XRAY_API void *xrt_native_sleep_spill(size_t size, XrtSleepWait *token, uint32_t
 }
 
 XRAY_API void xrt_native_wait_resume(XrtNativeWait *wait, XrtTaskResult wake) {
-    wait->ready = wait->operations->resume(wait->request, wake);
+    wait->ready = wait->operations->resume(wait, wake);
 }
 XRAY_API void xrt_native_wait_drop(XrtNativeWait *wait) {
     const XrtNativeWait held = *wait;

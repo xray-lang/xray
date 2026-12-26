@@ -1,0 +1,136 @@
+// A generator that ends with an error gives it to the pull that reaches the
+// end, whatever its elements are. Every later pull finds the same error. The
+// cleanups of the body have run by then.
+
+struct Point {
+    x: i64
+    label: string
+}
+
+enum Fault {
+    Bad { at: Point, trail: Array<string> },
+    Worse,
+}
+
+enum Other {
+    No { why: string },
+}
+
+fn points(n: i64, end: i64) -> Iterator<Point, Fault> {
+    defer {
+        print("points closed")
+    }
+    for (i in 0..n) {
+        yield Point{ x: i, label: "p${i}" }
+    }
+    if (end == 1) {
+        throw Fault.Bad{ at: Point{ x: n, label: "end" }, trail: ["a", "b"] }
+    }
+    if (end == 2) {
+        throw Fault.Worse
+    }
+}
+
+fn either(n: i64) -> Iterator<string, Fault | Other> {
+    defer {
+        print("either closed")
+    }
+    for (p in points(1, n)) {
+        yield p.label + "!"
+    }
+    if (n == 3) {
+        throw Other.No{ why: "n is ${n}" }
+    }
+}
+
+fn erased(n: i64) -> Iterator<string, Error> {
+    for (s in either(n)) {
+        yield s + "?"
+    }
+}
+
+fn say(e: Fault) {
+    match (e) {
+        Fault.Bad { at, trail } => print("bad", at.x, at.label, len(trail)),
+        Fault.Worse => print("worse"),
+    }
+}
+
+print("-- one error type")
+for (end in 0..3) {
+    try {
+        for (p in points(2, end)) {
+            print(p.label)
+        }
+        print("done")
+    } catch (e: Fault) {
+        say(e)
+    }
+}
+
+print("-- found again")
+var it = points(3, 1)
+try {
+    print(it.nth(1).label, it.next().label)
+    print(it.hasNext())
+} catch (e: Fault) {
+    say(e)
+}
+for (i in 0..2) {
+    try {
+        print(it.next().label)
+    } catch (e: Fault) {
+        say(e)
+    }
+}
+
+print("-- a union of errors")
+for (n in 0..4) {
+    try {
+        for (s in either(n)) {
+            print(s)
+        }
+        print("done")
+    } catch (e: Fault) {
+        say(e)
+    } catch (e: Other) {
+        match (e) {
+            Other.No { why } => print(why),
+        }
+    }
+}
+
+print("-- any error")
+for (n in 2..4) {
+    try {
+        for (s in erased(n)) {
+            print(s)
+        }
+    } catch (e) {
+        print("caught")
+    }
+}
+
+print("-- caught in the body")
+fn part(i: i64) throws(Fault) -> string {
+    if (i == 1) {
+        throw Fault.Bad{ at: Point{ x: i, label: "part" }, trail: [] }
+    }
+    return "ok${i}"
+}
+fn parts(n: i64) -> Iterator<string> {
+    for (i in 0..n) {
+        try {
+            yield part(i)
+            yield "after ${i}"
+        } catch (e) {
+            match (e) {
+                Fault.Bad { at, trail } => { yield "caught ${at.x} ${len(trail)}" },
+                Fault.Worse => { yield "worse" },
+            }
+        }
+    }
+}
+for (p in parts(3)) {
+    print(p)
+}

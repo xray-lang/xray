@@ -1,0 +1,164 @@
+// A new value is in its place before the old one goes. So the cleanups of a
+// generator that a change releases find every variable and every object whole,
+// with the new value, and may change them again.
+
+struct Deep {
+    one: Iterator<i64>?
+    more: Array<Iterator<i64>>
+}
+
+class Box {
+    one: Iterator<i64>?
+    items: Array<Iterator<i64>>
+    named: Map<string, Iterator<i64>>
+    deep: Deep
+
+    init() {
+        this.one = null
+        this.items = []
+        this.named = {}
+        this.deep = Deep{one: null, more: []}
+    }
+}
+
+var items: Array<Iterator<i64>> = []
+var named: Map<string, Iterator<i64>> = {}
+var one: Iterator<i64>? = null
+var rows: Array<Deep> = []
+var box = Box()
+var log: Array<string> = []
+
+fn state() -> string {
+    const alone = "${one != null} ${box.one != null} ${box.deep.one != null}"
+    return "${len(items)} ${len(named)} ${len(rows)}, ${len(box.items)} ${len(box.named)} ${len(box.deep.more)}, ${alone}"
+}
+
+fn quiet() -> Iterator<i64> {
+    yield 0
+}
+
+// The name tells what the cleanup does.
+fn ended(name: string) {
+    log.push("${name}: ${state()}")
+    if (name == "grow") {
+        items.push(quiet())
+        named["g"] = quiet()
+        rows.push(Deep{one: quiet(), more: []})
+        box.items.push(quiet())
+        box.named["g"] = quiet()
+        box.deep.more.push(quiet())
+    }
+    if (name == "wipe") {
+        items.clear()
+        named = {}
+        rows = []
+        one = null
+        box.items = []
+        box.named.clear()
+        box.deep = Deep{one: null, more: []}
+        box.one = null
+        log.push("wiped: ${state()}")
+    }
+}
+
+fn walk(name: string) -> Iterator<i64> {
+    defer { ended(name) }
+    yield 1
+    yield 2
+}
+
+fn started(name: string) -> Iterator<i64> {
+    const it = walk(name)
+    it.hasNext()
+    return it
+}
+
+fn show(title: string) {
+    print(title)
+    for (line in log) {
+        print(" ", line)
+    }
+    log = []
+}
+
+fn variables() {
+    items = [started("a"), started("grow"), started("b")]
+    items.clear()
+    show("clear")
+    items[0] = started("c")
+    items[0] = quiet()
+    show("element")
+    items = [started("wipe"), started("d")]
+    items.pop()
+    items = [quiet(), quiet()]
+    show("array")
+    named["x"] = started("e")
+    named["x"] = started("f")
+    named.delete("x")
+    show("map")
+    one = started("h")
+    one = null
+    show("optional")
+}
+
+fn records() {
+    rows.push(Deep{one: started("i"), more: [started("j")]})
+    rows[0].one = null
+    rows[0].more[0] = started("grow")
+    rows[0].more.clear()
+    rows[0] = Deep{one: started("wipe"), more: []}
+    show("rows")
+    rows[0] = Deep{one: null, more: [quiet()]}
+    show("wiped rows")
+}
+
+fn objects() {
+    box.one = started("k")
+    box.one = started("l")
+    box.one = null
+    show("field")
+    box.items.push(started("m"))
+    box.items.push(started("grow"))
+    box.items.clear()
+    show("array of a field")
+    box.named["y"] = started("n")
+    box.named["y"] = started("o")
+    box.named.delete("y")
+    show("map of a field")
+    box.deep.one = started("p")
+    box.deep.one = null
+    box.deep.more[0] = started("q")
+    box.deep.more = []
+    box.deep = Deep{one: started("wipe"), more: [started("r")]}
+    box.deep = Deep{one: null, more: []}
+    show("struct of a field")
+}
+
+fn empty(list: ref Array<Iterator<i64>>) {
+    list.clear()
+    log.push("the call goes on")
+}
+
+fn drop(it: ref Iterator<i64>?) {
+    it = null
+    log.push("the call goes on")
+}
+
+fn lent() {
+    box.items = [started("s"), started("grow")]
+    empty(ref box.items)
+    show("lent array")
+    box.deep.one = started("t")
+    drop(ref box.deep.one)
+    show("lent optional")
+    rows = [Deep{one: started("wipe"), more: [started("u")]}]
+    empty(ref rows[0].more)
+    drop(ref rows[0].one)
+    show("lent element")
+}
+
+variables()
+records()
+objects()
+lent()
+print(state())
