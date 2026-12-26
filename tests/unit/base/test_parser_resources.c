@@ -799,6 +799,18 @@ static void mistakes_beyond_limit(void) {
     puts("mistakes beyond the error limit: left out, parsing ends PASS");
 }
 
+/* Parentheses are counted on the type that they enclose. A type that is
+ * rejected leaves nothing to count them on. */
+static void rejected_type_in_parentheses(void) {
+    static const char *const texts[] = {
+        "var x: ( {\n",        "var x: ({}) = 1\n",           "var x: (({x: i64}))? = 1\n",
+        "fn f() -> ( {\n}\n", "fn f(a: ({x: i64})) {\n}\n", "class A {\n    x: ({x: i64})\n}\n",
+    };
+    for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); ++i)
+        CHECK(mistakes_of(texts[i], 20) > 0);
+    puts("rejected type in parentheses: reported PASS");
+}
+
 #include "parser_resources_collections.h"
 
 int main(void) {
@@ -810,6 +822,7 @@ int main(void) {
     mistake_before_statement();
     rejected_member();
     mistakes_beyond_limit();
+    rejected_type_in_parentheses();
     faults();
     recoverable_and_rollback();
     scopes();

@@ -1094,7 +1094,8 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
          * (a trailing comma) is the 1-tuple. This mirrors the expression side
          * and spec 2.7. */
         if (count == 1 && !saw_comma) {
-            ++elems[0]->groups;
+            /* No element when its type was rejected. */
+            if (elems[0]) ++elems[0]->groups;
             return elems[0];
         }
         if (count == 0) {
