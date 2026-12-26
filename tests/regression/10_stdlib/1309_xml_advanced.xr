@@ -1,16 +1,26 @@
-// 1309_xml_advanced.xr - Advanced XML module tests (typed XmlNode ADT)
+// 1309_xml_advanced.xr - Advanced XML module tests (typed nodes)
 
 import xml
-import { XmlNode, XmlName, XmlAttribute, XmlError, XmlErrorKind, XmlDiagnostic } from xml
+import { Attribute, Node, Problem, XmlError } from xml
 
-fn nodeKind(node: XmlNode) -> string {
+fn nodeKind(node: Node) -> string {
     return match (node) {
-        XmlNode.Document { children: kids }              => "document",
-        XmlNode.Element { name, attributes: attrs, children: kids }  => "element",
-        XmlNode.Text { content: s }                     => "text",
-        XmlNode.Comment { content: s }                  => "comment",
-        XmlNode.CData { content: s }                    => "cdata",
-        XmlNode.ProcessingInstruction { target: t, data: d } => "pi",
+        Node.Document { children: kids }              => "document",
+        Node.Element { name, attributes: attrs, children: kids }  => "element",
+        Node.Text { content: s }                     => "text",
+        Node.Comment { content: s }                  => "comment",
+        Node.CData { content: s }                    => "cdata",
+        Node.ProcessingInstruction { target: t, data: d } => "pi",
+    }
+}
+
+// The content of a text, a comment or a CDATA section.
+fn content(node: Node) -> string? {
+    return match (node) {
+        Node.Text { content } => content,
+        Node.Comment { content } => content,
+        Node.CData { content } => content,
+        _ => null,
     }
 }
 
@@ -19,26 +29,26 @@ fn nodeKind(node: XmlNode) -> string {
 @test
 fn test_entity_decode_named() throws(XmlError) {
     var doc = xml.parse("<root>&lt;hello&gt; &amp; &quot;world&quot; &apos;!</root>")
-    expectEqual(xml.textContent(doc), "<hello> & \"world\" '!")
+    expectEqual(doc.text(), "<hello> & \"world\" '!")
 }
 
 @test
 fn test_entity_decode_numeric_decimal() throws(XmlError) {
     var doc = xml.parse("<root>&#65;&#66;&#67;</root>")
-    expectEqual(xml.textContent(doc), "ABC")
+    expectEqual(doc.text(), "ABC")
 }
 
 @test
 fn test_entity_decode_numeric_hex() throws(XmlError) {
     var doc = xml.parse("<root>&#x41;&#x42;&#x43;</root>")
-    expectEqual(xml.textContent(doc), "ABC")
+    expectEqual(doc.text(), "ABC")
 }
 
 @test
 fn test_entity_decode_unicode() throws(XmlError) {
     // &#x4e2d; = 中, &#x6587; = 文
     var doc = xml.parse("<root>&#x4e2d;&#x6587;</root>")
-    expectEqual(xml.textContent(doc), "中文")
+    expectEqual(doc.text(), "中文")
 }
 
 // ===== Attribute entity decoding =====
@@ -46,7 +56,7 @@ fn test_entity_decode_unicode() throws(XmlError) {
 @test
 fn test_attr_entity_decode() throws(XmlError) {
     var doc = xml.parse("<a href=\"a&amp;b\"/>")
-    expectEqual(xml.attr(doc, "href") ?? "", "a&b")
+    expectEqual(doc.attr("href") ?? "", "a&b")
 }
 
 // ===== CDATA =====
@@ -54,18 +64,18 @@ fn test_attr_entity_decode() throws(XmlError) {
 @test
 fn test_cdata_preserve() throws(XmlError) {
     var doc = xml.parse("<root><![CDATA[<not-xml>&]]></root>")
-    var child = xml.children(doc)[0]
+    var child = doc.children()[0]
     expectEqual(nodeKind(child), "cdata")
-    expectEqual(xml.nodeText(child) ?? "", "<not-xml>&")
+    expectEqual(content(child) ?? "", "<not-xml>&")
 }
 
 @test
 fn test_cdata_as_text() throws(XmlError) {
     var doc = xml.parse("<root><![CDATA[content]]></root>",
         preserveWhitespace: false, preserveComments: false, preserveCData: false, validateEntities: true)
-    var child = xml.children(doc)[0]
+    var child = doc.children()[0]
     expectEqual(nodeKind(child), "text")
-    expectEqual(xml.nodeText(child) ?? "", "content")
+    expectEqual(content(child) ?? "", "content")
 }
 
 // ===== Self-closing with attributes =====
@@ -73,11 +83,11 @@ fn test_cdata_as_text() throws(XmlError) {
 @test
 fn test_self_closing_with_attrs() throws(XmlError) {
     var doc = xml.parse("<root><img src=\"a.png\" alt=\"pic\"/></root>")
-    var img = xml.children(doc)[0]
-    expectEqual(xml.tag(img) ?? "", "img")
-    expectEqual(xml.attr(img, "src") ?? "", "a.png")
-    expectEqual(xml.attr(img, "alt") ?? "", "pic")
-    expectEqual(len(xml.children(img)), 0)
+    var img = doc.children()[0]
+    expectEqual(img.tag() ?? "", "img")
+    expectEqual(img.attr("src") ?? "", "a.png")
+    expectEqual(img.attr("alt") ?? "", "pic")
+    expectEqual(len(img.children()), 0)
 }
 
 // ===== Processing instruction =====
@@ -85,85 +95,85 @@ fn test_self_closing_with_attrs() throws(XmlError) {
 @test
 fn test_skip_processing_instruction() throws(XmlError) {
     var doc = xml.parse("<?xml version=\"1.0\"?><root>OK</root>")
-    expectEqual(xml.tag(doc) ?? "", "root")
+    expectEqual(doc.tag() ?? "", "root")
 }
 
 // ===== Create element with attrs =====
 
 @test
 fn test_create_element_with_attrs() {
-    var attrs: Array<XmlAttribute> = [
-        XmlAttribute(XmlName("", "class"), "container"),
-        XmlAttribute(XmlName("", "id"), "main")
+    var attrs: Array<Attribute> = [
+        Attribute("class", "container"),
+        Attribute("id", "main")
     ]
-    var elem = xml.element("div", attrs)
-    expectEqual(xml.tag(elem) ?? "", "div")
-    expectEqual(xml.attr(elem, "class") ?? "", "container")
-    expectEqual(xml.attr(elem, "id") ?? "", "main")
-    expectEqual(len(xml.children(elem)), 0)
+    var elem = Node.element("div", attrs)
+    expectEqual(elem.tag() ?? "", "div")
+    expectEqual(elem.attr("class") ?? "", "container")
+    expectEqual(elem.attr("id") ?? "", "main")
+    expectEqual(len(elem.children()), 0)
 }
 
 // ===== Create text/comment/cdata nodes =====
 
 @test
 fn test_create_text_node() {
-    var node = xml.text("hello")
+    var node = Node.Text { content: "hello" }
     expectEqual(nodeKind(node), "text")
-    expectEqual(xml.nodeText(node) ?? "", "hello")
+    expectEqual(content(node) ?? "", "hello")
 }
 
 @test
 fn test_create_comment_node() {
-    var node = xml.comment(" a comment ")
+    var node = Node.Comment { content: " a comment " }
     expectEqual(nodeKind(node), "comment")
-    expectEqual(xml.nodeText(node) ?? "", " a comment ")
+    expectEqual(content(node) ?? "", " a comment ")
 }
 
 @test
 fn test_create_cdata_node() throws(XmlError) {
-    var node = xml.cdata("<raw>&data")
+    var node = Node.CData { content: "<raw>&data" }
     expectEqual(nodeKind(node), "cdata")
-    expectEqual(xml.nodeText(node) ?? "", "<raw>&data")
+    expectEqual(content(node) ?? "", "<raw>&data")
     expectEqual(xml.stringify(node, declaration: false), "<![CDATA[<raw>&data]]>")
 }
 
 @test
 fn test_stringify_cdata_with_section_end() throws(XmlError) {
-    const node = xml.element("root", children: [xml.cdata("a]]>b")])
+    const node = Node.element("root", children: [Node.CData { content: "a]]>b" }])
     const encoded = xml.stringify(node)
     const declaration = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
     expectEqual(encoded, declaration + "<root><![CDATA[a]]]]><![CDATA[>b]]></root>")
     const parsed = xml.parse(encoded)
-    expectEqual(xml.textContent(parsed), "a]]>b")
-    const chunks = xml.children(parsed)
+    expectEqual(parsed.text(), "a]]>b")
+    const chunks = parsed.children()
     expectEqual(len(chunks), 2)
     expectEqual(nodeKind(chunks[0]), "cdata")
     expectEqual(nodeKind(chunks[1]), "cdata")
-    expectEqual(xml.nodeText(chunks[0])!, "a]]")
-    expectEqual(xml.nodeText(chunks[1])!, ">b")
+    expectEqual(content(chunks[0])!, "a]]")
+    expectEqual(content(chunks[1])!, ">b")
 
     const payload = "]]>中文]]]>]]>"
-    const mixed = xml.element("root", children: [
-        xml.text("before"), xml.cdata(payload), xml.comment("separator"),
-        xml.element("marker"), xml.cdata("<raw>&data"), xml.text("after")
+    const mixed = Node.element("root", children: [
+        Node.Text { content: "before" }, Node.CData { content: payload }, Node.Comment { content: "separator" },
+        Node.element("marker"), Node.CData { content: "<raw>&data" }, Node.Text { content: "after" }
     ])
     const roundtrip = xml.parse(xml.stringify(mixed), preserveComments: true)
-    expectEqual(xml.textContent(roundtrip), "before" + payload + "<raw>&dataafter")
-    const children = xml.children(roundtrip)
+    expectEqual(roundtrip.text(), "before" + payload + "<raw>&dataafter")
+    const children = roundtrip.children()
     expectEqual(len(children), 9)
-    expectEqual(xml.nodeText(children[0])!, "before")
+    expectEqual(content(children[0])!, "before")
     expectEqual(nodeKind(children[5]), "comment")
-    expectEqual(xml.nodeText(children[5])!, "separator")
-    expectEqual(xml.tag(children[6])!, "marker")
-    expectEqual(xml.nodeText(children[7])!, "<raw>&data")
-    expectEqual(xml.nodeText(children[8])!, "after")
+    expectEqual(content(children[5])!, "separator")
+    expectEqual(children[6].tag()!, "marker")
+    expectEqual(content(children[7])!, "<raw>&data")
+    expectEqual(content(children[8])!, "after")
 }
 
 // ===== Create document =====
 
 @test
 fn test_create_document() {
-    var doc = xml.document()
+    var doc = Node.document()
     expectEqual(nodeKind(doc), "document")
 }
 
@@ -174,11 +184,11 @@ fn test_stringify_roundtrip() throws(XmlError) {
     var doc = xml.parse("<root><item id=\"1\">Hello</item><item id=\"2\">World</item></root>")
     var str = xml.stringify(doc, indent: 0, declaration: false, encoding: "UTF-8")
     var doc2 = xml.parse(str)
-    expectEqual(xml.tag(doc2) ?? "", "root")
-    var kids = xml.children(doc2)
+    expectEqual(doc2.tag() ?? "", "root")
+    var kids = doc2.children()
     expectEqual(len(kids), 2)
-    expectEqual(xml.attr(kids[0], "id") ?? "", "1")
-    expectEqual(xml.textContent(kids[1]), "World")
+    expectEqual(kids[0].attr("id") ?? "", "1")
+    expectEqual(kids[1].text(), "World")
 }
 
 // ===== ParseReport with diagnostics =====
@@ -186,17 +196,17 @@ fn test_stringify_roundtrip() throws(XmlError) {
 @test
 fn test_parse_report_valid() {
     var report = xml.parseReport("<ok/>")
-    expect(report.doc != null)
-    expectEqual(xml.tag(report.doc!) ?? "", "ok")
+    expect(report.value != null)
+    expectEqual(report.value!.tag() ?? "", "ok")
     expectEqual(len(report.diagnostics), 0)
 }
 
 @test
 fn test_parse_report_unknown_entity() {
     var report = xml.parseReport("<root>&nope;</root>")
-    expect(report.doc != null)
+    expect(report.value != null)
     expectEqual(len(report.diagnostics), 1)
-    expectEqual(report.diagnostics[0].kind == XmlErrorKind.InvalidEntity, true)
+    expectEqual(report.diagnostics[0].problem == Problem.InvalidEntity, true)
 }
 
 // ===== parse throws on malformed input =====
@@ -208,9 +218,8 @@ fn test_parse_throws_on_no_root() throws(XmlError) {
         xml.parse("just text, no element")
     } catch (e: XmlError) {
         threw = match (e) {
-            XmlError.Parse { diagnostic } => diagnostic.kind == XmlErrorKind.InvalidTag &&
-                diagnostic.line == 1 && diagnostic.column == 22 && diagnostic.message == "No root element",
-            _ => false,
+            XmlError.At { problem, line, column, message } => problem == Problem.InvalidTag &&
+                line == 1 && column == 22 && message == "No root element",
         }
     }
     expectEqual(threw, true)
@@ -221,8 +230,8 @@ fn test_parse_throws_on_no_root() throws(XmlError) {
 @test
 fn test_whitespace_stripped_by_default() throws(XmlError) {
     var doc = xml.parse("<root>  \n  <item/>\n  </root>")
-    expectEqual(len(xml.children(doc)), 1)
-    expectEqual(xml.tag(xml.children(doc)[0]) ?? "", "item")
+    expectEqual(len(doc.children()), 1)
+    expectEqual(doc.children()[0].tag() ?? "", "item")
 }
 
 @test
@@ -230,7 +239,7 @@ fn test_whitespace_preserved() throws(XmlError) {
     var doc = xml.parse("<root> text </root>",
         preserveWhitespace: true, preserveComments: false, preserveCData: true, validateEntities: true)
     // Should preserve whitespace-only text nodes
-    expectEqual(len(xml.children(doc)), 1)
+    expectEqual(len(doc.children()), 1)
 }
 
 // ===== DOCTYPE handling =====
@@ -238,14 +247,14 @@ fn test_whitespace_preserved() throws(XmlError) {
 @test
 fn test_skip_doctype() throws(XmlError) {
     var doc = xml.parse("<!DOCTYPE html><root>OK</root>")
-    expectEqual(xml.tag(doc) ?? "", "root")
+    expectEqual(doc.tag() ?? "", "root")
 }
 
 @test
 fn test_skip_doctype_with_internal_subset() throws(XmlError) {
     var doc = xml.parse("<!DOCTYPE root [ <!ELEMENT root (#PCDATA)> ]><root>OK</root>")
-    expectEqual(xml.tag(doc) ?? "", "root")
-    expectEqual(xml.textContent(doc), "OK")
+    expectEqual(doc.tag() ?? "", "root")
+    expectEqual(doc.text(), "OK")
 }
 
 // ===== Escape in stringify =====
@@ -262,11 +271,11 @@ fn test_stringify_escapes_text() throws(XmlError) {
 @test
 fn test_mixed_content() throws(XmlError) {
     var doc = xml.parse("<root>Hello<b>World</b>!</root>")
-    var kids = xml.children(doc)
+    var kids = doc.children()
     expectEqual(len(kids), 3)
     expectEqual(nodeKind(kids[0]), "text")
-    expectEqual(xml.nodeText(kids[0]) ?? "", "Hello")
-    expectEqual(xml.tag(kids[1]) ?? "", "b")
+    expectEqual(content(kids[0]) ?? "", "Hello")
+    expectEqual(kids[1].tag() ?? "", "b")
     expectEqual(nodeKind(kids[2]), "text")
-    expectEqual(xml.nodeText(kids[2]) ?? "", "!")
+    expectEqual(content(kids[2]) ?? "", "!")
 }

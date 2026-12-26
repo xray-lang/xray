@@ -1,1 +1,2 @@
 tests/diff/cases/semantics/stdlib/xml_pure_module_direct.xr
+tests/diff/cases/semantics/stdlib/xml_nodes_direct.xr

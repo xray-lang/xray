@@ -49,8 +49,8 @@
 |--------|------|
 | `0` | `csv.parseReport` |
 | `1` | `toml.parseReport` |
-| `2` | `xml.parseDetailed` |
-| `3` | `yaml.parseAll` |
+| `2` | `xml.parseReport` |
+| `3` | `yaml.parseReport` |
 
 ## 构建
 
