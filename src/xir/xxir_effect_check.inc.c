@@ -83,7 +83,10 @@ typedef struct EffectCheckNode {
     bool cell, binding, escaping, weaken, erased, callable_opaque, callable_input, storable_value, module_cell;
     uint32_t suspend_reason[2], suspend_call[2], suspend_parameter[2], suspend_instruction[2], suspend_distance[2], suspend_order[2];
     uint8_t cell_use, origin, bound, closed, suspend_bound, root_seed, suspend_seed;
-    bool task_creation, restricted, conversion, type_bound, refined_type_bound;
+    /* The root facts that its type allows a function here to have. TYPE_BOUND
+     * marks a node that takes them as its own, for want of a known source. */
+    uint8_t type_mask;
+    bool task_creation, restricted, conversion, type_bound, refined_type_mask;
     uint8_t refined_conversion;
     bool queued, deferred, cell_parameter, spawn, tuple, capture_contents, access_denied, value_upper, contents_value;
     /* A call through a value stays open until every target is linked. */
@@ -515,6 +518,38 @@ static bool effect_check_tuple(const XrXirTypes *types, XrXirType type) {
     return node && node->kind == XR_XIR_TYPE_TUPLE;
 }
 
+/* Sets the masks of what each value of BODY is, and of what it holds as a
+ * binding, a Cell or an Array. Types are refined after the equations exist, so
+ * building them and refining them take every bound of a type from here. */
+static bool effect_check_type_masks(EffectCheckedRoots *roots, uint32_t f,
+    const XrXirTypes *types, const XrXirFunction *body, bool refining) {
+    EffectCheckFunction row = roots->function[f];
+    bool changed = false;
+    for (uint32_t v = 0; v < row.values; ++v) {
+        XrXirType type = xr_xir_operand_type(body, v), held = xr_xir_contents(types, type);
+        bool binding = xr_xir_place_is_binding(xr_xir_place_kind(body, v));
+        if (xr_xir_type_is_array(types, type)) held = xr_xir_array_element(types, type);
+        else if (held == type && !binding) held = XR_XIR_UNIT;
+        const uint32_t nodes[] = {row.first + v, row.contents + v};
+        const uint32_t masks[] = {binding ? 0 : effect_check_type_mask(types, type), effect_check_type_mask(types, held)};
+        for (uint32_t n = 0; n < 2; ++n) {
+            EffectCheckNode *node = &roots->node[nodes[n]];
+            if (node->type_mask == masks[n]) continue;
+            node->type_mask = (uint8_t)masks[n];
+            node->refined_type_mask = refining;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+/* Nothing shows which functions reach NODE, so it may be any that its type allows. */
+static void effect_check_type_seed(EffectCheckedRoots *roots, uint32_t node, uint32_t instruction, uint32_t parameter) {
+    roots->node[node].type_bound = true;
+    effect_check_seed(roots, node, roots->node[node].type_mask,
+        (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, instruction, UINT32_MAX, parameter, 0});
+}
+
 /* INSTRUCTION lends the binding behind OPERAND to code that may write it. A
  * function in it is then any function of its declared type. What an Array or
  * an object holds is never known better than that. */
@@ -527,8 +562,7 @@ static bool effect_check_lend(EffectCheckBuild *build, uint32_t function, uint32
     if (contents == UINT32_MAX) return false;
     build->roots->node[contents].callable_opaque = true;
     if (!signature) return true;
-    effect_check_seed(build->roots, contents, effect_check_type_mask(types, held),
-        (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, instruction, UINT32_MAX, UINT32_MAX, 0});
+    effect_check_type_seed(build->roots, contents, instruction, UINT32_MAX);
     if (!(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND))
         effect_check_suspend_seed(build->roots, contents, 1, instruction);
     return true;
@@ -1067,10 +1101,8 @@ static bool effect_check_copy(EffectCheckBuild *build, uint32_t function,
 
 static void effect_check_array_bound(EffectCheckBuild *build, uint32_t function, uint32_t operand,
     XrXirType type, uint32_t instruction) {
-    XrXirType element = xr_xir_array_element(build->module->types, type);
-    uint32_t mask = effect_check_type_mask(build->module->types, element);
-    if (mask) effect_check_seed(build->roots, build->roots->function[function].contents + operand,
-        mask, (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, instruction, UINT32_MAX, UINT32_MAX, 0});
+    if (xr_xir_type_is_callable(build->module->types, xr_xir_array_element(build->module->types, type)))
+        effect_check_type_seed(build->roots, build->roots->function[function].contents + operand, instruction, UINT32_MAX);
 }
 
 static void effect_check_cell_seed(EffectCheckBuild *build, uint32_t node, const XrXirInstruction *op) {
@@ -1335,8 +1367,7 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
          * member returns is bounded by the element type, which every stored value met. */
         if (xr_xir_is_root(build->module->types, function, op->args[0])) {
             build->roots->node[value].value_upper = true;
-            effect_check_seed(build->roots, value, effect_check_type_mask(build->module->types, op->type),
-                (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, i, UINT32_MAX, UINT32_MAX, 0});
+            effect_check_type_seed(build->roots, value, i, UINT32_MAX);
         }
         return effect_check_alias(build, value, effect_check_contents(build, f, op->args[0]));
     case XR_XIR_TUPLE_FIELD:
@@ -1383,10 +1414,9 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     default: break;
     }
     if (callable) {
-        uint32_t mask = effect_check_type_mask(build->module->types, op->type);
-        build->roots->node[value].type_bound = op->op != XR_XIR_FUNCTION_WEAKEN;
-        effect_check_seed(build->roots, value, mask,
-            (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, i, UINT32_MAX, UINT32_MAX, 0});
+        effect_check_type_seed(build->roots, value, i, UINT32_MAX);
+        /* A conversion follows its own record. */
+        if (op->op == XR_XIR_FUNCTION_WEAKEN) build->roots->node[value].type_bound = false;
     }
     return true;
 }
@@ -1432,6 +1462,7 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
     for (uint32_t f = 0; f < build->roots->functions; ++f) {
         const XrXirFunction *body = &build->module->functions[f];
         EffectCheckFunction row = build->roots->function[f];
+        effect_check_type_masks(build->roots, f, build->module->types, body, false);
         build->roots->node[row.result].type = body->result;
         build->roots->node[row.result_contents].type = body->result;
         build->roots->node[row.result_contents].contents_value = true;
@@ -1513,9 +1544,7 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
                     effect_check_seed(build->roots, row.first + p, mask & (EFFECT_ROOT_REQUIRED | EFFECT_ROOT_PINNED),
                         (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_PARAMETER, UINT32_MAX, UINT32_MAX, p, 0});
             } else if (callable) {
-                effect_check_seed(build->roots, row.first + p,
-                    effect_check_type_mask(build->module->types, body->parameters[p]),
-                    (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, 0, UINT32_MAX, UINT32_MAX, 0});
+                effect_check_type_seed(build->roots, row.first + p, 0, UINT32_MAX);
             } else if (xr_xir_type_is_cell(build->module->types, body->parameters[p])) {
                 build->roots->node[row.first + p].cell_parameter = true;
                 build->roots->node[row.first + p].bound = 1;
@@ -1523,10 +1552,7 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
                 effect_check_bits(build->roots, row.first + p)[bit / 64] |= UINT64_C(1) << (bit % 64);
                 parameter_node->parameter_seed = bit;
                 build->roots->node[row.first + p].origin = xir_cell_lifetime_origin(xr_xir_root_lifetime(build->module->types, body, p));
-                XrXirType element = xr_xir_cell_element(build->module->types, body->parameters[p]);
-                effect_check_seed(build->roots, row.contents + p,
-                    effect_check_type_mask(build->module->types, element),
-                    (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, UINT32_MAX, UINT32_MAX, p, 0});
+                effect_check_type_seed(build->roots, row.contents + p, UINT32_MAX, p);
             }
         }
         const XrXirDeclarations *declarations = build->module->declarations;
@@ -1873,7 +1899,8 @@ static uint32_t effect_check_instance(EffectCheckBuild *build,
             xr_xir_array_element(effect_check_types_read(build), node.type));
         bool substituted_callable = (n < source.values || n == source.result - source.first) && !callable &&
             xr_xir_type_is_callable(effect_check_types_read(build), node.type);
-        if (substituted_callable) node.bound = (uint8_t)effect_check_type_mask(effect_check_types_read(build), node.type);
+        if (substituted_callable) node.bound = node.type_mask =
+            (uint8_t)effect_check_type_mask(effect_check_types_read(build), node.type);
         node.function = index;
         if (!node.binding) {
             node.cell = xr_xir_type_is_cell(effect_check_types_read(build), node.type);
@@ -2214,6 +2241,7 @@ static bool effect_check_capture_bindings(EffectCheckBuild *build) {
             roots->node[contents].capture_contents = true;
             effect_check_bits(roots, contents)[0] &= ~(uint64_t)EFFECT_ROOT_MASK;
             roots->node[contents].root_seed = 0;
+            roots->node[contents].type_bound = false;
             for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit) roots->node[contents].reason[bit] = UINT32_MAX;
         }
     }
@@ -2310,8 +2338,7 @@ static XrXirStatus effect_check_effect_projection(EffectCheckBuild *build) {
         if (build->status != XR_XIR_OK) return build->status;
         if (!complete || resolve.foreign) roots->node[pending->node].access_open = true;
         if ((!complete || resolve.foreign) && pending->result != UINT32_MAX)
-            effect_check_derived_seed(roots, pending->result,
-                effect_check_type_mask(effect_check_types_read(build), pending->result_type),
+            effect_check_derived_seed(roots, pending->result, roots->node[pending->result].type_mask,
                 (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, pending->instruction,
                     UINT32_MAX, UINT32_MAX, 0});
         if (complete) {
@@ -2379,8 +2406,7 @@ static bool effect_check_link_tuple(EffectCheckBuild *build, EffectCheckPending 
     }
     if (!complete || !found) {
         roots->node[pending->node].callable_opaque = true;
-        effect_check_seed(roots, pending->node, effect_check_type_mask(effect_check_types_read(build), pending->result_type),
-            (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, pending->instruction, UINT32_MAX, UINT32_MAX, 0});
+        effect_check_type_seed(roots, pending->node, pending->instruction, UINT32_MAX);
     }
     pending->linked = true;
     return true;

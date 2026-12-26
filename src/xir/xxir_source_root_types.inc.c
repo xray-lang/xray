@@ -13,12 +13,6 @@ static bool source_root_set(SourceContext *ctx, uint32_t function, uint32_t inst
     XrXirType type, bool *changed) {
     XrXirInstruction *op = (XrXirInstruction *)ctx->functions[function].instructions + instruction;
     if (op->type != type) { op->type = type; *changed = true; }
-    const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types,type);
-    if (signature) {
-        XrXirStatus status = xir_effects_construction_value_bound(&ctx->compile,ctx->root_refinement,
-            function,instruction,signature->flags & XR_XIR_CALLABLE_ROOT_FACTS);
-        if (status != XR_XIR_OK) return source_fail(ctx,NULL,status,"callable value bound metadata is unavailable");
-    }
     return source_effect_value_refresh(ctx,function,instruction);
 }
 static bool source_root_join_type(SourceContext *ctx, XrXirType left,

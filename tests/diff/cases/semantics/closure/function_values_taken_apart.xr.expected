@@ -1,0 +1,27 @@
+list 1
+list 2
+list 2
+map 2
+map 12
+pair 9
+rows 2
+row 1
+rows 4
+rows 3
+row 2
+table 2
+table 105
+rest 12
+match 14
+in list 1
+in list 20
+in list 104
+in list 104
+in map 105
+in map 4
+in pair 106
+in rows 105
+in rows 4
+in rows 107
+in rest 105
+in self 7

@@ -1,0 +1,56 @@
+top 1
+top 2
+top direct 1 2
+top direct 2 4
+top reads 105
+top reads 1
+top reads 106
+top reads 1
+top captures 11 22
+top captures 12
+top captures 4 8
+top captures 5
+top captures 2 4
+top captures 3
+top waits 30
+top waits 31
+top waits 1
+top waits 2
+top waits 3
+top waits 4
+top throws 1 high high
+top throws 2 2 3
+top throws 3 high high
+top throws 4 4 5
+top throws 1 10 11
+top throws 2 20 21
+top throws 3 30 31
+top throws 4 low low
+in 1 2
+in 1
+in twice 2
+in 2 4
+in 2
+in twice 4
+in reads 106
+in reads 3
+in captures 8 16
+in captures 15
+in captures 2 4
+in captures 9
+in captures 14 28
+in captures 21
+in waits 60
+in waits 40
+in waits 43
+in throws 2 2 3
+in throws 3 high high
+in throws 4 4 5
+in throws 2 20 21
+in throws 3 30 31
+in throws 4 low low
+in throws 2 5 6
+in throws 3 low low
+in throws 4 7 8
+kept 19
+kept 11

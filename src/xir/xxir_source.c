@@ -3930,10 +3930,12 @@ static bool source_capture_parameters(SourceContext *ctx, SourceNode *node, cons
         }
         body->root_capture_names[p->index] = p->source->name;
         body->root_capture_lent[p->index] = p->lent;
-        body->root_captures[p->index] = p->source->inferred;
         /* A closure reaches a mutable binding of the function around it through a Cell. */
         XrXirType type = symbol->type;
         if (symbol->mutable && !symbol->direct_borrowed && !source_cell_type(ctx, type, &type)) return false;
+        /* A captured value keeps its own type, whatever introduced its name.
+         * Only a Cell can have a type that the program wrote for its variable. */
+        body->root_captures[p->index] = p->source->inferred || !xr_xir_type_is_cell(&ctx->types, type);
         body->parameters[p->index] = type;
         XrXirTypedBodyBinding binding={0};if(!source_hir_binding_register(ctx,symbol,&binding))return false;
         XrXirTypedBindingAction action;
