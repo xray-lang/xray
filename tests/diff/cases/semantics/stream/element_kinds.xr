@@ -1,0 +1,300 @@
+// produce hands out the elements of a generator through a channel. An element
+// is of any Sendable type, arrives whole and in order, and belongs to the
+// consumer, which may keep it after the stream has ended.
+
+struct Point {
+    x: i64
+    label: string
+}
+
+struct Wide {
+    a: i64
+    b: f64
+    c: string
+    d: Point
+    e: Array<i64>
+}
+
+struct Holder<T> {
+    value: T
+}
+
+enum Level {
+    Low,
+    High,
+}
+
+enum Shape {
+    Empty,
+    Named { name: string, at: Point },
+}
+
+final class Token implements Sendable {
+    const id: i64
+    const name: string
+
+    init(id: i64, name: string) {
+        this.id = id
+        this.name = name
+    }
+}
+
+fn points(n: i64) -> Iterator<Point> {
+    for (i in 0..n) {
+        yield Point{ x: i, label: "p${i}" }
+    }
+}
+
+fn wide() -> Iterator<Wide> {
+    yield Wide{ a: 1, b: 2.5, c: "c", d: Point{ x: 3, label: "d" }, e: [4, 5] }
+}
+
+fn levels() -> Iterator<Level> {
+    yield Level.High
+    yield Level.Low
+}
+
+fn shapes() -> Iterator<Shape> {
+    yield Shape.Empty
+    yield Shape.Named { name: "s", at: Point{ x: 7, label: "at" } }
+}
+
+fn words(n: i64) -> Iterator<string> {
+    for (i in 0..n) {
+        yield "w${i}"
+    }
+}
+
+fn pairs() -> Iterator<(i64, string)> {
+    yield (1, "one")
+    yield (2, "two")
+}
+
+fn numbers() -> Iterator<i64?> {
+    yield 5
+    yield null
+}
+
+fn texts() -> Iterator<string?> {
+    yield "text"
+    yield null
+}
+
+fn places() -> Iterator<Point?> {
+    yield null
+    yield Point{ x: 8, label: "place" }
+}
+
+fn mixed() -> Iterator<i64 | string> {
+    yield 6
+    yield "six"
+}
+
+fn show(value: i64 | string) -> string {
+    if (value is string) {
+        return "text ${value}"
+    }
+    return "number"
+}
+
+fn rows(n: i64) -> Iterator<Array<Point>> {
+    for (i in 0..n) {
+        yield [Point{ x: i, label: "r${i}" }, Point{ x: i + 1, label: "last" }]
+    }
+}
+
+fn growing(n: i64) -> Iterator<Array<string>> {
+    var all: Array<string> = []
+    for (i in 0..n) {
+        all.push("g${i}")
+        yield copy all
+    }
+}
+
+fn maps() -> Iterator<Map<string, Point>> {
+    yield {"k": Point{ x: 4, label: "in a map" }}
+}
+
+fn sets() -> Iterator<Set<i64>> {
+    var s = Set<i64>()
+    s.add(1)
+    s.add(2)
+    yield s
+}
+
+fn triples() -> Iterator<[i64; 3]> {
+    yield [1, 2, 3]
+}
+
+fn tokens(n: i64) -> Iterator<Token> {
+    const same = Token(0, "same")
+    yield same
+    for (i in 1..n) {
+        yield Token(i, "t${i}")
+    }
+    yield same
+}
+
+fn counters() -> Iterator<Atomic<i64>> {
+    const shared = Atomic<i64>(1)
+    yield shared
+    shared.add(10)
+    yield shared
+}
+
+fn ends() -> Iterator<Receiver<string>> {
+    for (i in 0..2) {
+        const (tx, rx) = Channel<string>(1)
+        _ = tx.send("end ${i}")
+        yield rx
+    }
+}
+
+fn holders<T: Copyable & Sendable>(value: move T) -> Iterator<Holder<T>> {
+    yield Holder<T>{ value: copy value }
+    yield Holder<T>{ value: move value }
+}
+
+fn repeated<T: Copyable & Sendable>(value: move T, n: i64) -> Iterator<T> {
+    for (_ in 0..n) {
+        yield copy value
+    }
+}
+
+fn narrow() -> Iterator<u8> {
+    yield 200
+    yield 255
+}
+
+fn halves() -> Iterator<f64> {
+    yield 0.5
+    yield -1.5
+}
+
+fn answers() -> Iterator<bool> {
+    yield true
+    yield false
+}
+
+fn runes(text: string) -> Iterator<rune> {
+    for (r in text) {
+        if (r != ' ') {
+            yield r
+        }
+    }
+}
+
+for (capacity in [0, 1, 8]) {
+    print("== capacity", capacity)
+
+    print("-- struct")
+    var kept: Array<Point> = []
+    for (p in produce(capacity, points(3))) {
+        kept.push(p)
+    }
+    print(kept[0].label, kept[1].label, kept[2].x)
+    for (w in produce(capacity, wide())) {
+        print(w.a, w.b, w.c, w.d.label, w.e[1])
+    }
+
+    print("-- enum")
+    for (l in produce(capacity, levels())) {
+        print(l == Level.High)
+    }
+    for (s in produce(capacity, shapes())) {
+        match (s) {
+            Shape.Named { name, at } => print(name, at.label, at.x),
+            Shape.Empty => print("empty"),
+        }
+    }
+
+    print("-- string")
+    const text = produce(capacity, words(3))
+    match (text.recv()) {
+        Recv.Value { value } => print("received", value),
+        _ => print("closed"),
+    }
+    for (w in text) {
+        print(w)
+    }
+    print(text.recvOr("nothing left"))
+
+    print("-- tuple")
+    for ((n, s) in produce(capacity, pairs())) {
+        print(n, s)
+    }
+
+    print("-- nullable")
+    for (n in produce(capacity, numbers())) {
+        print(n ?? -1)
+    }
+    for (s in produce(capacity, texts())) {
+        print(s ?? "none")
+    }
+    for (p in produce(capacity, places())) {
+        print(p?.label ?? "none")
+    }
+
+    print("-- union")
+    for (m in produce(capacity, mixed())) {
+        print(show(m))
+    }
+
+    print("-- collections")
+    for (r in produce(capacity, rows(2))) {
+        print(len(r), r[0].label, r[1].x)
+    }
+    var grown: Array<Array<string>> = []
+    for (g in produce(capacity, growing(3))) {
+        grown.push(move g)
+    }
+    grown[0].push("mine")
+    print(grown)
+    for (m in produce(capacity, maps())) {
+        print(m.get("k")?.label ?? "none")
+    }
+    for (s in produce(capacity, sets())) {
+        print(len(s), s.contains(2))
+    }
+    for (t in produce(capacity, triples())) {
+        print(t[0] + t[1] + t[2])
+    }
+
+    print("-- objects")
+    for (t in produce(capacity, tokens(3))) {
+        print(t.id, t.name)
+    }
+    var last = 0
+    for (c in produce(capacity, counters())) {
+        last = c.load()
+    }
+    print(last)
+    for (r in produce(capacity, ends())) {
+        print(r.recvOr("closed"))
+    }
+
+    print("-- type parameters")
+    for (h in produce(capacity, holders("held"))) {
+        print(h.value)
+    }
+    for (h in produce(capacity, holders(Point{ x: 9, label: "generic" }))) {
+        print(h.value.label)
+    }
+    for (v in produce(capacity, repeated([1, 2], 2))) {
+        print(len(v))
+    }
+
+    print("-- words")
+    for (b in produce(capacity, narrow())) {
+        print(b)
+    }
+    for (h in produce(capacity, halves())) {
+        print(h)
+    }
+    for (a in produce(capacity, answers())) {
+        print(a)
+    }
+    for (r in produce(capacity, runes("a é"))) {
+        print(r)
+    }
+}

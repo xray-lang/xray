@@ -1,0 +1,13 @@
+// A stream hands its elements to other tasks.
+class Box {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+
+fn boxes() -> Iterator<Box> {
+    yield Box(1)
+}
+
+for (b in produce(1, boxes())) {
+    print(b.n)
+}

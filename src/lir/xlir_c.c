@@ -2158,33 +2158,43 @@ static void c_from_word(LirC *c, XrLirType type, const char *word) {
     else if (type == XR_LIR_I64) c_text(c, word);
     else c_format(c, "(%s)%s", c_type(c, type), word);
 }
+/* The argument that names the messages of a channel whose end has type
+ * ENDPOINT: a builtin kind, or the row of the image for the owner form. */
+static bool c_channel_owner_form(XrLirType message) {
+    return !xr_lir_channel_scalar(message) && message != XR_LIR_STRING;
+}
+static bool c_channel_messages(LirC *c, XrLirType message, XrLirType endpoint) {
+    if (!c_channel_owner_form(message)) {
+        c_text(c, message == XR_LIR_STRING ? "XRT_VALUE_STRING" : "XRT_VALUE_I64");
+        return true;
+    }
+    const XrtValuePlan *plan = NULL;
+    uint32_t row = 0;
+    if (xr_lir_value_layouts_lookup(c->value_layouts, (XrLirValueLayoutKey){message,
+            xr_lir_channel_array_element(c->request->module, endpoint), 0}, &plan, &row) != XR_LIR_VALUE_LAYOUT_OK) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "a channel requires the layout of its messages");
+        return false;
+    }
+    c_format(c, "&xrl_value_image, UINT32_C(%" PRIu32 ")", row);
+    return true;
+}
 static void c_channel_new(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     const XrLirModule *m = c->request->module;
     const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
     XrLirType message = xr_lir_channel_pair_element(m, v->type);
-    if (!message || !home || home->owner_count != 2 || home->first_owner == SIZE_MAX) {
+    const XrLirRecordField *ends = NULL;
+    uint32_t count = 0;
+    if (!message || !home || home->owner_count != 2 || home->first_owner == SIZE_MAX ||
+        xr_lir_aggregate_fields(m, v->type, &ends, &count) != XR_LIR_OK) {
         c_error(c, XR_LIR_C_INVALID_LIR, "channel construction requires two managed endpoint homes");
         return;
     }
     c_values_ensure(c, source);
     c_text(c, "    { XrtManagedHeader *xrl_sender = NULL, *xrl_receiver = NULL;\n");
-    if (xr_lir_channel_scalar(message) || message == XR_LIR_STRING) {
-        c_text(c, "    xrt_native_channel_new(");
-        c_value(c, v->operands[0]);
-        c_text(c, message == XR_LIR_STRING ? ", XRT_VALUE_STRING" : ", XRT_VALUE_I64");
-    } else {
-        const XrLirRecordField *ends = NULL;
-        const XrtValuePlan *plan = NULL;
-        uint32_t count = 0, row = 0;
-        if (xr_lir_aggregate_fields(m, v->type, &ends, &count) != XR_LIR_OK || xr_lir_value_layouts_lookup(c->value_layouts,
-                (XrLirValueLayoutKey){message, xr_lir_channel_array_element(m, ends[0].type), 0}, &plan, &row) != XR_LIR_VALUE_LAYOUT_OK) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "channel construction requires the layout of its messages");
-            return;
-        }
-        c_text(c, "    xrt_native_channel_owner_new(");
-        c_value(c, v->operands[0]);
-        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 ")", row);
-    }
+    c_text(c, c_channel_owner_form(message) ? "    xrt_native_channel_owner_new(" : "    xrt_native_channel_new(");
+    c_value(c, v->operands[0]);
+    c_text(c, ", ");
+    if (!c_channel_messages(c, message, ends[0].type)) return;
     c_format(c, ", &xrl_sender, &xrl_receiver, %" PRIu32 ");\n", source);
     c_frame_home_store(c, home->first_owner);
     c_text(c, "xrl_sender);\n");
@@ -2278,10 +2288,14 @@ static void c_channel_stream(LirC *c, const XrLirInstructionView *v) {
     c_values_ensure(c, source);
     c_text(c, "    {\n");
     if (v->op == XR_LIR_CHANNEL_PRODUCE) {
-        c_text(c, "      XrtManagedHeader *xrl_receiver = xrt_native_channel_produce_i64(");
+        const XrLirType message = xr_lir_channel_element(c->request->module, v->type, false);
+        c_format(c, "      XrtManagedHeader *xrl_receiver = xrt_native_channel_%s(",
+            c_channel_owner_form(message) ? "owner_produce" : "produce");
         c_value(c, v->operands[0]);
         c_text(c, ", ");
         c_value(c, v->operands[1]);
+        c_text(c, ", ");
+        if (!c_channel_messages(c, message, v->type)) return;
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
     } else {
         c_text(c, "      XrtManagedHeader *const xrl_sources[] = {");
@@ -2289,7 +2303,7 @@ static void c_channel_stream(LirC *c, const XrLirInstructionView *v) {
             if (a) c_text(c, ", ");
             c_value(c, v->operands[a]);
         }
-        c_format(c, "};\n      XrtManagedHeader *xrl_receiver = xrt_native_channel_merge_i64(xrl_sources, UINT32_C(%" PRIu32
+        c_format(c, "};\n      XrtManagedHeader *xrl_receiver = xrt_native_channel_merge(xrl_sources, UINT32_C(%" PRIu32
             "), UINT32_C(%" PRIu32 "));\n", v->operand_count, source);
     }
     c_frame_home_store(c, home->first_owner);

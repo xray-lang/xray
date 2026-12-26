@@ -41,10 +41,6 @@ static XrtManagedStatus native_values_channel(XrtValueRoot *owner, XrtValueKind 
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *owner,
-    const XrtChannelTypes **types, XrtValuePlan **element) {
-    return native_values_channel(owner, XRT_VALUE_I64, types, element);
-}
 /* A channel of ELEMENT messages, or of the builtin KIND without one. */
 XR_FUNC XrtManagedStatus xrt_native_values_channel_new(XrtValueRoot *owner, XrtValueKind kind,
     const XrtValuePlan *element, int64_t capacity, uint32_t source, XrtManagedHeader **sender,
@@ -83,14 +79,18 @@ XR_FUNC void xrt_channel_owner_new(int64_t capacity, const XrtValuePlan *element
     native_channel_created(xrt_native_values_channel_new(xrt_value_root_current(source), XRT_VALUE_KIND_COUNT,
         element, capacity, source, sender, receiver), source);
 }
-XRAY_API void xrt_native_channel_owner_new(int64_t capacity, const XrtValueImage *image, uint32_t element,
-    XrtManagedHeader **sender, XrtManagedHeader **receiver, uint32_t source) {
+/* The plan of the messages that row ELEMENT of the image describes. */
+XR_FUNC const XrtValuePlan *xrt_native_values_channel_message(const XrtValueImage *image, uint32_t element, uint32_t source) {
     XrtExec *exec = xrt_exec_current();
     struct XrtNativeValues *values = native_values(exec, source);
     const XrtValuePlan *plan = NULL;
     native_channel_status(exec, native_capture_plan(values, image,
         values->state_image == image ? values->state : NULL, (XrtManagedLease){0}, element, &plan), source);
-    xrt_channel_owner_new(capacity, plan, sender, receiver, source);
+    return plan;
+}
+XRAY_API void xrt_native_channel_owner_new(int64_t capacity, const XrtValueImage *image, uint32_t element,
+    XrtManagedHeader **sender, XrtManagedHeader **receiver, uint32_t source) {
+    xrt_channel_owner_new(capacity, xrt_native_values_channel_message(image, element, source), sender, receiver, source);
 }
 
 static uint32_t native_channel_send_tag(XrtChannelResult result) {

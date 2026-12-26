@@ -1,0 +1,13 @@
+// An Iterator belongs to the task that made it, also as an argument of the
+// generator that a stream runs.
+fn count(n: i64) -> Iterator<i64> {
+    for (i in 0..n) { yield i }
+}
+
+fn doubled(source: move Iterator<i64>) -> Iterator<i64> {
+    for (n in source) { yield n * 2 }
+}
+
+for (n in produce(1, doubled(count(3)))) {
+    print(n)
+}

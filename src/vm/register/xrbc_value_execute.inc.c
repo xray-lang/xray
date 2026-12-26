@@ -2256,6 +2256,14 @@ static bool rbc_channel_owner_step(XrRbcStack *stack, RbcValueActivation *activa
     return exec->status == XRT_STATUS_OK && !rbc_channel_parks(stack, source);
 }
 
+/* The plan of the messages of a channel whose end has row ENDPOINT, and none
+ * for the builtin KIND that the runtime describes itself. */
+static XrtManagedStatus rbc_channel_messages(const XrRbcModule *module, XrRbcStack *stack, const XrtValueImage *image,
+    uint32_t endpoint, XrtValueKind *kind, const XrtValuePlan **plan) {
+    *kind = rbc_channel_message(image, endpoint);
+    return *kind == XRT_VALUE_I64 || *kind == XRT_VALUE_STRING ? XRT_MANAGED_OK :
+        rbc_value_image_plan(module, stack, image->types[endpoint - 1].element, plan);
+}
 static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     const XrLirValueHome *result=access.result ? rbc_value_home(activation->code,access.result) : NULL;
@@ -2264,16 +2272,13 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
         memcpy(&capacity,&rbc_value_register(stack,activation,access.source)->bits,sizeof(capacity));
         const XrtValueImageType *pair=&activation->image->types[result->type-1];
         uint32_t sender=activation->image->slots[pair->first_field].type;
-        XrtValueKind message = rbc_channel_message(activation->image, sender);
+        XrtValueKind message;
+        const XrtValuePlan *plan = NULL;
+        XrtManagedStatus planned = rbc_channel_messages(module, stack, activation->image, sender, &message, &plan);
+        if (planned != XRT_MANAGED_OK) return planned;
         XrtManagedHeader *ends[2] = {0};
-        if (message == XRT_VALUE_I64 || message == XRT_VALUE_STRING)
-            xrt_native_channel_new(capacity, message, &ends[0], &ends[1], source);
-        else {
-            const XrtValuePlan *plan = NULL;
-            XrtManagedStatus planned = rbc_value_image_plan(module, stack, activation->image->types[sender - 1].element, &plan);
-            if (planned != XRT_MANAGED_OK) return planned;
-            xrt_channel_owner_new(capacity, plan, &ends[0], &ends[1], source);
-        }
+        if (plan) xrt_channel_owner_new(capacity, plan, &ends[0], &ends[1], source);
+        else xrt_native_channel_new(capacity, message, &ends[0], &ends[1], source);
         XrtManagedStatus stored = rbc_value_store_owner(activation, result->first_owner, XRT_MANAGED_OK, ends[0]);
         if (stored == XRT_MANAGED_OK) stored = rbc_value_store_owner(activation, result->first_owner + 1, XRT_MANAGED_OK, ends[1]);
         else xrt_managed_drop(ends[1]);
@@ -2393,10 +2398,10 @@ static XrtManagedStatus rbc_value_stream_source(RbcValueActivation *activation, 
     return status;
 }
 /* The runtime starts the pumps; the sources stay borrowed by this frame. */
-static XrtManagedStatus rbc_value_stream(XrRbcStack *stack, RbcValueActivation *activation, XrRbcValueAccess access,
-    uint32_t source) {
-    XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations,
-        rbc_value_home(activation->code, access.result)->first_owner);
+static XrtManagedStatus rbc_value_stream(const XrRbcModule *module, XrRbcStack *stack, RbcValueActivation *activation,
+    XrRbcValueAccess access, uint32_t source) {
+    const XrLirValueHome *result = rbc_value_home(activation->code, access.result);
+    XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations, result->first_owner);
     XR_CHECK(home, "a stream receiver lands in a frame home");
     XrtManagedHeader *made;
     if (access.operation == XR_RBC_VALUE_CHANNEL_PRODUCE) {
@@ -2405,7 +2410,11 @@ static XrtManagedStatus rbc_value_stream(XrRbcStack *stack, RbcValueActivation *
         XrtManagedHeader *iterator = NULL;
         XrtManagedStatus status = rbc_value_stream_source(activation, access.other, &iterator);
         if (status != XRT_MANAGED_OK) return status;
-        made = xrt_native_channel_produce_i64(capacity, iterator, source);
+        XrtValueKind message;
+        const XrtValuePlan *plan = NULL;
+        status = rbc_channel_messages(module, stack, activation->image, result->type, &message, &plan);
+        if (status != XRT_MANAGED_OK) return status;
+        made = xrt_channel_produce(capacity, iterator, message, plan, source);
     } else {
         XrtManagedHeader *receivers[XRT_STREAM_SOURCES];
         if (!access.count || access.count > XRT_STREAM_SOURCES) return XRT_MANAGED_ARGUMENT;
@@ -2414,7 +2423,7 @@ static XrtManagedStatus rbc_value_stream(XrRbcStack *stack, RbcValueActivation *
             XrtManagedStatus status = rbc_value_stream_source(activation, values[p], &receivers[p]);
             if (status != XRT_MANAGED_OK) return status;
         }
-        made = xrt_native_channel_merge_i64(receivers, access.count, source);
+        made = xrt_native_channel_merge(receivers, access.count, source);
     }
     if (xrt_exec_current()->status == XRT_STATUS_OK) xrt_managed_home_store(home, made);
     return XRT_MANAGED_OK;

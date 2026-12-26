@@ -1,0 +1,2 @@
+--> 11:1 E0358
+the generator argument `source` must be Sendable

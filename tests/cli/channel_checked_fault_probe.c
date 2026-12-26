@@ -53,9 +53,12 @@ static void observe_construct(int64_t capacity, XrtValueKind element, XrtManaged
         return;
     }
     CHECK(fault_site == ALLOCATION);
-    const XrtChannelTypes *types = NULL;
-    XrtValuePlan *plan = NULL;
-    CHECK(xrt_native_values_channel_i64(xrt_value_root_active(), &types, &plan) == XRT_MANAGED_OK);
+    /* A first channel leaves the types and the plan that the next one reuses. */
+    XrtManagedHeader *warm[2] = {0};
+    CHECK(xrt_native_values_channel_new(xrt_value_root_active(), element, NULL, capacity, origin, &warm[0], &warm[1]) ==
+        XRT_MANAGED_OK);
+    xrt_managed_drop(warm[0]);
+    xrt_managed_drop(warm[1]);
     XrtBillingOwner *billing = active_billing();
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 1);

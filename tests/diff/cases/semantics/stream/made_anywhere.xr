@@ -1,0 +1,111 @@
+// A stream is made wherever a value may be: in a function that has cleanups or
+// catches errors, as the result of a function, as a field, and as the result
+// of a function value, whose type follows from the generator.
+
+enum Fault { Low }
+
+struct Part {
+    text: string
+}
+
+fn words(n: i64) -> Iterator<string> {
+    for (i in 0..n) {
+        yield "w${i}"
+    }
+}
+
+fn repeated<T: Copyable & Sendable>(value: move T, n: i64) -> Iterator<T> {
+    for (_ in 0..n) {
+        yield copy value
+    }
+}
+
+fn risky(n: i64) throws(Fault) -> i64 {
+    if (n > 2) {
+        throw Fault.Low
+    }
+    return n
+}
+
+fn cleaned() {
+    defer {
+        print("cleaned")
+    }
+    for (w in produce(0, words(2))) {
+        print(w)
+    }
+}
+
+fn caught(n: i64) {
+    try {
+        for (w in produce(risky(n), words(risky(n)))) {
+            print(w)
+        }
+    } catch (e) {
+        print("caught")
+    }
+}
+
+fn generic<T: Copyable & Sendable>(value: T) -> Array<T> {
+    var all: Array<T> = []
+    for (v in produce(1, repeated(copy value, 2))) {
+        all.push(move v)
+    }
+    return all
+}
+
+fn returned() -> Receiver<Part> {
+    return produce(1, repeated(Part{ text: "returned" }, 2))
+}
+
+fn optional(n: i64) -> Receiver<string>? {
+    return n > 0 ? produce(1, words(n)) : null
+}
+
+class Holder {
+    source: Receiver<Part>
+
+    init() {
+        this.source = produce(2, repeated(Part{ text: "field" }, 1))
+    }
+}
+
+print("-- beside cleanups and errors")
+cleaned()
+caught(2)
+caught(3)
+
+print("-- in a generic function")
+print(generic("g"), generic(4), len(generic(Part{ text: "p" })))
+
+print("-- as a value")
+for (p in returned()) {
+    print(p.text)
+}
+const some = optional(1)
+if (some != null) {
+    for (w in some) {
+        print(w)
+    }
+}
+print(optional(0) == null)
+const holder = Holder()
+for (p in holder.source) {
+    print(p.text)
+}
+
+print("-- from a function value")
+const stream = (n: i64) => produce(0, words(n))
+const joined = (n: i64) => merge([stream(n), produce(1, words(n))])
+const again = (source: Receiver<string>) => merge([source])
+for (w in stream(1)) {
+    print(w)
+}
+var length = 0
+for (w in joined(3)) {
+    length += len(w)
+}
+print(length)
+for (w in again(stream(2))) {
+    print(w)
+}

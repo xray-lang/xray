@@ -1,0 +1,6 @@
+// merge joins receivers, not the generators that a produce would run.
+fn words() -> Iterator<string> { yield "w" }
+
+for (x in merge([words()])) {
+    print(x)
+}

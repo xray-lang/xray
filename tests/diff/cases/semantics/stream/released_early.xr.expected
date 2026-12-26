@@ -1,0 +1,18 @@
+-- a loop that stops
+p1
+cleanups 25
+-- unread elements
+cleanups 40
+cleanups 40
+-- a second receiver
+0 1
+cleanups 0
+2
+-- nothing read
+each cleanup ran
+-- a consumer that is cancelled
+cancelled
+cleanups 1
+-- merged
+10
+cleanups 2

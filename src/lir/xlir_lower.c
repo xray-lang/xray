@@ -4110,7 +4110,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         for (uint32_t a = 0; good && a < count; ++a) good = lower_value(f, inputs[a], &args[a]);
         XrLirInstruction stream = {.op=produce ? XR_LIR_CHANNEL_PRODUCE : XR_LIR_CHANNEL_MERGE,
             .type=lower_type(c, op->type), .operands=args, .operand_count=count, .source=lower_source(c)};
-        if (good && stream.type != XR_LIR_RECEIVER_I64) good = lower_unsupported(c, "stream element type");
+        if (good && !xr_lir_channel_element(c->module, stream.type, false)) good = lower_unsupported(c, "stream element type");
         if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &stream,
             &f->values[f->source->parameter_count + i]));
         xr_free(args);

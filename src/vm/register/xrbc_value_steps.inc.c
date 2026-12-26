@@ -638,7 +638,7 @@ RBC_VALUE_STEP(channel_select) {
     return rbc_value_channel_done(stack, rbc_channel_select(module, stack, activation, *access, source), pc, source);
 }
 RBC_VALUE_STEP(stream) {
-    return rbc_value_step_settled(stack, rbc_value_stream(stack, activation, *access, source), pc, source);
+    return rbc_value_step_settled(stack, rbc_value_stream(module, stack, activation, *access, source), pc, source);
 }
 RBC_VALUE_STEP(iterator) {
     return rbc_value_step_done(stack, rbc_value_iterator(stack, activation, *access, source), pc, source);

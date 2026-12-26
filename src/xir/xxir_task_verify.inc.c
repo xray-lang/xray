@@ -27,6 +27,17 @@ static XrXirStatus task_go_shape(const XrXirModule *module, const XrXirInstructi
     return XR_XIR_OK;
 }
 
+/* What a call hands to a body that runs on a task of its own. */
+XR_FUNC XrXirStatus xir_compile_task_arguments_verified(const XrXirCompileContext *remaining,
+    const XrXirModule *module, uint32_t callee) {
+    const XrXirFunction *function = &module->functions[callee];
+    const XrXirProofContext proof = {module, {XR_XIR_CONTEXT_FUNCTION, callee, 0}};
+    XrXirStatus status = XR_XIR_OK;
+    for (uint32_t p = 0; status == XR_XIR_OK && p < function->parameter_count; ++p)
+        status = xr_xir_compile_type_markers_prove(remaining, &proof, function->parameters[p],
+            XR_XIR_CONSTRAINT_SENDABLE);
+    return status;
+}
 /* The physical GO role and exact call shape precede numeric collection.
  * Transfer permissions follow the lifetime verdict and still use the original
  * declaration's constraints, independently of concrete caller arguments. */
@@ -40,12 +51,7 @@ XR_FUNC XrXirStatus xir_compile_task_transfer_verified(const XrXirCompileContext
         XR_XIR_CONSTRAINT_SENDABLE);
     if (status==XR_XIR_OK) status=xr_xir_compile_type_markers_prove(remaining,&proof,function->error_type,
         XR_XIR_CONSTRAINT_ERROR | XR_XIR_CONSTRAINT_SENDABLE);
-    for (uint32_t p = 0; transfer && status == XR_XIR_OK && p < function->parameter_count; ++p) {
-
-        status = xr_xir_compile_type_markers_prove(remaining, &proof, function->parameters[p],
-            XR_XIR_CONSTRAINT_SENDABLE);
-    }
-    return status;
+    return transfer && status == XR_XIR_OK ? xir_compile_task_arguments_verified(remaining, module, callee) : status;
 }
 static XrXirType task_await_result(const XrXirModule *module, const XrXirFunction *function,
     const XrXirInstruction *op) {

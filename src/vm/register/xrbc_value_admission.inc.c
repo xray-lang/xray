@@ -329,26 +329,42 @@ static bool rbc_task_spawn_handles_valid(const XrRbcModule *module, const XrRbcV
         rbc_value_scalar(caller, function, a.result, rbc_scalar_task_kind(worker));
 }
 
+/* What the channel of the endpoint in row TYPE carries: the kind of a counted
+ * reference, or I64 for the word of any scalar. */
+static XrtValueKind rbc_channel_message(const XrtValueImage *image, uint32_t type) {
+    const XrtValueImageType *row = &image->types[type - 1];
+    if (row->kind != XRT_VALUE_SENDER && row->kind != XRT_VALUE_RECEIVER) return xrt_value_channel_message(row->kind);
+    return row->element ? image->types[row->element - 1].kind : XRT_VALUE_KIND_COUNT;
+}
+/* Whether a value of row TYPE is a message of the channel whose end ENDPOINT is. */
+static bool rbc_channel_carries(const XrtValueImage *image, uint32_t endpoint, uint32_t type) {
+    const XrtValueKind message = rbc_channel_message(image, endpoint), kind = rbc_image_value_kind(image, type);
+    const XrtValueImageType *end = &image->types[endpoint - 1];
+    const bool named = end->kind == XRT_VALUE_SENDER || end->kind == XRT_VALUE_RECEIVER;
+    XrRbcRegisterKind word;
+    if (message == XRT_VALUE_I64) return rbc_state_register_kind(kind, &word) && word == XR_RBC_BITS && kind != XRT_VALUE_UNIT;
+    return kind == message && (!named || type == end->element);
+}
 /* A stream's sources are borrowed: produce's Iterator after its capacity,
  * merge's receivers in the argument span. The Receiver is result's own. */
 static bool rbc_stream_valid(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, XrRbcValueAccess a) {
     if (!xr_rbc_module_code_owner(module) || a.index || a.window ||
-        rbc_value_kind(module, code, a.result) != XRT_VALUE_RECEIVER_I64 || !rbc_value_inline(module, code, a.result, true))
+        !xrt_value_kind_is_receiver(rbc_value_kind(module, code, a.result)) || !rbc_value_inline(module, code, a.result, true))
         return false;
+    const uint32_t stream = rbc_value_home(code, a.result)->type;
     if (a.operation == XR_RBC_VALUE_CHANNEL_PRODUCE) {
         const XrtValueImage *image = xr_rbc_module_value_image(module);
         const XrLirValueHome *iterator = rbc_value_home(code, a.other);
         const XrtValueImageType *row = iterator ? rbc_iterator_row(image, iterator->type) : NULL;
         return !a.first && !a.count && rbc_value_scalar(code, function, a.source, XR_RBC_BITS) && row && !row->key &&
-            rbc_image_value_kind(image, row->element) == XRT_VALUE_I64 && rbc_value_inline(module, code, a.other, false);
+            rbc_channel_carries(image, stream, row->element) && rbc_value_inline(module, code, a.other, false);
     }
     if (a.source || a.other || !a.count || a.count > XRT_STREAM_SOURCES || !code->arguments || a.first > code->argument_count ||
         a.count > code->argument_count - a.first) return false;
     const uint32_t *args = rbc_value_arguments(code, a);
     for (uint32_t p = 0; p < a.count; ++p)
-        if (rbc_value_kind(module, code, args[p]) != XRT_VALUE_RECEIVER_I64 || !rbc_value_inline(module, code, args[p], false))
-            return false;
+        if (!rbc_value_inline(module, code, args[p], false) || rbc_value_home(code, args[p])->type != stream) return false;
     return true;
 }
 /* Each formal receives a header of its own, a Task owner or complete scalar bits. */
@@ -557,23 +573,11 @@ static const XrtValueImageType *rbc_select_tuple(const XrtValueImage *image, uin
 static bool rbc_select_field_fits(const XrtValueImageType *row, const XrtValueImageSlot *field, size_t size) {
     return field->offset <= row->size && size <= row->size - field->offset;
 }
-/* What the channel of the endpoint in row TYPE carries: the kind of a counted
- * reference, or I64 for the word of any scalar. */
-static XrtValueKind rbc_channel_message(const XrtValueImage *image, uint32_t type) {
-    const XrtValueImageType *row = &image->types[type - 1];
-    if (row->kind != XRT_VALUE_SENDER && row->kind != XRT_VALUE_RECEIVER) return xrt_value_channel_message(row->kind);
-    return row->element ? image->types[row->element - 1].kind : XRT_VALUE_KIND_COUNT;
-}
 /* Whether FIELD of ROW holds a message of the channel whose end ENDPOINT is. */
 static bool rbc_select_message_fits(const XrtValueImage *image, const XrtValueImageType *row,
     const XrtValueImageSlot *field, uint32_t endpoint) {
-    const XrtValueKind message = rbc_channel_message(image, endpoint), kind = rbc_image_value_kind(image, field->type);
-    const XrtValueImageType *end = &image->types[endpoint - 1];
-    const bool named = end->kind == XRT_VALUE_SENDER || end->kind == XRT_VALUE_RECEIVER;
-    XrRbcRegisterKind word;
-    if (message == XRT_VALUE_I64 ? !rbc_state_register_kind(kind, &word) || word != XR_RBC_BITS || kind == XRT_VALUE_UNIT :
-        kind != message || (named && field->type != end->element)) return false;
-    return rbc_select_field_fits(row, field, image->types[field->type - 1].size);
+    return rbc_channel_carries(image, endpoint, field->type) &&
+        rbc_select_field_fits(row, field, image->types[field->type - 1].size);
 }
 static bool rbc_select_arm_kind(const XrtValueImage *image, uint32_t id, XrtChannelI64ArmKind *kind, uint32_t *endpoint) {
     const XrtValueKind type = rbc_image_value_kind(image, id);

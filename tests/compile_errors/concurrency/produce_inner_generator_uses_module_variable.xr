@@ -1,0 +1,20 @@
+// A generator that pulls from another one runs its body, and needs what that
+// body needs.
+var total = 0
+
+fn counting(n: i64) -> Iterator<string> {
+    total += n
+    yield "counted"
+}
+
+fn around(n: i64) -> Iterator<string> {
+    for (s in counting(n)) {
+        yield s
+    }
+}
+
+fn run() {
+    const words = produce(1, around(1))
+}
+
+run()

@@ -1028,17 +1028,20 @@ static bool lir_generator_instruction(const XrLirModule *m, const XrLirFunctionD
 }
 
 /* A stream's sources: an Iterator after the capacity for produce, at least
- * one receiver for merge. Both make a Receiver<i64>. */
+ * one receiver for merge. A stream carries what its sources hand over. */
 static bool lir_stream_instruction(const XrLirModule *m, const XrLirFunctionData *f, const XrLirInstructionView *v) {
     XrLirTypeView shape;
-    if (v->type != XR_LIR_RECEIVER_I64) return false;
-    if (v->op == XR_LIR_CHANNEL_PRODUCE)
-        return v->operand_count == 2 && f->values[v->operands[0] - 1].type == XR_LIR_I64 &&
-            xr_lir_iterator_view(m, f->values[v->operands[1] - 1].type, &shape) && shape.element == XR_LIR_I64 &&
-            !shape.count;
+    const XrLirType message = xr_lir_channel_element(m, v->type, false);
+    if (!message) return false;
+    if (v->op == XR_LIR_CHANNEL_PRODUCE) {
+        if (v->operand_count != 2 || f->values[v->operands[0] - 1].type != XR_LIR_I64) return false;
+        const XrLirType iterator = f->values[v->operands[1] - 1].type;
+        return xr_lir_iterator_view(m, iterator, &shape) && !shape.count && shape.element == message &&
+            xr_lir_iterator_array_element(m, iterator) == xr_lir_channel_array_element(m, v->type);
+    }
     if (!v->operand_count || v->operand_count > XR_LIR_STREAM_SOURCES) return false;
     for (uint32_t a = 0; a < v->operand_count; ++a)
-        if (f->values[v->operands[a] - 1].type != XR_LIR_RECEIVER_I64) return false;
+        if (f->values[v->operands[a] - 1].type != v->type) return false;
     return true;
 }
 

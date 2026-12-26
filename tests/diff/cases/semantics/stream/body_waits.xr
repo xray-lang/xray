@@ -1,0 +1,126 @@
+// The body of a generator under produce runs on a task of its own, so it may
+// wait for time, for tasks and for channels, while its consumer does other
+// work or waits as well. Its cleanups have run when the stream ends.
+
+import time
+
+struct Reading {
+    at: i64
+    text: string
+}
+
+enum Event {
+    Tick { n: i64 },
+    Note { text: string },
+    Last,
+}
+
+fn paced(n: i64, done: Atomic<i64>) -> Iterator<Reading> {
+    defer {
+        done.add(1)
+    }
+    for (i in 0..n) {
+        time.sleep(2)
+        yield Reading{ at: i, text: "r${i}" }
+    }
+}
+
+fn square(n: i64) -> string {
+    Task.yieldNow()
+    return "${n * n}"
+}
+
+fn awaited(n: i64, done: Atomic<i64>) -> Iterator<string> {
+    defer {
+        done.add(1)
+    }
+    for (i in 0..n) {
+        const t = go square(i)
+        yield await t
+        Task.yieldNow()
+    }
+}
+
+// A generator that reads one stream and hands out another.
+fn labelled(source: Receiver<Reading>, name: string, done: Atomic<i64>) -> Iterator<(string, Reading)> {
+    defer {
+        done.add(10)
+    }
+    for (r in source) {
+        yield ("${name}${r.at}", r)
+    }
+}
+
+fn events(source: Receiver<(string, Reading)>) -> Iterator<Event> {
+    for ((name, r) in source) {
+        yield Event.Tick { n: r.at }
+        yield Event.Note { text: "${name} ${r.text}" }
+    }
+    yield Event.Last
+}
+
+fn describe(e: Event) -> string {
+    return match (e) {
+        Event.Tick { n } => "tick ${n}",
+        Event.Note { text } => text,
+        Event.Last => "last",
+    }
+}
+
+const done = Atomic<i64>(0)
+
+print("-- time")
+for (r in produce(0, paced(3, done))) {
+    print(r.at, r.text)
+}
+print("cleanups", done.load())
+
+print("-- a task")
+const squares = produce(4, awaited(4, done))
+time.sleep(5)
+for (s in squares) {
+    print(s)
+}
+print("cleanups", done.load())
+
+print("-- one stream after another")
+for (e in produce(1, events(produce(0, labelled(produce(2, paced(2, done)), "n", done))))) {
+    print(describe(e))
+}
+print("cleanups", done.load())
+
+print("-- a consumer that is a task")
+fn collect(source: Receiver<Reading>) -> Array<string> {
+    var all: Array<string> = []
+    for (r in source) {
+        all.push(r.text)
+        time.sleep(1)
+    }
+    return all
+}
+const reader = go collect(produce(1, paced(4, done)))
+print(await reader, done.load())
+
+print("-- given up while it waits")
+fn asleep(done: Atomic<i64>) -> Iterator<Reading> {
+    defer {
+        done.add(1)
+    }
+    yield Reading{ at: 0, text: "only" }
+    while (true) {
+        time.sleep(1)
+        yield Reading{ at: 1, text: "more" }
+    }
+}
+fn first(done: Atomic<i64>) -> string {
+    for (r in produce(0, asleep(done))) {
+        return r.text
+    }
+    return "none"
+}
+print(first(done))
+while (done.load() < 15) {
+    time.sleep(1)
+}
+time.sleep(5)
+print("cleanups", done.load())
