@@ -1,5 +1,5 @@
 // Guard: the legacy `parseDetailed(): Json` surface was removed in favour of
-// `parseReport(): XmlParseReport`.
+// `parseReport(): xml.Report`.
 import xml
 
 var report = xml.parseDetailed("<ok/>")

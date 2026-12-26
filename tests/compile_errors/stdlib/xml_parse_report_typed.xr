@@ -1,4 +1,4 @@
-// Guard: parseReport returns a typed `XmlParseReport`, not a JSON.Value bag.
+// Guard: parseReport returns a typed `xml.Report`, not a JSON.Value bag.
 import xml
 
 var legacy: JSON.Value = xml.parseReport("<ok/>")

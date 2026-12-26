@@ -1,52 +1,62 @@
 import xml
-import { XmlNode, XmlName, XmlAttribute, XmlError } from xml
+import { Attribute, Node, XmlError } from xml
 
-fn nodeKind(node: XmlNode) -> string {
+fn nodeKind(node: Node) -> string {
     return match (node) {
-        XmlNode.Document { children: kids }              => "document",
-        XmlNode.Element { name, attributes: attrs, children: kids }  => "element",
-        XmlNode.Text { content: s }                     => "text",
-        XmlNode.Comment { content: s }                  => "comment",
-        XmlNode.CData { content: s }                    => "cdata",
-        XmlNode.ProcessingInstruction { target: t, data: d } => "pi",
+        Node.Document { children: kids }              => "document",
+        Node.Element { name, attributes: attrs, children: kids }  => "element",
+        Node.Text { content: s }                     => "text",
+        Node.Comment { content: s }                  => "comment",
+        Node.CData { content: s }                    => "cdata",
+        Node.ProcessingInstruction { target: t, data: d } => "pi",
+    }
+}
+
+// The content of a text, a comment or a CDATA section.
+fn content(node: Node) -> string? {
+    return match (node) {
+        Node.Text { content } => content,
+        Node.Comment { content } => content,
+        Node.CData { content } => content,
+        _ => null,
     }
 }
 
 var doc = xml.parse("<?xml version=\"1.0\"?><root xmlns=\"urn:x\" id=\"7\"><item>A&amp;B</item><![CDATA[<raw>]]></root>")
-print(xml.tag(doc) ?? "")
-print(xml.attr(doc, "id") ?? "")
-print(xml.namespace(doc, "") ?? "")
-var kids = xml.children(doc)
+print(doc.tag() ?? "")
+print(doc.attr("id") ?? "")
+print(doc.namespace("") ?? "")
+var kids = doc.children()
 print(len(kids))
-print(xml.textContent(kids[0]))
+print(kids[0].text())
 print(nodeKind(kids[1]))
-print(xml.nodeText(kids[1]) ?? "")
+print(content(kids[1]) ?? "")
 
 var cdataAsText = xml.parse("<root><![CDATA[plain]]></root>",
     preserveWhitespace: false, preserveComments: false, preserveCData: false, validateEntities: true)
-print(nodeKind(xml.children(cdataAsText)[0]))
-print(xml.textContent(cdataAsText))
+print(nodeKind(cdataAsText.children()[0]))
+print(cdataAsText.text())
 
 var comments = xml.parse("<root><!-- keep --><leaf/></root>",
     preserveWhitespace: false, preserveComments: true, preserveCData: true, validateEntities: true)
-print(len(xml.children(comments)))
-print(nodeKind(xml.children(comments)[0]))
+print(len(comments.children()))
+print(nodeKind(comments.children()[0]))
 
 var report = xml.parseReport("<ok/>")
-if (report.doc != null) {
-    print(xml.tag(report.doc!) ?? "")
+if (report.value != null) {
+    print(report.value!.tag() ?? "")
 }
 print(len(report.diagnostics))
 
-var made = xml.element("entry", [XmlAttribute(XmlName("", "id"), "42")], [xml.text("body")])
-print(xml.tag(made) ?? "")
-print(xml.attr(made, "id") ?? "")
-print(xml.textContent(made))
-print(xml.qualifiedName(made)!.qualified())
+var made = Node.element("entry", [Attribute("id", "42")], [Node.Text { content: "body" }])
+print(made.tag() ?? "")
+print(made.attr("id") ?? "")
+print(made.text())
+print(made.qualifiedName()!.toString())
 
-var textNode = xml.text("<hello>&")
+var textNode = Node.Text { content: "<hello>&" }
 print(nodeKind(textNode))
-print(xml.nodeText(textNode) ?? "")
+print(content(textNode) ?? "")
 
 var round = xml.stringify(xml.parse("<msg>Hello&lt;World</msg>"),
     indent: 0, declaration: false, encoding: "UTF-8")

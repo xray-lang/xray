@@ -1,0 +1,105 @@
+// What the methods of a node give for each kind of node, how deep a text may
+// nest, and which nodes make a document.
+import xml
+import { Attribute, Name, Node, Problem, XmlError } from xml
+
+fn orNone(text: string?) -> string { return text ?? "none" }
+
+fn describe(label: string, node: Node) {
+    const name = node.qualifiedName()
+    print("${label}: tag ${orNone(node.tag())}, name ${name == null ? "none" : name!.toString()}, " +
+        "id ${orNone(node.attr("id"))}, ${len(node.attributes())} attributes, ${len(node.children())} children, " +
+        "text '${node.text()}'")
+}
+
+const source = "<s:svg xmlns='urn:main' xmlns:s='urn:s' id='7' s:id='8'>one <b>two<![CDATA[ <3>]]><i> four</i></b>" +
+    "<!-- five --><empty/></s:svg>"
+const root = try! xml.parse(source, preserveComments: true)
+describe("root", root)
+for (child in root.children()) { describe("child", child) }
+describe("document", Node.document([Node.Comment { content: "c" }, root]))
+describe("instruction", Node.ProcessingInstruction { target: "php", data: "echo" })
+describe("empty document", Node.document())
+
+// A prefix is part of the name that attr takes. namespace asks this element only.
+for (key in ["id", "s:id", "xmlns", "xmlns:s", "svg"]) { print("${key} = ${orNone(root.attr(key))}") }
+for (prefix in ["", "s", "id", "b"]) { print("namespace '${prefix}' = ${orNone(root.namespace(prefix))}") }
+print(orNone(root.children()[1].namespace("s")))
+for (attribute in root.attributes()) {
+    print("'${attribute.name.prefix}' '${attribute.name.local}' ${attribute.name.toString()} = ${attribute.value}")
+}
+
+// A name is split at its first colon, if something stands before and after it.
+for (text in ["a", "a:b", "a:b:c", ":a", "a:", ""]) {
+    const name = Attribute(text, "").name
+    print("${text} is '${name.prefix}' and '${name.local}', ${name.toString() == text}")
+}
+
+// What children and attributes give is a copy, and element keeps a copy.
+var kids = root.children()
+kids.push(Node.Text { content: "more" })
+const parent = Node.element("p", attributes: [Attribute("a", "1")], children: kids)
+kids.push(Node.Text { content: "again" })
+print("${len(root.children())} ${len(parent.children())} ${len(kids)}")
+const direct = Node.Element { name: Name("s", "q"), attributes: [], children: [Node.Text { content: "x" }] }
+print(try! xml.stringify(Node.element("p", children: [direct, direct]), declaration: false))
+
+fn problemName(problem: Problem) -> string { return problem.name }
+
+fn read(text: string, maxDepth: i64) -> string {
+    const report = xml.parseReport(text, maxDepth: maxDepth)
+    try {
+        return "read ${orNone(xml.parse(text, maxDepth: maxDepth).tag())}, ${len(report.diagnostics)} mistakes"
+    } catch (e: XmlError) {
+        match (e) {
+            XmlError.At { problem, line, column, message } => {
+                const first = report.diagnostics[0]
+                const same = first.problem == problem && first.line == line && first.column == column &&
+                    first.message == message
+                return "${problemName(problem)} ${line}:${column}, the same in the report: ${same}, left " +
+                    (report.value == null ? "nothing" : orNone(report.value!.tag()))
+            },
+        }
+    }
+}
+
+fn nested(levels: i64, inner: string = "") -> string { return "<r>".repeat(levels) + inner + "</r>".repeat(levels) }
+
+print(read(nested(128), 128))
+print(read(nested(129), 128))
+print(read(nested(256), 1000))
+print(read(nested(257), 1000))
+print(read(nested(2), 2))
+print(read(nested(2, "\n<x/>"), 2))
+print(read(nested(1), 0))
+print(read(nested(1), -5))
+print(read("\n\n  text", 128))
+print(read("<a>\n<b></a>", 128))
+print(read("<a>&none;</a>", 128))
+
+fn write(node: Node, declaration: bool = true, indent: i64 = 0) {
+    try {
+        print(xml.stringify(node, declaration: declaration, indent: indent))
+    } catch (e: XmlError) {
+        print(match (e) { XmlError.At { problem, line, column, message } => "${problemName(problem)} ${line}:${column} ${message}" })
+    }
+}
+
+// A document has one element, and no text beside it.
+const leaf = Node.element("a")
+const note = Node.Comment { content: "n" }
+write(Node.document([note, Node.ProcessingInstruction { target: "p", data: "d" }, leaf, note]), indent: 2)
+write(Node.document([Node.Text { content: "\n" }, leaf, Node.Text { content: " \t" }]))
+write(Node.document([leaf, leaf]))
+write(Node.document([note]))
+write(Node.document())
+write(Node.document([leaf, Node.Text { content: "x" }]), declaration: false)
+write(Node.document([leaf, Node.CData { content: " " }]))
+write(Node.element("b", children: [Node.document([leaf])]))
+write(Node.document([Node.document([leaf]), leaf]))
+
+// Without a declaration a node can be written alone.
+write(note)
+write(note, declaration: false)
+write(Node.Text { content: "a < b" })
+write(Node.Text { content: "a < b" }, declaration: false)

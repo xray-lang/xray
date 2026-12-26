@@ -740,6 +740,77 @@ static void mistake_before_statement(void) {
     puts("mistake in front of a statement: reported once, parsing goes on PASS");
 }
 
+static unsigned mistakes_of(const char *text, int max_errors) {
+    const XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_FINITE, 1u << 20, true};
+    reset();
+    XrCompileResources *resources = NULL;
+    XrCompilerSession *session = NULL;
+    AstNode *out = NULL;
+    OK(xr_compile_resources_new(&limits, &resources));
+    CHECK(xr_compile_session_new(resources, &session) == XR_COMPILE_RESOURCE_OK);
+    TriviaDiagnostics capture = {0};
+    XrParseDiagnostics diagnostics = {trivia_diagnostic, &capture, max_errors};
+    CHECK(xr_compile_parse_with_trivia(session, text, "member.xr", &diagnostics, &out) == XR_PARSE_SYNTAX);
+    CHECK(!out);
+    xr_compile_session_free(session);
+    xr_compile_resources_release(resources);
+    CHECK(!physical_live);
+    return capture.count;
+}
+
+/* A member rejected at its first token must not be read again and again, whatever
+ * token stands before it. The second mistake shows that parsing goes on. */
+static void rejected_member(void) {
+    static const char *const kinds[] = {"class", "struct"};
+    static const char *const before[] = {
+        "", "    f() { }\n", "    x: i64 = one()\n", "    x: Array<i64> = [1]\n", "    x: i64;\n",
+    };
+    static const struct { const char *text; unsigned mistakes; } after[] = {
+        {"    unsafe", 1},
+        {"    unsafe\n", 1},
+        {"    unsafe }\n", 1},
+        {"    unsafe\n    fn g() { }\n}\n", 1},
+        {"    unsafe\n    g() { }\n}\nvar y = = 2\n", 2},
+        {"    unsafe\n    unsafe\n}\nvar y = = 2\n", 2},
+    };
+    char text[256];
+    for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k)
+        for (size_t b = 0; b < sizeof(before) / sizeof(before[0]); ++b)
+            for (size_t a = 0; a < sizeof(after) / sizeof(after[0]); ++a) {
+                snprintf(text, sizeof(text), "%s A {\n%s%s", kinds[k], before[b], after[a].text);
+                CHECK(mistakes_of(text, 20) == after[a].mistakes);
+            }
+    puts("member rejected at its first token: reported once, parsing goes on PASS");
+}
+
+/* Errors beyond the limit are left out, but recovery still has to skip their
+ * tokens. Members without end would use up the memory limit here. */
+static void mistakes_beyond_limit(void) {
+    static const char *const bodies[] = {
+        "x: i64 = one()\n    await", "x: i64 = 1 2 3", "as\n    x: i64", "f() { }\n    g() { }", "x: i64;\n    unsafe",
+    };
+    static const char *const kinds[] = {"class A", "struct A", "union A", "interface A", "interface", "enum A"};
+    char text[256];
+    for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k)
+        for (size_t b = 0; b < sizeof(bodies) / sizeof(bodies[0]); ++b) {
+            snprintf(text, sizeof(text), "%s {\n    = 1\n    %s\n}\nvar y = = 2\n", kinds[k], bodies[b]);
+            CHECK(mistakes_of(text, 1) == 1);
+        }
+    puts("mistakes beyond the error limit: left out, parsing ends PASS");
+}
+
+/* Parentheses are counted on the type that they enclose. A type that is
+ * rejected leaves nothing to count them on. */
+static void rejected_type_in_parentheses(void) {
+    static const char *const texts[] = {
+        "var x: ( {\n",        "var x: ({}) = 1\n",           "var x: (({x: i64}))? = 1\n",
+        "fn f() -> ( {\n}\n", "fn f(a: ({x: i64})) {\n}\n", "class A {\n    x: ({x: i64})\n}\n",
+    };
+    for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); ++i)
+        CHECK(mistakes_of(texts[i], 20) > 0);
+    puts("rejected type in parentheses: reported PASS");
+}
+
 #include "parser_resources_collections.h"
 
 int main(void) {
@@ -749,6 +820,9 @@ int main(void) {
     this_ref_positions();
     owning_trivia_diagnostics();
     mistake_before_statement();
+    rejected_member();
+    mistakes_beyond_limit();
+    rejected_type_in_parentheses();
     faults();
     recoverable_and_rollback();
     scopes();

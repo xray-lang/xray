@@ -586,6 +586,53 @@ TEST(invalid_loop_label_recovers_without_revisiting_tokens) {
     teardown();
 }
 
+static void member_counts(AstNode *type, int *fields, int *methods) {
+    const bool is_class = type->type == AST_CLASS_DECL;
+    OWNER_CHECK(is_class || type->type == AST_STRUCT_DECL);
+    *fields = is_class ? type->as.class_decl.field_count : type->as.struct_decl.field_count;
+    *methods = is_class ? type->as.class_decl.method_count : type->as.struct_decl.method_count;
+}
+
+TEST(rejected_member_keeps_the_members_around_it) {
+    // `unsafe` alone, as while typing, is rejected without being taken. Behind a
+    // member that ends in a closing brace the loop read it again forever.
+    static const struct {
+        const char *body;
+        int fields, methods, mistakes;
+    } cases[] = {
+        {"    f() { }\n    unsafe\n    fn g() { }\n}\n", 0, 2, 1},
+        {"    f() { }\n    unsafe\n    g() { }\n    x: i64\n}\n", 1, 2, 1},
+        {"    f() { }\n    unsafe\n    @deprecated\n    g() { }\n}\n", 0, 2, 1},
+        {"    x: i64 = one()\n    unsafe\n    g() { }\n}\n", 1, 1, 1},
+        {"    unsafe\n    g() { }\n}\n", 0, 1, 1},
+        {"    f() { }\n    unsafe g() { }\n    h() { }\n}\n", 0, 2, 1},
+        {"    f() { }\n    unsafe }\n", 0, 1, 1},
+        {"    f() { }\n    unsafe\n", 0, 1, 2},  // the closing brace is missing too
+        {"    f() { }\n    unsafe", 0, 1, 2},
+    };
+    static const char *const kinds[] = {"class", "struct"};
+    setup();
+    for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); k++) {
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            char source[256];
+            snprintf(source, sizeof(source), "%s A {\n%s", kinds[k], cases[i].body);
+            Parser parser;
+            DiagSink sink;
+            XrArena *arena = NULL;
+            int fields = 0, methods = 0;
+            AstNode *ast = parse_recoverable(source, &parser, &sink, 0, &arena);
+            ASSERT_EQ_INT(program_decl_count(ast), 1);
+            member_counts(ast->as.program.statements[0], &fields, &methods);
+            ASSERT_EQ_INT(fields, cases[i].fields);
+            ASSERT_EQ_INT(methods, cases[i].methods);
+            ASSERT_EQ_INT(sink.count, cases[i].mistakes);
+            ASSERT_TRUE(strstr(sink.records[0].message, "write an unsafe method as") != NULL);
+            release_arena(arena);
+        }
+    }
+    teardown();
+}
+
 TEST(misplaced_union_name_recovers_without_revisiting_tokens) {
     // `union` is a keyword, so this call starts a declaration. A body without
     // its closing brace used to diagnose the same token forever.
@@ -823,6 +870,7 @@ RUN_TEST(select_closed_missing_receiver_keeps_following_declaration);
 RUN_TEST(malformed_match_arrow_recovers_without_null_assignment_lhs);
 RUN_TEST(malformed_type_list_recovers_without_unbounded_growth);
 RUN_TEST(invalid_loop_label_recovers_without_revisiting_tokens);
+RUN_TEST(rejected_member_keeps_the_members_around_it);
 RUN_TEST(misplaced_union_name_recovers_without_revisiting_tokens);
 RUN_TEST(override_modifier_has_exact_declaration_scope);
 RUN_TEST(removed_oop_member_modifier_drops_invalid_member);

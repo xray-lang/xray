@@ -7922,9 +7922,9 @@ If you handle the upgrade yourself, pass any frame bytes already read as the fin
 
 | Module | Topic |
 |--|--|
-| `yaml` | YAML |
+| `yaml` | YAML, see §15.17 |
 | `toml` | TOML, see §15.16 |
-| `xml` | XML |
+| `xml` | XML, see §15.18 |
 | `csv` | CSV |
 | `base64` | Base64 encode / decode |
 | `encoding` | hex / UTF-8 and other generic encodings (Base64 lives in its own module) |
@@ -8096,6 +8096,38 @@ A document is a `yaml.Value`, whose variants are `Null`, `Boolean`, `Integer`, `
 `read`, `require`, `hasPath`, `write`, `remove` and `keys` are those of [§15.16](#1516-toml): a string selects a key of a mapping, and an integer an element of a sequence. Their error is `YamlPathError`. `T` is `bool`, `i64`, `f64`, `string`, `Array<u8>`, `Array<yaml.Value>` or `yaml.Value`, and the constraint is `yaml.Readable`. An `Array<u8>` is read from a `Binary` and from a sequence of integers from 0 to 255.
 
 `yaml.value(x)` makes a `yaml.Value` from a plain value: `bool`, a number except `u64`, `string`, `Array<u8>` (a `Binary`), `yaml.Value`, and an `Array` or a `Map<string, …>` of these. Its constraint is `yaml.Writable`. Null is `yaml.Value.Null`. `yaml.stringify(value, indent: 2)` writes one document. It throws a `YamlError` at line and column 0 when more than 256 levels nest, when a mapping has a repeated key or not one value for each key, when a tag has not exactly one value, and when a tag or the name of an anchor is not one word. The module reads and writes no files: write `yaml.parse(io.readFile(path))`.
+
+### 15.18 XML
+
+`xml.parse(text)` reads one document by XML 1.0 and gives its root element. It throws `XmlError.At { problem, line, column, message }` for its first mistake. Lines and columns count from 1, columns in characters. `xml.parseReport(text)` does not throw: the `value` of its `Report` is the root element without the mistakes, or null if there is none, and `diagnostics` holds every mistake with the fields of `XmlError.At`. Both take the same options:
+
+| Option | Default | Effect |
+|---|---|---|
+| `preserveWhitespace` | `false` | Keeps text of nothing but whitespace |
+| `preserveComments` | `false` | Keeps the comments in the root element |
+| `preserveCData` | `true` | Reads CDATA as `Node.CData`, and else as `Node.Text` |
+| `validateEntities` | `true` | An unknown entity is a mistake, and else stays in the text as it is |
+| `maxDepth` | `128` | How many elements may nest; more than 256 counts as 256 |
+
+Processing instructions and a DOCTYPE are only checked and leave nothing in the result. The entities that a DOCTYPE defines have no effect.
+
+A document consists of `xml.Node`, whose variants are `Document`, `Element`, `Text`, `Comment`, `CData` and `ProcessingInstruction`.
+
+| Method | Result |
+|---|---|
+| `tag()` | The name of an element without its prefix, and null for another node |
+| `qualifiedName()` | The name of an element as an `xml.Name`, which has the fields `prefix` and `local`; its `toString()` is the name as the document writes it. Null for another node |
+| `attr(name)` | The value of an attribute, or null. The name is the one the document writes, prefix included: `"id"` never finds `a:id` |
+| `attributes()` | Every attribute in the order of the document. An `xml.Attribute` has a `name` and a `value` |
+| `namespace(prefix)` | What this element binds with `xmlns:prefix`, or with `xmlns` for an empty prefix. Null if the element itself does not say; the elements around it are not asked |
+| `children()` | The nodes in an element or a document, and an empty array for another node |
+| `text()` | The text and the CDATA of this node and all nodes in it, one after the other |
+
+`children()` gives a copy. To walk through a large document without copies, take the `children` of a `Node.Element` with `match`.
+
+`xml.Node.element(name, attributes: [], children: [])` and `xml.Node.document(children)` make nodes that hold copies of what they are given. A name is the one a document writes, such as `"svg:rect"`, also in `xml.Attribute(name, value)`. Every other node is written as its variant.
+
+`xml.stringify(node, indent: 0, declaration: true, encoding: "UTF-8")` writes a node. With an `indent` above 0 each node has a line of its own, but the content of an element that holds text stays as it is. After a declaration the node has to be a document or an element; without one any node can be written alone. `encoding` only stands in the declaration and converts nothing. It throws an `XmlError` at line and column 0 when the result would not be XML: for a name that is none, two attributes of one name, a comment with `--`, an instruction with `?>`, a character that XML does not allow, more than 256 levels, and a document that has not exactly one root element or has text beside it. The module reads and writes no files: write `xml.parse(io.readFile(path))`.
 
 ---
 

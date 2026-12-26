@@ -504,12 +504,13 @@ bool xr_parser_check_value_arrow(Parser *parser) {
 // Whether to report an error at a token, or to leave it out as a consequence of
 // the one before.
 static bool parser_admits_error(Parser *parser, const Token *token) {
-    if (parser->panic_mode || (parser->max_errors > 0 && parser->error_count >= parser->max_errors))
+    if (parser->panic_mode)
         return false;
     // A left out error still panics: the loops over members and statements skip
     // tokens only then.
     parser->panic_mode = 1;
-    if (parser->one_error_each && parser->failed_line)
+    if ((parser->max_errors > 0 && parser->error_count >= parser->max_errors) ||
+        (parser->one_error_each && parser->failed_line))
         return false;
     parser->had_error = 1;
     parser->error_count++;

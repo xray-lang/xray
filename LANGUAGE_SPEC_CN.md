@@ -7872,9 +7872,9 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 | 模块 | 主题 |
 |--|--|
-| `yaml` | YAML |
+| `yaml` | YAML，见 §15.17 |
 | `toml` | TOML，见 §15.16 |
-| `xml` | XML |
+| `xml` | XML，见 §15.18 |
 | `csv` | CSV |
 | `base64` | Base64 编/解 |
 | `encoding` | hex / UTF-8 等通用编码（不含 Base64，base64 在自身模块） |
@@ -8046,6 +8046,38 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 `read`、`require`、`hasPath`、`write`、`remove` 和 `keys` 与 [§15.16](#1516-toml) 的相同，字符串选映射的键，整数选序列的元素，错误是 `YamlPathError`。`T` 是 `bool`、`i64`、`f64`、`string`、`Array<u8>`、`Array<yaml.Value>` 或 `yaml.Value`，对应的约束是 `yaml.Readable`。`Array<u8>` 读 `Binary`，也读 0 到 255 的整数序列。
 
 `yaml.value(x)` 从普通值得到 `yaml.Value`：`bool`、除 `u64` 外的数、`string`、`Array<u8>`（得到 `Binary`）、`yaml.Value`，以及它们的 `Array` 和 `Map<string, …>`，对应的约束是 `yaml.Writable`。空值写 `yaml.Value.Null`。`yaml.stringify(value, indent: 2)` 写出一份文档；嵌套超过 256 层，映射的键与值个数不同或有重复的键，标签不是恰好带一个值，标签或锚点名不是一个词时，抛 `YamlError`，行列都是 0。本模块不读写文件，写 `yaml.parse(io.readFile(path))`。
+
+### 15.18 XML
+
+`xml.parse(text)` 按 XML 1.0 读出一份文档，返回根元素，遇到第一处错误就抛 `XmlError.At { problem, line, column, message }`；行和列从 1 数，列按字符数。`xml.parseReport(text)` 不抛错：`Report` 的 `value` 是去掉错误后剩下的根元素，没有根元素时是 null，`diagnostics` 是全部错误，字段与 `XmlError.At` 相同。两个函数的选项相同：
+
+| 选项 | 默认 | 作用 |
+|---|---|---|
+| `preserveWhitespace` | `false` | 保留只有空白的文本 |
+| `preserveComments` | `false` | 保留根元素里的注释 |
+| `preserveCData` | `true` | CDATA 读成 `Node.CData`，否则读成 `Node.Text` |
+| `validateEntities` | `true` | 不认识的实体是错误，否则照原样留在文本里 |
+| `maxDepth` | `128` | 元素最多嵌套几层，超过 256 时按 256 |
+
+处理指令和 DOCTYPE 只检查写法，不出现在结果里；DOCTYPE 里定义的实体不起作用。
+
+文档由 `xml.Node` 组成，它的变体是 `Document`、`Element`、`Text`、`Comment`、`CData` 和 `ProcessingInstruction`。
+
+| 方法 | 结果 |
+|---|---|
+| `tag()` | 元素名，不含前缀；其余节点是 null |
+| `qualifiedName()` | 元素名，类型是 `xml.Name`，有 `prefix` 和 `local` 两个字段，`toString()` 是文档里的写法；其余节点是 null |
+| `attr(name)` | 属性值，没有是 null。`name` 按文档里的写法，含前缀：`"id"` 不会找到 `a:id` |
+| `attributes()` | 全部属性，按文档顺序。每个 `xml.Attribute` 有 `name` 和 `value` |
+| `namespace(prefix)` | 这个元素用 `xmlns:prefix` 绑定的地址，空串对应 `xmlns`；元素自己没写是 null，不查外层 |
+| `children()` | 元素或文档里的节点；其余节点为空数组 |
+| `text()` | 这个节点和里面所有节点的文本与 CDATA，依次相连 |
+
+`children()` 给出副本。遍历很大的文档时用 `match` 取 `Node.Element` 的 `children`，不复制。
+
+`xml.Node.element(name, attributes: [], children: [])` 和 `xml.Node.document(children)` 创建节点，收下的是副本；名字按文档里的写法，如 `"svg:rect"`，`xml.Attribute(name, value)` 相同。其余节点直接写变体。
+
+`xml.stringify(node, indent: 0, declaration: true, encoding: "UTF-8")` 写出一个节点。`indent` 大于 0 时每个节点占一行，含文本的元素内部不变。有声明时，节点必须是文档或元素；没有声明时可以单独写任何节点。`encoding` 只写进声明，不转换文本。写不出合法的 XML 时抛 `XmlError`，行列都是 0：名字不合法，同名属性，注释含 `--`，处理指令含 `?>`，XML 不允许的字符，嵌套超过 256 层，文档不是恰好有一个根元素或在根元素外有文本。本模块不读写文件，写 `xml.parse(io.readFile(path))`。
 
 ---
 
