@@ -145,9 +145,12 @@ static void parser_leave_failed(Parser *parser, const Parser *begin) {
     *parser = *begin;
     parser->error_count = errors;
     parser->had_error = parser->panic_mode = 1;
-    while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_EOF) &&
-           (parser->current.line <= line || !starts_top_level(&parser->current)))
+    /* An error can lie in front of the statement. Leave its first token anyway,
+     * or the same statement would be read again without end. */
+    do {
         xr_parser_advance(parser);
+    } while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_EOF) &&
+             (parser->current.line <= line || !starts_top_level(&parser->current)));
     parser->panic_mode = 0;
 }
 
@@ -174,6 +177,8 @@ static AstNode *parse_body(Parser *parser, bool expression) {
             xr_parser_synchronize(parser);
             if (!xr_parser_healthy(parser) || xr_parser_check(parser, TK_EOF)) break;
         }
+        /* What was reported on the way to this statement is not its error. */
+        parser->failed_line = 0;
         const Parser begin = *parser;
         int line = parser->current.line;
         const char *start = parser->current.start;
