@@ -107,6 +107,13 @@ static bool lower_slice_dispatch_rows(Lower *c, XirModuleEffectExportView source
     }
     return true;
 }
+/* A helper that lowering makes reads its own arguments only. It writes to no
+ * storage and gives back a value of its own. */
+static void lower_slice_helper_row(const Lower *c, XrLirSliceFunctionFact *rows, XrLirFunction helper) {
+    if (!helper.id) return;
+    rows[helper.id] = (XrLirSliceFunctionFact){.function=helper.id,
+        .parameter_count=c->module->functions[helper.id - 1].parameter_count,.result_parameter=UINT32_MAX,.available=true};
+}
 static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView source) {
     if (source.function_count != c->source->function_count || source.slot_count != c->source->declarations->slot_count)
         return lower_unsupported(c,"Slice effects differ from the lowered Artifact");
@@ -185,12 +192,9 @@ static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView sour
             rows[row.function] = row;
         }
     }
-    for (uint32_t i = 0; good && c->nullable_equal && i < c->source->types->count; ++i) {
-        const uint32_t target = c->nullable_equal[i].id;
-        if (target) {
-            rows[target] = (XrLirSliceFunctionFact){.function=target,.parameter_count=2,
-                .result_parameter=UINT32_MAX,.available=true};
-        }
+    for (uint32_t i = 0; good && c->source->types && i < c->source->types->count; ++i) {
+        if (c->nullable_equal) lower_slice_helper_row(c,rows,c->nullable_equal[i]);
+        if (c->channel_answers) lower_slice_helper_row(c,rows,c->channel_answers[i].helper);
     }
     if (good) good = lower_slice_dispatch_rows(c,source,rows,terms,capacity,&used);
     if (good) good = borrowed==loans && lower_build(c,xr_lir_internal_slice_effects_set(c->module,

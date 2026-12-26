@@ -1,0 +1,26 @@
+// A struct or a nullable goes through a channel in an Array, and a helper reads
+// it. A function that also borrows a Slice of an Array calls such a helper.
+struct P {
+    x: i64
+    s: string
+}
+fn received() -> i64 {
+    var values = [42]
+    const view: Slice<i64> = values[:]
+    const (sender, receiver) = Channel<P>(2)
+    _ = sender.send(P{x: 1, s: "a"})
+    const got = receiver.recvOr(P{x: 0, s: "none"})
+    return view[0] + got.x
+}
+fn chosen() -> i64 {
+    var values = [1, 2, 3]
+    const view: Slice<i64> = values[1:]
+    const (sender, receiver) = Channel<i64?>(1)
+    _ = sender.send(null)
+    var seen = 0
+    select {
+        value from receiver => { if (value == null) { seen = 5 } }
+    }
+    return seen + view[1]
+}
+print(received(), chosen())
