@@ -1,0 +1,89 @@
+// A function value that waits can be called and can be started with `go`. The
+// task gets what the function uses with its kind, and so does a call.
+import time
+
+class Tally implements Sendable {
+    const step: i64
+    init(step: i64) { this.step = step }
+}
+struct Pair {
+    left: string
+    right: Array<i64>
+}
+
+fn twice(f: fn() -> i64) -> i64 { return f() + f() }
+fn given(f: fn(string, i64, bool) -> string) -> string { return f("first", 1, true) + f("second", 2, false) }
+
+fn channel_end() {
+    const (sender, receiver) = Channel<i64>(8)
+    for (i in 1..=6) { _ = sender.send(i) }
+    const next = fn() -> i64 {
+        time.sleep(1)
+        return receiver.recvOr(0)
+    }
+    const both = twice(next)
+    const started = await go next()
+    print(both, started, next())
+}
+
+fn channel_of_text() {
+    const (sender, receiver) = Channel<string>(4)
+    const put = fn() -> i64 {
+        time.sleep(1)
+        _ = sender.send("text")
+        return 1
+    }
+    const both = twice(put)
+    const started = await go put()
+    print(both, started, receiver.recvOr("none"), receiver.recvOr("none"), receiver.recvOr("none"))
+}
+
+fn counters() {
+    const total = Atomic(0)
+    const seen = Atomic(false)
+    const add = fn() -> i64 {
+        total.add(5)
+        time.sleep(1)
+        seen.store(true)
+        return total.load()
+    }
+    print(twice(add), await go add(), total.load(), seen.load())
+}
+
+fn text_and_words(name: string, scale: f64, small: u8, letter: rune) {
+    const show = fn(what: string, n: i64, last: bool) -> string {
+        time.sleep(1)
+        return "${name} ${what} ${n} ${last} ${scale} ${small} ${letter}; "
+    }
+    print(given(show))
+    print(await go show("third", 3, true))
+}
+
+fn containers() {
+    const rows = [1, 2, 3]
+    const names: Map<string, i64> = {"a": 10}
+    const pair = Pair{left: "ab", right: [4]}
+    const count = fn() -> i64 {
+        time.sleep(1)
+        return len(rows) + (names["a"] ?? 0) + len(pair.left) + pair.right[0]
+    }
+    print(twice(count), await go count(), count())
+}
+
+fn objects() {
+    const (sender, receiver) = Channel<i64>(8)
+    const tally = Tally(7)
+    const mix = fn() -> i64 {
+        time.sleep(1)
+        _ = sender.send(tally.step)
+        return receiver.recvOr(0) + tally.step
+    }
+    print(twice(mix), await go mix(), mix())
+}
+
+channel_end()
+channel_of_text()
+counters()
+text_and_words("name", 1.5, 200, 'é')
+containers()
+objects()

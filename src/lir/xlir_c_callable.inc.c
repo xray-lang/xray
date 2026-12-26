@@ -36,6 +36,9 @@ static bool c_step_typed_arguments(LirC *c, uint32_t count, const XrLirType *typ
     return false;
 }
 static bool c_step_struct_arguments(LirC *c, uint32_t function);
+static bool c_tagged_arguments(const LirC *c, bool generator, uint32_t count, const XrLirType *types);
+static const char *c_task_argument_kind(const LirC *c, XrLirType type);
+static const char *c_task_argument_member(XrLirType type);
 /* How a suspending function value returns to its caller. A scalar takes one
  * word beside the pending step, a counted reference the result slot of the
  * step, and any other value the storage that the caller provides. */
@@ -402,6 +405,17 @@ static bool c_callable_scalar_path(LirC *c, const XrLirFunctionData *f, uint32_t
     return false;
 }
 
+/* An argument for a body that a task runs as well, which reads tagged ones.
+ * The environment and the caller keep what it names. */
+static void c_callable_tagged_argument(LirC *c, XrLirType type, uint32_t parameter, uint32_t captures) {
+    const bool callable = xr_lir_task_callable_argument(c->request->module, type), word = xr_lir_task_word_argument(type);
+    if (callable) c_text(c, "{.kind=XRT_TASK_ARGUMENT_FUNCTION, .as.function=(const XrtFunction[]){");
+    else c_format(c, "{.kind=XRT_TASK_ARGUMENT_%s, .as.%s=", c_task_argument_kind(c, type), c_task_argument_member(type));
+    if (word) c_word_open(c, type);
+    c_callable_step_argument(c, parameter, captures);
+    c_text(c, word ? ")}" : callable ? "}}" : "}");
+}
+
 /* Enters the step body of a function value: its captures come from the
  * environment and its arguments from the entry. The step takes the State of
  * the execution apart from them and saves it through the normal homes. */
@@ -409,13 +423,16 @@ static void c_callable_step_body_call(LirC *c, uint32_t function, XrLirFunctionV
     XrLirClosureTarget closure, bool placed) {
     c_format(c,"xrl_step_body%" PRIu32 "(NULL, (XrtTaskResult){0}",function);
     const uint32_t non_state = target.parameter_count - closure.state_capture;
+    const bool tagged = !c_step_struct_arguments(c,function) &&
+        c_tagged_arguments(c,target.generator,non_state,target.parameter_types);
     if (non_state || placed) {
         if (c_step_struct_arguments(c,function))
             c_format(c,", &(XrlStepArgs%" PRIu32 "){",function);
-        else c_text(c,", (const int64_t[]){");
+        else c_text(c,tagged ? ", (const XrtTaskArgument[]){" : ", (const int64_t[]){");
         for (uint32_t p=0; p<non_state; ++p) {
             if (p) c_text(c,", ");
-            c_callable_step_argument(c,p,closure.capture_count);
+            if (tagged) c_callable_tagged_argument(c,target.parameter_types[p],p,closure.capture_count);
+            else c_callable_step_argument(c,p,closure.capture_count);
         }
         if (placed) c_format(c, "%s.result_out=out, .result_pending=pending", non_state ? ", " : "");
         c_text(c,"}");

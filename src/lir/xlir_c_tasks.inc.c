@@ -1539,37 +1539,43 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     c_text(c, step ? "}};\n}\n" : "};\n}\n");
 }
 
+/* The tag of an argument that is not a function value. */
+static const char *c_task_argument_kind(const LirC *c, XrLirType type) {
+    const XrLirModule *module = c->request->module;
+    switch (type) {
+    case XR_LIR_SENDER_STRING: return "SENDER_STRING";
+    case XR_LIR_RECEIVER_STRING: return "RECEIVER_STRING";
+    case XR_LIR_STRING: return "STRING";
+    case XR_LIR_ATOMIC_I64: return "ATOMIC_I64";
+    case XR_LIR_ATOMIC_BOOL: return "ATOMIC_BOOL";
+    case XR_LIR_I1: return "BOOL";
+    default: break;
+    }
+    if (xr_lir_task_word_argument(type)) return "I64";
+    if (xr_lir_channel_scalar(xr_lir_channel_element(module, type, true))) return "SENDER_I64";
+    if (xr_lir_channel_scalar(xr_lir_channel_element(module, type, false))) return "RECEIVER_I64";
+    if (xr_lir_shared_class(module, type)) return "SHARED_CLASS";
+    const uint32_t storage = xr_lir_net_argument_storage(module, type);
+    return storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ? "NET_LISTENER" :
+        storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ? "NET_CONN" : "MANAGED";
+}
+
 /* The tagged arguments of V, whose operands from FIRST on have TYPES. */
 static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, uint32_t first, uint32_t count,
     const XrLirType *types) {
     c_text(c, "(const XrtTaskArgument[]){");
     const XrLirModule *module = c->request->module;
     for (uint32_t a = 0; a < count; ++a) {
-        XrLirType sent = xr_lir_channel_element(module, types[a], true), received = xr_lir_channel_element(module, types[a], false);
         if (a) c_text(c, ", ");
-        if (xr_lir_task_callable_argument(c->request->module, types[a])) {
+        if (xr_lir_task_callable_argument(module, types[a])) {
             c_format(c, "{.kind=XRT_TASK_ARGUMENT_FUNCTION, %s.as.function=(const XrtFunction[]){",
                 c_argument_consumed(c, v, first + a) ? ".moved=true, " : "");
             c_passed_argument(c, v, types[a], first + a);
             c_text(c, "}}");
             continue;
         }
-        const char *kind;
-        switch (types[a]) {
-        case XR_LIR_SENDER_STRING: kind = "SENDER_STRING"; break;
-        case XR_LIR_RECEIVER_STRING: kind = "RECEIVER_STRING"; break;
-        case XR_LIR_STRING: kind = "STRING"; break;
-        case XR_LIR_ATOMIC_I64: kind = "ATOMIC_I64"; break;
-        case XR_LIR_ATOMIC_BOOL: kind = "ATOMIC_BOOL"; break;
-        case XR_LIR_I1: kind = "BOOL"; break;
-        default:
-            kind = xr_lir_task_word_argument(types[a]) ? "I64" : xr_lir_channel_scalar(sent) ? "SENDER_I64" : xr_lir_channel_scalar(received) ? "RECEIVER_I64" :
-                xr_lir_shared_class(c->request->module, types[a]) ? "SHARED_CLASS" :
-                xr_lir_net_argument_storage(c->request->module, types[a]) == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ? "NET_LISTENER" :
-                xr_lir_net_argument_storage(c->request->module, types[a]) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ? "NET_CONN" : "MANAGED";
-            break;
-        }
-        c_format(c, "{.kind=XRT_TASK_ARGUMENT_%s, %s.as.%s=", kind, c_argument_consumed(c, v, first + a) ? ".moved=true, " : "",
+        c_format(c, "{.kind=XRT_TASK_ARGUMENT_%s, %s.as.%s=", c_task_argument_kind(c, types[a]),
+            c_argument_consumed(c, v, first + a) ? ".moved=true, " : "",
             c_task_argument_member(types[a]));
         if (xr_lir_task_word_argument(types[a])) c_word(c, types[a], v->operands[first + a]);
         else c_passed_argument(c, v, types[a], first + a);

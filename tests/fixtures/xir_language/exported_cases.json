@@ -95,7 +95,7 @@
     "panicOnJoin": {"call": "panicOnJoin()", "stdout": "", "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:6:15\n"},
     "panicInBody": {"call": "panicInBody()", "stdout": "", "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:143:49\n"},
     "assertedBody": {"call": "assertedBody()", "stdout": "", "stderr": "[Uncaught Panic] E0446: try! failed: WorkError.Failed\n"},
-    "main": {"call": "print(main())", "stdout": "42\n", "stderr": "", "lowering_refusal": "scope.xr:215:5: channel message type is not supported by LIR lowering yet"}
+    "main": {"call": "print(main())", "stdout": "42\n", "stderr": ""}
   },
   "xir_text_output/root.xr": {
     "caught": {"call": "caught()", "stdout": "65\n1\n", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"},
