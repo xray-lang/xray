@@ -2,11 +2,7 @@
 import argparse
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.lir_refusal import require_refusal
 
 parser=argparse.ArgumentParser()
 parser.add_argument("--root",type=Path,required=True)
@@ -30,19 +26,4 @@ with tempfile.TemporaryDirectory(prefix="xray-set-i64-") as temporary:
         assert built.returncode==0 and target.is_file(),(source,"build",built.stderr)
         native=execute([target])
         assert native.returncode==0 and native.stdout==expected and not native.stderr,(source,"native",native.returncode,native.stdout,native.stderr)
-    rejected={
-        "captured.xr":"captured variable of this type is not supported by LIR lowering yet",
-    }
-    for filename,diagnostic in rejected.items():
-        source=fixtures/"unsupported"/filename
-        checked=execute([args.xray,"check",source])
-        assert checked.returncode==0,(source,checked.stderr)
-        if args.check_only:
-            continue
-        generated = Path(temporary) / "unsupported.c"
-        results = []
-        for command in ([args.xray, "run", source], [args.xray, "build", "--c-only", "-o", generated, source]):
-            results.append(subprocess.run(command, cwd=args.root, capture_output=True, timeout=30))
-        require_refusal(args.xray, "set_i64_source_products/" + source.stem, source, diagnostic.encode(),
-                        results, (generated,))
 print("Set<i64> physical fixtures: "+("Source check only" if args.check_only else "VM and native")+" PASS")

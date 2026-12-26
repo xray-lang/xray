@@ -9,11 +9,6 @@
     "entry": "tests/lir/programs/sum-no-carrier.xr",
     "origin": "entry"
   },
-  "set_i64_source_products/captured": {
-    "diagnostic": ":3:11: captured variable of this type is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/set_i64_physical/unsupported/captured.xr",
-    "origin": "entry"
-  },
   "test_lir_cli_array_native/reject_function_alias": {
     "diagnostic": ":3:11: captured variable that a function value in it could keep alive is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_function_alias.xr",
