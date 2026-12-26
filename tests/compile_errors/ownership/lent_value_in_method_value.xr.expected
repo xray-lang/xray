@@ -1,0 +1,18 @@
+--> 8:33 E0383
+this function value uses `this`, which is only borrowed here, so it cannot escape through a return; let it use a `copy`
+--> 17:32 E0383
+this function value uses `rows`, which is only borrowed here, so it cannot escape through an escaping parameter; let it use a `copy`
+--> 18:45 E0383
+this function value uses `rows`, which is only borrowed here, so it cannot escape through a return; let it use a `copy`
+--> 19:30 E0383
+this function value uses `rows`, which is only borrowed here, so it cannot escape through aggregate or collection storage; let it use a `copy`
+--> 22:5 E0383
+this function value uses `rows`, which is only borrowed here, so it cannot escape through a return; let it use a `copy`
+--> 24:41 E0383
+this function value uses `rows`, which is only borrowed here, so it cannot escape through field or collection storage; let it use a `copy`
+--> 25:47 E0383
+this function value uses `table`, which is only borrowed here, so it cannot escape through a return; let it use a `copy`
+--> 28:25 E0383
+this function value uses `rows`, which is only borrowed here, so it cannot escape through field or collection storage; let it use a `copy`
+--> 31:58 E0383
+this function value uses `value`, which is only borrowed here, so it cannot escape through a return; let it use a `copy`

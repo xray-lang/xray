@@ -2,7 +2,7 @@ interface Sink { put(callback: escaping fn() -> i64) -> fn() -> i64 }
 struct Handler implements Sink {
     put(callback: escaping fn() -> i64) -> fn() -> i64 { return callback }
 }
-fn bind<T: Sink>(value: T) -> fn(escaping fn() -> i64) -> fn() -> i64 {
+fn bind<T: Sink & Copyable>(value: move T) -> fn(escaping fn() -> i64) -> fn() -> i64 {
     return value.put
 }
 const bound = bind<Handler>(Handler{})

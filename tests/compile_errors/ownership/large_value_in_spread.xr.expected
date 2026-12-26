@@ -1,0 +1,6 @@
+--> 8:22 E0330
+`pair` takes 144 bytes as a `(Block, i64)`, and no more than 128 are copied without a word; write `move pair` to give it away, or `copy pair` for a second one
+--> 12:22 E0330
+`pair` takes 144 bytes as a `(Block, i64)`, and no more than 128 are copied without a word; write `copy pair` for a second one, or take the parameter over with `move`
+--> 17:22 E0330
+`deep` takes 152 bytes as a `((Block, i64), i64)`, and no more than 128 are copied without a word; write `move deep` to give it away, or `copy deep` for a second one

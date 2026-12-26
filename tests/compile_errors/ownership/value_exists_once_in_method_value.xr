@@ -1,0 +1,22 @@
+// A method that is used as a value takes its object along, and the value can be
+// copied. An object that exists once can only be used until the call ends.
+interface Named { name() -> string }
+move struct Handle implements Named {
+    id: i64
+    read() -> i64 { return this.id }
+    name() -> string { return "handle" }
+}
+class Button {
+    pressed: fn() -> i64 = fn() -> i64 { return 0 }
+}
+fn returned() -> fn() -> i64 {
+    const handle = Handle{id: 1}
+    return handle.read
+}
+fn made() -> fn() -> i64 { return Handle{id: 2}.read }
+fn stored(button: Button, handle: move Handle) { button.pressed = handle.read }
+fn generic<T: Named>(value: move T) -> fn() -> string { return value.name }
+fn called(handle: Handle) -> i64 {
+    const read = handle.read
+    return read()
+}

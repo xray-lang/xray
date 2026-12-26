@@ -161,7 +161,22 @@ typedef struct SourceExpression {
     const struct SourceTuplePrefix *tuple_prefix; /* What a spread Tuple literal is to supply. */
     const struct SourceCallProjection *projection; /* The field that a spread supplies. */
 } SourceExpression;
-typedef struct SourceRootValue { uint8_t kind; XrXirType declared; uint32_t peer; } SourceRootValue;
+/* How much of a value belongs to somebody else. */
+typedef enum SourceLent { SOURCE_LENT_NOT, SOURCE_LENT_ELEMENTS, SOURCE_LENT_WHOLE } SourceLent;
+/* The object that a method value takes along. The method does not know it, so
+ * the instruction that makes the value tells what it is. */
+typedef struct SourceMethodObject {
+    const char *name; /* what it is reached through, or NULL */
+    XrXirType type;
+    SourceLent lent;
+} SourceMethodObject;
+/* What the source knows about the value of one instruction. */
+typedef struct SourceRootValue {
+    uint8_t kind;
+    XrXirType declared;
+    uint32_t peer;
+    const SourceMethodObject *object; /* of a method value, or NULL */
+} SourceRootValue;
 typedef struct SourceInstructionRecipe {
     XrXirInstruction instruction;
     uint32_t owner, value;
@@ -282,8 +297,6 @@ typedef struct SourceFullExpression {
      * emission. Recipes only observe the current pair. */
     uint32_t statement, parent_statement;
 } SourceFullExpression;
-/* How much of a value belongs to somebody else. */
-typedef enum SourceLent { SOURCE_LENT_NOT, SOURCE_LENT_ELEMENTS, SOURCE_LENT_WHOLE } SourceLent;
 typedef struct SourceFunction {
     XrXirLiteral *call_parameter_names;
     /* The body only creates and returns its generator's Iterator. */
@@ -1296,7 +1309,7 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
         op,
         ctx->function,
         ctx->functions[ctx->function].parameter_count + body->count,
-        {0, op.type, UINT32_MAX},
+        {.declared = op.type, .peer = UINT32_MAX},
         ctx->debug_function == ctx->function ? ctx->debug_point
                                              : (XrXirSourceDebugPoint) {.flags = 0},
         lexical_scope.index,

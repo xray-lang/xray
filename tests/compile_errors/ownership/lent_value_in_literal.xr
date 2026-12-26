@@ -9,4 +9,5 @@ fn table(data: Array<i64>) -> Map<string, Array<i64>> { return {"a": data} }
 fn pair(data: Array<i64>) -> Pair { return Pair{left: data, right: []} }
 fn other(pair: Pair) -> Pair { return Pair{...pair, left: []} }
 fn line(data: Array<i64>) -> Shape { return Shape.Line{points: data} }
+fn wider(data: (Array<i64>, i64)) -> (Array<i64>, i64, i64) { return (...data, 2) }
 print(list([1]))

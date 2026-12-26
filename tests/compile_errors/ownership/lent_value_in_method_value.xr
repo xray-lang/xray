@@ -1,0 +1,43 @@
+// A method that is used as a value takes its object along, so one that outlives
+// the call cannot have an object that the call only borrows.
+interface Sized { size() -> i64 }
+struct Rows implements Sized {
+    items: Array<i64>
+    sum(k: i64) -> i64 { return this.items[0] + k }
+    size() -> i64 { return len(this.items) }
+    adder() -> fn(i64) -> i64 { return this.sum }
+}
+struct Table { rows: Rows }
+struct Keep { f: fn(i64) -> i64 }
+class Button {
+    pressed: fn(i64) -> i64 = fn(k: i64) -> i64 { return k }
+}
+fn keep(f: escaping fn(i64) -> i64) -> i64 { return f(1) }
+fn use(f: fn(i64) -> i64) -> i64 { return f(1) }
+fn handed(rows: Rows) -> i64 { return keep(rows.sum) }
+fn returned(rows: Rows) -> fn(i64) -> i64 { return rows.sum }
+fn put(rows: Rows) -> Keep { return Keep{f: rows.sum} }
+fn named(rows: Rows) -> fn(i64) -> i64 {
+    const g = rows.sum
+    return g
+}
+fn stored(rows: Rows, button: Button) { button.pressed = rows.sum }
+fn part(table: ref Table) -> fn(i64) -> i64 { return table.rows.sum }
+fn listed(all: Array<Rows>) -> Array<fn(i64) -> i64> {
+    var out: Array<fn(i64) -> i64> = []
+    for (rows in all) { out.push(rows.sum) }
+    return out
+}
+fn sized<T: Sized & Copyable>(value: T) -> fn() -> i64 { return value.size }
+
+// Each of these keeps an object of its own, or ends with the call.
+fn local(rows: Rows) -> i64 {
+    const g = rows.sum
+    return g(1) + use(g) + use(rows.sum)
+}
+fn copied(rows: Rows) -> fn(i64) -> i64 {
+    const own = copy rows
+    return own.sum
+}
+fn taken(rows: move Rows) -> fn(i64) -> i64 { return rows.sum }
+fn made() -> fn(i64) -> i64 { return Rows{items: [7]}.sum }

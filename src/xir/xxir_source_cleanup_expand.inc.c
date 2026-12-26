@@ -411,7 +411,7 @@ static bool source_cleanup_open(SourceCleanupExpansion *x, SourceCleanupCopy *co
 static bool source_cleanup_place(SourceCleanupExpansion *x, const SourceCleanup *cleanup, XrXirInstruction op) {
     SourceInstructionRecipe recipe = x->body->recipes[cleanup->marker];
     recipe.instruction = op;
-    recipe.root = (SourceRootValue){0, op.type, UINT32_MAX};
+    recipe.root = (SourceRootValue){.declared = op.type, .peer = UINT32_MAX};
     recipe.debug.flags = 0;
     recipe.lexical_scope = cleanup->scope;
     recipe.lexical_statement = recipe.lexical_parent_statement = 0;

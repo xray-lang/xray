@@ -91,6 +91,7 @@ static bool source_spawn_method(SourceContext *ctx, SourceSpawn *spawn, SourceVa
     spawn->function = direct.function = selected.method->index;
     return source_direct_arguments(ctx, spawn->call, &direct, &spawn->prepared);
 }
+static bool source_started_capture(SourceContext *, SourceNode *, uint32_t, uint32_t, const SourceMethodObject *);
 /* Resolve the evaluated value, never a callable type or a declaration name.
  * Copy its physical environment before argument evaluation grows recipe pools.
  * Without a call the value runs with no arguments: a thread's body. */
@@ -148,6 +149,7 @@ static bool source_spawn_value(SourceContext *ctx, SourceSpawn *spawn, SourceVal
             XrXirType actual=capture<parameters ? ctx->functions[ctx->function].parameters[capture] :
                 body->recipes[capture-parameters].instruction.type;
             if (actual!=type) return source_fail(ctx,site,XR_XIR_BAD_TYPE,"go capture type disagrees with its declaration");
+            if (!source_started_capture(ctx,site,*target,p,body->recipes[id-parameters].root.object)) return false;
             storage.values[p]=(SourceValue){.id=capture,.type=actual};
         }
         else {

@@ -12,3 +12,5 @@
 `pair` is only borrowed here, so it cannot be put into a new value; put a `copy` there, or take the parameter over with `move`
 --> 11:64 E0383
 `data` is only borrowed here, so it cannot be put into a new value; put a `copy` there, or take the parameter over with `move`
+--> 12:74 E0383
+`data` is only borrowed here, so it cannot be put into a new value; put a `copy` there, or take the parameter over with `move`

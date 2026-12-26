@@ -464,7 +464,7 @@ static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName
         source_type_arguments(ctx, node, substitution.types, substitution.count, &op) &&
         source_query_target_token_reference(ctx,node,
             method->declaration, XR_XIR_SOURCE_FUNCTION_VALUE) &&
-        source_recipe_group(ctx, op, &receiver, 1, value);
+        source_method_value_record(ctx, source_member_access_form(ctx, node).object, op, receiver, value);
 }
 /* Builtin collisions are specific to the enum access domain. */
 static bool source_enum_method_name(SourceContext *ctx, SourceName *owner, SourceNode *node) {

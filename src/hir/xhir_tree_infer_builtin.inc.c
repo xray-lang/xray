@@ -324,6 +324,7 @@ static XrHirTypeId call_spawn(HirTyper *t, XrHirId node) {
     const HirListed listed = {{NULL}, {HIR_FREE}, 1, 1, false};
     XrHirId body = child_of(t, node, 1);
     XrHirTypeId type = read_listed(t, node, &listed, 0);
+    node_at(t, node)->flags |= XR_HIR_FLAG_THREAD;
     if (node_at(t, body)->kind != XR_HIR_NODE_CALL) {
         const XrXirTypeNode *function = xr_hir_pool_node(t->tree, type);
         type = function && function->kind == XR_XIR_TYPE_CALLABLE ? xr_hir_type_id(function->result) : 0;

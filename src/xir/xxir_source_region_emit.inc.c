@@ -256,7 +256,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
             uint32_t value;
             XrXirType type=here->copy?source_recipe_type(ctx,here->value):XR_XIR_UNIT;
             if (!source_region_value(map,value_count,here->value,&value,seal)) goto invalid;
-            if (root_values) root_values[emitted]=(SourceRootValue){0,type,UINT32_MAX};
+            if (root_values) root_values[emitted]=(SourceRootValue){.declared=type,.peer=UINT32_MAX};
             if (here->copy) {
                 /* The initializer starts with it. */
                 views.points[emitted]=point;point.flags=0;copied=true;

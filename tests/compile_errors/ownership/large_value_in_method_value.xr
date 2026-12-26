@@ -1,0 +1,15 @@
+// The object of a method value takes as many bytes as it does anywhere else.
+struct Grid {
+    size: i64
+    cells: [i64; 32]
+    area() -> i64 { return this.size * this.size }
+}
+fn returned(grid: Grid) -> fn() -> i64 { return grid.area }
+fn copied(grid: Grid) -> fn() -> i64 {
+    const own = copy grid
+    return own.area
+}
+fn called(grid: Grid) -> i64 {
+    const area = grid.area
+    return area()
+}

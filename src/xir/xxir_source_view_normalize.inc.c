@@ -90,12 +90,12 @@ static bool source_view_roots(SourceContext *ctx,uint32_t f,const XirViewNormali
     if (!roots) return false;
     for (uint32_t i=0;i<function->instruction_count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        roots[i]=(SourceRootValue){0,XR_XIR_UNIT,UINT32_MAX};
+        roots[i]=(SourceRootValue){.declared=XR_XIR_UNIT,.peer=UINT32_MAX};
     }
     for (uint32_t i=0;i<old->instruction_count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         uint32_t at=map->values[old->parameter_count+i]-old->parameter_count;
-        roots[at]=body->root_values?body->root_values[i]:(SourceRootValue){0,old->instructions[i].type,UINT32_MAX};
+        roots[at]=body->root_values?body->root_values[i]:(SourceRootValue){.declared=old->instructions[i].type,.peer=UINT32_MAX};
         if (!source_view_value(ctx,map,old->parameter_count,&roots[at].peer)) return false;
     }
     body->root_values=roots;

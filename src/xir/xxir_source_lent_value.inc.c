@@ -19,7 +19,7 @@
  */
 typedef enum SourceKeeper {
     SOURCE_KEEPER_NAME, SOURCE_KEEPER_NAMES, SOURCE_KEEPER_RESULT, SOURCE_KEEPER_YIELD, SOURCE_KEEPER_PLACE, SOURCE_KEEPER_PART, SOURCE_KEEPER_TASK,
-    SOURCE_KEEPER_TAKER
+    SOURCE_KEEPER_THREAD, SOURCE_KEEPER_TAKER
 } SourceKeeper;
 
 /* Whether a type parameter stands for types that this file knows nothing of.
@@ -82,7 +82,8 @@ static bool source_type_stands_alone(SourceContext *ctx, XrXirType type) {
     return source_type_has_parameter(ctx, type, 0) || xr_xir_type_move_only(&ctx->types, type) != XR_XIR_UNIT;
 }
 
-/* Whether what is lent of a value of this type has a container in it. */
+/* Whether what is lent of a value of this type has a container in it. The
+ * elements of a tuple are its parts, which all have types of their own. */
 static bool source_lent_type(SourceContext *ctx, XrXirType type, SourceLent lent) {
     if (lent == SOURCE_LENT_WHOLE) return source_type_has_container(ctx, type, 0);
     const XrXirTypeNode *node = lent == SOURCE_LENT_ELEMENTS ? xr_xir_type_node(&ctx->types, type) : NULL;
@@ -93,6 +94,8 @@ static bool source_lent_type(SourceContext *ctx, XrXirType type, SourceLent lent
     case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_SET: case XR_XIR_TYPE_FIXED_ARRAY:
     case XR_XIR_TYPE_SLICE: case XR_XIR_TYPE_MUT_SLICE:
         return source_type_has_container(ctx, node->element, 0);
+    case XR_XIR_TYPE_TUPLE:
+        return source_type_has_container(ctx, type, 0);
     default:
         return false;
     }
@@ -115,11 +118,18 @@ static const char *source_lent_reason(SourceKeeper keeper, bool own) {
             "it cannot be put into a new value; put a `copy` there";
     case SOURCE_KEEPER_TASK:
         return "a task cannot have it, because it may run after the call; give the task a `copy`";
+    case SOURCE_KEEPER_THREAD:
+        return "a thread cannot have it, because it may run after the call; give the thread a `copy`";
     case SOURCE_KEEPER_TAKER:
         return own ? "it cannot be handed over; hand over a `copy`, or take the parameter over with `move`" :
             "it cannot be handed over; hand over a `copy`";
     }
     return "";
+}
+
+/* What runs with the value that it is given, or NULL for any other keeper. */
+static const char *source_keeper_runs(SourceKeeper keeper) {
+    return keeper == SOURCE_KEEPER_TASK ? "task" : keeper == SOURCE_KEEPER_THREAD ? "thread" : NULL;
 }
 
 /* The same for a value that cannot be copied. */
@@ -137,6 +147,8 @@ static const char *source_lent_once_reason(SourceKeeper keeper, bool own) {
         return own ? "it cannot be put into a new value; take the parameter over with `move`" : "it cannot be put into a new value";
     case SOURCE_KEEPER_TASK:
         return "a task cannot have it, because it may run after the call";
+    case SOURCE_KEEPER_THREAD:
+        return "a thread cannot have it, because it may run after the call";
     case SOURCE_KEEPER_TAKER:
         return own ? "it cannot be handed over; take the parameter over with `move`" : "it cannot be handed over";
     }
@@ -204,14 +216,15 @@ static void source_part_stays(const char *part, const char *once, char *text, si
 /* The same for a value that cannot be copied, of a type with the name `once`. */
 static void source_second_once(const SourceHolder *holder, SourceKeeper keeper, const char *once, char *text, size_t capacity) {
     const bool named = keeper == SOURCE_KEEPER_NAME, whole = *holder->text != 0;
+    const char *runs = source_keeper_runs(keeper);
     const bool stays = whole && holder->name && !(holder->name->flags & XR_HIR_DEF_MUTABLE);
     if (!whole) snprintf(text, capacity, "E0397: this value stays where it is and a `%s` cannot be copied; "
         "use `exchange` to leave another value there%s", once, named ? ", or `ref` to use it in place" : "");
     else if (!holder->own) snprintf(text, capacity, "E0397: `%.60s` does not belong to this function alone and a `%s` cannot be "
         "copied%s%s", holder->text, once, stays ? "" : "; use `exchange` to leave another value there",
         !named ? "" : stays ? "; write `ref` to use it in place" : ", or `ref` to use it in place");
-    else if (keeper == SOURCE_KEEPER_TASK) snprintf(text, capacity, "E0397: `%.60s` still has this value while the task runs and a "
-        "`%s` cannot be copied; write `move` and declare the parameter of the task `move`", holder->text, once);
+    else if (runs) snprintf(text, capacity, "E0397: `%.60s` still has this value while the %s runs and a "
+        "`%s` cannot be copied; write `move` and declare the parameter of the %s `move`", holder->text, runs, once, runs);
     else snprintf(text, capacity, "E0397: `%.60s` still has this value after %s and a `%s` cannot be copied; "
         "write `%smove %.60s%s` to give it away%s", holder->text, keeper == SOURCE_KEEPER_TAKER ? "the call" : "this", once,
         holder->forced ? "(" : "", holder->text, holder->forced ? ")!" : "", named ? ", or `ref` to use it in place" : "");
@@ -222,7 +235,7 @@ static bool source_second_refused(SourceContext *ctx, const XrHirLent *place, So
     const bool taken = keeper == SOURCE_KEEPER_TAKER;
     const SourceHolder holder = source_holder(ctx, place);
     const bool forced = holder.forced, whole = *holder.text != 0, own = holder.own;
-    const char *text = holder.text;
+    const char *text = holder.text, *runs = source_keeper_runs(keeper);
     const XrHirSpan at = source_value_start(ctx, place->value);
     char message[400], once[80];
     if (!source_once_name(ctx, type, once, sizeof(once))) return false;
@@ -236,8 +249,8 @@ static bool source_second_refused(SourceContext *ctx, const XrHirLent *place, So
     else if (!own) snprintf(message, sizeof(message), taken ?
         "E0397: `%.60s` does not belong to this function, so it cannot be handed over; hand over a `copy`" :
         "E0397: `%.60s` does not belong to this function alone, so it keeps its value; take a `copy`", text);
-    else if (keeper == SOURCE_KEEPER_TASK) snprintf(message, sizeof(message), "E0397: `%.60s` still has this value while the "
-        "task runs; give the task a `copy`, or declare its parameter `move`", text);
+    else if (runs) snprintf(message, sizeof(message), "E0397: `%.60s` still has this value while the "
+        "%s runs; give the %s a `copy`, or declare its parameter `move`", text, runs, runs);
     else if (forced) snprintf(message, sizeof(message), "E0397: `%.60s` still has this value after %s; "
         "write `(move %.60s)!` to give it away, or `copy` to keep it", text, taken ? "the call" : "this", text);
     else snprintf(message, sizeof(message), "E0397: `%.60s` still has this value after %s; "
@@ -251,6 +264,37 @@ static bool source_type_once(SourceContext *ctx, XrXirType type) {
     const XrXirModule module = source_module_view(ctx, &declarations);
     const XrXirProofContext proof = {&module, {XR_XIR_CONTEXT_FUNCTION, ctx->function, 0}};
     return source_type_stands_alone(ctx, type) && !source_obligation_holds(ctx, &proof, type, XR_XIR_CONSTRAINT_COPYABLE);
+}
+
+/* Whether a function value that outlives the call can have a value that it uses.
+ * The value has its type in `function`, and a variable has a Cell around it. */
+static uint8_t source_capture_kind(SourceContext *ctx, uint32_t function, XrXirType type, SourceLent lent) {
+    const uint32_t current = ctx->function;
+    const XrXirType held = xr_xir_type_is_cell(&ctx->types, type) ? xr_xir_cell_element(&ctx->types, type) : type;
+    ctx->function = function;
+    const bool once = source_type_once(ctx, held);
+    ctx->function = current;
+    return once ? XR_XIR_ESCAPE_CAPTURE_ONCE :
+        source_lent_type(ctx, held, lent) || (lent == SOURCE_LENT_WHOLE &&
+        xr_xir_type_inline_bytes(&ctx->types, held) > XR_XIR_COPY_BYTES) ? XR_XIR_ESCAPE_CAPTURE_LENT :
+        XR_XIR_ESCAPE_CAPTURE_FREE;
+}
+
+/* A function value that is started gives what it uses to the task or the thread.
+ * `object` is what the value of a method has instead of captures. */
+static bool source_started_capture(SourceContext *ctx, SourceNode *site, uint32_t target, uint32_t ordinal,
+    const SourceMethodObject *object) {
+    const SourceFunction *body = &ctx->bodies[target];
+    if (!source_applied_fields(ctx)) return false;
+    if (!object && (!body->root_capture_lent || ordinal >= body->root_capture_count)) return true;
+    const uint32_t function = object ? ctx->function : target;
+    const XrXirType type = object ? object->type : ctx->functions[target].parameters[ordinal];
+    const uint8_t kind = source_capture_kind(ctx, function, type, object ? object->lent : body->root_capture_lent[ordinal]);
+    if (kind == XR_XIR_ESCAPE_CAPTURE_FREE) return ctx->diagnostic.status == XR_XIR_OK;
+    char message[sizeof(ctx->diagnostic.message)];
+    (void)xr_xir_escape_capture_text(&ctx->types, type, kind, object ? object->name : body->root_capture_names[ordinal],
+        "a task or thread", message, sizeof(message));
+    return source_fail(ctx, site, XR_XIR_BAD_TYPE, message);
 }
 
 /* A name for a part of a value cannot give that part away when somebody else
@@ -283,14 +327,15 @@ static void source_large_ways(SourceKeeper keeper, const SourceHolder *holder, c
     const XrHirDefinition *name = holder->name;
     const bool borrowed = name && (name->flags & (XR_HIR_DEF_BORROWED | XR_HIR_DEF_LENT) ||
         (name->kind == XR_HIR_DEF_PARAMETER && name->mode != XR_PARAM_MOVE));
+    const char *runs = source_keeper_runs(keeper);
     char given[160] = "", place[80] = "`ref`";
     if (name) snprintf(place, sizeof(place), "`ref %.60s%s`", holder->text, holder->forced ? "!" : "");
     if (holder->own && !borrowed)
         snprintf(given, sizeof(given), holder->forced ? "`(move %.60s)!` to give it away" : "`move %.60s` to give it away", holder->text);
     if (keeper == SOURCE_KEEPER_NAMES)
         snprintf(text, capacity, "read its parts in place, or take a `copy` apart");
-    else if (keeper == SOURCE_KEEPER_TASK)
-        snprintf(text, capacity, "give the task %s, or declare its parameter `move`", second);
+    else if (runs)
+        snprintf(text, capacity, "give the %s %s, or declare its parameter `move`", runs, second);
     else if (keeper == SOURCE_KEEPER_NAME && alone && holder->lends)
         snprintf(text, capacity, "write %s to use it in place%s%s, or %s for a second one", place, *given ? ", " : "", given, second);
     else if (*given)
@@ -323,8 +368,20 @@ static bool source_large_refused(SourceContext *ctx, const XrHirLent *place, Sou
     return source_fail_at(ctx, (int)at.line, (int)at.column, XR_XIR_BAD_TYPE, message);
 }
 
-static bool source_copied_freely(SourceContext *ctx, const XrHirLent *place, XrHirId value, SourceKeeper keeper, XrXirType type) {
-    return xr_xir_type_inline_bytes(&ctx->types, type) <= XR_XIR_COPY_BYTES ||
+/* Whether the bytes of a value ask for a word before it is copied. A spread
+ * copies the parts of a tuple, so each of them counts alone. The elements that
+ * it takes out of a container do not count, as in any copy of a container. */
+static bool source_type_is_large(SourceContext *ctx, XrXirType type, bool elements) {
+    const XrXirTypeNode *node = elements ? xr_xir_type_node(&ctx->types, type) : NULL;
+    if (!elements) return xr_xir_type_inline_bytes(&ctx->types, type) > XR_XIR_COPY_BYTES;
+    for (uint32_t i = 0; node && node->kind == XR_XIR_TYPE_TUPLE && i < node->parameter_count; ++i)
+        if (xr_xir_type_inline_bytes(&ctx->types, node->parameters[i].type) > XR_XIR_COPY_BYTES) return true;
+    return false;
+}
+
+static bool source_copied_freely(SourceContext *ctx, const XrHirLent *place, XrHirId value, SourceKeeper keeper, XrXirType type,
+    bool elements) {
+    return !source_type_is_large(ctx, type, elements) ||
         source_large_refused(ctx, place, keeper, type, place->value == value);
 }
 
@@ -341,7 +398,7 @@ static bool source_handed_over(SourceContext *ctx, const SourceNode *argument, X
     /* A number that becomes a JSON value on the way holds no container. */
     if (!source_known_type(ctx, (const SourceNode *)&view->nodes[place.value - 1], &known)) return false;
     if (!source_type_has_container(ctx, type, 0) || (known.present && !source_type_has_container(ctx, known.type, 0)))
-        return source_copied_freely(ctx, &place, value, SOURCE_KEEPER_TAKER, known.present ? known.type : type);
+        return source_copied_freely(ctx, &place, value, SOURCE_KEEPER_TAKER, known.present ? known.type : type, false);
     if (known.present) type = known.type;
     if (xr_hir_tree_lent(view, place.value, &lent)) return source_lent_refused(ctx, &lent, SOURCE_KEEPER_TAKER, type);
     return source_second_refused(ctx, &place, SOURCE_KEEPER_TAKER, type);
@@ -372,7 +429,8 @@ static void source_enter_around(SourceContext *ctx, XrHirId node, XrXirType type
     }
 }
 
-/* `elements` asks for what a spread takes out of the value. */
+/* `elements` asks for what a spread takes out of the value. Those of a container
+ * can always be copied, and a tuple stands alone when a part of it does. */
 static bool source_lent_free(SourceContext *ctx, XrHirId value, SourceKeeper keeper, bool elements) {
     const XrHirTreeView *view = &ctx->tree->view;
     XrHirLent lent, place;
@@ -383,17 +441,17 @@ static bool source_lent_free(SourceContext *ctx, XrHirId value, SourceKeeper kee
         if (!(keeper == SOURCE_KEEPER_RESULT ? xr_hir_tree_left(view, value, &place) : xr_hir_tree_placed(view, value, &place)))
             return true;
         if (!source_known_type(ctx, (const SourceNode *)&view->nodes[place.value - 1], &known)) return false;
-        if (!known.present || elements || place.parts) return true;
+        if (!known.present || place.parts) return true;
         source_enter_around(ctx, value, known.type);
         return source_type_stands_alone(ctx, known.type) ? source_second_refused(ctx, &place, keeper, known.type) :
-            source_copied_freely(ctx, &place, value, keeper, known.type);
+            source_copied_freely(ctx, &place, value, keeper, known.type, elements);
     }
     if (!source_known_type(ctx, (const SourceNode *)&view->nodes[lent.value - 1], &known)) return false;
     if (!known.present) return true;
     source_enter_around(ctx, value, known.type);
     if (source_lent_type(ctx, known.type, elements || lent.parts ? SOURCE_LENT_ELEMENTS : SOURCE_LENT_WHOLE))
         return source_lent_refused(ctx, &lent, keeper, known.type);
-    return elements || lent.parts || source_copied_freely(ctx, &lent, value, keeper, known.type);
+    return lent.parts || source_copied_freely(ctx, &lent, value, keeper, known.type, elements);
 }
 
 /* A struct literal takes the fields that it does not name from the spread. */
@@ -444,6 +502,23 @@ static XrHirId source_lent_object(const XrHirTreeView *view, const XrHirNode *ca
     const XrHirDefId member = view->members[callee->member - 1].target;
     return member && view->definitions[member - 1].kind == XR_HIR_DEF_FIELD ? 0 : view->links[callee->first];
 }
+
+/* What `go` or a thread starts gets the arguments of its call. A function value
+ * without a call takes none, and says itself what it uses. */
+static bool source_lent_started(SourceContext *ctx, XrHirId started, SourceKeeper keeper) {
+    const XrHirTreeView *view = &ctx->tree->view;
+    const XrHirNode *call = started ? &view->nodes[started - 1] : NULL;
+    if (!call || call->kind != XR_HIR_NODE_CALL) return true;
+    if (!source_lent_free(ctx, source_lent_object(view, call), keeper, false)) return false;
+    for (uint32_t i = 1; i < call->count; ++i) {
+        const XrHirId argument = view->links[call->first + i];
+        const bool spread = argument && view->nodes[argument - 1].kind == XR_HIR_NODE_SPREAD;
+        if (!source_lent_free(ctx, spread ? view->links[view->nodes[argument - 1].first] : argument, keeper, spread))
+            return false;
+    }
+    return true;
+}
+
 /* What one node of the tree keeps. */
 static bool source_lent_node(SourceContext *ctx, const XrHirNode *node) {
     const XrHirTreeView *view = &ctx->tree->view;
@@ -476,13 +551,11 @@ static bool source_lent_node(SourceContext *ctx, const XrHirNode *node) {
         return source_lent_free(ctx, first, SOURCE_KEEPER_PART, false);
     case XR_HIR_NODE_AGGREGATE: case XR_HIR_NODE_VARIANT:
         return source_lent_parts(ctx, node, 1);
-    case XR_HIR_NODE_GO: {
-        const XrHirNode *call = first ? &view->nodes[first - 1] : NULL;
-        if (!call || call->kind != XR_HIR_NODE_CALL) return true;
-        for (uint32_t i = 1; i < call->count; ++i)
-            if (!source_lent_free(ctx, view->links[call->first + i], SOURCE_KEEPER_TASK, false)) return false;
-        return source_lent_free(ctx, source_lent_object(view, call), SOURCE_KEEPER_TASK, false);
-    }
+    case XR_HIR_NODE_GO:
+        return source_lent_started(ctx, first, SOURCE_KEEPER_TASK);
+    case XR_HIR_NODE_CALL:
+        return !(node->flags & XR_HIR_FLAG_THREAD) || node->count < 2 ||
+            source_lent_started(ctx, view->links[node->first + 1], SOURCE_KEEPER_THREAD);
     default:
         return true;
     }

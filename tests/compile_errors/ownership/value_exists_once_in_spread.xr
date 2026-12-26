@@ -1,0 +1,54 @@
+// A spread puts every part of a tuple into the new value. The tuple still has
+// them after it, so a part that exists once needs `move` in front of the tuple.
+move struct Handle { id: i64 }
+class Box { pair: (Handle, i64) = (Handle{id: 1}, 2) }
+const top = (Handle{id: 2}, 2)
+
+fn read(handle: Handle, count: i64) -> i64 { return handle.id + count }
+fn named() -> i64 {
+    const pair = (Handle{id: 3}, 2)
+    const both = (...pair, 3)
+    return both[0].id + pair[0].id
+}
+fn twice(pair: move (Handle, i64)) -> i64 {
+    const both = (...pair, ...pair)
+    return both[1]
+}
+fn returned(pair: move (Handle, i64)) -> (Handle, i64, i64) { return (...pair, 3) }
+fn forced(some: bool) -> i64 {
+    const pair: (Handle, i64)? = some ? (Handle{id: 4}, 2) : null
+    const both = (...pair!, 3)
+    return both[1]
+}
+fn chosen(some: bool) -> i64 {
+    const pair = (Handle{id: 5}, 2)
+    const both = (...(some ? pair : (Handle{id: 6}, 2)), 3)
+    return both[1]
+}
+fn inside() -> i64 {
+    const deep = ((Handle{id: 7}, 2), 3)
+    const both = (...deep[0], 3)
+    return both[1]
+}
+fn field(box: Box) -> i64 {
+    const both = (...box.pair, 3)
+    return both[1]
+}
+fn module() -> i64 {
+    const both = (...top, 3)
+    return both[1]
+}
+fn started() -> i64 {
+    const pair = (Handle{id: 8}, 2)
+    const job = go read(...pair)
+    return (await job) + pair[0].id
+}
+fn generic<T>(value: move T) -> (T, i64, i64) {
+    const pair = (move value, 2)
+    return (...pair, 3)
+}
+fn copyable<T: Copyable>(value: move T) -> (T, i64, i64) {
+    const pair = (move value, 2)
+    return (...pair, 3)
+}
+print(named())
