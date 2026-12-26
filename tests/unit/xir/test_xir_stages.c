@@ -256,7 +256,10 @@ static void malformed_inputs(void) {
     f.instructions[0].targets[0] = 1;
     expect(&f, XR_XIR_BAD_STRUCTURE);
     fixture_init(&f);
-    f.instructions[0].immediate = 1;
+    f.instructions[0].immediate = XR_XIR_COPY_SEPARATE;
+    expect(&f, XR_XIR_OK);
+    fixture_init(&f);
+    f.instructions[0].immediate = XR_XIR_COPY_SEPARATE + 1;
     expect(&f, XR_XIR_BAD_STRUCTURE);
     fixture_init(&f);
     f.name[1] = 0;
@@ -680,7 +683,8 @@ static void nominal_context_proofs(void) {
         {XR_XIR_TYPE_NOMINAL, XR_XIR_UNIT, NULL, 0, XR_XIR_UNIT, 0, 2, {0, &argument, 1, NULL, 0}}};
     XrXirTypes types = {nodes, 2, &f.table, NULL};
     const XrXirType nominal = (XrXirType) (XR_XIR_CONSTRUCTED_TYPE_BASE + 1);
-    XrXirConstraint allowed[] = {{0}, {.markers = XR_XIR_CONSTRAINT_SENDABLE}}, denied[] = {{.markers = XR_XIR_CONSTRAINT_SENDABLE}, {0}};
+    XrXirConstraint allowed[] = {{0}, {.markers = XR_XIR_CONSTRAINT_SENDABLE | XR_XIR_CONSTRAINT_COPYABLE}},
+        denied[] = {{.markers = XR_XIR_CONSTRAINT_SENDABLE | XR_XIR_CONSTRAINT_COPYABLE}, {0}};
     XrXirCompileContext budget = stage_context_default();
     XrCompileResourceStats before = stage_stats(&budget);
     CHECK(nominal_context_use(&types, nominal, allowed, 2, &budget) == XR_XIR_OK);

@@ -133,8 +133,7 @@ static XrLirFunctionData *lir_block_function(XrLirModule *m, XrLirBlock handle) 
 }
 
 enum {LIR_LIBRARY_ARRAY=2, LIR_LIBRARY_DISPLAY=4, LIR_LIBRARY_STRING=8,
-    LIR_LIBRARY_RANGE=16, LIR_LIBRARY_MAP=32, LIR_LIBRARY_SLICE=64, LIR_LIBRARY_STRICT_UTF8=128,
-    LIR_LIBRARY_LOSSY_UTF8=256};
+    LIR_LIBRARY_RANGE=16, LIR_LIBRARY_MAP=32, LIR_LIBRARY_SLICE=64, LIR_LIBRARY_LOSSY_UTF8=128};
 static XrLirStatus lir_library_catalog(XrLirModule *, uint32_t);
 #include "xlir_types.inc.c"
 #include "xlir_error_metadata.inc.c"
@@ -387,41 +386,12 @@ XR_FUNC bool xr_lir_external_signature(XrLirExternKind kind, uint32_t native_ent
     }
 }
 
+/* What a function that may throw returns: every value another function can,
+ * except a task, an iterator or a window of another value. */
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType type) {
-    if (type == XR_LIR_RUNE || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_hash_type(m, type) ||
-        xr_lir_json_scalar_type(m, type) || xr_lir_invoke_owned_sum_type(m, type) ||
-        (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type))) return true;
-    XrLirTypeView result = {0};
-    if (xr_lir_type_view(m, type, &result) == XR_LIR_OK &&
-        result.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(m, type)) return true;
-    if (result.kind == XR_LIR_TYPE_TUPLE) {
-        const XrLirRecordField *fields = NULL;
-        uint32_t count = 0;
-        if (xr_lir_aggregate_fields(m, type, &fields, &count) != XR_LIR_OK || !count) return false;
-        for (uint32_t i = 0; i < count; ++i) {
-            XrLirType element = fields[i].array_element;
-            if (element) {
-                if (fields[i].type != XR_LIR_ARRAY || !xr_lir_tuple_scalar_array_element(element)) return false;
-            } else if (fields[i].type == XR_LIR_UNIT || lir_pod_scalar(fields[i].type) >= XR_POD_SCALAR_COUNT) {
-                return false;
-            }
-        }
-        return true;
-    }
-    /* A packed Nullable return needs a supported physical type at every level. */
-    while (lir_pod_scalar(type) >= XR_POD_SCALAR_COUNT) {
-        XrLirTypeView shape = {0};
-        XrLirTypeLayout layout = {0};
-        if (xr_lir_type_view(m, type, &shape) != XR_LIR_OK || xr_lir_type_layout(m, type, &layout) != XR_LIR_OK ||
-            !layout.size) return false;
-        /* A sum that owns nothing is a plain value. */
-        if (shape.kind == XR_LIR_TYPE_SUM && !layout.managed) return true;
-        if (shape.kind != XR_LIR_TYPE_NULLABLE || shape.element >= type) return false;
-        if (layout.managed) return xr_lir_invoke_managed_nullable(m, type, shape.element) ||
-            xr_lir_invoke_nominal_payload_type(m, shape.element);
-        type = shape.element;
-    }
-    return true;
+    XrLirTypeView shape = {0};
+    return type == XR_LIR_UNIT || type == XR_LIR_RUNE || xr_lir_environment_type(m, type) ||
+        (xr_lir_type_view(m, type, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_FIXED_ARRAY);
 }
 
 static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpec *spec) {

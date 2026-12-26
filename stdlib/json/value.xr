@@ -3,6 +3,10 @@
 export fn jsonOfArray(value: Array<JSON.Value>) -> JSON.Value
 @native("json_of_object", builtin)
 export fn jsonOfObject(value: JSON.Object) -> JSON.Value
+// The same value again. It shares its containers with `value` until one of the
+// two changes.
+@native("json_again", builtin)
+export fn jsonAgain(value: JSON.Value) -> JSON.Value
 
 // The kind of a JSON value: null, bool, i64, f64, string, array and object from
 // zero on. Each of the others takes what a value of that one kind holds, and

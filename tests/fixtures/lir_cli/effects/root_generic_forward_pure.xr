@@ -1,5 +1,5 @@
 fn leaf()->i64 { return 7 }
-fn identity<T>(value:T)->T { return copy value }
-fn forward<T>(value:T)->T { return identity(value) }
+fn identity<T: Copyable>(value:T)->T { return copy value }
+fn forward<T: Copyable>(value:T)->T { return identity(value) }
 fn worker()->i64 { const g = forward(leaf); return g() }
 const task = go worker()

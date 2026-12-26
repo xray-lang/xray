@@ -350,7 +350,7 @@ static bool source_loan_projected(const SourceLoanCheck *check, uint32_t functio
 
 static bool source_loan_call(XrXirOp op) {
     return op == XR_XIR_CALL || op == XR_XIR_CALL_INDIRECT || op == XR_XIR_INVOKE ||
-        op == XR_XIR_INVOKE_INDIRECT || op == XR_XIR_CALL_REQUIREMENT;
+        op == XR_XIR_INVOKE_INDIRECT || xr_xir_op_is_requirement(op);
 }
 
 static bool source_loan_calls(SourceLoanCheck *check) {

@@ -173,8 +173,7 @@ static bool lower_view_cleanups_finish(LowerFunction *f) {
         LowerViewCleanup cleanup = views->cleanups[n]; uint32_t cell = f->cell_for[cleanup.owner];
         if (cell == UINT32_MAX) {
             cleanup.insertion.target = f->values[cleanup.owner];
-            cleanup.insertion.op = cleanup.owner < f->source->parameter_count ?
-                XR_LIR_SLICE_FORMAL_CLEANUP : XR_LIR_SLICE_CLEANUP;
+            cleanup.insertion.op = XR_LIR_SLICE_CLEANUP;
             items[used++] = cleanup.insertion;
         } else {
             /* A local place owns its writer incarnations and live-in phis.

@@ -60,8 +60,8 @@ static void batch_meet(atomic_uint *arrived, unsigned lanes) {
     }
 }
 
-/* The first piece of each lane is one item. The other items go to whichever
- * lane claims them. */
+/* The blocks are single items, and the first piece of each lane is one of them.
+ * The others go to whichever lane claims them. */
 typedef struct BatchProbe {
     atomic_uint arrived, calls;
     atomic_uint seen[17];
@@ -103,7 +103,7 @@ static void parallel_batch(void *context) {
     const uint64_t caller = xr_thread_current_id();
     for (uint32_t lanes = 4; lanes > 1; lanes -= 2) {
         BatchProbe probe = {.lanes=lanes};
-        XrtBatchRequest request = {.count=17, .workers=lanes == 4 ? 0 : lanes, .lane=batch_lanes, .context=&probe};
+        XrtBatchRequest request = {.count=17, .workers=lanes == 4 ? 0 : lanes, .size=1, .lane=batch_lanes, .context=&probe};
         CHECK(xrt_sched_batch(s, &request) == XRT_MANAGED_OK && request.done == 17);
         CHECK(atomic_load(&probe.threads[0]) == caller && atomic_load(&probe.arrived) == lanes);
         for (uint32_t lane = 1; lane < lanes; ++lane)
@@ -114,6 +114,52 @@ static void parallel_batch(void *context) {
         request.lane = batch_forbidden;
         CHECK(xrt_sched_batch(s, &request) == XRT_MANAGED_OK && request.done == 17);
         CHECK(!xrt_sched_live(s) && !xrt_sched_suspensions(s) && !xrt_sched_frames_held(s));
+    }
+}
+
+/* One lane runs a block from its first item to its last with nothing between
+ * them, and no item is left out or run twice. */
+typedef struct BlockProbe {
+    atomic_uint arrived, calls;
+    uint64_t made[4], marks[500];
+    uint32_t lanes;
+} BlockProbe;
+
+static void batch_block_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
+    BlockProbe *probe = context;
+    CHECK(lane < probe->lanes && begin < end && end <= 500);
+    for (uint64_t item = begin; item < end; ++item) {
+        CHECK(!probe->marks[item]);
+        probe->marks[item] = (uint64_t)(lane + 1) * 1000 + probe->made[lane]++;
+    }
+    if (probe->made[lane] == end - begin) batch_meet(&probe->arrived, probe->lanes);
+    atomic_fetch_add_explicit(&probe->calls, (unsigned)(end - begin), memory_order_relaxed);
+}
+
+static void parallel_blocks(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 4;
+    s->cpu_limit = NULL;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    static const struct {
+        uint64_t count, size, longer;
+        uint32_t lanes;
+    } rows[] = {{500, 1, 244, 4}, {500, 37, 0, 4}, {500, 100, 0, 4}, {500, 250, 0, 2}, {3, 2, 0, 2}, {500, 600, 0, 1}};
+    for (size_t row = 0; row < sizeof(rows) / sizeof(rows[0]); ++row) {
+        /* No more lanes than blocks. */
+        BlockProbe probe = {.lanes=rows[row].lanes};
+        XrtBatchRequest request = {.count=rows[row].count, .size=rows[row].size, .longer=rows[row].longer,
+            .lane=batch_block_lane, .context=&probe};
+        while (request.done < request.count) CHECK(xrt_sched_batch(s, &request) == XRT_MANAGED_OK);
+        CHECK(atomic_load(&probe.arrived) == probe.lanes && atomic_load(&probe.calls) == request.count);
+        uint64_t begin = 0;
+        for (uint64_t block = 0; begin < request.count; ++block) {
+            uint64_t end = begin + request.size + (block < request.longer);
+            if (end > request.count) end = request.count;
+            for (uint64_t item = begin + 1; item < end; ++item) CHECK(probe.marks[item] == probe.marks[item - 1] + 1);
+            begin = end;
+        }
     }
 }
 
@@ -142,7 +188,7 @@ static void parallel_batch_turns(void *context) {
     s->cpu_limit = NULL;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     TurnProbe probe = {.costly=true};
-    XrtBatchRequest request = {.count=20, .workers=1, .lane=batch_turn_lane, .context=&probe};
+    XrtBatchRequest request = {.count=20, .workers=1, .size=1, .lane=batch_turn_lane, .context=&probe};
     unsigned calls = 0;
     while (request.done < request.count) {
         CHECK(xrt_sched_batch(s, &request) == XRT_MANAGED_OK && !request.cancelled);
@@ -153,9 +199,19 @@ static void parallel_batch_turns(void *context) {
     /* Each piece ends a turn, and a costly item is never joined by another. */
     CHECK(calls == 20 && probe.pieces == 20 && probe.longest == 1);
 
-    /* Items without work take few pieces. */
+    /* A turn may end inside a block. */
+    probe = (TurnProbe){.costly=true};
+    request = (XrtBatchRequest){.count=20, .workers=1, .size=6, .longer=2, .lane=batch_turn_lane, .context=&probe};
+    for (calls = 0; request.done < request.count; ++calls) {
+        CHECK(xrt_sched_batch(s, &request) == XRT_MANAGED_OK && !request.cancelled);
+        CHECK(request.done == probe.next);
+        (void)xrt_sched_turn_spent(s);
+    }
+    CHECK(calls == 20 && probe.pieces == 20);
+
+    /* Items without work take few pieces, however small the blocks are. */
     probe = (TurnProbe){0};
-    request = (XrtBatchRequest){.count=UINT64_C(1) << 40, .workers=1, .lane=batch_turn_lane, .context=&probe};
+    request = (XrtBatchRequest){.count=UINT64_C(1) << 40, .workers=1, .size=1, .lane=batch_turn_lane, .context=&probe};
     while (request.done < request.count) CHECK(xrt_sched_batch(s, &request) == XRT_MANAGED_OK);
     CHECK(probe.next == request.count && probe.longest > UINT64_C(1) << 20);
 }
@@ -223,7 +279,7 @@ static void parallel_fill(void *context) {
     FillProbe numbers = {.array=array, .length=4};
     const XrtFunction body = {.entry=&numbers, .environment=(uintptr_t)&numbers};
     const XrtPlace place = {.frame=frame, .slot=0, .nulls=XRT_PLACE_NONNULL};
-    xrt_native_parallel_fill(&place, XRT_BACKING_ARRAY_I64, -100, 512, 2, body, fill_lane, 1);
+    xrt_native_parallel_fill(&place, XRT_BACKING_ARRAY_I64, -100, 512, 2, 2, 0, body, fill_lane, 1);
     owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner == &array->managed);
     CHECK(array->length == 512 && array->capacity == 512);
@@ -241,13 +297,63 @@ static void parallel_fill(void *context) {
     FillProbe texts = {.array=array};
     const XrtFunction label = {.entry=&texts, .environment=(uintptr_t)&texts};
     const XrtPlace strings = {.frame=frame, .slot=1, .nulls=XRT_PLACE_NONNULL};
-    xrt_native_parallel_fill(&strings, XRT_BACKING_ARRAY_STRING, 3, 256, 2, label, fill_string_lane, 1);
+    xrt_native_parallel_fill(&strings, XRT_BACKING_ARRAY_STRING, 3, 256, 2, 1, 0, label, fill_string_lane, 1);
     CHECK(array->length == 256);
     for (size_t i = 0; i < array->length; ++i) {
         const XrtStringBacking *item = NULL;
         CHECK(xrt_array_backing_string_at(array, i, &item) == XRT_MANAGED_OK);
         CHECK(item->length == 1 && item->bytes[0] == (char)('A' + (3 + i) % 26));
     }
+    CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+}
+
+/* What the callback captured is counted by every lane, so it is shared before
+ * a second lane can run and left alone when there is only one. */
+typedef struct CaptureProbe {
+    atomic_uint arrived;
+    uint32_t lanes;
+    XrtManagedHeader *array, *text;
+} CaptureProbe;
+
+static void captures_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
+    CaptureProbe *probe = context;
+    CHECK(lane < probe->lanes);
+    CHECK((xr_signed_rc_read(&probe->array->references) < 0) == (probe->lanes > 1));
+    CHECK((xr_signed_rc_read(&probe->text->references) < 0) == (probe->lanes > 1));
+    if (atomic_load(&probe->arrived) < probe->lanes) batch_meet(&probe->arrived, probe->lanes);
+    for (uint64_t item = begin; item < end; ++item) {
+        CHECK(xrt_managed_retain(probe->array) && xrt_managed_retain(probe->text));
+        xrt_managed_drop(probe->text);
+        xrt_managed_drop(probe->array);
+    }
+}
+
+static void parallel_captures(void *context) {
+    (void)context;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 4;
+    scheduler->cpu_limit = NULL;
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
+    const XrtBackingTypes *types = NULL;
+    CHECK(xrt_native_values_backings(xrt_value_root_current(1), &types) == XRT_MANAGED_OK);
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter(root, 2, &frame) == XRT_MANAGED_OK);
+    slot_keep(frame, 0, xrt_native_string_create("captured", 8, 1));
+    CaptureProbe probe = {0};
+    CHECK(xrt_managed_slot_borrow(frame, 0, &probe.text) == XRT_MANAGED_OK && probe.text);
+    XrtStringBacking *const text = (XrtStringBacking *)probe.text;
+    CHECK(SLOT_INTO(frame, 1, xrt_array_backing_string_create(types, &text, 1, 1, &slot_out)) == XRT_MANAGED_OK);
+    CHECK(xrt_managed_slot_borrow(frame, 1, &probe.array) == XRT_MANAGED_OK && probe.array);
+    for (uint32_t lanes = 1; lanes <= 4; lanes *= 2) {
+        probe.lanes = lanes;
+        atomic_store(&probe.arrived, 0);
+        XrtBatchRequest request = {.count=20000, .workers=lanes, .size=78, .longer=32, .lane=captures_lane, .context=&probe,
+            .captures=probe.array};
+        while (request.done < request.count) CHECK(xrt_sched_batch(scheduler, &request) == XRT_MANAGED_OK);
+    }
+    /* The frame holds the Array, and the frame and the Array hold the text. */
+    CHECK(xr_signed_rc_read(&probe.array->references) == -1 && xr_signed_rc_read(&probe.text->references) == -2);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
 }
 
@@ -263,7 +369,7 @@ static void parallel_output(void *context) {
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 1;
     CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
-    XrtBatchRequest request = {.count=1, .lane=output_failure_lane};
+    XrtBatchRequest request = {.count=1, .size=1, .lane=output_failure_lane};
     CHECK(xrt_sched_batch(scheduler, &request) == XRT_MANAGED_OK);
     CHECK(false);
 }
@@ -525,17 +631,17 @@ static void array_result_promise(void *context) {
     CHECK(xrt_managed_frame_enter(root, 3, &frame) == XRT_MANAGED_OK);
     int64_t input[] = {17, 31};
     slot_keep(frame, 0, xrt_native_array_create(&(XrtArrayInput){XRT_BACKING_ARRAY_I64, input, 2}, 1));
-    XrtTaskResult result = {.kind=XRT_TASK_ARRAY_I64};
+    XrtTaskResult result = {.kind=XRT_TASK_ARRAY};
     CHECK(xrt_managed_slot_take(frame, 0, &result.managed) == XRT_MANAGED_OK);
     XrtTaskHandle promise = 0;
     CHECK(xrt_sched_promise(scheduler, &promise) == XRT_MANAGED_OK);
     CHECK(xrt_sched_resolve(scheduler, promise, result) == XRT_MANAGED_OK);
     xrt_managed_drop(result.managed);
     XrtTaskResult observed = xrt_native_task_await(promise, 1);
-    slot_keep(frame, 1, xrt_native_task_copy_managed(observed, XRT_TASK_ARRAY_I64, 1));
+    slot_keep(frame, 1, xrt_native_task_copy_managed(observed, XRT_TASK_ARRAY, 1));
     bool ready = false;
     CHECK(xrt_native_task_probe(promise, false, &ready, &observed, 1) == XRT_MANAGED_OK && ready);
-    slot_keep(frame, 2, xrt_native_task_copy_managed(observed, XRT_TASK_ARRAY_I64, 1));
+    slot_keep(frame, 2, xrt_native_task_copy_managed(observed, XRT_TASK_ARRAY, 1));
     xrt_native_task_release(promise, 1);
     CHECK(xr_signed_rc_read(&observed.managed->references) == -2);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
@@ -562,7 +668,7 @@ static void all_result_publication(void *context) {
     XrtTaskHandle all = 0;
     CHECK(xrt_native_task_all_i64_checked(inputs,1,&all) == XRT_MANAGED_OK);
     XrtTaskResult result = xrt_native_task_await(all,1);
-    CHECK(result.kind == XRT_TASK_ARRAY_I64 && xr_signed_rc_read(&result.managed->references) == -1);
+    CHECK(result.kind == XRT_TASK_ARRAY && xr_signed_rc_read(&result.managed->references) == -1);
     xrt_native_task_release(all,1);
     for (size_t i = 0; i < 2; ++i) xrt_native_task_release(tasks[i],1);
     /* The last input's runner resolves the group before its own run ends:
@@ -1981,7 +2087,9 @@ int main(int argc,char **argv) {
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,parallel_batch,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,parallel_blocks,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,parallel_batch_turns,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,parallel_captures,NULL)==XRT_EXECUTION_COMPLETED);
     XrtValueRoot fill_owner = {0};
     CHECK(xrt_run_embedded_owned(locations,&failure,parallel_fill,NULL,&fill_owner)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&fill_owner));

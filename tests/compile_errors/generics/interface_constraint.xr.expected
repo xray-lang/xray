@@ -1,0 +1,4 @@
+--> 4:5 E0367
+Struct 'Same' method 'map' does not match signature required by interface 'Mapper': expected 'fn(V) -> V', found 'fn(V) -> V', where the constraints of `V` differ
+--> 11:5 E0358
+an error must be Copyable: nothing says that `T` can be copied; add `Copyable` to its constraints

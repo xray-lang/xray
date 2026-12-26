@@ -69,15 +69,15 @@ enum XrLirBuiltinType {
     XR_LIR_SENDER_STRING, XR_LIR_RECEIVER_STRING,
     XR_LIR_ATOMIC_I64, XR_LIR_ATOMIC_BOOL,
     XR_LIR_TASK_STRING, XR_LIR_ATOMIC_F64,
-    XR_LIR_ERASED_ERROR, XR_LIR_TASK_ARRAY_I64,
+    XR_LIR_ERASED_ERROR,
+    /* A Task whose result is an Array. The value names the element. */
+    XR_LIR_TASK_ARRAY,
     /* Owned handle to a lazy Iterator<i64, Never> whose producer is a generator. */
     XR_LIR_ITERATOR_I64,
     XR_LIR_JSON_CONTAINER, /* Physical JSON arm, never an SSA value type. */
     XR_LIR_RUNE,
     XR_LIR_ITERATOR_RUNE,
-    XR_LIR_TASK_BYTES, /* A Task whose result is a nullable byte Array. */
     XR_LIR_TASK_BOOL,
-    XR_LIR_TASK_AGGREGATE,
     XR_LIR_TYPE_COUNT
 };
 
@@ -112,7 +112,7 @@ static inline bool xr_lir_failure_snapshot(XrLirType type) {
  * error is always read from the spawning instruction. */
 static inline bool xr_lir_task_handle(XrLirType type) {
     return type == XR_LIR_TASK_BOOL || type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING ||
-        type == XR_LIR_TASK_ARRAY_I64 || type == XR_LIR_TASK_BYTES || type == XR_LIR_TASK_AGGREGATE;
+        type == XR_LIR_TASK_ARRAY;
 }
 static inline XrLirType xr_lir_task_payload(XrLirType task) {
     switch (task) {
@@ -120,7 +120,7 @@ static inline XrLirType xr_lir_task_payload(XrLirType task) {
     case XR_LIR_TASK_I64: return XR_LIR_I64;
     case XR_LIR_TASK_UNIT: return XR_LIR_UNIT;
     case XR_LIR_TASK_STRING: return XR_LIR_STRING;
-    case XR_LIR_TASK_ARRAY_I64: return XR_LIR_ARRAY;
+    case XR_LIR_TASK_ARRAY: return XR_LIR_ARRAY;
     default: return XR_LIR_TYPE_INVALID;
     }
 }
@@ -196,6 +196,9 @@ enum { XR_LIR_RELEASE_DELIVERED = 1 };
 /* NULLABLE_UNWRAP bits: the producer proves the value present, so the
  * unwrap is no failure point; the backends still check it. */
 enum { XR_LIR_UNWRAP_PRESENT = 1 };
+/* The bits of a retain whose result shares no container with its operand. Every
+ * Array, Map and Set in the value gets storage of its own there and then. */
+enum { XR_LIR_RETAIN_SEPARATE = 1 };
 
 typedef enum XrLirOp {
     XR_LIR_OP_INVALID,
@@ -232,6 +235,11 @@ static inline bool xr_lir_atomic_op(XrLirOp op) {
 /* A batch, as opposed to the question how many lanes one may have. */
 static inline bool xr_lir_parallel_batch(XrLirOp op) {
     return op == XR_LIR_PARALLEL_RANGE || op == XR_LIR_PARALLEL_FILL;
+}
+/* The operand with the callback of a batch. Words come before it, and the
+ * Array that a fill extends behind it. */
+static inline uint32_t xr_lir_batch_callback(XrLirOp op) {
+    return op == XR_LIR_PARALLEL_FILL ? 5 : 6;
 }
 static inline bool xr_lir_generator_op(XrLirOp op) {
     return (op >= XR_LIR_GENERATOR_NEW && op <= XR_LIR_ITERATOR_CLOSE) ||
@@ -398,7 +406,7 @@ static inline bool xr_lir_print_operand(XrLirType type) {
 }
 
 static inline bool xr_lir_typed_invoke(XrLirOp op) {
-    return op == XR_LIR_INVOKE || op == XR_LIR_INVOKE_INDIRECT;
+    return op == XR_LIR_INVOKE || op == XR_LIR_INVOKE_INDIRECT || op == XR_LIR_STRING_DECODE;
 }
 
 /* Checked calls produce the first receiver parameter on either selected edge.

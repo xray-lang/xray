@@ -1,0 +1,45 @@
+// A path is an immutable value: it compares by its text, hashes, and tasks share it.
+import path
+import { Path } from path
+import "std/path/posix" as posix
+import "std/path/windows" as windows
+import { LogicalPath } from "std/path/logical"
+
+fn parts(p: posix.PosixPath) -> string {
+    return p.parent().toString() + " " + p.name() + " " + p.stem() + " " + p.extension()
+}
+fn size(p: Path, id: i64) -> i64 { return len(p.toString()) + id }
+fn below(base: Path, name: LogicalPath) -> bool { return base.isAbsolute() == (name.toNative(base) != null) }
+
+fn run() {
+    for (text in ["a/b.tar.gz", "/", "", ".bashrc", "a/..", "x.", "/a//b/"]) {
+        print("[" + parts(posix.PosixPath(text)) + "]")
+    }
+    print(windows.WindowsPath("C:/a/b.txt").stem(), windows.WindowsPath("C:x.txt").name(), windows.WindowsPath("C:x").parent().toString())
+
+    // Equality reads the text and does not normalize it.
+    const p = Path("a").join(Path("b"), Path("../c"))
+    print(p.equals(Path("a").join(Path("b/../c"))), p.equals(p.normalize()), p.normalize().equals(Path("a").join(Path("c"))))
+    print(p.join().equals(p), p.join(...[Path("d"), Path("e")]).equals(p.join(Path("d")).join(Path("e"))))
+    print(windows.WindowsPath("C:\\a").join(windows.WindowsPath("\\b"), windows.WindowsPath("D:c"), windows.WindowsPath("d")).toString(), posix.PosixPath("a").join(posix.PosixPath("/b"), posix.PosixPath(""), posix.PosixPath("c")).toString())
+    print(Path("a").hash(), Path("").hash(), Path("a").hash() == posix.PosixPath("a").hash())
+
+    // A path resolves against the current directory, a fixed one against its argument.
+    print(Path("x/../y").resolve().equals(Path(".").resolve().join(Path("y"))), Path("").resolve().equals(Path(".").resolve()))
+    print(windows.WindowsPath("C:a").resolve(windows.WindowsPath("C:\\r"))!.toString())
+    print(windows.WindowsPath("D:a").resolve(windows.WindowsPath("C:\\r")) == null, posix.PosixPath("a").resolve(posix.PosixPath("r")) == null)
+
+    // Every path type can be an argument of a task.
+    var sizes: Array<Task<i64, Never>> = []
+    for (id in 0..8) { sizes.push(go size(p, id)) }
+    var sum = 0
+    for (task in sizes) { sum += await task }
+    print(sum)
+    const name = LogicalPath.from("a/é")!
+    print(await go below(Path(".").resolve(), name), await go below(Path("rel"), name))
+
+    const longer = name.join(LogicalPath.from("")!, LogicalPath.from("c")!)
+    print(longer.toString(), longer.equals(LogicalPath.from("a/é/c")!), longer.hash() == LogicalPath.from("a/é/c")!.hash())
+    print(LogicalPath.from("")!.join(name).equals(name), name.join(LogicalPath.from("")!).equals(name))
+}
+run()

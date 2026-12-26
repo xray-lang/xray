@@ -70,8 +70,8 @@ typedef struct XrLirArrayIntrinsic {
 } XrLirArrayIntrinsic;
 
 static inline XrLirType xr_lir_array_intrinsic_element(const XrLirArrayIntrinsic *shape) {
-    return shape->result_element && shape->operation != XR_LIR_ARRAY_OP_GET ?
-        shape->result_element : shape->parameter_elements[0];
+    return shape->result_element && shape->operation != XR_LIR_ARRAY_OP_GET &&
+        shape->operation != XR_LIR_ARRAY_OP_TASK_ALL_I64 ? shape->result_element : shape->parameter_elements[0];
 }
 
 /* Creation owns the closed element catalog and copies any extra registry.
@@ -117,10 +117,6 @@ XR_FUNC XrLirStatus xr_lir_array_shape_view(const XrLirModule *, XrLirValue,
 /* Fixed scalar elements whose held Arrays release no element on cleanup. */
 static inline bool xr_lir_array_holdable(XrLirType element) {
     return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_U64 || element == XR_LIR_F64;
-}
-/* What one item of a parallel batch may leave in an Array. */
-static inline bool xr_lir_parallel_row(XrLirType element) {
-    return element == XR_LIR_STRING || xr_lir_array_holdable(element);
 }
 /* Marks an Array or String block parameter as held: every incoming edge must
  * pass a held value. Hold results are held by construction. */

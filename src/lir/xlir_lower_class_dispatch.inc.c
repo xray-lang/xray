@@ -1,32 +1,110 @@
 /* Lower a verified method family to ordinary typed LIR calls. */
-static bool lower_class_dispatch_return(Lower *c, XrLirBlock block, XrLirValue *arguments,
-    XrLirType actual, uint32_t target, uint32_t count, XrLirType result, XrLirSource source) {
-    XrLirFunction callee = c->functions[target], dispatch = {block.module, block.function};
-    XrLirType expected = c->module->functions[callee.id - 1].parameter_types[0];
-    XrLirValue receiver = arguments[0], returned = {0};
-    if (actual != expected) {
-        XrLirInstruction adopt = {.op=XR_LIR_CLASS_ADOPT,.type=expected,.operands=&receiver,
-            .operand_count=1,.source=source};
-        if (!lower_build(c, xr_lir_emit_value(c->module, block, &adopt, &arguments[0]))) return false;
-    }
-    XrLirInstruction call = {.op=XR_LIR_CALL,.type=result,.callee=callee,.operands=arguments,
-        .operand_count=count + lower_hidden_state(c,target),.source=source};
-    bool good = result == XR_LIR_UNIT ? lower_build(c, xr_lir_emit_effect(c->module, block, &call)) :
-        lower_build(c, xr_lir_emit_value(c->module, block, &call, &returned));
+typedef struct LowerDispatchArm {
+    XrLirValue *arguments;
+    XrLirType receiver, result, error; /* of the helper */
+    XrLirArrayShape array_result;
+    XrLirType row; /* Of the Array that carries the result out of a task. */
+    uint32_t parameters;
+    XrLirSource source;
+} LowerDispatchArm;
+
+static bool lower_class_dispatch_error(Lower *, const LowerDispatchArm *, XrLirBlock, XrLirType, uint32_t);
+static bool lower_task_wrap(Lower *, XrLirBlock, XrLirType row, XrLirSource, XrLirValue *);
+static bool lower_dispatch_indirect(const XrLirInstruction *call) {
+    return !call->callee.id;
+}
+
+/* Each outcome of an arm that can throw enters a block of its own, which
+ * receives its value and, when the arm adopted it, the receiver. The arm goes
+ * on where it returned. */
+static bool lower_class_dispatch_invoke(Lower *c, const LowerDispatchArm *arm, XrLirBlock *block,
+    XrLirInstruction *call, XrLirType thrown, XrLirValue *returned, uint32_t adopted) {
+    XrLirFunction dispatch = {block->module, block->function};
+    XrLirType receiver = call->type;
+    if (adopted) receiver = c->module->functions[dispatch.id - 1].values[arm->arguments[0].id - 1].type;
+    uint32_t produced = arm->result != XR_LIR_UNIT;
+    XrLirType returns[2] = {arm->result, receiver}, throws[2] = {thrown, receiver};
+    if (!produced) returns[0] = receiver;
+    XrLirBlock normal = {0}, failed = {0};
+    call->op = lower_dispatch_indirect(call) ? XR_LIR_INVOKE_INDIRECT : XR_LIR_INVOKE;
+    call->edge_count = 2;
+    if (!lower_build(c, xr_lir_add_block(c->module, dispatch, produced + adopted ? returns : NULL,
+            produced + adopted, &normal)) ||
+        !lower_build(c, xr_lir_add_block(c->module, dispatch, throws, 1 + adopted, &failed))) return false;
+    call->edges[0] = (XrLirEdge){normal, adopted ? arm->arguments : NULL, adopted};
+    call->edges[1] = (XrLirEdge){failed, adopted ? arm->arguments : NULL, adopted};
+    if ((produced && !lower_build(c, xr_lir_block_parameter(c->module, normal, 0, returned))) ||
+        (arm->result == XR_LIR_ARRAY &&
+            !lower_build(c, xr_lir_set_array_shape(c->module, *returned, &arm->array_result))) ||
+        !lower_build(c, xr_lir_set_terminator(c->module, *block, call)) ||
+        !lower_class_dispatch_error(c, arm, failed, thrown, adopted) ||
+        (adopted && !lower_build(c, xr_lir_block_parameter(c->module, normal, produced, &arm->arguments[0]))))
+        return false;
+    *block = normal;
+    return true;
+}
+
+static bool lower_class_dispatch_error(Lower *c, const LowerDispatchArm *arm, XrLirBlock block,
+    XrLirType thrown, uint32_t adopted) {
+    XrLirFunction dispatch = {block.module, block.function};
+    XrLirValue error = {0}, receiver = {0};
+    XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&receiver,
+        .operand_count=1,.source=arm->source};
+    XrLirInstruction leave = {.op=XR_LIR_RETURN_ERROR,.type=XR_LIR_UNIT,.operands=&error,
+        .operand_count=1,.source=arm->source};
+    if (!lower_build(c, xr_lir_block_parameter(c->module, block, 0, &error)) ||
+        (adopted && !lower_build(c, xr_lir_block_parameter(c->module, block, 1, &receiver)))) return false;
+    /* A cancelled arm enters here as well, without an error. */
+    if (c->module->functions[dispatch.id - 1].may_suspend &&
+        !lower_synthetic_status_projected(c, dispatch, &block, thrown, &error, arm->source, &receiver, adopted))
+        return false;
+    return (!adopted || lower_build(c, xr_lir_emit_effect(c->module, block, &drop))) &&
+        lower_error_carried(c, block, arm->error, true, &error) &&
+        lower_build(c, xr_lir_set_terminator(c->module, block, &leave));
+}
+
+/* Makes the call of an arm, whose callee throws THROWN if it throws at all,
+ * and leaves the helper with its outcome. */
+static bool lower_class_dispatch_leave(Lower *c, XrLirBlock block, const LowerDispatchArm *arm,
+    XrLirInstruction *call, XrLirType thrown, bool suspends, uint32_t adopted) {
+    XrLirFunction dispatch = {block.module, block.function};
+    XrLirValue returned = {0};
+    bool good = thrown ? lower_class_dispatch_invoke(c, arm, &block, call, thrown, &returned, adopted) :
+        arm->result == XR_LIR_UNIT ? lower_build(c, xr_lir_emit_effect(c->module, block, call)) :
+        lower_build(c, xr_lir_emit_value(c->module, block, call, &returned));
     /* Dispatch borrows its formals. Only a successfully adopted receiver
      * needs retiring on both outcomes of the selected method. */
-    if (good && c->module->functions[callee.id - 1].may_suspend)
-        good = lower_synthetic_status_projected(c, dispatch, &block, result, &returned, source,
-            arguments, actual != expected);
-    if (good && actual != expected) {
-        XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&arguments[0],
-            .operand_count=1,.source=source};
+    if (good && !thrown && suspends)
+        good = lower_synthetic_status_projected(c, dispatch, &block, arm->result, &returned, arm->source,
+            arm->arguments, adopted);
+    if (good && adopted) {
+        XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&arm->arguments[0],
+            .operand_count=1,.source=arm->source};
         good = lower_build(c, xr_lir_emit_effect(c->module, block, &drop));
     }
-    arguments[0] = receiver;
+    if (good && arm->row) good = lower_task_wrap(c, block, arm->row, arm->source, &returned);
     XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operand_count=returned.id ? 1u : 0u,
-        .operands=&returned,.source=source};
+        .operands=&returned,.source=arm->source};
     return good && lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+}
+
+static bool lower_class_dispatch_return(Lower *c, XrLirBlock block, const LowerDispatchArm *arm, uint32_t target) {
+    XrLirFunction callee = c->functions[target];
+    const XrLirFunctionData *method = &c->module->functions[callee.id - 1];
+    XrLirType expected = method->parameter_types[0], thrown = method->error;
+    bool suspends = method->may_suspend;
+    uint32_t adopted = arm->receiver != expected;
+    XrLirValue receiver = arm->arguments[0];
+    if (adopted) {
+        XrLirInstruction adopt = {.op=XR_LIR_CLASS_ADOPT,.type=expected,.operands=&receiver,
+            .operand_count=1,.source=arm->source};
+        if (!lower_build(c, xr_lir_emit_value(c->module, block, &adopt, &arm->arguments[0]))) return false;
+    }
+    XrLirInstruction call = {.op=XR_LIR_CALL,.type=arm->result,.callee=callee,.operands=arm->arguments,
+        .operand_count=arm->parameters + lower_hidden_state(c,target),.source=arm->source};
+    bool good = lower_class_dispatch_leave(c, block, arm, &call, thrown, suspends, adopted);
+    arm->arguments[0] = receiver;
+    return good;
 }
 
 typedef struct LowerDispatchOwners {
@@ -95,7 +173,7 @@ static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
         owners.values = lower_alloc(c, owners.count, sizeof(*owners.values));
         good = !owners.count || (owners.types && owners.values);
     }
-    XrLirType result = base->result;
+    XrLirType result = base->result, error = base->error;
     XrLirArrayShape array_result = {base->array_result};
     XrLirSource source = lower_source(c);
     XrLirBlock next = {0};
@@ -106,7 +184,7 @@ static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
         char name[64];
         int length = snprintf(name, sizeof(name), "class_dispatch_%u_%u", c->function, c->instruction);
         XrLirFunctionSpec spec = {.name=name,.name_length=(size_t)length,.parameters=types,
-            .parameter_count=count,.result=result,.kind=XR_LIR_FUNCTION_DEFINITION,.may_suspend=base->may_suspend,
+            .parameter_count=count,.result=result,.error=error,.kind=XR_LIR_FUNCTION_DEFINITION,.may_suspend=base->may_suspend,
             .suspend_conditional=base->suspend_conditional,
             .consumed_parameters=formals,.consumed_parameter_count=owners.count,
             .callable_parameters=base->callable_parameters,
@@ -135,6 +213,8 @@ static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
             .operand_count=1,.source=source};
         good = lower_build(c, xr_lir_emit_value(c->module, next, &adopt, &arguments[p]));
     }
+    LowerDispatchArm arm = {.arguments=arguments,.receiver=receiver,.result=result,.error=error,
+        .array_result=array_result,.parameters=parameters,.source=source};
     for (uint32_t i = 0; good && i < method->override_count; ++i) {
         uint32_t target = method->overrides[i];
         XrLirType target_type = lower_type(c, c->source->functions[target].parameters[0]);
@@ -152,11 +232,11 @@ static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
                 {next,owners.values,owners.count}},.source=source};
         good = good && lower_build(c, xr_lir_set_terminator(c->module, current, &branch)) &&
             lower_class_dispatch_receive(c, matched, &owners, arguments) &&
-            lower_class_dispatch_return(c, matched, arguments, receiver, target, parameters, result, source) &&
+            lower_class_dispatch_return(c, matched, &arm, target) &&
             lower_class_dispatch_receive(c, next, &owners, arguments);
     }
     if (good)
-        good = lower_class_dispatch_return(c, next, arguments, receiver, method->callee - 1, parameters, result, source);
+        good = lower_class_dispatch_return(c, next, &arm, method->callee - 1);
     if (good && op->op == XR_XIR_CLASS_METHOD_REF)
         good = lower_build(c, xr_lir_set_closure_target(c->module, *selected, (XrLirClosureTarget){
             .callable=lower_type(c, op->type), .capture_count=1, .state_capture=*hidden != 0}));
@@ -195,7 +275,7 @@ static bool lower_prepare_class_dispatch(Lower *c) {
         LowerFunction caller = {.owner=c,.source=body};
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
             LowerClassCall *method = &calls[i];
-            if (!method->callee || body->instructions[i].op == XR_XIR_INVOKE_INDIRECT) continue;
+            if (!method->callee) continue;
             c->function = n; c->instruction = i;
             uint32_t explicit_count = lower_class_arguments(c, &body->instructions[i]);
             if (explicit_count == UINT32_MAX || method->override_count == UINT32_MAX ||

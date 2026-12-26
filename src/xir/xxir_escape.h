@@ -8,11 +8,16 @@
  * storage survives the analysis. Each table is NULL or has one row for every
  * parameter, hidden captures and receivers included, while environment roles
  * come from declaration identities. A parameter without a spelling has a NULL
- * name. `lent` marks a capture that belongs to a caller of the function around
- * the closure. That closure ends with the call, like one that captures a view. */
+ * name. `captures` tells what each capture is. A closure with one that is not
+ * free ends with the call, like one that captures a view. */
+typedef enum XrXirEscapeCapture {
+    XR_XIR_ESCAPE_CAPTURE_FREE, /* the closure can have a copy of it */
+    XR_XIR_ESCAPE_CAPTURE_LENT, /* it belongs to a caller of the function around the closure */
+    XR_XIR_ESCAPE_CAPTURE_ONCE  /* nothing says that there may be two of it */
+} XrXirEscapeCapture;
 typedef struct XrXirEscapeDeclaration {
     const char *const *names;
-    const bool *lent;
+    const uint8_t *captures; /* XrXirEscapeCapture */
 } XrXirEscapeDeclaration;
 
 typedef struct XrXirEscapeDiagnostic {

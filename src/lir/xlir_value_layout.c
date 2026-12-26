@@ -142,7 +142,7 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
         XrLirTypeView shape;
         if (xr_lir_type_view(module, type, &shape) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         if (shape.kind == XR_LIR_TYPE_ARRAY_ELEMENT) {
-            XrLirValueLayoutStatus status = shape.element == XR_LIR_MAP_STRING_I64 ?
+            XrLirValueLayoutStatus status = xr_lir_array_wrapped_item(module, shape.element) ?
                 need_type(set, shape.element, type) : need_shaped_type(set, XR_LIR_ARRAY, shape.element, type);
             if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
         } else if (shape.kind == XR_LIR_TYPE_NULLABLE) {
@@ -191,8 +191,6 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
         } else if (shape.kind == XR_LIR_TYPE_CALLABLE) {
             XrLirCallableType signature;
             if (xr_lir_callable_type_view(module, type, &signature) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
-            if (signature.throws && !xr_lir_internal_throwing_callable_abi(module, &signature))
-                return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
             XrLirValueLayoutStatus status = need_shaped_type(set, signature.result, signature.result_element, type);
             if (status == XR_LIR_VALUE_LAYOUT_OK && signature.throws)
                 status = need_type(set, signature.error_type, type);
@@ -270,8 +268,8 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
     default: return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
     }
     *spec = (XrtValuePlanSpec){.kind=kind, .size=size, .alignment=alignment};
-    if (xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_ERASED_ERROR ||
-        xrt_value_kind_is_iterator(kind) || xrt_value_kind_is_channel_endpoint(kind) || kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
+    if (xrt_value_kind_is_handle(kind) || kind == XRT_VALUE_ERASED_ERROR ||
+        xrt_value_kind_is_iterator(kind) || kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_JSON_CONTAINER)
         spec->owned_count = 1;
     return XR_LIR_VALUE_LAYOUT_OK;

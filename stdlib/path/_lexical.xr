@@ -15,17 +15,6 @@ export class Root {
     }
 }
 
-export class Parts {
-    root: string
-    dir: string
-    base: string
-    name: string
-    ext: string
-    init(root: string, dir: string, base: string, name: string, ext: string) {
-        this.root=root; this.dir=dir; this.base=base; this.name=name; this.ext=ext
-    }
-}
-
 export fn separator(c: string, windows: bool, verbatim: bool) -> bool {
     if (verbatim) { return c == "\\" }
     return c == "/" || (windows && c == "\\")
@@ -262,32 +251,15 @@ export fn basename(raw: string, windows: bool) -> string {
     return raw.slice(start,end)
 }
 
-export fn extname(raw: string, windows: bool) -> string {
-    const base=basename(raw,windows)
-    if (base=="." || base=="..") { return "" }
-    var at=len(base)-1
+// The extension of one component. A leading dot does not start one.
+export fn extension(name: string) -> string {
+    if (name=="." || name=="..") { return "" }
+    var at=len(name)-1
     while (at>0) {
-        if (base.slice(at,at+1)==".") { return base.slice(at) }
+        if (name.slice(at,at+1)==".") { return name.slice(at) }
         at=at-1
     }
     return ""
-}
-
-export fn parse(raw: string, windows: bool) -> Parts {
-    const prefix=root(raw,windows)
-    const base=basename(raw,windows)
-    const ext=extname(raw,windows)
-    return Parts(_rootText(prefix,windows),dirname(raw,windows),base,
-                 base.slice(0,len(base)-len(ext)),ext)
-}
-
-export fn format(rootText: string, dir: string, base: string, name: string,
-                 ext: string, windows: bool) -> string {
-    var body=base
-    if (len(body)==0) { body=name+ext }
-    var head=dir
-    if (len(head)==0) { head=rootText }
-    return _append(head,body,windows,root(head,windows).verbatim)
 }
 
 export fn relative(fromRaw: string, toRaw: string, windows: bool) -> string? {
@@ -318,13 +290,19 @@ export fn relative(fromRaw: string, toRaw: string, windows: bool) -> string? {
     return parts.join("/")
 }
 
-export fn resolve(base: string, parts: Array<string>, windows: bool) -> string? {
+export fn resolve(base: string, part: string, windows: bool) -> string? {
     const origin=root(base,windows)
     if (!origin.valid || !origin.absolute) { return null }
-    var all: Array<string> = [base]
-    for (var i=0; i<len(parts); i++) { all.push(parts[i]) }
-    const joined=joinAll(all,windows)
+    const joined=joinAll([base,part],windows)
     const result=root(joined,windows)
     if (!result.valid || !result.absolute) { return null }
     return normalize(joined,windows)
+}
+
+// FNV-1a over the bytes of the text.
+export fn hash(raw: string) -> i64 {
+    var value: i64=-3750763034362895579
+    const bytes=raw.bytes()
+    for (var i=0; i<len(bytes); i++) { value=(value ^ (bytes[i] as i64)).wrappingMul(1099511628211) }
+    return value
 }

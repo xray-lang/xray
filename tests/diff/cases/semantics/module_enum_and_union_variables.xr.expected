@@ -1,0 +1,23 @@
+u
+int
+one x
+many [1] p 2
+[1, 2]
+no row
+u
+text 1
+one x
+many [1] p 2
+one x
+pair1
+[1, 2]
+g 1
+u
+text 2
+one x
+two
+one x
+pair2
+[1, 2]
+g 2
+many [1] p 2

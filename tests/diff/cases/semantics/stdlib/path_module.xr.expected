@@ -16,9 +16,8 @@ false
 ../../x/y
 /bar/baz
 /var
-/
+true
 /home/user
 file.txt
 file
 .txt
-/home/user/file.txt

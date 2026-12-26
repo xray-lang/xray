@@ -16,14 +16,14 @@ fn filled(size: i64) -> Array<u8> {
 // Every step that could lose bytes reports it, and so does the close after it.
 fn direct(bytes: Array<u8>) {
     var refused: IoError? = null
-    const file = try! File.open(path.from(FULL), OpenMode.Append)
+    const file = try! File.open(path.Path(FULL), OpenMode.Append)
     try { file.write(bytes[:]) } catch (e: IoError) { refused = e }
     report("write", refused)
     try! file.close()
 }
 
 fn buffered(bytes: Array<u8>, flush: bool) {
-    const writer = BufWriter(try! File.open(path.from(FULL), OpenMode.Append), 100000)
+    const writer = BufWriter(try! File.open(path.Path(FULL), OpenMode.Append), 100000)
     try! writer.write(bytes[:])
     if (flush) {
         var refused: IoError? = null
@@ -42,5 +42,5 @@ const bytes = filled(50000)
 direct(bytes)
 buffered(bytes, true)
 buffered(bytes, false)
-try! writeFile(path.from("small.txt"), "goes on")
+try! writeFile(path.Path("small.txt"), "goes on")
 print("goes on")

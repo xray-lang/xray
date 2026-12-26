@@ -12,6 +12,8 @@
  */
 #include "xxir_escape.h"
 #include "../types/xcompile_memory.h"
+#include "../types/xty_inline_bytes.h"
+#include "../types/xty_move_only.h"
 #include "../types/xty_pool.h"
 #include "xxir_view_types_internal.h"
 #include "xxir_lifetime.h"
@@ -39,7 +41,7 @@ typedef struct XirEscapeUse {
     XirEscapeUseKind kind;
     XirStoragePointKind point;
 } XirEscapeUse;
-typedef struct XirEscapeCapture { uint32_t source, result; } XirEscapeCapture;
+typedef struct XirEscapeCapture { uint32_t source, result, closure, ordinal; } XirEscapeCapture;
 typedef struct XirEscapeConstructor { uint32_t function, value; } XirEscapeConstructor;
 typedef struct XirEscapeObservation {
     uint32_t function, instruction, value;
@@ -253,14 +255,14 @@ static const char *escape_argument_reason(XirEscape *owner, uint32_t f,
     const XrXirTypeNode *signature = NULL;
     if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT)
         signature = xr_xir_callable_signature(owner->module->types, xr_xir_operand_type(body, (uint32_t)op->immediate));
-    if (op->op == XR_XIR_CALL_REQUIREMENT) {
+    if (xr_xir_op_is_requirement(op->op)) {
         const XrXirInterfaceTable *table = owner->module->types ? owner->module->types->interfaces : NULL;
         if (!ordinal) return "an interface receiver";
         --ordinal;
-        if (table && op->targets[0] < table->count &&
-            op->targets[1] < table->declarations[op->targets[0]].method_count)
+        if (table && xr_xir_required_interface(op) < table->count &&
+            xr_xir_required_member(op) < table->declarations[xr_xir_required_interface(op)].method_count)
             signature = xr_xir_callable_signature(owner->module->types,
-                table->declarations[op->targets[0]].methods[op->targets[1]].signature);
+                table->declarations[xr_xir_required_interface(op)].methods[xr_xir_required_member(op)].signature);
     }
     if (!signature || ordinal >= signature->parameter_count) return "an unknown callee";
     if (xr_xir_type_is_cell(owner->module->types, signature->parameters[ordinal].type)) return NULL;
@@ -287,15 +289,15 @@ static bool escape_record_captures(XirEscape *owner, uint32_t f, uint32_t i, con
         XrXirType type = xr_xir_operand_type(body, value);
         owner->status = xr_xir_compile_view_type_flags(owner->memory, owner->module->types, type, &flags);
         if (owner->status != XR_XIR_OK) return false;
-        const bool *lent = owner->declarations ? owner->declarations[op->immediate].lent : NULL;
-        if (!flags && (!lent || !lent[a])) continue;
+        const uint8_t *captures = owner->declarations ? owner->declarations[op->immediate].captures : NULL;
+        if (!flags && (!captures || captures[a] == XR_XIR_ESCAPE_CAPTURE_FREE)) continue;
         if (owner->capture_count == owner->capture_capacity) {
             XirEscapeCapture *grown = xir_compile_array_grow(owner->memory, owner->captures,
                 owner->capture_count, sizeof(*grown), &owner->capture_capacity, &owner->status);
             if (!grown) return false;
             owner->captures = grown;
         }
-        owner->captures[owner->capture_count++] = (XirEscapeCapture){source, result};
+        owner->captures[owner->capture_count++] = (XirEscapeCapture){source, result, (uint32_t)op->immediate, a};
     }
     return owner->status == XR_XIR_OK;
 }
@@ -308,6 +310,17 @@ static const char *escape_parameter_label(const char *name, char label[100]) {
     memcpy(label, name, count);
     memcpy(label + count, "...", 4);
     return label;
+}
+
+/* The capture of a value that there may be only one of. */
+static const XirEscapeCapture *escape_once_capture(const XirEscape *owner, uint32_t origin) {
+    for (uint32_t c = 0; owner->declarations && c < owner->capture_count; ++c) {
+        const XirEscapeCapture *capture = &owner->captures[c];
+        const XrXirEscapeDeclaration *closure = &owner->declarations[capture->closure];
+        if (capture->source == origin && closure->names && closure->captures &&
+            closure->captures[capture->ordinal] == XR_XIR_ESCAPE_CAPTURE_ONCE) return capture;
+    }
+    return NULL;
 }
 
 static XrXirStatus escape_reject_origin(XirEscape *owner, uint32_t f, uint32_t i,
@@ -323,15 +336,33 @@ static XrXirStatus escape_reject_origin(XirEscape *owner, uint32_t f, uint32_t i
     const char *const *names = owner->declarations ? owner->declarations[function].names : NULL;
     const char *name = names && parameter < owner->functions[function].parameters ? names[parameter] : NULL;
     char label[100];
+    const XirEscapeCapture *once = restricted.parameter ? NULL : escape_once_capture(owner, origin);
+    if (once) name = owner->declarations[once->closure].names[once->ordinal];
     if (name) name = escape_parameter_label(name, label);
     if (restricted.parameter) {
         if (!name) name = "callback";
         snprintf(diagnostic->message, sizeof(diagnostic->message),
             "E0398: parameter '%s' cannot escape through %s. Declare '%s: escaping fn(...)'", name, reason, name);
-    } else {
+    } else if (once) {
+        const XrXirTypes *types = owner->module->types;
+        const XrXirType held = owner->nodes[origin].type;
+        const XrXirType type = xr_xir_type_move_only(types, xr_xir_type_is_cell(types, held) ? xr_xir_cell_element(types, held) : held);
+        const XrXirTypeNode *node = xr_xir_type_node(types, type);
+        const XrXirLiteral declared = node ? types->nominals->declarations[node->nominal.declaration].name : (XrXirLiteral){"", 0};
         snprintf(diagnostic->message, sizeof(diagnostic->message),
-            "E0383: this function value uses %s%s%s is only borrowed here, so it cannot escape through %s; "
-            "let it use a `copy`", name ? "`" : "", name ? name : "a value that", name ? "`, which" : "", reason);
+            "E0383: this function value uses `%s`, and %s%.*s%s, so it cannot escape through %s", name ? name : "a value",
+            node ? "a `" : "nothing says that its value can be copied", (int)(declared.length < 80 ? declared.length : 80),
+            declared.bytes, node ? "` cannot be copied" : "", reason);
+    } else {
+        const uint32_t bytes = xr_xir_type_inline_bytes(owner->module->types, owner->nodes[origin].type);
+        char size[96] = "is only borrowed here";
+        if (bytes > XR_XIR_COPY_BYTES) {
+            diagnostic->code = XR_ERR_ANALYZE_LARGE_COPY;
+            snprintf(size, sizeof(size), "takes %u bytes and is only borrowed here", bytes);
+        }
+        snprintf(diagnostic->message, sizeof(diagnostic->message),
+            "E0%u: this function value uses %s%s%s %s, so it cannot escape through %s; let it use a `copy`",
+            diagnostic->code, name ? "`" : "", name ? name : "a value that", name ? "`, which" : "", size, reason);
     }
     return XR_XIR_BAD_TYPE;
 }
@@ -400,7 +431,7 @@ static XrXirStatus escape_record_uses(XirEscape *owner, uint32_t f, uint32_t i, 
     default: break;
     }
     bool call = op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE || op->op == XR_XIR_CALL_INDIRECT ||
-        op->op == XR_XIR_INVOKE_INDIRECT || op->op == XR_XIR_CALL_REQUIREMENT ||
+        op->op == XR_XIR_INVOKE_INDIRECT || xr_xir_op_is_requirement(op->op) ||
         op->op == XR_XIR_FUNCTION_REF ||
         xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_GENERATOR_NEW;
     bool store = op->op == XR_XIR_ARRAY_NEW || op->op == XR_XIR_ARRAY_SET || op->op == XR_XIR_MAP_NEW || op->op == XR_XIR_MAP_LITERAL ||
@@ -428,7 +459,7 @@ XR_FUNC void xr_xir_escape_builder_free(XrXirEscapeBuilder *builder) {
         if (row.names) for (uint32_t p = 0; p < builder->module.functions[f].parameter_count; ++p)
             xr_compile_resources_free((void *)row.names[p]);
         xr_compile_resources_free((void *)row.names);
-        xr_compile_resources_free((void *)row.lent);
+        xr_compile_resources_free((void *)row.captures);
     }
     xr_compile_resources_free(builder->declarations);
     xr_compile_resources_free(builder->observed);
@@ -452,11 +483,11 @@ static bool escape_declaration_copy(XrXirEscapeBuilder *builder, const XrXirEsca
     owner->declarations = builder->declarations;
     for (uint32_t f = 0; f < count && escape_poll(owner); ++f) {
         const uint32_t physical = builder->module.functions[f].parameter_count;
-        if (input[f].lent && physical) {
-            bool *lent = xir_compile_calloc(owner->memory, physical, sizeof(*lent), &owner->status);
-            if (!lent) break;
-            builder->declarations[f].lent = lent;
-            owner->status = xir_receive_copy(owner->control, lent, input[f].lent, physical * sizeof(*lent));
+        if (input[f].captures && physical) {
+            uint8_t *captures = xir_compile_calloc(owner->memory, physical, sizeof(*captures), &owner->status);
+            if (!captures) break;
+            builder->declarations[f].captures = captures;
+            owner->status = xir_receive_copy(owner->control, captures, input[f].captures, physical * sizeof(*captures));
             if (owner->status != XR_XIR_OK) break;
         }
         if (!input[f].names || !physical) continue;
@@ -537,7 +568,7 @@ static bool escape_observe_points(XrXirEscapeBuilder *builder, uint32_t f, uint3
     if ((op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) &&
         !escape_observation(builder, f, i, (uint32_t)op->immediate, XIR_STORAGE_BEFORE)) return false;
     bool call = xr_xir_op_references_function(op->op) || op->op == XR_XIR_CALL_INDIRECT ||
-        op->op == XR_XIR_INVOKE_INDIRECT || op->op == XR_XIR_CALL_REQUIREMENT;
+        op->op == XR_XIR_INVOKE_INDIRECT || xr_xir_op_is_requirement(op->op);
     if (call) for (uint32_t p = 0; p < op->args[1]; ++p)
         if (!escape_observation(builder, f, i, owner->module->functions[f].operands[op->args[0] + p],
             XIR_STORAGE_BEFORE)) return false;

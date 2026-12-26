@@ -1,4 +1,5 @@
 import os
+import path
 
 fn platform() -> string { return "user platform" }
 fn __platform() -> string { return "user __platform" }
@@ -19,7 +20,7 @@ print(os.cpuCount())
 print(__cpuCount())
 
 fn hostname() -> string { return os.hostname() }
-fn cwd() -> string { return (try! os.cwd()).raw }
+fn cwd() -> string { return (try! os.cwd()).toString() }
 
 const machine = hostname()
 const directory = cwd()

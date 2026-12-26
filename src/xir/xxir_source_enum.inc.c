@@ -12,8 +12,11 @@ static bool source_enum_declare(SourceContext *ctx, SourceNode *node) {
         d.method_count < 0 || (d.method_count && !d.methods) ||
         d.interface_count < 0 || (d.interface_count && !d.interfaces) || d.attr_count)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of enum declaration is not supported");
-    return source_nominal_declare(ctx, node, d.name, d.type_params,
-        (uint32_t)d.type_param_count, XR_XIR_NOMINAL_ENUM);
+    if (!source_nominal_declare(ctx, node, d.name, d.type_params,
+        (uint32_t)d.type_param_count, XR_XIR_NOMINAL_ENUM)) return false;
+    if (source_definition(ctx, node)->flags & XR_HIR_DEF_MOVE_ONLY)
+        ((XrXirNominalDeclaration *)ctx->nominals.declarations)[ctx->nominals.count - 1].flags |= XR_XIR_NOMINAL_MOVE_ONLY;
+    return true;
 }
 static bool source_enum_fields(SourceContext *ctx) {
     for (uint32_t d = 0; d < ctx->nominals.count; ++d) {

@@ -1,44 +1,48 @@
 import parallel
 
 // The combine is not associative, so the result shows the grouping. The
-// logical blocks depend on the item count alone: min(N, 256) contiguous
-// blocks, the first N % blocks one item longer. Each block folds from its
-// first item, then the block results fold from the initial value in block
-// order. A serial model of that rule must give the same value on any
-// number of workers.
+// logical blocks depend on the item count and the chunk size alone: min(N, 256)
+// contiguous blocks, the first N % blocks one item longer, or blocks of the
+// given size, the last one shorter. Each block folds from its first item, then
+// the block results fold from the initial value in block order. A serial model
+// of that rule must give the same value on any number of workers.
 fn mix(a: i64, b: i64) -> i64 { return (a * 31 + b) % 1000000007 }
 
 fn item(i: i64) -> i64 { return (i * 7919) % 104729 + 1 }
 
-fn model(n: i64, initial: i64) -> i64 {
-    var blocks = n
-    if (blocks > 256) { blocks = 256 }
-    const q = n / blocks
-    const r = n % blocks
+fn model(n: i64, chunk: i64?, initial: i64) -> i64 {
     var result = initial
     var start: i64 = 0
-    for (b in 0..blocks) {
-        var size = q
-        if (b < r) { size = q + 1 }
+    var block: i64 = 0
+    const blocks = n < 256 ? n : 256
+    while (start < n) {
+        var size = chunk ?? n / blocks + (block < n % blocks ? 1 : 0)
+        if (size > n - start) { size = n - start }
         var partial = item(start)
         for (i in start + 1..start + size) { partial = mix(partial, item(i)) }
         result = mix(result, partial)
         start += size
+        block += 1
     }
     return result
 }
 
-fn check(n: i64) -> bool {
-    const got = try! parallel.reduce(0..n, 5, (i) => item(i), (a, b) => mix(a, b))
-    return got == model(n, 5)
+fn check(n: i64, chunk: i64?) -> bool {
+    const options = parallel.Options(0, chunk)
+    const expected = model(n, chunk, 5)
+    const plan = try! parallel.Plan<i64>(options, (lane) => 0)
+    return try! parallel.reduce(0..n, 5, (i) => item(i), (a, b) => mix(a, b), options) == expected &&
+        try! plan.reduce(0..n, 5, (zero, i) => item(i) + zero, (a, b) => mix(a, b)) == expected
 }
 
 fn run() {
     var ok = true
-    for (n in [1, 2, 16, 128, 129, 255, 256, 257, 512, 1000]) {
-        if (!check(n)) {
-            print(n)
-            ok = false
+    for (n in [0, 1, 2, 16, 128, 129, 255, 256, 257, 512, 1000]) {
+        for (chunk in [0, 1, 2, 3, 128, 300, 999, 1000, 9223372036854775807]) {
+            if (!check(n, chunk == 0 ? null : chunk)) {
+                print(n, chunk)
+                ok = false
+            }
         }
     }
     print(ok)

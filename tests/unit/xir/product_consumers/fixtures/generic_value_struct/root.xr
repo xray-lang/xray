@@ -1,15 +1,15 @@
 import "./library" as direct
 import "./facade" as facade
-struct Box<R> {
+struct Box<R: Copyable> {
   value: R
   readAs<U>(_marker: U) -> R { return copy this.value }
 }
-fn directValue<T>(value: move T) -> T {
-  var box = direct.Box<T>{value: value}
+fn directValue<T: Copyable>(value: move T) -> T {
+  var box = direct.Box<T>{value: move value}
   return box.value
 }
-fn facadeValue<T>(value: move T) -> T {
-  var box = facade.OriginBox<T>{value: value}
+fn facadeValue<T: Copyable>(value: move T) -> T {
+  var box = facade.OriginBox<T>{value: move value}
   return box.forwardAs<bool>(false)
 }
 fn answer() -> i64 {

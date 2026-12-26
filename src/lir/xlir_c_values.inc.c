@@ -93,7 +93,7 @@ static void c_values_prepare(LirC *c) {
         c_error(c,XR_LIR_C_OVERFLOW,"C value root inventory overflows"); return;
     }
     if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, type_count + arrays + function_count, 1, &flags))) return;
-    uint8_t *needed = flags; bool projected = c->atomics || c->state || c->arrays || c->maps;
+    uint8_t *needed = flags; bool projected = c->atomics || c->state || c->arrays || c->maps, separates = false;
     uint8_t *environments = needed + type_count + arrays;
     for (uint32_t slot = 0; slot < c->state_layout.slot_count && c_request_poll(c); ++slot) {
         XrLirType payload = c->state_layout.slots[slot].payload;
@@ -112,6 +112,7 @@ static void c_values_prepare(LirC *c) {
                 const XrLirInstructionView *made = &body->blocks[b].instructions[n].view;
                 if (made->op == XR_LIR_FUNCTION_REF && made->bits == XR_LIR_CLOSURE_OWNED)
                     environments[made->callee - 1] = 1;
+                separates |= made->op == XR_LIR_VALUE_RETAIN && xr_lir_internal_separates(made);
             }
         if (c->callable_used && c->callable_used[function.id - 1]) {
             XrLirClosureTarget target = {0};
@@ -196,7 +197,7 @@ static void c_values_prepare(LirC *c) {
         channels |= spec.kind == XRT_VALUE_SENDER || spec.kind == XRT_VALUE_RECEIVER;
     }
     if ((c->state || environment_values || module->inline_array_count || c->format_displays || c->json_displays || class_values ||
-        c->error_metadata || dynamic_values || typed_maps || channels) && c_request_poll(c)) {
+        c->error_metadata || dynamic_values || typed_maps || channels || separates) && c_request_poll(c)) {
         c_value_layout_status(c, xr_lir_value_image_create(c->value_layouts, c->value_billing, &c->value_image));
         const XrtValueImage *image = c->value_image ? xr_lir_value_image_view(c->value_image) : NULL;
         for (uint32_t id = 1; image && id <= image->type_count; ++id) {
@@ -261,20 +262,8 @@ static void c_values_function(LirC *c) {
     for (size_t n=0;c->homes && n<c->homes->event_count;++n)
         c->binding_forwarding |= c->homes->events[n].forwarding_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE;
 }
-static bool c_values_owned_type(LirC *c, XrLirType type) {
-    if (type >= XR_LIR_TYPE_COUNT && xr_lir_class_payload(c->request->module, type, NULL)) return true;
-    XrLirTypeView shape = {0};
-    if (type >= XR_LIR_TYPE_COUNT &&
-        xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
-        shape.kind == XR_LIR_TYPE_NULLABLE &&
-        xr_lir_invoke_managed_nullable(c->request->module, type, shape.element)) {
-        /* This result also reserves source IDs before the value homes exist. */
-        XrLirTypeLayout layout = {0};
-        return xr_lir_type_layout(c->request->module, type, &layout) == XR_LIR_OK && layout.managed;
-    }
-    if (shape.kind == XR_LIR_TYPE_CALLABLE && !xr_lir_function_owner_type(c->request->module, type)) return false;
-    return c_managed_leaf(c, type) || (type >= XR_LIR_TYPE_COUNT &&
-        type - XR_LIR_TYPE_COUNT < c->constructed_count && c->constructed_types[type - XR_LIR_TYPE_COUNT].layout.managed);
+static bool c_values_owned_type(const LirC *c, XrLirType type) {
+    return xr_lir_block_owner_type(c->request->module, type);
 }
 /* Large functions can retire hundreds of owners in succession. Use one
  * fixed C array only when its indices exactly match the canonical homes
@@ -518,7 +507,7 @@ static bool c_owner_return(LirC *c, uint32_t id, const XrLirValueHomes *homes) {
     uint32_t uses = c->seen[id - 1];
     if (!homes || !homes->result_type || !homes->owned_frame_needed || homes->landing_parameter ||
         !(uses & (LIR_C_CALLED_FROM_ROOT | LIR_C_NONROOT_USE)) || (uses & LIR_C_LANDING_REQUIRED) ||
-        f->kind != XR_LIR_FUNCTION_DEFINITION || f->error || c_strict_utf8_function(c, id) ||
+        f->kind != XR_LIR_FUNCTION_DEFINITION || f->error ||
         (f->result != XR_LIR_ARRAY && f->result != XR_LIR_STRING && !xr_lir_hash_type(c->request->module, f->result)) ||
         id == c->request->entry.id || (c->json_host_reader && id == c->json_host_reader->id) ||
         c_task_step(c, id) || c_compact_task(c, id)) return false;
@@ -612,6 +601,7 @@ static bool c_local_owner_slots(LirC *c) {
             case XR_LIR_VALUE_RETAIN: case XR_LIR_VALUE_DROP:
             case XR_LIR_PRINT:
             case XR_LIR_CLASS_FIELD: case XR_LIR_CLASS_TAKE: case XR_LIR_CLASS_WRITE:
+            case XR_LIR_PART:
                 break;
             /* A Cell that carries an owner in its slot is that slot. */
             case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE: case XR_LIR_ARRAY_CELL_DROP:
@@ -794,7 +784,6 @@ static bool c_values_signature(LirC *c, bool definition) {
     }
     if (c->view.error)
         c_format(c, ", %s *xrl_error", c_type(c, c->view.error));
-    if (c_strict_utf8_function(c, c->function.id)) c_text(c, ", uint32_t xrl_call_source");
     c_text(c, definition ? ") {\n" : ");\n");
     return true;
 }

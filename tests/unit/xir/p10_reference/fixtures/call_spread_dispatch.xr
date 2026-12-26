@@ -4,7 +4,7 @@ struct Calc implements Sum {
     init(base) { this.base = base }
     sum(first: i64, last: i64) -> i64 { return this.base + first + last }
 }
-struct Box<T> {
+struct Box<T: Copyable> {
     first: T
     last: T
     init(first, last) { this.first = copy first; this.last = copy last }

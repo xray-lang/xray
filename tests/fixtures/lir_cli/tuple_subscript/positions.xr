@@ -8,7 +8,7 @@ fn values() -> (i64, string) {
     return (42, "field")
 }
 
-fn first<T>(pair: (T, string)) -> T {
+fn first<T: Copyable>(pair: (T, string)) -> T {
     return copy pair[FIRST]
 }
 

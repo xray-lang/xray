@@ -1,0 +1,6 @@
+call0 direct0
+two call0 two direct0
+call1 direct1
+two call1 two direct1
+caught 2
+two call2 two direct2

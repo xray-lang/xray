@@ -57,9 +57,31 @@ XRAY_API XrtInlineValueSpec xrt_array_slice_bundle_spec(void) {
     static const size_t owned[] = {offsetof(XrtArraySliceBundle, hold)};
     return (XrtInlineValueSpec){sizeof(XrtArraySliceBundle), _Alignof(XrtArraySliceBundle), owned, 1};
 }
+/* The home lies in its frame's payload and its hold is that frame's slot. */
+XR_UNUSED static bool slice_home_valid(const XrtInlineValueHome *home) {
+    void *payload = NULL;
+    size_t extent = 0;
+    XrtManagedSlotLocation slot = {0};
+    if (!home || !home->frame || !home->value || (uintptr_t)home->value % _Alignof(XrtArraySliceBundle) ||
+        xrt_managed_frame_payload(home->frame, &payload, &extent) != XRT_MANAGED_OK ||
+        xrt_managed_slot_location(home->frame, home->first_owner, &slot) != XRT_MANAGED_OK) return false;
+    uintptr_t begin = (uintptr_t)payload, address = (uintptr_t)home->value;
+    return address >= begin && extent >= sizeof(XrtArraySliceBundle) &&
+        address - begin <= extent - sizeof(XrtArraySliceBundle) &&
+        (const unsigned char *)slot.owner == (const unsigned char *)home->value + offsetof(XrtArraySliceBundle, hold);
+}
+/* Every bundle is three words and the owner it holds. A loop binds and clears
+ * one view in each round, so this writes the one known shape directly. */
 static XrtManagedStatus slice_publish(const XrtInlineValueHome *home, const void *bundle) {
-    XrtInlineValueSpec spec = xrt_array_slice_bundle_spec();
-    return xrt_inline_value_replace(home, &spec, bundle);
+    XRT_PROVEN(bundle && slice_home_valid(home), "a view is published into its own keeper");
+    unsigned char *place = home->value;
+    XrtManagedHeader *held, *old;
+    memcpy(&held, (const unsigned char *)bundle + offsetof(XrtArraySliceBundle, hold), sizeof(held));
+    if (!xrt_managed_retain(held)) return XRT_MANAGED_REFCOUNT;
+    memcpy(&old, place + offsetof(XrtArraySliceBundle, hold), sizeof(old));
+    memcpy(place, bundle, sizeof(XrtArraySliceBundle));
+    if (old) xrt_managed_release(old);
+    return XRT_MANAGED_OK;
 }
 static XrtManagedStatus window_publish(const XrtInlineValueHome *home, XrtReadonlyWindow window) {
     const XrtReadonlyWindowBundle bundle = {.value=window, .hold=(XrtManagedHeader *)window.owner};
@@ -101,8 +123,8 @@ XRAY_API XrtManagedStatus xrt_window_range_bind(const XrtInlineValueHome *home,
     XrtBackingArrayKind kind, const XrtManagedHeader *array, int64_t start, int64_t limit) {
     if (start < 0 || limit < start) return XRT_MANAGED_BOUNDS;
     XRT_PROVEN(xrt_backing_array_matches(array, kind), "a window views an Array of its element kind");
-    const XrtReadonlyWindow window = {array, (size_t)start, (size_t)(limit - start)};
-    return xrt_window_rebind(home, kind, &window);
+    if ((uint64_t)limit > ((const XrtArrayBacking *)array)->length) return XRT_MANAGED_BOUNDS;
+    return window_publish(home, (XrtReadonlyWindow){array, (size_t)start, (size_t)(limit - start)});
 }
 XRAY_API XrtManagedStatus xrt_window_rebind(const XrtInlineValueHome *home,
     XrtBackingArrayKind kind, const XrtReadonlyWindow *source) {
@@ -314,7 +336,14 @@ XRAY_API XrtManagedStatus xrt_array_slice_range_reborrow(const XrtInlineValueHom
 }
 XRAY_API XrtManagedStatus xrt_array_slice_clear(XrtManagedFrame *frame, void *value, size_t first_owner) {
     const XrtInlineValueHome home = {frame, value, first_owner};
-    return slice_publish(&home, NULL);
+    XRT_PROVEN(slice_home_valid(&home), "a view is retired from its own keeper");
+    (void)home;
+    XrtManagedHeader *held;
+    memcpy(&held, (unsigned char *)value + offsetof(XrtArraySliceBundle, hold), sizeof(held));
+    if (!held) return XRT_MANAGED_OK;
+    memset(value, 0, sizeof(XrtArraySliceBundle));
+    xrt_managed_release(held);
+    return XRT_MANAGED_OK;
 }
 XRAY_API XrtManagedStatus xrt_array_slice_length(const XrtReadonlyArraySlice *slice, int64_t *output) {
     const XrtReadonlyWindow window = array_window(slice);

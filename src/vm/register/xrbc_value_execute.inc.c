@@ -1779,20 +1779,26 @@ static XrtManagedStatus rbc_value_scope_error(const XrRbcModule *module,XrRbcSta
     (void)xrt_native_scope_finish_status(group,xrt_native_task_error_taken(result),source);
     return status;
 }
+/* Write the variant ORDINAL of a fieldless error into the home of VALUE. */
+static XrtManagedStatus rbc_value_error_variant(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, uint32_t value, uint32_t ordinal) {
+    const XrtValueImageType *error = &activation->image->types[rbc_value_home(activation->code, value)->type - 1];
+    RbcValuePayload output = {0};
+    XrtManagedStatus status = rbc_value_payload(module, stack, rbc_value_origin(activation, value), &output);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!output.address || output.lanes || output.size != error->size) return XRT_MANAGED_ARGUMENT;
+    memset(output.address, 0, output.size);
+    rbc_task_error_tag(output.address, error->sum_tag_size, ordinal);
+    return XRT_MANAGED_OK;
+}
 /* Rebuild the fieldless error an observed TaskResult Error field holds. */
 static XrtManagedStatus rbc_value_task_error_ordinal(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, const XrtManagedHeader *owner, uint32_t source) {
     const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
     const XrtValueImageType *error = home ? &activation->image->types[home->type - 1] : NULL;
     if (!error) return XRT_MANAGED_ARGUMENT;
-    uint32_t ordinal = xrt_native_task_error_ordinal(owner, (uint32_t)error->variant_count, source);
-    RbcValuePayload output = {0};
-    XrtManagedStatus status = rbc_value_payload(module, stack, rbc_value_origin(activation, access.result), &output);
-    if (status != XRT_MANAGED_OK) return status;
-    if (!output.address || output.lanes || output.size != error->size) return XRT_MANAGED_ARGUMENT;
-    memset(output.address, 0, output.size);
-    rbc_task_error_tag(output.address, error->sum_tag_size, ordinal);
-    return XRT_MANAGED_OK;
+    return rbc_value_error_variant(module, stack, activation, access.result,
+        xrt_native_task_error_ordinal(owner, (uint32_t)error->variant_count, source));
 }
 static uint32_t rbc_value_sum_ordinal(const uint8_t *address,size_t width) {
     if (width==1) return *address;
@@ -1879,6 +1885,22 @@ static XrtManagedStatus rbc_value_json_outcome(const XrRbcModule *module, XrRbcS
     return status;
 }
 
+/* Copies the result of a batch callback into its row, which is empty. */
+static XrtManagedStatus rbc_value_row_return(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, uint32_t value) {
+    const XrLirValueHome *home = rbc_value_home(activation->code, value);
+    if (!home || !home->type || home->type != activation->code->homes->result_type) return XRT_MANAGED_ARGUMENT;
+    RbcValuePayload payload;
+    const XrtValuePlan *plan = NULL;
+    XrtManagedStatus status = rbc_value_payload(module, stack, rbc_value_origin(activation, value), &payload);
+    if (status == XRT_MANAGED_OK) status = rbc_value_image_plan(module, stack, home->type, &plan);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!payload.address || payload.lanes || payload.size != activation->image->types[home->type - 1].size)
+        return XRT_MANAGED_ARGUMENT;
+    stack->slots[0] = (XrRbcRegister){0};
+    return xrt_value_copy_empty(plan, payload.address, stack->row_result);
+}
+
 static XrRbcStatus rbc_value_return(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
     size_t depth=stack->depth;
@@ -1890,32 +1912,8 @@ static XrRbcStatus rbc_value_return(const XrRbcModule *module, XrRbcStack *stack
     if (worker_error) return rbc_worker_error_return(module,stack,activation,access,&frame,source);
     const XrLirValueHome *home=rbc_value_home(activation->code,access.source);
     XrtManagedStatus status=XRT_MANAGED_OK;
-    if (depth == 1 && stack->worker_result == XRT_TASK_AGGREGATE) {
-        if (!home || home->landing || !stack->value_result || *stack->value_result ||
-            home->type != activation->code->homes->result_type) return XR_RBC_INVALID;
-        RbcValuePayload payload;
-        const XrtValuePlan *plan = NULL;
-        status = rbc_value_payload(module, stack, rbc_value_origin(activation, access.source), &payload);
-        if (status == XRT_MANAGED_OK && (!payload.address || payload.lanes ||
-            payload.size != activation->image->types[home->type - 1].size)) return XR_RBC_INVALID;
-        if (status == XRT_MANAGED_OK) status = rbc_value_image_plan(module, stack, home->type, &plan);
-        if (status == XRT_MANAGED_OK)
-            status = xrt_task_aggregate_create(activation->image, home->type, plan, payload.address,
-                false, stack->value_result);
-    } else if (depth == 1 && stack->worker_result == XRT_TASK_NULLABLE_ARRAY_U8) {
-        if (!home || home->landing || home->owner_count != 1 || !stack->value_result || *stack->value_result ||
-            !xrt_value_image_nullable_bytes(activation->image, home->type) ||
-            home->type != activation->code->homes->result_type) return XR_RBC_INVALID;
-        RbcValuePayload payload;
-        status = rbc_value_payload(module, stack, rbc_value_origin(activation, access.source), &payload);
-        if (status == XRT_MANAGED_OK) {
-            XrtHostNullableOwner optional;
-            if (payload.size != sizeof(optional)) return XR_RBC_INVALID;
-            memcpy(&optional, payload.address, sizeof(optional));
-            if (optional.present > 1 || (optional.present != 0) != (optional.owner != NULL)) return XR_RBC_INVALID;
-            if (optional.present)
-                status = xrt_managed_slot_take(activation->frame, home->first_owner, stack->value_result);
-        }
+    if (depth == 1 && stack->row_result) {
+        status = rbc_value_row_return(module, stack, activation, access.source);
     } else if (depth == 1 && stack->json_result) {
         status = rbc_value_json_outcome(module, stack, activation, access.source);
     } else if (activation->places[access.source].flags & XR_RBC_PLACE_SLICE) {
@@ -1923,8 +1921,15 @@ static XrRbcStatus rbc_value_return(const XrRbcModule *module, XrRbcStack *stack
     } else if (depth == 1 && (activation->places[access.source].flags & XR_RBC_PLACE_FUNCTION)) {
         status=rbc_value_function_return(module,stack,activation,access.source);
     } else if (home && home->landing) {
-        /* The landing chain returns where its call placed it. */
-        if (depth<=1 || !activation->receiving_call || !activation->previous ||
+        /* The landing chain returns where its call placed it. A task has no
+         * caller, so its chain ran in the record of the argument. */
+        if (depth==1) {
+            RbcTaskArgument *argument=activation->task_arguments ?
+                &activation->task_arguments[activation->code->homes->landing_parameter-1] : NULL;
+            if (!argument || !argument->owner || !stack->value_result || *stack->value_result) return XR_RBC_INVALID;
+            *stack->value_result=argument->owner;
+            argument->owner=NULL;
+        } else if (!activation->receiving_call || !activation->previous ||
             activation->previous->depth!=depth-1) return XR_RBC_INVALID;
     } else if (home && (home->owner_count || (activation->places[access.source].flags & XR_RBC_PLACE_FUNCTION) ||
         (activation->places[access.source].flags & XR_RBC_PLACE_INLINE))) {
@@ -2083,6 +2088,7 @@ static XrtManagedStatus rbc_value_native_call(const XrRbcModule *module, XrRbcSt
 #include "xrbc_value_lent_execute.inc.c"
 #include "xrbc_value_inline_execute.inc.c"
 #include "xrbc_value_array_execute.inc.c"
+#include "xrbc_value_part_execute.inc.c"
 #include "xrbc_value_cell_execute.inc.c"
 #include "xrbc_value_slice_execute.inc.c"
 static uint32_t rbc_value_source(const XrRbcModule *module, const XrRbcStack *stack, size_t pc) {
@@ -2487,13 +2493,12 @@ static XrtManagedStatus rbc_value_atomic(const XrRbcModule *module, XrRbcStack *
             if (access.operation == XR_RBC_VALUE_ATOMIC_SWAP) previous = xrt_native_atomic_f64_swap(cell,bits,access.index,source);
             else {
                 previous = xrt_native_atomic_f64_load(cell,XR_ORDER_RELAXED,source);
-                while (!xrt_native_atomic_f64_attempt(cell,&previous,bits,
-                    access.operation == XR_RBC_VALUE_ATOMIC_FETCH_SUB,access.index,source)) {}
+                while (!xrt_native_atomic_f64_attempt(cell,&previous,bits,access.index,source)) {}
             }
         } else if (flag) previous = xrt_native_atomic_bool_swap(cell,bits != 0,access.index,source);
         else {
-            XrtAtomicI64Rmw op = access.operation == XR_RBC_VALUE_ATOMIC_FETCH_ADD ? XRT_ATOMIC_I64_ADD :
-                access.operation == XR_RBC_VALUE_ATOMIC_FETCH_SUB ? XRT_ATOMIC_I64_SUB : XRT_ATOMIC_I64_EXCHANGE;
+            const XrtAtomicI64Rmw op = access.operation == XR_RBC_VALUE_ATOMIC_FETCH_ADD ? XRT_ATOMIC_I64_ADD :
+                XRT_ATOMIC_I64_EXCHANGE;
             previous = (uint64_t)xrt_native_atomic_i64_rmw(cell,value,op,access.index,source);
         }
     }
@@ -2544,17 +2549,16 @@ static XR_AINLINE XrRbcStatus rbc_values_current(const XrRbcModule *module, XrRb
  * await. OWNED says that the caller already has a reference to give. */
 static XR_NOINLINE XrRbcStatus rbc_values_receive(const XrRbcModule *module, XrRbcStack *stack, XrtTaskResult value,
     uint8_t task_kind, bool owned, uint32_t source) {
-    XrtTaskResultKind expected = task_kind == XR_RBC_TASK_BYTES ? XRT_TASK_NULLABLE_ARRAY_U8 :
-        task_kind == XR_RBC_TASK_STRING ? XRT_TASK_STRING : XRT_TASK_ARRAY_I64;
+    XrtTaskResultKind expected = task_kind == XR_RBC_TASK_STRING ? XRT_TASK_STRING : XRT_TASK_ARRAY;
     RbcValueActivation *activation = NULL;
     XrRbcStatus status = rbc_values_current(module,stack,source,&activation);
     if (status == XR_RBC_OK && (activation->awaited_owner || activation->awaited_kind != XRT_TASK_VALUE ||
-        value.kind != expected || (!value.managed && expected != XRT_TASK_NULLABLE_ARRAY_U8))) status = XR_RBC_INVALID;
+        value.kind != expected || !value.managed)) status = XR_RBC_INVALID;
     if (status != XR_RBC_OK) {
         if (owned && xrt_task_managed_kind(value.kind)) xrt_managed_drop(value.managed);
         return status;
     }
-    if (!owned && value.managed && !xrt_managed_retain(value.managed))
+    if (!owned && !xrt_managed_retain(value.managed))
         xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
     activation->awaited_owner = value.managed;
     activation->awaited_kind = value.kind;

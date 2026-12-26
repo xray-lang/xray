@@ -363,7 +363,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
             if(call.op==XR_XIR_INVOKE_RESULT&&call.immediate>=0&&(uint64_t)call.immediate<body->count)
                 call=body->recipes[(uint32_t)call.immediate].instruction;
             projection.call=call;projection.has_call=call.op==XR_XIR_CALL||call.op==XR_XIR_INVOKE||
-                call.op==XR_XIR_CALL_INDIRECT||call.op==XR_XIR_INVOKE_INDIRECT||call.op==XR_XIR_CALL_REQUIREMENT||
+                call.op==XR_XIR_CALL_INDIRECT||call.op==XR_XIR_INVOKE_INDIRECT||xr_xir_op_is_requirement(call.op)||
                 xr_xir_op_is_spawn(call.op)||call.op==XR_XIR_GENERATOR_NEW;
             if(xr_xir_op_uses_operand_table(raw_recipe.op)) {
                 if(raw_recipe.args[0]>body->operand_count||raw_recipe.args[1]>body->operand_count-raw_recipe.args[0])goto invalid;

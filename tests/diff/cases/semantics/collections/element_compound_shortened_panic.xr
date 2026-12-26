@@ -1,0 +1,12 @@
+// death: E0430
+// The store of `a[i] op= v` checks the bounds again: the right side may have
+// taken the element away.
+var numbers = [1, 2, 3]
+fn shorten() -> i64 {
+    _ = numbers.pop()
+    return 5
+}
+numbers[1] += shorten()
+print(numbers)
+numbers[1] += shorten()
+print("not reached")

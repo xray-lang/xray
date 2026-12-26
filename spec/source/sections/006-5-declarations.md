@@ -314,9 +314,69 @@ translate(ref point, 1.0, 2.0)
 
 | 参数模式 | 语义 |
 |--|--|
-| 无（READ） | 参数绑定不可重绑，其值语义部分只读；不含容器的值可以直接保存或返回，含容器的值写 `copy` 才能保存或返回（§2.14.3） |
+| 无（READ） | 参数绑定不可重绑，其值语义部分只读；不含容器、不超过 128 字节的值可以直接保存或返回，其他的写 `copy` 才能保存或返回（§2.14.3） |
 | `ref` | 独占可写 place 借用，修改回写调用方；调用点必须写 `ref place` |
-| `move` | 接收方取得持有权及最终析构责任，参数绑定可重绑并修改其值语义部分；可复制实参在默认模式下可保留逻辑副本，显式 `move value` 保证转移且使源绑定失效 |
+| `move` | 接收方取得持有权及最终析构责任，参数绑定可重绑并修改其值语义部分；已有的容器交给它时写 `move` 或 `copy`，见下文 |
+
+**把容器交给 `move` 参数时要写明意图。** 实参已经有自己的位置（变量、参数、字段、元素、`map.get(key)` 的结果，或某个分支是它们的条件表达式），而且值里有 Array / Map / Set / `JSON.Value`（判断同 §2.14.3）时，写出下面三种之一：
+
+| 写法 | 含义 |
+|--|--|
+| `move x` | 交出本函数的局部变量或 `move` 参数，此后 `x` 在重新赋值前不能再用；`x` 可空时写 `(move x)!` |
+| `copy x` | 另给一份，`x` 照常可用。字段、元素、模块变量和闭包外层的变量也可以这样写 |
+| `exchange(ref x, next)` | 取走位置里的值，留下 `next`（§13） |
+
+都不写时报 `E0397`；`x` 只是借来的（§2.14.3）时报 `E0383`，用 `copy`。不含容器、但超过 128 字节的值同样要写 `move` 或 `copy`，不写报 `E0330`。字面量、构造和调用的结果还没有位置，直接传。函数、方法（包括 `push`、`set` 和通道的发送）、构造函数、接口方法、函数值和 `go` 都遵守这条规则。
+
+<!-- xr-source:example decl-fn-hand-over -->
+```xray @id=decl-fn-hand-over @error=E0397
+fn total(rows: move Array<i64>) -> i64 {
+    var sum = 0
+    for (row in rows) { sum += row }
+    return sum
+}
+
+fn main() {
+    const rows = [1, 2]
+    print(total(rows))          // error: 写 move rows 或 copy rows
+    print(rows)
+}
+
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example decl-fn-hand-over-words -->
+```xray @id=decl-fn-hand-over-words @run
+class Batch {
+    rows: Array<string> = []
+}
+
+fn send(rows: move Array<string>) -> i64 {
+    rows.push("end")
+    return len(rows)
+}
+
+fn main() {
+    const rows = ["a"]
+    print(send(copy rows), rows)                // rows 照常可用
+    print(send(move rows))                      // rows 交出，不复制
+
+    const batch = Batch()
+    batch.rows.push("b")
+    print(send(exchange(ref batch.rows, [])))   // 取走字段的值，留下空数组
+    print(len(batch.rows), send(["c"]))         // 字面量直接传
+}
+
+main()
+```
+```output
+2 ["a"]
+2
+2
+0 2
+```
+<!-- /xr-source -->
 
 READ Array 参数不能直接索引写入、调用 `push` 或重绑参数；写 `var own = copy xs` 得到自己的副本后可以修改，原实参不受影响。保存可复制值不等于允许借用逃逸；视图或不可复制资源不能借此成为普通拥有式副本。READ class 参数同样不能重绑，但可调用修改同一对象的方法，不能把 READ 解释为整个可达图不可变。
 
@@ -342,7 +402,8 @@ sum(1, 2, 3)        // total = 6
 ```
 <!-- /xr-source -->
 
-- 普通具名函数允许一个末尾 READ rest：`...name: T`；不能带默认值、`ref` 或 `move`，也不扩展匿名函数、方法或构造器。嵌套具名函数沿真实捕获和拥有者规则。
+- 普通具名函数和方法允许一个末尾 READ rest：`...name: T`；不能带默认值、`ref` 或 `move`。class、struct 和 enum 的实例方法与静态方法规则相同；匿名函数、构造器、运算符和接口成员不能有 rest。嵌套具名函数沿真实捕获和拥有者规则。
+- 重写方法与被重写的方法必须同时有或同时没有 rest；带 rest 的方法不满足写作 `Array<T>` 的接口要求。
 - 体内参数是只读绑定的 `Array<T>`；元素须满足既有 Array 保存和复制条件。不附加 Sendable 或 NoSuspend 承诺。普通值复制、COW、身份及失败清理规则保持。
 - 固定前缀沿普通参数和默认值规则；合法默认参数连续位于固定前缀末尾、rest 之前。动态 Array 不能补固定参数。
 - 取值后保留 rest 调用形状：`fn(...T) -> R` 或 `fn(P, ...T) -> R`。它与普通 `fn(Array<T>) -> R`、固定元数函数严格区分，不隐式互转；其它返回、错误与执行承诺的既有匹配规则保持。通过函数值调用不会获得声明的默认表达式。
@@ -884,7 +945,7 @@ struct / enum 修改自身值语义部分的方法显式使用 `ref` receiver；
 
 <!-- xr-source:grammar 006-5-declarations-grammar-04 -->
 ```ebnf
-StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
+StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
@@ -990,6 +1051,57 @@ main()
 - 类型大小补齐到 `N` 的整数倍。数组元素间距等于补齐后的大小，因此每个元素都满足 `N` 对齐。
 - 该类型的每个存储位置都满足 `N` 对齐：struct 字段、模块变量、栈上值、堆上值以及数组元素。安全代码观察不到地址，`unsafe` 与 FFI 可以观察到，因此这条约束按可观察行为保证，不能只在声明处记录。
 - 没有 `align(N)` 时类型按字段的自然对齐布局。
+
+#### 5.4.3 不可复制的值：`move struct` 与 `move enum`
+
+`move struct` 与 `move enum` 声明的类型，每个值只有一份。它可以被读取、就地修改和借出，也可以用 `move` 整个交出，但没有任何写法能得到第二份；即使类型只含一个整数也是如此。连接、句柄、许可证这类代表唯一事物的值适合这样声明。
+
+<!-- xr-source:example decl-move-struct -->
+```xray @id=decl-move-struct @run
+move struct Connection {
+    host: string
+    sent: i64
+}
+
+class Pool {
+    private spare: Connection
+    init(first: move Connection) { this.spare = move first }
+    replace(next: move Connection) -> Connection {
+        return exchange(ref this.spare, move next)
+    }
+}
+
+fn send(connection: ref Connection) { connection.sent += 1 }
+fn close(connection: move Connection) -> string {
+    return "${connection.host}: ${connection.sent}"
+}
+
+fn main() {
+    var a = Connection{host: "a", sent: 0}
+    send(ref a)
+    const pool = Pool(move a)
+    const old = pool.replace(Connection{host: "b", sent: 0})
+    print(close(move old))
+
+    const maybe: Connection? = Connection{host: "c", sent: 7}
+    if (maybe != null) { print(maybe.sent) }
+}
+
+main()
+```
+```output
+a: 1
+7
+```
+<!-- /xr-source -->
+
+- **交出一律写 `move`。** 已有名字的值要放进新名字、字段、参数或另一个值时写 `move x`，原名字从此不能再用；不写是 `E0397`。`return x` 返回函数自己的变量时不必写。只是借来的值不能交出，报 `E0383`，此时把形参声明为 `move`，或用 `ref` 就地使用。
+- **要让位置继续有值，用 `exchange(ref place, next)`。** 它放入新值并交回旧值。字段、模块变量和仍要使用的变量都靠它取出。
+- **`copy x` 不成立**，报 `E0358`；要求 `Copyable` 的类型参数也不接受它（§9.2）。因此它不能作为 `Array`、`Set`、`Map` 的元素，不能作为通道消息、任务结果或错误，也不能进入 `...` 参数。
+- **含有它的类型同样不可复制。** `T?`、元组和泛型类型按成分判断，不必另写。`struct` 或 `enum` 的字段或载荷含有它时，声明自己也必须写 `move`，否则在该字段处报 `E0358`。class 可以直接持有：复制对象引用不会复制对象里的值。
+- **按模式取出。** `match (x)` 与解构只为各部分命名，值仍留在 `x` 里；写 `match (move x)` 才把它拆开，之后各部分可以分别交出。
+- **函数值。** 不逃逸的函数值可以使用它；会被保存或返回的函数值不能，报 `E0383`。需要长期使用时，把值放进 class，让函数值使用那个对象。
+- `move` 写在可见性之后、`packed` 之前。class 与接口不接受它。
 
 ### 5.5 `interface` 与 `implements`
 
@@ -1101,7 +1213,7 @@ xray 的 `enum` 是**安全 tagged aggregate**：每个值包含编译器分配�
 
 <!-- xr-source:grammar 006-5-declarations-grammar-06 -->
 ```ebnf
-EnumDecl       ::= AttrList? Visibility? 'enum' Identifier TypeParams?
+EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
                    '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
 EnumVariant    ::= Identifier
@@ -1749,9 +1861,69 @@ translate(ref point, 1.0, 2.0)
 
 | Parameter mode | Semantics |
 |--|--|
-| none (READ) | The parameter binding cannot be rebound and its value-semantic components are read-only; a value without a container can be saved or returned directly, and one with a container needs `copy` (§2.14.3) |
+| none (READ) | The parameter binding cannot be rebound and its value-semantic components are read-only; a value without a container that takes no more than 128 bytes can be saved or returned directly, and any other needs `copy` (§2.14.3) |
 | `ref` | Exclusive writable place borrow; mutations write back to the caller, and the call site must write `ref place` |
-| `move` | The callee acquires ownership and final destruction responsibility; the parameter binding may be rebound and its value-semantic components mutated. A copyable argument may retain a logical copy in the default mode; explicit `move value` guarantees transfer and invalidates the source binding |
+| `move` | The callee acquires ownership and final destruction responsibility; the parameter binding may be rebound and its value-semantic components mutated. A container that exists already is handed to it with `move` or `copy`, see below |
+
+**Handing a container to a `move` parameter takes a word.** When the argument has a place already (a variable, a parameter, a field, an element, the result of `map.get(key)`, or a conditional expression with one of these in a branch) and the value has an Array / Map / Set / `JSON.Value` in it (decided as in §2.14.3), write one of these:
+
+| Form | Meaning |
+|--|--|
+| `move x` | Gives away a local variable or a `move` parameter of this function; `x` cannot be used again until it is assigned. Write `(move x)!` when `x` may be null |
+| `copy x` | Hands over another value, and `x` stays usable. It also works for fields, elements, module variables and variables of the function around a closure |
+| `exchange(ref x, next)` | Takes the value out of the place and leaves `next` there (§13) |
+
+None of them is `E0397`; when `x` is only borrowed (§2.14.3) it is `E0383`, and `copy` is the way. A value of more than 128 bytes takes `move` or `copy` too when it has no container, and none of them is `E0330`. A literal and the result of a constructor or a call have no place yet and are passed as they are. Functions, methods (including `push`, `set` and the sends of a channel), constructors, interface methods, function values and `go` all follow this rule.
+
+<!-- xr-source:example decl-fn-hand-over -->
+```xray @id=decl-fn-hand-over @error=E0397
+fn total(rows: move Array<i64>) -> i64 {
+    var sum = 0
+    for (row in rows) { sum += row }
+    return sum
+}
+
+fn main() {
+    const rows = [1, 2]
+    print(total(rows))          // error: write move rows or copy rows
+    print(rows)
+}
+
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example decl-fn-hand-over-words -->
+```xray @id=decl-fn-hand-over-words @run
+class Batch {
+    rows: Array<string> = []
+}
+
+fn send(rows: move Array<string>) -> i64 {
+    rows.push("end")
+    return len(rows)
+}
+
+fn main() {
+    const rows = ["a"]
+    print(send(copy rows), rows)                // rows stays usable
+    print(send(move rows))                      // rows is given away, not copied
+
+    const batch = Batch()
+    batch.rows.push("b")
+    print(send(exchange(ref batch.rows, [])))   // takes the field's value and leaves an empty array
+    print(len(batch.rows), send(["c"]))         // a literal is passed as it is
+}
+
+main()
+```
+```output
+2 ["a"]
+2
+2
+0 2
+```
+<!-- /xr-source -->
 
 A READ Array parameter cannot be indexed for writing, passed as a receiver to `push`, or rebound. `var own = copy xs` gives a copy that can be mutated without changing the original argument. Saving a copyable value does not permit a borrow to escape; views and noncopyable resources cannot thereby become ordinary owned copies. A READ class parameter also cannot be rebound, but may invoke methods that mutate the same object. READ does not mean that the entire reachable graph is immutable.
 
@@ -1777,7 +1949,8 @@ sum(1, 2, 3)        // total = 6
 ```
 <!-- /xr-source -->
 
-- An ordinary named function may declare one final READ rest parameter, `...name: T`, without a default, `ref` or `move`. This does not extend anonymous functions, methods or constructors. Nested named functions retain authentic capture and owner rules.
+- An ordinary named function or a method may declare one final READ rest parameter, `...name: T`, without a default, `ref` or `move`. Instance and static methods of a class, struct or enum follow the same rules. Anonymous functions, constructors, operators and interface members cannot have one. Nested named functions retain authentic capture and owner rules.
+- An overriding method has a rest parameter exactly when the method it overrides has one. A method with a rest parameter does not satisfy an interface requirement written with `Array<T>`.
 - The body receives a read-only `Array<T>` binding. Elements meet existing Array storage and copying requirements; rest adds no Sendable or NoSuspend promise. Ordinary value copying, COW, identity and failed cleanup apply.
 - Fixed parameters retain ordinary argument and default rules. Legal trailing defaults precede rest; a dynamic Array cannot supply fixed parameters.
 - Function values retain their rest shape, `fn(...T) -> R` or `fn(P, ...T) -> R`. These are distinct from ordinary `fn(Array<T>) -> R` and fixed-arity functions, without implicit adapters. Existing result, error and execution-promise matching still applies. Calling a function value does not acquire declaration defaults.
@@ -2314,7 +2487,7 @@ A struct / enum method that mutates its own value-semantic components explicitly
 
 <!-- xr-source:grammar 006-5-declarations-grammar-04 -->
 ```ebnf
-StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
+StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
@@ -2420,6 +2593,57 @@ A `struct` declaration may write `align(N)` after its type parameters and before
 - The type size is padded to a multiple of `N`. Array stride equals the padded size, so every element satisfies `N` alignment.
 - Every storage position of the type satisfies `N` alignment: struct fields, module variables, stack values, heap values, and array elements. Safe code cannot observe addresses; `unsafe` and FFI can, so the constraint is guaranteed as observable behaviour rather than only recorded at the declaration.
 - Without `align(N)` the type lays out at its fields' natural alignment.
+
+#### 5.4.3 Values that cannot be copied: `move struct` and `move enum`
+
+A type declared with `move struct` or `move enum` has values that exist once. Such a value can be read, changed in place, lent, and given away whole with `move`, but nothing makes a second one, even when the type holds a single integer. It suits values that stand for one thing in the world: a connection, a handle, a permit.
+
+<!-- xr-source:example decl-move-struct -->
+```xray @id=decl-move-struct @run
+move struct Connection {
+    host: string
+    sent: i64
+}
+
+class Pool {
+    private spare: Connection
+    init(first: move Connection) { this.spare = move first }
+    replace(next: move Connection) -> Connection {
+        return exchange(ref this.spare, move next)
+    }
+}
+
+fn send(connection: ref Connection) { connection.sent += 1 }
+fn close(connection: move Connection) -> string {
+    return "${connection.host}: ${connection.sent}"
+}
+
+fn main() {
+    var a = Connection{host: "a", sent: 0}
+    send(ref a)
+    const pool = Pool(move a)
+    const old = pool.replace(Connection{host: "b", sent: 0})
+    print(close(move old))
+
+    const maybe: Connection? = Connection{host: "c", sent: 7}
+    if (maybe != null) { print(maybe.sent) }
+}
+
+main()
+```
+```output
+a: 1
+7
+```
+<!-- /xr-source -->
+
+- **Giving it away always takes the word `move`.** A value that has a name already goes to a new name, a field, a parameter or another value as `move x`, and the old name cannot be used after that. Leaving the word out is `E0397`. `return x` needs none for a variable of the function itself. A value that is only borrowed cannot be given away, which is `E0383`; declare the parameter `move`, or use the value in place through `ref`.
+- **`exchange(ref place, next)` keeps a place filled.** It puts the new value in and gives the old one back. That is how a value leaves a field, a module variable, or a variable that stays in use.
+- **`copy x` does not work** and is `E0358`. A type parameter that asks for `Copyable` does not take the type either (§9.2). So it cannot be the element of an `Array`, a `Set` or a `Map`, a channel message, the result of a task or an error, and it cannot be passed to a `...` parameter.
+- **What contains it cannot be copied either.** `T?`, tuples and generic types follow from what they contain and say nothing. A `struct` or an `enum` with such a field or payload has to be declared `move` itself, otherwise the field is `E0358`. A class may hold one directly, because copying a reference to an object does not copy what is in the object.
+- **Taking it apart.** `match (x)` and destructuring only name the parts, and the value stays in `x`. `match (move x)` takes it apart, and each part can then be given away.
+- **Function values.** A function value that does not escape may use it. One that is stored or returned may not, which is `E0383`. For long use, put the value into a class and let the function value use that object.
+- `move` stands behind the visibility and in front of `packed`. Classes and interfaces do not take it.
 
 ### 5.5 `interface` and `implements`
 
@@ -2531,7 +2755,7 @@ xray's `enum` is a **safe tagged aggregate**: each value contains a compiler-ass
 
 <!-- xr-source:grammar 006-5-declarations-grammar-06 -->
 ```ebnf
-EnumDecl       ::= AttrList? Visibility? 'enum' Identifier TypeParams?
+EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
                    '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
 EnumVariant    ::= Identifier

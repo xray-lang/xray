@@ -1,0 +1,119 @@
+// `a[i] op= v` and `m[k] op= v` change an element in place, whatever holds the
+// container and whatever kind the element has. A narrow integer wraps at its
+// own width.
+// overflow-checks: off
+struct Cart {
+    prices: Array<i64>
+    corner: [i64; 2]
+}
+
+enum Side { Left, Right }
+
+class Account {
+    amounts: Array<i64>
+    names: Map<string, string>
+
+    init() {
+        this.amounts = [1, 2]
+        this.names = {"first": "a"}
+    }
+
+    grow() {
+        this.amounts[1] += 7
+        this.names["first"] += "b"
+    }
+}
+
+fn arithmetic() {
+    var numbers = [10, 20, 30]
+    numbers[0] += 1
+    numbers[1] -= 5
+    numbers[2] *= 3
+    print(numbers)
+    numbers[0] %= 4
+    numbers[1] /= 2
+    print(numbers)
+    numbers[2] <<= 2
+    numbers[2] >>= 1
+    numbers[2] &= 252
+    numbers[2] |= 1
+    numbers[2] ^= 3
+    print(numbers)
+}
+
+fn kinds() {
+    var bytes: Array<u8> = [250, 1]
+    bytes[0] += 10
+    print(bytes)
+    var halves: Array<f32> = [1.5, 2.0]
+    halves[1] /= 4.0
+    print(halves)
+    var words = ["a", "b"]
+    words[1] += "c"
+    words[1] += "${words[0]}!"
+    print(words)
+    var fixed: [i64; 3] = [1, 2, 3]
+    fixed[1] += 5
+    fixed[1] <<= 1
+    print(fixed[0], fixed[1], fixed[2])
+}
+
+fn maps() {
+    var counts: Map<string, i64> = {}
+    for (word in ["x", "y", "x", "x"]) {
+        if (!counts.containsKey(word)) { counts[word] = 0 }
+        counts[word] += 1
+    }
+    print(counts["x"], counts["y"])
+    var widths: Map<Side, f64> = {Side.Left: 1.5, Side.Right: 2.0}
+    widths[Side.Left] *= 2.0
+    print(widths[Side.Left], widths[Side.Right])
+    var letters: Map<i64, Array<string>> = {1: ["a"]}
+    letters[1][0] += "z"
+    print(letters[1])
+    var deep: Map<string, Map<string, u8>> = {"a": {"b": 255}}
+    deep["a"]["b"] += 2
+    print(deep["a"]["b"])
+}
+
+fn places() {
+    var grid = [[1, 2], [3, 4]]
+    var before = grid
+    grid[1][0] += 10
+    print(grid, before)
+    const account = Account()
+    account.grow()
+    account.amounts[0] += 100
+    print(account.amounts, account.names["first"])
+    var cart = Cart{ prices: [1], corner: [4, 5] }
+    cart.prices[0] += 1
+    cart.corner[1] *= 2
+    print(cart.prices, cart.corner[1])
+    var carts = [cart]
+    carts[0].prices[0] += 8
+    print(carts[0].prices, cart.prices)
+}
+
+fn change(numbers: ref Array<i64>) {
+    numbers[0] += 1000
+    const window: MutSlice<i64> = numbers[1:]
+    window[0] += 1
+    window[0] <<= 1
+}
+
+fn loops() {
+    var totals = [0, 0]
+    for (var i = 0; i < 4; totals[1] += 10) {
+        totals[i % 2] += i
+        i += 1
+    }
+    print(totals)
+    change(ref totals)
+    print(totals)
+}
+
+arithmetic()
+kinds()
+maps()
+places()
+loops()

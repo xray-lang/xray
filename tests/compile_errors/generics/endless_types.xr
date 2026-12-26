@@ -1,8 +1,8 @@
-class Deep<T> {
+class Deep<T: Copyable> {
     value: T
     next: Deep<Array<T>>?
     init(value: move T) {
-        this.value = value
+        this.value = move value
         this.next = null
     }
 }

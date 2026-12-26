@@ -35,7 +35,19 @@ static bool current_can_start_top_level_after_recovery(Parser *parser) {
            xr_parser_check(parser, TK_COMPTIME) || xr_parser_check(parser, TK_TYPE_ALIAS) ||
            xr_parser_check(parser, TK_IMPORT) || xr_parser_check(parser, TK_EXPORT) ||
            xr_parser_check_name(parser, "asm") || xr_parser_check_name(parser, "extern") ||
-           (!parser->scope_depth && xr_parser_check_modified_fn(parser));
+           xr_parser_check_move_type(parser) || (!parser->scope_depth && xr_parser_check_modified_fn(parser));
+}
+
+/* Takes the `move` of a type whose values cannot be copied. False is an error. */
+static bool take_move_type(Parser *parser, bool *moves) {
+    *moves = xr_parser_check_move_type(parser);
+    if (!*moves) return xr_parser_healthy(parser);
+    xr_parser_advance(parser);
+    if (!xr_parser_healthy(parser)) return false;
+    if (xr_parser_check(parser, TK_STRUCT) || xr_parser_check(parser, TK_PACKED) || xr_parser_check(parser, TK_ENUM)) return true;
+    xr_parser_error_at_current(parser, "only a struct or an enum can be declared 'move'; "
+        "a class is never copied, only the reference to its object");
+    return false;
 }
 
 static bool current_starts_removed_binding_declaration(Parser *parser, const char *spelling) {
@@ -706,6 +718,8 @@ static AstNode *xr_parse_attributed_declaration(Parser *parser) {
     }
 
     // Struct metadata: @derive and @deprecated.
+    bool moves = false;
+    if (!take_move_type(parser, &moves)) return NULL;
     bool is_packed_struct = false;
     if (xr_parser_match(parser, TK_PACKED)) {
         is_packed_struct = true;
@@ -722,6 +736,7 @@ static AstNode *xr_parse_attributed_declaration(Parser *parser) {
         if (!st)
             return NULL;
         st->as.struct_decl.is_packed = is_packed_struct;
+        st->as.struct_decl.is_move_only = moves;
         st->as.class_decl.attributes = attributes;
         st->as.class_decl.attr_count = attr_count;
         validate_decl_derive_contract(parser, derive_flags);
@@ -756,6 +771,7 @@ static AstNode *xr_parse_attributed_declaration(Parser *parser) {
             return NULL;
         en->as.enum_decl.attributes = attributes;
         en->as.enum_decl.attr_count = attr_count;
+        en->as.enum_decl.is_move_only = moves;
         validate_decl_derive_contract(parser, derive_flags);
         return mark_direct_visibility(en, is_exported);
     }
@@ -2263,6 +2279,8 @@ AstNode *xr_parse_declaration(Parser *parser) {
     }
 
     // Struct declaration
+    bool moves = false;
+    if (!take_move_type(parser, &moves)) return NULL;
     bool is_packed_struct = false;
     if (xr_parser_match(parser, TK_PACKED)) {
         is_packed_struct = true;
@@ -2274,8 +2292,10 @@ AstNode *xr_parse_declaration(Parser *parser) {
     if (is_packed_struct || xr_parser_match(parser, TK_STRUCT)) {
         AstNode *st = xr_parse_struct_declaration(parser);
         if (!xr_parser_healthy(parser)) return NULL;
-        if (st)
+        if (st) {
             st->as.struct_decl.is_packed = is_packed_struct;
+            st->as.struct_decl.is_move_only = moves;
+        }
         return st;
     }
 
@@ -2290,7 +2310,9 @@ AstNode *xr_parse_declaration(Parser *parser) {
 
     // Enum declaration
     if (xr_parser_match(parser, TK_ENUM)) {
-        return xr_parse_enum_declaration(parser);
+        AstNode *en = xr_parse_enum_declaration(parser);
+        if (en && xr_parser_healthy(parser)) en->as.enum_decl.is_move_only = moves;
+        return en;
     }
 
     // Type alias declaration: type Point = { x: float, y: float }

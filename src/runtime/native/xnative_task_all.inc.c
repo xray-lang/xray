@@ -66,7 +66,7 @@ static void all_publish(XrtScheduler *s, XrtTask *promise, XrtTask *failure,
     XrtManagedHeader *values=NULL;
     XRT_PROVEN(!failure, "a failed row of an i64 Task.all carries no managed result");
     XrtManagedStatus status=all_collect(s,array,&values);
-    XrtTaskResult result = {.kind=XRT_TASK_ARRAY_I64,.managed=values};
+    XrtTaskResult result = {.kind=XRT_TASK_ARRAY,.managed=values};
     if (status == XRT_MANAGED_OK) status = task_result_publish(s, &result);
     if (status==XRT_MANAGED_OK) {
         promise->step.result=result;

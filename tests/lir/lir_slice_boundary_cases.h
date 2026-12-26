@@ -24,7 +24,7 @@ static void slice_boundary_projection(SliceBoundaryFixture *c) {
         bool cleanup = false, returned = false;
         for (size_t e = 0; e < homes->event_count; ++e) {
             const XrLirHomeEvent *event = &homes->events[e];
-            if (event->view_operation == XR_LIR_SLICE_OP_FORMAL_CLEANUP) {
+            if (event->view_operation == XR_LIR_SLICE_OP_CLEANUP && event->source == formal) {
                 CHECK(event->view_storage == XR_LIR_SLICE_STORAGE_BORROWED_FORMAL && !event->view_workspace &&
                     !event->transfer_mode && !event->hold_transfer_mode && event->source == formal); cleanup = true;
             }
@@ -77,9 +77,7 @@ static void slice_boundary_rejections(XrLirType element) {
     xr_lir_module_destroy(c.module);
     c = slice_boundary_fixture(element,false); OK(xr_lir_module_finish(c.module,NULL));
     XrLirInstructionView *cleanup = &c.module->functions[c.leaf.id - 1].blocks[0].instructions[1].view;
-    CHECK(cleanup->op == XR_LIR_SLICE_FORMAL_CLEANUP);
-    cleanup->op = XR_LIR_SLICE_CLEANUP; CHECK(xr_lir_verify(c.module,NULL) == XR_LIR_VERIFY_ERROR);
-    cleanup->op = XR_LIR_SLICE_FORMAL_CLEANUP; cleanup->edge_count = 1;
+    CHECK(cleanup->op == XR_LIR_SLICE_CLEANUP); cleanup->edge_count = 1;
     CHECK(xr_lir_verify(c.module,NULL) == XR_LIR_VERIFY_ERROR); cleanup->edge_count = 0;
     uint64_t target = cleanup->bits; cleanup->bits = 2;
     CHECK(xr_lir_verify(c.module,NULL) == XR_LIR_VERIFY_ERROR); cleanup->bits = target;

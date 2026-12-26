@@ -124,6 +124,7 @@ static bool source_interface_arguments(SourceContext *ctx,SourceNode *node,const
             (formal.mode!=XR_PARAM_MOVE || source_call_argument_access(&syntax,p)!=XR_CALL_ARG_MOVE)))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface method arguments must use their declared modes");
         if(!source_expression(ctx,arg,(SourceExpectedType){.present=true,.type=formal.type},&args[p+1]))return false;
+        if(formal.mode==XR_PARAM_MOVE && plain && !source_handed_over(ctx,arg,args[p+1].type))return false;
         /* The owner handed over is a copy when the caller keeps its value. */
         if(formal.mode==XR_PARAM_MOVE && plain && !source_recipe_record(ctx,
             (XrXirInstruction){XR_XIR_COPY,formal.type,{args[p+1].id},{0},0,{0}},&args[p+1]))return false;
@@ -176,7 +177,7 @@ static bool source_interface_call(SourceContext *ctx,SourceNode *node,SourceValu
     SourceFunction *body=&ctx->bodies[ctx->function];
     if(!body->block_count && !begin_block(ctx))return false;
     for(uint32_t v=0;v<view->count;++v) {
-        SourceMatchFailure *failure=NULL;
+        SourceBranchEnd *failure=NULL;
         if(v+1<view->count && !source_match_variant_test(ctx,v,receiver,&failure))return false;
         SourceValue out;
         if(!source_hir_nominal_get(ctx,node,receiver,0,v,&args[0]) ||

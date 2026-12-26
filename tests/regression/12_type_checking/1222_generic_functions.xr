@@ -6,7 +6,7 @@ fn identity<T>(x: move T) -> T {
     return x
 }
 fn makePair<A, B>(a: move A, b: move B) -> (A, B) {
-    return (a, b)
+    return (move a, move b)
 }
 fn first<T>(arr: Array<T>) -> T? {
     if (len(arr) > 0) {
@@ -24,7 +24,7 @@ fn apply<T, R>(x: T, f: fn(T) -> R) -> R {
     return f(x)
 }
 fn wrap<T>(x: move T) -> Array<T> {
-    return [x]
+    return [move x]
 }
 fn double<T>(x: move T) -> T {
     return x

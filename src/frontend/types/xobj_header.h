@@ -124,7 +124,7 @@ typedef struct XrClass XrClass;
 /* Whether an object TYPE is runtime-managed: its lifetime belongs to the
  * scheduler/executor, not the compiler's per-coroutine RC. Only Coroutine,
  * Task, and CoroPool qualify (the executor holds them past the code handle's
- * death). Channel, Atomic, WorkQueue, and ResultGroup are pure shared DATA and
+ * death). Channel and Atomic are pure shared DATA and
  * use the atomic shared-RC like `shared` (compiler-tracked, last drop
  * frees). The authoritative per-instance signal is the XR_OBJ_MANAGED flag,
  * set only on Coroutine/Task and on the timer-channel variant (whose embedded
@@ -307,8 +307,6 @@ static inline const char *xr_obj_type_name(XrObjType type) {
                                   "cell",
                                   TYPE_NAME_TASK,
                                   TYPE_NAME_ATOMIC,
-                                  TYPE_NAME_WORKQUEUE,
-                                  TYPE_NAME_RESULTGROUP,
                                   "BoolMap",
                                   TYPE_NAME_COUNTDOWNLATCH,
                                   TYPE_NAME_SEMAPHORE,

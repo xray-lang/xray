@@ -578,9 +578,8 @@ static void test_nullable_invoke_admission(bool managed) {
     CHECK(layout.size && layout.managed==managed);
     XrLirFunction function={0};
     XrLirFunctionSpec spec={.name="leaf",.name_length=4,.result=optional,.error=error_type};
-    /* Two presence layers over an owner have no home in the caller. */
-    CHECK(xr_lir_declare_function(m,&spec,&function)==(managed ? XR_LIR_INVALID_ARGUMENT : XR_LIR_OK));
-    CHECK(managed==!function.id);
+    OK(xr_lir_declare_function(m,&spec,&function));
+    CHECK(function.id);
     xr_lir_module_destroy(m);
 }
 
@@ -2719,8 +2718,14 @@ static void test_owner_words(void) {
     const XrRbcValueCode *code=xr_rbc_module_value_code(module,formal_function);
     for(size_t pc=0;pc<formal_code->code_count;++pc) {
         uint32_t word=formal_code->code[pc];
-        if(xr_rbc_word_op(word)==XR_RBC_VALUE_ACCESS && code->accesses[word>>16].operation==XR_RBC_VALUE_COPY)
-            owner_word_reject(program,formal_function,pc,XR_RBC_OWNER_COPY);
+        if(xr_rbc_word_op(word)!=XR_RBC_VALUE_ACCESS || code->accesses[word>>16].operation!=XR_RBC_VALUE_COPY) continue;
+        owner_word_reject(program,formal_function,pc,XR_RBC_OWNER_COPY);
+        // A copy shares its containers or gives the value its own, and says nothing else.
+        XrRbcValueAccess *access=(XrRbcValueAccess *)&code->accesses[word>>16];
+        CHECK(!access->index);
+        access->index=2;
+        owner_word_reject(program,formal_function,pc,XR_RBC_VALUE_ACCESS);
+        access->index=0;
     }
     CHECK(run(program,NULL,0)==405);
     xr_rbc_program_destroy(program);

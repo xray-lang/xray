@@ -1,4 +1,4 @@
-export fn directoryProbeOpen(directory: Path) -> i64 { return __dirOpen(directory.raw) }
+export fn directoryProbeOpen(directory: Path) -> i64 { return __dirOpen(directory.toString()) }
 export fn directoryProbeNext(token: i64) -> string? { return __dirNext(token) }
 export fn directoryProbeClose(token: i64) -> bool { return __dirClose(token) }
 
@@ -226,7 +226,7 @@ export fn directoryProbeLoopEscape(token: i64) -> i64 {
 }
 
 export fn directoryProbeLoopPathFormal(directory: Path) -> i64 {
-    var token = __dirOpen(directory.raw)
+    var token = __dirOpen(directory.toString())
     if (token == 0) { return -1 }
     defer { __dirClose(token) }
     var count = 0
@@ -239,7 +239,7 @@ export fn directoryProbeLoopPathFormal(directory: Path) -> i64 {
 }
 
 export fn directoryProbeLoopPathReused(directory: Path) -> i64 {
-    var token = __dirOpen(directory.raw)
+    var token = __dirOpen(directory.toString())
     if (token == 0) { return -1 }
     defer { __dirClose(token) }
     while (true) {
@@ -250,7 +250,7 @@ export fn directoryProbeLoopPathReused(directory: Path) -> i64 {
 }
 
 export fn directoryProbeLoopCheckedArray(directory: Path) -> i64 {
-    var token = __dirOpen(directory.raw)
+    var token = __dirOpen(directory.toString())
     if (token == 0) { return -1 }
     defer { __dirClose(token) }
     var names: Array<string> = []
@@ -264,7 +264,7 @@ export fn directoryProbeLoopCheckedArray(directory: Path) -> i64 {
 }
 
 export fn directoryProbeLoopCheckedArrayPriorOwner(directory: Path) -> i64 {
-    var token = __dirOpen(directory.raw)
+    var token = __dirOpen(directory.toString())
     if (token == 0) { return -1 }
     var earlier: Array<string> = ["marker"]
     defer { __dirClose(token) }
@@ -279,7 +279,7 @@ export fn directoryProbeLoopCheckedArrayPriorOwner(directory: Path) -> i64 {
 }
 
 export fn directoryProbeOptionalArray(directory: Path) -> Array<string>? {
-    var token = __dirOpen(directory.raw)
+    var token = __dirOpen(directory.toString())
     if (token == 0) { return null }
     defer { __dirClose(token) }
     var names: Array<string> = []
@@ -301,7 +301,7 @@ export fn directoryProbePrefilledOptionalArray(token: i64) -> Array<string>? {
 }
 
 export fn directoryProbeOptionalArrayCloseFailure(directory: Path, stale: i64) -> Array<string>? {
-    var token = __dirOpen(directory.raw)
+    var token = __dirOpen(directory.toString())
     if (token == 0) { return null }
     defer { __dirClose(stale) } // optional Array close failure
     defer { __dirClose(token) }
@@ -314,7 +314,7 @@ export fn directoryProbeOptionalArrayCloseFailure(directory: Path, stale: i64) -
 }
 
 export fn directoryProbeAppendCloseFailure(directory: Path, stale: i64) -> Array<string>? {
-    var token = __dirOpen(directory.raw)
+    var token = __dirOpen(directory.toString())
     if (token == 0) { return null }
     defer { __dirClose(stale) } // appended Array close failure
     defer { __dirClose(token) }

@@ -1,0 +1,11 @@
+class Route {
+    raw: string
+    init(raw: string) { this.raw = raw }
+    toString() -> string { return this.raw }
+}
+class Inherited extends Route {
+    init(raw: string) { super(raw) }
+}
+fn project(value: Route) -> string { return value.toString() }
+print(project(Route("raw-route")))
+print(Inherited("other").raw)

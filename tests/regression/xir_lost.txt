@@ -68,15 +68,6 @@
 08_error_handling/0830_throw_catch_value_return.xr::multi_catch_typed | throwing callable parameter or success carrier is not supported by LIR lowering yet
 08_error_handling/0830_throw_catch_value_return.xr::nested_try_catch | throwing callable parameter or success carrier is not supported by LIR lowering yet
 08_error_handling/0830_throw_catch_value_return.xr::typed_catch | throwing callable parameter or success carrier is not supported by LIR lowering yet
-08_error_handling/0831_cross_module_error.xr::auto_propagation_cross_module | throwing callable parameter or success carrier is not supported by LIR lowering yet
-08_error_handling/0831_cross_module_error.xr::catch_cross_module_with_match | throwing callable parameter or success carrier is not supported by LIR lowering yet
-08_error_handling/0831_cross_module_error.xr::catch_error_from_imported_module | throwing callable parameter or success carrier is not supported by LIR lowering yet
-08_error_handling/0831_cross_module_error.xr::multiple_cross_module_calls | throwing callable parameter or success carrier is not supported by LIR lowering yet
-08_error_handling/0831_cross_module_error.xr::success_from_imported_module | throwing callable parameter or success carrier is not supported by LIR lowering yet
-08_error_handling/0840_enum_throw.xr::enum_throw_caught | throwing callable requires a fieldless nominal error is not supported by LIR lowering yet
-08_error_handling/0840_enum_throw.xr::enum_throw_happy_path | throwing callable requires a fieldless nominal error is not supported by LIR lowering yet
-08_error_handling/0840_enum_throw.xr::enum_throw_multiple_types | throwing callable requires a fieldless nominal error is not supported by LIR lowering yet
-08_error_handling/0840_enum_throw.xr::enum_throw_propagation | throwing callable requires a fieldless nominal error is not supported by LIR lowering yet
 08_mem/0805_closure_capture_cell_reassign.xr::test_captured_instance_retained_by_container | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
 08_mem/0805_closure_capture_cell_reassign.xr::test_cell_created_at_capture_register | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
 08_mem/0805_closure_capture_cell_reassign.xr::test_closure_write_visible_to_enclosing_frame | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
@@ -85,5 +76,4 @@
 08_mem/0805_closure_capture_cell_reassign.xr::test_multiple_instance_captures_stay_distinct | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
 08_mem/0805_closure_capture_cell_reassign.xr::test_reassign_after_capture_visible_in_closure | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
 08_mem/0805_closure_capture_cell_reassign.xr::test_repeated_closure_writes_through_cell | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-09_advanced/0960_error_set_not_in_type.xr::test_error_set_not_in_function_type | throwing callable parameter or success carrier is not supported by LIR lowering yet
 14_typed_array/1418_shared_provenance_readonly_closure_capture.xr::test_shared_provenance_readonly_closure_capture | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet

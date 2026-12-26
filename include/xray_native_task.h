@@ -60,22 +60,17 @@ XRAY_API void xrt_native_sleep_drop(XrtSleepWait *);
 XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_t source_id);
 
 typedef enum XrtTaskResultKind {
-    XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_CANCELLED, XRT_TASK_STRING, XRT_TASK_ARRAY_I64,
-    /* Internal resumable call results. */
-    XRT_TASK_ARRAY_STRING, XRT_TASK_NET_SOCKET,
-    /* Also the result of a Task<Array<u8>?>. A null managed field is None. */
-    XRT_TASK_NULLABLE_ARRAY_U8,
-    /* A worker returned a complete owned TaskResult as its success value. */
-    XRT_TASK_AGGREGATE
+    XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_CANCELLED, XRT_TASK_STRING,
+    /* An Array of any element. A task whose result is neither one word nor a
+     * String or an Array delivers it as the only row of one. */
+    XRT_TASK_ARRAY,
+    /* Internal resumable call results. A null managed field is None. */
+    XRT_TASK_NET_SOCKET, XRT_TASK_NULLABLE_ARRAY_U8
 } XrtTaskResultKind;
 static inline bool xrt_task_managed_kind(XrtTaskResultKind kind) {
-    return kind == XRT_TASK_STRING || kind == XRT_TASK_ARRAY_I64 ||
-        kind == XRT_TASK_ARRAY_STRING || kind == XRT_TASK_NET_SOCKET ||
-        kind == XRT_TASK_NULLABLE_ARRAY_U8 || kind == XRT_TASK_AGGREGATE;
+    return kind == XRT_TASK_STRING || kind == XRT_TASK_ARRAY ||
+        kind == XRT_TASK_NET_SOCKET || kind == XRT_TASK_NULLABLE_ARRAY_U8;
 }
-/* Move an inline result into the worker's immutable success snapshot. */
-XRAY_API XrtManagedHeader *xrt_native_task_aggregate_take(const struct XrtValueImage *, uint32_t type,
-    void *value, uint32_t source_id);
 struct XrtExecutionFailure;
 typedef struct XrtTaskResult {
     XrtTaskResultKind kind;
@@ -409,13 +404,16 @@ XRAY_API XrtTaskResult xrt_native_task_error_taken(XrtTaskResult result);
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);
 /* Runs a callback for the items [begin, end) of a batch on one lane. The item
  * at offset n is start + n. A batch with results stores one row per item at
- * output; a String result is built in home. */
+ * output; a result with owners is built in home, or at its row when home has no
+ * frame. */
 typedef void (*XrtNativeBatchLane)(const XrtFunction *body, XrtInlineValueHome home, uint32_t lane,
     int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source_id);
 /* Runs the items from done on and returns how many have run. Fewer than count
- * mean that the caller passes a checkpoint and calls again. */
-XRAY_API int64_t xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers, int64_t done,
-    XrtFunction body, XrtNativeBatchLane, uint32_t source_id);
+ * mean that the caller passes a checkpoint and calls again. The items form
+ * blocks in their order: the first `longer` blocks hold size + 1 items, the
+ * others size, and the last one may hold fewer. One lane runs a block. */
+XRAY_API int64_t xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers, int64_t size,
+    int64_t longer, int64_t done, XrtFunction body, XrtNativeBatchLane, uint32_t source_id);
 /* How many lanes a batch with this worker count may have. */
 XRAY_API int64_t xrt_native_parallel_lanes(int64_t requested);
 /* Called by a program root whose entry reaches no go(main) and no function

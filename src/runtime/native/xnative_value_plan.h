@@ -120,10 +120,6 @@ typedef struct XrtHashLayout {
 static inline bool xrt_value_spec_owner_free(const XrtValuePlanSpec *spec) {
     return !spec->owned_count && !spec->dynamic_owners;
 }
-/* Fields supported by the ordinary typed business-error landing. */
-static inline bool xrt_value_plain_error_field(XrtValueKind kind) {
-    return kind >= XRT_VALUE_BOOL && kind <= XRT_VALUE_STRING && kind != XRT_VALUE_RUNE;
-}
 
 static inline bool xrt_value_spec_payloadless_sum(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_SUM && !spec->field_count && xrt_value_spec_owner_free(spec) &&
@@ -183,6 +179,9 @@ XR_FUNC void xrt_value_plan_drop(XrtValuePlan *);
 /* All returned slices and dependency pointers borrow the retained plan. */
 XR_FUNC bool xrt_value_plan_bind_native_entry(XrtValuePlan *, const void *);
 XR_FUNC bool xrt_value_plan_matches_native_entry(const XrtValuePlan *, const void *);
+/* Some value of the type holds an Array, a Map or a Set of its own. What an
+ * object or a function value reaches is not part of the value. */
+XR_FUNC bool xrt_value_plan_holds_storage(const XrtValuePlan *);
 XR_FUNC XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *, XrtValuePlanSpec *);
 /* The row layout of a Map or Set type. */
 XR_FUNC const XrtHashLayout *xrt_value_plan_hash_layout(const XrtValuePlan *);

@@ -8,6 +8,7 @@
  */
 typedef struct SourceHandlerMap {
     const uint32_t *values;
+    const XrXirSourceDebugPoint *points;
     uint32_t count, parameters;
 } SourceHandlerMap;
 static bool source_handler_instruction(const SourceHandlerMap *map,uint32_t old,uint32_t *output) {
@@ -30,11 +31,18 @@ static bool source_handler_selector(SourceContext *ctx,const SourceHandlerMap *m
         if (!source_handler_instruction(map,i+1,&mapped) || mapped<=previous) return false;
         previous=mapped;
     }
+    /* A handler that starts with a new binding can start with the copy that
+     * the binding takes, which no recipe stands for but its marks are on. */
+    if (output->accepted && !(map->points[output->accepted].flags & XR_XIR_SOURCE_DEBUG_HANDLER_ACCEPT)) {
+        --output->accepted;
+        if (input->first==input->accepted) output->first=output->accepted;
+    }
     output->rejected=UINT32_MAX;
     return input->rejected==UINT32_MAX || source_handler_instruction(map,input->rejected,&output->rejected);
 }
-static bool source_handler_map(SourceContext *ctx,const uint32_t *map,uint32_t count,uint32_t parameters) {
-    SourceFunction *body=&ctx->bodies[ctx->function];SourceHandlerMap mapping={map,count,parameters};
+static bool source_handler_map(SourceContext *ctx,const uint32_t *map,uint32_t count,uint32_t parameters,
+    const XrXirSourceDebugPoint *points) {
+    SourceFunction *body=&ctx->bodies[ctx->function];SourceHandlerMap mapping={map,points,count,parameters};
     if (!!body->handler_count!=!!body->handler_recipes || !!body->route_count!=!!body->route_recipes)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source handler counts are invalid");
     XrXirSourceDebugHandler *handlers=body->handler_count ? source_alloc(ctx,body->handler_count,sizeof(*handlers)) : NULL;
@@ -53,8 +61,10 @@ static bool source_handler_map(SourceContext *ctx,const uint32_t *map,uint32_t c
         if (!source_region_id(map,count,recipe->error,&handler->error) ||
             (recipe->propagation!=UINT32_MAX && !source_handler_instruction(&mapping,recipe->propagation,&handler->propagation))) goto invalid;
         XrXirSourceDebugSelector *selectors=source_alloc(ctx,recipe->selector_count,sizeof(*selectors));if (!selectors) return false;
-        for (uint32_t i=0;i<recipe->selector_count;++i)
+        for (uint32_t i=0;i<recipe->selector_count;++i) {
             if (!source_handler_selector(ctx,&mapping,&recipe->selectors[i],&selectors[i])) goto invalid;
+            if (i && recipe->selectors[i-1].rejected==recipe->selectors[i].first) selectors[i-1].rejected=selectors[i].first;
+        }
         handler->selectors=selectors;handler->selector_count=recipe->selector_count;
     }
     if (used!=body->handler_count) goto invalid;

@@ -88,7 +88,7 @@ enum { SHARED_RESULT_ELEMENTS = 20000 };
 static XrtTaskStep shared_result_task(void *context) {
     const SharedResultCase *test = context;
     XrtArrayInput input = {XRT_BACKING_ARRAY_STRING, test->elements, SHARED_RESULT_ELEMENTS};
-    XrtTaskResult result = {.kind=XRT_TASK_ARRAY_STRING,.managed=xrt_native_array_create(&input, 1)};
+    XrtTaskResult result = {.kind=XRT_TASK_ARRAY,.managed=xrt_native_array_create(&input, 1)};
     CHECK(result.managed);
     return (XrtTaskStep){.result=result};
 }

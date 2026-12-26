@@ -49,8 +49,9 @@ export fn reduce<T, U>(xs: Array<T>, callback: fn(acc: move U, item: T) -> U, in
     return acc
 }
 
-// Only the library can write `move` for a value that was lent to it. The value is
-// shared until something else is put there, so nothing is copied.
+// Only the library can write `move` for a value that was lent to it or that is a
+// part of another one. The value is shared until something else is put there, so
+// nothing is copied.
 
 export fn pop<T>(xs: ref Array<T>) -> T? {
     const count = len(xs)
@@ -71,8 +72,8 @@ export fn shift<T>(xs: ref Array<T>) -> T? {
 export fn swap<T>(xs: ref Array<T>, i: i64, j: i64) -> () {
     const first = move xs[i]
     const second = move xs[j]
-    xs[i] = second
-    xs[j] = first
+    xs[i] = move second
+    xs[j] = move first
 }
 
 export fn clear<T>(xs: ref Array<T>) -> () {
@@ -88,12 +89,12 @@ export fn unshift<T>(xs: ref Array<T>, value: move T) -> () {
     xs = []
     out.push(move value)
     var at = len(out) - 1
-    const first = out[at]
+    const first = move out[at]
     while (at > 0) {
-        out[at] = out[at - 1]
+        out[at] = move out[at - 1]
         at -= 1
     }
-    out[0] = first
+    out[0] = move first
     xs = out
 }
 
@@ -103,9 +104,9 @@ export fn reverse<T>(xs: ref Array<T>) -> Array<T> {
     var low = 0
     var high = len(out) - 1
     while (low < high) {
-        const first = out[low]
-        out[low] = out[high]
-        out[high] = first
+        const first = move out[low]
+        out[low] = move out[high]
+        out[high] = move first
         low += 1
         high -= 1
     }

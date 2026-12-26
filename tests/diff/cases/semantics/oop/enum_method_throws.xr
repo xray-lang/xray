@@ -1,0 +1,57 @@
+// A method of an enum that declares its errors, and nothing in front of its name.
+
+enum Problem {
+    WrongKey { key: i64 }
+}
+
+enum Door {
+    Open,
+    Shut { key: i64 },
+
+    unlock(key: i64) throws(Problem) -> bool {
+        match (this) {
+            Door.Open => { return false },
+            Door.Shut { key: own } => {
+                if (own != key) { throw Problem.WrongKey { key: key } }
+                return true
+            },
+        }
+    }
+
+    check() throws(Problem) {
+        this.unlock(7)
+    }
+
+    ref close(key: i64) throws(Problem) {
+        this.check()
+        put(ref this, Door.Shut { key: key })
+    }
+
+    static made(key: i64) throws(Problem) -> Door {
+        if (key < 0) { throw Problem.WrongKey { key: key } }
+        return Door.Shut { key: key }
+    }
+}
+
+fn put(place: ref Door, door: Door) { place = door }
+
+fn tried(door: Door, key: i64) -> string {
+    try {
+        return string(door.unlock(key))
+    } catch (problem: Problem) {
+        return match (problem) { Problem.WrongKey { key: wrong } => "not ${wrong}" }
+    }
+}
+
+fn run() {
+    print(tried(Door.Open, 1), tried(Door.Shut { key: 2 }, 2), tried(Door.Shut { key: 2 }, 3))
+    var door = Door.Open
+    try! door.close(5)
+    print(tried(door, 5), tried(door, 7))
+    try { door.close(9) } catch (problem: Problem) { print("stays shut") }
+    print(tried(door, 5))
+    print(tried(try! Door.made(4), 4))
+    try { Door.made(-1) } catch (problem: Problem) { print("not made") }
+}
+
+run()

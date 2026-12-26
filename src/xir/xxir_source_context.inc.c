@@ -134,6 +134,8 @@ struct SourceContext {
     XrXirImplementationTable implementations;
     XrXirDefaultTable defaults;
     uint32_t default_capacity;
+    /* Every signature has added what it promises about its type parameters. */
+    bool signatures_promised;
     bool implementations_ready, declarations_building;
     SourceName **interface_sources, **interface_members;
     uint32_t **interface_member_declarations;

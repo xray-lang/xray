@@ -1,0 +1,191 @@
+// An Atomic and an end of a channel are references to one shared object.
+// Arrays, Maps, fields, tuples, enums and module variables keep them
+// like any other value, and a copy of the container names the same object.
+struct Stat { hits: Atomic<i64>; on: Atomic<bool>; rate: Atomic<f64>; name: string }
+class Board {
+    rows: Map<string, Stat>
+    order: Array<Atomic<i64>>
+    init() {
+        this.rows = {}
+        this.order = []
+    }
+    add(name: string) {
+        const s = Stat{hits: Atomic<i64>(0), on: Atomic<bool>(false), rate: Atomic<f64>(0.5), name: name}
+        this.rows[name] = s
+        this.order.push(s.hits)
+    }
+}
+class Keeper<T: Copyable> {
+    held: T
+    init(held: T) { this.held = copy held }
+}
+struct Pair<A, B> { a: A; b: B }
+enum Maybe<T> { Some { v: T }, None }
+enum Slot { Count { a: Atomic<i64> }, Out { tx: Sender<i64> }, Empty }
+
+const totals = {"a": Atomic<i64>(1), "b": Atomic<i64>(2)}
+const (moduleOut, moduleIn) = Channel<i64>(1)
+const moduleEnds = [moduleOut]
+
+fn bump(a: Atomic<i64>, n: i64) {
+    for (_ in 0..n) { a.add(1) }
+}
+fn triple(a: Atomic<f64>) {
+    a.store(a.load() * 3.0)
+}
+fn show(rx: Receiver<i64>) {
+    match (rx.recv()) { Recv.Value { value } => print(value), _ => print("closed") }
+}
+
+fn arrays() {
+    var cs: Array<Atomic<i64>> = []
+    for (i in 0..5) { cs.push(Atomic<i64>(i)) }
+    const keep = cs
+    cs[0] = Atomic<i64>(100)
+    print(cs[0].load(), keep[0].load())
+    cs[1].add(50)
+    print(cs[1].load(), keep[1].load())
+    print(cs.map((a: Atomic<i64>) => a.load()))
+    const big = cs.filter((a: Atomic<i64>) => a.load() > 3)
+    print(len(big), cs.reduce((n: i64, a: Atomic<i64>) => n + a.load(), 0))
+    const last = cs.pop()
+    if (last != null) { print(last.load()) }
+    cs.reverse()
+    print(cs[0].load(), len(cs), len(keep))
+}
+
+fn fields() {
+    const b = Board()
+    b.add("x")
+    b.add("y")
+    const t1 = go bump(b.order[0], 1000)
+    const t2 = go bump(b.order[0], 1000)
+    const t3 = go bump(b.order[1], 7)
+    await t1
+    await t2
+    await t3
+    const x = b.rows["x"]
+    const t4 = go triple(x.rate)
+    await t4
+    x.on.store(true)
+    for (k, v in b.rows) { print(k, v.hits.load(), v.on.load(), v.rate.load(), v.name) }
+}
+
+fn payloads() {
+    const (tx, rx) = Channel<i64>(2)
+    const all = [Slot.Count { a: Atomic<i64>(4) }, Slot.Out { tx: tx }, Slot.Empty]
+    for (_ in 0..2) {
+        for (s in all) {
+            match (s) {
+                Slot.Count { a } => { a.add(3) },
+                Slot.Out { tx } => { _ = tx.send(9) },
+                Slot.Empty => print("empty"),
+            }
+        }
+    }
+    match (all[0]) { Slot.Count { a } => print(a.load()), _ => print("other") }
+    show(rx)
+    show(rx)
+}
+
+fn worker(id: i64, jobs: Receiver<i64>, done: Sender<i64>) {
+    var sum = 0
+    while (true) {
+        match (jobs.recv()) {
+            Recv.Value { value } => { sum += value * id },
+            _ => { break },
+        }
+    }
+    _ = done.send(sum)
+}
+fn pool() {
+    const (done, results) = Channel<i64>(3)
+    var queues: Array<Sender<i64>> = []
+    for (id in 1..=3) {
+        const (tx, rx) = Channel<i64>(4)
+        queues.push(tx)
+        _ = go worker(id, rx, done)
+    }
+    for (n in 0..12) { _ = queues[n % len(queues)].send(n) }
+    for (q in queues) { q.close() }
+    var total = 0
+    for (_ in 0..3) {
+        match (results.recv()) { Recv.Value { value } => { total += value }, _ => print("closed") }
+    }
+    print(total)
+}
+
+fn serve(asks: Receiver<Sender<i64>>, count: Atomic<f64>) {
+    for (_ in 0..2) {
+        match (asks.recv()) { Recv.Value { value } => { _ = value.send(7) }, _ => print("closed") }
+        count.store(count.load() + 0.25)
+    }
+}
+fn replies() {
+    const (tx, rx) = Channel<Sender<i64>>(1)
+    const served = Atomic<f64>(0.0)
+    const t = go serve(rx, served)
+    var ins: Map<string, Receiver<i64>> = {}
+    for (k in ["p", "q"]) {
+        const (reply, i) = Channel<i64>(1)
+        _ = tx.send(reply)
+        ins[k] = i
+    }
+    show(ins["p"])
+    show(ins["q"])
+    await t
+    print(served.load(), ins["p"].capacity)
+}
+
+fn swap(xs: ref Array<Atomic<i64>>) {
+    const a = xs[0]
+    xs[0] = xs[1]
+    xs[1] = a
+}
+fn others() {
+    var xs = [Atomic<i64>(1), Atomic<i64>(2)]
+    swap(ref xs)
+    print(xs[0].load(), xs[1].load())
+    const pair = (Atomic<bool>(true), Atomic<f64>(0.5))
+    const (p, q) = pair
+    p.store(false)
+    const (p2, q2) = pair
+    print(p2.load(), q2.load(), q.load())
+    var o: Atomic<i64>? = null
+    print(o == null)
+    o = xs[0]
+    o?.add(5)
+    print(xs[0].load(), o!.load())
+    o = null
+    print(o == null, xs[0].load())
+    const grid = [[Atomic<bool>(true)], [Atomic<bool>(false), Atomic<bool>(true)]]
+    grid[1][0].store(true)
+    print(grid[1][0].load(), len(grid[1]))
+}
+
+fn same<T: Copyable>(v: T) -> T {
+    return copy v
+}
+fn arguments() {
+    const (tx, rx) = Channel<string>(2)
+    const k = Keeper(tx)
+    _ = k.held.send("kept")
+    match (same(rx).recv()) { Recv.Value { value } => print(value), _ => print("closed") }
+    const p = Pair<Receiver<string>, Array<Atomic<f64>>>{a: rx, b: [Atomic<f64>(1.5)]}
+    print(p.a.capacity, same(p.b)[0].load())
+    const m = Maybe<Atomic<bool>>.Some { v: Atomic<bool>(true) }
+    match (m) { Maybe.Some { v } => print(v.load()), Maybe.None => print("none") }
+}
+
+arrays()
+fields()
+payloads()
+pool()
+replies()
+others()
+arguments()
+const t = go bump(totals["b"], 40)
+await t
+print(totals["a"].load(), totals["b"].load())
+_ = moduleEnds[0].send(6)
+show(moduleIn)

@@ -316,7 +316,7 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
     switch (i->op) {
     case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
     case XR_LIR_NULLABLE_IS_SOME: case XR_LIR_NULLABLE_UNWRAP:
-    case XR_LIR_FIXED_ARRAY_NEW: case XR_LIR_FIXED_ARRAY_GET:
+    case XR_LIR_FIXED_ARRAY_NEW: case XR_LIR_FIXED_ARRAY_GET: case XR_LIR_PART:
     case XR_LIR_FIXED_ARRAY_UPDATE: case XR_LIR_MAP_LITERAL_NEW:
     case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE: case XR_LIR_CELL_TAKE:
     case XR_LIR_STATE_READ: case XR_LIR_STATE_WRITE:
@@ -337,6 +337,12 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
         i->predicate == XR_LIR_EQ || i->predicate == XR_LIR_NE;
     default: return false;
     }
+}
+
+/* A field borrowed from its sum, or a part of another value, is the address
+ * of what it stands for in a bits register. */
+static bool rbc_lir_borrowed_field(const RbcLirCompiler *c, uint32_t value) {
+    return c->homes && value && value <= c->homes->value_count && c->homes->values[value].borrow_source;
 }
 
 #include "xrbc_lir_array.inc.c"
@@ -623,7 +629,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     const XrLirInstructionView *i) {
     uint32_t string_role = xr_lir_string_role(input,i);
     if (string_role >= XR_LIR_STRING_OP_END) return false;
-    if (i->op == XR_LIR_RECORD_NEW || i->op == XR_LIR_RECORD_FIELD ||
+    if (i->op == XR_LIR_PART || i->op == XR_LIR_RECORD_NEW || i->op == XR_LIR_RECORD_FIELD ||
         i->op == XR_LIR_CLASS_NEW || i->op == XR_LIR_PROTECTED_SLOT_NEW || i->op == XR_LIR_PROTECTED_SLOT_READ ||
         i->op == XR_LIR_PROTECTED_I64_CALL || i->op == XR_LIR_CLASS_FIELD || i->op == XR_LIR_CLASS_TAKE ||
         i->op == XR_LIR_CLASS_WRITE || i->op == XR_LIR_VALUE_RETAIN || i->op == XR_LIR_VALUE_DROP ||
@@ -713,7 +719,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_VALUE_REF_STATE: case XR_LIR_VALUE_CELL_DROP: return true;
     case XR_LIR_ARRAY_RETAIN: case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_CELL_DROP:
     case XR_LIR_ARRAY_BORROW: case XR_LIR_ARRAY_REF_READ: case XR_LIR_ARRAY_REF_WRITE: case XR_LIR_ARRAY_CUT: return true;
-    case XR_LIR_SLICE_CLEANUP: case XR_LIR_SLICE_FORMAL_CLEANUP: return true;
+    case XR_LIR_SLICE_CLEANUP: return true;
     case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_ARRAY_HELD_GET:
     case XR_LIR_HELD_DROP:
     case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN: return true;
@@ -738,7 +744,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN:
     case XR_LIR_UNWIND_BEGIN: case XR_LIR_UNWIND_CONTINUE: case XR_LIR_UNWIND_END:
     case XR_LIR_CANCEL_MASK: case XR_LIR_CANCEL_UNMASK:
-    case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT: case XR_LIR_RETURN_ERROR: case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
+    case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT: case XR_LIR_STRING_DECODE:
+    case XR_LIR_RETURN_ERROR: case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
     case XR_LIR_REPLACED_ERROR_ENTER: case XR_LIR_REPLACED_ERROR_LEAVE:
     case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE: case XR_LIR_CELL_TAKE:
     case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT:
@@ -895,10 +902,6 @@ rejected:
 
 /* Parallel copies run with no staged instruction operands. Reuse the first
  * temporary of the matching bank, never a slot from the other typed pool. */
-/* A field borrowed from its sum is the sum's pointer in a bits register. */
-static bool rbc_lir_borrowed_field(RbcLirCompiler *c, uint32_t value) {
-    return c->homes && value && value <= c->homes->value_count && c->homes->values[value].borrow_source;
-}
 static bool rbc_lir_module_array(RbcLirCompiler *c, uint32_t value) {
     return c->homes && c->homes->values[value].module_array_slot;
 }
@@ -913,9 +916,7 @@ static XrRbcRegisterKind rbc_lir_register_kind(RbcLirCompiler *c, uint32_t value
     if (type == XR_LIR_TASK_I64) return XR_RBC_TASK_I64;
     if (type == XR_LIR_TASK_UNIT) return XR_RBC_TASK_UNIT;
     if (type == XR_LIR_TASK_STRING) return XR_RBC_TASK_STRING;
-    if (type == XR_LIR_TASK_ARRAY_I64) return XR_RBC_TASK_ARRAY_I64;
-    if (type == XR_LIR_TASK_BYTES) return XR_RBC_TASK_BYTES;
-    if (type == XR_LIR_TASK_AGGREGATE) return XR_RBC_TASK_AGGREGATE;
+    if (type == XR_LIR_TASK_ARRAY) return XR_RBC_TASK_ARRAY;
     if (type == XR_LIR_TASK_GROUP) return XR_RBC_TASK_GROUP;
     if (type == XR_LIR_I64_CELL) return XR_RBC_I64_BINDING;
     if (rbc_lir_callable_type(c->input, type)) return XR_RBC_FUNCTION;
@@ -999,8 +1000,7 @@ static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i
     if (i->op != XR_LIR_GO && i->op != XR_LIR_SCOPED_GO) return false;
     /* A worker that may throw reports its error through its typed code. Only
      * the access row carries the mark that starts a Thread. */
-    if (i->type == XR_LIR_TASK_STRING || i->type == XR_LIR_TASK_ARRAY_I64 || i->type == XR_LIR_TASK_BYTES ||
-        i->type == XR_LIR_TASK_AGGREGATE || (i->bits & XR_LIR_GO_THREAD) ||
+    if (i->type == XR_LIR_TASK_STRING || i->type == XR_LIR_TASK_ARRAY || (i->bits & XR_LIR_GO_THREAD) ||
         c->input->functions[i->callee - 1].error) return true;
     for (uint32_t p = i->op == XR_LIR_SCOPED_GO; p < i->operand_count; ++p) {
         XrLirType type = rbc_lir_value_type(c, i->operands[p]);
@@ -1140,7 +1140,8 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                 if(c->temporary_arrays[a]<arrays[a])c->temporary_arrays[a]=(uint32_t)arrays[a];
             }
             if(i.op==XR_LIR_CONDBR)c->control_scratch=true;
-            if ((i.op == XR_LIR_TASK_AWAIT || i.op == XR_LIR_INVOKE_INDIRECT || xr_lir_await_error(&i)) && !window) window = 1;
+            if ((i.op == XR_LIR_TASK_AWAIT || i.op == XR_LIR_INVOKE_INDIRECT || i.op == XR_LIR_STRING_DECODE ||
+                 xr_lir_await_error(&i)) && !window) window = 1;
             if ((i.op == XR_LIR_GO || i.op == XR_LIR_CALL_INDIRECT) && window < i.operand_count) window = i.operand_count;
             if (i.op == XR_LIR_SCOPED_GO && window < i.operand_count - 1) window = i.operand_count - 1;
             if(i.op==XR_LIR_CALL || i.op==XR_LIR_INVOKE) {
@@ -1167,7 +1168,8 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
             XrLirInstructionView i;
             xr_lir_instruction_view(c->input, block, n, &i);
             if (rbc_lir_owned_spawn(c, &i)) continue;
-            if ((i.op == XR_LIR_TASK_AWAIT || i.op == XR_LIR_INVOKE_INDIRECT || xr_lir_await_error(&i)) && !window) window = 1;
+            if ((i.op == XR_LIR_TASK_AWAIT || i.op == XR_LIR_INVOKE_INDIRECT || i.op == XR_LIR_STRING_DECODE ||
+                 xr_lir_await_error(&i)) && !window) window = 1;
             if ((i.op == XR_LIR_GO || i.op == XR_LIR_CALL_INDIRECT) && window < i.operand_count) window = i.operand_count;
             if (i.op == XR_LIR_SCOPED_GO && window < i.operand_count - 1) window = i.operand_count - 1;
             if (i.op == XR_LIR_CALL || i.op == XR_LIR_INVOKE) {
@@ -1476,13 +1478,6 @@ static bool rbc_lir_task_await(RbcLirCompiler *c, const XrLirInstructionView *i)
     XrLirBlockView target;
     xr_lir_block_view(c->input, (XrLirBlock){c->input,c->function.id,edge.target}, &target);
     uint32_t formal = target.parameters[0], home = c->slots[formal];
-    if (xr_lir_nullable_bytes(c->input, i->type)) {
-        bool scratch = false;
-        return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_MANAGED, 0) &&
-            (!edge.argument_count || rbc_lir_copies(c, edge, 1, 1, true, &scratch)) &&
-            rbc_lir_value_append(c, (XrRbcValueAccess){.operation=XR_RBC_VALUE_TASK_BYTES_RESULT,.result=formal}) &&
-            rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);
-    }
     if (i->type == XR_LIR_STRING || i->type == XR_LIR_ARRAY) {
         bool array = i->type == XR_LIR_ARRAY;
         bool scratch = false;

@@ -1,0 +1,55 @@
+/* A generic function calls a method of its constraint that can throw. The error
+ * stops at a handler or goes on, and an implementation can throw less than that. */
+
+enum Failure { Empty, Refused { why: string } }
+interface Step { run(n: i64) throws(Error) -> i64 }
+interface Quiet { note(text: string) throws(Failure) }
+class Calm implements Step, Quiet {
+    init() {}
+    run(n: i64) -> i64 { return n + 1 }
+    note(text: string) { print("calm ${text}") }
+}
+class Sharp implements Step, Quiet {
+    init() {}
+    run(n: i64) throws(Failure) -> i64 {
+        if (n > 1) { throw Failure.Refused { why: "n ${n}" } }
+        return n
+    }
+    note(text: string) throws(Failure) {
+        if (len(text) > 3) { throw Failure.Empty }
+        print("sharp ${text}")
+    }
+}
+fn once<S: Step>(step: S, n: i64) throws(Error) -> i64 { return step.run(n) + step.run(n) }
+fn text<S: Quiet>(step: S, text: string) throws(Failure) { step.note(text) }
+fn kept<S: Step>(step: S, n: i64) -> i64 {
+    var value = -1
+    try { value = step.run(n) } catch (e) { return -1 }
+    return value
+}
+fn asserted<S: Step>(step: S, n: i64) -> i64 { return try! step.run(n) }
+fn optional<S: Step>(step: S, n: i64) -> i64 { return (try? step.run(n)) ?? -2 }
+fn cleaned<S: Quiet>(step: S, text: string) throws(Failure) {
+    defer { print("done ${text}") }
+    step.note(text)
+}
+fn both<S: Step & Quiet>(step: S, n: i64) -> string {
+    try {
+        step.note("n${n}")
+        const value = step.run(n)
+        return "both ${value}"
+    } catch (e: Failure) { return "failure" } catch (e) { return "other" }
+}
+for (n in 0..4) {
+    try { print(once(Calm(), n)) } catch (e) { print("caught") }
+    try { print(once(Sharp(), n)) } catch (e) { print("caught") }
+    print(kept(Calm(), n), kept(Sharp(), n), optional(Calm(), n), optional(Sharp(), n))
+    print(both(Calm(), n), both(Sharp(), n))
+}
+print(asserted(Calm(), 4), asserted(Sharp(), 1))
+for (word in ["ab", "abcd"]) {
+    try { text(Calm(), word) } catch (e: Failure) { print("not here") }
+    try { text(Sharp(), word) } catch (e: Failure) { print("empty") }
+    try { cleaned(Calm(), word) } catch (e: Failure) { print("not here") }
+    try { cleaned(Sharp(), word) } catch (e: Failure) { print("empty") }
+}

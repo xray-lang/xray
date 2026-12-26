@@ -208,6 +208,7 @@ static bool walk_children(const AstNode *n, ChildWalk *w) {
             return true;
         case AST_COMPOUND_ASSIGNMENT:
             emit(w, n->as.compound_assignment.object);
+            emit(w, n->as.compound_assignment.index);
             emit(w, n->as.compound_assignment.value);
             return true;
         case AST_DESTRUCTURE_DECL:
@@ -929,8 +930,9 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             sig_name(s, "name", n->as.class_decl.name);
             sig_name(s, "super", n->as.class_decl.super_name);
             sig_name(s, "supermod", n->as.class_decl.super_module);
-            sig_add(s, " final=%d packed=%d align=%u exported=%d",
+            sig_add(s, " final=%d packed=%d move=%d align=%u exported=%d",
                     n->as.class_decl.explicit_final ? 1 : 0, n->as.class_decl.is_packed ? 1 : 0,
+                    n->as.class_decl.is_move_only ? 1 : 0,
                     (unsigned) n->as.class_decl.explicit_align, n->is_exported ? 1 : 0);
             sig_generic_params(s, n->as.class_decl.type_params, n->as.class_decl.type_param_count);
             sig_attributes(s, n->as.class_decl.attributes, n->as.class_decl.attr_count);
@@ -1000,7 +1002,7 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
 
         case AST_ENUM_DECL:
             sig_name(s, "name", n->as.enum_decl.name);
-            sig_add(s, " exported=%d", n->is_exported ? 1 : 0);
+            sig_add(s, " move=%d exported=%d", n->as.enum_decl.is_move_only ? 1 : 0, n->is_exported ? 1 : 0);
             sig_generic_params(s, n->as.enum_decl.type_params, n->as.enum_decl.type_param_count);
             sig_attributes(s, n->as.enum_decl.attributes, n->as.enum_decl.attr_count);
             return true;

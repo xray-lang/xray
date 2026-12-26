@@ -340,8 +340,15 @@ typedef struct XrtBatchRequest {
     /* The items before done have run: 0 at first, then what the last call left. */
     uint64_t count, done;
     int64_t workers; /* The most lanes, or 0 for the quota of the scheduler. */
+    /* The items form blocks in their order. The first `longer` blocks hold
+     * size + 1 items, the others size, and the last one may hold fewer. One
+     * lane runs a block, from its first item to its last. */
+    uint64_t size, longer;
     XrtBatchLane lane;
     void *context;
+    /* The environment of the callback, or NULL when it holds nothing that is
+     * counted. Every lane counts what it reads from there. */
+    XrtManagedHeader *captures;
     bool cancelled; /* Any of the items from done on may have run. */
 } XrtBatchRequest;
 /* Runs the items from done on and moves done past them. Idle runners take the
@@ -390,6 +397,9 @@ XR_FUNC XrtManagedStatus xrt_sched_promise(XrtScheduler *, XrtTaskHandle *empty)
  * registration when its only consumer loses the wait to cancellation. */
 XR_FUNC void xrt_sched_on_wait_cancel(XrtScheduler *, XrtTaskHandle promise, XrtTaskFrameDrop revoke, void *borrowed);
 XR_FUNC void xrt_sched_close_wait(XrtScheduler *, XrtTaskHandle private_promise);
+XR_FUNC bool xrt_task_array_owner(const XrtManagedHeader *);
+/* The same task handles and room in another Array of this execution. */
+XR_FUNC XrtManagedStatus xrt_task_array_copy_create(const XrtManagedHeader *, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_sched_resolve(XrtScheduler *, XrtTaskHandle, XrtTaskResult);
 /* The wait_for of a step parked on a private wakeup by xrt_sched_park. */
 #define XRT_TASK_PARKED ((XrtTaskHandle)(uintptr_t)1)
@@ -440,10 +450,9 @@ XR_FUNC XrtManagedStatus xrt_sched_poll(XrtScheduler *, XrtTaskHandle, bool *rea
 /* TaskResult.Error owns a snapshot that outlives the observed task. */
 XR_FUNC XrtManagedStatus xrt_failure_snapshot(XrtValueRoot *, XrtTaskResult, XrtManagedHeader **empty);
 XR_FUNC const XrtTaskResult *xrt_task_failure_snapshot_borrow(const XrtManagedHeader *);
-XR_FUNC bool xrt_task_aggregate_shape(const XrtValueImage *, uint32_t type, XrtValueKind *success_kind);
-XR_FUNC XrtManagedStatus xrt_task_aggregate_create(const XrtValueImage *, uint32_t type,
-    const XrtValuePlan *, void *value, bool take, XrtManagedHeader **empty);
-XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *, uint32_t optional, XrtValueKind *success_kind);
+/* Whether OPTIONAL is a nullable TaskResult row, and the type of its success
+ * value, or zero for one without a value. */
+XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *, uint32_t optional, uint32_t *success);
 XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *, XrtTaskHandle, const XrtValueImage *,
     uint32_t optional, const XrtValuePlan *, void *destination);
 /* A drive can return a scheduler fault or leave a failure on a bound

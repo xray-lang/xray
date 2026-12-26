@@ -18,7 +18,7 @@ fn test_username() {
 fn test_homedir() {
     var home = os.homeDir()
     expect(home != null)
-    expect(len(home!.raw) > 0)
+    expect(len(home!.toString()) > 0)
 }
 
 @test
@@ -28,7 +28,7 @@ fn test_homedir_skips_empty_home_env() {
 
     var home = os.homeDir()
     expect(home != null)
-    expect(len(home!.raw) > 0)
+    expect(len(home!.toString()) > 0)
 
     if (oldHome != null) {
         os.setEnv("HOME", oldHome ?? "")
@@ -176,7 +176,7 @@ fn test_unsetenv_return_value() {
 @test
 fn test_chdir_invalid_path() {
     var refused = false
-    try { os.chdir(path.from("/nonexistent_xray_test_path_12345")) }
+    try { os.chdir(path.Path("/nonexistent_xray_test_path_12345")) }
     catch (e: io.IoError) { refused = match (e) { io.IoError.NotFound { path } => true, _ => false } }
     expect(refused)
 }

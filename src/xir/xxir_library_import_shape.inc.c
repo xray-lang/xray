@@ -391,7 +391,7 @@ static XrXirStatus library_catalog_shape(const XrXirModule *m,
                 op->op!=XR_XIR_GO_BACKGROUND && op->op!=XR_XIR_GO_MAIN_BACKGROUND &&
                 op->op!=XR_XIR_GO_PINNED && op->op!=XR_XIR_GO_PINNED_BACKGROUND &&
                 op->op!=XR_XIR_FUNCTION_REF && op->op!=XR_XIR_CLASS_METHOD_REF && op->op!=XR_XIR_GENERATOR_NEW &&
-                op->op!=XR_XIR_CALL_REQUIREMENT && op->op!=XR_XIR_CALL_DEFAULT &&
+                !xr_xir_op_is_requirement(op->op) && op->op!=XR_XIR_CALL_DEFAULT &&
                 op->op!=XR_XIR_INVOKE_DEFAULT && op->op!=XR_XIR_ERROR_IS &&
                 op->op!=XR_XIR_CONST_STRING && op->op!=XR_XIR_MAP_LITERAL &&
                 op->op!=XR_XIR_SLOT_PLACE)

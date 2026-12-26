@@ -296,3 +296,5 @@ XR_XIR_OP(LOAN_PLACE,3,VALUE,2,0,0)
  * nothing can change the place. The operand is the owner of the place, which
  * must still be there, or the loan that keeps others from changing it. */
 XR_XIR_OP(LOAN_OWNER,3,UNIT,1,0,0)
+/* CALL_REQUIREMENT with a way out for the error of the method, like INVOKE. */
+XR_XIR_OP(INVOKE_REQUIREMENT,3,CALL,0,2,1)

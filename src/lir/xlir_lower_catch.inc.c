@@ -7,7 +7,6 @@
  * xlir_lower_catch.inc.c - Carry exact business errors through ordinary catch
  */
 
-static bool lower_is_plain_error_enum(const Lower *, XrXirType);
 static bool lower_is_scalar_error_enum(const Lower *, XrXirType);
 
 /* An admitted error union's member keeps its canonical ordinal as its
@@ -279,6 +278,10 @@ static XrXirType lower_catch_join_type(Lower *c,const XrXirFunction *f,uint32_t 
         if (exact != XR_XIR_NEVER && exact != error) return lower_mixed_catch_join(c, f, block, active);
         exact = error;
     }
+    /* An initializer joins errors before the module's bounds are recorded. */
+    const XrXirTypeNode *node = lower_catch_node(c, exact);
+    if (node && node->kind == XR_XIR_TYPE_UNION &&
+        (!lower_record_error_bound(c, exact) || !lower_receive_type(c, exact))) return XR_XIR_UNIT;
     return exact == XR_XIR_ERROR || lower_is_reportable_error_enum(c,exact) || lower_is_error_union(c,exact) ? exact : XR_XIR_UNIT;
 }
 

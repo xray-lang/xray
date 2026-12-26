@@ -1,0 +1,6 @@
+import toml
+
+const big: u64 = 1
+print(toml.value(big).keys())
+print(toml.value([big]).keys())
+print(toml.value({ 1: "one" }).keys())

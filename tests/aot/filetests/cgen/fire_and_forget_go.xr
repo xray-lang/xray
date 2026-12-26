@@ -1,11 +1,10 @@
-import { Semaphore, CountdownLatch, EventCount, WorkQueue, ResultGroup } from sync
-const results: ResultGroup = ResultGroup(1)
-
-fn worker() {
-    results.add(42)
-    results.close()
+fn worker(results: Sender<i64>) {
+    _ = results.send(42)
 }
 
-go worker()
-var value = results.recv()
-print(value ?? -1)
+const (results, values) = Channel<i64>(1)
+go worker(results)
+match (values.recv()) {
+    Recv.Value { value } => { print(value) },
+    _ => { print(-1) }
+}

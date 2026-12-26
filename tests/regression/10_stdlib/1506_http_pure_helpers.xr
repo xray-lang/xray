@@ -36,8 +36,8 @@ fn test_http_method_tokens() {
 fn test_json_with_rest_body_bytes() {
     const data = "{\"id\":7,\"extra\":true}".copyBytes()
     const request = http.HttpRequest(http.HttpMethod.get(), "/", QueryParams(), Headers(),
-        data, len(data), Map<string, string>())
-    const response = http.HttpResponse(http.HttpVersion.Http1, 200, "OK", Headers(), data)
+        copy data, len(data), Map<string, string>())
+    const response = http.HttpResponse(http.HttpVersion.Http1, 200, "OK", Headers(), move data)
     const req = try! request.jsonWithRest<BodyWithExtraFields>()
     const res = try! response.jsonWithRest<BodyWithExtraFields>()
     expectEqual(req.value.id, 7)
@@ -96,8 +96,8 @@ fn test_malformed_wire_headers_return_null() {
 fn test_text_body_utf8() {
     const data = "雪".copyBytes()
     const request = http.HttpRequest(http.HttpMethod.get(), "/", QueryParams(), Headers(),
-        data, len(data), Map<string, string>())
-    const response = http.HttpResponse(http.HttpVersion.Http1, 200, "OK", Headers(), data)
+        copy data, len(data), Map<string, string>())
+    const response = http.HttpResponse(http.HttpVersion.Http1, 200, "OK", Headers(), move data)
     expectEqual(try! request.text(), "雪")
     expectEqual(try! response.text(), "雪")
 

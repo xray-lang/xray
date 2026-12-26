@@ -1,0 +1,45 @@
+// Nothing here writes `Box<i64>` or `Pair<i64>`. A value of such a type still
+// holds what its fields say, so it is given away and copied like any other.
+struct Box<T: Copyable> {
+    items: Array<T>
+    n: i64
+}
+struct Ten<T: Copyable> {
+    a: T; b: T; c: T; d: T; e: T
+    f: T; g: T; h: T; i: T; j: T
+}
+struct Pair<T: Copyable> {
+    one: Ten<T>
+    two: Ten<T>
+}
+fn box<T: Copyable>(x: T) -> Box<T> { return Box<T>{items: [copy x], n: 1} }
+fn ten<T: Copyable>(x: T) -> Ten<T> {
+    return Ten<T>{a: copy x, b: copy x, c: copy x, d: copy x, e: copy x, f: copy x, g: copy x, h: copy x, i: copy x, j: copy x}
+}
+fn pair<T: Copyable>(x: T) -> Pair<T> { return Pair<T>{one: ten(x), two: ten(x)} }
+fn take<T: Copyable>(b: move Box<T>) -> i64 { return len(b.items) + b.n }
+fn seen<T: Copyable>(b: Pair<T>) -> i64 { return 1 }
+
+fn givesTwice() -> i64 {
+    const made = box(5)
+    return take(made) + take(move made)
+}
+fn copiesLarge() -> i64 {
+    const whole = pair(7)
+    const second = whole
+    return seen(whole) + seen(second)
+}
+fn copiesSmall() -> i64 {
+    const small = pair(true)
+    const second = small
+    return seen(small) + seen(second)
+}
+
+fn work() -> Array<i64> { return [1, 2] }
+fn keepsOutcome(result: TaskResult<Array<i64>, Never>) -> i64 {
+    const kept = result
+    return match (kept) {
+        TaskResult.Success { value } => len(value),
+        _ => 0,
+    }
+}

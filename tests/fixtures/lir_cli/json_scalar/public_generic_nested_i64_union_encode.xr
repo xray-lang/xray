@@ -15,7 +15,7 @@ fn verify() {
     var table: Array<Array<i64>> = [[], row]
     const snapshot: string | Array<Array<i64>> = table
     row[0] = 5
-    table.push(row)
+    table.push(move row)
     printTable(snapshot)
     printTable(table)
     const cube: Array<Array<Array<i64>>> = [table, [[]]]

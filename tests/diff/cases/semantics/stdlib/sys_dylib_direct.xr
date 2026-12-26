@@ -20,7 +20,7 @@ if (os.platform() == os.Platform.MacOS) {
 
 var lib: Dylib? = null
 if (len(libPath) > 0) {
-    lib = sys.Dylib.open(path.from(libPath))
+    lib = sys.Dylib.open(path.Path(libPath))
 }
 print(lib != null)
 if (lib != null) {
@@ -40,6 +40,6 @@ if (lib != null) {
     print(lib!.symbol(symName) == null)
 }
 
-var missingLib = sys.Dylib.open(path.from("__xray_missing_library_for_dylib_test__"))
+var missingLib = sys.Dylib.open(path.Path("__xray_missing_library_for_dylib_test__"))
 print(missingLib == null)
 print(len(sys.Dylib.lastError()) > 0)

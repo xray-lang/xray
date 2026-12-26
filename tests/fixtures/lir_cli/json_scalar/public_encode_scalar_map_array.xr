@@ -6,12 +6,12 @@ fn copiedRows(row: Map<string, i64>, replacement: Map<string, i64>) -> Array<Map
     var rows = [copy row]
     const copy = rows
     rows[0] = copy replacement
-    rows.push(row)
+    rows.push(copy row)
     assert(copy[0]["value"] == 7)
     var detached = rows[0]
     detached["value"] = 9
     assert(rows[0]["value"] == 8)
-    rows.push(detached)
+    rows.push(move detached)
     return rows
 }
 

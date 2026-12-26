@@ -8,7 +8,7 @@ struct LocalCounter implements ReadCounter {
   current() -> i64 { return 999 }
 }
 fn nested<U>() -> i64 { return 1 }
-export fn genericRead<T: ReadCounter>(counter: T) -> i64 {
+export fn genericRead<T: ReadCounter & Copyable>(counter: T) -> i64 {
   return counter.current() + nested<Array<T>>() - 1
 }
 export class GenericReader {

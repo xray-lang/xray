@@ -35,8 +35,8 @@ var b = identity("hello")               // 推断 T=string
 // 泛型类
 class Box<T> {
     value: T
-    init(v: move T) { this.value = v }
-    get() -> T { return this.value }
+    init(v: move T) { this.value = move v }
+    get() -> T where T: Copyable { return copy this.value }
 }
 
 var b1 = Box<i64>(42)
@@ -47,7 +47,7 @@ class Pair<K, V> {
     key: K
     value: V
     init(k: move K, v: move V) {
-        this.key = k; this.value = v
+        this.key = move k; this.value = move v
     }
 }
 
@@ -102,6 +102,59 @@ fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
 **Atomic 闭合类型谓词（2026-10-05 冻结，实施待完成）**：prelude 的 canonical `AtomicValue` 恰为 `{i64, f64, bool}`，`AtomicNumber` 恰为 `{i64, f64}`，`AtomicBoolean` 恰为 `{bool}`。Number/Boolean 蕴含 Value，Value 蕴含 Sendable；不额外授予接口、成员、反射、构造权限或隐含 Equal 证明。用户不能 implements 这些 canonical 谓词；可见的同名用户声明按普通名称解析，不获得内建身份。
 
 `Atomic<T: AtomicValue>` 的类型使用、构造及共有方法在定义处要求 Value 证明；add/sub/fetchAdd/fetchSub 的方法 `where T: AtomicNumber`、toggle 的 `where T: AtomicBoolean` 只约束该方法。复用 `<T: C>`、`&` 与方法 where 现有语法，无新增 union 约束语法。未调用的无约束 `T` 定义同样拒绝，不等实例化、不从描述查询补证明；Checked 上特化后复验，普通实例在 Program 封存前完成。
+
+**可复制：`Copyable`**：`Copyable` 是内置谓词，不是用户可 implements 的接口。`T` 本身不承诺它的值可以有第二份：函数体可以移动、交出或丢弃一个 `T`；要留下第二份，须有 `T: Copyable`，并写 `copy`。是否需要只看声明，不看程序用什么类型实例化，所以只用 `i64` 调用时也一样报 `E0358`。具体类型都满足 `Copyable`，只有声明为 `move struct`、`move enum` 的类型和含有它们的类型除外（§5.4.3）；复制 class 值得到同一个对象的引用（§2.14.1）。
+
+<!-- xr-source:example generics-copyable -->
+```xray @id=generics-copyable @run
+struct Slot<T> {
+    value: T
+    // 只移动，不需要约束
+    ref replace(next: move T) -> T { return exchange(ref this.value, move next) }
+    // 这个方法要第二份，约束写在方法上
+    peek() -> T where T: Copyable { return copy this.value }
+}
+
+// 签名里的 Array<T> 已经承诺 T 可复制
+fn doubled<T>(xs: Array<T>) -> Array<T> {
+    var all: Array<T> = []
+    for (x in xs) {
+        all.push(copy x)
+        all.push(copy x)
+    }
+    return all
+}
+
+fn twice<T: Copyable>(x: T) -> (T, T) { return (copy x, copy x) }
+
+var slot = Slot<string>{value: "a"}
+print(slot.replace("b"))
+print(slot.peek())
+print(doubled([1, 2]), twice(3))
+```
+```output
+a
+b
+[1, 1, 2, 2] (3, 3)
+```
+<!-- /xr-source -->
+
+- **签名里写出的类型已经是承诺。** 函数、方法或接口方法的参数、返回类型里出现 `Array<T>`、`Set<T>`、`Map<K, V>`、通道端点、`Task<T, E>`，或错误类型带有 `T` 时，它的 `T` 就是 `Copyable`，不必再写。类型的参数声明为 `Copyable` 时，`Queue<T>` 这样的写法同样如此。
+- **函数体里写出的类型不是承诺。** 签名没有提到时，函数体里的 `Array<T>` 报 `E0358`。
+- **类型的参数写在类型声明上。** class、struct、enum 和接口的类型参数不从字段或方法推出。只有某个方法需要时，用 `where T: Copyable` 写在那个方法上。
+- `Error` 与三个 Atomic 谓词都蕴含 `Copyable`。
+
+名字、字段或元素里已有的 `T` 放进另一处时，原处仍持有它，所以要写明怎么处理：`move x` 交出整个变量，`copy x` 留两份，`exchange(ref place, next)` 换进另一个值。都不写报 `E0397`；值只是借来的（§2.14.3）时报 `E0383`。函数返回自己的局部，或这个局部的一部分时，原处随函数结束，不用写。
+
+<!-- xr-source:example generics-copyable-missing -->
+```xray @id=generics-copyable-missing @error=E0358
+fn twice<T>(x: T) -> (T, T) {
+    return (copy x, copy x)     // error: T 没有声明 Copyable
+}
+
+print(twice(1))
+```
+<!-- /xr-source -->
 
 **内置约束接口**：
 
@@ -303,7 +356,7 @@ struct 展开的字段子集检查只用于构造一个写明类型的目标，�
 
 <!-- xr-source:example generics-type-identity -->
 ```xray @id=generics-type-identity
-class Container<T> {
+class Container<T: Copyable> {
     items: Array<T>
 }
 var c = Container<i64>()
@@ -360,8 +413,8 @@ var b = identity("hello")               // T inferred as string
 // Generic class
 class Box<T> {
     value: T
-    init(v: move T) { this.value = v }
-    get() -> T { return this.value }
+    init(v: move T) { this.value = move v }
+    get() -> T where T: Copyable { return copy this.value }
 }
 
 var b1 = Box<i64>(42)
@@ -372,7 +425,7 @@ class Pair<K, V> {
     key: K
     value: V
     init(k: move K, v: move V) {
-        this.key = k; this.value = v
+        this.key = move k; this.value = move v
     }
 }
 
@@ -434,6 +487,59 @@ separate admission; unimplemented operations reject explicitly. See §17.33.
 **Closed Atomic type predicates (frozen 2026-10-05; implementation pending)**: canonical prelude `AtomicValue` is exactly `{i64, f64, bool}`, `AtomicNumber` exactly `{i64, f64}`, and `AtomicBoolean` exactly `{bool}`. Number/Boolean entail Value, and Value entails Sendable. They grant no extra interface, member, reflection or construction permission, or implicit Equal proof. Users cannot implement these canonical predicates; visible same-named user declarations resolve normally and acquire no built-in identity.
 
 Type uses, construction and common methods of `Atomic<T: AtomicValue>` require a Value proof at definition time. Method `where T: AtomicNumber` governs add/sub/fetchAdd/fetchSub; `where T: AtomicBoolean` governs toggle without restricting the other methods. Reuse existing `<T: C>`, `&`, and method-where syntax rather than introducing union constraints. Unused definitions with unconstrained `T` reject too. Instantiation and description queries cannot supply missing proofs. Specialize Checked content and reverify it; ordinary instances exist before Program sealing.
+
+**Second values: `Copyable`**: `Copyable` is a built-in predicate, not an interface that users can implement. A plain `T` does not promise that there can be two of its value: a body may move, hand over or drop a `T`, and keeping a second one takes `T: Copyable` and the word `copy`. The declaration alone decides, not the types that a program puts there, so a program that only uses `i64` is refused with `E0358` too. Every concrete type is `Copyable`, except the types declared `move struct` or `move enum` and the types that contain them (§5.4.3); copying a class value gives a reference to the same object (§2.14.1).
+
+<!-- xr-source:example generics-copyable -->
+```xray @id=generics-copyable @run
+struct Slot<T> {
+    value: T
+    // only moves, so no constraint
+    ref replace(next: move T) -> T { return exchange(ref this.value, move next) }
+    // this method takes a second value and asks for it here
+    peek() -> T where T: Copyable { return copy this.value }
+}
+
+// Array<T> in the signature promises that T is copyable
+fn doubled<T>(xs: Array<T>) -> Array<T> {
+    var all: Array<T> = []
+    for (x in xs) {
+        all.push(copy x)
+        all.push(copy x)
+    }
+    return all
+}
+
+fn twice<T: Copyable>(x: T) -> (T, T) { return (copy x, copy x) }
+
+var slot = Slot<string>{value: "a"}
+print(slot.replace("b"))
+print(slot.peek())
+print(doubled([1, 2]), twice(3))
+```
+```output
+a
+b
+[1, 1, 2, 2] (3, 3)
+```
+<!-- /xr-source -->
+
+- **A type written in the signature is a promise.** When a parameter or the result of a function, a method or an interface method names `Array<T>`, `Set<T>`, `Map<K, V>`, a channel endpoint or `Task<T, E>`, or its error type names `T`, then that `T` is `Copyable` and need not say so. The same holds for `Queue<T>` when the parameter of that type is declared `Copyable`.
+- **A type written in the body is not.** When the signature does not mention it, `Array<T>` in a body is refused with `E0358`.
+- **A type says it in its declaration.** Type parameters of classes, structs, enums and interfaces take nothing from fields or methods. When one method alone needs it, that method says `where T: Copyable`.
+- `Error` and the three Atomic predicates entail `Copyable`.
+
+A `T` that a name, a field or an element already holds stays there when it is put somewhere else, so the program says what happens to it: `move x` gives the whole variable away, `copy x` keeps both, and `exchange(ref place, next)` leaves another value there. Without a word this is `E0397`, or `E0383` when the value is only borrowed (§2.14.3). A function that returns its own local, or a part of one, needs no word, because that place ends with the function.
+
+<!-- xr-source:example generics-copyable-missing -->
+```xray @id=generics-copyable-missing @error=E0358
+fn twice<T>(x: T) -> (T, T) {
+    return (copy x, copy x)     // error: nothing says that T is Copyable
+}
+
+print(twice(1))
+```
+<!-- /xr-source -->
 
 **Built-in constraint interfaces**:
 
@@ -635,7 +741,7 @@ Because of monomorphization, every concrete instantiation has its own class/func
 
 <!-- xr-source:example generics-type-identity -->
 ```xray @id=generics-type-identity
-class Container<T> {
+class Container<T: Copyable> {
     items: Array<T>
 }
 var c = Container<i64>()

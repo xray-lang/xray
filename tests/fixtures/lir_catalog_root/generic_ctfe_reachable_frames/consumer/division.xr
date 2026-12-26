@@ -1,5 +1,5 @@
 import "std/time/plain_scalar_format" as p
 
-fn bad<T>() -> i64 { return comptime { const v: Array<T> = []; 1 / len(v) } }
+fn bad<T: Copyable>() -> i64 { return comptime { const v: Array<T> = []; 1 / len(v) } }
 print(p.make<i8>())
 print(bad<string>())

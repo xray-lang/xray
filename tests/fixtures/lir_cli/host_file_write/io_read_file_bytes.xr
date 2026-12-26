@@ -3,7 +3,7 @@ import path
 
 fn show(name: string) {
     try {
-        const bytes = readFileBytes(path.from(name))
+        const bytes = readFileBytes(path.Path(name))
         print(len(bytes))
         for (byte in bytes) { print(byte as i64) }
     } catch (e: IoError) {

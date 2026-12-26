@@ -440,6 +440,7 @@ static bool lir_home_static_borrows(LirHomeCompiler *c, XrLirValueHome *values, 
                     const XrLirArrayIntrinsic *array = v.op == XR_LIR_CALL_INTRINSIC ?
                         xr_lir_internal_array_intrinsic(c->input, v.intrinsic) : NULL;
                     if (v.op == XR_LIR_ARRAY_DROP) uses[operand] |= RELEASE;
+                    else if (!a && v.op == XR_LIR_PART) uses[operand] |= BORROW;
                     else if (!a && array && (array->operation == XR_LIR_ARRAY_OP_GET ||
                         array->operation == XR_LIR_ARRAY_OP_LEN || array->operation == XR_LIR_ARRAY_OP_CAPACITY))
                         uses[operand] |= BORROW;
@@ -1091,7 +1092,8 @@ static bool lir_landing_map(const XrLirModule *module, const XrLirFunctionData *
 XR_FUNCDEF uint32_t xr_lir_landing_formal(const XrLirModule *module, uint32_t function, bool *members) {
     if (!module || !function || function > module->function_count) return 0;
     const XrLirFunctionData *f = &module->functions[function - 1];
-    if (!f->defined || f->kind != XR_LIR_FUNCTION_DEFINITION || f->error ||
+    /* What a function that waits owns lives in its own frame. */
+    if (!f->defined || f->kind != XR_LIR_FUNCTION_DEFINITION || f->error || f->may_suspend ||
         (f->result != XR_LIR_ARRAY && f->result != XR_LIR_STRING && f->result != XR_LIR_MAP_STRING_I64) ||
         !f->consumed_parameter_count || f->closure.callable || f->test_error_boundary ||
         f->value_count == UINT32_MAX) return 0;
@@ -1282,11 +1284,12 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
             home->owner_count = 0;
             continue;
         }
-        /* A SUM_GET of an owner field borrows it from the sum for one block:
-         * no slot, row or span of its own, like a borrowed formal. */
+        /* A SUM_GET of an owner field borrows it from the sum for one block,
+         * and a PART lies in the value that it is a part of: no slot, row or
+         * span of its own, like a borrowed formal. */
         const XrLirInstructionView *definition =
             xr_lir_internal_value_definition(&c->input->functions[c->function.id - 1], v);
-        if (definition && definition->op == XR_LIR_SUM_GET && xr_lir_block_owner_type(c->input, type)) {
+        if (definition && xr_lir_internal_lends(c->input, definition)) {
             home->owner_count = 0;
             home->borrow_source = definition->operands[0];
             continue;
@@ -1549,7 +1552,7 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
         XrLirOwnershipFact fact;
         if (xr_lir_ownership_fact_at(ownership, function.fact_offset + i, &fact) != XR_LIR_OK)
             return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "ownership event disappeared during projection");
-        if ((uint32_t)fact.view_cleanup>XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED ||
+        if ((uint32_t)fact.view_cleanup>XR_LIR_SLICE_CLEANUP_EMPTY ||
             (fact.view_cleanup && (fact.kind!=XR_LIR_OWNERSHIP_VIEW_END ||
              fact.view_operation!=XR_LIR_SLICE_OP_CLEANUP)))
             return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"invalid physical Slice cleanup fact");
@@ -1573,9 +1576,7 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
                 return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "Slice event lost its actual storage");
             view_workspace = b->homes->values[fact.value].view_workspace;
             bool formal = fact.view_storage == XR_LIR_SLICE_STORAGE_BORROWED_FORMAL;
-            if ((formal && view_workspace) || (!formal && !view_workspace) ||
-                (fact.view_operation == XR_LIR_SLICE_OP_FORMAL_CLEANUP && !formal) ||
-                (fact.view_operation == XR_LIR_SLICE_OP_CLEANUP && formal))
+            if (formal == (view_workspace != 0))
                 return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "Slice cleanup confused a formal and a real keeper");
             if (fact.view_cleanup) {
                 const XrLirHomeWorkspace *workspace=&((const XrLirHomeWorkspace *)b->workspaces.data)[view_workspace-1];

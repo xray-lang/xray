@@ -6,21 +6,32 @@
  *
  * xlir_ownership.inc.c - Cold collection within the existing verifier
  */
+typedef struct LirViewEnd {
+    uint32_t block, instruction, value;
+    bool holds;
+} LirViewEnd;
+/* The ends of views of one function in instruction order. Those of block B are
+ * the rows from first[B] up to first[B + 1]. */
+typedef struct LirViewEnds {
+    LirViewEnd *rows;
+    uint32_t *first;
+    uint32_t count, next;
+} LirViewEnds;
 struct XrLirOwnershipPlan {
     XrLirOwnershipFunction *functions;
     XrLirOwnershipFact *facts;
     uint32_t function_count, fact_count, fact_capacity;
     XrLirOwnershipTypeFact *types;
     uint32_t type_count;
+    LirViewEnds ends; /* Of the function that is being collected. */
 };
 
-static XrLirStatus lir_verify(const XrLirModule *, XrLirDiagnostic *,
-    XrLirBlockConstructionFacts *);
-#include "xlir_cleanup_proof_internal.h"
+static XrLirStatus lir_verify(const XrLirModule *, XrLirDiagnostic *, uint8_t **);
 
 static void *lir_plan_allocate(size_t count, size_t size) {
     return size && count && count <= SIZE_MAX / size ? xr_calloc(count, size) : NULL;
 }
+#include "xlir_view_keepers.inc.c"
 
 static const XrLirOwnershipTypeFact *lir_plan_type(const XrLirOwnershipPlan *plan, XrLirType type) {
     uint32_t first = 0, count = plan->type_count;
@@ -153,9 +164,19 @@ static bool lir_plan_payload_move(const XrLirModule *m, const XrLirFunctionData 
         xr_lir_block_owner_type(m, f->values[v->operands[a] - 1].type);
 }
 /* Reading an owner field borrows it from the sum instead of copying it. The
- * result is usable in its block while the sum stays owned, and never leaves. */
+ * result is usable in its block while the sum stays owned, and never leaves.
+ * A part lies in the value that it is a part of in the same way. */
 static bool lir_plan_result_borrow(const XrLirModule *m, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_SUM_GET && v->result && xr_lir_block_owner_type(m, v->type);
+    return v->result && (v->op == XR_LIR_PART || (v->op == XR_LIR_SUM_GET && xr_lir_block_owner_type(m, v->type)));
+}
+XR_FUNC bool xr_lir_internal_lends(const XrLirModule *m, const XrLirInstructionView *v) {
+    return lir_plan_result_borrow(m, v);
+}
+/* Whether operand A of V is an owner that this block gives up here. */
+XR_FUNC bool xr_lir_internal_operand_retires(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirInstructionView *v, uint32_t a) {
+    return (!a && lir_plan_transfer(m, f, v)) || xr_lir_internal_call_consumes(m, f, v, a) ||
+        lir_plan_payload_move(m, f, v, a);
 }
 
 XR_FUNC void xr_lir_internal_block_live_owners(const XrLirModule *m, const XrLirFunctionData *f,
@@ -265,20 +286,19 @@ static bool lir_plan_cell_operation(XrLirOwnershipPlan *plan, const XrLirModule 
 /* The verifier establishes ownership once. This one deterministic producer
  * records already checked positions without rebuilding graphs or owner sets. */
 static XrLirSliceStorage lir_plan_slice_storage(const XrLirFunctionData *f, uint32_t value) {
-    const XrLirValueData *row = &f->values[value - 1];
-    return row->parameter && !row->block ? XR_LIR_SLICE_STORAGE_BORROWED_FORMAL : XR_LIR_SLICE_STORAGE_LOCAL_KEEPER;
+    return xr_lir_internal_formal_value(f, value) ? XR_LIR_SLICE_STORAGE_BORROWED_FORMAL :
+        XR_LIR_SLICE_STORAGE_LOCAL_KEEPER;
 }
 static bool lir_plan_slice_boundary(XrLirOwnershipPlan *plan, const XrLirModule *m,
-    const XrLirFunctionData *f, const XrLirInstructionView *v, XrLirBlockConstructionFacts blocks,
-    XrLirOwnershipFact fact) {
+    const XrLirFunctionData *f, const XrLirInstructionView *v, XrLirOwnershipFact fact) {
     uint32_t value = 0;
     fact.view_parameter = UINT32_MAX;
-    if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
+    if (v->op == XR_LIR_SLICE_CLEANUP) {
         fact.kind = XR_LIR_OWNERSHIP_VIEW_END; value = (uint32_t)v->bits;
-        fact.view_operation = v->op == XR_LIR_SLICE_FORMAL_CLEANUP ? XR_LIR_SLICE_OP_FORMAL_CLEANUP : XR_LIR_SLICE_OP_CLEANUP;
-        if (v->op==XR_LIR_SLICE_CLEANUP &&
-            lir_cleanup_unconstructed(m,f,blocks,fact.block,fact.instruction,value))
-            fact.view_cleanup=XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED;
+        fact.view_operation = XR_LIR_SLICE_OP_CLEANUP;
+        if (!xr_lir_internal_formal_value(f, value) &&
+            !lir_view_end_holds(&plan->ends, fact.block - 1, fact.instruction - 1))
+            fact.view_cleanup = XR_LIR_SLICE_CLEANUP_EMPTY;
     } else if (v->op == XR_LIR_CALL && xr_lir_internal_slice_type(m, v->type)) {
         XrLirSliceFunctionFact callee;
         if (xr_lir_slice_function_fact(m, v->callee, &callee) != XR_LIR_OK ||
@@ -305,23 +325,19 @@ static bool lir_plan_slice_boundary(XrLirOwnershipPlan *plan, const XrLirModule 
 }
 #include "xlir_binding_forwarding.inc.c"
 static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *plan,
-    const XrLirBlockConstructionFacts *fresh,
     const uint32_t *functions, uint32_t function_count, XrLirDiagnostic *d) {
     uint32_t selected_count = functions ? function_count : m->function_count;
     for (uint32_t index = 0; index < selected_count; ++index) {
         uint32_t function = functions ? functions[index] : index + 1;
         XR_DCHECK(function && function <= m->function_count, "ownership collection follows verified function IDs");
         const XrLirFunctionData *f = &m->functions[function - 1];
-        /* Only the private, already-finished receiver uses its immutable cache.
-         * Public collection supplies the maps from its own full verification. */
-        XrLirBlockConstructionFacts blocks=fresh ? fresh[function-1] :
-            (XrLirBlockConstructionFacts){f->block_multiplicity,f->block_cleanup_rank,f->block_multiplicity_count};
         if (!lir_plan_function(plan,m,f,function)) {
             lir_status_error(d,XR_LIR_INVALID_ARGUMENT,"constructed ownership facts are missing");
             if (d) d->function = function;
             return XR_LIR_INVALID_ARGUMENT;
         }
         if (f->kind == XR_LIR_FUNCTION_EXTERNAL) continue;
+        if (!lir_view_ends_create(f, &plan->ends)) return XR_LIR_OUT_OF_MEMORY;
         for (uint32_t p = 0; p < f->parameter_count; ++p)
             if ((xr_lir_block_owner_type(m,f->parameter_types[p]) || f->parameter_types[p] == XR_LIR_STRING_CELL ||
                 f->parameter_types[p] == XR_LIR_STRING_REF) && !lir_plan_value(plan,f,
@@ -348,7 +364,7 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
             }
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
-                if (!lir_plan_slice_boundary(plan,m,f,v,blocks,(XrLirOwnershipFact){.function=function,
+                if (!lir_plan_slice_boundary(plan,m,f,v,(XrLirOwnershipFact){.function=function,
                     .block=b + 1,.instruction=i + 1})) return XR_LIR_OUT_OF_MEMORY;
                 if (!lir_plan_binding(plan,m,f,v,function,b + 1,i + 1)) return XR_LIR_OUT_OF_MEMORY;
                 if (!lir_plan_cell_operation(plan,m,f,v,(XrLirOwnershipFact){.function=function,
@@ -447,6 +463,7 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                 }
             }
         }
+        lir_view_ends_free(&plan->ends);
         XrLirStatus forwarding_status=lir_plan_binding_forwarding(plan,m,f,function);
         if (forwarding_status!=XR_LIR_OK) return forwarding_status;
     }
@@ -455,6 +472,7 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
 
 XR_FUNC void xr_lir_ownership_plan_destroy(XrLirOwnershipPlan *plan) {
     if (!plan) return;
+    lir_view_ends_free(&plan->ends);
     xr_free(plan->facts);
     xr_free(plan->types);
     xr_free(plan->functions);
@@ -462,7 +480,6 @@ XR_FUNC void xr_lir_ownership_plan_destroy(XrLirOwnershipPlan *plan) {
 }
 
 static XrLirStatus lir_plan_receive(const XrLirOwnershipRequest *request,
-    const XrLirBlockConstructionFacts *fresh,
     const uint32_t *functions, uint32_t function_count, XrLirOwnershipPlan **output, XrLirDiagnostic *d) {
     if (d) memset(d, 0, sizeof(*d));
     const XrLirModule *m = request ? request->module : NULL;
@@ -501,7 +518,7 @@ static XrLirStatus lir_plan_receive(const XrLirOwnershipRequest *request,
             return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "ownership plan allocation failed");
         }
     }
-    XrLirStatus status = lir_plan_collect(m, plan, fresh, functions, function_count, d);
+    XrLirStatus status = lir_plan_collect(m, plan, functions, function_count, d);
     if (status != XR_LIR_OK) {
         xr_lir_ownership_plan_destroy(plan);
         if (d && d->status == XR_LIR_OK) lir_status_error(d,status,"ownership event collection failed");
@@ -512,23 +529,15 @@ static XrLirStatus lir_plan_receive(const XrLirOwnershipRequest *request,
 }
 XR_FUNC XrLirStatus xr_lir_internal_ownership_collect(const XrLirOwnershipRequest *request,
     const uint32_t *functions, uint32_t function_count, XrLirOwnershipPlan **output, XrLirDiagnostic *d) {
-    return lir_plan_receive(request, NULL, functions, function_count, output, d);
+    return lir_plan_receive(request, functions, function_count, output, d);
 }
 XR_FUNC XrLirStatus xr_lir_ownership_plan_create(const XrLirOwnershipRequest *request,
     XrLirOwnershipPlan **output, XrLirDiagnostic *d) {
     if (d) memset(d,0,sizeof(*d));
     if (!request || !output || *output || !xr_lir_module_is_readable(request->module))
         return lir_status_error(d,XR_LIR_INVALID_ARGUMENT,"invalid ownership plan request");
-    const XrLirModule *m=request->module;
-    bool cleanup=lir_cleanup_module_rank_needed(m);
-    XrLirBlockConstructionFacts *fresh=cleanup ? lir_plan_allocate(m->function_count,sizeof(*fresh)) : NULL;
-    if (cleanup && !fresh) return lir_status_error(d,XR_LIR_OUT_OF_MEMORY,"cannot own cleanup construction facts");
-    XrLirStatus status = lir_verify(m,d,fresh);
-    if (status == XR_LIR_OK) status = lir_plan_receive(request,fresh,NULL,0,output,d);
-    for (uint32_t f=0;fresh && f<m->function_count;++f)
-        xr_lir_internal_block_multiplicity_free(fresh[f].may_repeat);
-    xr_free(fresh);
-    return status;
+    XrLirStatus status = lir_verify(request->module,d,NULL);
+    return status == XR_LIR_OK ? lir_plan_receive(request,NULL,0,output,d) : status;
 }
 
 XR_FUNC uint32_t xr_lir_ownership_function_count(const XrLirOwnershipPlan *plan) {

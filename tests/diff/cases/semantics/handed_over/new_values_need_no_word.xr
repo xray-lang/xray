@@ -1,0 +1,43 @@
+// A value that has no place yet is handed over as it is, and so is one without a
+// container in it, wherever it stands.
+struct Point {
+    x: i64
+    y: i64
+}
+class Counter {
+    n: i64 = 0
+    rows: Array<Array<i64>> = []
+}
+fn made() -> Array<i64> { return [1, 2] }
+fn consume(xs: move Array<i64>) -> i64 { return len(xs) }
+fn count<T>(value: move T, more: move T) -> i64 { return 2 }
+fn encoded(xs: Array<i64>) -> JSON.Value {
+    var values: Array<JSON.Value> = []
+    for (x in xs) { values.push(x) }
+    return JSON.value(values)
+}
+fn main() {
+    print(consume([1]), consume(made()), consume(made().map((x) => x + 1)), consume(Array<i64>(3, 0)))
+
+    const p = Point{ x: 1, y: 2 }
+    const counter = Counter()
+    const name = "n"
+    const double = (x: i64) => x * 2
+    print(count(p, p), count(counter, counter), count(name, name), count(p.x, counter.n), count(double, double))
+
+    var points: Array<Point> = []
+    points.push(p)
+    points.push(points[0])
+    var names: Array<string> = []
+    names.push(name)
+    names.push(names[0])
+    var counters: Array<Counter> = []
+    counters.push(counter)
+    counters[0].n = 5
+    print(len(points), names, counter.n)
+
+    const part = [7]
+    counter.rows.push([part[0], 8])
+    print(counter.rows, encoded([1, 2]))
+}
+main()

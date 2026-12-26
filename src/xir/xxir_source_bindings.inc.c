@@ -36,6 +36,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         ctx->recursive_initializer=saved_initializer;ctx->recursive_name=saved_name;
         ctx->binding_site=saved_binding;
         if(!built)return false;
+        if(!top && !source_value_apart(ctx,&node->row,source_row_ordinal(ctx,decl.initializer)+1,&initial))return false;
     } else if (!source_default_value(ctx, node, annotation, &initial)) return false;
     if (top && decl.type_annotation &&
         !source_module_union_storage(ctx, node, annotation,

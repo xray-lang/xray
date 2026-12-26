@@ -2,20 +2,20 @@
 // AOT path.isAbsolute direct-call must match the VM tagged dispatch.
 import "std/path/posix" as path
 
-print(path.isAbsolute(path.from("/usr/local")))
-print(path.isAbsolute(path.from("relative/dir")))
-print(path.isAbsolute(path.from("/")))
-print(path.isAbsolute(path.from("")))
+print(path.PosixPath("/usr/local").isAbsolute())
+print(path.PosixPath("relative/dir").isAbsolute())
+print(path.PosixPath("/").isAbsolute())
+print(path.PosixPath("").isAbsolute())
 
-var p = path.from("/etc/hosts")
-if (path.isAbsolute(p)) {
+var p = path.PosixPath("/etc/hosts")
+if (p.isAbsolute()) {
     print("abs")
 } else {
     print("rel")
 }
 
-var q = path.from("./local")
-if (path.isAbsolute(q)) {
+var q = path.PosixPath("./local")
+if (q.isAbsolute()) {
     print("abs")
 } else {
     print("rel")

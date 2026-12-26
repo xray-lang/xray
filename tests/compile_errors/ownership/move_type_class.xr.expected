@@ -1,0 +1,2 @@
+--> 2:6 
+only a struct or an enum can be declared 'move'; a class is never copied, only the reference to its object

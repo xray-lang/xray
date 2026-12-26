@@ -26,8 +26,10 @@
 #include "../types/xty_json_domain.h"
 #include "xxir_implementation.h"
 #include "../types/xty_nominal.h"
+#include "../types/xty_move_only.h"
 #include "xxir_generic.h"
 #include "xxir_stringable_internal.h"
+#include "xxir_type_selection.h"
 #include "../base/xmalloc.h"
 #include "../shared/xnative_declaration.h"
 
@@ -124,7 +126,8 @@ static XrXirStatus constraint_equal(const XrXirConstraintEnvironment *environmen
 static uint32_t constraint_marker_closure(uint32_t markers) {
     if (markers & (XR_XIR_CONSTRAINT_ATOMIC_NUMBER | XR_XIR_CONSTRAINT_ATOMIC_BOOLEAN))
         markers |= XR_XIR_CONSTRAINT_ATOMIC_VALUE;
-    if (markers & XR_XIR_CONSTRAINT_ATOMIC_VALUE) markers |= XR_XIR_CONSTRAINT_SENDABLE;
+    if (markers & XR_XIR_CONSTRAINT_ATOMIC_VALUE) markers |= XR_XIR_CONSTRAINT_SENDABLE | XR_XIR_CONSTRAINT_COPYABLE;
+    if (markers & XR_XIR_CONSTRAINT_ERROR) markers |= XR_XIR_CONSTRAINT_COPYABLE;
     return markers;
 }
 static XrXirStatus constraint_atomic(const XrXirConstraintEnvironment *environment,
@@ -398,6 +401,51 @@ static XrXirStatus constraint_json(const XrXirConstraintEnvironment *environment
     return status;
 }
 
+/* Whether a value of this type can be given out twice. A type parameter needs
+ * the promise. An object and an end of a channel give out their identity; any
+ * other type asks the types that it holds. */
+static XrXirStatus constraint_copyable(const XrXirConstraintEnvironment *environment, XrXirType type, ConstraintWork *work) {
+    XrXirStatus status = constraint_step(work);
+    if (status != XR_XIR_OK) return status;
+    const uint32_t id = (uint32_t)type;
+    if (id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT) {
+        const XrXirConstraint *fact = constraint_fact(environment, id - XR_XIR_TYPE_PARAMETER_BASE);
+        return fact && (constraint_marker_closure(fact->markers) & XR_XIR_CONSTRAINT_COPYABLE) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+    }
+    const XrXirTypeNode *node = xr_xir_type_node(environment->types, type);
+    if (!node) return XR_XIR_OK;
+    switch (node->kind) {
+    case XR_XIR_TYPE_NOMINAL: {
+        const XrXirNominalTable *table = environment->types->nominals;
+        if (!table || node->nominal.declaration >= table->count) return XR_XIR_BAD_TYPE;
+        const uint32_t kind = table->declarations ? table->declarations[node->nominal.declaration].kind :
+            table->identities[node->nominal.declaration].kind;
+        const uint32_t flags = table->declarations ? table->declarations[node->nominal.declaration].flags :
+            table->identities[node->nominal.declaration].flags;
+        if (kind != XR_XIR_NOMINAL_CLASS && flags & XR_XIR_NOMINAL_MOVE_ONLY) return XR_XIR_BAD_TYPE;
+        for (uint32_t a = 0; kind != XR_XIR_NOMINAL_CLASS && status == XR_XIR_OK && a < node->nominal.argument_count; ++a)
+            status = constraint_copyable(environment, node->nominal.arguments[a], work);
+        return status;
+    }
+    case XR_XIR_TYPE_TUPLE: case XR_XIR_TYPE_UNION: case XR_XIR_TYPE_DATA_UNION:
+        for (uint32_t p = 0; status == XR_XIR_OK && p < node->parameter_count; ++p)
+            status = constraint_copyable(environment, node->parameters[p].type, work);
+        return status;
+    case XR_XIR_TYPE_MAP:
+        status = constraint_copyable(environment, node->result, work);
+        return status == XR_XIR_OK ? constraint_copyable(environment, node->element, work) : status;
+    case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_SET: case XR_XIR_TYPE_NULLABLE: case XR_XIR_TYPE_FIXED_ARRAY:
+        return constraint_copyable(environment, node->element, work);
+    default:
+        return XR_XIR_OK;
+    }
+}
+static XrXirStatus constraint_copies(const XrXirConstraintEnvironment *environment, XrXirType type,
+    const XrXirCompileContext *work) {
+    if (!work) return XR_XIR_BUDGET;
+    ConstraintWork budget = {work->limits.instructions, 0, environment->control};
+    return constraint_copyable(environment, type, &budget);
+}
 static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environment,
     XrXirType type,uint32_t required,const XrXirCompileContext *work,XirReadScratch *read);
 #include "xxir_tuple_sendable.inc.c"
@@ -410,6 +458,14 @@ static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environm
         XrXirStatus status = constraint_json(environment, type, json, work, read);
         if (status != XR_XIR_OK) return status;
         required &= ~json;
+        if (!required) return XR_XIR_OK;
+    }
+    /* Everyone who waits for a task sees its error. */
+    if (required & XR_XIR_CONSTRAINT_ERROR) required |= XR_XIR_CONSTRAINT_COPYABLE;
+    if (required & XR_XIR_CONSTRAINT_COPYABLE) {
+        XrXirStatus status = constraint_copies(environment, type, work);
+        if (status != XR_XIR_OK) return status;
+        required &= ~XR_XIR_CONSTRAINT_COPYABLE;
         if (!required) return XR_XIR_OK;
     }
     const XrXirTypeNode *expression=xr_xir_type_node(types,type);
@@ -736,17 +792,23 @@ static XrXirStatus proof_type_task(ConstraintProof *proof, XrXirType type) {
         status = constraint_markers(&proof->environment,node->result,markers,proof->budget,proof->read);
         if (status == XR_XIR_OK) status = proof_type_edge(proof,index,node->result);
         if (status == XR_XIR_OK && node->kind == XR_XIR_TYPE_TASK)
-            status = constraint_markers(&proof->environment,node->element,XR_XIR_CONSTRAINT_SENDABLE,proof->budget,proof->read);
+            status = constraint_markers(&proof->environment,node->element,XR_XIR_CONSTRAINT_SENDABLE|XR_XIR_CONSTRAINT_COPYABLE,
+                proof->budget,proof->read);
         if (status == XR_XIR_OK) status = proof_type_edge(proof,index,node->element);
     } else if (xr_xir_type_kind_is_channel_endpoint(node->kind)) {
-        status = constraint_markers(&proof->environment, node->element, XR_XIR_CONSTRAINT_SENDABLE, proof->budget,proof->read);
+        status = constraint_markers(&proof->environment, node->element, XR_XIR_CONSTRAINT_SENDABLE | XR_XIR_CONSTRAINT_COPYABLE,
+            proof->budget,proof->read);
         if (status == XR_XIR_OK) status = proof_type_edge(proof, index, node->element);
     } else if (node->kind == XR_XIR_TYPE_MAP || node->kind == XR_XIR_TYPE_SET) {
         status = constraint_hashable(&proof->environment, node->element, proof->budget,proof->read);
+        if (status == XR_XIR_OK) status = constraint_copies(&proof->environment, type, proof->budget);
         if (status == XR_XIR_OK) status = proof_type_edge(proof, index, node->element);
         if (status == XR_XIR_OK && node->kind == XR_XIR_TYPE_MAP)
             status = proof_type_edge(proof, index, node->result);
-    } else if (node->kind == XR_XIR_TYPE_FIXED_ARRAY || node->kind == XR_XIR_TYPE_ARRAY || node->kind == XR_XIR_TYPE_CELL || node->kind == XR_XIR_TYPE_NULLABLE ||
+    } else if (node->kind == XR_XIR_TYPE_ARRAY) {
+        status = constraint_copies(&proof->environment, type, proof->budget);
+        if (status == XR_XIR_OK) status = proof_type_edge(proof, index, node->element);
+    } else if (node->kind == XR_XIR_TYPE_FIXED_ARRAY || node->kind == XR_XIR_TYPE_CELL || node->kind == XR_XIR_TYPE_NULLABLE ||
                node->kind == XR_XIR_TYPE_SLICE || node->kind==XR_XIR_TYPE_PTR || node->kind==XR_XIR_TYPE_MUT_PTR ||
                node->kind == XR_XIR_TYPE_MUT_SLICE || node->kind == XR_XIR_TYPE_ITERATOR)
         status = proof_type_edge(proof,index,node->element);
@@ -816,6 +878,7 @@ static XrXirStatus proof_concrete_closure(ConstraintProof *proof, const Constrai
     if (status == XR_XIR_OK) status = proof_nominal(proof,task->declaration_domain,node);
     return status;
 }
+#include "xxir_constraint_rows.inc.c"
 static XrXirStatus proof_requirement_task(ConstraintProof *proof, const ConstraintObligation *task) {
     if (!xr_xir_constraint_argument_shape(proof->environment.types,task->subject,proof->environment.parameter_count))
         return XR_XIR_BAD_TYPE;
@@ -823,9 +886,20 @@ static XrXirStatus proof_requirement_task(ConstraintProof *proof, const Constrai
     if (status != XR_XIR_OK) return status;
     status = constraint_markers(&proof->environment,task->subject,task->requirement.markers,proof->budget,proof->read);
     if (status != XR_XIR_OK || !task->requirement.interface_count) return status;
+    /* A type parameter has only the bounds that it declares. */
+    const bool closed = !xr_xir_type_is_parameter(task->subject);
+    uint32_t left = task->requirement.interface_count, function;
+    for (uint32_t r = 0; closed && r < task->requirement.interface_count; ++r) {
+        if (!requirement_by_rows(task, r, &function)) continue;
+        status = proof_by_rows(proof, task, function);
+        if (status != XR_XIR_OK) return status;
+        --left;
+    }
+    if (!left) return XR_XIR_OK;
     if (task->subject==XR_XIR_I64 || task->subject==XR_XIR_STRING) {
         for (uint32_t r=0;r<task->requirement.interface_count;++r)
-            if (!xir_stringable_conformance(task->requirement_types ? task->requirement_types : task->declaration_domain->types,task->declaration_domain->declarations,
+            if (!requirement_by_rows(task, r, &function) &&
+                !xir_stringable_conformance(task->requirement_types ? task->requirement_types : task->declaration_domain->types,task->declaration_domain->declarations,
                 task->requirement.interfaces[r],task->subject,&proof->stringable))
                 return proof->stringable.status==XR_XIR_OK?XR_XIR_BAD_TYPE:proof->stringable.status;
         return XR_XIR_OK;
@@ -847,6 +921,7 @@ static XrXirStatus proof_requirement_task(ConstraintProof *proof, const Constrai
             proof_concrete_closure(proof,task,node,&closure) : XR_XIR_BAD_TYPE;
     }
     for (uint32_t r = 0; status == XR_XIR_OK && r < task->requirement.interface_count; ++r) {
+        if (closed && requirement_by_rows(task, r, &function)) continue;
         bool matched = false;
         for (uint32_t a = 0; a < xr_xir_interface_closure_application_count(closure); ++a) {
             XrXirStatus match = proof_match(proof,task,&task->requirement.interfaces[r],closure,
@@ -1276,10 +1351,15 @@ static XrXirStatus proof_nominal_declaration(const XrXirModule *module, uint32_t
             status=xr_xir_compile_type_markers_prove(budget,&context,type,XR_XIR_CONSTRAINT_SENDABLE);
         if (status != XR_XIR_OK)
             return proof_site(site,status,context.owner,XR_XIR_SITE_FIELD,f,type,XR_XIR_CONSTRAINT_SENDABLE);
+        /* A copy of the value would copy the field with it. */
+        if (d->kind != XR_XIR_NOMINAL_CLASS && !(d->flags & XR_XIR_NOMINAL_MOVE_ONLY) &&
+            xr_xir_type_move_only(module->types, type) != XR_XIR_UNIT)
+            return proof_site(site,XR_XIR_BAD_TYPE,context.owner,XR_XIR_SITE_FIELD,f,type,XR_XIR_CONSTRAINT_COPYABLE);
     }
     return XR_XIR_OK;
 }
-static XrXirStatus proof_interface_declaration(const XrXirModule *module, uint32_t index, XrXirCompileContext *budget, XirConstraintScratch *scratch) {
+static XrXirStatus proof_interface_declaration(const XrXirModule *module, uint32_t index, XrXirCompileContext *budget,
+    XirConstraintScratch *scratch, XrXirConstraintSite *site) {
     XrXirProofContext context = {module,{XR_XIR_CONTEXT_INTERFACE,index,0}};
     const XrXirInterfaceDeclaration *d = &module->types->interfaces->declarations[index];
     XrXirStatus status = xr_xir_compile_context_constraints_verify(budget, &context);
@@ -1288,7 +1368,10 @@ static XrXirStatus proof_interface_declaration(const XrXirModule *module, uint32
     for (uint32_t m = 0; status == XR_XIR_OK && m < d->method_count; ++m) {
         context.owner = (XrXirDeclarationContext){XR_XIR_CONTEXT_INTERFACE_METHOD,index,m};
         status = xr_xir_compile_context_constraints_verify(budget, &context);
-        if (status == XR_XIR_OK) status = xr_xir_compile_type_use_verify_scratch(budget, &context, d->methods[m].signature, scratch);
+        if (status != XR_XIR_OK) break;
+        status = xr_xir_compile_type_use_verify_scratch(budget, &context, d->methods[m].signature, scratch);
+        if (status != XR_XIR_OK)
+            return proof_site(site,status,context.owner,XR_XIR_SITE_RESULT,m,d->methods[m].signature,0);
     }
     return status;
 }
@@ -1375,7 +1458,7 @@ static XrXirStatus declaration_constraints_verify_scratch(XrXirCompileContext *b
     for (uint32_t d = 0; status == XR_XIR_OK && nominals && nominals->declarations && d < nominals->count; ++d)
         status = proof_nominal_declaration(module,d,budget,scratch,site);
     for (uint32_t d = 0; status == XR_XIR_OK && interfaces && d < interfaces->count; ++d)
-        status = proof_site(site,proof_interface_declaration(module,d,budget,scratch),
+        status = proof_site(site,proof_interface_declaration(module,d,budget,scratch,site),
             (XrXirDeclarationContext){XR_XIR_CONTEXT_INTERFACE,d,0},XR_XIR_SITE_WHOLE,0,XR_XIR_UNIT,0);
     for (uint32_t f = 0; status == XR_XIR_OK && f < module->function_count; ++f)
         status = proof_function_declaration(module,f,budget,scratch,stage,site);

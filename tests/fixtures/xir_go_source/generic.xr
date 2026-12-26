@@ -1,3 +1,3 @@
 fn worker<T: Sendable>(value: move T) -> T { return value }
-fn spawn<T: Sendable>(value: move T) -> Task<T> { return go worker(value) }
+fn spawn<T: Sendable>(value: move T) -> Task<T> { return go worker(move value) }
 fn main() -> i64 { return await spawn(42) }

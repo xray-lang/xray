@@ -303,7 +303,7 @@ final class _MessageLedger {
         }
         if (at < 0) {
             if (len(this.windows) >= _SEEN_ORIGINS) { this.forgetOldest() }
-            this.windows.push(_OriginWindow(origin))
+            this.windows.push(_OriginWindow(copy origin))
             at = len(this.windows) - 1
         }
         const window = this.windows[at]
@@ -1493,8 +1493,8 @@ fn _enqueuePeerFrame(peerGeneration: i64, wire: Array<u8>) -> i64 {
             outcome = _PEER_QUEUE_FULL
             break
         }
-        peer.outbound.push(owned!)
-        peer.queuedBytes = peer.queuedBytes + len(owned!)
+        peer.outbound.push(move owned)
+        peer.queuedBytes = peer.queuedBytes + len(wire)
         if (peer.queuedBytes >= OUTPUT_QUEUE_HIGH_WATERMARK_BYTES) { peer.full = true }
         _peerTransports[i] = peer
         _peerTransportLock.store(false)
@@ -1559,7 +1559,7 @@ fn _detachPeerTransport(peerGeneration: i64) -> _PeerEndpoint? {
         if (endpoint == null && peer.endpoint.generation == peerGeneration) {
             endpoint = peer.endpoint
         } else {
-            retained.push(peer)
+            retained.push(move peer)
         }
     }
     _peerTransports = retained
@@ -1583,7 +1583,7 @@ fn _detachPeerTransportIfCurrent(runtimeToken: i64, peerGeneration: i64,
                     peer.endpoint.generation == peerGeneration &&
                     peer.lastReceivedAtMs == expectedLastReceivedAtMs
         if (endpoint == null && exact) { endpoint = peer.endpoint }
-        else { retained.push(peer) }
+        else { retained.push(move peer) }
     }
     _peerTransports = retained
     _peerTransportLock.store(false)
@@ -1605,7 +1605,7 @@ fn _stopPeerTransports(runtimeToken: i64) {
         if (peer.endpoint.runtimeToken == runtimeToken) {
             endpoints.push(peer.endpoint)
         } else {
-            retained.push(peer)
+            retained.push(move peer)
         }
     }
     _peerTransports = retained
@@ -1735,7 +1735,8 @@ fn _dispatchInboundFrame(runtimeToken: i64, peerGeneration: i64, receivedAtMs: i
         const arrival = _admitMessage(message.origin, message.sequence, message.hopLimit)
         if (arrival == _Arrival.Repeated) { return true }
         if (arrival == _Arrival.First) {
-            _deliverTopicForRuntime(runtimeToken, message.topic, message.envelope)
+            const payload = message.envelope
+            _deliverTopicForRuntime(runtimeToken, message.topic, move payload)
         }
         if (message.hopLimit > 0) {
             const forward = encodeTransportFrame(ClusterTransportFrame{
@@ -1781,7 +1782,7 @@ fn _readPeerExact(runtimeToken: i64, peerGeneration: i64,
         _appendBytes(ref out, chunk)
     }
     if (len(out) != count) { return null }
-    return copy out
+    return out
 }
 
 fn _readPeerFrame(runtimeToken: i64, peerGeneration: i64,
@@ -1901,7 +1902,7 @@ fn _installPeerTransport(conn: move NetConn, runtimeToken: i64,
                 published = false
             }
         }
-        if (published) { _peerTransports.push(peer) }
+        if (published) { _peerTransports.push(move peer) }
     }
     _peerTransportLock.store(false)
     if (!published) {
@@ -2714,7 +2715,7 @@ fn _activateClusterSource(state: _ClusterSourceState, tls: _ClusterTlsResources?
         net.close(listener)
         return false
     }
-    if (!_installSourceState(state, tls)) {
+    if (!_installSourceState(copy state, tls)) {
         _retireRuntimeGeneration(token)
         net.close(listener)
         return false
@@ -3076,10 +3077,8 @@ fn _registerTopicSubscription(pattern: string, capacity: i64) -> Receiver<Array<
     return receiver
 }
 
-// Each receiver owns an Array snapshot of the payload. A later write to
-// any snapshot detaches its backing without affecting the other receivers.
-fn _offerTopic(destination: Sender<Array<u8>>, envelope: Array<u8>) -> i64 {
-    return match (destination.trySend(copy envelope)) {
+fn _offerTopic(destination: Sender<Array<u8>>, envelope: move Array<u8>) -> i64 {
+    return match (destination.trySend(move envelope)) {
         TrySendResult.Sent => 0,
         TrySendResult.Closed { value } => 1,
         TrySendResult.Full { value } => 2,
@@ -3087,7 +3086,7 @@ fn _offerTopic(destination: Sender<Array<u8>>, envelope: Array<u8>) -> i64 {
 }
 
 fn _deliverTopicForRuntime(runtimeToken: i64, topic: string,
-                           envelope: Array<u8>) -> _DeliveryStats? {
+                           envelope: move Array<u8>) -> _DeliveryStats? {
     if (runtimeToken == 0) { return null }
     var full = 0
     var stopped = 0
@@ -3130,7 +3129,9 @@ fn _deliverTopicForRuntime(runtimeToken: i64, topic: string,
 
     var accepted = 0
     for (var i = 0; i < len(targets); i++) {
-        var outcome = _offerTopic(targets[i].notifications, envelope)
+        // Every receiver owns the payload. They share its bytes until one writes.
+        const payload = envelope
+        var outcome = _offerTopic(targets[i].notifications, move payload)
         if (outcome == 0) { accepted = accepted + 1 }
         else if (outcome == 1) { stopped = stopped + 1 }
         else { full = full + 1 }
@@ -3520,7 +3521,7 @@ export fn send(topic: string, envelope: move Buffer,
         envelope: envelopeBytes,
     })
     var local = _deliveryFromStats(
-        _deliverTopicForRuntime(runtimeToken, topic, envelopeBytes))
+        _deliverTopicForRuntime(runtimeToken, topic, move envelopeBytes))
     var remote = remoteWire == null ? ClusterDelivery.InvalidEnvelope
                                     : _deliveryFromStats(
                                         _broadcastPeersForRuntime(runtimeToken, 0, remoteWire!))

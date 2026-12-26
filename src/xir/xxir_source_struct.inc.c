@@ -322,6 +322,8 @@ static bool source_struct_declare(SourceContext *ctx, SourceNode *node) {
         (uint32_t) decl.type_param_count, XR_XIR_NOMINAL_STRUCT)) return false;
     if (decl.attr_count)
         ((XrXirNominalDeclaration *)ctx->nominals.declarations)[ctx->nominals.count - 1].flags |= XR_XIR_NOMINAL_DERIVE_JSON;
+    if (source_definition(ctx, node)->flags & XR_HIR_DEF_MOVE_ONLY)
+        ((XrXirNominalDeclaration *)ctx->nominals.declarations)[ctx->nominals.count - 1].flags |= XR_XIR_NOMINAL_MOVE_ONLY;
     /* The clause is part of the declaration identity, so it lands with the
      * declaration rather than in one instantiation's layout. */
     if (decl.explicit_align)

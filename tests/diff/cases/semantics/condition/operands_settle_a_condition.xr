@@ -1,0 +1,59 @@
+// anchor: canonical-operands-settle-a-condition
+// A condition stops at the operand that settles it, wherever it stands.
+var asked = ""
+fn ask(name: string, answer: bool) -> bool {
+    asked += name
+    return answer
+}
+fn told() -> string {
+    const seen = asked
+    asked = ""
+    return seen
+}
+fn branch(a: bool, b: bool, c: bool) -> string {
+    if (ask("a", a) && (ask("b", b) || !ask("c", c))) { return "yes " + told() }
+    return "no " + told()
+}
+fn negated(a: bool, b: bool, c: bool) -> string {
+    return !(ask("a", a) || ask("b", b) && !(ask("c", c))) ? "yes " + told() : "no " + told()
+}
+fn guarded(value: i64, limit: i64) -> string {
+    return match (value) {
+        0 => "none",
+        v if (v > 0 && (v < limit || ask("g", v == 9))) => "in ${v}",
+        v => "out ${v}"
+    }
+}
+fn never(limit: i64) -> i64 {
+    var kept: i64? = 9223372036854775806
+    var i = 0
+    while (i < limit && (false)) {
+        i += 1
+        for (x in [268435456 as u32, 3 as u32, 2 as u32]) { print(true ? true : x == 2) }
+    }
+    while (i < limit && !(i == 3 || ask(".", false))) {
+        i += 1
+        var j = 0
+        while (j < 3 || false) { j += 1
+            if (j == 2 && i % 2 == 0) { continue }
+            if (j == 2 || kept == null) { break } }
+        i += j / 3
+    }
+    print("kept", kept)
+    return i
+}
+fn depth(text: string?, stop: i64) -> i64 {
+    if (text == null || len(text) == stop) { return 0 }
+    if (len(text) > 0 && !(text == "ab" || text == "a")) { return 10 + len(text) }
+    return 1
+}
+for (n in 0..8) {
+    const (a, b, c) = ((n & 1) == 1, (n & 2) == 2, (n & 4) == 4)
+    print(branch(a, b, c), negated(a, b, c))
+}
+print(guarded(0, 5), guarded(3, 5), guarded(7, 5), guarded(9, 5), guarded(-1, 5), told())
+print(never(6), told())
+print(depth("abcd", 9), depth("abcd", 4), depth("ab", 3), depth(null, 1))
+const both = ask("l", false) && ask("r", true)
+const either = ask("l", true) || ask("r", true)
+print(both, either, told())

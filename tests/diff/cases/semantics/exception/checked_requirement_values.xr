@@ -1,0 +1,66 @@
+/* Values that live past such a call on both ways out of it, and values the call takes. */
+
+import runtime
+enum Failure { Empty, Refused { why: string } }
+interface Sink {
+    put(items: move Array<string>, label: string) throws(Failure) -> Array<string>
+    peek(items: Array<string>) throws(Failure) -> string
+}
+class Open implements Sink {
+    kept: Array<string>
+    init() { this.kept = [] }
+    put(items: move Array<string>, label: string) -> Array<string> {
+        this.kept.push("${label}${len(items)}")
+        return items
+    }
+    peek(items: Array<string>) -> string { return "open ${len(items)}" }
+}
+class Strict implements Sink {
+    init() {}
+    put(items: move Array<string>, label: string) throws(Failure) -> Array<string> {
+        if (len(items) > 2) { throw Failure.Refused { why: "${label} ${items[0]}" } }
+        return items
+    }
+    peek(items: Array<string>) throws(Failure) -> string {
+        if (len(items) == 0) { throw Failure.Empty }
+        return "strict ${items[0]}"
+    }
+}
+fn send<S: Sink>(sink: S, count: i64) -> string {
+    var items: Array<string> = []
+    for (i in 0..count) { items.push("item ${i}") }
+    const label = "label ${count}"
+    var seen = "none"
+    try {
+        seen = sink.peek(items)
+        const back = sink.put(move items, label)
+        return "${seen} / ${label} / ${len(back)}"
+    } catch (e: Failure) {
+        match (e) {
+            Failure.Empty => { return "${seen} / ${label} / empty" },
+            Failure.Refused { why } => { return "${seen} / ${label} / ${why}" }
+        }
+    }
+}
+fn chain<S: Sink>(sink: S, count: i64) throws(Failure) -> i64 {
+    var items: Array<string> = []
+    for (i in 0..count) { items.push("item ${i}") }
+    var sum = 0
+    for (i in 0..3) {
+        items = sink.put(move items, "round ${i}")
+        items.push("more")
+        sum = sum + len(items)
+    }
+    return sum
+}
+fn run() {
+    for (count in 0..4) {
+        print(send(Open(), count))
+        print(send(Strict(), count))
+        try { print(chain(Open(), count)) } catch (e: Failure) { print("not here") }
+        try { print(chain(Strict(), count)) } catch (e: Failure) { print("refused") }
+    }
+}
+const before = runtime.liveObjects()
+run()
+print(runtime.liveObjects() - before)

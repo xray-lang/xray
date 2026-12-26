@@ -1,8 +1,8 @@
-fn first<T>(value: move T, count: i64) -> i64 {
+fn first<T: Copyable>(value: move T, count: i64) -> i64 {
     if (count == 0) { return 0 }
-    return second<Array<T>>([value], count - 1)
+    return second<Array<T>>([move value], count - 1)
 }
-fn second<T>(value: T, count: i64) -> i64 {
-    return first<T>(value, count)
+fn second<T: Copyable>(value: move T, count: i64) -> i64 {
+    return first<T>(move value, count)
 }
 print(first<i64>(1, 3))

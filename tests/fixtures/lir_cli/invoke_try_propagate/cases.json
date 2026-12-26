@@ -60,13 +60,19 @@
     "stderr": ""
   },
   "state_closure_suspending_body": {
-    "lowering_error": ":11:1: throwing State callback needs a verified synchronous frame is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "caught\n41\n",
+    "stderr": ""
   },
   "state_closure_suspending_caller": {
-    "lowering_error": ":12:1: throwing State callback needs a verified synchronous frame is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "caught\n1\n",
+    "stderr": ""
   },
   "state_closure_suspending_creator": {
-    "lowering_error": ":12:11: throwing State callback needs a verified synchronous frame is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "caught\n1\n",
+    "stderr": ""
   },
   "missing_try": {
     "exit": 0,
@@ -105,7 +111,9 @@
     "stderr": ""
   },
   "enum_indirect_argument": {
-    "lowering_error": ":19:1: throwing callable parameter or success carrier is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
   },
   "enum_default_result": {
     "exit": 0,

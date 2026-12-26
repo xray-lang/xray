@@ -19,7 +19,7 @@ typedef enum DumpRole {
     DUMP_ROLE_PLAIN,
     DUMP_ROLE_OPERAND, /* of an operator */
     DUMP_ROLE_ELEMENT, /* of an array; the interface all elements share comes after */
-    DUMP_ROLE_LENT,    /* a function value that the call does not keep */
+    DUMP_ROLE_LENT,    /* a function value that the call does not keep; a task keeps its own */
     DUMP_ROLE_TRIED,   /* under `try!`, which the tree converts as a whole */
     DUMP_ROLE_ERASED   /* the error of a task result, kept as any error */
 } DumpRole;
@@ -276,6 +276,12 @@ static uint8_t role_of(const DumpTypes *types, const XrHirNode *node, uint32_t c
     }
 }
 
+static XrHirId unconverted(const XrHirTreeView *view, XrHirId node) {
+    while (node && view->nodes[node - 1].kind == XR_HIR_NODE_CONVERT)
+        node = view->links[view->nodes[node - 1].first];
+    return node;
+}
+
 /* Every node learns the outermost conversion around it and its role. */
 static void find_places(DumpTypes *types) {
     const XrHirTreeView *view = types->program->view;
@@ -286,12 +292,19 @@ static void find_places(DumpTypes *types) {
         const XrHirNode *node = &view->nodes[i];
         for (uint32_t c = 0; c < node->count; ++c) {
             uint8_t role = role_of(types, node, c);
-            XrHirId child = role ? view->links[node->first + c] : 0;
-            while (child && view->nodes[child - 1].kind == XR_HIR_NODE_CONVERT)
-                child = view->links[view->nodes[child - 1].first];
+            XrHirId child = role ? unconverted(view, view->links[node->first + c]) : 0;
             types->roles[child] = child ? role : DUMP_ROLE_PLAIN;
             if (role == DUMP_ROLE_TRIED && !types->converted[child])
                 types->converted[child] = types->converted[i + 1];
+        }
+    }
+    for (uint32_t i = 0; i < view->node_count; ++i) {
+        const XrHirNode *go = &view->nodes[i];
+        const XrHirNode *call = go->kind == XR_HIR_NODE_GO ? &view->nodes[view->links[go->first] - 1] : NULL;
+        for (uint32_t c = 0; call && call->kind == XR_HIR_NODE_CALL && c < call->count; ++c) {
+            XrHirId child = unconverted(view, view->links[call->first + c]);
+            if (types->roles[child] == DUMP_ROLE_LENT)
+                types->roles[child] = DUMP_ROLE_PLAIN;
         }
     }
 }

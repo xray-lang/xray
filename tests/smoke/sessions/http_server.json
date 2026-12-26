@@ -9,6 +9,7 @@
     {"method": "POST", "path": "/api/echo", "body": "", "status": 200, "reply": "{\"echo\":\"\",\"length\":0}"},
     {"method": "GET", "path": "/api/greet?name=Ann", "status": 200, "reply": "{\"greeting\":\"Hello, Ann!\"}"},
     {"method": "GET", "path": "/api/greet", "status": 200, "reply": "{\"greeting\":\"Hello, World!\"}"},
+    {"method": "GET", "path": "/api/greet??name=Ann", "status": 200, "reply": "{\"greeting\":\"Hello, World!\"}"},
     {"method": "GET", "path": "/api/redirect", "status": 302, "reply": "Redirecting...",
      "headers": {"Location": "/api/hello"}},
     {"method": "GET", "path": "/api/missing", "status": 404, "reply": "Not Found"},

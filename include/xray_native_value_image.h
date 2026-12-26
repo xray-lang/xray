@@ -89,6 +89,11 @@ static inline XrtValueKind xrt_value_channel_message(XrtValueKind kind) {
     if (kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING) return XRT_VALUE_STRING;
     return XRT_VALUE_KIND_COUNT;
 }
+/* One counted reference to an object of the runtime: an Atomic or an end of a
+ * channel. Copies of it share that object. */
+static inline int xrt_value_kind_is_handle(XrtValueKind kind) {
+    return xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind);
+}
 /* Mutability received from the Checked field for the admitted Class Array
  * path. A flag describes the field and leaves access to the checked operation. */
 enum { XRT_VALUE_FIELD_MUTABLE = 1u };
@@ -102,8 +107,8 @@ static inline int xrt_value_kind_is_map_or_set(XrtValueKind kind) {
     return kind == XRT_VALUE_MAP_STRING_I64 || xrt_value_kind_is_hash(kind);
 }
 static inline int xrt_value_inline_array_element_supported(XrtValueKind kind, uint32_t class_storage) {
-    return xrt_value_kind_has_fields(kind) || xrt_value_kind_is_map_or_set(kind) ||
-        (kind == XRT_VALUE_CLASS && !class_storage);
+    return xrt_value_kind_has_fields(kind) || xrt_value_kind_is_map_or_set(kind) || xrt_value_kind_is_handle(kind) ||
+        kind == XRT_VALUE_FIXED_INT || (kind == XRT_VALUE_CLASS && !class_storage);
 }
 /* A number, a bool or a rune. */
 static inline int xrt_value_kind_is_scalar(XrtValueKind kind) {

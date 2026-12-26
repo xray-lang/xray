@@ -400,7 +400,7 @@ MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 
-StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
+StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
@@ -413,7 +413,7 @@ InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
 
 InterfaceMember ::= ('nosuspend' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 
-EnumDecl       ::= AttrList? Visibility? 'enum' Identifier TypeParams?
+EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
                    '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
 
@@ -479,14 +479,12 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
        | '??'
 
 Assignment ::= AssignLValue '=' Expression
-            |  CompoundLValue CompoundOp Expression
+            |  AssignLValue CompoundOp Expression
             |  '(' TupleAssignTarget ',' (TupleAssignTarget (',' TupleAssignTarget)* ','?)? ')' '=' Expression
 
 AssignLValue ::= Identifier | MemberAccess | IndexAccess
 
 TupleAssignTarget ::= Identifier | '_'
-
-CompoundLValue ::= Identifier | MemberAccess
 
 CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
                | '&=' | '|=' | '^=' | '<<=' | '>>='

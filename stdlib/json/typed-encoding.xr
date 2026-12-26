@@ -1,6 +1,6 @@
 // The JSON form of a value of any type. The compiler writes the functions for
 // structs, classes, enums, tuples and unions, one for each that a program encodes.
-import { jsonOfArray, jsonOfObject } from "./value"
+import { jsonAgain, jsonOfArray, jsonOfObject } from "./value"
 
 @by_type
 export nosuspend fn jsonValue<T: JSON.Encodable>(value: T) -> JSON.Value {
@@ -8,8 +8,9 @@ export nosuspend fn jsonValue<T: JSON.Encodable>(value: T) -> JSON.Value {
     return none[0]
 }
 
+// What is JSON already is not copied.
 @by_type(jsonValue, JSON.Value)
-nosuspend fn valueOfJson(value: JSON.Value) -> JSON.Value { return copy value }
+nosuspend fn valueOfJson(value: JSON.Value) -> JSON.Value { return jsonAgain(value) }
 @by_type(jsonValue, bool)
 nosuspend fn valueOfBool(value: bool) -> JSON.Value { return value }
 @by_type(jsonValue, i64)
@@ -35,7 +36,6 @@ nosuspend fn valueOfString(value: string) -> JSON.Value { return value }
 @by_type(jsonValue, rune)
 nosuspend fn valueOfRune(value: rune) -> JSON.Value { return string(value) }
 
-// What is JSON already is not copied.
 @by_type(jsonValue, JSON.Object)
 nosuspend fn valueOfObject(value: JSON.Object) -> JSON.Value { return jsonOfObject(value) }
 @by_type(jsonValue, Array<JSON.Value>)

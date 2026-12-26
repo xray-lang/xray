@@ -57,6 +57,8 @@ typedef struct XrRbcValueAccess {
      * UINT32_MAX when there is no common typed edge, never ambiguous edge zero.
      * A sealed Array capacity ENTRY or LATCH uses a one-based window.
      * CLASS_WRITE has window one when it takes over the one owner of other.
+     * COPY has index one when the containers in the result get storage of
+     * their own.
      * CLASS_FIELD, CLASS_TAKE and CLASS_WRITE also name a field of the record
      * lent through source. A BINDING_NEW or BINDING_WRITE of a lent inline
      * value has window one when it takes over what the value owns. */
@@ -87,6 +89,10 @@ typedef struct XrRbcValueAccess {
      * XR_RBC_SPAWN_PINNED, starts the body of a Thread handle. */
     uint32_t index, first, count, window;
 } XrRbcValueAccess;
+/* The argument of a batch that is its callback. */
+static inline uint32_t xr_rbc_batch_callback(XrRbcValueOperation operation) {
+    return xr_lir_batch_callback(operation == XR_RBC_VALUE_PARALLEL_FILL ? XR_LIR_PARALLEL_FILL : XR_LIR_PARALLEL_RANGE);
+}
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");
 enum { XR_RBC_SPAWN_MAIN = 1, XR_RBC_SPAWN_BACKGROUND = 2, XR_RBC_SPAWN_PINNED = 4, XR_RBC_SPAWN_THREAD = 8 };
 
@@ -100,7 +106,7 @@ typedef enum XrRbcPlaceKind {
     XR_RBC_PLACE_SCALAR,  /* a movable register or spill, named by its location */
     XR_RBC_PLACE_FRAME,   /* at is the offset in the activation's payload */
     XR_RBC_PLACE_FORMAL,  /* at is the zero-based ordinal of the formal */
-    XR_RBC_PLACE_FIELD,   /* a register holds the address of a field in its sum */
+    XR_RBC_PLACE_FIELD,   /* a register holds the address of a field in its sum, or of a part */
     XR_RBC_PLACE_BANK,    /* a movable aggregate, named by its location */
     XR_RBC_PLACE_LITERAL, /* at is the zero-based module literal of a borrowed String */
     XR_RBC_PLACE_CELL,    /* a local binding: slot is its Frame owner slot */
@@ -164,7 +170,7 @@ typedef struct XrRbcValueCode {
     uint32_t error_type; /* Exact one-based value image row for a business error. */
     uint32_t task_error_literal; /* One-based resolved metadata for a worker with an error payload. */
     uint32_t task_error_key; /* Nominal error type named by that literal. */
-    bool error_unit, strict_utf8;
+    bool error_unit;
     /* Common String bindings need cold setup before any checked operand borrow.
      * The compiler projects this bit once; ordinary scalar functions never
      * acquire a typed activation or execute a new dispatch path. */
@@ -222,7 +228,7 @@ static inline bool rbc_value_header_owner(const XrtValueImage *image, const XrRb
         return false;
     XrtValueKind kind = image->types[home->type - 1].kind;
     return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_array(kind) ||
-        xrt_value_kind_is_map_or_set(kind) || xrt_value_kind_is_channel_endpoint(kind);
+        xrt_value_kind_is_map_or_set(kind) || xrt_value_kind_is_handle(kind);
 }
 /* A member of the landing chain: one Array, String or Map Header that stays
  * in the caller's result landing for the whole call. Owner words reach it through the landing
@@ -290,7 +296,7 @@ static inline bool rbc_value_byte_local(const XrtValueImage *image, const XrRbcV
         home->byte_count > homes->byte_count - home->first_bytes) return false;
     const XrtValueImageType *row = &image->types[home->type - 1];
     if (!xrt_value_kind_has_fields(row->kind) || !xrt_value_image_type_owner_free(row) ||
-        row->size != home->size || xrt_value_image_record_has_atomic_field(image, row)) return false;
+        row->size != home->size) return false;
     for (size_t b = 0; b < home->byte_count; ++b) {
         XrLirHomeBytes span = homes->bytes[home->first_bytes + b];
         if (span.offset > home->size || span.size > home->size - span.offset) return false;
@@ -524,7 +530,7 @@ static inline XrRbcOp rbc_value_access_opcode(const XrtValueImage *image, const 
         code->homes->values[access.result].literal_borrow) return XR_RBC_STRING_LITERAL_BORROW;
     if (access.operation == XR_RBC_VALUE_DROP && !access.result && !access.other &&
         rbc_value_header_owner(image, code, access.source)) return XR_RBC_OWNER_DROP;
-    if (access.operation == XR_RBC_VALUE_COPY && !access.other && access.result != access.source &&
+    if (access.operation == XR_RBC_VALUE_COPY && !access.other && !access.index && access.result != access.source &&
         rbc_value_header_owner(image, code, access.result) && rbc_value_header_owner(image, code, access.source) &&
         code->homes->values[access.result].type == code->homes->values[access.source].type)
         return XR_RBC_OWNER_COPY;

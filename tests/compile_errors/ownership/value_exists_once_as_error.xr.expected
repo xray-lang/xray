@@ -1,0 +1,2 @@
+--> 3:4 E0358
+an error must be Copyable: `Failure` is declared `move`, so it cannot be copied

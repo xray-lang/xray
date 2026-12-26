@@ -1,0 +1,113 @@
+// A function that throws nothing, or fewer errors than a place names, is a
+// value of that place. Each value here goes there without a conversion.
+enum Bad { Zero, Neg { by: i64 } }
+enum Other { Text { why: string } }
+type Checked = fn(i64) throws(Bad) -> string
+type Wide = fn(i64) throws(Bad | Other) -> string
+struct Pair { one: Checked; two: Wide }
+enum Pick { Run { f: Checked }, None }
+
+fn text(e: Bad) -> string { return match (e) { Bad.Zero => "zero", Bad.Neg { by } => "neg ${by}" } }
+fn calm(n: i64) -> string { return "calm${n}" }
+fn check(n: i64) throws(Bad) -> string {
+    if (n == 0) { throw Bad.Zero }
+    if (n < 0) { throw Bad.Neg { by: n } }
+    return "ok${n}"
+}
+fn show(f: fn(i64) throws(Bad) -> string, n: i64) {
+    try { print(f(n)) } catch (e) { print(text(e)) }
+}
+fn wide(f: fn(i64) throws(Bad | Other) -> string, n: i64) {
+    try { print(f(n)) } catch (e: Bad) { print("wide", text(e)) } catch (e: Other) {
+        print(match (e) { Other.Text { why } => why })
+    }
+}
+fn any(f: fn(i64) throws(Error) -> string, n: i64) {
+    try { print(f(n)) } catch (e: Bad) { print("any", text(e)) } catch (e) { print("any other") }
+}
+
+// The parameter of a function goes on to a wider one.
+fn onward(f: Checked) { wide(f, 0); any(f, 4) }
+
+fn arguments(tag: string) {
+    show(calm, 0)
+    wide(calm, 0)
+    any(calm, 0)
+    for (n in [1, 0, -2]) { wide(check, n); any(check, n) }
+    const own = (n: i64) => tag + "${n}"
+    show(own, 1); wide(own, 2); any(own, 3)
+    onward(check)
+    onward(own)
+}
+
+fn first(plain: bool) -> Checked { if (plain) { return calm }; return check }
+fn second(tag: string) -> Wide {
+    const own: Checked = (n: i64) => tag + check(n)
+    return own
+}
+
+class Holder {
+    f: Checked
+    init(f: escaping fn(i64) throws(Bad) -> string) { this.f = f }
+    put(f: escaping fn(i64) throws(Bad) -> string) { this.f = f }
+    name(n: i64) -> string { return "holder${n}" }
+}
+
+var kept: Wide = calm
+fn places(tag: string) {
+    const own = (n: i64) => tag + "${n}"
+    const pair = Pair{one: calm, two: check}
+    show(pair.one, 0); wide(pair.two, 0); wide(pair.one, 5)
+    var list: Array<Checked> = [calm, check]
+    list.push(own)
+    list[0] = own
+    list.push(calm)
+    for (f in list) { show(f, 0) }
+    var named: Map<string, Wide> = {"calm": calm}
+    named["check"] = check
+    named["own"] = own
+    for (k in ["calm", "check", "own"]) { wide(named[k], 0) }
+    match (Pick.Run { f: own }) { Pick.Run { f } => show(f, 6), Pick.None => print("none") }
+    show(first(true), 0); show(first(false), 0); wide(second("s "), 7); wide(second("s "), 0)
+    const holder = Holder(calm)
+    show(holder.f, 0)
+    holder.put(own); show(holder.f, 0)
+    holder.f = check; show(holder.f, 0)
+    show(holder.name, 8)
+    var either: Wide = tag == "t" ? own : calm
+    wide(either, 9)
+    either = check
+    wide(either, 0)
+    wide(kept, 0)
+    kept = check
+    wide(kept, 0)
+    kept = own
+    wide(kept, 0)
+}
+
+// The changed variable is the same one for every value that names it.
+fn shared() {
+    var sum = 0
+    const add = (n: i64) => { sum += n; return "${sum}" }
+    show(add, 1)
+    const checked: Checked = add
+    show(checked, 2)
+    wide(checked, 3)
+    print(sum)
+}
+fn waiting(tag: string) {
+    const slow = (n: i64) => { Task.yieldNow(); return tag + "${n}" }
+    show(slow, 1)
+    Task.yieldNow()
+    wide(slow, 2)
+}
+fn run(f: sendable fn(i64) throws(Bad) -> string, n: i64) throws(Bad) -> string { return f(n) }
+
+arguments("t")
+places("t")
+shared()
+waiting("w")
+const t = go waiting("task")
+await t
+const u = go run(calm, 3)
+try { print(await u) } catch (e) { print(text(e)) }

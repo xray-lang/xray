@@ -55,14 +55,35 @@ static bool source_index_get(SourceContext *ctx, SourceNode *node, SourceValue *
     return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{container.id,key.id},{0},0,{0}},value)&&
         source_hir_place_emitted(ctx,&action,value,before)&&source_index_map_reference(ctx,node,container.type);
 }
+/* The operator of a compound assignment, after its element is read. */
+static bool source_binary_apply(SourceContext *ctx, SourceNode *node, uint32_t operation,
+    SourceValue left, SourceValue right, SourceValue *value);
+/* What an element takes. `old` is what it held before the right side ran, which
+ * a compound assignment combines with it. */
+static bool source_index_stored(SourceContext *ctx, SourceNode *node, XrXirType element,
+    SourceValue old, SourceValue *value) {
+    if (!source_is_compound(node))
+        return source_expression(ctx, source_index_set_form(ctx, node).value, (SourceExpectedType){true, element, false}, value);
+    const SourceCompoundAssignmentForm written = source_compound_assignment_form(ctx, node);
+    const bool shift = written.operation == XR_HIR_SHIFT_LEFT || written.operation == XR_HIR_SHIFT_RIGHT;
+    SourceValue right = {0};
+    return source_expression(ctx, written.value, shift ? (SourceExpectedType){0} :
+            (SourceExpectedType){true, element, false}, &right) &&
+        source_binary_apply(ctx, node, written.operation, old, right, value) &&
+        (value->type == element ||
+            source_fail(ctx, node, XR_XIR_BAD_TYPE, "compound assignment cannot narrow its result"));
+}
 static bool source_view_index_set(SourceContext *ctx,SourceNode *node) {
-    SourceValue args[3]={{0}};uint32_t kind=0;XrXirType element=XR_XIR_UNIT;
+    SourceValue args[3]={{0}},old={0};uint32_t kind=0;XrXirType element=XR_XIR_UNIT;
     if(!expression(ctx,source_index_set_form(ctx, node).array,args))return false;
     if(!source_view_shape(ctx,args[0].type,&kind,&element)||kind!=XR_XIR_TYPE_MUT_SLICE||
         !xr_xir_array_window_element(element))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0353: only a MutSlice can be written through an index");
-    if(!source_expression(ctx,source_index_set_form(ctx, node).index,(SourceExpectedType){true,XR_XIR_I64,false},args+1)||
-        !source_expression(ctx,source_index_set_form(ctx, node).value,(SourceExpectedType){true,element,false},args+2))return false;
+    if(!source_expression(ctx,source_index_set_form(ctx, node).index,(SourceExpectedType){true,XR_XIR_I64,false},args+1))return false;
+    if(args[1].type!=XR_XIR_I64)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"an index into a view must be i64");
+    if((source_is_compound(node)&&!source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=element,
+            .args={args[0].id,args[1].id}},&old))||
+        !source_index_stored(ctx,node,element,old,args+2))return false;
     XrXirTypedPlaceAction action;
     if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_INDEX_WRITE,
         .type=args[0].type,.base=args[0].id,.key=args[1].type,.selector=args[1].id,
@@ -97,10 +118,15 @@ static bool source_fixed_index_set(SourceContext *ctx, SourceNode *node, SourceN
     }
 
     XrXirType element = xr_xir_fixed_array_element(&ctx->types,type);
-    SourceValue args[3] = {{0}}, updated = {0};
-    if (!source_expression(ctx,source_index_set_form(ctx, node).index,(SourceExpectedType){true,XR_XIR_I64,false},args+1) ||
-        !source_expression(ctx,source_index_set_form(ctx, node).value,(SourceExpectedType){true,element,false},args+2))
+    SourceValue args[3] = {{0}}, whole = {0}, old = {0}, updated = {0};
+    if (!source_expression(ctx,source_index_set_form(ctx, node).index,(SourceExpectedType){true,XR_XIR_I64,false},args+1))
         return false;
+    if (source_is_compound(node) &&
+        (!(field ? source_member_read(ctx,&member,&whole) : source_binding_read(ctx,&binding,&whole)) ||
+            !source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_FIXED_ARRAY_GET,.type=element,
+                .args={whole.id,args[1].id}},&old)))
+        return false;
+    if (!source_index_stored(ctx,node,element,old,args+2)) return false;
     /* The RHS may rebind the same storage. Update the current value only
      * after both expressions finish, and publish only after bounds checking. */
     return (field ? source_member_read(ctx,&member,args) : source_binding_read(ctx,&binding,args)) &&
@@ -108,8 +134,25 @@ static bool source_fixed_index_set(SourceContext *ctx, SourceNode *node, SourceN
         (field ? source_member_store(ctx,&member,updated,"fixed array field assignment type mismatch") :
             source_binding_assign(ctx,node,&binding,updated));
 }
+/* The value of an element of an Array or a Map before the right side of its
+ * compound assignment runs. */
+static bool source_index_old(SourceContext *ctx, SourceNode *node, SourceValue container, SourceValue key,
+    SourceValue *old) {
+    SourceNode *read = source_child(ctx, node, 0);
+    if (!xr_xir_type_is_map(&ctx->types, container.type))
+        return source_array_get_values(ctx, read, container, key, NULL, old);
+    XrXirTypedPlaceAction action;
+    if (!source_hir_place_check(ctx, read, (XrXirTypedPlaceInput){.kind = XR_XIR_TYPED_PLACE_INDEX_READ,
+            .parent = container.place, .type = container.type, .base = container.id, .key = key.type,
+            .selector = key.id, .failure = "Map index requires its exact key type"}, &action)) return false;
+    const uint32_t before = ctx->bodies[ctx->function].count;
+    return source_recipe_record(ctx, (XrXirInstruction){.op = action.operation, .type = action.type,
+            .args = {container.id, key.id}}, old) &&
+        source_hir_place_emitted(ctx, &action, old, before);
+}
+/* `a[i] = v` and `a[i] op= v`. The container and the index are evaluated once. */
 static bool source_index_set(SourceContext *ctx, SourceNode *node) {
-    SourceValue args[3] = {{0}};
+    SourceValue args[3] = {{0}}, old = {0};
     SourceExpectedType receiver={0};
     SourceNode *target=source_index_set_form(ctx, node).array;
     if (!source_known_type(ctx,target,&receiver)) return false;
@@ -123,7 +166,10 @@ static bool source_index_set(SourceContext *ctx, SourceNode *node) {
     if (receiver.present && xr_xir_type_is_pointer(&ctx->types,receiver.type)) {
         return source_pointer_access(ctx,node,receiver.type,true) && expression(ctx,source_index_set_form(ctx, node).array,args) &&
             source_expression(ctx,source_index_set_form(ctx, node).index,(SourceExpectedType){true,XR_XIR_I64,false},args+1) &&
-            source_expression(ctx,source_index_set_form(ctx, node).value,(SourceExpectedType){true,XR_XIR_U8,false},args+2) &&
+            (!source_is_compound(node) || (source_pointer_access(ctx,source_child(ctx, node, 0),receiver.type,false) &&
+                source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_PTR_LOAD,.type=XR_XIR_U8,
+                    .args={args[0].id,args[1].id}},&old))) &&
+            source_index_stored(ctx,node,XR_XIR_U8,old,args+2) &&
             source_recipe_group(ctx,(XrXirInstruction){.op=XR_XIR_PTR_STORE},args,3,NULL);
     }
     if (!source_array_receiver(ctx, source_index_set_form(ctx, node).array, NULL, true, args)) return false;
@@ -133,7 +179,8 @@ static bool source_index_set(SourceContext *ctx, SourceNode *node) {
             "only an element of an Array, a Map or a MutSlice can be assigned to"},&shape)||
         !source_hir_place_emitted(ctx,&shape,NULL,ctx->bodies[ctx->function].count)||
         !source_expression(ctx,source_index_set_form(ctx, node).index,(SourceExpectedType){true,shape.key,false},args+1)||
-        !source_expression(ctx,source_index_set_form(ctx, node).value,(SourceExpectedType){true,shape.type,false},args+2)||
+        (source_is_compound(node)&&!source_index_old(ctx,node,args[0],args[1],&old))||
+        !source_index_stored(ctx,node,shape.type,old,args+2)||
         !source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_INDEX_WRITE,.parent=args[0].place,
             .key=args[1].type,.selector=args[1].id,.value=args[2].type,.value_id=args[2].id,
             .failure="E0352: the index or the value has another type than the container takes"},&action))return false;

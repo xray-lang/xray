@@ -1,0 +1,24 @@
+// A negative constant of a narrow type stays negative where a loop compares it.
+fn main() {
+    const low32 = -2147483648 as i32
+    for (i in 0..3) {
+        print("i32", i)
+        if (2147483646 >= low32) { break }
+    }
+    const low16 = -32768 as i16
+    for (i in 0..3) {
+        print("i16", i)
+        if (32766 >= low16) { break }
+    }
+    const low8 = -128 as i8
+    for (i in 0..3) {
+        print("i8", i)
+        if (126 >= low8) { break }
+    }
+    const low64 = -9223372036854775808
+    for (i in low64..=low64 + 2) {
+        print("i64", i)
+        if (9223372036854775806 >= low64) { break }
+    }
+}
+main()

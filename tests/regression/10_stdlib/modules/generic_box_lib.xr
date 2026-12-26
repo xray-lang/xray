@@ -1,9 +1,9 @@
 // generic_box_lib.xr - helper module for 1039_cross_module_generic_annotation
 
-export class Box<T> {
+export class Box<T: Copyable> {
     value: T
-    init(value: move T) { this.value = value }
-    get() -> T { return this.value }
+    init(value: move T) { this.value = move value }
+    get() -> T { return copy this.value }
     lock<U>(f: fn(T) -> U) -> U { return f(this.value) }
 }
 
@@ -15,8 +15,8 @@ export class Pair<A, B> {
     first: A
     second: B
     init(first: move A, second: move B) {
-        this.first = first
-        this.second = second
+        this.first = move first
+        this.second = move second
     }
 }
 

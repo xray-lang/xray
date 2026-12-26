@@ -1,0 +1,155 @@
+// A method that can throw runs as the class of the object decides.
+enum Bad { Neg, Big { s: string } }
+struct P { s: string; i: i64 }
+enum E { One { a: string }, Two }
+
+class Shape {
+    name: string
+    init(name: string) { this.name = name }
+    grow(p: P, by: i64) throws(Bad) -> P {
+        if (by < 0) { throw Bad.Neg }
+        return P{s: this.name + p.s, i: p.i + by}
+    }
+    pick(rows: Map<string, P>, key: string) throws(Bad) -> P? {
+        if (key == "") { throw Bad.Big { s: this.name } }
+        return rows.get(key)
+    }
+    each(xs: Array<E>, f: fn(string) -> string) throws(Bad) -> (Array<string>, i64) {
+        var out: Array<string> = []
+        for (x in xs) { match (x) { E.One { a } => { out.push(f(a)) }, E.Two => { throw Bad.Neg } } }
+        return (out, len(xs))
+    }
+}
+class Square extends Shape {
+    side: i64
+    init(name: string, side: i64) {
+        super(name)
+        this.side = side
+    }
+    override grow(p: P, by: i64) throws(Bad) -> P {
+        if (by > 10) { throw Bad.Big { s: "too much" } }
+        return P{s: p.s + this.name, i: p.i + by * this.side}
+    }
+    override pick(rows: Map<string, P>, key: string) throws(Bad) -> P? {
+        if (key == "none") { return null }
+        return P{s: key, i: this.side}
+    }
+}
+
+const shapes: Array<Shape> = [Shape("sh"), Square("sq", 3)]
+const rows = {"k": P{s: "row", i: 40}}
+for (s in shapes) {
+    for (by in [2, 11, -1]) {
+        try {
+            const p = s.grow(P{s: "-", i: 1}, by)
+            print(p.s, p.i)
+        } catch (e) { match (e) { Bad.Neg => print("neg"), Bad.Big { s } => print(s) } }
+    }
+    for (key in ["k", "none", ""]) {
+        try { print(s.pick(rows, key)?.i ?? 0) } catch (e) { print("refused") }
+    }
+    try {
+        const (texts, count) = s.each([E.One { a: "z" }, E.One { a: "y" }], (t: string) => t + s.name)
+        print(texts, count)
+        const (more, _) = s.each([E.Two], (t: string) => t)
+        print(more)
+    } catch (e) { print("stopped") }
+}
+
+// An overriding method may throw fewer errors than the one it overrides, or none.
+enum Low { Under { by: i64 }, Zero }
+class Scale {
+    init() {}
+    of(n: i64) throws(Bad | Low) -> Array<string> {
+        if (n < 0) { throw Low.Under { by: -n } }
+        if (n == 0) { throw Bad.Big { s: "base" } }
+        return ["scale", "${n}"]
+    }
+    any(n: i64) throws(Error) -> i64 {
+        if (n < 0) { throw Bad.Big { s: "any" } }
+        return n
+    }
+}
+class Half extends Scale {
+    init() { super() }
+    override of(n: i64) throws(Low) -> Array<string> {
+        if (n == 1) { throw Low.Under { by: 100 } }
+        return ["half", "${n / 2}"]
+    }
+    override any(n: i64) throws(Low) -> i64 {
+        if (n > 1) { throw Low.Zero }
+        return n * 10
+    }
+}
+class Free extends Scale {
+    init() { super() }
+    override of(n: i64) -> Array<string> { return ["free"] }
+    override any(n: i64) -> i64 { return n * 100 }
+}
+fn low(e: Low) -> string {
+    return match (e) { Low.Under { by } => "under ${by}", Low.Zero => "zero" }
+}
+fn bad(e: Bad) -> string {
+    return match (e) { Bad.Neg => "neg", Bad.Big { s } => "big ${s}" }
+}
+const scales: Array<Scale> = [Scale(), Half(), Free()]
+for (s in scales) {
+    for (n in [-3, 0, 1]) {
+        try { print(s.of(n)) }
+        catch (e: Low) { print(low(e)) }
+        catch (e: Bad) { print(bad(e)) }
+    }
+    for (n in [-1, 2]) {
+        try { print(s.any(n)) }
+        catch (e: Low) { print("low") }
+        catch (e) { print("other") }
+    }
+}
+// A method that a class inherits runs on the object of that class.
+class Tall extends Half {
+    height: i64
+    init(height: i64) {
+        super()
+        this.height = height
+    }
+}
+const t = Tall(4)
+try { print(t.of(8), t.height); print(t.of(1)) } catch (e) { match (e) { Low.Under { by } => print("tall", by), Low.Zero => print("zero") } }
+
+// The arms of a call may wait.
+class Source {
+    ch: Receiver<string>
+    init(ch: Receiver<string>) { this.ch = ch }
+    next(tag: string) throws(Bad) -> string {
+        match (this.ch.recv()) { Recv.Value { value } => { return tag + value }, _ => { throw Bad.Big { s: tag } } }
+    }
+}
+class Twice extends Source {
+    init(ch: Receiver<string>) { super(ch) }
+    override next(tag: string) throws(Bad) -> string {
+        var out = tag
+        for (_ in 0..2) {
+            match (this.ch.recv()) { Recv.Value { value } => { out += value }, _ => { throw Bad.Neg } }
+        }
+        return out
+    }
+}
+fn drain(s: Source) -> string {
+    var out = ""
+    try { while (true) { out += s.next("<") + ";" } } catch (e) {
+        match (e) { Bad.Neg => { out += "neg" }, Bad.Big { s } => { out += "end" + s } }
+    }
+    return out
+}
+fn feed(tx: Sender<string>) {
+    for (x in ["a", "b", "c"]) { _ = tx.send(x) }
+    tx.close()
+}
+for (twice in [false, true]) {
+    const (tx, rx) = Channel<string>(1)
+    var s: Source = Source(rx)
+    if (twice) { s = Twice(rx) }
+    const fed = go feed(tx)
+    print(drain(s))
+    await fed
+}

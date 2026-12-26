@@ -45,6 +45,7 @@ struct XrtValuePlan {
     bool checked_leaf_owners;
     bool class_payload_only;
     bool collection_union;
+    bool holds_storage;
     /* Nesting of dynamic sums and nullable gates, including this plan. */
     uint32_t owner_depth;
     XrtBillingOwner *billing;
@@ -174,7 +175,7 @@ static bool record_checked_array_owner(const XrtValuePlanSpec *spec) {
 static bool managed_nullable(const XrtValuePlan *plan) {
     plan = nullable_leaf(plan);
     XrtValueKind kind = plan->view.kind;
-    return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(kind) ||
+    return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_handle(kind) ||
         xrt_value_kind_has_fields(kind) || xrt_value_spec_function(&plan->view) || nullable_array_kind(kind) ||
         xrt_value_kind_is_map_or_set(kind) || plan->view.json_scalar;
 }
@@ -182,8 +183,7 @@ static bool managed_nullable(const XrtValuePlan *plan) {
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
     if (xrt_value_kind_is_map_or_set(spec->kind) ||
         record_inline_scalar_array(spec) || record_map_array(spec) ||
-        xrt_value_kind_is_atomic(spec->kind) ||
-        xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
+        xrt_value_kind_is_handle(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
         const XrtValuePlan *element = spec->nullable.element;
         return element->checked_leaf_owners || nullable_array_kind(element->view.kind) ||
@@ -195,6 +195,14 @@ static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
                 xrt_value_kind_is_map_or_set(spec->fields[i].type->view.kind) ||
                 record_checked_array_owner(&spec->fields[i].type->view)) return true;
     }
+    return false;
+}
+static bool plan_storage(const XrtValuePlanSpec *spec) {
+    if (xrt_value_kind_is_array(spec->kind) || xrt_value_kind_is_map_or_set(spec->kind) ||
+        spec->kind == XRT_VALUE_MAP_STRING_I64 || spec->kind == XRT_VALUE_JSON_CONTAINER) return true;
+    if (spec->kind == XRT_VALUE_NULLABLE) return spec->nullable.element->holds_storage;
+    if (!xrt_value_kind_has_fields(spec->kind) && spec->kind != XRT_VALUE_SUM) return false;
+    for (size_t i = 0; i < spec->field_count; ++i) if (spec->fields[i].type->holds_storage) return true;
     return false;
 }
 static bool scalar_optional(const XrtValuePlan *plan) {
@@ -216,13 +224,12 @@ static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
     for (size_t i = 0; i < spec->field_count; ++i) {
         const XrtValueSlotSpec *field = &spec->fields[i];
         const XrtValuePlanSpec *member = &field->type->view;
-        if (xrt_value_kind_is_atomic(member->kind) || scalar_optional(field->type) || member->json_scalar ||
-            enum_field(member) || array_of_rows(member) || (field->flags & XRT_VALUE_FIELD_MUTABLE)) return true;
+        if (scalar_optional(field->type) || member->json_scalar || enum_field(member) || array_of_rows(member) || (field->flags & XRT_VALUE_FIELD_MUTABLE)) return true;
     }
     return false;
 }
 /* What a struct, a class or a tuple keeps: every value with a layout of its
- * own. Only a named field keeps an atomic cell, leased tasks or host storage. */
+ * own. Only a named field keeps leased tasks or host storage. */
 static bool record_field(const XrtValuePlan *plan, bool named) {
     if (plan->class_payload_only) return false;
     const XrtValuePlanSpec *spec = &plan->view;
@@ -232,9 +239,8 @@ static bool record_field(const XrtValuePlan *plan, bool named) {
     return (kind != XRT_VALUE_UNIT && scalar_layout(kind, &width, &alignment)) || kind == XRT_VALUE_FIXED_INT ||
         kind == XRT_VALUE_SUM || kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_INLINE ||
         xrt_value_kind_is_scalar_array(kind) || xrt_value_kind_is_map_or_set(kind) || xrt_value_spec_function(spec) ||
-        xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
-        (kind == XRT_VALUE_CLASS && (named || !spec->class_storage)) ||
-        (named && (xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_task_array(kind)));
+        xrt_value_kind_is_handle(kind) || xrt_value_kind_has_fields(kind) ||
+        (kind == XRT_VALUE_CLASS && (named || !spec->class_storage)) || (named && xrt_value_kind_is_task_array(kind));
 }
 /* A key is a String, a number, a bool, a rune or an enum without payloads. */
 static bool hash_key_valid(const XrtValuePlan *plan) {
@@ -301,7 +307,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
             const bool optional = scalar_optional(field.type), rows = array_of_rows(type), sum = enum_field(type);
             if ((type->json_scalar && !spec->record_json_fields) || (optional && !spec->record_scalar_optionals) ||
                 (sum && !spec->record_enum_fields) || (rows && !spec->record_array_rows) ||
-                xrt_value_kind_is_atomic(type->kind) || field.flags) return false;
+                field.flags) return false;
             scalar_optional_field |= optional;
             json_field |= type->json_scalar;
             array_rows |= rows;
@@ -335,23 +341,9 @@ static bool signature_payload_valid(const XrtValuePlan *plan) {
         plan = plan->view.nullable.element;
     return !plan->view.dynamic_owners || plan->view.kind == XRT_VALUE_SUM || xrt_value_kind_has_fields(plan->view.kind);
 }
-static bool signature_fieldless(const XrtValuePlan *plan) {
-    return plan && plan->view.kind == XRT_VALUE_SUM && !plan->view.field_count &&
-        !plan->view.owned_count && !plan->view.dynamic_owners;
-}
 static bool signature_error_valid(const XrtValueSignatureSpec *signature, const XrtValuePlan *error) {
-    if (signature->flags & XRT_VALUE_C_ABI) return false;
-    if (signature->result->view.kind != XRT_VALUE_UNIT)
-        return signature->result->view.kind == XRT_VALUE_RECORD && signature_fieldless(error);
-    bool scoped_bytes = signature->parameter_count == 1 && signature->parameters &&
-        signature->parameters[0].type &&
-        signature->parameters[0].type->view.kind == XRT_VALUE_MUTABLE_WINDOW_U8;
-    if ((signature->parameter_count && !scoped_bytes) ||
-        error->view.kind != XRT_VALUE_SUM || !error->view.sum.variant_count)
-        return false;
-    for (size_t i = 0; i < error->view.field_count; ++i)
-        if (!xrt_value_plain_error_field(error->view.fields[i].type->view.kind)) return false;
-    return true;
+    return !(signature->flags & XRT_VALUE_C_ABI) && (error->view.kind == XRT_VALUE_ERASED_ERROR ||
+        (error->view.kind == XRT_VALUE_SUM && error->view.sum.variant_count));
 }
 static bool signature_valid(const XrtValueSignatureSpec *signature, const XrtValuePlan *error) {
     if (!signature_payload_valid(signature->result) || signature->throws != (error != NULL) ||
@@ -365,10 +357,6 @@ static bool signature_valid(const XrtValueSignatureSpec *signature, const XrtVal
         bool scoped_bytes = parameter.type->view.kind == XRT_VALUE_MUTABLE_WINDOW_U8;
         if ((scoped_bytes && (signature->parameter_count != 1 || signature->result->view.kind != XRT_VALUE_UNIT ||
                 (signature->flags & XRT_VALUE_C_ABI) || parameter.mode != XR_PARAM_READ || parameter.escaping)) ||
-            (error && (parameter.mode == XR_PARAM_REF || parameter.escaping ||
-                (parameter.type->view.kind != XRT_VALUE_STRING && parameter.type->view.kind != XRT_VALUE_BOOL &&
-                 parameter.type->view.kind != XRT_VALUE_I64 &&
-                 !scoped_bytes && !signature_fieldless(parameter.type)))) ||
             !xr_param_mode_is_valid(parameter.mode) ||
             (parameter.escaping && parameter.type->view.kind != XRT_VALUE_FUNCTION) ||
             (parameter.mode == XR_PARAM_REF && parameter.type->view.kind != XRT_VALUE_CELL &&
@@ -391,7 +379,7 @@ static bool nullable_valid(const XrtValuePlanSpec *spec) {
     if (!scalar_layout(kind, &scalar_size, &scalar_alignment) && kind != XRT_VALUE_STRING && !xrt_value_kind_has_fields(kind) &&
         kind != XRT_VALUE_CLASS && kind != XRT_VALUE_NULLABLE && kind != XRT_VALUE_FIXED_INT && kind != XRT_VALUE_SUM &&
         kind != XRT_VALUE_ERASED_ERROR && kind != XRT_VALUE_FUNCTION && !xrt_value_kind_is_map_or_set(kind) &&
-        !nullable_array_kind(kind) && !xrt_value_kind_is_channel_endpoint(kind)) return false;
+        !nullable_array_kind(kind) && !xrt_value_kind_is_handle(kind)) return false;
     size_t end = spec->nullable.payload_offset + element->view.size;
     if (end > SIZE_MAX - (spec->alignment - 1) ||
         spec->size != ((end + spec->alignment - 1) & ~(spec->alignment - 1)) ||
@@ -609,8 +597,7 @@ static bool spec_valid(const XrtValuePlanSpec *spec, bool recursive_array, const
     if (spec->kind == XRT_VALUE_NULLABLE) return nullable_valid(spec);
     if (spec->kind == XRT_VALUE_ENVIRONMENT) return spec->entry.signature &&
         spec->entry.signature->view.kind == XRT_VALUE_FUNCTION &&
-        ((!(spec->entry.signature->view.signature.flags & XRT_VALUE_C_ABI) &&
-            !spec->entry.signature->view.signature.throws) || !spec->capture_count) &&
+        (!(spec->entry.signature->view.signature.flags & XRT_VALUE_C_ABI) || !spec->capture_count) &&
         layout_slots(spec, spec->captures, spec->capture_count, false);
     if (spec->owned_count) return false;
     if (xrt_value_kind_is_window(spec->kind))
@@ -679,6 +666,7 @@ static XrtManagedStatus plan_allocate(XrtBillingOwner *billing, const XrtValuePl
     atomic_init(&plan->native_entry, NULL);
     plan->checked_leaf_owners = false;
     plan->collection_union = false;
+    plan->holds_storage = false;
     plan->class_payload_only = false;
     plan->owner_depth = 0;
     plan->group_owner = NULL;
@@ -718,6 +706,7 @@ static void plan_facts(XrtValuePlan *plan) {
     const XrtValuePlanSpec *spec = &plan->view;
     plan->checked_leaf_owners = plan_has_checked_leaf_owners(spec);
     plan->collection_union = xrt_value_plan_collection_union(spec);
+    plan->holds_storage = plan_storage(spec);
     /* Class construction checks these tags before publishing the payload. The
      * bare row cannot be embedded through a transport that omits that check. */
     plan->class_payload_only = plan_has_class_only_fields(spec);
@@ -882,6 +871,7 @@ XR_FUNCDEF bool xrt_value_plan_matches_native_entry(const XrtValuePlan *plan, co
         atomic_load_explicit(&plan->native_entry, memory_order_acquire) == entry;
 }
 
+XR_FUNCDEF bool xrt_value_plan_holds_storage(const XrtValuePlan *plan) { return plan->holds_storage; }
 XR_FUNCDEF XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *plan, XrtValuePlanSpec *view) {
     XRT_PROVEN(plan && view, "a plan view names its plan and output");
     *view = plan->view;
@@ -1162,8 +1152,7 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
             ++leaf;
         } else {
             if ((check_leaf || xrt_value_kind_is_map_or_set(shape->kind) || record_checked_array_owner(shape) ||
-                xrt_value_kind_is_channel_endpoint(shape->kind) ||
-                xrt_value_kind_is_task_array(shape->kind)) &&
+                xrt_value_kind_is_handle(shape->kind) || xrt_value_kind_is_task_array(shape->kind)) &&
                 (offset || (!owner_lent(payload_child(bytes, 0), check) &&
                     !class_leaf_matches(part, payload_child(bytes, 0), class_field)))) return false;
             ++leaf;

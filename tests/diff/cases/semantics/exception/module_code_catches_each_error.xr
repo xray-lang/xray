@@ -1,0 +1,18 @@
+// Module code can catch each error of a function that throws one of several.
+enum Low { Under { by: i64 }, Zero }
+enum Bad { Neg, Big { s: string } }
+fn check(n: i64) throws(Bad | Low) -> i64 {
+    if (n < 0) { throw Low.Under { by: 0 - n } }
+    if (n == 0) { throw Bad.Neg }
+    if (n > 9) { throw Bad.Big { s: "n${n}" } }
+    return n
+}
+for (n in [-1, 0, 1, 10]) {
+    try { print(check(n)) }
+    catch (e: Low) { match (e) { Low.Under { by } => print("under", by), Low.Zero => print("zero") } }
+    catch (e: Bad) { match (e) { Bad.Neg => print("neg"), Bad.Big { s } => print("big", s) } }
+}
+try {
+    print(check(2) + check(3))
+    print(check(20))
+} catch (e: Bad) { print("bad") } catch (e) { print("low") }

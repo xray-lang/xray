@@ -1,8 +1,8 @@
 // sync — source-owned synchronization and coordination primitives.
 //
-// Atomic operations and channels are the only runtime primitives. Queueing,
-// batching, closure execution, close behavior and retry policy are expressed in
-// Xray so VM and AOT compile the same implementation.
+// Atomic operations and channels are the only runtime primitives. Closure
+// execution, close behavior and retry policy are expressed in Xray so VM and
+// AOT compile the same implementation.
 //
 // A wait first looks a few times and then parks its coroutine. Parked waiters
 // share a channel with one slot: a token in it means that the state changed. A
@@ -283,170 +283,6 @@ export class EventCount implements Sendable {
     }
 }
 
-export class WorkQueue<T> {
-    private const _lock: _SpinLock
-    // One permit for each item, until the queue closes.
-    private const _filled: Semaphore
-    private _items: Array<T>
-    private _shards: i64
-    private _closed: Atomic<bool>
-
-    init(shards: i64 = 1, capacity: i64 = 256) {
-        this._lock = _SpinLock()
-        this._filled = Semaphore(0)
-        this._items = Array<T>.withCapacity(capacity > 0 ? capacity : 1)
-        this._shards = shards > 0 ? shards : 1
-        this._closed = Atomic<bool>(false)
-    }
-
-    length() -> i64 { return len(this._items) }
-    shardCount() -> i64 { return this._shards }
-    isClosed() -> bool { return this._closed.load(Ordering.Acquire) }
-
-    push(value: T, shard: i64 = -1) -> bool {
-        this._lock.lock()
-        defer { this._lock.unlock() }
-        if (this.isClosed()) { return false }
-        this._items.push(value)
-        this._filled.release()
-        return true
-    }
-
-    private _take() -> (T?, bool) {
-        this._lock.lock()
-        defer { this._lock.unlock() }
-        var value = this._items.shift()
-        return (value, value != null)
-    }
-
-    tryPop(workerId: i64 = -1) -> (T?, bool) {
-        if (!this._filled.tryAcquire() && !this.isClosed()) { return (null, false) }
-        return this._take()
-    }
-
-    pop(workerId: i64 = -1) -> T? {
-        this._filled.acquire()
-        var (value, _) = this._take()
-        return value
-    }
-
-    // Items pushed before the close can still be taken.
-    close() {
-        this._lock.lock()
-        this._closed.store(true, Ordering.Release)
-        this._lock.unlock()
-        this._filled.close()
-    }
-}
-
-export fn pushRange(queue: WorkQueue<i64>, start: i64, count: i64, shardStart: i64 = -1) -> i64 {
-    var accepted = 0
-    for (var offset = 0; offset < count; offset++) {
-        if (!queue.push(start + offset, shardStart + offset)) { break }
-        accepted = accepted + 1
-    }
-    return accepted
-}
-
-export class ResultGroup {
-    private const _lock: _SpinLock
-    // One permit for each ready batch, until the group closes.
-    private const _filled: Semaphore
-    private _batchSize: i64
-    private _sum: i64
-    private _count: i64
-    private _ready: Array<i64>
-    // Items in each ready batch. flush and close publish partial batches, so
-    // a batch is not always _batchSize items.
-    private _readyCounts: Array<i64>
-    private _pending: Atomic<i64>
-    private _closed: Atomic<bool>
-
-    init(batchSize: i64 = 1) {
-        this._lock = _SpinLock()
-        this._filled = Semaphore(0)
-        this._batchSize = batchSize > 0 ? batchSize : 1
-        this._sum = 0
-        this._count = 0
-        this._ready = []
-        this._readyCounts = []
-        this._pending = Atomic<i64>(0)
-        this._closed = Atomic<bool>(false)
-    }
-
-    readyCount() -> i64 { return len(this._ready) }
-    pendingCount() -> i64 { return this._pending.load(Ordering.Acquire) }
-    batchSize() -> i64 { return this._batchSize }
-    isClosed() -> bool { return this._closed.load(Ordering.Acquire) }
-
-    add(value: i64) -> bool {
-        if (this.isClosed()) { return false }
-        this._lock.lock()
-        defer { this._lock.unlock() }
-        if (this.isClosed()) { return false }
-        this._sum = this._sum + value
-        this._count = this._count + 1
-        this._pending.fetchAdd(1, Ordering.AcquireRelease)
-        if (this._count >= this._batchSize) { this._flushLocked() }
-        return true
-    }
-
-    private _flushLocked() {
-        if (this._count == 0) { return }
-        this._ready.push(this._sum)
-        this._readyCounts.push(this._count)
-        this._sum = 0
-        this._count = 0
-        this._filled.release()
-    }
-
-    flush() {
-        this._lock.lock()
-        defer { this._lock.unlock() }
-        this._flushLocked()
-    }
-
-    // The pending check runs under the lock, so no add can slip in between.
-    reset(count: i64) -> bool {
-        if (count <= 0) { return false }
-        this._lock.lock()
-        defer { this._lock.unlock() }
-        if (this.pendingCount() != 0 || this.isClosed()) { return false }
-        this._batchSize = count
-        return true
-    }
-
-    private _take() -> (i64?, bool) {
-        this._lock.lock()
-        defer { this._lock.unlock() }
-        var value = this._ready.shift()
-        if (value == null) { return (null, false) }
-        var items = this._readyCounts.shift()
-        this._pending.fetchSub(items!, Ordering.AcquireRelease)
-        return (value, true)
-    }
-
-    tryRecv() -> (i64?, bool) {
-        if (!this._filled.tryAcquire() && !this.isClosed()) { return (null, false) }
-        return this._take()
-    }
-
-    recv() -> i64? {
-        this._filled.acquire()
-        var (value, _) = this._take()
-        return value
-    }
-
-    // Batches flushed before or by the close can still be received.
-    close() {
-        this._lock.lock()
-        this._flushLocked()
-        this._closed.store(true, Ordering.Release)
-        this._lock.unlock()
-        this._filled.close()
-    }
-}
-
 // CachePadded<T> — 128-byte aligned wrapper: x86 prefetch pairs and aarch64
 // cache lines both pull neighbours, so 64 bytes does not isolate a value.
 export struct CachePadded<T> align(128) {
@@ -463,7 +299,7 @@ export class Mutex<T: Sendable> {
 
     init(v: move T) {
         this._sem = Semaphore(1)
-        this.value = v
+        this.value = move v
     }
 
     lock<U>(body: fn(T) -> U) -> U {
@@ -478,11 +314,11 @@ export class Mutex<T: Sendable> {
         return body(this.value)
     }
 
-    replace(body: fn(T) -> T) -> T {
+    replace(body: fn(T) -> T) -> T where T: Copyable {
         this._sem.acquire()
         defer { this._sem.release() }
         this.value = body(this.value)
-        return this.value
+        return copy this.value
     }
 }
 
@@ -504,7 +340,7 @@ export class RwLock<T: Sendable> {
         this._gate = Semaphore(1)
         this._rflag = Atomic<bool>(false)
         this._readers = 0
-        this.value = v
+        this.value = move v
     }
     _lockCounter() {
         while (true) {
@@ -539,13 +375,13 @@ export class RwLock<T: Sendable> {
         return body(this.value)
     }
 
-    replace(body: fn(T) -> T) -> T {
+    replace(body: fn(T) -> T) -> T where T: Copyable {
         this._entry.acquire()
         this._gate.acquire()
         this._entry.release()
         defer { this._gate.release() }
         this.value = body(this.value)
-        return this.value
+        return copy this.value
     }
 }
 

@@ -35,18 +35,21 @@ static bool c_step_typed_arguments(LirC *c, uint32_t count, const XrLirType *typ
     return false;
 }
 static bool c_step_struct_arguments(LirC *c, uint32_t function);
-/* The result slot of a step names the element of an Array that it carries.
- * Only these elements have a name there. */
-static bool c_step_unnamed_array(XrLirType type, XrLirType element) {
-    return type == XR_LIR_ARRAY && element != XR_LIR_I64 && element != XR_LIR_STRING;
-}
 /* How a suspending function value returns to its caller. A scalar takes one
  * word beside the pending step, a counted reference the result slot of the
  * step, and any other value the storage that the caller provides. */
 typedef enum LirCStepResult { LIR_C_STEP_WORD, LIR_C_STEP_OWNER, LIR_C_STEP_PLACED } LirCStepResult;
-static LirCStepResult c_callable_step_result(const LirC *c, XrLirType type, XrLirType element) {
+static LirCStepResult c_callable_step_result(const LirC *c, XrLirType type) {
     if (type == XR_LIR_UNIT || xr_lir_word_scalar(type)) return LIR_C_STEP_WORD;
-    return c_step_owner_kind(c, type, element) && !c_step_unnamed_array(type, element) ? LIR_C_STEP_OWNER : LIR_C_STEP_PLACED;
+    return c_step_owner_kind(c, type) ? LIR_C_STEP_OWNER : LIR_C_STEP_PLACED;
+}
+/* A word and a result slot have no room for an error, so the step of a
+ * function value that can throw uses the storage for either outcome. */
+static LirCStepResult c_callable_step_transfer(const LirC *c, bool throws, XrLirType type) {
+    return throws ? LIR_C_STEP_PLACED : c_callable_step_result(c, type);
+}
+static LirCStepResult c_callable_step_signature(const LirC *c, const XrLirCallableType *signature) {
+    return c_callable_step_transfer(c, signature->throws, signature->result);
 }
 static bool c_callable_can_step(const LirC *c, XrLirType type) {
     return type >= XR_LIR_TYPE_COUNT && c->constructed_types[type - XR_LIR_TYPE_COUNT].step_callable;
@@ -84,8 +87,7 @@ static const char *c_callable_parameter_type(LirC *c, XrLirCallableParameter par
     return NULL;
 }
 static bool c_callable_signature_admit(LirC *c, XrLirCallableType signature) {
-    if (signature.throws && (!xr_lir_internal_throwing_callable_abi(c->request->module, &signature) ||
-        !c_type(c, signature.error_type))) {
+    if (signature.throws && !c_type(c, signature.error_type)) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "throwing callable requires an exact native error landing");
         return false;
     }
@@ -107,6 +109,8 @@ static uint32_t c_callable_result_type(LirC *c, XrLirCallableType signature) {
         c_error(c,XR_LIR_C_INVALID_LIR,"callable result lost its common landing plan");
     return type;
 }
+/* Whether the owners of a value of this type depend on a tag in it. */
+static bool c_value_tagged_owners(const LirC *, uint32_t type);
 static bool c_callable_admit(LirC *c, const XrLirInstructionView *v) {
     if (c_i64_ref_point(c,v)) return true;
     c->callables = true;
@@ -190,24 +194,34 @@ static const char *c_callable_entry_result(LirC *c, XrLirCallableType signature,
     if (c_callable_bool_word(signature)) return "int64_t";
     return signature.throws ? "uint8_t" : owned ? "void" : c_type(c, signature.result);
 }
-/* The loop over the items that one lane of a batch claimed. */
+/* The loop over the items that one lane of a batch claimed. A result with
+ * owners arrives in home and moves on from there. One whose owners depend on a
+ * tag has no slots in a frame and arrives where it stays. */
 static void c_batch_lane(LirC *c, XrLirType callable) {
     XrLirCallableType signature;
     XR_CHECK(c_callable_type(c, callable, &signature), "a batch keeps the exact type of its callback");
-    const bool string = signature.result == XR_LIR_STRING, row = signature.result != XR_LIR_UNIT;
+    const bool owned = c_values_owned_type(c, signature.result), row = signature.result != XR_LIR_UNIT;
+    const uint32_t type = owned ? c_callable_result_type(c, signature) : 0;
+    const bool placed = type && c_value_tagged_owners(c, type);
     c_format(c, "static void xrl_batch_lane_%" PRIu32 "(const XrtFunction *body, XrtInlineValueHome home, uint32_t lane,\n"
         "    int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source) {\n"
         "    (void)home; (void)lane; (void)output; (void)source;\n"
         "    const XrlFnEntry *entry = (const XrlFnEntry *)body->entry;\n", callable);
-    if (string)
-        c_format(c, "    XrlLandingValue_%" PRIu32 " landing = {home.frame, home.first_owner, home.value};\n",
-            c_callable_result_type(c, signature));
+    if (type)
+        c_format(c, "    XrlLandingValue_%" PRIu32 " landing = {home.frame, home.first_owner, home.value};\n", type);
     c_text(c, "    for (uint64_t index = begin; index < end; ++index) {\n        ");
-    if (row && !string) c_format(c, "%s row = ", c_type(c, signature.result));
+    if (placed) c_text(c, "landing.destination = (void *)(output + (size_t)index * sizeof(*landing.destination));\n        ");
+    /* An Array packs runes tighter than a local holds one. */
+    if (row && !type) {
+        if (signature.result == XR_LIR_RUNE) c_text(c, "uint32_t row = (uint32_t)");
+        else c_format(c, "%s row = ", c_type(c, signature.result));
+    }
     c_format(c, "entry->s%" PRIu32 "(body->environment, %s%sstart + (int64_t)index);\n", callable,
-        string ? "landing, " : "", signature.parameter_count == 2 ? "(int64_t)lane, " : "");
-    if (string) c_text(c, "        XrtManagedHeader *row = xrt_managed_home_take((XrtManagedHeader **)home.value);\n");
-    if (row) c_text(c, "        memcpy(output + (size_t)index * sizeof(row), &row, sizeof(row));\n");
+        type ? "landing, " : "", signature.parameter_count == 2 ? "(int64_t)lane, " : "");
+    if (type && !placed)
+        c_text(c, "        memcpy(output + (size_t)index * sizeof(*landing.destination), landing.destination, sizeof(*landing.destination));\n"
+            "        memset(landing.destination, 0, sizeof(*landing.destination));\n");
+    if (row && !type) c_text(c, "        memcpy(output + (size_t)index * sizeof(row), &row, sizeof(row));\n");
     c_text(c, "    }\n}\n");
 }
 static void c_callable_types(LirC *c) {
@@ -247,7 +261,7 @@ static void c_callable_types(LirC *c) {
             steps = true;
             XrLirCallableType signature;
             c_callable_type(c, XR_LIR_TYPE_COUNT + t, &signature);
-            const LirCStepResult result = c_callable_step_result(c, signature.result, signature.result_element);
+            const LirCStepResult result = c_callable_step_signature(c, &signature);
             c_format(c, "    %s (*k%" PRIu32 ")(uintptr_t", result == LIR_C_STEP_WORD ? "XrlStepValue" : "XrtTaskStep",
                 XR_LIR_TYPE_COUNT + t);
             c_callable_parameters(c, signature, false);
@@ -486,7 +500,7 @@ static void c_callable_entries(LirC *c) {
         }
         if (c_task_step(c, function.id)) {
             const XrLirFunctionData *f=&c->request->module->functions[function.id - 1];
-            const LirCStepResult result = c_callable_step_result(c, signature.result, signature.result_element);
+            const LirCStepResult result = c_callable_step_signature(c, &signature);
             if (result != LIR_C_STEP_WORD) {
                 c_callable_result_step_thunk(c, function, target, closure, signature, result == LIR_C_STEP_PLACED);
             } else {
@@ -535,7 +549,7 @@ static void c_callable_entries(LirC *c) {
         c_text(c, void_result ? ");\n    return;\n}\n" : ");\n}\n");
         /* Only a scalar is worth a second entry. A caller that expects any
          * other result looks for the synchronous entry first. */
-        if (c_callable_step_result(c, signature.result, signature.result_element) != LIR_C_STEP_WORD) step_type = 0;
+        if (c_callable_step_signature(c, &signature) != LIR_C_STEP_WORD) step_type = 0;
         if (step_type) {
             c_format(c, "static XrlStepValue xrl_step_thunk_%" PRIu32 "(uintptr_t context", function.id);
             c_callable_parameters(c, signature, true); c_text(c, ", XrlColdStep *cold) {\n    (void)cold;\n    ");
@@ -597,7 +611,7 @@ static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32
     if (xr_lir_callable_invocation_source(&signature))
         c_format(c, ", UINT32_C(%" PRIu32 ")", source);
     if (!step) return;
-    const LirCStepResult result = c_callable_step_result(c, signature.result, signature.result_element);
+    const LirCStepResult result = c_callable_step_signature(c, &signature);
     if (result != LIR_C_STEP_OWNER)
         c_text(c, result == LIR_C_STEP_PLACED ? ", &xrl_immediate, &xrl_pending" : ", &cold");
 }
@@ -611,6 +625,14 @@ static void c_callable_direct_call(LirC *c, const XrLirInstructionView *v, uint3
     if (c->runtime && !c_failure_status(c) && c_call_may_cancel(c, v)) c_status_leave(c, "    ");
 }
 static void c_state_uninitialized(LirC *, uint32_t);
+/* The error that the call on the second edge delivers. */
+static XrLirType c_invoked_error(LirC *c, const XrLirInstructionView *v) {
+    XrLirCallableType signature;
+    if (v->op != XR_LIR_INVOKE_INDIRECT) return c->request->module->functions[v->callee - 1].error;
+    XR_CHECK(c_callable_type(c, c_value_type(c, v->operands[0]), &signature) && signature.throws,
+        "verified indirect Invoke has its exact throwing signature");
+    return signature.error_type;
+}
 static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->result && c_field_take(c, v->result)) return;
     if (c_i64_ref_point(c,v)) {

@@ -1,0 +1,65 @@
+// `const b = a` gives both names the same value. Giving one of them away leaves
+// the other as it was, whichever is given and whatever the type.
+struct Row {
+    cells: Array<i64>
+}
+fn take(xs: move Array<i64>) -> i64 {
+    xs.push(9)
+    return len(xs)
+}
+fn takeRow(row: move Row) -> i64 { return len(row.cells) }
+fn takeText(text: move string) -> string { return text + "!" }
+fn echo<T>(value: move T) -> T { return value }
+
+fn second() {
+    const a = [1]
+    const b = a
+    print(take(move b), a)
+}
+fn first() {
+    const a = [2]
+    const b = (a)
+    const c = b
+    print(take(move a), b, c)
+}
+fn matched() {
+    const a = [3]
+    print(match (a) { whole => take(move whole) }, a)
+    match (a) {
+        [head, ..rest] if (head > 5) => { print(rest) },
+        whole => { print(take(move a), whole) },
+    }
+}
+fn narrowed(given: move Array<i64>?) {
+    const a = given
+    if (a == null) { return }
+    const b = a
+    print(take(move b), a)
+}
+fn looped() {
+    const rows = [[1], [2, 3]]
+    var total = 0
+    for (row in rows) {
+        const own = row
+        total += take(move own) + len(row)
+    }
+    print(total, rows)
+}
+fn others(name: string) {
+    const row = Row{ cells: [1, 2] }
+    const same = row
+    print(takeRow(move same), row.cells)
+    const text = name
+    print(takeText(move text), name)
+    const boxed = echo(copy row)
+    print(boxed.cells)
+}
+fn main() {
+    second()
+    first()
+    matched()
+    narrowed([4])
+    looped()
+    others("n")
+}
+main()

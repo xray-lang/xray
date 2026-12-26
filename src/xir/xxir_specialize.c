@@ -515,30 +515,31 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
         if(op->op==XR_XIR_CALL_DEFAULT) { op->op=XR_XIR_CALL; op->targets[0]=op->targets[1]=0; }
         else { op->op=XR_XIR_INVOKE; op->args[0]=op->args[1]=0; }
     }
-    if (op->op == XR_XIR_CALL_REQUIREMENT) {
+    if (xr_xir_op_is_requirement(op->op)) {
+        const uint32_t owner = xr_xir_required_interface(op), member = xr_xir_required_member(op);
         c->bound_requirement = true;
         XrXirModule actual = {XR_XIR_CHECKED,c->functions,c->count,NULL,NULL,&c->types,NULL,XR_XIR_PROGRAM,NULL};
         XrXirProofContext context = {&actual,{XR_XIR_CONTEXT_CLOSED,0,0}};
-        const XrXirInterfaceDeclaration *interface = &c->source->types->interfaces->declarations[op->targets[0]];
-        const XrXirInterfaceMethod *method = &interface->methods[op->targets[1]];
+        const XrXirInterfaceDeclaration *interface = &c->source->types->interfaces->declarations[owner];
+        const XrXirInterfaceMethod *method = &interface->methods[member];
         uint32_t parent = interface->parameter_count, own = method->own_parameter_count;
         if (parent > 65536 || own > 65536 - parent || count != parent + own) {
             c->diagnostic.status = XR_XIR_BAD_STRUCTURE; return false;
         }
         for (uint32_t a = 0; a < own; ++a) {
             XrXirConstraintUse use = {c->source,
-                {XR_XIR_CONTEXT_INTERFACE_METHOD,op->targets[0],op->targets[1]},parent+a,types,count};
+                {XR_XIR_CONTEXT_INTERFACE_METHOD,owner,member},parent+a,types,count};
             c->diagnostic.status = xir_compile_constraints_prove_controlled(&c->remaining, &context, &use,c->control);
             if (c->diagnostic.status != XR_XIR_OK) return false;
         }
         XrXirWitnessRequest request = {c->source,
             xr_xir_operand_type(&function,function.operands[op->args[0]]),
-            {op->targets[0],parent ? types : NULL,parent},op->targets[1]};
+            {owner,parent ? types : NULL,parent},member};
         XrXirWitness witness = {0};
         const XrXirEffects *source_effects = c->effects ? c->effects : c->verification_effects;
         if (source_effects && (request.receiver == XR_XIR_I64 || request.receiver == XR_XIR_STRING))
             c->diagnostic.status = xir_effects_scalar_witness(&c->remaining, source_effects,
-                op->targets[0], op->targets[1], request.receiver, &witness.function);
+                owner, member, request.receiver, &witness.function);
         else c->diagnostic.status = xir_compile_witness_resolve_controlled(&c->remaining, &context,
             &request, &witness, c->control);
         if (c->diagnostic.status != XR_XIR_OK) return false;
@@ -551,7 +552,7 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
         if (witness.argument_count && !spec_copy(c,complete,witness.arguments,(size_t)witness.argument_count*sizeof(*complete))) return false;
         if (own && !spec_copy(c,complete+witness.argument_count,types+parent,(size_t)own*sizeof(*complete))) return false;
         declaration = witness.function; types = complete; count = complete_count;
-        op->op = XR_XIR_CALL; op->targets[0] = op->targets[1] = 0;
+        op->op = op->op == XR_XIR_CALL_REQUIREMENT ? XR_XIR_CALL : XR_XIR_INVOKE;
     }
     XirComptimeSelection selection={c->source,&c->types,instance.declaration,i,types,count};
     const XrXirComptimeBinding *constant=NULL;

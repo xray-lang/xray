@@ -2,16 +2,16 @@ import { File, IoError, OpenMode } from io
 import path
 
 fn openAndClose() throws(IoError) {
-    const opened = File.open(path.from("preserved"), OpenMode.Append)
+    const opened = File.open(path.Path("preserved"), OpenMode.Append)
     const alias = opened
     alias.close()
     opened.close()
-    File.open(path.from("truncated"), OpenMode.Truncate).close()
+    File.open(path.Path("truncated"), OpenMode.Truncate).close()
     print("closed")
 }
 
 fn retireOnReturn() throws(IoError) {
-    const opened = File.open(path.from("implicit"), OpenMode.Append)
+    const opened = File.open(path.Path("implicit"), OpenMode.Append)
     opened.writeString("")
 }
 

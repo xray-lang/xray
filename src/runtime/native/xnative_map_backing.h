@@ -69,5 +69,8 @@ XR_FUNC XrtManagedStatus xrt_map_backing_update_create(
  * allocation and retirement. */
 XR_FUNC XrtManagedStatus xrt_map_update_place(XrtPlace,
     const XrtBackingTypes *, const XrtMapUpdate *, bool *removed);
+/* The same entries and room in another Map. */
+XR_FUNC XrtManagedStatus xrt_map_backing_copy_create(
+    const XrtBackingTypes *, const XrtMapBacking *, XrtManagedHeader **empty);
 XR_FUNC bool xrt_map_ops_match(const XrtManagedOps *);
 #endif // XNATIVE_MAP_BACKING_H

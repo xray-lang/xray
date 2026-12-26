@@ -186,14 +186,9 @@ XR_FUNC XrLirStatus xr_lir_aggregate_fields(const XrLirModule *, XrLirType,
 /* The copied descriptor borrows only separately owned module storage, so
  * growing the type vector does not invalidate its byte spans or arguments. */
 XR_FUNC XrLirStatus xr_lir_record_identity(const XrLirModule *, XrLirType, XrLirRecordIdentity *);
+XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
 /* A class owns one Header and uses a fixed nominal Field payload plan. The
  * payload type describes the allocation's fields, not the class value ABI. */
-/* Shared tuple-field admission for Checked lowering and raw LIR types. */
-static inline bool xr_lir_tuple_scalar_array_element(XrLirType element) {
-    return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_I1 ||
-        element == XR_LIR_F64 || element == XR_LIR_STRING;
-}
-XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
 XR_FUNC bool xr_lir_class_payload(const XrLirModule *, XrLirType, XrLirType *);
 /* The storage of a class value or of an inline value, and the capability of a
  * call over the storage of its caller. Integers, Strings, Arrays, Maps and Sets
@@ -258,19 +253,16 @@ static inline bool xr_lir_task_callable_argument(const XrLirModule *module, XrLi
     return xr_lir_type_view(module, type, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_CALLABLE;
 }
 /* A class without a base class or native storage whose fields are scalars,
- * Strings, Arrays, Maps and other such classes, none of them assignable.
- * Nothing can change an instance, so tasks share one by retaining it. The
- * source rules already allow only Sendable arguments, and a Sendable class has
- * no subclass that could add a field. */
+ * Strings, Arrays, Maps, other such classes and nullable values of these, none
+ * of them assignable. Nothing can change an instance, so tasks share one by
+ * retaining it. The source rules already allow only Sendable arguments, and a
+ * Sendable class has no subclass that could add a field. */
 XR_FUNC bool xr_lir_shared_class(const XrLirModule *, XrLirType);
 /* A class a task may take as an argument: a shared class, or a network
  * handle wrapper whose storage family the runtime checks against the
  * actual backing. */
 static inline bool xr_lir_task_class_argument(const XrLirModule *m, XrLirType type) {
     return xr_lir_shared_class(m, type) || xr_lir_net_argument_storage(m, type);
-}
-static inline bool xr_lir_task_atomic_argument(XrLirType type) {
-    return type == XR_LIR_ATOMIC_I64 || type == XR_LIR_ATOMIC_BOOL;
 }
 /* A value that is one block owner a task may hold as an argument. */
 XR_FUNC bool xr_lir_task_owner_argument(const XrLirModule *, XrLirType);
@@ -294,9 +286,8 @@ static inline bool xr_lir_word_scalar(XrLirType type) {
 }
 
 /* The continuation result ABI transports these exact success carriers. */
-static inline bool xr_lir_task_continuation_result(XrLirType type, XrLirType array_element) {
-    return type == XR_LIR_UNIT || xr_lir_word_scalar(type) || type == XR_LIR_STRING ||
-        (type == XR_LIR_ARRAY && array_element == XR_LIR_I64);
+static inline bool xr_lir_task_continuation_result(XrLirType type) {
+    return type == XR_LIR_UNIT || xr_lir_word_scalar(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY;
 }
 
 /* A message is one scalar, or one counted reference that a task may hold as
@@ -317,6 +308,11 @@ static inline XrLirType xr_lir_channel_element(const XrLirModule *module, XrLirT
 XR_FUNC XrLirType xr_lir_channel_array_element(const XrLirModule *, XrLirType endpoint);
 static inline bool xr_lir_channel_endpoint(const XrLirModule *module, XrLirType type) {
     return xr_lir_channel_element(module, type, true) || xr_lir_channel_element(module, type, false);
+}
+/* One counted reference to an object of the runtime: an Atomic or an end of a
+ * channel. Copies of it share that object. */
+static inline bool xr_lir_runtime_handle(const XrLirModule *module, XrLirType type) {
+    return xr_lir_atomic_handle(type) || xr_lir_channel_endpoint(module, type);
 }
 /* Whether the messages of a channel are scalar words. */
 static inline bool xr_lir_channel_scalar(XrLirType message) {

@@ -15,7 +15,14 @@ static bool source_parameter_constraints(SourceContext *ctx, SourceNode *node,
 static bool source_error_prove(SourceContext *ctx,XrXirType type) {
     const uint32_t id=(uint32_t)type;
     const bool parameter=id>=XR_XIR_TYPE_PARAMETER_BASE && id<XR_XIR_TYPE_PARAMETER_LIMIT;
-    if (ctx->type_scope.active) {
+    /* The declaration itself is proved once every signature has said what it
+     * promises about its type parameters. */
+    if (ctx->type_scope.active || !ctx->signatures_promised) {
+        if (parameter && !ctx->type_scope.active) {
+            const XrXirGeneric *generic=&ctx->generics[ctx->function];const uint32_t p=id-XR_XIR_TYPE_PARAMETER_BASE;
+            return (p<generic->parameter_count && generic->constraints[p].markers & XR_XIR_CONSTRAINT_ERROR) ||
+                source_fail(ctx,NULL,XR_XIR_BAD_TYPE,SOURCE_ERROR_UNBOUND);
+        }
         if (parameter) {
             uint32_t p=id-XR_XIR_TYPE_PARAMETER_BASE;XrXirConstraint constraint={0};
             if (p>=ctx->type_scope.count || !ctx->type_scope.parameters)
@@ -257,6 +264,7 @@ static bool source_local_named_error(const XrXirTypes *types,XrXirType error) {
  * the same type, a larger error union holding every member, or `Error`. */
 static bool source_local_forwards(const XrXirTypes *types,XrXirType error,XrXirType bound) {
     const XrXirTypeNode *target=xr_xir_type_node(types,bound);
+    if (error==bound && error>=XR_XIR_TYPE_PARAMETER_BASE) return true;
     return source_local_named_error(types,error) && (error==bound || bound==XR_XIR_ERROR ||
         (target && target->kind==XR_XIR_TYPE_UNION && xr_xir_error_bound_accepts(types,error,bound)));
 }
@@ -288,12 +296,12 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
                 (uint64_t)producer->immediate<ctx->function_count) class_method=(uint32_t)producer->immediate;
         }
     } else if (op->op==XR_XIR_CALL_REQUIREMENT) {
-        if (op->targets[0]>=ctx->interfaces.count)
+        if (xr_xir_required_interface(op)>=ctx->interfaces.count)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"call requirement declaration is missing");
-        const XrXirInterfaceDeclaration *owner=&ctx->interfaces.declarations[op->targets[0]];
-        if (op->targets[1]>=owner->method_count)
+        const XrXirInterfaceDeclaration *owner=&ctx->interfaces.declarations[xr_xir_required_interface(op)];
+        if (xr_xir_required_member(op)>=owner->method_count)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"call requirement member is missing");
-        const XrXirInterfaceMethod *method=&owner->methods[op->targets[1]];
+        const XrXirInterfaceMethod *method=&owner->methods[xr_xir_required_member(op)];
         const XrXirTypeNode *signature=xr_xir_callable_signature(&ctx->types,method->signature);
         uint32_t first=op->type_arguments[0],count=op->type_arguments[1];
         const XrXirGeneric *caller=&ctx->generics[ctx->function];
@@ -304,9 +312,6 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
         XrXirType declared=signature->element;
         SourceSubstitution substitution={count?caller->arguments+first:NULL,count};
         if (!source_substitute(ctx,&substitution,declared,0,&error)) return false;
-        if (error!=XR_XIR_NEVER && ctx->bodies[ctx->function].error_context)
-            return source_fail(ctx,ctx->active_expression ? ctx->active_expression->syntax : NULL,
-                XR_XIR_BAD_TYPE,"throwing interface calls in catch regions are not yet supported");
     } else return true;
     SourceNode *node=ctx->active_expression && ctx->active_expression->owner==ctx->function ?
         ctx->active_expression->syntax : ctx->bodies[ctx->function].node;
@@ -344,7 +349,12 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
     }
     *has_error_channel=error!=XR_XIR_NEVER;
     if (!source_local_error(ctx,node,error)) return false;
-    if ((op->op!=XR_XIR_CALL && op->op!=XR_XIR_CALL_INDIRECT) || !ctx->active_expression ||
+    /* The body of a bound interface method is this one call, which no expression wrote. */
+    if (op->op==XR_XIR_CALL_REQUIREMENT && (!ctx->active_expression || ctx->active_expression->owner!=ctx->function)) {
+        *propagates=source_local_forwards(&ctx->types,error,ctx->functions[ctx->function].error_type);
+        return true;
+    }
+    if ((op->op!=XR_XIR_CALL && op->op!=XR_XIR_CALL_INDIRECT && op->op!=XR_XIR_CALL_REQUIREMENT) || !ctx->active_expression ||
         ctx->active_expression->owner!=ctx->function || !source_is_call(ctx, ctx->active_expression->syntax))
         return true;
     const SourceFunction *caller=&ctx->bodies[ctx->function];
@@ -352,24 +362,21 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
         caller->infer_initializer ||
         (ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR))
         return true;
-    if (op->op==XR_XIR_CALL_INDIRECT && class_method==UINT32_MAX) {
-        /* A callback's exact error comes from its Checked callable signature.
-         * A propagating ordinary function forwards it through an Invoke edge. */
-        *propagates=caller->node && source_item(ctx, caller->node) == XR_HIR_DEF_FUNCTION &&
-            xr_xir_type_is_struct(&ctx->types,op->type) && source_local_forwards(&ctx->types,error,ctx->functions[ctx->function].error_type);
-        return true;
-    }
-    if (class_method!=UINT32_MAX) target=class_method;
-    const SourceFunction *callee=&ctx->bodies[target];
-    if (ctx->identities[target].promises & XR_XIR_FUNCTION_GENERATOR) return true;
-    bool has_body = (callee->node && ((source_item(ctx, callee->node) == XR_HIR_DEF_FUNCTION && source_function_decl_form(ctx, callee->node).body) ||
-        (source_is_method(ctx, callee->node) && source_method_decl_form(ctx, callee->node).body))) ||
-        (callee->checked_library && ctx->functions[target].block_count) ||
-        callee->block_count; /* A generated helper is complete before its first call. */
-    if (!has_body) {
-        XrXirDeclarations declarations;
-        XrXirModule module = source_module_view(ctx, &declarations);
-        if (!xir_strict_utf8_callable(&module, target)) return true;
+    /* The signature of a function value names its exact error, whatever body
+     * it runs. A named target forwards its error once its body is known. */
+    if (op->op==XR_XIR_CALL || class_method!=UINT32_MAX) {
+        if (class_method!=UINT32_MAX) target=class_method;
+        const SourceFunction *callee=&ctx->bodies[target];
+        if (ctx->identities[target].promises & XR_XIR_FUNCTION_GENERATOR) return true;
+        bool has_body = (callee->node && ((source_item(ctx, callee->node) == XR_HIR_DEF_FUNCTION && source_function_decl_form(ctx, callee->node).body) ||
+            (source_is_method(ctx, callee->node) && source_method_decl_form(ctx, callee->node).body))) ||
+            (callee->checked_library && ctx->functions[target].block_count) ||
+            callee->block_count; /* A generated helper is complete before its first call. */
+        if (!has_body) {
+            XrXirDeclarations declarations;
+            XrXirModule module = source_module_view(ctx, &declarations);
+            if (!xir_strict_utf8_callable(&module, target)) return true;
+        }
     }
     bool initializer=caller->module<ctx->module_count && ctx->modules[caller->module].initializer==ctx->function;
     bool callable=caller->node && (source_item(ctx, caller->node) == XR_HIR_DEF_FUNCTION ||

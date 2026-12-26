@@ -115,6 +115,14 @@ static XrXirStatus signature_target(const XlspSourceSnapshot *s,const XrXirSourc
     result->target_fingerprint=module->fingerprint;range.module=0;result->target_range=range;
     result->target_native_identity=declaration->native_identity;return XR_XIR_OK;
 }
+/* The body of a function sees its rest parameter as an Array. A call passes
+ * the elements, so that is the type to show. */
+static XrXirSourceType signature_shown_type(const XrXirSourceView *view,
+    const XrXirSourceDeclaration *declaration,XrXirSourceType type,uint32_t flags) {
+    if((flags&XR_XIR_SOURCE_CALL_VARIADIC)&&(declaration->flags&XR_XIR_SOURCE_DECL_REST))
+        type.type=xr_xir_array_element(view->types,type.type);
+    return type;
+}
 static XrXirStatus signature_parameters(const XlspSourceSnapshot *s,const XrXirSourceView *view,
     const XrXirSourceDeclaration *declaration,const XrXirSourceSyntaxView *syntax,
     const XrXirSourceCallSignature *call,XlspSourceSignature *result) {
@@ -130,7 +138,8 @@ static XrXirStatus signature_parameters(const XlspSourceSnapshot *s,const XrXirS
             if(flags&XR_XIR_SOURCE_CALL_VARIADIC)hover_text(&builder,"...");
             hover_text(&builder,name);if(flags&XR_XIR_SOURCE_CALL_OPTIONAL)hover_text(&builder,"?");
             hover_text(&builder,": ");hover_mode(&builder,declaration->parameter_modes[p]);
-            hover_type_named(&builder,view,call->parameters[p],call->type_parameters,call->type_parameter_count,call->type_parameter_owner);
+            hover_type_named(&builder,view,signature_shown_type(view,declaration,call->parameters[p],flags),
+                call->type_parameters,call->type_parameter_count,call->type_parameter_owner);
             if(builder.status!=XR_XIR_OK){xr_compile_resources_free(builder.text);return builder.status;}
             result->parameters[result->parameter_count++]=(XlspSourceHover){builder.text,builder.length};
             if(flags&XR_XIR_SOURCE_CALL_VARIADIC) {
@@ -153,7 +162,7 @@ static XrXirStatus signature_parameters(const XlspSourceSnapshot *s,const XrXirS
         bool receiver=index<call->receiver_count;
         if(!receiver&&syntax->declarations[i].role==XR_XIR_SOURCE_SYNTAX_RECEIVER)return XR_XIR_BAD_STRUCTURE;
         uint32_t flags=call->parameter_flags?call->parameter_flags[index]:0;
-        XrXirSourceType shown=call->parameters[index++];
+        XrXirSourceType shown=signature_shown_type(view,declaration,call->parameters[index++],flags);
         if(receiver)continue;
         if(syntax->declarations[i].role==XR_XIR_SOURCE_SYNTAX_UNRESOLVED)return XR_XIR_UNSUPPORTED;
         uint32_t mode=0;status=signature_parameter_mode(syntax,parameter,&mode);

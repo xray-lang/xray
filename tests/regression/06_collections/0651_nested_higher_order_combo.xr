@@ -174,11 +174,11 @@ fn test_reduce_build_nested_map() {
         var items = next.get(e.group)
         if (items == null) {
             items = []
-            next.set(e.group, items!)
+            next.set(e.group, copy items!)
         }
         items!.push(e.item)
         return next
-    }, seed)
+    }, move seed)
     expectEqual(len(grouped.get("fruit")!), 2)
     expectEqual(len(grouped.get("veg")!), 2)
     expectEqual(grouped.get("fruit")![0], "apple")

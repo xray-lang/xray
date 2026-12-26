@@ -335,12 +335,13 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
     XrtValueKind kind = row->kind;
     bool json = xrt_value_image_json_scalar_shape(image, element - 1);
     bool aggregate = xrt_value_kind_has_fields(kind) || xrt_value_image_nested_array_element(image, element - 1) ||
-        (kind == XRT_VALUE_SUM && !json) || kind == XRT_VALUE_NULLABLE || xrt_value_image_function(row);
+        (kind == XRT_VALUE_SUM && !json) || kind == XRT_VALUE_NULLABLE || kind == XRT_VALUE_FIXED_INT ||
+        xrt_value_image_function(row);
     bool table = xrt_value_kind_is_map_or_set(kind);
-    bool nested = xrt_value_image_nested_array_element(image, element - 1);
-    if ((setting && ((!json && !nested && !table && !xrt_value_image_array_row_set(image, element - 1)) ||
+    bool nested = xrt_value_image_nested_array_element(image, element - 1), handle = xrt_value_kind_is_handle(kind);
+    if ((setting && ((!json && !nested && !table && !handle && !xrt_value_image_array_row_set(image, element - 1)) ||
         !rbc_value_scalar(code, function, args[1], XR_RBC_BITS))) ||
-        (!setting && !json && kind != XRT_VALUE_CLASS && !aggregate && !table)) return false;
+        (!setting && !json && kind != XRT_VALUE_CLASS && !aggregate && !table && !handle)) return false;
     if (aggregate && xrt_value_image_type_owner_free(row))
         return rbc_value_inline_operand(module, code, function, args[item_arg], element, false);
     /* A subclass reference already has the array's static element type here.
@@ -401,7 +402,7 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
             return true;
         }
         if (a.index==XR_LIR_ARRAY_OP_TASK_ALL_I64)
-            return kind==XRT_VALUE_ARRAY_TASK_I64 && a.count==1 && rbc_value_scalar(code,function,a.result,XR_RBC_TASK_ARRAY_I64);
+            return kind==XRT_VALUE_ARRAY_TASK_I64 && a.count==1 && rbc_value_scalar(code,function,a.result,XR_RBC_TASK_ARRAY);
         if (a.index==XR_LIR_ARRAY_OP_TASK_FIRST)
             return a.count==1 && rbc_value_scalar(code,function,a.result,task);
         if (a.index==XR_LIR_ARRAY_OP_LEN) return a.count==1 && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);

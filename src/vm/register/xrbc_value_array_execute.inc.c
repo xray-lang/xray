@@ -210,7 +210,7 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
     }
     if (status != XRT_MANAGED_OK) return status;
     const bool aggregate = xrt_value_kind_has_fields(row->kind) || row->kind == XRT_VALUE_SUM ||
-        row->kind == XRT_VALUE_NULLABLE || row->kind == XRT_VALUE_FUNCTION;
+        row->kind == XRT_VALUE_NULLABLE || row->kind == XRT_VALUE_FIXED_INT || row->kind == XRT_VALUE_FUNCTION;
     if (setting && aggregate) {
         if (row->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
         status = rbc_value_inline_pack(module, stack, activation, args[2], element, activation->snapshots);
@@ -219,7 +219,7 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
         if (status == XRT_MANAGED_BOUNDS) xrt_fatal_place_index(&binding, source, index);
         return status;
     }
-    if (!setting && (aggregate || xrt_value_kind_is_map_or_set(row->kind) ||
+    if (!setting && (aggregate || xrt_value_kind_is_map_or_set(row->kind) || xrt_value_kind_is_handle(row->kind) ||
         xrt_value_image_nested_array_element(activation->image, element - 1))) {
         if (row->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
         status = rbc_value_inline_pack(module, stack, activation, args[1], element, activation->snapshots);

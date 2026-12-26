@@ -1,14 +1,14 @@
 {
   "generics-basic": {
     "fence": "xray @id=generics-basic @check",
-    "code": "// 泛型函数\nfn identity<T>(x: move T) -> T {\n    return x\n}\n\nvar a = identity<i64>(42)\nvar b = identity(\"hello\")               // 推断 T=string\n\n// 泛型类\nclass Box<T> {\n    value: T\n    init(v: move T) { this.value = v }\n    get() -> T { return this.value }\n}\n\nvar b1 = Box<i64>(42)\nvar b2 = Box<string>(\"hi\")\n\n// 多参数泛型\nclass Pair<K, V> {\n    key: K\n    value: V\n    init(k: move K, v: move V) {\n        this.key = k; this.value = v\n    }\n}\n\n// 泛型接口\ninterface Comparable<T> {\n    compareTo(other: T) -> i64\n}\n\n// 泛型 type alias：透明语法替换，不产生新类型\ntype PairAlias<T> = (T, T)",
+    "code": "// 泛型函数\nfn identity<T>(x: move T) -> T {\n    return x\n}\n\nvar a = identity<i64>(42)\nvar b = identity(\"hello\")               // 推断 T=string\n\n// 泛型类\nclass Box<T> {\n    value: T\n    init(v: move T) { this.value = move v }\n    get() -> T where T: Copyable { return copy this.value }\n}\n\nvar b1 = Box<i64>(42)\nvar b2 = Box<string>(\"hi\")\n\n// 多参数泛型\nclass Pair<K, V> {\n    key: K\n    value: V\n    init(k: move K, v: move V) {\n        this.key = move k; this.value = move v\n    }\n}\n\n// 泛型接口\ninterface Comparable<T> {\n    compareTo(other: T) -> i64\n}\n\n// 泛型 type alias：透明语法替换，不产生新类型\ntype PairAlias<T> = (T, T)",
     "trivia": {
       "en": {
         "0": "// Generic function\n",
         "34": "               // T inferred as string\n\n// Generic class\n",
-        "89": "\n\n// Multi-parameter generic\n",
-        "129": "\n\n// Generic interface\n",
-        "144": "\n\n// Generic type alias: transparent syntax substitution, not a new type\n"
+        "95": "\n\n// Multi-parameter generic\n",
+        "137": "\n\n// Generic interface\n",
+        "152": "\n\n// Generic type alias: transparent syntax substitution, not a new type\n"
       }
     }
   },
@@ -20,6 +20,27 @@
         "0": "// Single constraint\n",
         "23": "\n\n// Multiple constraints (intersection) — T must satisfy Comparable, Hashable, and Stringable\n",
         "46": "\n\n// Multiple type parameters, each independently constrained\n"
+      }
+    }
+  },
+  "generics-copyable": {
+    "fence": "xray @id=generics-copyable @run",
+    "code": "struct Slot<T> {\n    value: T\n    // 只移动，不需要约束\n    ref replace(next: move T) -> T { return exchange(ref this.value, move next) }\n    // 这个方法要第二份，约束写在方法上\n    peek() -> T where T: Copyable { return copy this.value }\n}\n\n// 签名里的 Array<T> 已经承诺 T 可复制\nfn doubled<T>(xs: Array<T>) -> Array<T> {\n    var all: Array<T> = []\n    for (x in xs) {\n        all.push(copy x)\n        all.push(copy x)\n    }\n    return all\n}\n\nfn twice<T: Copyable>(x: T) -> (T, T) { return (copy x, copy x) }\n\nvar slot = Slot<string>{value: \"a\"}\nprint(slot.replace(\"b\"))\nprint(slot.peek())\nprint(doubled([1, 2]), twice(3))",
+    "output": "a\nb\n[1, 1, 2, 2] (3, 3)\n",
+    "trivia": {
+      "en": {
+        "9": "\n    // only moves, so no constraint\n    ",
+        "32": "\n    // this method takes a second value and asks for it here\n    ",
+        "49": "\n\n// Array<T> in the signature promises that T is copyable\n"
+      }
+    }
+  },
+  "generics-copyable-missing": {
+    "fence": "xray @id=generics-copyable-missing @error=E0358",
+    "code": "fn twice<T>(x: T) -> (T, T) {\n    return (copy x, copy x)     // error: T 没有声明 Copyable\n}\n\nprint(twice(1))",
+    "trivia": {
+      "en": {
+        "25": "     // error: nothing says that T is Copyable\n"
       }
     }
   },
@@ -68,6 +89,6 @@
   },
   "generics-type-identity": {
     "fence": "xray @id=generics-type-identity",
-    "code": "class Container<T> {\n    items: Array<T>\n}\nvar c = Container<i64>()\nprint(c is Container<i64>)     // true\nprint(typeName(c))             // \"Container<i64>\" when type names are enabled"
+    "code": "class Container<T: Copyable> {\n    items: Array<T>\n}\nvar c = Container<i64>()\nprint(c is Container<i64>)     // true\nprint(typeName(c))             // \"Container<i64>\" when type names are enabled"
   }
 }

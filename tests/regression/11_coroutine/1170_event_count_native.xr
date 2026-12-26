@@ -1,4 +1,4 @@
-import { Semaphore, CountdownLatch, EventCount, WorkQueue, ResultGroup } from sync
+import { Semaphore, CountdownLatch, EventCount } from sync
 @test
 fn test_event_count_epoch_wait_and_close() {
     const event = EventCount(0)

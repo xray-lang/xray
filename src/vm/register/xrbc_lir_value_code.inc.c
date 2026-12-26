@@ -106,6 +106,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
                 rbc_lir_aggregate_type(c->input, c->view.result)) return true;
             if (rbc_lir_owned_spawn(c, &instruction) ||
                 instruction.op == XR_LIR_CALL_NATIVE ||
+                instruction.op == XR_LIR_PART ||
                 instruction.op == XR_LIR_TASK_LOCAL_POP ||
                 instruction.op == XR_LIR_PARALLEL_LANES ||
                 rbc_lir_scalar_ref_call(c,&instruction)) return true;
@@ -145,7 +146,6 @@ static bool rbc_lir_value_code_prepare(RbcLirCompiler *c) {
     if (!code) return rbc_lir_fail(c,XR_RBC_COMPILE_OUT_OF_MEMORY,"cannot own typed bytecode description");
     c->value_code = code;
     code->homes = c->homes; code->value_count = c->view.value_count;
-    code->strict_utf8 = c->input->functions[c->function.id - 1].strict_utf8;
     if (c->view.error) {
         code->error_unit=c->view.result==XR_LIR_UNIT;
         if (!rbc_lir_error_row(c, c->view.error, &code->error_type)) return false;
@@ -322,6 +322,23 @@ static bool rbc_lir_value_invoke(RbcLirCompiler *c,const XrLirInstructionView *i
         !rbc_lir_jump(c,i->edges[0].target)) return false;
     return mark == SIZE_MAX || rbc_lir_dispatch_landing(c, mark, failure);
 }
+/* Decoding runs in this frame, so its one step leaves the String or the error
+ * where the selected edge reads it, and the window says which edge that is. */
+static bool rbc_lir_string_decode(RbcLirCompiler *c, const XrLirInstructionView *i) {
+    XrLirBlockView normal, failed;
+    xr_lir_block_view(c->input,(XrLirBlock){c->input,c->function.id,i->edges[0].target},&normal);
+    xr_lir_block_view(c->input,(XrLirBlock){c->input,c->function.id,i->edges[1].target},&failed);
+    bool forwards = i->edges[1].argument_count != 0;
+    XrRbcValueAccess decode = {.operation=XR_RBC_VALUE_STRING_DECODE, .source=i->operands[0],
+        .result=normal.parameters[0], .other=failed.parameters[0], .window=c->register_count - 1};
+    return rbc_lir_value_append(c, decode) &&
+        rbc_lir_emit(c, XR_RBC_EQI, decode.window, 0, 0, 0) &&
+        rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 1 + forwards) &&
+        (!forwards || rbc_lir_value_edge(c, i->edges[1], 2, xr_lir_edge_parameter_offset(i, 1), false)) &&
+        rbc_lir_jump(c, i->edges[1].target) &&
+        (!forwards || rbc_lir_value_edge(c, i->edges[0], 1, xr_lir_edge_parameter_offset(i, 0), false)) &&
+        rbc_lir_jump(c, i->edges[0].target);
+}
 /* A Thread handle is read without suspending. A String or Array result
  * reaches its home through the same value step as an awaited one. */
 static bool rbc_lir_thread(RbcLirCompiler *c, const XrLirInstructionView *i, uint32_t result) {
@@ -466,8 +483,9 @@ static bool rbc_lir_array_event_metadata(RbcLirCompiler *c,XrRbcValueAccess *acc
     bool set = access->index == XR_LIR_ARRAY_OP_SET && type->kind == XRT_VALUE_ARRAY_INLINE &&
         type->element && (xrt_value_image_json_scalar_shape(image, type->element - 1) ||
             xrt_value_image_nested_array_element(image, type->element - 1) ||
-            (type->element < binding->type &&
+            ((type->element < binding->type || xrt_value_image_recursive_array_pair(image, binding->type - 1)) &&
                 (xrt_value_kind_is_map_or_set(image->types[type->element - 1].kind) ||
+                xrt_value_kind_is_handle(image->types[type->element - 1].kind) ||
                 xrt_value_image_array_row_set(image, type->element - 1))));
     bool vacate = access->index == XR_LIR_ARRAY_OP_VACATE && type->kind == XRT_VALUE_ARRAY_INLINE;
     if (!push && !set && !vacate) return true;
@@ -614,12 +632,13 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             .index=(uint32_t)i->bits,.count=i->operand_count,.window=UINT32_MAX};
         if (!rbc_lir_value_arguments(c,i->operands,i->operand_count,&access.first)) return false;
         break;
-    case XR_LIR_SLICE_FORMAL_CLEANUP:
-        /* The common verifier ends only this independent formal loan. */
-        *handled=true; return true;
     case XR_LIR_SLICE_CLEANUP:
         if (!i->bits || i->bits>UINT32_MAX || !c->homes || !c->homes->values || i->bits>c->homes->value_count)
             return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Slice cleanup lost its resource target");
+        /* A formal's keeper is its caller's; only the loan ends here. */
+        if (c->homes->values[(uint32_t)i->bits].view_storage==XR_LIR_SLICE_STORAGE_BORROWED_FORMAL) {
+            *handled=true; return true;
+        }
         access=(XrRbcValueAccess){.operation=XR_RBC_VALUE_SLICE,.index=XR_LIR_SLICE_OP_CLEANUP,
             .window=rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_VIEW_END,(uint32_t)i->bits)};
         if (!access.window)
@@ -632,12 +651,12 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
                 event->view_workspace!=home->view_workspace ||
                 event->transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE ||
                 event->hold_transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE ||
-                (uint32_t)event->view_cleanup>XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED)
+                (uint32_t)event->view_cleanup>XR_LIR_SLICE_CLEANUP_EMPTY)
                 return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Slice cleanup disagrees with its common keeper event");
-            /* The verified common plan still ends the loan.
-             * Its private keeper cannot exist on this path, so emit no access
-             * instead of publishing a runtime flag that could skip a clear. */
-            if (event->view_cleanup==XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED) {
+            /* The verified common plan still ends the loan. Its private keeper
+             * holds nothing on any path to here, so emit no access instead of
+             * publishing a runtime flag that could skip a clear. */
+            if (event->view_cleanup==XR_LIR_SLICE_CLEANUP_EMPTY) {
                 *handled=true; return true;
             }
         }
@@ -678,7 +697,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         if (!rbc_lir_value_arguments(c, i->operands + 2, 1, &access.first)) return false;
         break;
     case XR_LIR_ATOMIC_FETCH_ADD: access.operation=XR_RBC_VALUE_ATOMIC_FETCH_ADD; access.index=(uint32_t)i->bits; break;
-    case XR_LIR_ATOMIC_FETCH_SUB: access.operation=XR_RBC_VALUE_ATOMIC_FETCH_SUB; access.index=(uint32_t)i->bits; break;
     case XR_LIR_ATOMIC_SWAP: access.operation=XR_RBC_VALUE_ATOMIC_SWAP; access.index=(uint32_t)i->bits; break;
     case XR_LIR_ATOMIC_NEW: access.operation=XR_RBC_VALUE_ATOMIC_NEW; break;
     case XR_LIR_GENERATOR_NEW:
@@ -697,7 +715,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access = (XrRbcValueAccess){.operation=fill ? XR_RBC_VALUE_PARALLEL_FILL : XR_RBC_VALUE_PARALLEL_RANGE,
             .result=i->result, .count=i->operand_count};
         if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
-        if (fill) access.index = rbc_lir_callable_event(c, XR_LIR_OWNERSHIP_ARRAY_OPERATION, i->operands[4]);
+        if (fill) access.index = rbc_lir_callable_event(c, XR_LIR_OWNERSHIP_ARRAY_OPERATION, i->operands[xr_lir_batch_callback(i->op) + 1]);
         XR_CHECK(!fill || access.index, "the ownership plan names the Array that a batch extends");
         break;
     }
@@ -770,7 +788,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         break;
     case XR_LIR_VALUE_RETAIN:
     case XR_LIR_MAP_RETAIN: case XR_LIR_ARRAY_RETAIN:
-    case XR_LIR_STRING_RETAIN: access.operation = XR_RBC_VALUE_COPY; break;
+    case XR_LIR_STRING_RETAIN:
+        access.operation = XR_RBC_VALUE_COPY;
+        access.index = xr_lir_internal_separates(i);
+        break;
     case XR_LIR_PARAMETER_ADOPT: access.operation = XR_RBC_VALUE_PARAMETER_ADOPT; break;
     case XR_LIR_CLASS_ADOPT:
         /* Retaining retag into the union's nominal class row. */
@@ -928,9 +949,14 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         break;
     }
     case XR_LIR_FIXED_ARRAY_GET: case XR_LIR_FIXED_ARRAY_UPDATE:
-        if (!xr_lir_inline_ref_payload(c->input,rbc_lir_value_type(c,access.source))) return true;
+        if (!xr_lir_inline_ref_payload(c->input,rbc_lir_value_type(c,access.source)) &&
+            !rbc_lir_borrowed_field(c,access.source)) return true;
         access.operation=i->op==XR_LIR_FIXED_ARRAY_GET ? XR_RBC_VALUE_FIXED_GET : XR_RBC_VALUE_FIXED_SET;
         if (i->op==XR_LIR_FIXED_ARRAY_UPDATE) access.window=i->operands[2];
+        break;
+    case XR_LIR_PART:
+        access.operation=i->operand_count==2 ? XR_RBC_VALUE_PART_ITEM : i->bits ? XR_RBC_VALUE_PART_FIELD : XR_RBC_VALUE_PART_WHOLE;
+        access.index=i->bits ? (uint32_t)i->bits-1 : 0;
         break;
     case XR_LIR_CALL_INTRINSIC: {
         uint32_t string_role=xr_lir_string_role(c->input,i);
@@ -1100,6 +1126,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT:
         *handled=true;
         return rbc_lir_value_invoke(c,i);
+    case XR_LIR_STRING_DECODE:
+        *handled = true;
+        return rbc_lir_string_decode(c, i);
     case XR_LIR_RETURN_ERROR:
         c->invoke_edges=true;
         access.operation=XR_RBC_VALUE_RETURN_ERROR;

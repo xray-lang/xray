@@ -1,0 +1,37 @@
+// Tasks share an object that nothing can change. A field may be a nullable
+// value, with and without a value in it.
+final class Rate implements Sendable {
+    const limit: f64?
+    init(limit: f64?) { this.limit = limit }
+}
+final class Settings implements Sendable {
+    const name: string?
+    const port: i64?
+    const secure: bool?
+    const hosts: Array<string>?
+    const weights: Map<string, i64>?
+    const rate: Rate?
+    init(full: bool) {
+        this.name = full ? "edge" : null
+        this.port = full ? 8080 : null
+        this.secure = full ? true : null
+        this.hosts = full ? ["a", "b"] : null
+        this.weights = full ? { "a": 3 } : null
+        this.rate = full ? Rate(0.5) : null
+    }
+}
+
+fn describe(settings: Settings, id: i64) -> string {
+    var hosts = settings.hosts ?? []
+    hosts.push("task ${id}")
+    const weight = settings.weights == null ? null : settings.weights!.get("a")
+    const limit = settings.rate == null ? null : settings.rate!.limit
+    return "${settings.name ?? "none"} ${settings.port ?? id} ${settings.secure ?? false} ${len(hosts)} ${weight ?? -1} ${limit ?? -1.0}"
+}
+
+const FULL = Settings(true)
+const EMPTY = Settings(false)
+var tasks: Array<Task<string>> = []
+for (id in 0..8) { tasks.push(go describe(id % 2 == 0 ? FULL : EMPTY, id)) }
+for (task in tasks) { print(await task) }
+print(len(FULL.hosts!), EMPTY.hosts == null)

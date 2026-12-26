@@ -39,13 +39,15 @@ typedef struct AssignmentNode {
     uint32_t symbol_id; /* resolved target variable ID; 0 = unresolved */
 } AssignmentNode;
 
-// Compound assignment node
+// Compound assignment node: `name op= value`, `object.name op= value` or
+// `object[index] op= value`, which has no name.
 typedef struct CompoundAssignmentNode {
     char *name;
     XrNameSpan name_span;
     XrTokenType op;
     AstNode *value;
     AstNode *object;
+    AstNode *index;
     uint32_t symbol_id; /* resolved target variable ID; 0 = unresolved */
 } CompoundAssignmentNode;
 

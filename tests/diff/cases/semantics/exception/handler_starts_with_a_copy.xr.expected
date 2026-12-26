@@ -1,0 +1,12 @@
+0
+0
+
+0
+0
+de
+bc! one [1, 1]
+cleanup de
+inner de
+bc! two bc
+cleanup de
+outer de

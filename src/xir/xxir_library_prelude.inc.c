@@ -77,72 +77,62 @@ static const XrXirInstruction library_range_count_ops[]={
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},0,{0}},
     {XR_XIR_CONST_INT,XR_XIR_I64,{0,0},{0,0},0,{0}},
     {XR_XIR_LT_INT,XR_XIR_BOOL,{11,12},{0,0},0,{0}},
-    {XR_XIR_LOCAL_NEW,XR_XIR_BOOL,{13,0},{0,0},0,{0}},
-    {XR_XIR_BRANCH,XR_XIR_UNIT,{13,0},{4,5},0,{0}},
+    {XR_XIR_BRANCH,XR_XIR_UNIT,{13,0},{4,9},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},1,{0}},
     {XR_XIR_CONST_INT,XR_XIR_I64,{0,0},{0,0},0,{0}},
-    {XR_XIR_GE_INT,XR_XIR_BOOL,{16,17},{0,0},0,{0}},
-    {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{14,18},{0,0},0,{0}},
-    {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{5,0},0,{0}},
-    {XR_XIR_PLACE_READ,XR_XIR_BOOL,{14,0},{0,0},0,{0}},
-    {XR_XIR_BRANCH,XR_XIR_UNIT,{21,0},{6,10},0,{0}},
+    {XR_XIR_GE_INT,XR_XIR_BOOL,{15,16},{0,0},0,{0}},
+    {XR_XIR_BRANCH,XR_XIR_UNIT,{17,0},{5,9},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},0,{0}},
     {XR_XIR_CONST_INT,XR_XIR_I64,{0,0},{0,0},1,{0}},
-    {XR_XIR_ADD_INT,XR_XIR_I64,{23,24},{0,0},XR_XIR_WRITTEN_OPERATOR,{0}},
+    {XR_XIR_ADD_INT,XR_XIR_I64,{19,20},{0,0},XR_XIR_WRITTEN_OPERATOR,{0}},
     {XR_XIR_CONST_INT,XR_XIR_I64,{0,0},{0,0},0,{0}},
-    {XR_XIR_SUB_INT,XR_XIR_I64,{26,25},{0,0},XR_XIR_WRITTEN_NEGATION,{0}},
+    {XR_XIR_SUB_INT,XR_XIR_I64,{22,21},{0,0},XR_XIR_WRITTEN_NEGATION,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},1,{0}},
-    {XR_XIR_SUB_INT,XR_XIR_I64,{8,27},{0,0},XR_XIR_WRITTEN_OPERATOR,{0}},
-    {XR_XIR_GE_INT,XR_XIR_BOOL,{28,29},{0,0},0,{0}},
-    {XR_XIR_BRANCH,XR_XIR_UNIT,{30,0},{7,8},0,{0}},
+    {XR_XIR_SUB_INT,XR_XIR_I64,{8,23},{0,0},XR_XIR_WRITTEN_OPERATOR,{0}},
+    {XR_XIR_GE_INT,XR_XIR_BOOL,{24,25},{0,0},0,{0}},
+    {XR_XIR_BRANCH,XR_XIR_UNIT,{26,0},{6,7},0,{0}},
     {XR_XIR_RETURN,XR_XIR_UNIT,{8,0},{0,0},0,{0}},
-    {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{9,0},0,{0}},
+    {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{8,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},1,{0}},
-    {XR_XIR_ADD_INT,XR_XIR_I64,{34,27},{0,0},XR_XIR_WRITTEN_OPERATOR,{0}},
+    {XR_XIR_ADD_INT,XR_XIR_I64,{30,23},{0,0},XR_XIR_WRITTEN_OPERATOR,{0}},
     {XR_XIR_CONST_INT,XR_XIR_I64,{0,0},{0,0},1,{0}},
-    {XR_XIR_ADD_INT,XR_XIR_I64,{35,36},{0,0},XR_XIR_WRITTEN_OPERATOR,{0}},
-    {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{10,37},{0,0},0,{0}},
-    {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{11,0},0,{0}},
+    {XR_XIR_ADD_INT,XR_XIR_I64,{31,32},{0,0},XR_XIR_WRITTEN_OPERATOR,{0}},
+    {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{10,33},{0,0},0,{0}},
+    {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{10,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},1,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},0,{0}},
-    {XR_XIR_SUB_INT,XR_XIR_I64,{40,41},{0,0},XR_XIR_WRITTEN_OPERATOR,{0}},
-    {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{10,42},{0,0},0,{0}},
-    {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{11,0},0,{0}},
+    {XR_XIR_SUB_INT,XR_XIR_I64,{36,37},{0,0},XR_XIR_WRITTEN_OPERATOR,{0}},
+    {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{10,38},{0,0},0,{0}},
+    {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{10,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_BOOL,{0,0},{0,0},3,{0}},
-    {XR_XIR_LOCAL_NEW,XR_XIR_BOOL,{45,0},{0,0},0,{0}},
-    {XR_XIR_BRANCH,XR_XIR_UNIT,{45,0},{12,13},0,{0}},
+    {XR_XIR_BRANCH,XR_XIR_UNIT,{41,0},{11,13},0,{0}},
     {XR_XIR_PLACE_READ,XR_XIR_I64,{10,0},{0,0},0,{0}},
-    {XR_XIR_LT_INT,XR_XIR_BOOL,{48,8},{0,0},0,{0}},
-    {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{46,49},{0,0},0,{0}},
-    {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{13,0},0,{0}},
-    {XR_XIR_PLACE_READ,XR_XIR_BOOL,{46,0},{0,0},0,{0}},
-    {XR_XIR_BRANCH,XR_XIR_UNIT,{52,0},{14,15},0,{0}},
+    {XR_XIR_LT_INT,XR_XIR_BOOL,{43,8},{0,0},0,{0}},
+    {XR_XIR_BRANCH,XR_XIR_UNIT,{44,0},{12,13},0,{0}},
     {XR_XIR_PLACE_READ,XR_XIR_I64,{10,0},{0,0},0,{0}},
     {XR_XIR_CONST_INT,XR_XIR_I64,{0,0},{0,0},1,{0}},
-    {XR_XIR_ADD_INT,XR_XIR_I64,{54,55},{0,0},XR_XIR_WRITTEN_OPERATOR,{0}},
-    {XR_XIR_RETURN,XR_XIR_UNIT,{56,0},{0,0},0,{0}},
-    {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{16,0},0,{0}},
+    {XR_XIR_ADD_INT,XR_XIR_I64,{46,47},{0,0},XR_XIR_WRITTEN_OPERATOR,{0}},
+    {XR_XIR_RETURN,XR_XIR_UNIT,{48,0},{0,0},0,{0}},
+    {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{14,0},0,{0}},
     {XR_XIR_PLACE_READ,XR_XIR_I64,{10,0},{0,0},0,{0}},
-    {XR_XIR_RETURN,XR_XIR_UNIT,{59,0},{0,0},0,{0}},
+    {XR_XIR_RETURN,XR_XIR_UNIT,{51,0},{0,0},0,{0}},
 };
 static const XrXirBlock library_range_count_blocks[]={
     {.count=4},
     {.first=4,.count=2},
     {.first=6,.count=1},
-    {.first=7,.count=8},
-    {.first=15,.count=5},
-    {.first=20,.count=2},
-    {.first=22,.count=9},
-    {.first=31,.count=1},
-    {.first=32,.count=1},
-    {.first=33,.count=6},
-    {.first=39,.count=5},
-    {.first=44,.count=3},
-    {.first=47,.count=4},
-    {.first=51,.count=2},
-    {.first=53,.count=4},
-    {.first=57,.count=1},
-    {.first=58,.count=2},
+    {.first=7,.count=7},
+    {.first=14,.count=4},
+    {.first=18,.count=9},
+    {.first=27,.count=1},
+    {.first=28,.count=1},
+    {.first=29,.count=6},
+    {.first=35,.count=5},
+    {.first=40,.count=2},
+    {.first=42,.count=3},
+    {.first=45,.count=4},
+    {.first=49,.count=1},
+    {.first=50,.count=2},
 };
 
 static const XrXirInstruction library_range_contains_ops[]={
@@ -189,33 +179,28 @@ static const XrXirInstruction library_range_array_ops[]={
     {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{4,14},{0,0},0,{0}},
     {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{1,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_BOOL,{0,0},{0,0},3,{0}},
-    {XR_XIR_LOCAL_NEW,XR_XIR_BOOL,{17,0},{0,0},0,{0}},
-    {XR_XIR_BRANCH,XR_XIR_UNIT,{17,0},{4,5},0,{0}},
+    {XR_XIR_BRANCH,XR_XIR_UNIT,{17,0},{4,6},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},1,{0}},
-    {XR_XIR_LE_INT,XR_XIR_BOOL,{20,21},{0,0},0,{0}},
-    {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{18,22},{0,0},0,{0}},
-    {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{5,0},0,{0}},
-    {XR_XIR_PLACE_READ,XR_XIR_BOOL,{18,0},{0,0},0,{0}},
-    {XR_XIR_BRANCH,XR_XIR_UNIT,{25,0},{6,7},0,{0}},
+    {XR_XIR_LE_INT,XR_XIR_BOOL,{19,20},{0,0},0,{0}},
+    {XR_XIR_BRANCH,XR_XIR_UNIT,{21,0},{5,6},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},1,{0}},
-    {XR_XIR_ARRAY_PUSH,XR_XIR_UNIT,{2,27},{0,0},0,{0}},
-    {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{8,0},0,{0}},
-    {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{8,0},0,{0}},
+    {XR_XIR_ARRAY_PUSH,XR_XIR_UNIT,{2,23},{0,0},0,{0}},
+    {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{7,0},0,{0}},
+    {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{7,0},0,{0}},
     {XR_XIR_PLACE_READ,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
     {XR_XIR_RELEASE,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
-    {XR_XIR_RETURN,XR_XIR_UNIT,{31,0},{0,0},0,{0}},
+    {XR_XIR_RETURN,XR_XIR_UNIT,{27,0},{0,0},0,{0}},
 };
 static const XrXirBlock library_range_array_blocks[]={
     {.count=5},
     {.first=5,.count=4},
     {.first=9,.count=7},
-    {.first=16,.count=3},
-    {.first=19,.count=5},
-    {.first=24,.count=2},
+    {.first=16,.count=2},
+    {.first=18,.count=4},
+    {.first=22,.count=3},
+    {.first=25,.count=1},
     {.first=26,.count=3},
-    {.first=29,.count=1},
-    {.first=30,.count=3},
 };
 static const XrXirInstruction library_range_string_ops[]={
     {XR_XIR_CLASS_GET,XR_XIR_BOOL,{0,0},{0,0},3,{0}},
@@ -254,24 +239,25 @@ static const XrXirBlock library_range_string_blocks[]={
 static const XrXirInstruction library_task_local_init_ops[]={
     {XR_XIR_LOCAL_NEW,XR_XIR_TYPE_PARAMETER_BASE,{0,0},{0,0},0,{0}},
     {XR_XIR_LOCAL_UNINIT,XR_XIR_TYPE_PARAMETER_BASE,{0,0},{0,0},1,{0}},
-    {XR_XIR_PLACE_READ,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
+    {XR_XIR_PLACE_TAKE,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
     {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{2,3},{0,0},0,{0}},
     {XR_XIR_RELEASE,XR_XIR_UNIT,{3,0},{0,0},0,{0}},
     {XR_XIR_PLACE_READ,XR_XIR_TYPE_PARAMETER_BASE,{2,0},{0,0},0,{0}},
     {XR_XIR_RELEASE,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
     {XR_XIR_CLASS_NEW,XR_XIR_UNIT,{0,1},{0,0},0,{0}},
     {XR_XIR_RELEASE,XR_XIR_UNIT,{6,0},{0,0},0,{0}},
-    {XR_XIR_RELEASE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
     {XR_XIR_RETURN,XR_XIR_UNIT,{8,0},{0,0},0,{0}},
 };
-static const XrXirBlock library_task_local_init_blocks[]={{.count=11}};
+static const XrXirBlock library_task_local_init_blocks[]={{.count=10}};
 static const XrXirInstruction library_task_local_get_ops[]={
     {XR_XIR_TASK_LOCAL_LOOKUP,XR_XIR_UNIT,{0,0},{0,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
+    {XR_XIR_COPY,XR_XIR_TYPE_PARAMETER_BASE,{2,0},{0,0},XR_XIR_COPY_SEPARATE,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
     {XR_XIR_RELEASE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
-    {XR_XIR_RETURN,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
+    {XR_XIR_RETURN,XR_XIR_UNIT,{3,0},{0,0},0,{0}},
 };
-static const XrXirBlock library_task_local_get_blocks[]={{.count=4}};
+static const XrXirBlock library_task_local_get_blocks[]={{.count=6}};
 static XrXirStatus library_prelude_body(const XrXirFunction *body,XrXirType owner,const XrXirInstruction *expected,uint32_t count,
     const XrXirBlock *blocks,uint32_t block_count,uint32_t first_operand,uint32_t operand_count) {
     if(body->instruction_count!=count || !body->instructions || body->block_count!=block_count ||
@@ -315,7 +301,7 @@ static XrXirStatus library_range_array_body(
         xr_xir_array_element(module->types, body->result) != XR_XIR_I64) return XR_XIR_BAD_STRUCTURE;
     memcpy(expected, library_range_array_ops, sizeof(expected));
     /* Packet type ordinals are local to the graph even for these fixed types. */
-    expected[0].type = expected[1].type = expected[30].type = body->result;
+    expected[0].type = expected[1].type = expected[26].type = body->result;
     return library_prelude_body(body, owner, expected, sizeof(expected) / sizeof(*expected),
         library_range_array_blocks, sizeof(library_range_array_blocks) / sizeof(*library_range_array_blocks), 0, 0);
 }
@@ -447,7 +433,7 @@ static XrXirStatus library_task_local_record(const XrXirNominalDeclaration *reco
     if(record->kind!=XR_XIR_NOMINAL_CLASS || record->exported!=1 || record->native.native_id ||
         record->flags!=(XR_XIR_NOMINAL_FINAL|XR_XIR_NOMINAL_SENDABLE) || record->parent ||
         record->parameter_count!=1 || !record->constraints ||
-        record->constraints[0].markers!=XR_XIR_CONSTRAINT_SENDABLE || record->constraints[0].interface_count ||
+        record->constraints[0].markers!=(XR_XIR_CONSTRAINT_SENDABLE|XR_XIR_CONSTRAINT_COPYABLE) || record->constraints[0].interface_count ||
         record->variant_count || record->field_count!=1 || !record->fields ||
         record->fields[0].type!=XR_XIR_TYPE_PARAMETER_BASE || record->fields[0].flags!=XR_XIR_FIELD_PRIVATE)
         return XR_XIR_BAD_STRUCTURE;
@@ -462,7 +448,7 @@ static XrXirStatus library_task_local_method(const XrXirModule *module,uint32_t 
     const XrXirGeneric *generic=&module->generics[function];
     if(generic->parameter_count!=1 || !generic->constraints || generic->argument_count ||
         xr_xir_binder_kind(generic,0)!=XR_XIR_BINDER_TYPE ||
-        generic->constraints[0].markers!=XR_XIR_CONSTRAINT_SENDABLE || generic->constraints[0].interface_count)
+        generic->constraints[0].markers!=(XR_XIR_CONSTRAINT_SENDABLE|XR_XIR_CONSTRAINT_COPYABLE) || generic->constraints[0].interface_count)
         return XR_XIR_BAD_STRUCTURE;
     bool init=id->method_kind==XR_XIR_CONSTRUCTOR,named=false;
     uint32_t role=init?1u:2u;

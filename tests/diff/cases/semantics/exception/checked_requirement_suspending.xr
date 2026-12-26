@@ -1,0 +1,50 @@
+/* The error of the interface is one of its type arguments, and an implementation waits. */
+
+import time
+enum Low { Dry }
+struct High { level: i64 }
+interface Pump<T, E: Error> {
+    draw(limit: i64) throws(E) -> T
+}
+class Well implements Pump<i64, Low> {
+    left: i64
+    init(left: i64) { this.left = left }
+    draw(limit: i64) throws(Low) -> i64 {
+        if (this.left < limit) { throw Low.Dry }
+        this.left = this.left - limit
+        return limit
+    }
+}
+class Slow implements Pump<string, Low> {
+    init() {}
+    draw(limit: i64) throws(Low) -> string {
+        time.sleep(1)
+        if (limit > 2) { throw Low.Dry }
+        return "slow ${limit}"
+    }
+}
+fn twice<T: Copyable, E: Error, P: Pump<T, E>>(pump: P, limit: i64) throws(E) -> Array<T> {
+    const first = pump.draw(limit)
+    const second = pump.draw(limit)
+    return [move first, move second]
+}
+fn guarded<T: Copyable, E: Error, P: Pump<T, E>>(pump: P, limit: i64) -> i64 {
+    try {
+        return len(twice<T, E, P>(pump, limit))
+    } catch (e) { return -1 }
+}
+fn within<T, P: Pump<T, Low>>(pump: P, limit: i64) -> string {
+    try {
+        const _got = pump.draw(limit)
+        return "drawn"
+    } catch (e: Low) {
+        match (e) { Low.Dry => { return "dry" } }
+    }
+}
+print(guarded<i64, Low, Well>(Well(5), 2), guarded<i64, Low, Well>(Well(3), 2))
+print(guarded<string, Low, Slow>(Slow(), 2), guarded<string, Low, Slow>(Slow(), 3))
+print(within<i64, Well>(Well(1), 1), within<i64, Well>(Well(0), 1))
+print(within<string, Slow>(Slow(), 1), within<string, Slow>(Slow(), 3))
+fn later() -> string { return within<string, Slow>(Slow(), 3) }
+const task = go later()
+print(await task)

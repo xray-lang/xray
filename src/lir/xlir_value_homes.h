@@ -27,9 +27,10 @@ typedef struct XrLirValueHome {
     size_t first_bytes, byte_count;
     /* A function value that the frame only reads keeps the type id of its
      * signature plan without an owner slot: a formal, or a frame closure whose
-     * offset still names its own bytes. borrow_source names the sum whose
-     * payload this value reads in place. environment_type names the same-image
-     * environment that a heap constructor fills. */
+     * offset still names its own bytes. borrow_source names the value
+     * that this one, a payload or a part of it, is read in place from.
+     * environment_type names the same-image environment that a heap
+     * constructor fills. */
     uint32_t borrow_source, environment_type;
     /* One-based existing workspace ordinal, zero for an unowned formal or a
      * non-View. The natural value's owner_count remains zero and first_owner
@@ -284,11 +285,12 @@ static inline bool xr_lir_home_moves(const XrLirValueHomes *homes, const XrLirIn
  * on every exit. The result has the formal's type. Such a formal never
  * needs a home of its own: the caller places the argument in its result
  * landing and the body works there, so the call neither moves the owner in
- * nor moves the result back. Returns the one-based formal ordinal, zero for
- * none. When members is given it has value_count + 1 entries and receives
- * every SSA member of that chain, the Map Cell included and the formal
- * itself excluded. Both the callee's homes and every caller use this one
- * predicate. */
+ * nor moves the result back. A function that waits has none: what it owns
+ * has to be in its own frame meanwhile. Returns the one-based formal
+ * ordinal, zero for none. When members is given it has value_count + 1
+ * entries and receives every SSA member of that chain, the Map Cell included
+ * and the formal itself excluded. Both the callee's homes and every caller
+ * use this one predicate. */
 XR_FUNC uint32_t xr_lir_landing_formal(const XrLirModule *, uint32_t function, bool *members);
 
 typedef struct XrLirValueHomesRequest {

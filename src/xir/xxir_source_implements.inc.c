@@ -163,12 +163,17 @@ done:
 }
 /* fn(P...) -> R as the language spells a callable type; a unit result is left out. */
 static void source_signature_text(SourceContext *ctx, XrValueFormatSink sink,
-    const XrXirCallableParameter *parameters, uint32_t count, XrXirType result) {
+    const XrXirCallableParameter *parameters, uint32_t count, XrXirType result, bool rest) {
     source_obligation_text(sink, "fn(");
     for (uint32_t p = 0; p < count; ++p) {
         if (p) source_obligation_text(sink, ", ");
         if (parameters[p].mode == XR_PARAM_MOVE) source_obligation_text(sink, "move ");
-        if (!source_type_text(ctx, sink, parameters[p].type, 0, true)) source_obligation_text(sink, "?");
+        XrXirType type = parameters[p].type;
+        if (rest && p + 1 == count) {
+            source_obligation_text(sink, "...");
+            type = xr_xir_array_element(&ctx->types, type);
+        }
+        if (!source_type_text(ctx, sink, type, 0, true)) source_obligation_text(sink, "?");
     }
     source_obligation_text(sink, ")");
     if (result == XR_XIR_UNIT) return;
@@ -210,7 +215,7 @@ static bool source_witness_message(SourceContext *ctx, const XrXirImplementation
         snprintf(head, sizeof(head), "does not match signature required by interface '%.*s': expected '",
             (int) interface->name.length, (const char *) interface->name.bytes);
         source_obligation_text(sink, head);
-        source_signature_text(ctx, sink, signature->parameters, signature->parameter_count, signature->result);
+        source_signature_text(ctx, sink, signature->parameters, signature->parameter_count, signature->result, false);
         source_obligation_text(sink, "', found '");
         uint32_t found = f->parameter_count - 1;
         XrXirCallableParameter *actual = found ? source_alloc(ctx, found, sizeof(*actual)) : NULL;
@@ -218,8 +223,18 @@ static bool source_witness_message(SourceContext *ctx, const XrXirImplementation
         for (uint32_t p = 0; p < found; ++p)
             actual[p] = (XrXirCallableParameter){f->parameters[p + 1], xr_xir_declared_parameter_mode(&ctx->types,
                 f->parameters[p + 1], f->consume_parameters, f->consume_parameter_count, p + 1), 0};
-        source_signature_text(ctx, sink, actual, found, f->result);
+        source_signature_text(ctx, sink, actual, found, f->result,
+            ctx->identities[site->function].promises & XR_XIR_FUNCTION_REST);
         source_obligation_text(sink, "'");
+        const XrXirInterfaceMethod *asked = &interface->methods[binding->member];
+        const XrXirGeneric *generic = &ctx->generics[site->function];
+        for (uint32_t p = 0; p < asked->own_parameter_count && owner->parameter_count + p < generic->parameter_count; ++p) {
+            if (asked->constraints[p].markers == generic->constraints[owner->parameter_count + p].markers) continue;
+            source_obligation_text(sink, ", where the constraints of ");
+            source_obligation_type(ctx, sink, (XrXirType)(XR_XIR_TYPE_PARAMETER_BASE + owner->parameter_count + p));
+            source_obligation_text(sink, " differ");
+            break;
+        }
     }
     message[text.used] = 0;
     return true;

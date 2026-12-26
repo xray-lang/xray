@@ -23,7 +23,7 @@ order: 016
 | 模块 | 主题 | 关键 API |
 |--|--|--|
 | `io` | 文件 IO + 文件系统 | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
-| `path` | 路径操作 | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` `separator` `isSeparator` `splitList` `joinList` |
+| `path` | 路径操作 | `Path`（方法 `join` `parent` `name` `stem` `extension` `normalize` `relativeTo` `resolve` `isAbsolute` `hasRoot` `equals` `hash` `toString`）；`separator` `isSeparator` `splitList` `joinList` |
 | `os` | 操作系统接口、环境与子进程 | `platform()` `arch()` `eol` `args()` `argsBytes()` `env()` `envBytes()` `environment()` `setEnv()` `unsetEnv()` `exit()` `pid()` `parentPid()` `cwd()` `homeDir()` `tempDir()` `hostname()` `username()` `cpuCount()` `run()` `runShell()` `start()` `startDetached()` `pipe()` `kill()` |
 
 > xray **没有**独立的 `fs` 模块，文件系统操作在 `io` 中；进程参数、环境变量和子进程在 `os` 中（见 §16.5）；改变工作目录使用 `io.chdir`。
@@ -49,7 +49,7 @@ order: 016
 | `net` | TCP / UDP / TLS socket + DNS | `listen` `dial` `accept` `readInto` `readBytes` `writeBytes` `copy` `copyBidirectional` `setDeadline` `lastError` `lookup` `TlsClientContext` `TlsServerContext` `NetConn` `NetListener` |
 | `http` | HTTP / HTTPS 客户端 + 服务端 + HTTP/2 | `request` `h2Request` `listen` `router` `routeHandler` `requestText` `responseText` `parseResponseText` |
 | `ws` | WebSocket | `connect` `serve` `send` `recv` `recvTimeout` `close` `parseFrame` `parseUrl` `parseUpgradeRequest` `clientHandshakeRequest` |
-| `url` | URL 解析与构造 | `URL` `QueryParams` `parse` `format` `parseQuery` `encode` `decode` |
+| `url` | URL 解析、查询参数与百分号编码 | `Url` `QueryParams` `encode` `encodeForm` `decode` `decodeForm` `decodeLossy` `decodeFormLossy` |
 
 > DNS 查询通过 `net.lookup(host)` 完成；没有独立的 `dns` 模块。
 
@@ -78,7 +78,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 | 模块 | 主题 |
 |--|--|
 | `yaml` | YAML |
-| `toml` | TOML |
+| `toml` | TOML，见 §15.16 |
 | `xml` | XML |
 | `csv` | CSV |
 | `base64` | Base64 编/解 |
@@ -148,6 +148,15 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 每次调用是一个批次，返回前所有回调都已结束。回调是同步的：不能挂起、抛错或启动任务。批次本身是挂起点（§10.4），因此不能在 `nosuspend` 函数、`parallel` 的回调和 `sys.Os*` 锁的回调里调用。
 
+一个批次的各项按次序分成块。`parallel.Options(workers, chunkSize)` 的两项分开决定：`workers` 是最多用几个执行单元，0 表示用全部；`chunkSize` 是每块几项，必须为正，否则抛出 `ParallelError.NonPositiveChunkSize`。
+
+- 省略 `chunkSize` 时，不超过 256 项的批次每项一块，更多项分成 256 块，`N % 256` 个靠前的块各多一项。指定 `chunkSize` 时，每块恰好这么多项，只有末块可以更少，块数没有上限。
+- 分块只取决于项数和 `chunkSize`，与执行单元的个数、机器和负载无关。
+- 一块由一个执行单元从头到尾依次执行，中间不插入别的块。空闲的执行单元继续领取尚未开始的块。
+- `reduce` 从每块的第一项开始依次合并，再从 `initial` 开始按块的次序合并各块的结果。`initial` 只用一次。因此结果只随项数和 `chunkSize` 变化，浮点数的舍入也是如此。空区间返回 `initial`。
+
+少数几项占去大部分时间时，减小 `chunkSize`。每项很短而项数很多时，默认的分块已经合适。
+
 - 调用者有待处理的取消请求时，批次停止开始新的回调，等已经开始的回调结束，然后开始取消展开。停止的时机属于实现，与区间的长度无关。空批次也检查一次。所有回调都已完成的批次照常返回，不因为之后才到的请求改变结果。
 - 回调里的 `Task.isCancelled()` 说的是等待批次的任务，与执行回调的线程无关。耗时长的回调可以据此提前结束。
 - 批次被取消后，`mapInto` 的输出数组为空，`Plan` 可以继续使用。
@@ -176,11 +185,62 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 ### 15.14 路径域与文件系统定位
 
-默认`Path`及`path.*`采用执行宿主规则；构造及`toString`保留原文本。`separator()`返回写路径时用的分隔符，`isSeparator(c)`判断读路径时遇到的分隔符，Windows同时接受两种斜杠。`splitList`与`joinList`读写`PATH`一类的搜索路径列表：Windows用分号分隔，双引号括起的部分可以含分号，POSIX用冒号分隔；`joinList`在没有能原样读回的写法时返回null。`path.posix`与`path.windows`两个模块另有固定的`sep`、`delimiter`常量。`hasRoot`表示存在根，`isAbsolute`表示无需cwd的完整定位；Windows的`C:child`及单根`\child`并非完整绝对路径。`join`保留点段，`normalize`才词法整理；`relative`返回`Path?`，不同根或关系不确定时为null。默认`resolve`只做词法绝对化，可查询真实cwd／per-drive上下文，不要求目标存在；`io.realpath`查询真实对象，`readlink`保留链接目标文本。
+`Path` 是不可变的值，按执行宿主的规则解释。`Path(raw)` 和 `toString()` 保留原文，不整理、不检查文件是否存在。它实现 `Sendable`，可以交给任务；`equals` 逐字比较原文，不先规范化，`hash` 与它一致。
 
-quoted导入`"std/path/posix"`／`"std/path/windows"`提供独立`PosixPath`／`WindowsPath`及各自Info，不能隐式传给IO。两者的纯`resolve(base,...parts)`要求明确的fully-qualified base，并返回可空结果，不读宿主cwd。普通Windows同时识别两种分隔；verbatim仅扫描反斜杠，device扫描两者；两类namespace的normalize保持原文本。根分类不能把残缺UNC、share或保留前缀当作完整路径；relative不以跨卷绝对fallback冒充相对结果。
+| 方法 | 结果 |
+|---|---|
+| `join(...parts)` | 依次接上各段。某一段是完整绝对路径时取代它前面的部分；点段保留 |
+| `parent()` | 去掉最后一个组件。根的 `parent()` 是根，单个组件的是 `.` |
+| `name()`、`stem()`、`extension()` | 最后一个组件；去掉扩展名的部分；带点的扩展名，没有时为空串。开头的点不算扩展名，`archive.tar.gz` 的扩展名是 `.gz` |
+| `normalize()` | 只按文本整理分隔符、`.` 和 `..` |
+| `relativeTo(base)` | 从 `base` 到这个路径的相对写法。两边的根不同或关系不确定时为 null，不用绝对路径冒充 |
+| `resolve()` | 相对当前目录的绝对写法。只处理文本，不要求目标存在，也不跟随链接 |
+| `hasRoot()`、`isAbsolute()` | 有没有根；不依赖当前目录能否定位。Windows 的 `C:child` 和 `\child` 都不是绝对路径 |
 
-`"std/path/logical"`的`LogicalPath`由`logical.from`／`LogicalPath.from`验证创建，private const表示不可公开修改。空值合法，非空值拒绝根、空／点组件、反斜杠及NUL；冒号可作为逻辑文本。`logical.join`以空值为单位元；`toNative(root,value)`需要明确完整宿主root并逐组件验证宿主可表示性，失败为null，不改变字符或隐式取得IO权限。Windows拒绝drive／ADS注入、禁用字符、尾点／空格及保留设备组件。映射不检查文件存在，不证明符号链接／junction／重命名后的对象包含关系，不提供sandbox。
+`separator()` 返回写路径时用的分隔符，`isSeparator(c)` 判断读路径时遇到的分隔符，Windows 同时接受两种斜杠。`splitList` 与 `joinList` 读写 `PATH` 一类的搜索路径列表：Windows 用分号分隔，双引号括起的部分可以含分号，POSIX 用冒号分隔；`joinList` 在没有能原样读回的写法时返回 null。查询真实文件用 `io.realpath`；`io.readlink` 保留链接目标的文本。
+
+`"std/path/posix"` 和 `"std/path/windows"` 提供 `PosixPath` 和 `WindowsPath`，规则固定，与宿主无关，方法与 `Path` 相同，另有固定的 `sep`、`delimiter` 常量。它们不能隐式传给 IO。它们没有当前目录，所以是 `resolve(base)`：`base` 必须是绝对路径，结果可空；Windows 上需要另一个盘的当前目录时为 null。普通 Windows 路径识别两种分隔符；verbatim 前缀只认反斜杠，device 前缀两种都认；这两类前缀的 `normalize` 保持原文。残缺的 UNC、share 或保留前缀不是绝对路径。
+
+`"std/path/logical"` 的 `LogicalPath` 是与平台无关的相对组件序列，只能由 `LogicalPath.from(raw)` 得到。空串合法；根、空组件、`.`、`..`、反斜杠和 NUL 得到 null；冒号可以出现。`join(...parts)` 以空值为单位元。`toNative(root)` 把它接到宿主绝对路径 `root` 下，逐个检查宿主能否表示这些组件，不能时为 null，不改字符。Windows 拒绝 drive 和 ADS 注入、禁用字符、结尾的点或空格，以及保留设备名。它不检查文件是否存在，不证明符号链接、junction 或重命名之后仍在 `root` 内，不是沙箱。
+
+### 15.15 URL
+
+`Url` 是一个 URL 或相对引用的不可变值，按 RFC 3986 拆开，实现 `Sendable`、`Hashable` 和 `Stringable`，只能由 `Url.parse(text)` 得到。各部分在解析时已经存好，是 `const` 字段：
+
+| 字段 | 内容 |
+|---|---|
+| `scheme` | 小写，不含冒号；相对引用没有，为空串 |
+| `username`、`password` | 原文，没写时为 null。`http://@h/` 的 `username` 是空串 |
+| `host` | 小写，IP 字面量保留方括号；没有主机部分时为空串 |
+| `port` | `i64?`，没写或只写了冒号时为 null |
+| `path` | 原文；有主机部分时至少是 `/` |
+| `query`、`fragment` | 原文，不含 `?` 和 `#`；没有时为 null，与空串不同 |
+
+`//` 之后才是主机部分，所以 `mailto:x@y`、`urn:a:b` 和相对引用的 `path` 就是 scheme 之后的全部文本。`toString()` 的文本读回后得到相等的 `Url`；`equals` 等同于比较这份文本，`hash` 与它一致。端口写成十进制数，空的用户名、查询和片段都保留。
+
+`withPath`、`withQuery`、`withFragment` 给出换了一个部分的新值，后两个传 null 表示去掉。会结束这个部分的字符和控制字符写成百分号转义，其余照原样，所以换上的文本不会漏进别的部分。`resolve(relative)` 按 RFC 3986 §5.2 把引用接到这个 URL 上，并去掉点段。`origin()` 是 scheme、主机和端口，没有主机部分时为空串。
+
+`params()` 按表单编码读出 `query`，每次给出一份新的 `QueryParams`。`QueryParams` 保持顺序，允许重名和空名：`get`、`getAll`、`hasKey`、`set`、`add`、`delete`、`entries`、`len`，`toString()` 写回表单编码。`QueryParams.parse(text)` 读单独的查询文本，开头的一个 `?` 会跳过。
+
+`Url.parse`、`resolve`、`params`、`QueryParams.parse`、`decode` 和 `decodeForm` 遇到错误抛 `UrlError`，带 UTF-8 字节偏移，从各自读的那段文本开头算起。`decodeLossy`、`decodeFormLossy` 不报错：不合法的转义保持原文，不是 UTF-8 的字节变成 U+FFFD。`encodeForm`、`decodeForm` 用 `+` 表示空格，`encode`、`decode` 不用。
+### 15.16 TOML
+
+`toml.parse(text)` 按 TOML 1.0 读出一份文档，遇到第一处错误就抛 `TomlError.At { problem, line, column, message }`；行和列从 1 数，列按字符数。`toml.parseReport(text)` 不抛错：`Report` 的 `value` 是已接受的语句，`diagnostics` 是全部错误，字段与 `TomlError.At` 相同。
+
+文档是一个 `toml.Value`，它的变体是 `Bool`、`Int`、`Float`、`String`、`DateTime`、`Array` 和 `Table`。路径从这个值开始指明其中一个值，字符串选表的键，整数选数组的元素：
+
+| 方法 | 结果 |
+|---|---|
+| `read<T>(...path)` | 该处的值；没有或是别的类型时为 null，不做换算 |
+| `require<T>(...path)` | 同上，但抛 `TomlPathError.NotFound` 或 `TypeMismatch`，带路径文本，如 `server."a b"[0]` |
+| `hasPath(...path)` | 该处是否有值 |
+| `write(path, value)` | 替换该处的值；表里没有的键加在末尾。前面各段必须存在 |
+| `remove(...path)` | 去掉该处的值，返回原来有没有 |
+| `keys()` | 表的键，按文档顺序；其余值为空数组 |
+
+`T` 是 `bool`、`i64`、`f64`、`string`、`toml.DateTime`、`Array<u8>`（0 到 255 的整数数组）、`Array<toml.Value>` 或 `toml.Value`，写别的类型是编译错误。泛型函数写 `T: toml.Readable` 可以转交这个类型。`read` 和 `require` 不带路径时读这个值自己。`write` 和 `remove` 的接收者须是可写的位置，不影响共享同一份内容的其他值；空路径、越界的元素和缺少的中间段是 `NotFound`，中间段不是容器是 `TypeMismatch`。
+
+`toml.value(x)` 从普通值得到 `toml.Value`：`bool`、除 `u64` 外的数、`string`、`toml.DateTime`、`toml.Value`，以及它们的 `Array` 和 `Map<string, …>`，对应的约束是 `toml.Writable`。`toml.stringify(value)` 把一个表写成文档，读回后得到同样的值，只是子表排在普通键之后；写不出这样的文档时抛 `TomlError`，行列都是 0。`toml.DateTime` 和 `toml.WrittenFloat` 保留文档里的写法。本模块不读写文件，写 `toml.parse(io.readFile(path))`。
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -203,7 +263,7 @@ quoted导入`"std/path/posix"`／`"std/path/windows"`提供独立`PosixPath`／`
 | Module | Topic | Key APIs |
 |--|--|--|
 | `io` | file I/O + filesystem | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
-| `path` | path manipulation | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` `separator` `isSeparator` `splitList` `joinList` |
+| `path` | path manipulation | `Path` (methods `join` `parent` `name` `stem` `extension` `normalize` `relativeTo` `resolve` `isAbsolute` `hasRoot` `equals` `hash` `toString`); `separator` `isSeparator` `splitList` `joinList` |
 | `os` | OS interface, environment and child processes | `platform()` `arch()` `eol` `args()` `argsBytes()` `env()` `envBytes()` `environment()` `setEnv()` `unsetEnv()` `exit()` `pid()` `parentPid()` `cwd()` `homeDir()` `tempDir()` `hostname()` `username()` `cpuCount()` `run()` `runShell()` `start()` `startDetached()` `pipe()` `kill()` |
 
 > Xray has **no** standalone `fs` module; filesystem operations live in `io`. Process arguments, environment variables and child processes belong to `os` (see §16.5); `io.chdir` changes the working directory.
@@ -229,7 +289,7 @@ Only `exists`, `isFile`, `isDir` and `isSymlink` answer with a bool, which is `f
 | `net` | TCP / UDP / TLS sockets + DNS | `listen` `dial` `accept` `readInto` `readBytes` `writeBytes` `copy` `copyBidirectional` `setDeadline` `lastError` `lookup` `TlsClientContext` `TlsServerContext` `NetConn` `NetListener` |
 | `http` | HTTP / HTTPS client + server + HTTP/2 | `request` `h2Request` `listen` `router` `routeHandler` `requestText` `responseText` `parseResponseText` |
 | `ws` | WebSocket | `connect` `serve` `send` `recv` `recvTimeout` `close` `parseFrame` `parseUrl` `parseUpgradeRequest` `clientHandshakeRequest` |
-| `url` | URL parsing and construction | `URL` `QueryParams` `parse` `format` `parseQuery` `encode` `decode` |
+| `url` | URL parsing, query parameters and percent encoding | `Url` `QueryParams` `encode` `encodeForm` `decode` `decodeForm` `decodeLossy` `decodeFormLossy` |
 
 > DNS lookups go through `net.lookup(host)`; there is no standalone `dns` module.
 
@@ -258,7 +318,7 @@ If you handle the upgrade yourself, pass any frame bytes already read as the fin
 | Module | Topic |
 |--|--|
 | `yaml` | YAML |
-| `toml` | TOML |
+| `toml` | TOML, see §15.16 |
 | `xml` | XML |
 | `csv` | CSV |
 | `base64` | Base64 encode / decode |
@@ -328,6 +388,15 @@ Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` 
 
 Each call is one batch, and every callback has ended when it returns. A callback is synchronous: it cannot suspend, throw or start tasks. The batch itself is a suspension point (§10.4), so a `nosuspend` function, a callback of `parallel` and a callback of a `sys.Os*` lock cannot make one.
 
+The items of a batch form blocks in their order. The two parts of `parallel.Options(workers, chunkSize)` decide separate things: `workers` is the most lanes to use, where 0 means all of them; `chunkSize` is how many items form a block, and a size that is not positive throws `ParallelError.NonPositiveChunkSize`.
+
+- Without a `chunkSize`, up to 256 items are blocks of their own. More items form 256 blocks, the first `N % 256` of them one item longer. With a `chunkSize`, every block has exactly that many items and only the last one may have fewer, and there is no limit on the number of blocks.
+- The blocks depend on the number of items and on `chunkSize` alone, not on the number of lanes, the machine or the load.
+- One lane runs a block from its first item to its last with no other block between them. A free lane goes on with a block that has not started.
+- `reduce` folds each block from its first item and then folds the block results into `initial` in the order of the blocks. `initial` is used once. The result therefore varies only with the number of items and `chunkSize`, and so does the rounding of floating-point numbers. An empty range gives `initial`.
+
+Use a smaller `chunkSize` when a few items take most of the time. The default suits many short items.
+
 - Once the caller has a pending cancellation request, the batch stops starting callbacks, waits for the ones that have started and then starts cancellation unwinding. When it stops is an implementation property and does not depend on the length of the range. An empty batch checks once too. A batch whose callbacks have all ended returns as usual; a later request does not change its result.
 - `Task.isCancelled()` in a callback is about the task that waits for the batch, whichever thread runs the callback. A long callback may end early on that account.
 - After a cancelled batch, the output of `mapInto` is empty and a `Plan` can be used again.
@@ -356,9 +425,60 @@ Their functionality has either moved into other modules (see the per-section not
 
 ### 15.14 Path Domains and Filesystem Locators
 
-Default `Path` and `path.*` follow the execution host. Construction and `toString` preserve exact text. `separator()` is the separator to write in a path, and `isSeparator(c)` recognizes one while reading; Windows accepts both slashes. `splitList` and `joinList` read and write search path lists such as `PATH`: Windows separates entries with semicolons and lets double quotes enclose one, POSIX separates them with colons. `joinList` returns null when the entries have no spelling that reads back the same. The `posix` and `windows` modules also export fixed `sep` and `delimiter` constants. `hasRoot` detects a root, while `isAbsolute` means fully qualified without cwd. Windows `C:child` and a single-root `\child` are not fully qualified. `join` preserves dot segments; `normalize` performs lexical cleanup. Nullable `relative` refuses incompatible or uncertain roots. Default `resolve` is lexical absolute resolution and may read real cwd/per-drive context; it does not require a target to exist. `io.realpath` queries a filesystem object, and `readlink` preserves target text.
+`Path` is an immutable value that follows the rules of the execution host. `Path(raw)` and `toString()` keep the exact text; nothing is cleaned up and no file is looked at. It implements `Sendable`, so a task may take one. `equals` compares the text without normalizing it, and `hash` agrees with it.
 
-Quoted `"std/path/posix"` and `"std/path/windows"` expose independent `PosixPath`/`WindowsPath` and Info types without implicit IO conversion. Their pure nullable `resolve(base,...parts)` requires an explicit fully-qualified base and never reads host cwd. Ordinary Windows paths accept both separators; verbatim scans only backslash, while device paths scan both. Both namespace categories preserve raw text in normalize. Incomplete UNC/share/reserved prefixes are not fully qualified. Relative resolution never returns an absolute fallback across roots.
+| Method | Result |
+|---|---|
+| `join(...parts)` | This path followed by the parts in order. A fully qualified part replaces what comes before it; dot segments stay |
+| `parent()` | The path without its last component. The parent of a root is the root, that of a single component is `.` |
+| `name()`, `stem()`, `extension()` | The last component; the same without its extension; the extension with its dot, or empty text. A leading dot starts no extension, and the extension of `archive.tar.gz` is `.gz` |
+| `normalize()` | Separators, `.` and `..` cleaned up by text alone |
+| `relativeTo(base)` | The way from `base` to this path, or null when the roots differ or the text does not tell. It never returns an absolute path instead |
+| `resolve()` | The absolute spelling from the current directory. It works on text, does not require the target to exist and follows no link |
+| `hasRoot()`, `isAbsolute()` | Whether there is a root; whether the path is fully qualified without a current directory. Windows `C:child` and `\child` are not |
 
-`"std/path/logical"` exposes immutable `LogicalPath`, validated by `logical.from` or `LogicalPath.from`. Empty input is legal; nonempty input refuses roots, empty/dot components, backslash and NUL. A colon is permitted as logical text. Empty values are join identities. `toNative(root,value)` requires an explicit absolute host root and validates each component's host representability, returning null on refusal without character substitution or implicit IO authority. Windows refuses drive/ADS injection, forbidden characters, trailing dot/space and reserved device components. Mapping does not check existence or establish containment through symlinks, junctions or renames, and is not a sandbox.
+`separator()` is the separator to write in a path, and `isSeparator(c)` recognizes one while reading; Windows accepts both slashes. `splitList` and `joinList` read and write search path lists such as `PATH`: Windows separates entries with semicolons and lets double quotes enclose one, POSIX separates them with colons. `joinList` returns null when the entries have no spelling that reads back the same. `io.realpath` queries a filesystem object, and `io.readlink` preserves target text.
+
+`"std/path/posix"` and `"std/path/windows"` have `PosixPath` and `WindowsPath`, whose rules are fixed and do not depend on the host. Their methods are those of `Path`, and the modules also export fixed `sep` and `delimiter` constants. There is no implicit conversion for IO. They have no current directory, so they have `resolve(base)`: `base` must be absolute and the result is nullable, for example when a Windows path needs the current directory of another drive. Ordinary Windows paths accept both separators; verbatim scans only backslash, while device paths scan both, and `normalize` keeps the text of both. Incomplete UNC, share and reserved prefixes are not absolute.
+
+A `LogicalPath` of `"std/path/logical"` is a relative sequence of components that does not depend on the platform. Only `LogicalPath.from(raw)` makes one. Empty input is legal; roots, empty components, `.`, `..`, backslash and NUL give null; a colon is permitted. The empty value is the identity of `join(...parts)`. `toNative(root)` puts it below the absolute host path `root`, and gives null when the host cannot represent a component; it substitutes no character. Windows refuses drive and ADS injection, forbidden characters, a trailing dot or space and reserved device names. Mapping does not check existence, does not establish containment through symlinks, junctions or renames, and is not a sandbox.
+
+### 15.15 URL
+
+A `Url` is the immutable value of a URL or a relative reference, split by RFC 3986. It implements `Sendable`, `Hashable` and `Stringable`, and only `Url.parse(text)` makes one. Its parts are `const` fields that parsing has already stored:
+
+| Field | Content |
+|---|---|
+| `scheme` | In lower case, without the colon; empty in a relative reference |
+| `username`, `password` | As written, null when absent. `http://@h/` has an empty `username` |
+| `host` | In lower case; an IP literal keeps its brackets; empty without an authority |
+| `port` | `i64?`, null when absent or when only the colon is there |
+| `path` | As written; at least `/` after an authority |
+| `query`, `fragment` | As written, without `?` and `#`; null when absent, which differs from empty text |
+
+An authority follows `//` only, so the `path` of `mailto:x@y`, of `urn:a:b` and of a relative reference is all the text after the scheme. The text of `toString()` reads back as an equal `Url`; `equals` agrees with comparing that text, and `hash` agrees with it. The port is written as a decimal number, and an empty user name, query or fragment stays.
+
+`withPath`, `withQuery` and `withFragment` give a new value with another part, and null removes a query or a fragment. A character that would end the part, and a control character, is written as a percent escape and the rest stays as it is, so the text cannot reach into another part. `resolve(relative)` resolves a reference against this URL by RFC 3986 §5.2 and removes dot segments. `origin()` is the scheme, the host and the port, and empty text without an authority.
+
+`params()` reads the `query` as form encoding and gives a new `QueryParams` each time. `QueryParams` keeps the order and allows repeated and empty names: `get`, `getAll`, `hasKey`, `set`, `add`, `delete`, `entries` and `len`; `toString()` writes the form encoding. `QueryParams.parse(text)` reads a query on its own and skips one leading `?`.
+
+`Url.parse`, `resolve`, `params`, `QueryParams.parse`, `decode` and `decodeForm` throw a `UrlError` with an offset in UTF-8 bytes from the start of the text that each of them reads. `decodeLossy` and `decodeFormLossy` report nothing: a malformed escape stays as it is, and bytes that are not UTF-8 become U+FFFD. `encodeForm` and `decodeForm` use `+` for a space, `encode` and `decode` do not.
+### 15.16 TOML
+
+`toml.parse(text)` reads a document by TOML 1.0 and throws `TomlError.At { problem, line, column, message }` for its first mistake. Lines and columns count from 1, columns in characters. `toml.parseReport(text)` does not throw: the `value` of its `Report` holds the accepted statements, and `diagnostics` every mistake with the fields of `TomlError.At`.
+
+A document is a `toml.Value`, whose variants are `Bool`, `Int`, `Float`, `String`, `DateTime`, `Array` and `Table`. A path starts at that value and names one inside it. A string selects a key of a table, and an integer an element of an array:
+
+| Method | Result |
+|---|---|
+| `read<T>(...path)` | The value there; null if there is none or it has another type. Nothing is converted |
+| `require<T>(...path)` | The same, but throws `TomlPathError.NotFound` or `TypeMismatch` with the text of the path, such as `server."a b"[0]` |
+| `hasPath(...path)` | Whether a value is there |
+| `write(path, value)` | Replaces the value there; a key that the table does not have goes to its end. Every earlier part has to exist |
+| `remove(...path)` | Takes the value out, and tells whether there was one |
+| `keys()` | The keys of a table in the order of the document; an empty array for another value |
+
+`T` is `bool`, `i64`, `f64`, `string`, `toml.DateTime`, `Array<u8>` (an array of integers from 0 to 255), `Array<toml.Value>` or `toml.Value`, and another type is a compile error. A generic function passes its type on with `T: toml.Readable`. Without a path `read` and `require` read the value itself. The receiver of `write` and `remove` is a writable place, and other values that share its content do not change. An empty path, an element out of range and a missing earlier part are `NotFound`; an earlier part that is no container is a `TypeMismatch`.
+
+`toml.value(x)` makes a `toml.Value` from a plain value: `bool`, a number except `u64`, `string`, `toml.DateTime`, `toml.Value`, and an `Array` or a `Map<string, …>` of these. Its constraint is `toml.Writable`. `toml.stringify(value)` writes a table as a document that reads back as the same value, except that tables come after the plain keys. It throws a `TomlError` at line and column 0 when there is no such document. A `toml.DateTime` and a `toml.WrittenFloat` keep the spelling of the document. The module reads and writes no files: write `toml.parse(io.readFile(path))`.
 <!-- /xr-spec:en -->

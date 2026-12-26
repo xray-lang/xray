@@ -1,6 +1,6 @@
 {
   "runtime-child-processes": {
     "fence": "xray @id=runtime-child-processes @check",
-    "code": "import os\nimport path\n\nconst build = try! os.run(\"make\", [\"all\"], cwd: path.from(\"build\"))\nprint(build.status().isSuccess())\n\nconst child = try! os.start(\"sleep\", [\"1\"])\nchild.kill()\nchild.wait()"
+    "code": "import os\nimport path\n\nconst build = try! os.run(\"make\", [\"all\"], cwd: path.Path(\"build\"))\nprint(build.status().isSuccess())\n\nconst child = try! os.start(\"sleep\", [\"1\"])\nchild.kill()\nchild.wait()"
   }
 }

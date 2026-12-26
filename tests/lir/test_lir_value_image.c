@@ -1608,34 +1608,29 @@ static void array_sum_keeps_exact_class_leaves(bool recursive) {
         xrt_array_backing_inline_aggregate_append(place, array.ops, array.element, &wrong));
     CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &wrong) ==
         XRT_MANAGED_ARGUMENT);
-    if (recursive) {
-        CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local) ==
-            XRT_MANAGED_ARGUMENT);
-    } else {
-        CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 1, &local) ==
-            XRT_MANAGED_BOUNDS);
-        /* Only an Array that something else still holds needs a copy of its rows. */
-        XrtManagedHeader *rows = NULL;
-        MANAGED(xrt_managed_slot_borrow(frame, 2, &rows));
-        xrt_billing_owner_fail_after(owner.billing, 0);
-        CHECK(xrt_managed_retain(rows));
-        CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local) ==
-            XRT_MANAGED_OOM);
-        xrt_managed_drop(rows);
-        MANAGED(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local));
-        CHECK(((XrtArrayBacking *)rows)->length == ((XrtArrayBacking *)rows)->capacity);
-        xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
-        atomic_store_explicit(&local.payload->references, INT32_MAX, memory_order_relaxed);
-        CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local) ==
-            XRT_MANAGED_REFCOUNT);
-        atomic_store_explicit(&local.payload->references, 2, memory_order_relaxed);
-        XrtManagedHeader *pending = NULL;
-        MANAGED(xrt_managed_slot_borrow(frame, 3, &pending)); CHECK(!pending);
-        Node scalar = {.tag=1};
-        MANAGED(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &scalar));
-        CHECK(xr_signed_rc_read(&local.payload->references) == 1);
-        MANAGED(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local));
-    }
+    CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 1, &local) ==
+        XRT_MANAGED_BOUNDS);
+    /* Only an Array that something else still holds needs a copy of its rows. */
+    XrtManagedHeader *rows = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 2, &rows));
+    xrt_billing_owner_fail_after(owner.billing, 0);
+    CHECK(xrt_managed_retain(rows));
+    CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local) ==
+        XRT_MANAGED_OOM);
+    xrt_managed_drop(rows);
+    MANAGED(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local));
+    CHECK(((XrtArrayBacking *)rows)->length == ((XrtArrayBacking *)rows)->capacity);
+    xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+    atomic_store_explicit(&local.payload->references, INT32_MAX, memory_order_relaxed);
+    CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local) ==
+        XRT_MANAGED_REFCOUNT);
+    atomic_store_explicit(&local.payload->references, 2, memory_order_relaxed);
+    XrtManagedHeader *pending = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 3, &pending)); CHECK(!pending);
+    Node scalar = {.tag=1};
+    MANAGED(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &scalar));
+    CHECK(xr_signed_rc_read(&local.payload->references) == 1);
+    MANAGED(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local));
     xrt_billing_owner_fail_after(owner.billing, 0);
     CHECK(xrt_array_backing_inline_aggregate_append(place, array.ops, array.element, &local) ==
         XRT_MANAGED_OOM);
@@ -2015,9 +2010,8 @@ static void inline_arrays_keep_their_element_plan(XrLirType leaf) {
     const XrLirRecordField other_members[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_ARRAY,.array_element=XR_LIR_U8}};
     LIR(xr_lir_sum_type(module, members, 2, variants, 2, &mixed));
     LIR(xr_lir_sum_type(module, other_members, 2, variants, 2, &unrelated));
-    CHECK(xr_lir_invoke_edge_owner_type(module, mixed));
-    /* An enum of ordinary owners also moves over an edge, by its own plan. */
-    CHECK(xr_lir_invoke_edge_owner_type(module, unrelated));
+    CHECK(xr_lir_block_owner_type(module, mixed));
+    CHECK(xr_lir_block_owner_type(module, unrelated));
     CHECK(xr_lir_internal_invoke_result_type(module, optional));
     const XrLirType invoke_elements[] = {XR_LIR_I1, XR_LIR_I64, XR_LIR_U8, XR_LIR_F64, XR_LIR_STRING};
     for (size_t i = 0; i < sizeof(invoke_elements) / sizeof(*invoke_elements); ++i) {
@@ -2142,7 +2136,7 @@ static void collection_unions_hold_exact_family(void) {
     const XrLirRecordField numeric_fields[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_ARRAY,.array_element=XR_LIR_F64}};
     LIR(xr_lir_sum_type(module, numeric_fields, 2, variants, 2, &roots[collection_count].type));
     for (uint32_t i = 0; i <= collection_count; ++i)
-        CHECK(xr_lir_invoke_collection_union(module, roots[i].type));
+        CHECK(xr_lir_block_owner_type(module, roots[i].type));
     LIR(xr_lir_module_finish(module, NULL));
 
     Owner owner;
@@ -2234,7 +2228,7 @@ static void wrapped_json_object_keeps_its_value_plan(void) {
     const XrLirRecordField fields[] = {{.type=XR_LIR_STRING}, {.type=object}};
     const XrLirSumVariant variants[] = {{.field_count=1}, {.field_begin=1,.field_count=1}};
     LIR(xr_lir_sum_type(module, fields, 2, variants, 2, &mixed));
-    CHECK(xr_lir_invoke_edge_owner_type(module, mixed));
+    CHECK(xr_lir_block_owner_type(module, mixed));
     LIR(xr_lir_module_finish(module, NULL));
 
     Owner owner;

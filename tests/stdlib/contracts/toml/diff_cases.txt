@@ -1,1 +1,2 @@
 tests/diff/cases/semantics/stdlib/toml_pure_module_direct.xr
+tests/diff/cases/semantics/stdlib/toml_paths_direct.xr

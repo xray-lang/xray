@@ -7,9 +7,9 @@ fn publish() {
     print("timer start")
     time.sleep(5)
     assert(Task.isMain())
-    assert(path.isAbsolute(try! realpath(path.from("."))))
+    assert((try! realpath(path.Path("."))).isAbsolute())
     print("timer resume")
-    try! writeFile(path.from("host.done"), "")
+    try! writeFile(path.Path("host.done"), "")
 }
 
 print("guest root")

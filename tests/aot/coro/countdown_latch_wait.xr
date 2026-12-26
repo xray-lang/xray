@@ -1,4 +1,4 @@
-import { Semaphore, CountdownLatch, EventCount, WorkQueue, ResultGroup } from sync
+import { Semaphore, CountdownLatch, EventCount } from sync
 const latch = CountdownLatch(2)
 const counter = Atomic(0)
 

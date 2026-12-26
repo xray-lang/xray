@@ -1,0 +1,13 @@
+// death: E0431
+// `m[k] op= v` reads the element first: a missing key ends the program before
+// the right side runs, and the key is not made.
+fn right() -> i64 {
+    print("not reached")
+    return 1
+}
+
+var counts: Map<string, i64> = {"here": 1}
+counts["here"] += 1
+print(counts["here"])
+counts["missing"] += right()
+print("not reached")

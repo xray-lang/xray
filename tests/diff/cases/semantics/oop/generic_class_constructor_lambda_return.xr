@@ -1,4 +1,4 @@
-class Box<T> {
+class Box<T: Copyable> {
     values: Array<T>
 
     init(init: fn(i64) -> T) {
@@ -10,7 +10,7 @@ class Box<T> {
     }
 
     get(i: i64) -> T {
-        return this.values[i]
+        return copy this.values[i]
     }
 }
 

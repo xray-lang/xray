@@ -108,7 +108,6 @@ static XrLirStatus rebuild_declarations(Rebuild *c, uint32_t count) {
         if (status == XR_LIR_OK) {
             XrLirFunctionData *output = &c->output->functions[c->functions[function.id].id - 1];
             const XrLirFunctionData *input = &c->input->functions[function.id - 1];
-            output->strict_utf8 = input->strict_utf8;
             output->test_error_boundary = input->test_error_boundary;
             output->test_deadline_guarded = input->test_deadline_guarded;
         }
@@ -249,7 +248,7 @@ static XrLirStatus rebuild_arguments(Rebuild *c, const uint32_t *ids, uint32_t c
 
 static XrLirStatus rebuild_instruction(Rebuild *c, XrLirBlock block,
     const XrLirInstructionView *source, bool terminal) {
-    if (source->op == XR_LIR_SLICE_CLEANUP || source->op == XR_LIR_SLICE_FORMAL_CLEANUP)
+    if (source->op == XR_LIR_SLICE_CLEANUP)
         return lir_slice_copy_cleanup_record(&c->cleanups, c->output, block, source);
     XR_DCHECK(source->edge_count <= 2, "Verified scalar control flow has at most two successors");
     XrLirInstruction instruction = {.op = source->op, .type = source->type,
@@ -443,7 +442,7 @@ XR_FUNC XrLirStatus xr_lir_internal_copy(const XrLirModule *input, XrLirModule *
         xr_lir_function_view(input, c.source, &c.view);
         if (c.view.kind == XR_LIR_FUNCTION_EXTERNAL) continue;
         const XrLirFunctionData *source = &input->functions[f];
-        c.plan = source->strict_utf8 || source->test_error_boundary ? NULL : plan;
+        c.plan = source->test_error_boundary ? NULL : plan;
         if (c.plan) status = c.plan->begin(c.plan->context, input, c.source);
         if (status == XR_LIR_OK) status = rebuild_function_storage(&c);
         if (status == XR_LIR_OK) status = rebuild_parameters(&c);

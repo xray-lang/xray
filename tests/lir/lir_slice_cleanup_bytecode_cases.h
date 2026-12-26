@@ -18,10 +18,10 @@ static void slice_cleanup_bytecode(void) {
             for (size_t n=0;n<homes->event_count;++n) {
                 const XrLirHomeEvent *event=&homes->events[n];
                 if (event->kind!=XR_LIR_OWNERSHIP_VIEW_END) continue;
-                if (event->view_operation==XR_LIR_SLICE_OP_FORMAL_CLEANUP) {
+                if (event->view_storage==XR_LIR_SLICE_STORAGE_BORROWED_FORMAL) {
                     CHECK(event->view_cleanup==XR_LIR_SLICE_CLEANUP_CLEAR && !event->view_workspace);++formal;continue;
                 }
-                CHECK(event->view_operation==XR_LIR_SLICE_OP_CLEANUP && event->view_cleanup<=XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED);
+                CHECK(event->view_operation==XR_LIR_SLICE_OP_CLEANUP && event->view_cleanup<=XR_LIR_SLICE_CLEANUP_EMPTY);
                 size_t consumers=0;
                 for (size_t a=0;a<code->access_count;++a) {
                     const XrRbcValueAccess *access=&code->accesses[a];
@@ -32,14 +32,13 @@ static void slice_cleanup_bytecode(void) {
                 retained+=consumers;
                 if (homes->source_function==c.worker.id && event->block==c.cleanup.id &&
                     event->instruction==c.cleanup_instruction && event->source==c.target.id) {
-                    CHECK(!target && (event->view_cleanup==XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED)==c.unconstructed);
+                    CHECK(!target && (event->view_cleanup==XR_LIR_SLICE_CLEANUP_EMPTY)==c.empty);
                     target=true;
                 }
             }
-            for (size_t a=0;a<code->access_count;++a) if (code->accesses[a].operation==XR_RBC_VALUE_SLICE) {
-                CHECK(code->accesses[a].index!=XR_LIR_SLICE_OP_FORMAL_CLEANUP);
-                physical+=code->accesses[a].index==XR_LIR_SLICE_OP_CLEANUP;
-            }
+            for (size_t a=0;a<code->access_count;++a)
+                physical+=code->accesses[a].operation==XR_RBC_VALUE_SLICE &&
+                    code->accesses[a].index==XR_LIR_SLICE_OP_CLEANUP;
             CHECK(physical==retained);
         }
         CHECK(target);

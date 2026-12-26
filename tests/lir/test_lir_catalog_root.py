@@ -528,7 +528,7 @@ def run_generic_ctfe_reachable_frames(args, work, fixtures):
                   b"42\n7\n")
 
     rejected = (
-        ("division", b"Source status 3 at 3:29: comptime division by zero\n"),
+        ("division", b"Source status 3 at 3:39: comptime division by zero\n"),
         ("reached-union", b"Source status 8 at 5:7: comptime thunk pipeline failed complete receiving\n"),
     )
     for name, diagnostic in rejected:

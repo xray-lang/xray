@@ -44,7 +44,6 @@ tests/diff/cases/semantics/coro/poll_try_send_safepoint.xr
 tests/diff/cases/semantics/coro/task_panic_await_result.xr
 tests/diff/cases/semantics/coro/task_result_failed_error_value.xr
 tests/diff/cases/semantics/coro/task_transfer_already_taken.xr
-tests/diff/cases/semantics/coro/work_queue_native_methods.xr
 tests/diff/cases/semantics/exception/assertion_same_t_parity.xr
 tests/diff/cases/semantics/exception/catch_panic.xr
 tests/diff/cases/semantics/exception/catch_panic_nested.xr

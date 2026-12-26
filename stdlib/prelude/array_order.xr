@@ -10,13 +10,13 @@ fn sortRuns<T>(runs: move Array<T>, compareFn: fn(a: T, b: T) -> i64) -> Array<T
     while (start < count) {
         const end = start + RUN < count ? start + RUN : count
         for (i in start + 1..end) {
-            const item = runs[i]
+            const item = move runs[i]
             var at = i
             while (at > start && compareFn(runs[at - 1], item) > 0) {
-                runs[at] = runs[at - 1]
+                runs[at] = move runs[at - 1]
                 at -= 1
             }
-            runs[at] = item
+            runs[at] = move item
         }
         start = end
     }
@@ -122,13 +122,13 @@ nosuspend fn sortRunsInOrder<T>(runs: move Array<T>) -> Array<T> {
     while (start < count) {
         const end = start + RUN < count ? start + RUN : count
         for (i in start + 1..end) {
-            const item = runs[i]
+            const item = move runs[i]
             var at = i
             while (at > start && before(item, runs[at - 1])) {
-                runs[at] = runs[at - 1]
+                runs[at] = move runs[at - 1]
                 at -= 1
             }
-            runs[at] = item
+            runs[at] = move item
         }
         start = end
     }

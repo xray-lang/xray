@@ -914,6 +914,19 @@ static XrtManagedHeader *child_read(XrtManagedHeader *value, size_t index) {
     if (field) memcpy(&child, field, sizeof(child));
     return child;
 }
+XR_FUNCDEF XrtManagedStatus xrt_managed_owners_traverse(XrtManagedHeader *owner, XrtManagedOwnerVisitor visit,
+    void *context) {
+    const XrtRuntimeTypePlan *plan = owner->ops->plan;
+    XRT_PROVEN(!plan->spec.drop_payload || plan->payload_owners, "a traversed type discloses every owned edge");
+    const size_t children = owned_children(owner, NULL);
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    for (size_t index = 0; index < children && status == XRT_MANAGED_OK; ++index) {
+        XrtManagedHeader **slot = live_child_field(owner, index);
+        if (slot) status = visit(context, slot);
+    }
+    return status == XRT_MANAGED_OK && plan->payload_owners ?
+        plan->payload_owners(owner, plan->spec.code.context, visit, context) : status;
+}
 #include "xnative_managed_publication.inc.c"
 
 static void child_store(XrtManagedHeader *value, size_t index, XrtManagedHeader *child) {

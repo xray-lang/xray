@@ -70,7 +70,7 @@ static bool source_requirement_prove(SourceContext *ctx, SourceNode *node,
         XrXirStatus status = xir_compile_constraints_prove_controlled(&ctx->compile, &context, &use,ctx->request);
         if (status == XR_XIR_OK) status = xr_xir_compile_type_access(&ctx->compile, &module, ctx->function, types[parent+p]);
         if (status != XR_XIR_OK)
-            return source_fail(ctx,node,status,"E0358: this type argument does not satisfy the constraint of its method parameter");
+            return source_constraint_failure(ctx,node,use.declaration,p,types[parent+p],status);
     }
     return source_substitute(ctx,&substitution,method->signature,0,signature);
 }
@@ -160,8 +160,8 @@ static bool source_requirement_call(SourceContext *ctx, SourceNode *node,
         arguments,callable.parameter_count,1,false};
     if (!source_call_conversions(ctx,node,&conversions)) goto done;
     if(!source_hir_call_commit(ctx,node,&plan,arguments,callable.parameter_count+1,callable.parameter_count+1))goto done;
-    XrXirInstruction op = {XR_XIR_CALL_REQUIREMENT,callable.result,{0},
-        {application.declaration,selected.member},0,{0}};
+    XrXirInstruction op = {XR_XIR_CALL_REQUIREMENT,callable.result,{0},{0},
+        xr_xir_requirement(application.declaration,selected.member),{0}};
     ok = source_type_arguments(ctx,node,substitution.types,substitution.count,&op) &&
         source_query_target_token_reference(ctx,call.callee,
             ctx->interface_member_declarations[application.declaration][selected.member],XR_XIR_SOURCE_CALL) &&

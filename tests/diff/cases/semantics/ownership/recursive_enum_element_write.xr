@@ -1,0 +1,78 @@
+// An element of an Array is replaced where the enum holds Arrays of itself.
+// The new value can hold the very Array that it is stored in.
+
+enum Tree {
+    Leaf { name: string },
+    Node { name: string, items: Array<Tree> },
+    Pair { left: Array<Tree>, right: Array<Tree> }
+}
+
+fn leaf(name: string) -> Tree { return Tree.Leaf { name: name } }
+
+fn show(tree: Tree) -> string {
+    match (tree) {
+        Tree.Leaf { name } => { return name },
+        Tree.Node { name, items } => { return name + "(" + all(items) + ")" },
+        Tree.Pair { left, right } => { return "<" + all(left) + "|" + all(right) + ">" },
+    }
+}
+
+fn all(items: Array<Tree>) -> string {
+    var out = ""
+    for (item in items) { out += (len(out) > 0 ? " " : "") + show(item) }
+    return out
+}
+
+fn put(place: ref Tree, value: move Tree) { place = value }
+
+fn putAt(items: ref Array<Tree>, at: i64, value: move Tree) { put(ref items[at], move value) }
+
+fn grow(items: ref Array<Tree>, depth: i64) {
+    if (depth == 0) { return }
+    items[0] = Tree.Node { name: "d${depth}", items: copy items }
+    grow(ref items, depth - 1)
+}
+
+class Holder {
+    items: Array<Tree>
+
+    init(items: move Array<Tree>) { this.items = items }
+
+    set(at: i64, value: move Tree) { this.items[at] = value }
+}
+
+fn run(tag: string) {
+    var items = [leaf("a" + tag), leaf("b" + tag), Tree.Node { name: "n" + tag, items: [leaf("c" + tag)] }]
+    const kept = items
+    items[0] = leaf("x" + tag)
+    items[1] = items[2]
+    items[2] = Tree.Node { name: "self", items: items }
+    print(all(items), "/", all(kept))
+
+    putAt(ref items, 1, copy items[2])
+    putAt(ref items, 0, Tree.Pair { left: items, right: kept })
+    print(all(items))
+    items.swap(0, 2)
+    print(all(items))
+    items.pop()
+    items.reverse()
+    items.pop()
+    grow(ref items, 3)
+    print(all(items))
+
+    const holder = Holder(copy kept)
+    holder.set(1, Tree.Node { name: "h", items: holder.items })
+    print(all(holder.items), "/", all(kept))
+
+    var rows = [items, kept]
+    rows[1][0] = leaf("row" + tag)
+    rows[0][0] = rows[1][2]
+    print(all(rows[0]), "/", all(rows[1]), "/", all(kept))
+}
+
+run("1")
+run("2")
+
+var top = [leaf("t"), leaf("u")]
+top[1] = Tree.Node { name: "top", items: top }
+print(all(top))

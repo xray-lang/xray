@@ -195,6 +195,55 @@ static XrtManagedStatus rbc_value_sum_widen(const XrRbcModule *module,XrRbcStack
     }
     return rbc_value_sum_store(module,stack,activation,access.result,type,snapshot);
 }
+/* Where a field of the sum in VALUE lies. The tag is looked at where the
+ * type of the sum does not prove which variant it holds. */
+static XrtManagedStatus rbc_value_sum_field(const XrRbcModule *module,XrRbcStack *stack,
+    RbcValueActivation *activation,uint32_t value,uint32_t index,const void **address) {
+    const XrtValueImage *image=activation->image;
+    const uint32_t id=rbc_value_home(activation->code,value)->type;
+    const XrtValueImageType *type=&image->types[id-1];
+    RbcValuePayload input;
+    XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,value),&input);
+    if (status!=XRT_MANAGED_OK) return status;
+    if (index>=type->field_count || type->first_field>image->slot_count ||
+        type->field_count>image->slot_count-type->first_field) return XRT_MANAGED_ARGUMENT;
+    const XrtValueImageSlot slot=image->slots[type->first_field+index];
+    if (!slot.type || slot.type>image->type_count) return XRT_MANAGED_ARGUMENT;
+    const XrtValueImageType *field=&image->types[slot.type-1];
+    if (field->kind == XRT_VALUE_RUNE || field->kind == XRT_VALUE_ARRAY_STRING || field->kind == XRT_VALUE_FUNCTION) {
+        if (type->sum_tag > input.size || type->sum_tag_size > input.size - type->sum_tag || !image->variants ||
+            type->first_variant > image->variant_count ||
+            type->variant_count > image->variant_count - type->first_variant) return XRT_MANAGED_ARGUMENT;
+        uint32_t tag = rbc_value_sum_ordinal(input.address + type->sum_tag, type->sum_tag_size);
+        if (tag >= type->variant_count) return XRT_MANAGED_ARGUMENT;
+        XrtValueImageVariant variant = image->variants[type->first_variant + tag];
+        if (index < variant.first_field || index - variant.first_field >= variant.field_count) return XRT_MANAGED_ARGUMENT;
+    } else if (xrt_value_image_json_scalar(type)) {
+        if (input.address[type->sum_tag] != index + XR_XIR_JSON_BOOL_ARM) return XRT_MANAGED_ARGUMENT;
+    } else if ((xrt_value_image_scalar_union(image, id - 1) || xrt_value_image_collection_union(image, id - 1) ||
+        xrt_value_image_record_union(image, id - 1)) && input.address[type->sum_tag] != index) return XRT_MANAGED_ARGUMENT;
+    if (slot.offset>type->size || field->size>type->size-slot.offset) return XRT_MANAGED_ARGUMENT;
+    *address=input.address+slot.offset;
+    return XRT_MANAGED_OK;
+}
+/* A live Class authenticates against its already bound execution plans. */
+static XrtManagedStatus rbc_value_class_plan(const XrRbcModule *module,XrRbcStack *stack,uint32_t type,
+    bool create,XrtBoundClass *binding) {
+    if (!create && !stack->layout && !rbc_value_plan_owner(stack)->plans) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status=rbc_value_plan_set(module,stack);
+    if (status!=XRT_MANAGED_OK) return status;
+    return stack->layout ? xrt_module_layout_class(stack->layout,type,binding) :
+        xrt_value_image_class(rbc_value_plan_owner(stack)->plans,type,binding);
+}
+static XrtManagedStatus rbc_value_class_field(const XrRbcModule *module,XrRbcStack *stack,
+    RbcValueActivation *activation,uint32_t value,uint32_t index,const void **address) {
+    XrtBoundClass binding={0};
+    const XrtManagedHeader *instance=NULL;
+    XrtManagedStatus status=rbc_value_class_plan(module,stack,rbc_value_home(activation->code,value)->type,false,&binding);
+    if (status==XRT_MANAGED_OK) status=rbc_value_header(activation,value,&instance);
+    if (status==XRT_MANAGED_OK) *address=xrt_class_field_borrow(instance,binding.plan,index);
+    return status;
+}
 static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     bool class_new=access.operation==XR_RBC_VALUE_CLASS_NEW, class_field=access.operation==XR_RBC_VALUE_CLASS_FIELD;
@@ -230,53 +279,23 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             return XRT_MANAGED_OK;
         }
         if (access.operation==XR_RBC_VALUE_SUM_GET || access.operation==XR_RBC_VALUE_SUM_TAKE) {
-            RbcValuePayload input;
-            XrtManagedStatus status=rbc_value_payload(module,stack,
-                rbc_value_origin(activation,access.source),&input);
+            const void *stored=NULL;
+            XrtManagedStatus status=rbc_value_sum_field(module,stack,activation,access.source,access.index,&stored);
             if (status!=XRT_MANAGED_OK) return status;
-            if (access.index>=type->field_count ||
-                type->first_field>activation->image->slot_count ||
-                type->field_count>activation->image->slot_count-type->first_field)
-                return XRT_MANAGED_ARGUMENT;
-            XrtValueImageSlot slot=activation->image->slots[type->first_field+access.index];
-            if (!slot.type || slot.type>activation->image->type_count) return XRT_MANAGED_ARGUMENT;
-            const XrtValueImageType *field=&activation->image->types[slot.type-1];
-            if (field->kind == XRT_VALUE_RUNE || field->kind == XRT_VALUE_ARRAY_STRING || field->kind == XRT_VALUE_FUNCTION) {
-                const XrtValueImage *image = activation->image;
-                if (!input.address || type->sum_tag > input.size || type->sum_tag_size > input.size - type->sum_tag ||
-                    !image->variants || type->first_variant > image->variant_count ||
-                    type->variant_count > image->variant_count - type->first_variant)
-                    return XRT_MANAGED_ARGUMENT;
-                uint32_t tag = rbc_value_sum_ordinal(input.address + type->sum_tag, type->sum_tag_size);
-                if (tag >= type->variant_count) return XRT_MANAGED_ARGUMENT;
-                XrtValueImageVariant variant = image->variants[type->first_variant + tag];
-                if (access.index < variant.first_field ||
-                    access.index - variant.first_field >= variant.field_count) return XRT_MANAGED_ARGUMENT;
-            } else if (xrt_value_image_json_scalar(type)) {
-                if (input.address[type->sum_tag] != access.index + XR_XIR_JSON_BOOL_ARM)
-                    return XRT_MANAGED_ARGUMENT;
-            } else if (xrt_value_image_scalar_union(activation->image, home->type - 1) ||
-                xrt_value_image_collection_union(activation->image, home->type - 1) ||
-                xrt_value_image_record_union(activation->image, home->type - 1)) {
-                if (input.address[type->sum_tag] != access.index)
-                    return XRT_MANAGED_ARGUMENT;
-            }
-            size_t field_size=field->size;
-            if (slot.offset>type->size || field_size>type->size-slot.offset)
-                return XRT_MANAGED_ARGUMENT;
+            const uint32_t held=activation->image->slots[type->first_field+access.index].type;
+            const XrtValueImageType *field=&activation->image->types[held-1];
             const XrLirValueHome *result=rbc_value_home(activation->code,access.result);
             if (access.operation == XR_RBC_VALUE_SUM_TAKE) {
                 /* The verifier grants exclusive access to the sum through its
                  * final drop. Move the field without a transient retain. */
                 XrtManagedHeader *taken = NULL;
                 if (!result || result->borrow_source || result->owner_count != 1 ||
-                    field->kind != XRT_VALUE_STRING || field_size != sizeof(taken) || !input.address ||
-                    slot.offset > input.size || field_size > input.size - slot.offset) return XRT_MANAGED_ARGUMENT;
+                    field->kind != XRT_VALUE_STRING || field->size != sizeof(taken)) return XRT_MANAGED_ARGUMENT;
                 XrtManagedHeader **target = xrt_managed_frame_local_owner(&activation->frame_locations, result->first_owner);
                 if (!target) return XRT_MANAGED_ARGUMENT;
-                memcpy(&taken, input.address + slot.offset, sizeof(taken));
+                memcpy(&taken, stored, sizeof(taken));
                 if (!taken) return XRT_MANAGED_ARGUMENT;
-                memset(input.address + slot.offset, 0, sizeof(taken));
+                memset((void *)(uintptr_t)stored, 0, sizeof(taken));
                 xrt_managed_home_store(target, taken);
                 return XRT_MANAGED_OK;
             }
@@ -284,12 +303,11 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                 /* A borrowed owner field: the address of its bytes, which the
                  * sum keeps owning and in place while the borrow lasts. */
                 XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
-                if (!output || field_size!=result->size) return XRT_MANAGED_ARGUMENT;
-                output->bits=(uint64_t)(uintptr_t)(input.address+slot.offset);
+                if (!output || field->size!=result->size) return XRT_MANAGED_ARGUMENT;
+                output->bits=(uint64_t)(uintptr_t)stored;
                 return XRT_MANAGED_OK;
             }
-            return rbc_value_inline_extract(module,stack,activation,access.result,slot.type,
-                input.address+slot.offset);
+            return rbc_value_inline_extract(module,stack,activation,access.result,held,stored);
         }
         if (access.index>=type->variant_count) return XRT_MANAGED_ARGUMENT;
         XrtValueImageVariant variant=activation->image->variants[type->first_variant+access.index];
@@ -326,11 +344,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
     }
     XrtBoundClass binding={0};
     if (class_new || class_field || class_take || class_write) {
-        /* A live Class authenticates against its already bound execution plans. */
-        if (!class_new && !stack->layout && !rbc_value_plan_owner(stack)->plans) return XRT_MANAGED_ARGUMENT;
-        XrtManagedStatus status=rbc_value_plan_set(module,stack);
-        if (status==XRT_MANAGED_OK) status=stack->layout ? xrt_module_layout_class(stack->layout,home->type,&binding) :
-            xrt_value_image_class(rbc_value_plan_owner(stack)->plans,home->type,&binding);
+        XrtManagedStatus status=rbc_value_class_plan(module,stack,home->type,class_new,&binding);
         if (status!=XRT_MANAGED_OK) return status;
         type=&activation->image->types[type->element-1];
         if (!class_new) {

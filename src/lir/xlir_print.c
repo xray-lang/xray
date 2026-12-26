@@ -171,6 +171,13 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
             lir_print_text(p, " error ");
             lir_print_edge(p,&v->edges[1]);
         }
+    } else if (v->op == XR_LIR_STRING_DECODE) {
+        lir_print_text(p, " ");
+        lir_print_value(p, v->operands[0]);
+        lir_print_text(p, " normal ");
+        lir_print_edge(p, &v->edges[0]);
+        lir_print_text(p, " error ");
+        lir_print_edge(p, &v->edges[1]);
     } else if (v->op == XR_LIR_CHANNEL_SELECT) {
         lir_print_text(p, v->bits == XR_LIR_SELECT_AFTER ? " after(" :
             v->bits == XR_LIR_SELECT_DEFAULT ? " default(" : " wait(");
@@ -219,12 +226,13 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         lir_print_text(p, " ");
         lir_print_type(p, m, displayed);
         if (v->op == XR_LIR_SCOPE_BEGIN && v->bits) lir_print_text(p, " isolated");
+        if (xr_lir_internal_separates(v)) lir_print_text(p, " separate");
         lir_print_text(p, " ");
         if (v->op == XR_LIR_CALL_NATIVE) {
             lir_print_format(p, "#%" PRIu64 ", ", v->bits);
             lir_print_values(p, v->operands, v->operand_count);
         }
-        else if (v->op == XR_LIR_RUNE_IS) {
+        else if (v->op == XR_LIR_RUNE_IS || (v->op == XR_LIR_PART && v->bits)) {
             lir_print_format(p, "#%" PRIu64 ", ", v->bits);
             lir_print_values(p, v->operands, v->operand_count);
         }

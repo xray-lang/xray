@@ -1,0 +1,6 @@
+--> 25:17 E0397
+`made` still has this value after the call; write `move` to give it away, or `copy` to keep it
+--> 29:20 E0330
+`whole` takes 160 bytes as a `Pair<i64>`, and no more than 128 are copied without a word; write `ref whole` to use it in place, `move whole` to give it away, or `copy whole` for a second one
+--> 40:18 E0383
+`result` is only borrowed here, so a new name cannot keep it; write `ref` to use it in place, or `copy` for a value of its own

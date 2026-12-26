@@ -1,5 +1,4 @@
 import os
-import { Semaphore, CountdownLatch, EventCount, WorkQueue, ResultGroup } from sync
 var WORKERS = len(os.args()) > 0 ? (i64.tryParse(os.args()[0]) ?? 8) : 8
 var SIZE = len(os.args()) > 1 ? (i64.tryParse(os.args()[1]) ?? 1048576) : 1048576
 var ITERS = len(os.args()) > 2 ? (i64.tryParse(os.args()[2]) ?? 10) : 10
@@ -48,11 +47,7 @@ fn checksum(span: Slice<u8>) -> i64 {
     var h = 2166136261
     var i = 0
     while (i < len(span)) {
-        var b = 0
-        unsafe {
-            b = (span.get(i) as i64)
-        }
-        h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+        h = ((h ^ (span[i] as i64)) * 16777619) & 0xFFFFFFFF
         i = i + 1
     }
     return h
@@ -70,15 +65,10 @@ fn unpackCount(bits: i64) -> i64 {
     return bits & 0xFFFFFFFF
 }
 
-fn worker(src: Array<u8>, queue: WorkQueue<i64>, id: i64, blockSize: i64) -> i64 {
+fn worker(src: Array<u8>, indices: Receiver<i64>, blockSize: i64) -> i64 {
     var sum = 0
     var count = 0
-    while (true) {
-        var item = queue.pop(id)
-        if (item == null) {
-            return pack(sum, count)
-        }
-        var index = item
+    for (index in indices) {
         var start = index * blockSize
         var chunkLen = blockLenAt(len(src), blockSize, index)
         var chunk: Slice<u8> = src[start:start + chunkLen]
@@ -91,12 +81,12 @@ fn worker(src: Array<u8>, queue: WorkQueue<i64>, id: i64, blockSize: i64) -> i64
 var src = makeByteArray(SIZE)
 var blocks = blockCountFor(len(src), BLOCK)
 const sharedSrc = copy src
-const queue: WorkQueue<i64> = WorkQueue<i64>(WORKERS, 1024)
+const (work, indices) = Channel<i64>(WORKERS)
 
 var tasks: Array<Task<i64>> = []
 var w = 0
 while (w < WORKERS) {
-    tasks.push(go worker(sharedSrc, queue, w, BLOCK))
+    tasks.push(go worker(sharedSrc, indices, BLOCK))
     w = w + 1
 }
 
@@ -105,13 +95,13 @@ var i = 0
 while (i < ITERS) {
     var b = 0
     while (b < blocks) {
-        assert(queue.push(b, b % WORKERS))
+        _ = work.send(b)
         expectedCount = expectedCount + 1
         b = b + 1
     }
     i = i + 1
 }
-queue.close()
+work.close()
 
 var actualCount = 0
 var actualSum = 0

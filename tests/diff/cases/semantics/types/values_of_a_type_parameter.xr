@@ -1,0 +1,65 @@
+// A value of a type parameter moves freely; Copyable is what a second one takes.
+struct Holder<T> {
+    value: T
+    swap(next: move T) -> Holder<T> { return Holder<T>{value: move next} }
+}
+
+class Cell<T> {
+    value: T
+    init(value: move T) { this.value = move value }
+    replace(next: move T) -> T { return exchange(ref this.value, move next) }
+    // This method asks for more than the type does.
+    peek() -> T where T: Copyable { return copy this.value }
+}
+
+// `Array<T>` in a signature says that T is Copyable.
+fn doubled<T>(xs: Array<T>) -> Array<T> {
+    var all: Array<T> = []
+    for (x in xs) {
+        all.push(copy x)
+        all.push(copy x)
+    }
+    return all
+}
+
+fn through<T>(x: move T) -> T { return x }
+fn passed<T>(x: move T) -> T { return through(move x) }
+fn either<T>(left: move T, right: move T, first: bool) -> T {
+    if (first) { return left }
+    return right
+}
+fn parts<T>(pair: move (T, T)) -> T {
+    const (left, _) = move pair
+    return left
+}
+
+interface Store<T: Copyable> {
+    all() -> Array<T>
+    added<U>(others: Array<U>) -> i64
+}
+struct Three implements Store<string> {
+    name: string
+    all() -> Array<string> { return [this.name, this.name, this.name] }
+    added<U>(others: Array<U>) -> i64 { return len(others) + 3 }
+}
+fn joined<T: Copyable, S: Store<T>>(store: S) -> Array<T> { return doubled(store.all()) }
+
+enum Fault<T> { Bad { item: T } }
+fn failing<T>(item: move T) throws(Fault<T>) -> i64 { throw Fault<T>.Bad { item: move item } }
+fn handled<T: Copyable>(item: move T, other: move T) -> T {
+    try { failing(move item); return other } catch (e: Fault<T>) {
+        return match (e) { Fault.Bad { item } => copy item }
+    }
+}
+
+fn main() {
+    print(Holder<string>{value: "a"}.swap("b").value)
+    const cell = Cell<Array<i64>>([1])
+    const old = cell.replace([2, 3])
+    print(old, cell.peek(), cell.value)
+    print(doubled([1, 2]), doubled(["x"]))
+    print(passed([7]), either("l", "r", false), parts((1, 2)))
+    print(joined<string, Three>(Three{name: "n"}), Three{name: "n"}.added([1.5]))
+    print(handled("bad", "good"), handled([1], [2]))
+}
+main()

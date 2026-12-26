@@ -1,0 +1,25 @@
+// A function value goes on to a place that names more errors than its own type,
+// one error, a union or the errors of a type parameter.
+enum A { One }
+enum B { Two { n: i64 } }
+enum C { Three { s: string } }
+type FA = fn(i64) throws(A) -> i64
+type FAB = fn(i64) throws(A | B) -> i64
+type FABC = fn(i64) throws(A | B | C) -> i64
+fn a(n: i64) throws(A) -> i64 { if (n == 0) { throw A.One }; return n }
+fn b(n: i64) throws(B) -> i64 { if (n == 0) { throw B.Two{n: 7} }; return n }
+fn ab(n: i64) throws(A | B) -> i64 { if (n == 0) { throw A.One }; if (n == 1) { throw B.Two{n: n} }; return n }
+fn abc(f: FABC, n: i64) {
+    try { print(f(n)) } catch (e: A) { print("a") } catch (e: B) { print("b") } catch (e: C) { print("c") }
+}
+fn two(f: FAB, n: i64) { abc(f, n); try { print("two", f(n)) } catch (e: A) { print("two a") } catch (e: B) { print("two b") } }
+fn one(f: FA, n: i64) { two(f, n); abc(f, n) }
+fn wide<E: Error>(f: fn(i64) throws(E | C) -> i64, n: i64) throws(E | C) -> i64 { return f(n) }
+fn same<E: Error>(f: fn(i64) throws(E) -> i64, n: i64) throws(E | C) -> i64 { return wide<E>(f, n) }
+fn calls(f: fn(i64) throws(B) -> i64, n: i64) {
+    try { print("same", same(f, n)) } catch (e: B) { print("same b") } catch (e: C) { print("same c") }
+}
+one(a, 0); one(a, 5)
+two(ab, 0); two(ab, 1); two(ab, 2)
+two(b, 0)
+calls(b, 0); calls(b, 3)

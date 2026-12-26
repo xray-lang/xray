@@ -18,29 +18,6 @@
 
 #include <string.h>
 
-static inline bool xrt_value_image_nullable_bytes(const XrtValueImage *image, uint32_t type) {
-    if (!image || !image->types || !type || type > image->type_count) return false;
-    const XrtValueImageType *optional = &image->types[type - 1];
-    return optional->kind == XRT_VALUE_NULLABLE && optional->nullable_element &&
-        optional->nullable_element <= image->type_count &&
-        image->types[optional->nullable_element - 1].kind == XRT_VALUE_ARRAY_U8;
-}
-
-/* An Atomic field is admitted in a class payload, never in an ordinary
- * record value. The payload may have a row in a shared value image. */
-static inline bool xrt_value_image_record_has_atomic_field(const XrtValueImage *image,
-    const XrtValueImageType *record) {
-    if (record->kind != XRT_VALUE_RECORD || !image->slots ||
-        record->first_field > image->slot_count || record->field_count > image->slot_count - record->first_field)
-        return false;
-    for (uint32_t i = 0; i < record->field_count; ++i) {
-        uint32_t field = image->slots[record->first_field + i].type;
-        if (field && field <= image->type_count && xrt_value_kind_is_atomic(image->types[field - 1].kind))
-            return true;
-    }
-    return false;
-}
-
 /* The Context class row: one immutable i64 named _chain, no parent, no storage. */
 static inline bool xrt_value_image_context_shape(const XrtValueImage *image,uint32_t type) {
     if (!image || !image->types || !image->slots || !image->names || !type || type>image->type_count) return false;
@@ -247,12 +224,6 @@ static inline bool xrt_value_image_record_union(const XrtValueImage *image, uint
     return scalar && record;
 }
 
-static inline bool xrt_value_image_payloadless_sum(const XrtValueImageType *row) {
-    return row->kind == XRT_VALUE_SUM && xrt_value_image_type_owner_free(row) &&
-        !row->field_count && !row->sum_tag && row->sum_payload == row->sum_tag_size &&
-        xrt_payloadless_sum_layout(row->variant_count, row->sum_tag_size, row->size, row->alignment);
-}
-
 /* The only forward value dependency is the Array in this adjacent pair.
  * The sum must contain a reciprocal field through that same handle. */
 static inline bool xrt_value_image_recursive_array_pair(const XrtValueImage *image, uint32_t index) {
@@ -294,15 +265,14 @@ static inline bool xrt_value_image_function(const XrtValueImageType *row) {
     return row->kind == XRT_VALUE_FUNCTION && !(row->flags & XRT_VALUE_C_ABI);
 }
 
-/* A row that an assignment replaces by its bytes. The Array of an enum that
- * names itself is one group with that enum, and its rows stay. */
+/* A row that an assignment replaces by its bytes. */
 static inline bool xrt_value_image_array_row_set(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
     if (row->kind == XRT_VALUE_CLASS) return xrt_value_image_ordinary_class(image, index + 1);
-    if (row->kind == XRT_VALUE_SUM)
-        return !row->flags && (!index || !xrt_value_image_recursive_array_pair(image, index - 1));
-    return xrt_value_kind_has_fields(row->kind) || row->kind == XRT_VALUE_NULLABLE || xrt_value_image_function(row);
+    if (row->kind == XRT_VALUE_SUM) return !row->flags;
+    return xrt_value_kind_has_fields(row->kind) || row->kind == XRT_VALUE_NULLABLE ||
+        row->kind == XRT_VALUE_FIXED_INT || xrt_value_image_function(row);
 }
 
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {

@@ -1,0 +1,54 @@
+// anchor: eval-order-assignment
+// §3.0 E6 for an element: the container and the index are evaluated once, the
+// element is read before the right side, and the store finds the container as
+// the right side left it.
+class Holder {
+    numbers: Array<i64>
+    init() { this.numbers = [1, 2, 3] }
+    me() -> Holder { print("holder"); return this }
+}
+
+fn t(tag: string, v: i64) -> i64 { print(tag); return v }
+
+var shared = [1, 2, 3]
+var pair: [i64; 2] = [1, 2]
+var counts: Map<string, i64> = {"a": 1}
+
+fn changeShared() -> i64 { shared[0] = 100; shared[1] = 50; return 1 }
+fn replaceShared() -> i64 { shared = [7, 8]; return 1 }
+fn shortenShared() -> i64 { _ = shared.pop(); return 5 }
+fn changePair() -> i64 { pair[0] = 100; pair[1] = 50; return 1 }
+fn changeCounts() -> i64 { counts["a"] = 7; counts["b"] = 9; return 1 }
+fn dropCounts() -> i64 { _ = counts.delete("a"); return 1 }
+
+fn main() {
+    print("-- the container and the index once --")
+    const holder = Holder()
+    holder.me().numbers[t("index", 1)] += t("value", 5)
+    print(holder.numbers)
+
+    print("-- the index steps once --")
+    var steps = 0
+    const next = () => { steps += 1; return steps }
+    var numbers = [1, 2, 3]
+    numbers[next()] += next() * 10
+    print(numbers, steps)
+
+    print("-- the old value comes from before the right side --")
+    shared[0] += changeShared()
+    print(shared)
+    pair[0] += changePair()
+    print(pair[0], pair[1])
+    counts["a"] += changeCounts()
+    print(counts["a"], counts["b"])
+
+    print("-- the store finds what the right side left --")
+    shared[1] += replaceShared()
+    print(shared)
+    counts["a"] += dropCounts()
+    print(counts["a"])
+    shared[0] += shortenShared()
+    print(shared)
+}
+
+main()

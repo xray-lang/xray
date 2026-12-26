@@ -31,7 +31,7 @@ server.route("GET", "/plaintext", "Hello, World!")
 server.route("GET", "/json", { "message": "Hello, World!" })
 
 server.routeHandler("POST", "/echo", fn(req: HttpRequest) -> HttpResponse {
-    return HttpResponse(HttpVersion.Http1, 200, "OK", Headers(), req.body)
+    return HttpResponse(HttpVersion.Http1, 200, "OK", Headers(), exchange(ref req.body, []))
 })
 
 print("xray HTTP Server on port " + string(port))

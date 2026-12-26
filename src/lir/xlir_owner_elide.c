@@ -120,7 +120,7 @@ static XrLirOp elide_release(const Elide *c, const XrLirInstructionView *v) {
     XrLirOp release = v->op == XR_LIR_STRING_RETAIN ? XR_LIR_STRING_DROP :
         v->op == XR_LIR_ARRAY_RETAIN ? XR_LIR_ARRAY_DROP : v->op == XR_LIR_MAP_RETAIN ? XR_LIR_MAP_DROP :
         XR_LIR_OP_INVALID;
-    if (release == XR_LIR_OP_INVALID || !v->result || v->operand_count != 1) return XR_LIR_OP_INVALID;
+    if (release == XR_LIR_OP_INVALID || v->bits || !v->result || v->operand_count != 1) return XR_LIR_OP_INVALID;
     XrLirArrayShape shape = {0};
     if (v->type == XR_LIR_ARRAY && xr_lir_array_shape_view(c->input,
             (XrLirValue){c->input, c->function.id, v->result}, &shape) != XR_LIR_OK) return XR_LIR_OP_INVALID;
@@ -366,7 +366,7 @@ static XrLirStatus elide_flow(Elide *c) {
         for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
             const XrLirInstructionView *op = &block->instructions[i].view;
             size_t at = c->first[b + 1] + i;
-            if (c->omit[at] || (op->op != XR_LIR_STRING_RETAIN && op->op != XR_LIR_ARRAY_RETAIN &&
+            if (c->omit[at] || op->bits || (op->op != XR_LIR_STRING_RETAIN && op->op != XR_LIR_ARRAY_RETAIN &&
                 !(op->op == XR_LIR_MAP_RETAIN && op->type == XR_LIR_MAP_STRING_I64))) continue;
             if (op->op == XR_LIR_ARRAY_RETAIN && !xr_lir_array_holdable(f->values[op->result - 1].array_element))
                 continue;

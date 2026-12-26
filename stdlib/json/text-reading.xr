@@ -250,7 +250,7 @@ export nosuspend fn jsonParseWithRest<T: JSON.Decodable>(text: string,
         return JSON.WithRest<T>{value: jsonFromText<T>(bytes, index, 0, strict), rest: rest}
     }
     const value = jsonFromText<T>(bytes, index, 0, strict)
-    return JSON.WithRest<T>{value: value, rest: restOf(bytes, index, others)}
+    return JSON.WithRest<T>{value: move value, rest: restOf(bytes, index, others)}
 }
 
 nosuspend fn restOf(bytes: Array<u8>, index: Array<i64>, others: Array<i64>) throws(JSON.ParseError) -> JSON.Object {

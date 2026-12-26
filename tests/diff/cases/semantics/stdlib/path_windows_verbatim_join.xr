@@ -1,11 +1,11 @@
 // Joining a rooted part onto a verbatim root keeps exactly one separator,
 // whether or not the root spelling ends in one.
 import "std/path/windows" as win
-print(win.join(win.from("\\\\?\\UNC\\server\\share"), win.from("\\logs")).raw)
-print(win.join(win.from("\\\\?\\UNC\\server\\share\\"), win.from("\\logs")).raw)
-print(win.join(win.from("\\\\?\\UNC\\server\\share\\dir"), win.from("\\logs")).raw)
-print(win.join(win.from("\\\\?\\C:\\dir"), win.from("\\logs")).raw)
-print(win.join(win.from("\\\\?\\Volume{abc}"), win.from("\\logs")).raw)
-print(win.join(win.from("\\\\server\\share"), win.from("\\logs")).raw)
-print(win.join(win.from("C:\\a"), win.from("\\logs")).raw)
-print(win.join(win.from("\\\\?\\UNC\\server\\share"), win.from("logs")).raw)
+print(win.WindowsPath("\\\\?\\UNC\\server\\share").join(win.WindowsPath("\\logs")).toString())
+print(win.WindowsPath("\\\\?\\UNC\\server\\share\\").join(win.WindowsPath("\\logs")).toString())
+print(win.WindowsPath("\\\\?\\UNC\\server\\share\\dir").join(win.WindowsPath("\\logs")).toString())
+print(win.WindowsPath("\\\\?\\C:\\dir").join(win.WindowsPath("\\logs")).toString())
+print(win.WindowsPath("\\\\?\\Volume{abc}").join(win.WindowsPath("\\logs")).toString())
+print(win.WindowsPath("\\\\server\\share").join(win.WindowsPath("\\logs")).toString())
+print(win.WindowsPath("C:\\a").join(win.WindowsPath("\\logs")).toString())
+print(win.WindowsPath("\\\\?\\UNC\\server\\share").join(win.WindowsPath("logs")).toString())

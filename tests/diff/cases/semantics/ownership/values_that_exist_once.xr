@@ -1,0 +1,115 @@
+// A value of a type that is declared `move` exists once. It is read and changed
+// in place, and `move` hands it on.
+move struct Handle {
+    id: i64
+    parts: Array<string>
+    label() -> string { return "${this.id}:${this.parts.join("+")}" }
+}
+move struct Pair {
+    first: Handle
+    count: i64
+}
+move enum State {
+    Open { handle: Handle },
+    Closed
+}
+class Owner {
+    private handle: Handle
+    init(handle: move Handle) { this.handle = move handle }
+    label() -> string { return this.handle.label() }
+    swap(next: move Handle) -> Handle { return exchange(ref this.handle, move next) }
+}
+struct Box<T> {
+    value: T
+}
+
+fn make(id: i64) -> Handle { return Handle{id: id, parts: ["p${id}"]} }
+fn read(handle: Handle) -> i64 { return handle.id }
+fn grow(handle: ref Handle, part: string) { handle.parts.push(part) }
+fn close(handle: move Handle) -> string { return "closed ${handle.label()}" }
+fn pass<T>(value: move T) -> T { return value }
+fn both() -> (Handle, i64) { return (make(8), 9) }
+
+fn describe(state: State) -> string {
+    return match (state) {
+        State.Open{handle} => handle.label(),
+        State.Closed => "nothing"
+    }
+}
+fn taken(state: move State) -> Handle {
+    return match (move state) {
+        State.Open{handle} => move handle,
+        State.Closed => make(0)
+    }
+}
+
+fn names() {
+    var a = make(1)
+    print(read(a), a.label())
+    grow(ref a, "q")
+    {
+        const b = ref a
+        print(b.label())
+    }
+    const c = pass(move a)
+    print(c.label())
+    a = make(2)
+    print(a.label(), close(move c))
+}
+
+fn holders() {
+    const pair = Pair{first: make(3), count: 1}
+    const wider = Pair{...move pair, count: 2}
+    print(wider.first.label(), wider.count)
+    const box = Box<Handle>{value: make(4)}
+    print(box.value.label())
+    const owner = Owner(make(5))
+    const old = owner.swap(make(6))
+    print(old.label(), owner.label())
+    const (first, count) = both()
+    print(first.label(), count)
+}
+
+fn states() {
+    const open = State.Open{handle: make(7)}
+    print(describe(open), describe(State.Closed))
+    print(taken(move open).label(), taken(State.Closed).label())
+}
+
+fn maybe() {
+    var slot: Handle? = make(10)
+    const was = exchange(ref slot, null)
+    if (was != null) { print(was.label()) }
+    print(slot == null, close((move was)!))
+}
+
+fn order() {
+    var a = make(11)
+    var b = make(12);
+    (a, b) = (move b, move a)
+    print(a.label(), b.label())
+    for (i in 0..2) {
+        const next = make(a.id + 10)
+        const old = exchange(ref a, move next)
+        print(close(move old))
+    }
+    const kept = a.id > 20 ? move a : make(0)
+    print(kept.label())
+}
+
+fn lent(count: i64, body: fn(i64)) { for (i in 0..count) { body(i) } }
+fn closures() {
+    const handle = make(13)
+    lent(2, fn(i: i64) { print(i, handle.label()) })
+    print(close(move handle))
+}
+
+const top = make(14)
+var slot = make(15)
+names()
+holders()
+states()
+maybe()
+order()
+closures()
+print(top.label(), close(exchange(ref slot, make(16))), slot.label())

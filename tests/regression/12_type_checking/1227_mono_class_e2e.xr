@@ -5,21 +5,21 @@
 
 // === Basic Box<T> class ===
 
-class Box<T> {
+class Box<T: Copyable> {
     value: T
     init(v: move T) {
-        this.value = v
+        this.value = move v
     }
     get() -> T {
-        return this.value
+        return copy this.value
     }
 }
 class Pair<K, V> {
     key: K
     val: V
     init(k: move K, v: move V) {
-        this.key = k
-        this.val = v
+        this.key = move k
+        this.val = move v
     }
 }
 

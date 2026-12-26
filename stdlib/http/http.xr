@@ -4,15 +4,7 @@
 // Public HTTP/1.x request/response formatting, client, routing, and server
 // dispatch live here.
 
-import {
-    QueryParams,
-    encode,
-    decodeForm,
-    parse as parseUrl,
-    parseQuery,
-    resolve as resolveUrl,
-    URL
-} from url
+import { QueryParams, Url, decodeFormLossy, encode } from url
 import crypto
 import http2
 import { Http2Error } from http2
@@ -480,7 +472,7 @@ fn _limitExceeded(limit: i64, current: i64, added: i64) -> bool {
 }
 
 fn _formBasename(path: Path) -> string {
-    return pathutil.basename(path)
+    return path.name()
 }
 
 fn _boundary() -> string {
@@ -635,12 +627,12 @@ export class RouteMatch<T> {
     params: Map<string, string>
 
     init(value: move T, params: move Map<string, string>) {
-        this.value = value
+        this.value = move value
         this.params = params
     }
 }
 
-export class Router<T> {
+export class Router<T: Copyable> {
     // These three arrays form one indexed route table and are updated together.
     // Keeping T directly in `values` avoids a second nested generic instance at
     // the AOT module boundary while preserving the exact typed value domain.
@@ -659,13 +651,13 @@ export class Router<T> {
         if (len(m) == 0 || !_routePatternValid(path)) { return false }
         for (var i = 0; i < len(this.methods); i++) {
             if (this.methods[i] == m && this.paths[i] == path) {
-                this.values[i] = value
+                this.values[i] = move value
                 return true
             }
         }
         this.methods.push(m)
         this.paths.push(path)
-        this.values.push(value)
+        this.values.push(move value)
         return true
     }
 
@@ -679,7 +671,7 @@ export class Router<T> {
             var pattern = this.paths[i]
             var params = _matchRoutePath(pattern, path)
             if (params != null) {
-                var found = RouteMatch(this.values[i], params!)
+                var found = RouteMatch(copy this.values[i], move params)
                 if (_routePatternIsStatic(pattern)) { return found }
                 if (dynamicMatch == null) { dynamicMatch = found }
             }
@@ -739,10 +731,10 @@ fn _serverQuery(requestTarget: string) -> QueryParams? {
     var end = len(requestTarget)
     const hash = requestTarget.indexOf("#", q + 1)
     if (hash >= 0) { end = hash }
-    return try? parseQuery(requestTarget.slice(q + 1, end))
+    return try? QueryParams.parse(requestTarget.slice(q, end))
 }
 
-fn _serverRequest(msg: _HttpRequestBytes, params: Map<string, string>) -> HttpRequest? {
+fn _serverRequest(msg: _HttpRequestBytes, params: move Map<string, string>) -> HttpRequest? {
     const query = _serverQuery(msg.head.requestTarget)
     const method = HttpMethod.fromToken(msg.head.method)
     if (query == null || method == null) { return null }
@@ -751,9 +743,9 @@ fn _serverRequest(msg: _HttpRequestBytes, params: Map<string, string>) -> HttpRe
         _serverTargetPath(msg.head.requestTarget),
         query!,
         msg.head.headers,
-        msg.body,
+        exchange(ref msg.body, []),
         msg.head.contentLength,
-        params
+        move params
     )
 }
 
@@ -894,7 +886,8 @@ fn _serverDispatch(routes: Array<_ServerRouteEntry>, conn: NetConn, msg: _HttpRe
 
     match (found!.action) {
         _ServerRouteAction.Handler { callback } => {
-            const req = _serverRequest(msg, found!.params)
+            const params = found!.params
+            const req = _serverRequest(msg, move params)
             if (req == null) {
                 _serverWriteAll(conn, _serverStatusResponse(400, "Bad Request").text(method, false))
                 return false
@@ -968,7 +961,7 @@ fn _serveHttpConnection(
                 if (body != null) { start = start + length }
             }
             if (body != null) {
-                const keep = _serverDispatch(routes, live, _HttpRequestBytes(head!, body!))
+                const keep = _serverDispatch(routes, live, _HttpRequestBytes(head!, move body))
                 if (!keep) {
                     _serverGracefulClose(live)
                     return true
@@ -1102,7 +1095,7 @@ export class Server {
 
     // Array value semantics keep the routes seen by active connections stable.
     listen(port: i64, running: Atomic<bool>) -> bool {
-        return _serverListen(this.routes, port, running)
+        return _serverListen(copy this.routes, port, running)
     }
 }
 
@@ -1140,7 +1133,7 @@ export class FormData {
         if (_limitExceeded(this.maxTotalSize, this.totalSize, size)) {
             return false
         }
-        this.fields.push(_FormField("text", name, content, "", ""))
+        this.fields.push(_FormField("text", name, move content, "", ""))
         this.totalSize = this.totalSize + size
         return true
     }
@@ -1154,7 +1147,7 @@ export class FormData {
 
         var filename = _formBasename(path)
         if (len(filename) == 0) { filename = "file" }
-        this.fields.push(_FormField("file", name, content, filename, _guessMimeType(filename)))
+        this.fields.push(_FormField("file", name, move content, filename, _guessMimeType(filename)))
         this.totalSize = this.totalSize + size
         return true
     }
@@ -1182,7 +1175,7 @@ export class FormData {
         }
         const close = "--" + this.boundary + "--\r\n"
         out.appendFrom(close.bytes())
-        return MultipartBody(out, "multipart/form-data; boundary=" + this.boundary)
+        return MultipartBody(move out, "multipart/form-data; boundary=" + this.boundary)
     }
 }
 
@@ -1576,29 +1569,19 @@ fn _keepAlive(version: string, headers: Headers) -> bool {
     return keep
 }
 
-fn _httpUrlOk(raw: string) -> bool {
-    var p = try? parseUrl(raw)
-    if (p == null) { return false }
-    return (p!.protocol == "http:" || p!.protocol == "https:") && len(p!.hostname) > 0
+fn _isHttpUrl(url: Url) -> bool {
+    return (url.scheme == "http" || url.scheme == "https") && len(url.host) > 0
 }
 
-fn _originPort(p: URL) -> i64 {
-    if (len(p.port) > 0) {
-        var port = _decimal(p.port)
-        if (port != null) { return port! }
-    }
-    if (p.protocol == "https:") { return 443 }
-    return 80
-}
+fn _originPort(url: Url) -> i64 { return url.port ?? (url.scheme == "https" ? 443 : 80) }
 
 // A URL that does not parse shares an origin with nothing. The parser has put
 // the scheme and the host in lower case.
 fn _sameOrigin(a: string, b: string) -> bool {
-    var pa = try? parseUrl(a)
-    var pb = try? parseUrl(b)
+    const pa = try? Url.parse(a)
+    const pb = try? Url.parse(b)
     if (pa == null || pb == null) { return false }
-    return pa!.protocol == pb!.protocol && pa!.hostname == pb!.hostname &&
-           _originPort(pa!) == _originPort(pb!)
+    return pa!.scheme == pb!.scheme && pa!.host == pb!.host && _originPort(pa!) == _originPort(pb!)
 }
 
 class _HttpRequestUrl {
@@ -1785,25 +1768,20 @@ fn _parseHttpRequestUrl(rawUrl: string) -> _HttpRequestUrl? {
     const schemeEnd = raw.indexOf("://")
     const pathStart = raw.indexOf("/")
     if (schemeEnd < 0 || pathStart < schemeEnd) { raw = "http://" + raw }
-    const parsed = try? parseUrl(raw)
+    const parsed = try? Url.parse(raw)
     if (parsed == null) { return null }
     const parts = parsed!
+    if (!_isHttpUrl(parts) || parts.username != null) { return null }
 
-    const isHttps = parts.protocol == "https:"
-    if (!isHttps && parts.protocol != "http:") { return null }
-    if (parts.origin != parts.protocol + "//" + parts.host || parts.hasUserinfo) { return null }
-
-    var host = parts.hostname
+    var host = parts.host
     const literal = host.startsWith("[")
     if (literal) { host = host.slice(1, len(host) - 1) }
     if (len(host) == 0 || !_hostValid(host) || (!literal && host.indexOf(":") >= 0)) { return null }
 
-    var port = isHttps ? 443 : 80
-    if (len(parts.port) > 0) {
-        port = _decimal(parts.port) ?? 0
-        if (port <= 0) { return null }
-    }
-    return _HttpRequestUrl(isHttps ? "https" : "http", host, port, parts.pathname + parts.search, isHttps)
+    const port = _originPort(parts)
+    if (port == 0) { return null }
+    const target = parts.query == null ? parts.path : "${parts.path}?${parts.query!}"
+    return _HttpRequestUrl(parts.scheme, host, port, target, parts.scheme == "https")
 }
 
 fn _httpRequestHostHeader(url: _HttpRequestUrl) -> string {
@@ -2057,7 +2035,7 @@ fn _readHttpResponse(conn: NetConn, method: string) throws(HttpError) -> _HttpRe
 
         if (chunks != null) {
             match (chunks!.advance(raw)) {
-                _BodyState.Complete => { return _HttpResponseBytes(head!, chunks!.body) },
+                _BodyState.Complete => { return _HttpResponseBytes(head!, exchange(ref chunks!.body, [])) },
                 _BodyState.Incomplete => {},
                 _BodyState.Invalid => { throw HttpError.ProtocolError { reason: "invalid chunked body" } },
                 _BodyState.TooLarge => {
@@ -2117,7 +2095,7 @@ fn _singleRequest(url: _HttpRequestUrl, method: HttpMethod, headers: Headers, bo
         answer.head.status,
         answer.head.reason,
         answer.head.headers,
-        answer.body
+        exchange(ref answer.body, [])
     )
 }
 
@@ -2148,17 +2126,18 @@ fn _singleHttp2Request(url: _HttpRequestUrl, method: HttpMethod, headers: Header
 
     var requestUrl = _httpRequestUrlText(url)
     try {
-        var raw = http2.request(requestUrl, method.token, names, values, body, timeoutMs)
+        const (status, fieldNames, fieldValues, content) =
+            http2.request(requestUrl, method.token, names, values, body, timeoutMs)
         var responseHeaders = Headers()
-        for (var i = 0; i < len(raw[1]); i++) {
-            responseHeaders.add(raw[1][i], raw[2][i])
+        for (var i = 0; i < len(fieldNames); i++) {
+            responseHeaders.add(fieldNames[i], fieldValues[i])
         }
         return HttpResponse(
             HttpVersion.Http2,
-            raw[0],
-            _statusReason(raw[0]),
+            status,
+            _statusReason(status),
             responseHeaders,
-            raw[3]
+            move content
         )
     } catch (e: Http2Error) {
         throw _http2ToHttpError(e)
@@ -2180,6 +2159,13 @@ fn _http2ToHttpError(e: Http2Error) -> HttpError {
 }
 
 
+fn _exchange(target: _HttpRequestUrl, method: HttpMethod, headers: Headers, body: Array<u8>,
+             timeoutMs: i64, version: HttpVersion, stripSensitive: bool) throws(HttpError) -> HttpResponse {
+    return version == HttpVersion.Http2 ?
+        _singleHttp2Request(target, method, headers, body, timeoutMs, stripSensitive) :
+        _singleRequest(target, method, headers, body, timeoutMs, stripSensitive)
+}
+
 export fn request(
     url: string,
     method: HttpMethod = HttpMethod.get(),
@@ -2194,17 +2180,17 @@ export fn request(
     if (current == null) { throw HttpError.InvalidUrl { url: url } }
 
     var currentMethod = method
-    var requestHeaders = copy headers
-    var currentBody = copy body
+    // A redirect that asks with GET sends neither the body nor what describes it.
+    var bodyDropped = false
     var requestTimeoutMs = timeoutMs <= 0 ? HTTP_DEFAULT_TIMEOUT_MS : timeoutMs
     var redirectLimit = maxRedirects < 0 ? 0 : maxRedirects
     var redirects = 0
     var stripSensitive = false
 
     while (true) {
-        var response = (version == HttpVersion.Http2 ?
-            _singleHttp2Request(current!, currentMethod, requestHeaders, currentBody, requestTimeoutMs, stripSensitive) :
-            _singleRequest(current!, currentMethod, requestHeaders, currentBody, requestTimeoutMs, stripSensitive))
+        var response = bodyDropped ?
+            _exchange(current!, currentMethod, _withoutContentHeaders(headers), [], requestTimeoutMs, version, stripSensitive) :
+            _exchange(current!, currentMethod, headers, body, requestTimeoutMs, version, stripSensitive)
         if (!followRedirects || !isRedirectStatus(response.status) || redirects >= redirectLimit) {
             return response
         }
@@ -2221,10 +2207,7 @@ export fn request(
         current = nextUrl
         currentMethod = HttpMethod(next!.method)
         stripSensitive = next!.stripSensitiveHeaders
-        if (next!.dropBody) {
-            currentBody = Array<u8>(0)
-            requestHeaders = _withoutContentHeaders(requestHeaders)
-        }
+        if (next!.dropBody) { bodyDropped = true }
         redirects = redirects + 1
     }
     throw HttpError.InvalidUrl { url: url }
@@ -2639,10 +2622,11 @@ export fn isRedirectStatus(status: i64) -> bool {
 export fn redirectTarget(currentUrl: string, location: string) -> string? {
     const loc = _trimAscii(location)
     if (len(loc) == 0 || !_headerValueValid(loc)) { return null }
-    if (!_httpUrlOk(currentUrl)) { return null }
-    var resolved = try? resolveUrl(currentUrl, loc)
-    if (resolved == null || !_httpUrlOk(resolved!)) { return null }
-    return resolved
+    const current = try? Url.parse(currentUrl)
+    if (current == null || !_isHttpUrl(current!)) { return null }
+    const target = try? current!.resolve(loc)
+    if (target == null || !_isHttpUrl(target!)) { return null }
+    return target!.toString()
 }
 
 // redirectDecision - Compute the next URL/method and credential stripping rule.
@@ -2804,7 +2788,7 @@ export fn urlEncode(s: string) -> string {
 // urlDecode - Percent-decode and treat + as a space, matching the former HTTP
 // helper semantics for form-style query fragments.
 export fn urlDecode(s: string) -> string {
-    return decodeForm(s)
+    return decodeFormLossy(s)
 }
 
 // responseText - Format a complete HTTP/1.1 response with explicit headers.

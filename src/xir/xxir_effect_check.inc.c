@@ -737,9 +737,12 @@ static bool effect_check_pending(EffectCheckBuild *build, uint32_t function,
     const XrXirFunction *body = &build->module->functions[function];
     const XrXirInstruction *op = &body->instructions[instruction];
     EffectCheckPending pending = {.function = function, .instruction = instruction, .node = node,
-        .selector = op->targets[0], .member = op->targets[1], .kind = kind,
-        .argument_first = roots->arguments, .argument_count = op->args[1], .receiver = UINT32_MAX,
+        .kind = kind, .argument_first = roots->arguments, .argument_count = op->args[1], .receiver = UINT32_MAX,
         .result = UINT32_MAX};
+    if (kind == EFFECT_CHECK_REQUIREMENT) {
+        pending.selector = xr_xir_required_interface(op);
+        pending.member = xr_xir_required_member(op);
+    }
     if (kind != EFFECT_CHECK_CLASS_DISPATCH && (effect_check_callable_result(build->module->types, op->type) ||
         effect_module_view_type(build->module->types, op->type)))
         pending.result = roots->function[function].first + body->parameter_count + instruction;
@@ -1025,7 +1028,7 @@ static bool effect_check_call(EffectCheckBuild *build, uint32_t output,
 static XrXirStatus effect_check_local(EffectCheckBuild *build, uint32_t function,
     uint32_t instruction, const XrXirInstruction *operation) {
     if (operation->op == XR_XIR_CALL_INDIRECT || operation->op == XR_XIR_INVOKE_INDIRECT ||
-        operation->op == XR_XIR_CALL_REQUIREMENT) return XR_XIR_OK;
+        xr_xir_op_is_requirement(operation->op)) return XR_XIR_OK;
     XirMetadataDomain domain = xir_metadata_domain_from_module(build->module);
     EffectRootSeedRecord input = {&domain, operation, function, instruction, XR_XIR_UNIT};
     XrXirRootEffects facts = {0};
@@ -1244,7 +1247,7 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
         build->roots->call[call].protocol = main_domain ? EFFECT_CALL_MAIN_SPAWN : EFFECT_CALL_WORKER_SPAWN;
         return true;
     }
-    case XR_XIR_CALL_REQUIREMENT:
+    case XR_XIR_CALL_REQUIREMENT: case XR_XIR_INVOKE_REQUIREMENT:
         return effect_check_pending(build, f, i, row.root, EFFECT_CHECK_REQUIREMENT);
     case XR_XIR_CLASS_METHOD_REF:
         return effect_check_pending(build, f, i, value, EFFECT_CHECK_CLASS_DISPATCH);

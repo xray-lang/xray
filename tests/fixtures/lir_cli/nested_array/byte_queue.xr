@@ -6,7 +6,7 @@ struct Peer {
 fn enqueue(peer: Peer, wire: Array<u8>) -> Peer {
     var changed = copy peer
     var pending = changed.outbound
-    pending.push(wire)
+    pending.push(copy wire)
     changed.outbound = pending
     return changed
 }
@@ -30,7 +30,7 @@ fn exercise() {
     var retained: Array<Peer> = []
     for (var i = 0; i < len(peers); i++) {
         var peer = peers[i]
-        if (peer.generation != 1) { retained.push(peer) }
+        if (peer.generation != 1) { retained.push(move peer) }
     }
     peers = retained
     print(len(peers))

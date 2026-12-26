@@ -85,6 +85,28 @@
     "fence": "xray @id=decl-fn-param-modes",
     "code": "fn length_sq(v: Vec2) -> f64 {\n    return v.x * v.x + v.y * v.y\n}\n\nfn translate(v: ref Vec2, dx: f64, dy: f64) -> () {\n    v.x += dx\n    v.y += dy\n}\n\nfn appended(xs: Array<string>, value: string) -> Array<string> {\n    var result = copy xs\n    result.push(value)\n    return result\n}\n\ntranslate(ref point, 1.0, 2.0)"
   },
+  "decl-fn-hand-over": {
+    "fence": "xray @id=decl-fn-hand-over @error=E0397",
+    "code": "fn total(rows: move Array<i64>) -> i64 {\n    var sum = 0\n    for (row in rows) { sum += row }\n    return sum\n}\n\nfn main() {\n    const rows = [1, 2]\n    print(total(rows))          // error: 写 move rows 或 copy rows\n    print(rows)\n}\n\nmain()",
+    "trivia": {
+      "en": {
+        "52": "          // error: write move rows or copy rows\n    "
+      }
+    }
+  },
+  "decl-fn-hand-over-words": {
+    "fence": "xray @id=decl-fn-hand-over-words @run",
+    "code": "class Batch {\n    rows: Array<string> = []\n}\n\nfn send(rows: move Array<string>) -> i64 {\n    rows.push(\"end\")\n    return len(rows)\n}\n\nfn main() {\n    const rows = [\"a\"]\n    print(send(copy rows), rows)                // rows 照常可用\n    print(send(move rows))                      // rows 交出，不复制\n\n    const batch = Batch()\n    batch.rows.push(\"b\")\n    print(send(exchange(ref batch.rows, [])))   // 取走字段的值，留下空数组\n    print(len(batch.rows), send([\"c\"]))         // 字面量直接传\n}\n\nmain()",
+    "output": "2 [\"a\"]\n2\n2\n0 2\n",
+    "trivia": {
+      "en": {
+        "60": "                // rows stays usable\n    ",
+        "68": "                      // rows is given away, not copied\n\n    ",
+        "98": "   // takes the field's value and leaves an empty array\n    ",
+        "114": "         // a literal is passed as it is\n"
+      }
+    }
+  },
   "decl-fn-rest": {
     "fence": "xray @id=decl-fn-rest",
     "code": "fn sum(...nums: i64) -> i64 {\n    var total = 0\n    for (n in nums) { total += n }\n    return total\n}\n\nsum(1, 2, 3)        // total = 6"
@@ -383,5 +405,10 @@
         "38": "\n\n// Exports\n"
       }
     }
+  },
+  "decl-move-struct": {
+    "fence": "xray @id=decl-move-struct @run",
+    "code": "move struct Connection {\n    host: string\n    sent: i64\n}\n\nclass Pool {\n    private spare: Connection\n    init(first: move Connection) { this.spare = move first }\n    replace(next: move Connection) -> Connection {\n        return exchange(ref this.spare, move next)\n    }\n}\n\nfn send(connection: ref Connection) { connection.sent += 1 }\nfn close(connection: move Connection) -> string {\n    return \"${connection.host}: ${connection.sent}\"\n}\n\nfn main() {\n    var a = Connection{host: \"a\", sent: 0}\n    send(ref a)\n    const pool = Pool(move a)\n    const old = pool.replace(Connection{host: \"b\", sent: 0})\n    print(close(move old))\n\n    const maybe: Connection? = Connection{host: \"c\", sent: 7}\n    if (maybe != null) { print(maybe.sent) }\n}\n\nmain()",
+    "output": "a: 1\n7\n"
   }
 }

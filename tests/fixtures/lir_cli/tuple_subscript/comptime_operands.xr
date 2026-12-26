@@ -1,4 +1,4 @@
-fn fieldTypes<T>() -> i64 {
+fn fieldTypes<T: Copyable>() -> i64 {
     return comptime {
         const values: Array<T> = []
         len(values) + 42

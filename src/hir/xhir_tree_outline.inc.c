@@ -156,7 +156,7 @@ static void add_bounds(HirBuilder *b, const XrHirOutline *outline, const XrXirCo
         {XR_XIR_CONSTRAINT_EQUAL, "Equal"}, {XR_XIR_CONSTRAINT_ATOMIC_VALUE, "AtomicValue"},
         {XR_XIR_CONSTRAINT_ATOMIC_NUMBER, "AtomicNumber"}, {XR_XIR_CONSTRAINT_ATOMIC_BOOLEAN, "AtomicBoolean"},
         {XR_XIR_CONSTRAINT_HASHABLE, "Hashable"}, {XR_XIR_CONSTRAINT_JSON_ENCODABLE, "JSON.Encodable"},
-        {XR_XIR_CONSTRAINT_JSON_DECODABLE, "JSON.Decodable"},
+        {XR_XIR_CONSTRAINT_JSON_DECODABLE, "JSON.Decodable"}, {XR_XIR_CONSTRAINT_COPYABLE, "Copyable"},
     };
     for (size_t i = 0; i < sizeof(known) / sizeof(*known) && healthy(b); ++i)
         if (constraint->markers & known[i].marker)
@@ -268,6 +268,7 @@ static void declare_outline(HirBuilder *b, const XrHirOutline *outline) {
                 row->kind == XR_XIR_NOMINAL_STRUCT ? XR_HIR_DEF_STRUCT : XR_HIR_DEF_ENUM, b->module_def, row->name,
                 (row->exported ? XR_HIR_DEF_EXPORTED : 0u) | (row->kind == XR_XIR_NOMINAL_CLASS &&
                     row->flags & XR_XIR_NOMINAL_FINAL ? XR_HIR_DEF_FINAL : 0u) |
+                (row->flags & XR_XIR_NOMINAL_MOVE_ONLY ? XR_HIR_DEF_MOVE_ONLY : 0u) |
                 (row->flags & XR_XIR_NOMINAL_DERIVE_JSON ? XR_HIR_DEF_DERIVES_JSON : 0u)));
     }
     for (uint32_t i = 0; interfaces && i < interfaces->count && healthy(b); ++i)

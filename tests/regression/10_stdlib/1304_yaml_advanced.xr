@@ -352,7 +352,7 @@ fn test_stringify_nested_value() throws(YamlError) {
     features.push(yaml.stringValue("auth"))
     features.push(yaml.stringValue("logging"))
     const root = yaml.mappingValue(["server", "features"],
-        [server, yaml.sequenceValue(features)])!
+        [server, yaml.sequenceValue(move features)])!
     var result = yaml.stringify(root)
     expect(len(result) > 0)
 }

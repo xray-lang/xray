@@ -96,7 +96,8 @@ static void constraint_proof_owners(void) {
 static void constraint_proof_inheritance(void) {
     ConstraintProofFixture f; constraint_proof_fixture(&f);
     f.fact = (XrXirInterfaceApplication){3,f.parameters+1,1};
-    f.constraints[1][0] = f.constraints[1][1]; f.constraints[1][1] = (XrXirConstraint){0};
+    f.constraints[1][0] = f.constraints[1][1];
+    f.constraints[1][1] = (XrXirConstraint){.markers = XR_XIR_CONSTRAINT_COPYABLE};
     XrXirType arguments[] = {member_case_type(7),f.parameters[0]}; f.use.arguments = arguments;
     /* An existing Array<P1> must equal the closure's independently reified Array<P1>. */
     CHECK(constraint_proof_status(&f)==XR_XIR_OK);

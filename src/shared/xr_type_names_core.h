@@ -84,8 +84,6 @@
 #define TYPE_NAME_COROPOOL "CoroPool"
 #define TYPE_NAME_TASK "Task"
 #define TYPE_NAME_ATOMIC "Atomic"
-#define TYPE_NAME_WORKQUEUE "WorkQueue"
-#define TYPE_NAME_RESULTGROUP "ResultGroup"
 #define TYPE_NAME_COUNTDOWNLATCH "CountdownLatch"
 #define TYPE_NAME_SEMAPHORE "Semaphore"
 #define TYPE_NAME_EVENTCOUNT "EventCount"

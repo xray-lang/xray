@@ -79,6 +79,10 @@ enum {
     XR_XIR_WRITTEN_NONE, XR_XIR_WRITTEN_OPERATOR, XR_XIR_WRITTEN_NEGATION, XR_XIR_WRITTEN_KINDS = 3,
     XR_XIR_WRITTEN_EVALUATED
 };
+/* The immediate of a COPY. The source's own `copy` makes a value whose containers
+ * share nothing with the ones they came from, however deep they lie. Every
+ * other copy is another owner of the same containers. */
+enum { XR_XIR_COPY_SHARED, XR_XIR_COPY_SEPARATE };
 static inline bool xr_xir_op_can_overflow(XrXirOp op) {
     return op == XR_XIR_ADD_INT || op == XR_XIR_SUB_INT || op == XR_XIR_MUL_INT || op == XR_XIR_DIV_INT ||
         op == XR_XIR_SHL_INT || op == XR_XIR_SHR_INT || op == XR_XIR_CONVERT_NUMBER;

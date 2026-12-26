@@ -128,6 +128,13 @@ static bool inline_caller_blocked(const Inliner *c, const InlineFunction *caller
     return c->managed ? caller->cell_storage || caller->cells_or_refs || caller->slices :
         caller->managed_owners || caller->cell_storage;
 }
+/* Whether V makes a closure on the frame that borrows an owner. */
+static bool inline_lends_to_closure(const Inliner *c, const XrLirFunctionData *f, const XrLirInstructionView *v) {
+    if (v->op != XR_LIR_FUNCTION_REF || v->bits != XR_LIR_CLOSURE_FRAME) return false;
+    for (uint32_t p = 0; p < v->operand_count; ++p)
+        if (xr_lir_block_owner_type(c->input, f->values[v->operands[p] - 1].type)) return true;
+    return false;
+}
 static XrLirStatus inline_graph_storage(Inliner *c) {
     uint64_t count = (uint64_t)c->count + 1;
     c->info = inline_storage(count, sizeof(*c->info));
@@ -144,8 +151,7 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
         InlineFunction *info = &c->info[f + 1];
         xr_lir_function_view(c->input, (XrLirFunction){c->input, f + 1}, &info->view);
         const XrLirFunctionData *source = &c->input->functions[f];
-        info->fixed_shape = startup.id == f + 1 || source->test_error_boundary || source->test_deadline_guarded ||
-            source->strict_utf8;
+        info->fixed_shape = startup.id == f + 1 || source->test_error_boundary || source->test_deadline_guarded;
         for (uint32_t v = 1; v <= info->view.value_count; ++v) {
             XrLirType type = XR_LIR_TYPE_INVALID;
             xr_lir_value_type(c->input, (XrLirValue){c->input, f + 1, v}, &type);
@@ -175,7 +181,8 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
                 info->error_edges |= xr_lir_typed_invoke(v.op) || v.op == XR_LIR_PANIC_ERROR || v.op == XR_LIR_UNCAUGHT_ERROR;
                 info->failure_edges |= v.op == XR_LIR_FAIL_RETURN;
                 info->cell_storage |= v.op == XR_LIR_CELL_NEW && !xr_lir_inline_ref_payload(c->input, v.type);
-                info->borrow_scope |= v.op == XR_LIR_SLICE_FORMAL_CLEANUP;
+                info->borrow_scope |= (v.op == XR_LIR_SLICE_CLEANUP &&
+                    xr_lir_internal_formal_value(source, (uint32_t)v.bits)) || inline_lends_to_closure(c, source, &v);
                 if (v.op != XR_LIR_CALL) continue;
                 if (c->edge_count == SIZE_MAX) return XR_LIR_OUT_OF_MEMORY;
                 ++c->edge_count;
@@ -245,7 +252,9 @@ static void inline_components(Inliner *c) {
     }
     // These caps control duplication, not the admission of otherwise valid programs.
     /* Formal cleanup belongs to its call's borrow scope. Aliasing the formal
-     * directly to an actual would incorrectly end the caller's loan. */
+     * directly to an actual would incorrectly end the caller's loan. A closure
+     * on the frame may only borrow what the function itself borrows, and an
+     * actual can be an owner. */
     for (uint32_t f = 0; f < c->count; ++f) {
         InlineFunction *info = &c->info[f + 1];
         bool owners = c->managed ? info->cells_or_refs || info->slices || info->entry_parameters :
@@ -303,7 +312,6 @@ static XrLirStatus inline_declarations(Inliner *c) {
         XrLirStatus status = xr_lir_declare_function(c->output, &spec, &c->functions[f + 1]);
         if (status == XR_LIR_OK) {
             XrLirFunctionData *output = &c->output->functions[c->functions[f + 1].id - 1];
-            output->strict_utf8 = c->input->functions[f].strict_utf8;
             output->test_error_boundary = c->input->functions[f].test_error_boundary;
             output->test_deadline_guarded = c->input->functions[f].test_deadline_guarded;
         }
@@ -604,8 +612,11 @@ static XrLirStatus inline_jump(Inliner *c, XrLirBlock from, XrLirBlock to,
 }
 static XrLirStatus inline_copy(InlineBody *b, XrLirBlock cursor,
     const XrLirInstructionView *v, XrLirBlock continuation, uint32_t block) {
-    if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP)
+    if (v->op == XR_LIR_SLICE_CLEANUP)
         return lir_slice_copy_cleanup_record(&b->cleanups, b->owner->output, cursor, v);
+    /* No cancellation can reach a synchronous caller, so its cleanups have
+     * none to hold off, and a function that nothing cancels has no mask. */
+    if (b->synchronous && (v->op == XR_LIR_CANCEL_MASK || v->op == XR_LIR_CANCEL_UNMASK)) return XR_LIR_OK;
     XrLirInstructionView normal;
     if (b->blocks[block].pruned && v->op == XR_LIR_FAIL_STATUS) return XR_LIR_OK;
     if (b->blocks[block].pruned && v->op == XR_LIR_FAIL_BR) {

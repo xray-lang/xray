@@ -64,6 +64,26 @@ FLOAT_LITERALS = (
 WIDE_FLOAT_LITERALS = ("1.0e300", "1.0e-300", "5.0e-324", "9007199254740993.0", "1.7976931348623157e308", "1.0e100")
 WORDS = ("", "a", "b", "ab", "abc", "ba", "héllo", "中文", "x y", "Zed", "0", "-1", "aXbXc", "é")
 
+# Functions of a type parameter: the text, how each parameter takes its value,
+# and what the twin gives back. The type of a use replaces `T`.
+GENERIC = {
+    "passedOn": (["fn passedOn<T>(value: move T) -> T { return value }"], ("move",), "value"),
+    "chosen": (["fn chosen<T>(value: move T, other: move T, first: bool) -> T {",
+                "    if (first) { return value }", "    return other", "}"],
+               ("move", "move", "bool"), "value if first else other"),
+    "again": (["fn again<T: Copyable>(value: T) -> T {", "    const kept = copy value", "    return kept", "}"],
+              ("read",), "value"),
+    "lastOf": (["fn lastOf<T>(items: Array<T>, value: T) -> T {", "    var all = copy items", "    all.push(copy value)",
+                "    return copy all[len(all) - 1]", "}"], ("array", "read"), "value"),
+    "exchanged": (["struct Held<T> {", "    value: T",
+                   "    ref changed(next: move T) -> T { return exchange(ref this.value, move next) }", "}",
+                   "fn exchanged<T>(value: move T, other: move T, last: bool) -> T {",
+                   "    var held = Held<T>{value: move value}", "    const old = held.changed(move other)",
+                   "    if (last) { return held.changed(move old) }",
+                   "    return old", "}"],
+                  ("move", "move", "bool"), "other if last else value"),
+}
+
 
 # Invisible brackets around every generated expression, the same number on both
 # sides of the pair. They let the reducer swap one expression in both texts.
@@ -241,7 +261,7 @@ def stored_outside(block: Block, function: "Function", dropped: set[int]) -> set
 @dataclass(eq=False)
 class Parameter:
     place: Place
-    mode: str = "read"  # read, ref, fuel or callback
+    mode: str = "read"  # read, move, ref, fuel or callback
     default: Expr | None = None
 
 
@@ -385,8 +405,10 @@ class Generator:
         self.barrier: int | None = None  # places below it need capture admission
         self.registered = False  # a cleanup of this function may be pending here
         self.in_cleanup = False
+        self.handing = False  # the value being written goes to a `move` parameter
         self.types: dict[int, object] = {}
         self.bare: set[int] = set()
+        self.generics: dict[str, tuple[str, Statement]] = {}  # the twin's name and the text of each that is used
 
     # --- names, types and places --------------------------------------------
 
@@ -420,7 +442,8 @@ class Generator:
             if place.narrowed and index < max(self.barrier or 0, self.in_cleanup or 0):
                 continue
             if self.barrier is not None and index < self.barrier:
-                if place.function and (place.ty not in CAPTURED or place.writable and place.ty != "i64"):
+                lent = place.parameter and place.writable  # the closure would need the place of the caller
+                if place.function and (place.ty not in CAPTURED or lent or place.writable and place.ty != "i64"):
                     continue
             found.append(place)
             found += self.fields_of(place, place, ())
@@ -512,8 +535,9 @@ class Generator:
 
     def leaf(self, ty, typed: bool) -> Expr:
         place = self.pick(ty) if self.chance(0.8) else None
-        if place and (place.root or place).parameter and self.has_container(ty):
-            # A parameter lends its containers, and only a copy can be kept.
+        if place and ((place.root or place).parameter or self.handing) and self.has_container(ty):
+            # A parameter lends its containers, and only a copy can be kept. So
+            # it is with any name when the value is handed over.
             return Expr(f"copy {place.x}", place.p, PREFIX)
         if place:
             return Expr(place.x, place.p)
@@ -588,6 +612,7 @@ class Generator:
             return self.leaf(ty, typed)
         if ty in SCALARS:
             choices.append(self.default)
+        choices.append(self.generic)
         for _ in range(4):
             made = self.rng.choice(choices)(ty, depth - 1)
             if made:
@@ -914,7 +939,15 @@ class Generator:
         function, receiver = self.rng.choice(found)
         return self.invoke(function, receiver, depth)
 
-    def invoke(self, function: Function, receiver: Expr | None, depth: int, refs: dict | None = None) -> Expr:
+    def handed(self, ty, depth: int) -> Expr:
+        """A value that its receiver takes over, so nobody else may still have it."""
+        outer, self.handing = self.handing, True
+        value = self.expr(ty, depth, True)
+        self.handing = outer
+        return value
+
+    def invoke(self, function: Function, receiver: Expr | None, depth: int, refs: dict | None = None,
+               moved: dict = {}) -> Expr:
         values = []
         for parameter in function.parameters:
             place = parameter.place
@@ -925,6 +958,8 @@ class Generator:
                 values.append(Expr(count, count))
             elif parameter.default and self.chance(0.4):
                 values.append(None)
+            elif parameter.mode == "move":
+                values.append(moved[parameter] if parameter in moved else self.handed(place.ty, depth))
             else:
                 values.append(only_read(self.expr(place.ty, depth, True)))
         named = False
@@ -939,6 +974,26 @@ class Generator:
         head_x = f"{receiver.x}.{function.x}" if receiver else function.x
         head_p = f"{receiver.p}.{function.p}" if receiver else function.p
         return Expr(f"{head_x}({', '.join(x)})", f"{head_p}({', '.join(p)})")
+
+    def generic(self, ty, depth: int) -> Expr:
+        """A value of `ty` through a function that knows it as a type parameter."""
+        name = self.rng.choice([n for n, (_, modes, _) in GENERIC.items() if "array" not in modes or ty in ELEMENTS])
+        text, modes, answer = GENERIC[name]
+        if name not in self.generics:
+            twin = self.unique("t")
+            names = re.search(rf"fn {name}<[^(]*\((.*?)\) ->", "\n".join(text)).group(1)
+            names = ", ".join(part.split(":")[0] for part in names.split(", "))
+            self.generics[name] = twin, Statement(text, [f"def {twin}({names}):", f"    return {answer}"])
+        values = []
+        for mode in modes:
+            if mode == "bool":
+                values.append(self.expr("bool", min(depth, 1), True))
+            elif mode == "move":
+                values.append(self.handed(ty, depth))
+            else:
+                values.append(only_read(self.expr(("array", ty) if mode == "array" else ty, depth, True)))
+        return Expr(f"{name}<{self.spell(ty)}>({', '.join(v.x for v in values)})",
+                    f"{self.generics[name][0]}({', '.join(v.p for v in values)})")
 
     def item(self, ty, depth: int) -> Expr | None:
         """One array element, behind a length test unless the program is risky."""
@@ -1094,7 +1149,7 @@ class Generator:
 
     def statement(self, depth: int) -> list[Statement]:
         choices = [self.bind] * 6 + [self.assign] * 3 + [self.compound] * 4 + [self.emit] * 4
-        choices += [self.mutate] * 3 + [self.call_with_ref, self.rebind_pair, self.unpack, self.assign_item]
+        choices += [self.mutate] * 3 + [self.call_with_ref, self.call_with_move, self.call_with_move, self.rebind_pair, self.unpack, self.assign_item]
         if self.function and self.function.x == "main" and not self.loops:
             choices += [self.bind_closure, self.counting_closure]
         if depth > 0:
@@ -1300,6 +1355,24 @@ class Generator:
         else:
             x, p = call.x, call.p
         return [Statement([x], [*before, "try:", f"    {p}", "finally:", *after], tuple(places))]
+
+    def call_with_move(self, depth: int) -> list[Statement]:
+        """Give locals away for good: no later statement knows their names."""
+        found = [f for f in self.functions if self.callable_here(f) and f.returns and f.returns[0] != "tuple"
+                 and any(p.mode == "move" and self.has_container(p.place.ty) for p in f.parameters)]
+        if not found or self.barrier is not None:
+            return []
+        function = self.rng.choice(found)
+        made, moved = [], {}
+        for parameter in function.parameters:
+            ty = parameter.place.ty
+            if parameter.mode == "move" and self.has_container(ty):
+                value, x, p = self.expr(ty, 1, True), self.unique("v"), self.unique("t")
+                made.append(Statement([f"const {x}: {self.spell(ty)} = {value.x}"], [f"{p} = {value.p}"]))
+                moved[parameter] = Expr(f"move {x}", p, PREFIX)
+        call = self.invoke(function, None, 0, moved=moved)
+        result = self.declare(function.returns, call.x)
+        return [*made, Statement([f"const {result.x} = {call.x}"], [f"{result.p} = {call.p}"])]
 
     def frame_start(self) -> int:
         return next((i for i, p in enumerate(self.places) if p.function is self.function), len(self.places))
@@ -1610,6 +1683,10 @@ class Generator:
             elif not recursive and self.chance(0.15):
                 ty = self.rng.choice(REFERENCED) if self.chance(0.4) else ("array", self.rng.choice(ELEMENTS))
                 function.parameters.append(Parameter(self.declare(ty, writable=True, parameter=True), "ref"))
+            elif self.chance(0.3):
+                # One common type, so that callers often have a value of it already.
+                ty = ("array", "i64") if self.chance(0.6) else self.value_type()
+                function.parameters.append(Parameter(self.declare(ty, writable=True), "move"))
             else:
                 function.parameters.append(Parameter(self.declare(self.value_type(), parameter=True)))
         if function.needs_statement() and function.returns not in SCALARS:
@@ -1648,7 +1725,7 @@ class Generator:
         spelled, received = [], []
         for parameter in function.parameters:
             place = parameter.place
-            note = f"{'ref ' if parameter.mode == 'ref' else ''}{self.spell(place.ty)}"
+            note = f"{parameter.mode + ' ' if parameter.mode in ('ref', 'move') else ''}{self.spell(place.ty)}"
             default = parameter.default
             spelled.append(f"{place.x}: {note}" + (f" = {default.x}" if default else ""))
             received.append(place.p + (f"={default.p}" if default else ""))
@@ -1672,7 +1749,8 @@ class Generator:
         if function.returns not in SCALARS:
             return []
         self.raising = function.raises
-        values = [self.expr(p.place.ty, 1, True) for p in function.parameters[1:]]
+        values = [self.handed(p.place.ty, 1) if p.mode == "move" else self.expr(p.place.ty, 1, True)
+                  for p in function.parameters[1:]]
         fuel = function.parameters[0].place
         x = ", ".join([f"{fuel.x} - 1", *(v.x for v in values)])
         p = ", ".join([f"{fuel.p} - 1", *(v.p for v in values)])
@@ -1713,6 +1791,7 @@ class Generator:
         entry = [Statement(["main()"], ["main()"]), *self.dump(module)]
         printed = list(functions)
         self.rng.shuffle(printed)
+        heading += [statement for _, statement in self.generics.values()]
         return Program(heading, functions, values, entry, printed, self.types, self.bare)
 
 
