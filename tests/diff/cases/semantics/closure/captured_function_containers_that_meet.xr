@@ -1,0 +1,109 @@
+// Arrays, Maps and Tuples of functions meet after a function captured them, in
+// module variables, or in what the results of closures hold. Some of the
+// functions use a module variable and the others do not.
+type Act = fn() -> i64
+
+var step = 1
+
+fn one() -> i64 { return 1 }
+fn two() -> i64 { return 2 }
+fn moves() -> i64 { return 10 * step }
+fn adds(k: i64) -> Act { return fn() -> i64 { return 100 + k } }
+fn sum(acts: Array<Act>) -> i64 {
+    var total = 0
+    for (f in acts) { total += f() }
+    return total
+}
+fn call(tag: string, f: Act) { print(tag, f()) }
+fn first(make: fn() -> Array<Act>) -> i64 { return make()[0]() }
+
+const plain = [one, two]
+const rooted = [moves]
+const rows = [plain, rooted]
+const pairs = [(one, 1), (moves, 2)]
+const names = {"a": [two], "b": [moves, one]}
+var current = [one]
+
+fn module_values(b: bool) {
+    print("rows", sum(rows[0]), sum(rows[1]))
+    const row = b ? plain : rooted
+    print("chosen", b, sum(row))
+    for ((f, n) in pairs) { print("pair", f() + n) }
+    for (k, acts in names) { print("name", k, sum(acts)) }
+    print("local", sum((b ? [[moves], plain] : [plain, [adds(1)]])[1]))
+    print("current", sum(current))
+    call("in closure", () => { return sum(b ? rows[0] : names["b"]!) })
+}
+
+fn captured(b: bool) {
+    const left = [one]
+    const right = [moves, two]
+    const table = {"k": [two]}
+    call("captured", () => {
+        const row = b ? left : right
+        return sum(row)
+    })
+    call("captured rows", () => {
+        const all = [left, right, table["k"]!]
+        return sum(all[0]) + sum(all[1]) + sum(all[2])
+    })
+    call("deeper", () => {
+        const inner = () => { return sum(b ? right : left) }
+        return inner() + 1000
+    })
+    const pair = (moves, 3)
+    call("captured pair", () => {
+        const (f, n) = b ? pair : (one, 4)
+        return f() + n
+    })
+}
+
+fn replaced(b: bool) {
+    var later = () => [one]
+    print("later", later()[0]())
+    if (b) { later = () => [moves, two] }
+    print("later", b, sum(later()))
+}
+
+fn results(b: bool) {
+    const make = () => {
+        if (b) { return [one] }
+        return [moves]
+    }
+    print("make", b, make()[0]())
+    const pick = b ? (() => [two]) : (() => [moves])
+    print("pick", b, pick()[0]())
+    print("first", b, first(make), first(pick), first(() => [adds(7)]))
+    const held = [make, pick]
+    print("held", b, sum(held[0]()) + sum(held[1]()))
+    call("called inside", () => { return sum(make()) + sum(pick()) })
+}
+
+fn rounds() {
+    var total = 0
+    for (row in [[one], [moves], [two, one]]) {
+        call("round", () => { return sum(row) })
+        total += sum(row)
+    }
+    print("total", total)
+    var left = 4
+    while (left > 0) {
+        const row = left % 2 == 0 ? [one, two] : [moves]
+        const (f, n) = left > 2 ? (row[0], 1) : (two, 2)
+        print("while", left, f() + n)
+        left -= 1
+    }
+}
+
+step = 2
+module_values(true)
+current = [moves]
+module_values(false)
+captured(true)
+captured(false)
+for (b in [true, false]) {
+    replaced(b)
+    results(b)
+}
+rounds()
+for (row in [plain, rooted]) { call("module round", () => { return sum(row) }) }

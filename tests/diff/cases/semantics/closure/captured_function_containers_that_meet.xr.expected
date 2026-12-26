@@ -1,0 +1,50 @@
+rows 3 20
+chosen true 3
+pair 2
+pair 22
+name a 2
+name b 21
+local 3
+current 1
+in closure 3
+rows 3 20
+chosen false 20
+pair 2
+pair 22
+name a 2
+name b 21
+local 101
+current 20
+in closure 21
+captured 1
+captured rows 25
+deeper 1022
+captured pair 23
+captured 22
+captured rows 25
+deeper 1001
+captured pair 5
+later 1
+later true 22
+make true 1
+pick true 2
+first true 1 2 107
+held true 3
+called inside 3
+later 1
+later false 1
+make false 20
+pick false 20
+first false 20 20 107
+held false 40
+called inside 40
+round 1
+round 20
+round 3
+total 24
+while 4 2
+while 3 21
+while 2 4
+while 1 4
+module round 3
+module round 20

@@ -13,59 +13,113 @@ static bool source_root_set(SourceContext *ctx, uint32_t function, uint32_t inst
     XrXirType type, bool *changed) {
     XrXirInstruction *op = (XrXirInstruction *)ctx->functions[function].instructions + instruction;
     if (op->type != type) { op->type = type; *changed = true; }
-    const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types,type);
-    if (signature) {
-        XrXirStatus status = xir_effects_construction_value_bound(&ctx->compile,ctx->root_refinement,
-            function,instruction,signature->flags & XR_XIR_CALLABLE_ROOT_FACTS);
-        if (status != XR_XIR_OK) return source_fail(ctx,NULL,status,"callable value bound metadata is unavailable");
-    }
     return source_effect_value_refresh(ctx,function,instruction);
 }
-static bool source_root_join_type(SourceContext *ctx, XrXirType left,
-    XrXirType right, XrXirType *output) {
+/* Refuses the program at what VALUE of FUNCTION was made from. */
+static bool source_root_fail(SourceContext *ctx, uint32_t function, uint32_t value,
+    XrXirStatus status, const char *message) {
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    SourceFunction *body = &ctx->bodies[function];
+    ctx->function = function; ctx->module = body->module;
+    source_fail(ctx,body->node,status,message);
+    uint32_t parameters = ctx->functions[function].parameter_count;
+    if (value >= parameters && value-parameters < ctx->functions[function].instruction_count && body->debug_points) {
+        XrXirSourceRange range = body->debug_points[value-parameters].range;
+        if (range.line > 0) {
+            ctx->diagnostic.module = range.module;
+            ctx->diagnostic.line = range.line; ctx->diagnostic.column = range.column;
+        }
+    }
+    return false;
+}
+/* Whether TYPE names a function inside another type: in a container, or in the
+ * result of a function. No conversion reaches that one, only the function that
+ * the value itself is. */
+static bool source_root_type_nested(SourceContext *ctx, XrXirType type) {
+    const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types,type);
+    return source_root_type(ctx,signature ? signature->result : type);
+}
+/* The type of what LEFT and RIGHT have in common, also inside other types.
+ * A value that cannot convert to it is found once nothing changes any more. */
+static bool source_root_join_types(SourceContext *ctx, XrXirType left, XrXirType right,
+    uint32_t depth, XrXirType *output) {
     if (left == right) { *output = left; return true; }
-    const XrXirTypeNode *a = xr_xir_callable_signature(&ctx->types,left);
-    const XrXirTypeNode *b = xr_xir_callable_signature(&ctx->types,right);
-    if (!a || !b || a->result != b->result || a->parameter_count != b->parameter_count)
-        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"the function values that meet here have different types");
-    XrXirTypeNode joined = *a;
-    if (!xr_xir_callable_flags_join(a->flags,b->flags,&joined.flags))
-        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"inferred callable flow has invalid bounds");
-    for (uint32_t p = 0; p < a->parameter_count; ++p) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (a->parameters[p].type != b->parameters[p].type || a->parameters[p].mode != b->parameters[p].mode || a->parameters[p].escaping != b->parameters[p].escaping)
-            return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"inferred callable parameters must remain exact");
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    if (depth >= 128) return source_fail(ctx,NULL,XR_XIR_BUDGET,"inferred function types are nested too deeply");
+    const XrXirTypeNode *a = xr_xir_type_node(&ctx->types,left), *b = xr_xir_type_node(&ctx->types,right);
+    if (!a || !b || a->kind != b->kind || a->parameter_count != b->parameter_count) return false;
+    XrXirTypeNode joined = *a, other = *b;
+    switch (joined.kind) {
+    case XR_XIR_TYPE_CALLABLE:
+        for (uint32_t p = 0; p < joined.parameter_count; ++p)
+            if (joined.parameters[p].type != other.parameters[p].type || joined.parameters[p].mode != other.parameters[p].mode ||
+                joined.parameters[p].escaping != other.parameters[p].escaping) return false;
+        if (!xr_xir_callable_flags_join(joined.flags,other.flags,&joined.flags) ||
+            !source_root_join_types(ctx,joined.result,other.result,depth + 1,&joined.result)) return false;
+        break;
+    case XR_XIR_TYPE_TUPLE: {
+        XrXirCallableParameter *fields = joined.parameter_count ? source_alloc(ctx,joined.parameter_count,sizeof(*fields)) : NULL;
+        if (joined.parameter_count && !fields) return false;
+        for (uint32_t p = 0; p < joined.parameter_count; ++p) {
+            fields[p] = joined.parameters[p];
+            if (!source_root_join_types(ctx,fields[p].type,other.parameters[p].type,depth + 1,&fields[p].type)) return false;
+        }
+        joined.parameters = fields;
+        break;
+    }
+    case XR_XIR_TYPE_MAP:
+        if (!source_root_join_types(ctx,joined.result,other.result,depth + 1,&joined.result)) return false;
+        /* fall through */
+    case XR_XIR_TYPE_CELL: case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_NULLABLE: case XR_XIR_TYPE_SET:
+        if (!source_root_join_types(ctx,joined.element,other.element,depth + 1,&joined.element)) return false;
+        break;
+    default: return false;
     }
     return source_intern_type(ctx,joined,output);
 }
-static bool source_root_copy_bound(SourceContext *ctx, uint32_t f, uint32_t value,
-    XrXirType bound, bool *changed) {
-    const XrXirFunction *body = &ctx->functions[f];
-    if (ctx->bodies[f].checked_library) return source_root_operand(ctx,f,value)==bound;
-    if (value < body->parameter_count || value - body->parameter_count >= body->instruction_count)
-        return source_root_operand(ctx,f,value) == bound;
-    uint32_t i = value - body->parameter_count;
-    SourceRootValue *flow = &ctx->bodies[f].root_values[i];
-    if (flow->kind != 1 && flow->kind != 2 && flow->kind != 4) return source_root_operand(ctx,f,value) == bound;
-    XrXirInstruction *op = (XrXirInstruction *)body->instructions + i;
-    if (op->op != XR_XIR_COPY && op->op != XR_XIR_FUNCTION_WEAKEN) return false;
-    XrXirType actual = source_root_operand(ctx,f,op->args[0]);
-    XrXirOp operation = XR_XIR_COPY;
-    if (actual != bound || (flow->kind == 1 && xr_xir_callable_signature(&ctx->types,bound))) {
-        XrXirStatus status = xr_xir_compile_callable_weakening(&ctx->compile,&ctx->types,actual,bound);
-        if (status != XR_XIR_OK) return source_fail(ctx,NULL,status,"inferred value cannot satisfy its fixed or joined bound");
-        operation = XR_XIR_FUNCTION_WEAKEN;
-    }
+static bool source_root_differs(SourceContext *ctx, uint32_t function, uint32_t value) {
+    return source_root_fail(ctx,function,value,XR_XIR_BAD_TYPE,"the function values that meet here have different types");
+}
+/* As above, for what meets at VALUE of FUNCTION. */
+static bool source_root_join(SourceContext *ctx, uint32_t function, uint32_t value,
+    XrXirType left, XrXirType right, XrXirType *output) {
+    return source_root_join_types(ctx,left,right,0,output) || source_root_differs(ctx,function,value);
+}
+/* Turns the copy INSTRUCTION into OPERATION, whose result has the type BOUND. */
+static bool source_root_copy_as(SourceContext *ctx, uint32_t f, uint32_t instruction,
+    XrXirOp operation, XrXirType bound, bool *changed) {
+    XrXirInstruction *op = (XrXirInstruction *)ctx->functions[f].instructions + instruction;
     if (op->op != operation) { op->op = operation; *changed = true; }
     const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types,bound);
     if (signature) {
         XirEffectConversion conversion = {operation,
             signature->flags & XR_XIR_CALLABLE_ROOT_FACTS,
             !(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND)};
-        XrXirStatus status = xir_effects_construction_conversion(&ctx->compile,ctx->root_refinement,f,i,&conversion);
+        XrXirStatus status = xir_effects_construction_conversion(&ctx->compile,ctx->root_refinement,f,instruction,&conversion);
         if (status != XR_XIR_OK) return source_fail(ctx,NULL,status,"callable conversion metadata is unavailable");
     }
-    return source_root_set(ctx,f,i,bound,changed);
+    return source_root_set(ctx,f,instruction,bound,changed);
+}
+/* Gives the private copy VALUE the type BOUND. A copy that no conversion takes
+ * there keeps the type of its input for now, see source_root_settle. */
+static bool source_root_copy_bound(SourceContext *ctx, uint32_t f, uint32_t value,
+    XrXirType bound, bool *changed) {
+    const XrXirFunction *body = &ctx->functions[f];
+    if (ctx->bodies[f].checked_library || value < body->parameter_count ||
+        value - body->parameter_count >= body->instruction_count) return true;
+    uint32_t i = value - body->parameter_count;
+    uint8_t kind = ctx->bodies[f].root_values[i].kind;
+    const XrXirInstruction *op = &body->instructions[i];
+    if ((kind != 1 && kind != 2 && kind != 4) || (op->op != XR_XIR_COPY && op->op != XR_XIR_FUNCTION_WEAKEN)) return true;
+    XrXirType actual = source_root_operand(ctx,f,op->args[0]);
+    XrXirOp operation = XR_XIR_COPY;
+    if (actual != bound || (kind == 1 && xr_xir_callable_signature(&ctx->types,bound))) {
+        XrXirStatus status = xr_xir_compile_callable_weakening(&ctx->compile,&ctx->types,actual,bound);
+        if (status == XR_XIR_OK) operation = XR_XIR_FUNCTION_WEAKEN;
+        else if (status == XR_XIR_BAD_TYPE && source_root_type_nested(ctx,bound)) bound = actual;
+        else return source_root_fail(ctx,f,value,status,"inferred value cannot satisfy its fixed or joined bound");
+    }
+    return source_root_copy_as(ctx,f,i,operation,bound,changed);
 }
 /* A join's private copy exposes its original input to the equation and receives
  * the common bound only after all predecessors have been considered. */
@@ -86,15 +140,11 @@ static bool source_root_group(SourceContext *ctx, uint32_t f, uint32_t i, bool *
     if (!op->args[1]) return true;
     uint32_t first = op->op == XR_XIR_PHI ? 1 : 0, step = op->op == XR_XIR_PHI ? 2 : 1;
     XrXirType common = source_root_operand(ctx,f,source_root_join_origin(ctx,f,body->operands[op->args[0] + first]));
-    for (uint32_t a = first + step; a < op->args[1]; a += step) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_root_join_type(ctx,common,
-            source_root_operand(ctx,f,source_root_join_origin(ctx,f,body->operands[op->args[0] + a])),&common)) return false;
-    }
-    for (uint32_t a = first; a < op->args[1]; a += step) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_root_copy_bound(ctx,f,body->operands[op->args[0] + a],common,changed))
-            return source_fail(ctx,NULL,ctx->diagnostic.status == XR_XIR_OK ? XR_XIR_BAD_TYPE : ctx->diagnostic.status,
-                "the function values that meet here have different types");
-    }
+    for (uint32_t a = first + step; a < op->args[1]; a += step)
+        if (!source_root_join(ctx,f,body->parameter_count + i,common,source_root_operand(ctx,f,
+            source_root_join_origin(ctx,f,body->operands[op->args[0] + a])),&common)) return false;
+    for (uint32_t a = first; a < op->args[1]; a += step)
+        if (!source_root_copy_bound(ctx,f,body->operands[op->args[0] + a],common,changed)) return false;
     XrXirType result = common;
     if (op->op == XR_XIR_ARRAY_NEW) {
         XrXirTypeNode array = *xr_xir_type_node(&ctx->types,op->type);
@@ -117,23 +167,18 @@ static bool source_root_cell(SourceContext *ctx, uint32_t f, uint32_t i, bool *c
     XrXirType common = source_root_operand(ctx,f,source_root_join_origin(ctx,f,op->args[0]));
     XrXirType current = op->type;
     if (xr_xir_callable_signature(&ctx->types,current) &&
-        !source_root_join_type(ctx,current,common,&common)) return false;
+        !source_root_join(ctx,f,id,current,common,&common)) return false;
     for (uint32_t a = 0; a < body->instruction_count; ++a) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         const XrXirInstruction *write = &body->instructions[a];
         if (write->op == XR_XIR_PLACE_WRITE && write->args[0] == id &&
-            !source_root_join_type(ctx,common,source_root_operand(ctx,f,
+            !source_root_join(ctx,f,body->parameter_count + a,common,source_root_operand(ctx,f,
                 source_root_join_origin(ctx,f,write->args[1])),&common)) return false;
     }
-    if (!source_root_copy_bound(ctx,f,op->args[0],common,changed))
-        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"inferred cell initializer cannot share its bound");
+    if (!source_root_copy_bound(ctx,f,op->args[0],common,changed)) return false;
     for (uint32_t a = 0; a < body->instruction_count; ++a) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         const XrXirInstruction *write = &body->instructions[a];
         if (write->op == XR_XIR_PLACE_WRITE && write->args[0] == id &&
-            !source_root_copy_bound(ctx,f,write->args[1],common,changed))
-            return source_fail(ctx,NULL,ctx->diagnostic.status == XR_XIR_OK ? XR_XIR_BAD_TYPE : ctx->diagnostic.status,
-                "inferred cell write cannot share its bound");
+            !source_root_copy_bound(ctx,f,write->args[1],common,changed)) return false;
     }
     XrXirType result;
     return source_root_holder_type(ctx,f,id,common,&result) && source_root_set(ctx,f,i,result,changed);
@@ -149,29 +194,12 @@ static bool source_root_cell_fixed(SourceContext *ctx, uint32_t function, uint32
     return kind == 1 || kind == 3;
 }
 
-static bool source_root_cell_error(SourceContext *ctx, uint32_t function, uint32_t value,
-    XrXirStatus status, const char *message) {
-    if (ctx->diagnostic.status != XR_XIR_OK) return false;
-    SourceFunction *body = &ctx->bodies[function];
-    ctx->function = function; ctx->module = body->module;
-    source_fail(ctx,body->node,status,message);
-    uint32_t parameters = ctx->functions[function].parameter_count;
-    if (value >= parameters && value-parameters < ctx->functions[function].instruction_count && body->debug_points) {
-        XrXirSourceRange range = body->debug_points[value-parameters].range;
-        if (range.line > 0) {
-            ctx->diagnostic.module = range.module;
-            ctx->diagnostic.line = range.line; ctx->diagnostic.column = range.column;
-        }
-    }
-    return false;
-}
-
 static bool source_root_cell_set(SourceContext *ctx, uint32_t function, uint32_t value,
     XrXirType type, bool *changed) {
     const XrXirFunction *body = &ctx->functions[function];
     if (source_root_operand(ctx,function,value) == type) return true;
     if (source_root_cell_fixed(ctx,function,value))
-        return source_root_cell_error(ctx,function,value,XR_XIR_BAD_TYPE,"shared Cell type conflicts with its fixed input");
+        return source_root_fail(ctx,function,value,XR_XIR_BAD_TYPE,"shared Cell type conflicts with its fixed input");
     if (value >= body->parameter_count) return source_root_set(ctx,function,value-body->parameter_count,type,changed);
     ((XrXirType *)body->parameters)[value] = type; *changed = true;
     return true;
@@ -190,13 +218,10 @@ static bool source_root_cell_write(SourceContext *ctx, uint32_t function, uint32
     if (!xr_xir_callable_signature(&ctx->types,common)) return true;
     XrXirType value = source_root_operand(ctx,function,source_root_join_origin(ctx,function,write->args[1]));
     if (!source_root_cell_fixed(ctx,function,binding) &&
-        !source_root_join_type(ctx,common,value,&common)) return false;
+        !source_root_join(ctx,function,body->parameter_count + instruction,common,value,&common)) return false;
     XrXirType joined;
     if (!source_root_holder_type(ctx,function,binding,common,&joined) || !source_root_cell_set(ctx,function,binding,joined,changed)) return false;
-    if (!source_root_copy_bound(ctx,function,write->args[1],common,changed))
-        return source_fail(ctx,NULL,ctx->diagnostic.status == XR_XIR_OK ? XR_XIR_BAD_TYPE : ctx->diagnostic.status,
-            "captured Cell write cannot share its callable bound");
-    return true;
+    return source_root_copy_bound(ctx,function,write->args[1],common,changed);
 }
 
 /* An inferred Cell and every captured handle share one invariant payload type.
@@ -227,10 +252,10 @@ static bool source_root_cell_identities(SourceContext *ctx, const XrXirEffects *
         if (fixed_left || fixed_right) {
             common = fixed_left ? a : b;
             status = xr_xir_compile_callable_weakening(&ctx->compile,&ctx->types,fixed_left ? b : a,common);
-            if (status != XR_XIR_OK) return source_root_cell_error(ctx,
-                fixed_left ? edge.source_function : edge.target_function, fixed_left ? edge.source : edge.target,
+            if (status != XR_XIR_OK && (status != XR_XIR_BAD_TYPE || !source_root_type_nested(ctx,common)))
+                return source_root_fail(ctx,fixed_left ? edge.source_function : edge.target_function, fixed_left ? edge.source : edge.target,
                 status,"shared Cell cannot satisfy its fixed callable bound");
-        } else if (!source_root_join_type(ctx,a,b,&common)) return false;
+        } else if (!source_root_join(ctx,edge.source_function,edge.source,a,b,&common)) return false;
         XrXirType source, target;
         if (!source_root_holder_type(ctx,edge.source_function,edge.source,common,&source) ||
             !source_root_holder_type(ctx,edge.target_function,edge.target,common,&target) ||
@@ -252,6 +277,7 @@ static bool source_root_bottom_type(SourceContext *ctx, XrXirType original,
     XrXirTypeNode bottom = *node;
     if (bottom.kind == XR_XIR_TYPE_CALLABLE) {
         bottom.flags = (bottom.flags & ~XR_XIR_CALLABLE_ROOT_MASK) | XR_XIR_CALLABLE_ROOT_NONE;
+        if (!source_root_bottom_type(ctx,bottom.result,depth + 1,&bottom.result)) return false;
     } else if (bottom.kind == XR_XIR_TYPE_MAP) {
         if (!source_root_bottom_type(ctx,bottom.element,depth + 1,&bottom.element) ||
             !source_root_bottom_type(ctx,bottom.result,depth + 1,&bottom.result)) return false;
@@ -268,33 +294,4 @@ static bool source_root_bottom_type(SourceContext *ctx, XrXirType original,
         bottom.parameters = fields;
     } else return true;
     return source_intern_type(ctx,bottom,output);
-}
-
-static bool source_root_capture_join(SourceContext *ctx, XrXirType left,
-    XrXirType right, uint32_t depth, XrXirType *output) {
-    if (left == right || xr_xir_type_is_callable(&ctx->types,left))
-        return source_root_join_type(ctx,left,right,output);
-    const XrXirTypeNode *a = xr_xir_type_node(&ctx->types,left), *b = xr_xir_type_node(&ctx->types,right);
-    if (!((ctx)->diagnostic.status == XR_XIR_OK) || depth >= 128)
-        return source_fail(ctx,NULL,XR_XIR_BUDGET,"capture shape join exhausted");
-    if (!a || !b || a->kind != b->kind || a->parameter_count != b->parameter_count ||
-        (a->kind != XR_XIR_TYPE_CELL && a->kind != XR_XIR_TYPE_ARRAY &&
-         a->kind != XR_XIR_TYPE_NULLABLE && a->kind != XR_XIR_TYPE_TUPLE &&
-         a->kind != XR_XIR_TYPE_MAP && a->kind != XR_XIR_TYPE_SET))
-        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"capture value shapes cannot change");
-    XrXirTypeNode joined = *a, right_shape = *b;
-    if (joined.kind == XR_XIR_TYPE_TUPLE) {
-        XrXirCallableParameter *fields = joined.parameter_count ? source_alloc(ctx,joined.parameter_count,sizeof(*fields)) : NULL;
-        if (joined.parameter_count && !fields) return false;
-        for (uint32_t p = 0; p < joined.parameter_count; ++p) {
-            fields[p] = joined.parameters[p];
-            if (!source_root_capture_join(ctx,fields[p].type,right_shape.parameters[p].type,depth + 1,&fields[p].type)) return false;
-        }
-        joined.parameters = fields;
-    } else {
-        if (!source_root_capture_join(ctx,joined.element,right_shape.element,depth + 1,&joined.element)) return false;
-        if (joined.kind == XR_XIR_TYPE_MAP &&
-            !source_root_capture_join(ctx,joined.result,right_shape.result,depth + 1,&joined.result)) return false;
-    }
-    return source_intern_type(ctx,joined,output);
 }

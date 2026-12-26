@@ -16,9 +16,14 @@ static bool source_generator_closure_factory(SourceContext *ctx,SourceNode *node
     body->call_declaration=original->declaration;
     body->generic_owner=original->generic_owner;body->type_parameters=original->type_parameters;
     body->type_parameter_count=original->type_parameter_count;body->parameters=original->parameters;
-    /* The shared capture parameters retain their inference classification. */
+    /* Both have the same parameters, but refinement follows a capture through
+     * each of them, so each has marks of its own. */
     body->root_capture_count=original->root_capture_count;
-    body->root_captures=original->root_captures;body->root_capture_names=original->root_capture_names;
+    body->root_captures=original->root_capture_count ?
+        source_alloc(ctx,original->root_capture_count,sizeof(*body->root_captures)) : NULL;
+    if(original->root_capture_count && (!body->root_captures || !source_copy_bytes(ctx,node,body->root_captures,
+        original->root_captures,original->root_capture_count*sizeof(*body->root_captures)))) return false;
+    body->root_capture_names=original->root_capture_names;
     body->root_capture_lent=original->root_capture_lent;
     ctx->generics[factory]=ctx->generics[producer];ctx->identities[factory]=ctx->identities[producer];
     ctx->identities[factory].promises=(no_suspend ? XR_XIR_FUNCTION_NO_SUSPEND : 0) |

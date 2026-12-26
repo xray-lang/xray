@@ -1,0 +1,120 @@
+// Arrays, Maps and Tuples of functions meet: inside another container, where a
+// condition or a match ends, and where a function returns. Some of the functions
+// use a module variable and the others do not, in either order.
+type Act = fn() -> i64
+
+var step = 1
+
+fn one() -> i64 { return 1 }
+fn two() -> i64 { return 2 }
+fn moves() -> i64 { return 10 * step }
+fn adds(k: i64) -> Act { return fn() -> i64 { return 100 + k } }
+fn sum(acts: Array<Act>) -> i64 {
+    var total = 0
+    for (f in acts) { total += f() }
+    return total
+}
+
+fn nested() {
+    const rows = [[one], [moves, one]]
+    print("rows", rows[0][0](), rows[1][0](), rows[1][1]())
+    const turned = [[moves], [two]]
+    print("turned", turned[0][0](), turned[1][0]())
+    const deep = [[[one], [two]], [[one, moves]]]
+    print("deep", deep[0][1][0](), deep[1][0][1]())
+    const made = [[one], [adds(5)], [moves]]
+    for (row in made) { print("made", sum(row)) }
+    print("spread", sum([...rows[1], ...turned[1], ...made[1]]))
+}
+
+fn tuples() {
+    const pairs = [(one, 1), (moves, 2)]
+    for (pair in pairs) {
+        const (f, n) = pair
+        print("pair", f() * n)
+    }
+    const rows = [([one], "a"), ([two, moves], "b")]
+    for ((acts, name) in rows) { print("row", name, sum(acts)) }
+    const both = ([one], [moves])
+    const (left, right) = both
+    print("both", left[0](), right[0]())
+}
+
+fn maps() {
+    const table = {"a": [one], "b": [two, moves]}
+    for (k, acts in table) { print("table", k, sum(acts)) }
+    print("found", table["b"]![1]())
+    const pairs = {"x": (moves, 1), "y": (two, 2)}
+    for (k, pair in pairs) {
+        const (f, n) = pair
+        print("pairs", k, f() + n)
+    }
+    const inner = {"p": {"q": one}, "r": {"q": moves}}
+    for (k, acts in inner) { print("inner", k, acts["q"]!()) }
+}
+
+fn chosen(b: bool) {
+    const row = b ? [one] : [moves]
+    print("array", b, row[0]())
+    const (f, n) = b ? (moves, 3) : (two, 4)
+    print("tuple", b, f() + n)
+    const table = b ? {"k": one} : {"k": moves}
+    print("map", b, table["k"]!())
+    const either = b ? [[one]] : [[two], [moves]]
+    print("nested", b, either[len(either) - 1][0]())
+    const maybe = b ? [two] : null
+    const sure = maybe ?? [moves]
+    print("maybe", b, sure[0]())
+    var kept = [one]
+    if (b) { kept = [moves] }
+    print("kept", b, kept[0]())
+}
+
+fn matched(n: i64) {
+    const row = match (n) {
+        0 => [one],
+        1 => [two, moves],
+        _ => match (n) {
+            2 => [adds(n)],
+            _ => [moves, moves]
+        }
+    }
+    print("match", n, sum(row))
+}
+
+fn row_of(n: i64) -> Array<Act> {
+    if (n == 0) { return [one] }
+    if (n == 1) { return [moves] }
+    return [two, adds(n)]
+}
+fn pair_of(b: bool) -> (Act, i64) {
+    if (b) { return (one, 6) }
+    return (moves, 7)
+}
+fn table_of(b: bool) -> Map<string, Array<Act>> {
+    if (b) { return {"k": [moves]} }
+    return {"k": [two]}
+}
+fn down(n: i64) -> Array<Act> {
+    if (n == 0) { return [one] }
+    if (n == 1) { return [moves] }
+    return down(n - 2)
+}
+
+fn returned() {
+    for (n in [0, 1, 2]) { print("returns", n, sum(row_of(n))) }
+    for (b in [true, false]) {
+        const (f, n) = pair_of(b)
+        print("returns", b, f() + n, sum(table_of(b)["k"]!))
+    }
+    print("returns", sum(down(4)), sum(down(5)))
+}
+
+step = 2
+nested()
+tuples()
+maps()
+chosen(true)
+chosen(false)
+for (n in [0, 1, 2, 3]) { matched(n) }
+returned()

@@ -332,6 +332,7 @@ typedef struct SourceFunction {
     uint32_t debug_binding_count, debug_binding_capacity;
     SourceRootValue *root_values;
     bool *root_captures; uint32_t root_capture_count;
+    XrXirType *root_capture_types; /* what they were given, before refinement */
     const char **root_capture_names;
     SourceLent *root_capture_lent; /* what a caller of the function around it lends */
     XrXirEffectParameter *effect_parameters;
@@ -3937,10 +3938,12 @@ static bool source_capture_parameters(SourceContext *ctx, SourceNode *node, cons
         }
         body->root_capture_names[p->index] = p->source->name;
         body->root_capture_lent[p->index] = p->lent;
-        body->root_captures[p->index] = p->source->inferred;
         /* A closure reaches a mutable binding of the function around it through a Cell. */
         XrXirType type = symbol->type;
         if (symbol->mutable && !symbol->direct_borrowed && !source_cell_type(ctx, type, &type)) return false;
+        /* A captured value keeps its own type, whatever introduced its name.
+         * Only a Cell can have a type that the program wrote for its variable. */
+        body->root_captures[p->index] = p->source->inferred || !xr_xir_type_is_cell(&ctx->types, type);
         body->parameters[p->index] = type;
         XrXirTypedBodyBinding binding={0};if(!source_hir_binding_register(ctx,symbol,&binding))return false;
         XrXirTypedBindingAction action;

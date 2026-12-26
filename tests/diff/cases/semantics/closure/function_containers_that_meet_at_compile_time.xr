@@ -1,0 +1,43 @@
+// A program that computes something with `comptime` is read again before that
+// runs. Containers of functions that meet have the same type there, and
+// `comptime` can run such code itself.
+type Act = fn() -> i64
+
+var step = 1
+
+fn one() -> i64 { return 1 }
+fn two() -> i64 { return 2 }
+fn moves() -> i64 { return 10 * step }
+fn call(f: Act) -> i64 { return f() }
+fn sum(acts: Array<Act>) -> i64 {
+    var total = 0
+    for (f in acts) { total += f() }
+    return total
+}
+
+fn table(n: i64) -> i64 {
+    const three = fn() -> i64 { return 3 }
+    const rows = [[one], [two, three]]
+    const row = n == 0 ? rows[0] : [three, three]
+    const (f, k) = n == 1 ? (two, 40) : (one, 50)
+    return sum(row) * 100 + call(() => { return sum(rows[1]) }) + f() + k
+}
+
+const first = comptime table(0)
+const second = comptime table(1)
+const third = comptime table(2)
+
+fn at_run_time(b: bool) {
+    const rows = [[one], [moves, () => { return first }]]
+    const row = b ? rows[0] : [moves]
+    const (f, k) = b ? (moves, second) : (one, third)
+    print(b, sum(row), sum(rows[1]), f() + k)
+    print(b, call(() => { return sum(row) + sum(rows[1]) }))
+}
+
+step = 2
+print(first, table(0))
+print(second, table(1))
+print(third, table(2))
+at_run_time(true)
+at_run_time(false)

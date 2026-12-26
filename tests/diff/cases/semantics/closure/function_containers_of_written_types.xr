@@ -1,0 +1,105 @@
+// An Array, a Map or a Tuple of functions goes where a written type names it:
+// into a parameter, a variable, a field or another container. It gets there
+// from a module variable, from a captured value or from what a closure returns.
+type Act = fn() -> i64
+
+var step = 1
+
+fn one() -> i64 { return 1 }
+fn two() -> i64 { return 2 }
+fn moves() -> i64 { return 10 * step }
+fn adds(k: i64) -> Act { return fn() -> i64 { return 100 + k } }
+fn show(tag: string, f: Act) { print(tag, f()) }
+
+fn sum(acts: Array<Act>) -> i64 {
+    var total = 0
+    for (f in acts) { total += f() }
+    return total
+}
+fn all(acts: Map<string, Act>) -> i64 {
+    var total = 0
+    for (k, f in acts) { total += f() + len(k) }
+    return total
+}
+fn both(pair: (Act, i64)) -> i64 {
+    const (f, n) = pair
+    return f() + n
+}
+fn maybe(acts: Array<Act>?) -> i64 { return acts == null ? 0 : sum(acts) }
+
+struct Plan { acts: Array<Act> }
+class Queue {
+    acts: Array<Act>
+    init(acts: Array<Act>) { this.acts = copy acts }
+    run() -> i64 { return sum(this.acts) }
+}
+
+const single = one
+var current = two
+const list = [one, moves]
+const names = {"a": one, "bb": two}
+const pair = (moves, 7)
+
+var queue: Array<Act> = []
+queue.push(single)
+queue.push(current)
+current = one
+queue.push(current)
+queue.push(list[1])
+print("queue", sum(queue))
+print("list", sum(list))
+print("names", all(names))
+print("pair", both(pair))
+print("more", sum([...list, two]))
+print("plan", sum(Plan{acts: copy list}.acts))
+print("class", Queue(list).run())
+show("captured", () => { return sum(list) + all(names) + both(pair) + maybe(list) })
+
+fn local(k: i64) {
+    const held = [one, adds(k)]
+    const table = {"a": adds(k)}
+    const couple = (two, k)
+    show("in list", () => { return sum(held) })
+    show("in maybe", () => { return maybe(held) })
+    show("in table", () => { return all(table) })
+    show("in couple", () => { return both(couple) })
+    show("in push", () => {
+        var later: Array<Act> = []
+        later.push(held[1])
+        later.push(list[1])
+        return sum(later)
+    })
+    show("in deeper", () => {
+        const inner = () => { return sum(held) + sum(list) }
+        return inner() + 1
+    })
+    const make = () => { return [two, adds(k)] }
+    print("in result", sum(make()))
+    var taken: Array<Act> = []
+    taken.push(make()[1])
+    print("in result", sum(taken))
+}
+
+fn rounds() {
+    for (f in [one, two]) {
+        show("in round", () => {
+            var again = [f, f]
+            again.push(f)
+            return sum(again)
+        })
+        show("in couple", () => { return both((f, 5)) })
+    }
+    for (acts in [[one, two], [two, two]]) { show("in acts", () => { return sum(acts) }) }
+}
+
+step = 2
+local(4)
+rounds()
+for (f in [one, two]) {
+    show("round", () => {
+        var again = [f, f]
+        again.push(f)
+        return sum(again)
+    })
+}
+for (acts in [[one, two], [two, two]]) { show("acts", () => { return sum(acts) }) }
