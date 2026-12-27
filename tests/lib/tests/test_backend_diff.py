@@ -26,6 +26,49 @@ _RUNNER = Path(__file__).resolve().parents[2] / "diff" / "run_backend_diff.py"
 rbd = load_module("rbd_under_test", _RUNNER)
 
 
+class SingleWorkerCasesTest(unittest.TestCase):
+    def setUp(self):
+        self.worker = load_module("one_worker_under_test", _RUNNER.with_name("run_one_worker.py"))
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def source(self, name, text):
+        case = self.root / name
+        case.parent.mkdir(parents=True, exist_ok=True)
+        case.write_text(text, encoding="utf-8")
+        return case
+
+    def test_finds_new_programs_outside_coroutine_directories(self):
+        self.source("ordinary.xr", '// go f()\nprint("go", "Task")')
+        self.source("_support.xr", "go f()")
+        paths = [self.source(f"nested/{i}.xr", text) for i, text in enumerate((
+            "go f()", "go(main) f()", "await job", "select { }", "Task.yieldNow()",
+            "time.sleep(1)", "rx.recv()", "tx.send(1)", "child.wait()", "parallel.map(a, f)",
+            "ch.recvTimeout(5)", "ch.sendTimeout(1, 5)", "import { Plan } from parallel",
+            'print("https://example.test"); go f()', 'print("${await job}")',
+            'print("${name}")\ngo f()\nprint("done")', 'semaphore.acquire()', 'mutex.lock()',
+        ))]
+        self.assertEqual(self.worker.discover(self.root), sorted(paths))
+        paths.append(self.source("new.xr", "go child()\nTask.yieldNow()"))
+        self.assertEqual(self.worker.discover(self.root), sorted(paths))
+
+    def test_only_exact_exception_paths_are_excluded(self):
+        self.source("semantics/coro/poll_try_send_safepoint.xr", "go drain()")
+        other = self.source("liveness/poll_try_send_safepoint.xr", "go drain()")
+        self.assertEqual(self.worker.discover(self.root), [other])
+
+    def test_regression_programs_are_in_the_lane(self):
+        cases = {case.relative_to(rbd.CASE_DIR).as_posix()
+                 for case in self.worker.discover(rbd.CASE_DIR)}
+        self.assertIn("semantics/coro/scope_error_before_cancellation.xr", cases)
+        self.assertIn("semantics/stdlib/condvar_cancelled_wait.xr", cases)
+        self.assertIn("liveness/busy_poll_progress_single_worker.xr", cases)
+        for name in ("poll_try_recv_safepoint", "poll_try_send_safepoint",
+                     "scope_wait_begins_cancelled", "stored_call_failures"):
+            self.assertNotIn(f"semantics/coro/{name}.xr", cases)
+
+
 class PathIdentityTest(unittest.TestCase):
     def test_windows_path_uses_manifest_separator(self):
         self.assertEqual(

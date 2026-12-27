@@ -2902,30 +2902,32 @@ if(BUILD_TESTS)
     # Cross-backend differential net: same .xr through VM / AOT must
     # produce byte-identical observable output. Safety net for the backend
     # unification work (tasks 108-118).
-    add_test(
-        NAME backend_diff
-        COMMAND ${CMAKE_COMMAND} -E env
-                # The native-run probe budget is sized for an idle machine. These
-                # lanes run beside other CTest lanes, and a probe that loses that
-                # race reports every case in the lane as a build refusal, which is
-                # indistinguishable from a real capability refusal in the output.
-                XRAY_TOOLCHAIN_PROBE_SCALE=4
-                XRAY_DIFF_MAX_AUTO_JOBS=${XRAY_CTEST_DIFF_JOBS}
-                XRAY_DIFF_COLD_MAX_AUTO_JOBS=4
-                XRAY_DIFF_HOT_MAX_AUTO_JOBS=8
-                ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/diff/run_backend_diff.py
-                $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
+    function(xray_add_backend_diff name runner)
+        add_test(
+            NAME ${name}
+            COMMAND ${CMAKE_COMMAND} -E env
+                    # Probe contention must not look like a capability refusal.
+                    XRAY_TOOLCHAIN_PROBE_SCALE=4
+                    XRAY_DIFF_MAX_AUTO_JOBS=${XRAY_CTEST_DIFF_JOBS}
+                    XRAY_DIFF_COLD_MAX_AUTO_JOBS=4
+                    XRAY_DIFF_HOT_MAX_AUTO_JOBS=8
+                    ${XRAY_PYTHON}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/diff/${runner}
+                    $<TARGET_FILE:xray>
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+        set_tests_properties(${name} PROPERTIES
+            LABELS "diff;cross;backend"
+            PROCESSORS ${XRAY_CTEST_DIFF_PROCESSORS}
+            TIMEOUT 900
+        )
+    endfunction()
+    xray_add_backend_diff(backend_diff run_backend_diff.py)
+    xray_add_backend_diff(backend_diff_one_worker run_one_worker.py)
+    set_property(TEST backend_diff_one_worker APPEND PROPERTY LABELS concurrency)
     # See the asan_focused COST note: pin heavy lanes so a cold run schedules
     # them first. Measured ~228s.
-    set_tests_properties(backend_diff PROPERTIES
-        LABELS "diff;cross;backend"
-        PROCESSORS ${XRAY_CTEST_DIFF_PROCESSORS}
-        COST 230
-        TIMEOUT 900
-    )
+    set_tests_properties(backend_diff PROPERTIES COST 230)
 
     # Two execution forms exist: `xray run` and `xray build --native`. The
     # default `xray build` used to be a third form (bytecode serialized into the
