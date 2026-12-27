@@ -167,7 +167,7 @@ typedef struct SourceCatchDispatch {
     SourceTryCatchForm *attempt;
     const XrXirType *types, *bindings;
     SourceMatchArm *patterns;
-    const bool *irrefutable;
+    const bool *irrefutable; /* whether a clause takes every value of its enum that is left */
     SourceValue error;
     uint32_t checkpoint, *joins, *count;
     SourceHandlerRecipe *route;
@@ -202,7 +202,7 @@ static bool source_catch_dispatch(SourceContext *ctx,const SourceCatchDispatch *
             consumed=inferred;
         } else consumed = true;
         uint32_t accepted=0;
-        if (!source_catch_body(ctx,clause,&patterns[i],bound,!dispatch->irrefutable || !dispatch->irrefutable[i],
+        if (!source_catch_body(ctx,clause,&patterns[i],bound,!dispatch->irrefutable[i],
             &failures,&accepted) ||
             !source_catch_join(ctx,joins,count) || !source_catch_accept(ctx,clause,accepted)) return false;
         route->selectors[route->selector_count++]=(XrXirSourceDebugSelector){first,accepted,
@@ -345,11 +345,12 @@ static bool source_try(SourceContext *ctx, SourceNode *node) {
         route->identity=++body->handler_count;route->error=error.id;
         route->next=body->handler_recipes;body->handler_recipes=route;
         const XrXirType *bindings=types;
-        bool *irrefutable=NULL;
+        /* The clause for every other error, if there is one, ends the patterns. */
+        const int live=infer_clause>=0 ? infer_clause : attempt.catch_count;
+        bool *covered=source_alloc(ctx,attempt.catch_count,sizeof(*covered));
+        if (!covered || !source_catch_error_coverage(ctx,&attempt,types,patterns,live,covered)) return false;
         if (infer_clause>=0 && local->incoming!=XR_XIR_NEVER && local->incoming!=XR_XIR_ERROR) {
-            bool *prefix=source_alloc(ctx,attempt.catch_count,sizeof(*prefix));
-            if (!prefix || !source_catch_error_coverage(ctx,&attempt,types,patterns,infer_clause,prefix)) return false;
-            SourceLocalHandler preceding={.types=types,.complete=prefix,.count=(uint32_t)infer_clause};
+            SourceLocalHandler preceding={.types=types,.complete=covered,.count=(uint32_t)infer_clause};
             XrXirType remaining;
             if (!source_local_escape(ctx,node,local->incoming,&preceding,false,&remaining)) return false;
             const XrXirStatus proof = xr_xir_type_is_enum(&ctx->types, remaining) ?
@@ -362,18 +363,14 @@ static bool source_try(SourceContext *ctx, SourceNode *node) {
                 for (int i=0;i<attempt.catch_count;++i) inferred[i]=types[i];
                 inferred[infer_clause]=remaining;
                 bindings=inferred;
-                irrefutable=prefix;
-                /* Once the preceding handlers cover a nominal type, the
-                 * last pattern for that type needs no final payload test.
-                 * Its type guard still forwards every other error. */
-                for (int i=0;i<infer_clause;++i) {
-                    if (!source_catch_clause_form(ctx, attempt.catch_clauses[i]).pattern) continue;
-                    for (int j=i+1;j<infer_clause;++j)
-                        if (types[j]==types[i]) { irrefutable[i]=false;break; }
-                }
             }
         }
-        SourceCatchDispatch dispatch={&attempt,types,bindings,patterns,irrefutable,error,checkpoint,joins,&count,route};
+        /* Where the patterns cover an enum, the last of them needs no test of
+         * its own. Its type guard still forwards every other error. */
+        for (int i=0;i<live;++i)
+            for (int j=i+1;j<live && source_catch_clause_form(ctx, attempt.catch_clauses[i]).pattern;++j)
+                if (types[j]==types[i]) { covered[i]=false;break; }
+        SourceCatchDispatch dispatch={&attempt,types,bindings,patterns,covered,error,checkpoint,joins,&count,route};
         if (!source_catch_dispatch(ctx,&dispatch)) return false;
     }
     ctx->returned = count == 0;

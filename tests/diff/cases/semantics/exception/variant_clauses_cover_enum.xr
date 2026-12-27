@@ -1,0 +1,101 @@
+// Clauses for single variants that name them all leave no error behind.
+enum Load {
+    Missing,
+    Denied { by: string },
+    Late { ms: i64 }
+}
+
+enum Parse {
+    Empty,
+    Bad { at: i64 }
+}
+
+fn load(n: i64) throws(Load) -> i64 {
+    if (n == 1) {
+        throw Load.Missing
+    }
+    if (n == 2) {
+        throw Load.Denied { by: "owner" }
+    }
+    if (n == 3) {
+        throw Load.Late { ms: 7 }
+    }
+    return n
+}
+
+fn parse(n: i64) throws(Load | Parse) -> i64 {
+    if (n == 4) {
+        throw Parse.Empty
+    }
+    if (n == 5) {
+        throw Parse.Bad { at: n }
+    }
+    return load(n)
+}
+
+fn each(n: i64) -> string {
+    try {
+        return "read ${load(n)}"
+    } catch (Load.Missing) {
+        return "missing"
+    } catch (Load.Denied { by }) {
+        return "denied by ${by}"
+    } catch (Load.Late { ms }) {
+        return "late ${ms}"
+    }
+}
+
+fn both(n: i64) -> string {
+    try {
+        return "parsed ${parse(n)}"
+    } catch (Parse.Bad { at }) {
+        return "bad at ${at}"
+    } catch (Load.Missing) {
+        return "not there"
+    } catch (Load.Late { ms }) {
+        return "too late by ${ms}"
+    } catch (Parse.Empty) {
+        return "empty"
+    } catch (Load.Denied { by }) {
+        return "denied by ${by}"
+    }
+}
+
+fn part(n: i64) throws(Load) -> string {
+    try {
+        return "parsed ${parse(n)}"
+    } catch (Parse.Empty) {
+        return "empty"
+    } catch (Load.Missing) {
+        return "missing"
+    } catch (Parse.Bad { at }) {
+        return "bad at ${at}"
+    }
+}
+
+fn inside(n: i64) {
+    defer {
+        try {
+            print(load(n))
+        } catch (Load.Missing) {
+            print("missing in defer")
+        } catch (e: Load) {
+            print("another in defer")
+        }
+    }
+    print("inside")
+}
+
+for (n in 0..=5) {
+    print(each(n % 4), both(n))
+    try {
+        print(part(n))
+    } catch (Load.Missing) {
+        print("never")
+    } catch (Load.Late { ms }) {
+        print("out late ${ms}")
+    } catch (Load.Denied { by }) {
+        print("out denied by ${by}")
+    }
+    inside(n % 4)
+}

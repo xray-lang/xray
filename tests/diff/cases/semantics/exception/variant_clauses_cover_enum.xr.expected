@@ -1,0 +1,24 @@
+read 0 parsed 0
+parsed 0
+inside
+0
+missing not there
+missing
+inside
+missing in defer
+denied by owner denied by owner
+out denied by owner
+inside
+another in defer
+late 7 too late by 7
+out late 7
+inside
+another in defer
+read 0 empty
+empty
+inside
+0
+missing bad at 5
+bad at 5
+inside
+missing in defer
