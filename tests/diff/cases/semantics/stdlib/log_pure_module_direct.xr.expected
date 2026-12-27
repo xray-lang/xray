@@ -2,7 +2,6 @@ LogLevel.Debug
 LogLevel.Info
 LogLevel.Warn
 LogLevel.Error
-LogLevel.Fatal
 Logger
 true
 true
