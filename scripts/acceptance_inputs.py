@@ -19,6 +19,7 @@ import check_regression_corpus as gate
 import gen_conversion_inventory as conversions
 import run_regression_tests as reg
 import stdlib_manifest as stdlib
+from xray_progress import present
 
 # Scheduling hints only. Every case still needs isolation, a timeout and a
 # bounded worker pool, including calls hidden in an imported module.
@@ -101,12 +102,20 @@ def _smoke(root: Path) -> tuple[dict, dict, dict, dict]:
     fixed = defaultdict(list)
     groups = Counter()
     seen = set()
+    kept = {case["id"] for case in present(original["cases"])}
     for case in original["cases"]:
         key = case["id"]
         name = case["path"]
-        if key in seen or key not in cases or cases[key]["path"] != name or cases[key]["mode"] != case["mode"]:
-            raise ValueError(f"duplicate, missing or changed fixed smoke identity: {key}")
+        if key in seen:
+            raise ValueError(f"duplicate fixed smoke identity: {key}")
         seen.add(key)
+        if key not in kept:
+            if name in sources or name in pairs:
+                raise ValueError(f"a removed smoke program still exists: {key}")
+            groups["native" if case["mode"] == "build-run" else name.split("/", 1)[0]] += 1
+            continue
+        if key not in cases or cases[key]["path"] != name or cases[key]["mode"] != case["mode"]:
+            raise ValueError(f"missing or changed fixed smoke identity: {key}")
         fixed[name].append(key)
         groups["native" if case["mode"] == "build-run" else sources[name].group] += 1
     if original["schema"] != 1 or groups != {"demos": 22, "stdlib": 28, "readme": 6, "native": 3}:

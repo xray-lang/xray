@@ -135,9 +135,10 @@ def inventory(checkout, all29_raw, allow_base64, canonical_observation, parse_ob
     rows = json.loads(baseline)["cases"]
     modules = {
         PurePosixPath(row["id"]).parts[1]: row["path"]
-        for row in rows if row["id"].startswith("stdlib/")
+        for row in rows if row["id"].startswith("stdlib/") and "removed" not in row
     }
-    need(len(rows) == len({r["id"] for r in rows}) == 59 and len(modules) == 28,
+    need(len(rows) == len({r["id"] for r in rows}) == 59
+         and sum(row["id"].startswith("stdlib/") for row in rows) == 28,
          "expected the original 59 entries and 28 stdlib modules")
     need(digest(all29_raw) == ALL29_SHA and all29_raw == (
         "".join(f"import {name}\n" for name in sorted(modules)) + "print(42)\n"

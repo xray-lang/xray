@@ -587,8 +587,49 @@ class GateTests(unittest.TestCase):
                                         for e in gate.check(self.baseline, self.candidate)))
                 self.assertEqual(errors, [f"regression: {name}: removed from pass baseline"] if keep else [])
 
+    def test_a_module_may_leave_only_with_a_reason_and_a_review(self):
+        prior, before = gate.load(self.baseline)
+        gone = next(r for r in before["core"] if r["id"] == "import:math")
+        names = set(gone["smoke_ids"])
+        self.assertEqual(names, {"stdlib/math/math.xr", "native:stdlib/math/math.xr"})
+        after = dict(before, core=[r for r in before["core"] if r is not gone])
+        records = {c["id"]: gate.reviews.record(c)
+                   for c in gate.runner.input_changes(before["core"], after["core"])}
+        self.assertEqual(records.keys(), {"import:math"})
+
+        def left(reason, *, lose=()):
+            actual = deepcopy(prior)
+            evidence = actual["smoke_evidence"]
+            row = next(r for r in evidence["original"]["cases"] if r["id"] in names)
+            if reason is None:
+                evidence["original"]["cases"].remove(row)
+            else:
+                row["removed"] = reason
+            for key in names | set(lose):
+                del evidence["cases"][key], evidence["rows"][key]
+            if reason and not lose:
+                metrics = gate.fixed_metrics(evidence["original"], list(evidence["cases"].values()),
+                                             list(evidence["rows"].values()))
+                self.assertEqual(metrics["original_total"], prior["smoke"]["metrics"]["original_total"] - 1)
+                actual["smoke"]["metrics"] = metrics
+            return actual
+
+        def errors(actual, reviewed):
+            with (patch.object(gate, "load", side_effect=[(prior, before), (actual, after)]),
+                  patch.object(gate, "verify_refusal_origins"), redirect_stdout(StringIO())):
+                return gate.check(self.baseline, self.candidate, reviewed)
+
+        self.assertEqual(errors(left("moved into the language"), records), [])
+        self.assertIn("smoke: stdlib/math/math.xr: removed without a review",
+                      errors(left("moved into the language"), {}))
+        # The row has to stay. A shorter list is not a registered removal.
+        self.assertIn("smoke: original denominator changed", errors(left(None), records))
+        other = "native:stdlib/time/time.xr"
+        self.assertIn(f"smoke: {other}: missing execution",
+                      errors(left("moved into the language", lose=[other]), records))
+
     def test_reviewed_demo_may_print_something_else(self):
-        prior = {"smoke_evidence": dict(original=1, cases={"demo": {"path": "demos/one.xr"}},
+        prior = {"smoke_evidence": dict(original=dict(schema=1, cases=[]), cases={"demo": {"path": "demos/one.xr"}},
                                         rows={"demo": dict(status="pass", exit_code=0, first_diagnostic="",
                                                            commands=[stage(b"one") | dict(stage="run")])}),
                  "smoke": dict(source_hashes_recorded=True, binary_hash_recorded=True,

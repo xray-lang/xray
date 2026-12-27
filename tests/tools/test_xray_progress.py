@@ -72,6 +72,23 @@ class MetricsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     progress.fixed_metrics(self.baseline, cases, self.results)
 
+    def test_a_removed_program_keeps_its_row_and_leaves_the_counts(self):
+        name = "stdlib/math/math.xr"
+        row = next(row for row in self.baseline["cases"] if row["id"] == name)
+        before = self.metrics()
+        row["removed"] = "its functions moved into the language"
+        with self.assertRaisesRegex(ValueError, "still run"):
+            self.metrics()
+        self.cases = [case for case in self.cases if case["id"] != name]
+        self.results = [result for result in self.results if result["id"] != name]
+        after = self.metrics()
+        self.assertEqual(after["original_total"], before["original_total"] - 1)
+        self.assertEqual(after["original_failed_demo_total"], 20)
+        for reason in ("", " ", None, True):
+            row["removed"] = reason
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, "name the reason"):
+                self.metrics()
+
     def test_paired_bytes_count_original_native_entries_and_require_run_evidence(self):
         name = "demos/01-basics/hello.xr"
         native = "native:" + name

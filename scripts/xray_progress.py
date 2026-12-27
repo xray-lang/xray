@@ -12,20 +12,37 @@ SINGLE_WORKER_BYTE_CASES = frozenset((
 ))
 
 
+def present(original: list[dict]) -> list[dict]:
+    """The programs of the first measurement that still exist.
+
+    A program that was removed on purpose keeps its row and names the reason in
+    `removed`, so the list never gets shorter.
+    """
+    for row in original:
+        if "removed" in row and (not isinstance(row["removed"], str) or not row["removed"].strip()):
+            raise ValueError(f"{row['id']}: a removed case has to name the reason")
+    return [row for row in original if "removed" not in row]
+
+
 def fixed_metrics(baseline: dict, cases: list[dict], results: list[dict]) -> dict:
     """Keep the original denominator and require real VM/native paired repairs."""
-    original = baseline["cases"]
-    if len(original) != 59 or len({row["id"] for row in original}) != 59:
+    listed = baseline["cases"]
+    if len(listed) != 59 or len({row["id"] for row in listed}) != 59:
         raise ValueError("original smoke baseline must contain exactly 59 unique cases")
-    failed = {row["id"] for row in original if row["group"] == "demos" and row["expect"] == "gap"}
+    failed = {row["id"] for row in listed if row["group"] == "demos" and row["expect"] == "gap"}
     if len(failed) != 20:
         raise ValueError("original smoke baseline must contain 20 failed demos")
+    original = present(listed)
+    failed &= {row["id"] for row in original}
     current = {row["id"]: row for row in cases}
     actual = {row["id"]: row for row in results}
     if len(current) != len(cases) or len(actual) != len(results):
         raise ValueError("duplicate smoke case or result")
     if not {row["id"] for row in original} <= current.keys() or set(current) != set(actual):
         raise ValueError("original case removed or smoke results incomplete")
+    gone = {row["id"] for row in listed} - {row["id"] for row in original}
+    if gone & current.keys():
+        raise ValueError(f"cases listed as removed still run: {sorted(gone & current.keys())}")
     for row in original:
         now = current[row["id"]]
         if row["path"] != now["path"] or row["mode"] != now["mode"]:
@@ -133,4 +150,4 @@ def fixed_metrics(baseline: dict, cases: list[dict], results: list[dict]) -> dic
             "original_bytes_equal": len(original) - len(different) - len(unavailable),
             "original_bytes_different_ids": different, "original_bytes_unavailable_ids": unavailable,
             "original_total": len(original), "original_failed_demo_repaired": len(repaired),
-            "original_failed_demo_total": 20, "repaired_demo_ids": repaired}
+            "original_failed_demo_total": len(failed), "repaired_demo_ids": repaired}

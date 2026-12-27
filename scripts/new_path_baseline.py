@@ -420,7 +420,8 @@ def census(args, root, smoke):
     work = args.work / "census"
     work.mkdir(parents=True, exist_ok=True)
     cases = json.load(open(root / "tests/smoke/cases.json"))["cases"]
-    fixed = {c["id"] for c in json.load(open(root / "tests/smoke/original-baseline.json"))["cases"]}
+    fixed = {c["id"] for c in json.load(open(root / "tests/smoke/original-baseline.json"))["cases"]
+             if "removed" not in c}
     sources = smoke.discover(root)
     vm, cgen = tool(args.build, "lir_vm_run"), tool(args.build, "lir_c_run")
     env = dict(os.environ, NO_COLOR="1")

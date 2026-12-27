@@ -8,6 +8,7 @@ from pathlib import Path
 
 from acceptance_inputs import _bytes, _git, checkout, digest, run_smoke as smoke, smoke_manifest
 import suite_catalog as testing
+from xray_progress import present
 import xray_crypto_suite as crypto
 
 
@@ -18,7 +19,7 @@ def _require(condition: bool, reason: str) -> None:
 
 def _bound_inputs(root, core, sources, cases, original):
     active = {case["id"]: case for case in cases}
-    fixed = {case["id"]: case for case in original["cases"]}
+    fixed = {case["id"]: case for case in present(original["cases"])}
     programs = [p for p in core["programs"] if p["smoke_ids"] or p["fixed_ids"]]
     for key, table in (("smoke_ids", active), ("fixed_ids", fixed)):
         _require(Counter(k for p in programs for k in p[key]) == Counter(table.keys()),

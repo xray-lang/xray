@@ -187,6 +187,29 @@ class SmallCatalog(unittest.TestCase):
         with patch.object(Path, "read_bytes", changed), self.assertRaisesRegex(ValueError, "changed fixed"):
             inputs._smoke(ROOT)
 
+    def test_a_removed_program_leaves_a_row_with_the_reason_and_nothing_else(self):
+        sources, current, original = inputs.smoke_manifest(ROOT)
+        name = "stdlib/math/math.xr"
+        row = next(row for row in original["cases"] if row["id"] == name)
+        cases = [case for case in current if case["path"] != name]
+        rest = {key: source for key, source in sources.items() if key != name}
+
+        def smoke(*manifest):
+            with patch.object(inputs, "smoke_manifest", return_value=manifest):
+                return inputs._smoke(ROOT)
+
+        with self.assertRaisesRegex(ValueError, "missing or changed fixed"):
+            smoke(rest, cases, original)
+        row["removed"] = "its functions moved into the language"
+        _, pairs, fixed, _ = smoke(rest, cases, original)
+        self.assertFalse(name in pairs or name in fixed)
+        for wrong in ((sources, cases), (rest | {name: sources[name]}, current)):
+            with self.assertRaisesRegex(ValueError, "still exists"):
+                smoke(*wrong, original)
+        original["cases"].remove(row)
+        with self.assertRaisesRegex(ValueError, "denominator"):
+            smoke(rest, cases, original)
+
 
 class CheckoutCatalog(unittest.TestCase):
     @classmethod

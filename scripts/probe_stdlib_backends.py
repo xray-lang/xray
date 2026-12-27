@@ -101,10 +101,12 @@ class ModuleResult:
 
 def fixed_modules(root: Path, manifest_modules: set[str]) -> list[str]:
     rows = json.loads((root / FIXED_BASELINE).read_text(encoding="utf-8"))["cases"]
-    names = [Path(row["id"]).parts[1] for row in rows if row["id"].startswith("stdlib/")]
-    if len(names) != 28 or len(set(names)) != 28 or not set(names) <= manifest_modules:
-        raise ValueError("the fixed baseline must name exactly 28 distinct manifest stdlib modules")
-    return sorted(names)
+    names = {Path(row["id"]).parts[1]: "removed" in row for row in rows if row["id"].startswith("stdlib/")}
+    present = {name for name, removed in names.items() if not removed}
+    if len(names) != 28 or names.keys() & manifest_modules != present:
+        raise ValueError("the fixed baseline must name exactly 28 stdlib modules, "
+                         "and those not removed must be in the manifest")
+    return sorted(present)
 
 
 def required_observation_ids(root: Path, module: str) -> tuple[set[str], list[str]]:

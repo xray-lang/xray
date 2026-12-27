@@ -25,7 +25,7 @@ import check_regression_corpus as regression
 import acceptance_reviews as reviews
 import acceptance_runner as runner
 import acceptance_smoke
-from xray_progress import fixed_metrics
+from xray_progress import fixed_metrics, present
 
 SCHEMA = 1
 STRENGTH = ("check", "vm", "build", "native", "agreement", "equal")
@@ -313,7 +313,7 @@ def load_smoke(directory: Path, report: dict, core: dict, checkout: Path) -> dic
         require(len(by_id) == sum(len(p["smoke_ids"]) for p in programs)
                 and set(by_id) == {c["id"] for c in cases}
                 and [r["id"] for r in rows] == sorted(by_id)
-                and fixed == Counter(c["id"] for c in original["cases"]), "incomplete smoke coverage")
+                and fixed == Counter(c["id"] for c in present(original["cases"])), "incomplete smoke coverage")
         counts = Counter(row["status"] for row in rows)
         require(info["counts"] == payload["counts"] == {k: counts[k] for k in ("pass", "fail", "gap", "not_run")}
                 and counts["pass"] + counts["gap"] == len(rows), "invalid smoke totals")
@@ -448,11 +448,27 @@ def load(directory: Path, *, earlier=False) -> tuple[dict, dict]:
     return report, groups
 
 
-def compare_smoke(prior: dict, actual: dict, accepted=frozenset()) -> list[str]:
+def _retired(before: dict, after: dict, removed: set[str]) -> tuple[set[str], list[str]]:
+    """The cases of the first measurement that this change removes, and what is wrong with their rows."""
+    old, new = before["cases"], after["cases"]
+    if (before | dict(cases=[]) != after | dict(cases=[]) or len(old) != len(new)
+            or any(a != b and a != {k: v for k, v in b.items() if k != "removed"} for a, b in zip(old, new))):
+        return set(), ["smoke: original denominator changed"]
+    retired = {b["id"] for a, b in zip(old, new) if a != b}
+    return retired, [f"smoke: {key}: removed without a review" for key in sorted(retired - removed)]
+
+
+def compare_smoke(prior: dict, actual: dict, accepted=frozenset(), removed=frozenset()) -> list[str]:
+    """`removed` holds the cases of the programs whose removal was reviewed."""
     before, after = prior["smoke_evidence"], actual["smoke_evidence"]
-    failures = []
-    if before["original"] != after["original"]:
-        failures.append("smoke: original denominator changed")
+    retired, failures = _retired(before["original"], after["original"], removed)
+    earlier = prior["smoke"]["metrics"]
+    if retired and not failures:
+        # A program that is gone must not hide or explain a change of any other one.
+        left = [key for key in before["rows"] if key not in removed]
+        earlier = fixed_metrics(after["original"], [before["cases"][key] for key in left],
+                                [before["rows"][key] for key in left])
+        print(f"smoke removed: {sorted(removed)}")
     for field in ("binary_hash_recorded", "source_hashes_recorded"):
         if prior["smoke"][field] and not actual["smoke"][field]:
             failures.append(f"smoke: lost {field}")
@@ -460,7 +476,8 @@ def compare_smoke(prior: dict, actual: dict, accepted=frozenset()) -> list[str]:
         new = after["rows"].get(key)
         case = before["cases"][key]
         if not new:
-            failures.append(f"smoke: {key}: missing execution")
+            if key not in removed:
+                failures.append(f"smoke: {key}: missing execution")
             continue
         if old["status"] == "gap" and new["status"] == "pass":
             continue
@@ -486,7 +503,7 @@ def compare_smoke(prior: dict, actual: dict, accepted=frozenset()) -> list[str]:
                 failures.append(f"smoke: {key}: {stage} output changed")
     for field in ("original_pass", "original_paired_pass", "original_bytes_equal",
                   "original_failed_demo_repaired"):
-        previous, current = prior["smoke"]["metrics"][field], actual["smoke"]["metrics"][field]
+        previous, current = earlier[field], actual["smoke"]["metrics"][field]
         print(f"smoke {field}: {previous} -> {current}")
         if current < previous and field != "original_bytes_equal":
             failures.append(f"smoke: {field} fell from {previous} to {current}")
@@ -547,7 +564,9 @@ def check(baseline: Path, candidate: Path, records: dict[str, dict] | None = Non
     moved = runner.moved_refusals(before["core"], after["core"], {})
     restated = {key for key, entry in moved.items() if stated.get(key) == entry["refusal"]}
     tests = {row["id"]: runner._cases(row) for row in after["core"]}
-    failures = compare_smoke(prior, actual, accepted)
+    removed = {case for change in changes if change["change"] == "removed" and change["id"] in accepted
+               for case in change["before"]["smoke_ids"]}
+    failures = compare_smoke(prior, actual, accepted, removed)
     for name in sorted(set(prior["recorded_tests"]) - set(actual["recorded_tests"])):
         file, _, test = ("tests/regression/" + name).partition("::")
         # A reviewed file may drop a test, but not keep one that stopped passing.
