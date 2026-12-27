@@ -55,8 +55,8 @@
     "sha256": "927892433523b376feb9a89634b80055824fe6b54241de8ec49ea34a837e040e"
   },
   "tests/fixtures/lir_cli/array_lower/reject_fixed_field_temporary.xr": {
-    "current": ":3:8: error: E0353: only a `var`, or a field or element of one, can be changed here",
-    "prior": ":3:8: error: value mutation requires a mutable named root",
+    "current": ":3:8: error: E0353: nothing keeps this value, so a change to it is lost; give it a `var` name first",
+    "prior": ":3:8: error: E0353: nothing keeps this value, so a change to it is lost; give it a `var` name first",
     "sha256": "34445d3cbccdd6e43889a780d94b9904d5672fc0dab3f2ef7df95c36433347a0"
   },
   "tests/fixtures/lir_cli/array_lower/reject_fixed_field_type.xr": {
