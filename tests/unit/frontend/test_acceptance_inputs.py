@@ -91,7 +91,8 @@ class SmallCatalog(unittest.TestCase):
         for case, listed, values in (
                 (ordinary, inputs._FIXTURE_EXCLUDED,
                  dict(directory_link=["target", "link"], lowering_error=":1:1: refused", source_error=":1:1: refused",
-                      native_lowering_error=":1:1: refused", stdlib_module="cluster", temp_directories=1)),
+                      native_lowering_error=":1:1: refused", record_times=True, stdlib_module="cluster",
+                      temp_directories=1)),
                 (variant, inputs._VARIANT_EXCLUDED,
                  dict(arguments=["one"], directory="deleted", stdout_posix_utf8="ok\n",
                       stdout_windows_utf8="ok\n", unset_env=["TMPDIR"]))):
