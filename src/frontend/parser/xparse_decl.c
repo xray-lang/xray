@@ -1670,7 +1670,7 @@ AstNode *xr_parse_map_literal(Parser *parser) {
             if (!xr_parser_healthy(parser) || !value) return NULL;
             value_token = key_token;
         } else {
-            key = xr_parse_before_colon(parser, PREC_ASSIGNMENT);
+            key = xr_parse_before_colon(parser);
             if (!xr_parser_healthy(parser) || !key) return NULL;
             xr_parser_consume(parser, TK_COLON, "expected ':' after Map key");
             if (!xr_parser_healthy(parser)) return NULL;
@@ -1733,7 +1733,7 @@ AstNode *xr_parse_index_access(Parser *parser, AstNode *array) {
     } else {
         // Parse start index or regular index
         do {
-            start = xr_parse_before_colon(parser, PREC_ASSIGNMENT);
+            start = xr_parse_before_colon(parser);
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
 

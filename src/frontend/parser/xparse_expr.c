@@ -1936,7 +1936,8 @@ AstNode *xr_parse_ternary(Parser *parser, AstNode *condition) {
     XR_DCHECK(parser != NULL, "parse_ternary: NULL parser");
     int line = parser->previous.line;
 
-    AstNode *true_expr = xr_parse_before_colon(parser, PREC_TERNARY + 1);
+    /* Both results are whole expressions, arrow functions included. */
+    AstNode *true_expr = xr_parse_before_colon(parser);
     if (!xr_parser_healthy(parser)) return NULL;
 
     do {
@@ -1944,7 +1945,7 @@ AstNode *xr_parse_ternary(Parser *parser, AstNode *condition) {
         if (!xr_parser_healthy(parser)) return NULL;
     } while (0);
 
-    AstNode *false_expr = xr_parse_precedence(parser, PREC_TERNARY);
+    AstNode *false_expr = xr_parse_expression(parser);
     if (!xr_parser_healthy(parser)) return NULL;
 
     return xr_ast_ternary(parser->compiler_session, condition, true_expr, false_expr, line);

@@ -190,9 +190,9 @@ XR_FUNC bool xr_parser_check_asi_hint(Parser *parser);
 
 XR_FUNC AstNode *xr_parse_expression(Parser *parser);
 XR_FUNC AstNode *xr_parse_precedence(Parser *parser, Precedence precedence);
-/* Parses an operand that the surrounding form ends with `:`: the first result of
- * `?:`, a Map key and the start of a slice. */
-XR_FUNC AstNode *xr_parse_before_colon(Parser *parser, Precedence precedence);
+/* Parses an expression that the surrounding form ends with `:`: the first result
+ * of `?:`, a Map key and the start of a slice. */
+XR_FUNC AstNode *xr_parse_before_colon(Parser *parser);
 XR_FUNC AstNode *xr_parse_literal(Parser *parser);
 XR_FUNC AstNode *xr_parse_grouping(Parser *parser);
 XR_FUNC AstNode *xr_parse_unary(Parser *parser);

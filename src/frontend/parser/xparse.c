@@ -1153,14 +1153,14 @@ AstNode *xr_parse_expression(Parser *parser) {
     return xr_parse_precedence(parser, PREC_ASSIGNMENT);  // Start from lowest precedence
 }
 
-AstNode *xr_parse_before_colon(Parser *parser, Precedence precedence) {
+AstNode *xr_parse_before_colon(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_before_colon: NULL parser");
     bool outer = parser->before_colon;
     int outer_depth = parser->before_colon_depth;
     parser->before_colon = true;
     parser->before_colon_depth = parser->bracket_depth;
-    AstNode *operand = xr_parse_precedence(parser, precedence);
+    AstNode *operand = xr_parse_expression(parser);
     parser->before_colon = outer;
     parser->before_colon_depth = outer_depth;
     return operand;
