@@ -1,12 +1,17 @@
-import time
+import { CountdownLatch } from sync
 
-fn fail(divisor: i64) { print(42 / divisor) }
+const printed = CountdownLatch(1)
+
+fn fail(divisor: i64) {
+    print(42 / divisor)
+    printed.done()
+}
 fn noop() {}
 
 fn example() {
     go fail(2)
     for (i in 0..2) { go noop() }
-    time.sleep(35)
+    printed.wait()
     print(7)
 }
 
