@@ -1,0 +1,35 @@
+// A parenthesized operand may end right before the `:` of `?:`, of a Map entry
+// or of a slice. A later `=>` does not turn it into the head of an arrow
+// function.
+const k = 1
+print((k == 1 ? (k + 8) : k + 0))
+match (k) {
+    1 => {
+        print("one")
+    },
+    _ => {
+        print("other")
+    },
+}
+const spread_over_lines = k == 2 ? (1) : 2
+match (spread_over_lines) {
+    2 => {
+        print("two")
+    },
+    _ => {
+        print("other")
+    },
+}
+const nested = k == 1 ? (k == 2 ? (3) : (4)) : (5)
+print(nested)
+const nothing: () = k == 1 ? () : ()
+print(nothing)
+// The results may be arrow functions and use parentheses themselves.
+const step: fn(i64) -> i64 = k == 1 ? x => (x) : x => x + 1
+print(step(3))
+const name = "twice"
+const table: Map<string, fn(i64) -> i64> = { (name): x => x * 2, "next": x => x + 1 }
+print(table[name]!(4), table["next"]!(4))
+const values = [1, 2, 3, 4]
+const part: Slice<i64> = values[(k):(k + 2)]
+print(part[0], part[1], [2, 3].map(x => x * 10))

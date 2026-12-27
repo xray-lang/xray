@@ -1,13 +1,9 @@
-// 测试 cancelled() 表达式
-// 目前返回 false（尚未实现完整协程）
+// A program that nothing cancelled sees `false`.
 
 @test
 fn test_cancelled() {
-    var is_cancelled = cancelled()
-    print(is_cancelled)  // 应输出 false
+    const is_cancelled = Task.isCancelled()
+    print(is_cancelled)
 }
-
-// 期望输出：
-// false
 
 test_cancelled()

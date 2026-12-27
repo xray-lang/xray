@@ -116,7 +116,6 @@ static bool walk_children(const AstNode *n, ChildWalk *w) {
         case AST_IMPORT_STMT:
         case AST_GLOBAL_ASM:
         case AST_PATTERN_WILDCARD:
-        case AST_CANCELLED_EXPR:
             return true;
 
         /* ---- Unary / binary shapes ---- */
@@ -684,7 +683,6 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
         case AST_LITERAL_FALSE:
         case AST_THIS_EXPR:
         case AST_PATTERN_WILDCARD:
-        case AST_CANCELLED_EXPR:
             return true;
         case AST_FIXED_BYTES_LITERAL:
             sig_add(s, " bytes=%zu nul=%d esc=%u form=%u", n->as.fixed_bytes_literal.payload_length,

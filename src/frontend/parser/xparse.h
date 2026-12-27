@@ -178,6 +178,10 @@ struct Parser {
     int bracket_depth;
     bool optional_try_operand;
     int optional_try_bracket_depth;
+    // Set while parsing an operand whose own syntax continues with `:`, at the
+    // bracket depth of that operand. See xr_parse_before_colon.
+    bool before_colon;
+    int before_colon_depth;
 
     // True for units whose contract is "evaluate and report" — the REPL prints
     // the value of a trailing bare expression, so an expression statement there

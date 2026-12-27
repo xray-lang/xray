@@ -90,7 +90,6 @@ typedef enum XrHirNodeClass {
     X(GO, EXPRESSION, "go")                          /* call; task name */ \
     X(AWAIT, EXPRESSION, "await")                    /* value, [timeout], [into] */ \
     X(CHANNEL, EXPRESSION, "channel")                /* [capacity] */ \
-    X(CANCELLED, EXPRESSION, "cancelled") \
     X(MOVE, EXPRESSION, "move")                      /* value */ \
     X(COPY, EXPRESSION, "copy")                      /* value */ \
     X(CONVERT, EXPRESSION, "convert")                /* value; `type` is what its place needs */ \

@@ -116,6 +116,13 @@ static bool xr_arrow_removed_return_type_before_block(Parser *parser) {
     return recognised;
 }
 
+/* The `:` after `(k + 8)` in `k == 1 ? (k + 8) : k` separates two operands, so
+ * it starts no return type, whatever `=>` a later line holds. `depth` is the
+ * number of brackets open outside the parentheses. */
+static bool colon_ends_operand(const Parser *parser, int depth) {
+    return parser->before_colon && parser->before_colon_depth == depth;
+}
+
 /* Inspect the contents of an already-open `(` without committing the token
  * stream. Parameter syntax is parsed later by the shared parameter parser; the
  * lookahead only disambiguates grouping from an arrow head and recognises the
@@ -125,6 +132,8 @@ static XrArrowHeadLookahead xr_scan_arrow_head(Parser *parser) {
     XrArrowHeadLookahead result = {0};
     XrParserStreamState saved = xr_parser_stream_save(parser);
     if (!xr_parser_healthy(parser)) return (XrArrowHeadLookahead){0};
+    /* The `(` is consumed already and counts as one more open bracket. */
+    bool ends_operand = colon_ends_operand(parser, parser->bracket_depth - 1);
     int depth = 1;
 
     while (xr_parser_healthy(parser) && depth > 0 && !xr_parser_check(parser, TK_EOF)) {
@@ -148,7 +157,7 @@ static XrArrowHeadLookahead xr_scan_arrow_head(Parser *parser) {
             if (!xr_parser_healthy(parser)) return (XrArrowHeadLookahead){0};
         } while (0);
 
-    if (xr_parser_check(parser, TK_COLON)) {
+    if (xr_parser_check(parser, TK_COLON) && !ends_operand) {
         int nested = 0;
         do {
             xr_parser_advance(parser);
@@ -994,6 +1003,8 @@ AstNode *xr_parse_template_string(Parser *parser) {
             expr_parser.error_count = 0;
             expr_parser.bracket_bits = 0;
             expr_parser.bracket_depth = 0;
+            expr_parser.optional_try_operand = false;
+            expr_parser.before_colon = false;
             XrTemplateArrowSource arrow_source = {
                 parser, source_token, tmpl, expr_code, (size_t)expr_start + 2
             };
@@ -1081,7 +1092,7 @@ AstNode *xr_parse_grouping(Parser *parser) {
             xr_parser_advance(parser);
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
-        if (xr_parser_check(parser, TK_COLON)) {
+        if (xr_parser_check(parser, TK_COLON) && !colon_ends_operand(parser, parser->bracket_depth)) {
             do {
                 xr_parser_error(parser, XR_ARROW_RETURN_TYPE_DIAGNOSTIC);
                 if (!xr_parser_healthy(parser)) return NULL;
@@ -1925,7 +1936,7 @@ AstNode *xr_parse_ternary(Parser *parser, AstNode *condition) {
     XR_DCHECK(parser != NULL, "parse_ternary: NULL parser");
     int line = parser->previous.line;
 
-    AstNode *true_expr = xr_parse_precedence(parser, PREC_TERNARY + 1);
+    AstNode *true_expr = xr_parse_before_colon(parser, PREC_TERNARY + 1);
     if (!xr_parser_healthy(parser)) return NULL;
 
     do {

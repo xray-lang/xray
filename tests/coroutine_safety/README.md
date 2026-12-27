@@ -58,14 +58,14 @@ done
 ### 长时间运行问题
 
 当协程长时间运行时：
-- 使用 `cancelled()` 函数检查取消状态
+- 使用 `Task.isCancelled()` 函数检查取消状态
 - 在循环中周期性检查，响应取消请求
 - 使用超时机制避免无限等待
 
 ```xray
 fn long_task() {
     while (running) {
-        if (cancelled()) {
+        if (Task.isCancelled()) {
             return "cancelled"
         }
         // ... 工作代码 ...

@@ -2061,8 +2061,6 @@ const char *xr_ast_typename(AstNodeType type) {
             return "ScopeBlock";
         case AST_YIELD_STMT:
             return "YieldStmt";
-        case AST_CANCELLED_EXPR:
-            return "CancelledExpr";
         case AST_MOVE_EXPR:
             return "MoveExpr";
         case AST_UNSAFE_EXPR:
@@ -2808,15 +2806,6 @@ AstNode *xr_ast_yield_stmt(XrCompilerSession *session, AstNode *value, int line)
     AstNode *node = alloc_node(session, AST_YIELD_STMT, line);
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
     node->as.yield_stmt.value = value;
-    return node;
-}
-
-// Create cancelled() expression node
-AstNode *xr_ast_cancelled_expr(XrCompilerSession *session, int line) {
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    AstNode *node = alloc_node(session, AST_CANCELLED_EXPR, line);
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    node->as.cancelled_expr.placeholder = 0;
     return node;
 }
 

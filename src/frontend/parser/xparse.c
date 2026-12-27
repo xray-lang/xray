@@ -142,7 +142,7 @@ static ParseRule rules[] = {
     [TK_DEFER] = {NULL, NULL, PREC_NONE},                   // defer statement
     [TK_SCOPE] = {NULL, NULL, PREC_NONE},                   // scope block
     [TK_UNSAFE] = {xr_parse_unsafe_expr, NULL, PREC_NONE},  // unsafe { expr }
-    // cancelled(), move, and Channel(...) are all contextual keywords
+    // move and Channel(...) are contextual keywords
     // handled in xr_parse_variable — they reach the parser as plain
     // TK_NAME tokens (the lexer no longer special-cases them).
 
@@ -1153,6 +1153,19 @@ AstNode *xr_parse_expression(Parser *parser) {
     return xr_parse_precedence(parser, PREC_ASSIGNMENT);  // Start from lowest precedence
 }
 
+AstNode *xr_parse_before_colon(Parser *parser, Precedence precedence) {
+    if (!xr_parser_healthy(parser)) return NULL;
+    XR_DCHECK(parser != NULL, "parse_before_colon: NULL parser");
+    bool outer = parser->before_colon;
+    int outer_depth = parser->before_colon_depth;
+    parser->before_colon = true;
+    parser->before_colon_depth = parser->bracket_depth;
+    AstNode *operand = xr_parse_precedence(parser, precedence);
+    parser->before_colon = outer;
+    parser->before_colon_depth = outer_depth;
+    return operand;
+}
+
 /* ---- Assignment ---- */
 
 static AstNode *parse_assignment(Parser *parser, AstNode *left);
@@ -1720,11 +1733,6 @@ AstNode *xr_parse_variable(Parser *parser) {
         return xr_parse_go_expr_with_link(parser, XR_LINK_LINKED);
     }
 
-    // Contextual keyword intercept: "cancelled()" expression
-    if (prev.length == 9 && xr_parser_compare_bytes(parser, prev.start, "cancelled", 9) == 0 &&
-        xr_parser_check(parser, TK_LPAREN)) {
-        return xr_parse_cancelled_expr(parser);
-    }
     // Contextual keyword intercept: "Channel(...)" constructs a dedicated
     // AST_CHANNEL_NEW node that codegen / shared-variable preregister /
     // select compilation pattern-match on. Plain references like

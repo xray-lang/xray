@@ -195,7 +195,6 @@ tests/diff/cases/semantics/types/fixed_width_type_tests.xr  # error: E0352: only
 tests/diff/cases/semantics/types/object_shape_test_and_narrow.xr  # error: E0352: `as` converts only to a number type that is not nullable, or to string
 tests/diff/cases/semantics/types/union_as_conversion.xr  # error: E0352: only a number can be converted to a number type
 tests/diff/cases/semantics/types/union_member_selection.xr  # error: a value of this type cannot be shown as text
-tests/regression/11_coroutine/1100_cancelled.xr  # error: this expression syntax is not yet supported by the compiler
 tests/regression/11_coroutine/1106_select.xr  # error: E0365: the element type of this Channel is not known here: write Channel<T>(...)
 tests/regression/11_coroutine/1108_await_all.xr  # error: E0364: `await` takes one Task
 tests/regression/11_coroutine/1109_await_any.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint

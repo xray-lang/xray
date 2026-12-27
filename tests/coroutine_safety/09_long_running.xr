@@ -69,7 +69,7 @@ fn test_cancel_running_coro() {
             count = count + 1
             // 每隔一段时间检查是否被取消
             if (count % 1000 == 0) {
-                if (cancelled()) {
+                if (Task.isCancelled()) {
                     return "cancelled"
                 }
             }

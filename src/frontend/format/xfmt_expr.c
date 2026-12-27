@@ -891,12 +891,6 @@ XR_FUNC void xfmt_emit_expression(XrFmtContext *ctx, AstNode *node) {
             xfmt_write_char(ctx, ')');
             break;
 
-        // Cancelled
-        case AST_CANCELLED_EXPR:
-            xfmt_write_indent(ctx);
-            xfmt_write_str(ctx, "cancelled()");
-            break;
-
         // Pattern nodes (for match)
         case AST_PATTERN_LITERAL:
             xfmt_emit_expression(ctx, node->as.pattern_literal.value);

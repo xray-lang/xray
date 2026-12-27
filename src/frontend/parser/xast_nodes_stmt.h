@@ -316,9 +316,4 @@ typedef struct UnsafeExprNode {
     AstNode *operand;
 } UnsafeExprNode;
 
-// cancelled() expression
-typedef struct CancelledExprNode {
-    int placeholder;
-} CancelledExprNode;
-
 #endif  // XAST_NODES_STMT_H

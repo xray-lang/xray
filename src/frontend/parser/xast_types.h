@@ -188,7 +188,6 @@ typedef enum {
     AST_DEFER_STMT,      // defer { ... }
     AST_SCOPE_BLOCK,     // scope { ... }
     AST_YIELD_STMT,      // yield - give up execution
-    AST_CANCELLED_EXPR,  // cancelled() check
     AST_MOVE_EXPR,       // move var - explicit ownership transfer
     AST_UNSAFE_EXPR,     // unsafe { expr } - FFI / raw-pointer escape hatch
 

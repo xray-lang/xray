@@ -63,7 +63,6 @@ static DumpKinds fitting_expression(AstNodeType type) {
     case AST_GO_EXPR: return FITS(XR_HIR_NODE_GO);
     case AST_AWAIT_EXPR: return FITS(XR_HIR_NODE_AWAIT);
     case AST_CHANNEL_NEW: return FITS(XR_HIR_NODE_CHANNEL);
-    case AST_CANCELLED_EXPR: return FITS(XR_HIR_NODE_CANCELLED);
     default:
         return type >= AST_BINARY_ADD && type <= AST_BINARY_OR ? FITS(XR_HIR_NODE_BINARY) : FITS(XR_HIR_NODE_POISON);
     }

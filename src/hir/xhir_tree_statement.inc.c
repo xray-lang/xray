@@ -503,7 +503,6 @@ static XrHirId build_expression(HirBuilder *b, const AstNode *syntax) {
     case AST_UNSAFE_EXPR: return build_wrapped(b, XR_HIR_NODE_UNSAFE, syntax, syntax->as.unsafe_expr.operand);
     case AST_COMPTIME_EXPR: return build_wrapped(b, XR_HIR_NODE_COMPTIME, syntax, syntax->as.comptime_expr.expr);
     case AST_CHANNEL_NEW: return build_unary(b, XR_HIR_NODE_CHANNEL, syntax, syntax->as.channel_new.buffer_size);
-    case AST_CANCELLED_EXPR: return open_node(b, XR_HIR_NODE_CANCELLED, syntax);
     case AST_NULLISH_COALESCE:
         return build_pair(b, XR_HIR_NODE_OPTIONAL_ELSE, syntax, syntax->as.binary.left, syntax->as.binary.right);
     case AST_TERNARY: return build_conditional(b, syntax);

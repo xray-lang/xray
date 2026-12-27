@@ -1,0 +1,11 @@
+// `cancelled` is an ordinary name; a task asks `Task.isCancelled()`.
+class Box {
+    const x: i64 = 4
+}
+
+fn cancelled() -> Box {
+    return Box()
+}
+
+print(cancelled().x)
+print(Task.isCancelled())

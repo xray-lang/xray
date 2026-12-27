@@ -140,7 +140,6 @@ struct AstNode {
         DeferStmtNode defer_stmt;
         ScopeBlockNode scope_block;
         ProvideBlockNode provide_block;
-        CancelledExprNode cancelled_expr;
         MoveExprNode move_expr;
         UnsafeExprNode unsafe_expr;
         ProgramNode program;

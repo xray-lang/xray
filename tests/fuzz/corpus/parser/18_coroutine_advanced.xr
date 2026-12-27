@@ -9,10 +9,10 @@ fn generator() {
     }
 }
 
-// cancelled() - check if coroutine is cancelled
+// Task.isCancelled() - check if coroutine is cancelled
 fn longRunningTask() {
     for (i in 0..1000) {
-        if (cancelled()) {
+        if (Task.isCancelled()) {
             print("Task was cancelled at iteration " + i)
             return null
         }
@@ -46,7 +46,7 @@ fn fetchWithTimeout(url, timeout_ms) {
 // Task cancellation
 fn cancellableWork() {
     let task = go fn() {
-        while (!cancelled()) {
+        while (!Task.isCancelled()) {
             doSomeWork()
             yield
         }

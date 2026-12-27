@@ -45,7 +45,7 @@ fn test_coro_cancel_status() {
         var count = 0
         while (count < 1000000) {
             count = count + 1
-            if (cancelled()) {
+            if (Task.isCancelled()) {
                 return "was cancelled"
             }
         }

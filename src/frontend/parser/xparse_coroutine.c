@@ -8,7 +8,7 @@
  * xparse_coroutine.c - Coroutine syntax parsing
  *
  * KEY CONCEPT:
- *   Parses go/await/select/defer/scope/channel/cancelled expressions.
+ *   Parses go/await/select/defer/scope/channel expressions.
  *   Extracted from xparse.c for maintainability.
  */
 
@@ -436,33 +436,6 @@ AstNode *xr_parse_channel_new(Parser *parser) {
     }
 
     return xr_ast_channel_new(parser->compiler_session, buffer_size, line);
-}
-
-/*
- * Parse cancelled() expression
- */
-AstNode *xr_parse_cancelled_expr(Parser *parser) {
-    if (!xr_parser_healthy(parser)) return NULL;
-    XR_DCHECK(parser != NULL, "parse_cancelled_expr: NULL parser");
-    int line = parser->previous.line;  // cancelled keyword already consumed
-
-    // Expect '()'
-    if (!xr_parser_match(parser, TK_LPAREN)) {
-        do {
-            xr_parser_error(parser, "expected '(' after cancelled");
-            if (!xr_parser_healthy(parser)) return NULL;
-        } while (0);
-        return NULL;
-    }
-    if (!xr_parser_match(parser, TK_RPAREN)) {
-        do {
-            xr_parser_error(parser, "expected ')' to close cancelled call");
-            if (!xr_parser_healthy(parser)) return NULL;
-        } while (0);
-        return NULL;
-    }
-
-    return xr_ast_cancelled_expr(parser->compiler_session, line);
 }
 
 /*

@@ -409,7 +409,6 @@ XR_FUNC AstNode *xr_ast_scope_block(XrCompilerSession *session, AstNode *body, u
 XR_FUNC AstNode *xr_ast_yield_stmt(XrCompilerSession *session, AstNode *value, int line);
 
 // Create cancelled() expression node
-XR_FUNC AstNode *xr_ast_cancelled_expr(XrCompilerSession *session, int line);
 
 // Create move expression node (explicit ownership transfer)
 XR_FUNC AstNode *xr_ast_move_expr(XrCompilerSession *session, AstNode *expr, int line, int column);
