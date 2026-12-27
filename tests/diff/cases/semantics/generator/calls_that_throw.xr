@@ -1,0 +1,158 @@
+// A generator hands on the errors of the calls in its body, as its Iterator
+// declares them.
+enum Bad {
+    Broken,
+    Late { at: i64 }
+}
+
+enum Other {
+    Lost
+}
+
+fn check(n: i64) throws(Bad) -> i64 {
+    if (n == 3) {
+        throw Bad.Late { at: n }
+    }
+    if (n > 3) {
+        throw Bad.Broken
+    }
+    return n * 10
+}
+
+fn lose(n: i64) throws(Other) -> string {
+    if (n == 2) {
+        throw Other.Lost
+    }
+    return "kept ${n}"
+}
+
+fn direct(from: i64) -> Iterator<i64, Bad> {
+    for (n in from..=from + 1) {
+        yield check(n)
+    }
+}
+
+fn wider(from: i64) -> Iterator<string, Bad | Other> {
+    yield lose(from)
+    const n = check(from)
+    yield "${n}"
+}
+
+fn erased(from: i64) -> Iterator<string, Error> {
+    yield lose(from)
+    yield "${check(from)}"
+}
+
+fn nested(from: i64) -> Iterator<i64, Bad> {
+    for (n in direct(from)) {
+        yield n + 1
+    }
+}
+
+fn handled(from: i64) -> Iterator<i64> {
+    yield (try? check(from)) ?? -1
+    try {
+        yield check(from)
+    } catch (e: Bad) {
+        yield -2
+    }
+}
+
+fn through(step: escaping fn(i64) throws(Bad) -> i64, from: i64) -> Iterator<i64, Bad> {
+    defer {
+        print("left")
+    }
+    yield step(from)
+    yield step(from + 1)
+}
+
+class Source {
+    base: i64
+
+    init(base: i64) {
+        this.base = base
+    }
+
+    read(n: i64) throws(Bad) -> i64 {
+        return check(this.base + n)
+    }
+
+    all() -> Iterator<i64, Bad> {
+        yield this.read(0)
+        yield this.read(1)
+    }
+}
+
+fn report(e: Bad) {
+    match (e) {
+        Bad.Broken      => {
+            print("broken")
+        },
+        Bad.Late { at } => {
+            print("late at ${at}")
+        },
+    }
+}
+
+for (from in 0..=4) {
+    print("from ${from}")
+    try {
+        for (n in direct(from)) {
+            print(n)
+        }
+    } catch (e: Bad) {
+        report(e)
+    }
+    try {
+        for (n in nested(from)) {
+            print(n)
+        }
+    } catch (e: Bad) {
+        report(e)
+    }
+    try {
+        for (n in through(check, from)) {
+            print(n)
+        }
+    } catch (e: Bad) {
+        report(e)
+    }
+    try {
+        for (n in Source(from).all()) {
+            print(n)
+        }
+    } catch (e: Bad) {
+        report(e)
+    }
+    for (n in handled(from)) {
+        print(n)
+    }
+    try {
+        for (s in wider(from)) {
+            print(s)
+        }
+    } catch (e: Bad) {
+        report(e)
+    } catch (e: Other) {
+        print("lost")
+    }
+    try {
+        for (s in erased(from)) {
+            print(s)
+        }
+    } catch (e: Bad) {
+        report(e)
+    } catch (e) {
+        print("another error")
+    }
+}
+const made = fn(n: i64) -> Iterator<i64, Bad> {
+    yield check(n)
+}
+try {
+    for (n in made(3)) {
+        print(n)
+    }
+} catch (e: Bad) {
+    report(e)
+}

@@ -204,7 +204,9 @@ static XrHirTypeId infer_closure(HirTyper *t, XrHirId node, XrHirTypeId wanted) 
         made.result = xr_hir_type_of(result);
         return result ? xr_hir_pool_add(t->tree, made) : 0;
     }
-    XrHirTypeId error = signature_of(t, definition)->throws_type ? error_of(t, definition) : inner.thrown;
+    /* The call of a generator only makes its Iterator, which names the errors. */
+    XrHirTypeId error = signature_of(t, definition)->throws_type ? error_of(t, definition) :
+        is_generator(t, node) ? scalar(XR_XIR_NEVER) : inner.thrown;
     return wanted == HIR_FREE ? closure_type(t, definition, result, error) : 0;
 }
 

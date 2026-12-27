@@ -4176,7 +4176,8 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     if (ok && decl.throws_clause.type)
         ok = source_error_clause_type(ctx, &decl.throws_clause, &ctx->functions[index].error_type);
     else if (ok && source_is(node, XR_HIR_NODE_CLOSURE))
-        ctx->functions[index].error_type = context ? context->element : known ? known->element : XR_XIR_ERROR;
+        ctx->functions[index].error_type = context ? context->element : known ? known->element :
+            source_yields(ctx, node) ? XR_XIR_NEVER : XR_XIR_ERROR;
     if (ok) {
         if (decl.return_type) ok = source_type(ctx, decl.return_type, &ctx->functions[index].result);
         else if (context) ctx->functions[index].result = context->result;

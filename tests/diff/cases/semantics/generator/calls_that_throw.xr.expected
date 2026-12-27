@@ -1,0 +1,71 @@
+from 0
+0
+10
+1
+11
+0
+10
+left
+0
+10
+0
+0
+kept 0
+0
+kept 0
+0
+from 1
+10
+20
+11
+21
+10
+20
+left
+10
+20
+10
+10
+kept 1
+10
+kept 1
+10
+from 2
+20
+late at 3
+21
+late at 3
+20
+left
+late at 3
+20
+late at 3
+20
+20
+lost
+another error
+from 3
+late at 3
+late at 3
+left
+late at 3
+late at 3
+-1
+-2
+kept 3
+late at 3
+kept 3
+late at 3
+from 4
+broken
+broken
+left
+broken
+broken
+-1
+-2
+kept 4
+broken
+kept 4
+broken
+late at 3

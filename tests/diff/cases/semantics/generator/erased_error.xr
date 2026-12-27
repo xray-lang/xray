@@ -1,0 +1,60 @@
+// A generator may end with any error: its Iterator names `Error`.
+enum Bad {
+    Broken,
+    Worse { why: string }
+}
+
+enum Other {
+    Lost
+}
+
+fn numbers(stop: i64) -> Iterator<i64, Error> {
+    yield 1
+    if (stop == 1) {
+        throw Bad.Broken
+    }
+    if (stop == 2) {
+        throw Bad.Worse { why: "because ${stop}" }
+    }
+    if (stop == 3) {
+        throw Other.Lost
+    }
+    yield 2
+}
+
+fn named(stop: i64) throws(Bad) -> i64 {
+    if (stop > 4) {
+        throw Bad.Worse { why: "named" }
+    }
+    return stop
+}
+
+fn passed(stop: i64) -> Iterator<i64, Error> {
+    yield named(stop)
+}
+
+fn show(stop: i64) {
+    try {
+        for (x in numbers(stop)) {
+            print(x)
+        }
+        for (x in passed(stop + 3)) {
+            print(x)
+        }
+    } catch (e: Bad) {
+        match (e) {
+            Bad.Broken        => {
+                print("broken")
+            },
+            Bad.Worse { why } => {
+                print("worse: ${why}")
+            },
+        }
+    } catch (e) {
+        print("another kind")
+    }
+}
+
+for (stop in 0..4) {
+    show(stop)
+}

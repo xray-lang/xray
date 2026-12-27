@@ -6175,7 +6175,7 @@ static bool lower_error_types(Lower *c) {
             !lower_record_error_bound(c, body->error_type)) return false;
         /* A dynamic catch can test a type that no callee declares. Record
          * it before any other use interns the same enum as a structural sum. */
-        bool dynamic = body->error_type == XR_XIR_ERROR;
+        bool dynamic = lower_thrown_error(c, f) == XR_XIR_ERROR;
         for (uint32_t n = 0; n < body->instruction_count; ++n) {
             const XrXirInstruction *op = &body->instructions[n];
             dynamic |= op->type == XR_XIR_ERROR && (op->op == XR_XIR_NULLABLE_UNWRAP ||

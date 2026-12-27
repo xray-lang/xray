@@ -144,6 +144,14 @@ static bool source_catch_observe(SourceContext *ctx, SourceNode *node, XrXirType
 static bool source_error_bound_failure(SourceContext *ctx, SourceNode *node,
     XrXirType error, XrXirType declared);
 
+/* What the function that is being built declares that it throws. The Iterator
+ * of a generator names the error that the generator ends with. */
+static XrXirType source_local_bound(SourceContext *ctx) {
+    const XrXirFunction *function=&ctx->functions[ctx->function];
+    if (!(ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR)) return function->error_type;
+    const XrXirTypeNode *iterator=xr_xir_type_node(&ctx->types,function->result);
+    return iterator && iterator->kind==XR_XIR_TYPE_ITERATOR ? iterator->result : XR_XIR_NEVER;
+}
 static bool source_local_accept(SourceContext *ctx, SourceNode *node, XrXirType error,
     SourceLocalHandler *handlers, bool asserted) {
     source_try_region_error(ctx->bodies[ctx->function].active_try,error);
@@ -164,14 +172,8 @@ static bool source_local_accept(SourceContext *ctx, SourceNode *node, XrXirType 
     if (body->cleanup_depth)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,
             "E0387: defer must handle every business error inside its own body");
-    const XrXirTypeNode *iterator=xr_xir_type_node(&ctx->types,ctx->functions[ctx->function].result);
-    XrXirType declared=ctx->functions[ctx->function].error_type;
-    bool generator=(ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR)!=0;
-    if (generator) {
-        if (!iterator || iterator->kind!=XR_XIR_TYPE_ITERATOR || iterator->result==XR_XIR_UNIT)
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"generator has no declared Iterator error type");
-        declared=iterator->result;
-    }
+    const XrXirType declared=source_local_bound(ctx);
+    const bool generator=(ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR)!=0;
     XrXirType *bound=body->infer_initializer ? &body->initializer_seed :
         &ctx->functions[ctx->function].error_type;
     if (body->infer_errors && !generator) {
@@ -282,8 +284,7 @@ static bool source_local_forwards(const XrXirTypes *types,XrXirType error,XrXirT
  * with no handler of its own around the call. */
 static bool source_local_hands_on(SourceContext *ctx,XrXirType error) {
     const SourceFunction *caller=&ctx->bodies[ctx->function];
-    if (caller->error_context || caller->local_handler ||
-        (ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR)) return false;
+    if (caller->error_context || caller->local_handler) return false;
     /* A generated body throws whatever its calls throw. */
     if (caller->infer_initializer) return true;
     if (caller->infer_errors || !ctx->active_expression || ctx->active_expression->owner!=ctx->function) return false;
@@ -292,7 +293,7 @@ static bool source_local_hands_on(SourceContext *ctx,XrXirType error) {
     if (initializer && !caller->frontier && source_local_named_error(&ctx->types, error)) return true;
     return caller->node && (source_item(ctx, caller->node) == XR_HIR_DEF_FUNCTION ||
         source_is_method(ctx, caller->node) || source_is(caller->node, XR_HIR_NODE_CLOSURE)) &&
-        source_local_forwards(&ctx->types,error,ctx->functions[ctx->function].error_type);
+        source_local_forwards(&ctx->types,error,source_local_bound(ctx));
 }
 static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool *propagates,bool *has_error_channel) {
     *propagates=false;
