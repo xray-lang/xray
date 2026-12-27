@@ -269,14 +269,20 @@ def main() -> None:
             "panic_fixed_negative": (-1, 3, "2:1"),
             "panic_mutable_byte_view_bounds": (1, 1, "4:5 6:1"),
         }.get(name)
-        range_panic = name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative",
-                               "panic_repeat_negative", "panic_repeat_string_negative",
-                               "panic_range_negative", "panic_range_reversed", "panic_range_end")
+        # The first frame of these is in the library, so only the report is compared.
+        range_panic = {
+            "panic_range_end": "E0430: array index out of range: 4 (length 3)",
+            "panic_range_negative": "E0430: array index out of range: -1 (length 3)",
+            "panic_range_reversed": "E0430: array range ends before it starts",
+        }.get(name)
+        if name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative",
+                    "panic_repeat_negative", "panic_repeat_string_negative"):
+            range_panic = "E0422: numeric conversion is out of range"
         if bounds is not None:
             index, length, frames = bounds
             diagnostic = f"[Uncaught Panic] E0430: array index out of range: {index} (length {length})\n".encode()
         elif range_panic:
-            diagnostic = b"[Uncaught Panic] E0422: numeric conversion is out of range\n"
+            diagnostic = f"[Uncaught Panic] {range_panic}\n".encode()
             panic_location = b""
         elif name in ("panic_class_local_ref_yield", "panic_class_i64_ref_call", "panic_class_unit_ref_call"):
             diagnostic = b"[Uncaught Panic] E0420: division by zero"

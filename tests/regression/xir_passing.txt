@@ -1385,13 +1385,13 @@
 10_stdlib/1200_log_basic.xr::test_log_level_ordering
 10_stdlib/1200_log_basic.xr::test_log_with_attrs
 10_stdlib/1200_log_basic.xr::test_provide_level
+10_stdlib/1200_runtime_info.xr::test_handles_cover_module_state_and_the_test
+10_stdlib/1200_runtime_info.xr::test_live_values_rise_and_return
+10_stdlib/1200_runtime_info.xr::test_shared_bytes_follow_a_channel
 10_stdlib/1201_log_logger.xr::test_logger_creation
 10_stdlib/1201_log_logger.xr::test_logger_methods
 10_stdlib/1201_log_logger.xr::test_logger_with_more_fields
 10_stdlib/1201_log_logger.xr::test_shared_fields
-10_stdlib/1200_runtime_info.xr::test_handles_cover_module_state_and_the_test
-10_stdlib/1200_runtime_info.xr::test_live_values_rise_and_return
-10_stdlib/1200_runtime_info.xr::test_shared_bytes_follow_a_channel
 10_stdlib/1204_runtime.xr::test_alloc_increases_memory
 10_stdlib/1204_runtime.xr::test_mem_live_bytes
 10_stdlib/1204_runtime.xr::test_mem_live_objects
@@ -1824,6 +1824,7 @@
 10_stdlib/1540_http_url_edge.xr::test_url_encode_special
 10_stdlib/1540_http_url_edge.xr::test_url_encode_symbols
 10_stdlib/crash_min.xr::test_crash_min
+11_coroutine/1100_cancelled.xr::test_cancelled
 11_coroutine/1101_channel_basic.xr::test_channel
 11_coroutine/1102_go_await.xr::test_go_await
 11_coroutine/1103_defer.xr::test_defer

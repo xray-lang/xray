@@ -95,39 +95,6 @@ def unmarked(text: str) -> str:
     return MARKS.sub("", text)
 
 
-def ungroup(text: str) -> str:
-    """Drop parentheses that enclose the whole text, marks left in place."""
-    while True:
-        plain, depth = unmarked(text), 0
-        for index, letter in enumerate(plain):
-            depth += (letter == "(") - (letter == ")")
-            if depth == 0:
-                break
-        if not plain.startswith("(") or index != len(plain) - 1:
-            return text
-        first, last = text.index("("), text.rindex(")")
-        text = text[:first] + text[first + 1 : last] + text[last + 1 :]
-
-
-def plain_branch(text: str) -> bool:
-    """Whether `text` may stand between `?` and `:` in today's parser.
-
-    It must not end in a grouping `(...)`, which the parser then takes for a
-    lambda head, and it must not be a conditional expression itself.
-    """
-    plain, opened = unmarked(text), []
-    for index, letter in enumerate(plain):
-        if letter in "([{":
-            opened.append(index)
-        elif letter in ")]}":
-            start = opened.pop()
-            if index == len(plain) - 1 and letter == ")" and not re.search(r"[\w\])]$", plain[:start]):
-                return False
-        elif letter == "?" and not opened and plain[index : index + 2] == "? ":
-            return False
-    return True
-
-
 def after(text: str, at: int) -> int:
     """The position behind the mark that closes the expression open at `at`."""
     depth = 1
@@ -633,9 +600,7 @@ class Generator:
         if step == "ternary":
             condition = self.expr("bool", depth - 1)
             yes, no = self.literals(ty, depth - 1), self.literals(ty, depth - 1)
-            if not plain_branch(ungroup(yes.x)):
-                yes = self.literals(ty, 0)
-            text = f"{self.wrap(condition, OR)} ? {ungroup(yes.x)} : {self.wrap(no, TERNARY)}"
+            text = f"{self.wrap(condition, OR)} ? {yes.x} : {self.wrap(no, TERNARY)}"
             return Expr(text, f"({yes.p} if {condition.p} else {no.p})", TERNARY, bare=True)
         left = self.literals(ty, depth - 1)
         if step == "neg" and ty[0] == "u" and unmarked(left.x).strip("()").isdigit():
@@ -807,11 +772,7 @@ class Generator:
 
     def ternary(self, ty, depth: int) -> Expr | None:
         condition, yes, no = self.expr("bool", depth), self.expr(ty, depth), self.expr(ty, depth)
-        if not plain_branch(ungroup(yes.x)):
-            yes = self.leaf(ty, False)
-            if not plain_branch(ungroup(yes.x)):
-                return None
-        text = f"{self.wrap(condition, OR)} ? {ungroup(yes.x)} : {self.wrap(no, TERNARY)}"
+        text = f"{self.wrap(condition, OR)} ? {yes.x} : {self.wrap(no, TERNARY)}"
         return Expr(text, f"({yes.p} if {condition.p} else {no.p})", TERNARY)
 
     def arms(self, kind, result, bodies) -> tuple[list[str], list[tuple[str, object]], str]:

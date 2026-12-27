@@ -1,3 +1,4 @@
+// death: E0430
 // A fill writes nothing outside the array: the report names the end of the
 // range that is not in it.
 var values = [1, 2, 3]

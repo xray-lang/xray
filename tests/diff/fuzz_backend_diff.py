@@ -102,12 +102,6 @@ class Known:
 
 
 KNOWN_DEFECTS = (
-    Known("`c ? (a) : b` is read as a lambda head when `=>` follows later",
-          "const a = true ? (1) : 2\nconst f = (x: i64) => x\nprint(a + f(1))\n", Outcome("ok", "", b"2\n"),
-          "refused", "arrow lambda has no return-type position"),
-    Known("a conditional expression is refused between `?` and `:`",
-          "fn f(a: bool, b: bool) -> i64 { return a ? b ? 1 : 2 : 3 }\nprint(f(true, false))\n", Outcome("ok", "", b"2\n"),
-          "refused", "expected ':' in ternary expression"),
     Known("an unused product of two equal products cannot be compiled",
           'fn f(v: i64) {\n    const w = (v * v) * (v * v)\n    print("x")\n}\nf(1)\n', Outcome("ok", "", b"x\n"),
           "refused", "value numbering failed", tolerated=True),

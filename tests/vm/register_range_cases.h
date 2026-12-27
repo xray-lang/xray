@@ -21,8 +21,12 @@ static void test_raw_range_checks(void) {
             CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK);
         } else {
             /* A negative backing length is malformed raw bytecode. */
-            VM_FATAL(xr_rbc_execution_run(execution), n == 7 ? VM_VALUE_FAILURE(6, "range.xr:27:3-27:15") :
-                "[Uncaught Panic] E0422: numeric conversion is out of range\n");
+            static const char *const reports[] = {
+                "[Uncaught Panic] E0430: array index out of range: -1 (length 3)\n",
+                "[Uncaught Panic] E0430: array range ends before it starts\n",
+                "[Uncaught Panic] E0430: array index out of range: 4 (length 3)\n",
+                VM_VALUE_FAILURE(6, "range.xr:27:3-27:15")};
+            VM_FATAL(xr_rbc_execution_run(execution), reports[n - 4]);
         }
         xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
     }
