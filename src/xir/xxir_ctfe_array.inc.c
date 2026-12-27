@@ -222,7 +222,7 @@ static XrXirCtfeStatus ctfe_array_step(ScalarRun *run,VmState *vm,CtfeOwnedState
     if (op->op==XR_XIR_RANGE_CHECK) {
         const uint32_t *range=&run->function->operands[op->args[0]];
         if (!xr_range_valid(ctfe_array_operand(run,range[0]).payload,
-                ctfe_array_operand(run,range[1]).payload,ctfe_array_operand(run,range[2]).payload)) return XR_XIR_CTFE_NUMERIC_RANGE;
+                ctfe_array_operand(run,range[1]).payload,ctfe_array_operand(run,range[2]).payload)) return XR_XIR_CTFE_BOUNDS;
         ++vm->instruction;return XR_XIR_CTFE_OK;
     }
     if (op->op==XR_XIR_OBJECT_PLACE || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_FIELD_PLACE) { ++vm->instruction;return XR_XIR_CTFE_OK; }

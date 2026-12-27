@@ -1,0 +1,9 @@
+// A fill writes nothing outside the array: the report names the end of the
+// range that is not in it.
+var values = [1, 2, 3]
+values.fill(0, 1, 3)
+print(values)
+values.fill(7, 3)
+print(values)
+values.fill(0, 1, 9)
+print(values)

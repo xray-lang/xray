@@ -2514,13 +2514,6 @@ XRT_API_NORET void xrt_fatal_null_unwrap(XrtExec *exec, uint32_t source_id) {
         .detail.panic=(XrtArithmeticPanic){.code=413, .source_id=source_id}});
 }
 
-/* A fill range outside 0 <= start <= end <= length is a numeric range panic,
- * as in compile-time evaluation. It names no index: none was accessed. */
-XRT_API_NORET void xrt_fatal_range(int64_t length, uint32_t source_id) {
-    if (length < 0) xrt_fatal_value(xrt_exec_current(), (XrtValueFailure){.status=XR_XIR_VALUE_BOUNDS,.source_id=source_id});
-    xrt_fatal_arithmetic(xrt_exec_current(), XR_ERR_OVERFLOW, source_id);
-}
-
 /* message is process-lifetime text, or NULL for the default of code. */
 XR_FUNC XR_NORET void xrt_fatal_static(XrtExec *exec, uint32_t code, const char *message, uint32_t source_id) {
     XrtExecutionBinding *binding = exec_binding(exec);
@@ -2532,6 +2525,17 @@ XR_FUNC XR_NORET void xrt_fatal_static(XrtExec *exec, uint32_t code, const char 
         "Typed panic requires an active execution, admitted code and source id");
     execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TYPED_PANIC,
         .detail.panic=(XrtArithmeticPanic){.code=code, .source_id=source_id, .static_message=message}});
+}
+
+/* The report names the end of the range that is not in the array. A range
+ * that runs backwards has none. */
+XRT_API_NORET void xrt_fatal_range(int64_t start, int64_t end, int64_t length, uint32_t source_id) {
+    XrtExec *exec = xrt_exec_current();
+    XR_CHECK(length >= 0, "a range check reads the length of an array");
+    const bool start_outside = start < 0 || start > length;
+    if (start_outside || end < 0 || end > length)
+        xrt_fatal_index(exec, source_id, start_outside ? start : end, (uint64_t)length);
+    xrt_fatal_static(exec, XR_ERR_INDEX_OUT_OF_BOUNDS, "array range ends before it starts", source_id);
 }
 XR_FUNC void xrt_fatal_byte_repeat(XrtManagedStatus status, uint32_t source_id) {
     if (status == XRT_MANAGED_BOUNDS || status == XRT_MANAGED_OVERFLOW)

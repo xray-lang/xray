@@ -19,7 +19,7 @@
     "caught": {"call": "caught()", "stdout": "12\n", "stderr": "[Uncaught Panic] E0445: argument failure\n    at {raw_source}:17:59\n"}
   },
   "xir_array_fill/transaction/root.xr": {
-    "caughtRange": {"call": "caughtRange()", "stdout": "", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"}
+    "caughtRange": {"call": "caughtRange()", "stdout": "", "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 3)\n"}
   },
   "xir_array_source/root.xr": {
     "nestedCaughtFault": {"call": "nestedCaughtFault()", "stdout": "red\nblue\n2\ngreen\nblue\ngreen\n3\n", "stderr": "[Uncaught Panic] E0430: array index out of range: 0 (length 0)\n"}
