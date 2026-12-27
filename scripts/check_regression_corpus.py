@@ -30,6 +30,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import sys
 from pathlib import Path
@@ -40,6 +41,7 @@ BASELINE = CORPUS / "xir_passing.txt"
 LOST = "xir_lost.txt"
 # Directories hold importable fixtures rather than standalone cases.
 FIXTURE_PARTS = ("fixtures", "modules", "reexport_test")
+CASE_STATUSES = {"passed", "failed", "error", "timeout", "skipped", "not_run"}
 HEADER = """\
 # Passing tests of the tests/regression corpus under the single Source pipeline.
 #
@@ -58,14 +60,32 @@ def run_corpus(xray: Path, jobs: int, timeout: int) -> tuple[dict, list[dict]]:
     return {"programs": programs}, rows
 
 
+def validate_interruption(file: dict, counts: Counter[str], key: str) -> None:
+    """An interrupted test file must account for the whole plan and explain why it stopped."""
+    if not counts["not_run"] and "notRun" not in file:
+        return
+    expected = {"passed": counts["passed"], "failed": counts["failed"],
+                "errors": counts["error"] + bool(file.get("error")),
+                "timeouts": counts["timeout"], "skipped": counts["skipped"],
+                "notRun": counts["not_run"]}
+    if not all(type(file.get(k)) is int and file[k] == v for k, v in expected.items()):
+        raise ValueError(f"{key} inconsistent interrupted test counts")
+    if counts["not_run"]:
+        interrupted = (counts["failed"] or counts["error"] or counts["timeout"]
+                       or (isinstance(file.get("error"), str) and file["error"].strip()))
+        if not interrupted or type(file.get("tests")) is not int or file["tests"] != len(file["cases"]):
+            raise ValueError(f"{key} unexplained unstarted tests")
+
+
 def collect(report: Path | dict, expected: set[Path] | None = None, *,
-            corpus: Path | None = None) -> tuple[set[str], dict[str, str], int]:
+            corpus: Path | None = None) -> tuple[set[str], dict[str, str], set[str], int]:
     """Read the public test format, including zero-test and source-error rows."""
     payload = json.loads(report.read_bytes()) if isinstance(report, Path) else report
     if payload.get("schema") != 1 or not isinstance(payload.get("files"), list):
         raise ValueError("unsupported report schema")
     passing: set[str] = set()
     failing: dict[str, str] = {}
+    not_run: set[str] = set()
     seen = set()
     files = 0
     for entry in payload["files"]:
@@ -85,15 +105,18 @@ def collect(report: Path | dict, expected: set[Path] | None = None, *,
             if not isinstance(name, str) or not name or name in names:
                 raise ValueError(f"empty or duplicate test in {relative}")
             names.add(name)
-            if case["status"] not in {"passed", "skipped", "failed", "error", "timeout"}:
+            if case["status"] not in CASE_STATUSES:
                 raise ValueError(f"unknown test status in {relative}::{name}")
             if fixture:
                 continue
             identity = f"{relative}::{case['name']}"
             if case["status"] == "passed":
                 passing.add(identity)
+            elif case["status"] == "not_run":
+                not_run.add(identity)
             elif case["status"] != "skipped":
                 failing[identity] = case.get("message", case["status"])
+        validate_interruption(entry, Counter(case["status"] for case in cases), relative)
         if fixture:
             continue
         files += 1
@@ -101,7 +124,7 @@ def collect(report: Path | dict, expected: set[Path] | None = None, *,
             failing[f"{relative}::<file>"] = entry["error"]
     if not seen or (expected is not None and expected != seen):
         raise ValueError("missing regression files")
-    return passing, failing, files
+    return passing, failing, not_run, files
 
 
 def read_baseline(path: Path) -> list[str]:
@@ -141,7 +164,8 @@ def _results(core: dict, rows: list[dict], root: Path) -> tuple[dict, set[Path]]
             raise ValueError(f"changed regression input: {row['id']}")
         path = root / source["path"]
         observed = row["test"]
-        if (observed["status"] not in {"pass", "failure"} or "file" not in observed
+        if (observed["status"] not in {"pass", "failure"} or not isinstance(observed.get("file"), dict)
+                or (observed["status"] == "pass" and observed["file"].get("notRun"))
                 or Path(observed["file"]["path"]).resolve() != path):
             raise ValueError(f"{row['id']}: invalid test observation ({observed['status']})")
         files.add(path)
@@ -153,7 +177,8 @@ def check_results(core: dict, rows: list[dict], *, root: Path | None = None, bas
     """Apply the per-test ratchet to the current invocation's acceptance rows."""
     try:
         payload, expected = _results(core, rows, REPO_ROOT if root is None else root)
-        passing, failing, files = collect(payload, expected, corpus=CORPUS if root is None else root / "tests/regression")
+        corpus = CORPUS if root is None else root / "tests/regression"
+        passing, failing, not_run, files = collect(payload, expected, corpus=corpus)
         if report is not None:
             if report.resolve() in expected | {baseline.resolve()}:
                 raise ValueError("report would overwrite a corpus input")
@@ -163,9 +188,12 @@ def check_results(core: dict, rows: list[dict], *, root: Path | None = None, bas
         print(f"FAIL: invalid report: {error}")
         return 1
 
-    print(f"corpus: {files} files, {len(passing)} tests pass, {len(failing)} fail or error")
+    print(f"corpus: {files} files, {len(passing)} tests pass, {len(failing)} fail or error, {len(not_run)} not run")
     recorded = read_baseline(baseline)
     recorded_set = set(recorded)
+    if not recorded or len(recorded_set) != len(recorded):
+        print("FAIL: missing, empty or duplicate regression baseline")
+        return 1
     lost_path = baseline.with_name(LOST)
     try:
         lost = read_lost(lost_path)
@@ -174,26 +202,41 @@ def check_results(core: dict, rows: list[dict], *, root: Path | None = None, bas
         return 1
     stale = [name for name in sorted(lost)
              if name in recorded_set
-             or (name not in passing and name not in failing
+             or (name not in passing and name not in failing and name not in not_run
                  and name.split("::")[0] + "::<file>" not in failing)]
-    if stale:
-        print(f"FAIL: {len(stale)} lost test(s) are recorded as passing or no longer exist:")
-        for name in stale:
-            print(f"  {name}")
-        return 1
-    regressions = sorted(recorded_set - passing)
+    unverified = sorted((lost.keys() & not_run) - recorded_set)
+    regressions = sorted(recorded_set - passing, key=lambda name: (name not in failing, name in not_run, name))
     fixed = sorted(passing - recorded_set)
+
+    # A hook or an unrecorded test may stop a whole file. Show its cause once,
+    # ahead of the unstarted cases, even when it is absent from the pass list.
+    interrupted = {name.partition("::")[0] for name in not_run}
+    for name in sorted(failing.keys() - recorded_set):
+        if name.partition("::")[0] in interrupted:
+            print(f"  {name}: {failing[name]}")
 
     if regressions:
         print(f"FAIL: {len(regressions)} recorded test(s) no longer pass:")
         for name in regressions[:60]:
-            reason = failing.get(name) or failing.get(name.split("::")[0] + "::<file>", "not executed")
-            print(f"  {name}: {reason}")
+            path = name.partition("::")[0]
+            reason = "not_run" if name in not_run else failing.get(name)
+            if not reason and path not in interrupted:
+                reason = failing.get(path + "::<file>")
+            print(f"  {name}: {reason or 'not executed'}")
         if len(regressions) > 60:
             print(f"  ... {len(regressions) - 60} more")
+    if unverified:
+        print(f"FAIL: {len(unverified)} lost test(s) could not be verified:")
+        for name in unverified:
+            print(f"  {name}: not_run")
+    if stale:
+        print(f"FAIL: {len(stale)} lost test(s) are recorded as passing or no longer exist:")
+        for name in stale:
+            print(f"  {name}")
+    if stale or unverified or (update and regressions):
         if update:
-            print("FAIL: refusing --update because recorded tests no longer pass; baseline unchanged")
-            return 1
+            print("FAIL: refusing --update; baseline and lost list unchanged")
+        return 1
 
     if update:
         baseline.write_text(HEADER + "".join(f"{name}\n" for name in sorted(passing)),

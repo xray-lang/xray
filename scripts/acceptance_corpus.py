@@ -107,23 +107,10 @@ def validate_stage(row: dict, stage: str, checkout: Path, trace=None, reviewed_k
                         and file.get("skipped", 0) == len(cases)
                         and all(case["status"] == "skipped" for case in cases))
         counts = Counter(case["status"] for case in cases)
-        if counts["not_run"] or "notRun" in file:
-            # An interrupted file lists every unstarted test. Do not let
-            # a skip, an omitted result or an unexplained exit stand in for it.
-            expected = {"passed": counts["passed"], "failed": counts["failed"],
-                        "errors": counts["error"] + bool(file.get("error")),
-                        "timeouts": counts["timeout"], "skipped": counts["skipped"],
-                        "notRun": counts["not_run"]}
-            require(all(type(file.get(k)) is int and file[k] == v for k, v in expected.items()),
-                    f"{key} inconsistent interrupted test counts")
-            if counts["not_run"]:
-                require(status == "failure" and planned == len(cases)
-                        and (counts["failed"] or counts["error"] or counts["timeout"]
-                             or (isinstance(file.get("error"), str) and file["error"].strip())),
-                        f"{key} unexplained unstarted tests")
+        regression.validate_interruption(file, counts, key)
         require(isinstance(cases, list) and len(names) == len(cases) and all(names)
                 and type(planned) is int and (planned == len(cases) or (planned > len(cases) and setup_failed))
-                and counts.keys() <= {"passed", "failed", "skipped", "timeout", "error", "not_run"},
+                and counts.keys() <= regression.CASE_STATUSES,
                 f"{key} invalid test cases")
         if status == "pass":
             require("error" not in file and all(c["status"] in {"passed", "skipped"} for c in cases),
@@ -230,7 +217,7 @@ def regression_evidence(directory: Path, root: Path, core: dict, rows: list[dict
     payload = json.loads(raw.read_bytes())
     require(payload == runner.regression_report(rows), "regression report differs from test observations")
     expected = {root / p["path"] for p in core["programs"] if p["group"] in runner.REGRESSION}
-    passing, failing, files = regression.collect(payload, expected, corpus=corpus)
+    passing, failing, _, files = regression.collect(payload, expected, corpus=corpus)
     missing = sorted(set(recorded) - passing)
     unrecorded = sorted(passing - set(recorded))
     gate = int(bool(missing or unrecorded))

@@ -33,7 +33,8 @@ class RegressionCorpusRatchet(unittest.TestCase):
             name = Path(file["path"]).relative_to(self.root).as_posix()
             program = dict(id=name, path=name, group="regression", sha256="source", args=[], stdin_sha256="empty")
             programs.append(program)
-            rows.append(dict(program, test={"status": "failure" if "error" in file else "pass", "file": file}))
+            failed = "error" in file or any(case["status"] not in {"passed", "skipped"} for case in file["cases"])
+            rows.append(dict(program, test={"status": "failure" if failed else "pass", "file": file}))
         return {"programs": programs}, rows
 
     def invoke(self, files: list[dict], update: bool) -> tuple[int, str]:
@@ -94,6 +95,89 @@ class RegressionCorpusRatchet(unittest.TestCase):
         self.assertIn("test(s) pass but are not recorded", output)
         self.assertEqual(self.baseline.read_bytes(), self.original)
 
+    def test_interrupted_file_preserves_the_failure_and_the_unstarted_case(self):
+        reason = "[Uncaught Panic] E0446: try! failed: IoError.PermissionDenied"
+        entry = self.entry("case.xr", [{"name": "stable", "status": "passed"},
+                                      {"name": "symlink", "status": "failed", "message": reason},
+                                      {"name": "later", "status": "not_run"}])
+        entry.update(tests=3, passed=1, failed=1, errors=0, timeouts=0, skipped=0, notRun=1)
+        baseline = self.original + b"case.xr::symlink\r\ncase.xr::later\r\n"
+        self.baseline.write_bytes(baseline)
+        core, rows = self.observations([entry])
+        report = self.root / "report.json"
+        output = StringIO()
+        with mock.patch.object(gate, "CORPUS", self.corpus), mock.patch.object(gate, "REPO_ROOT", self.root), \
+                redirect_stdout(output):
+            self.assertEqual(gate.check_results(core, rows, baseline=self.baseline, report=report, update=True), 1)
+        text = output.getvalue()
+        self.assertEqual(text.count(f"case.xr::symlink: {reason}"), 1)
+        self.assertIn("case.xr::later: not_run", text)
+        self.assertLess(text.index("case.xr::symlink:"), text.index("case.xr::later:"))
+        self.assertIn("1 fail or error, 1 not run", text)
+        self.assertIn("refusing --update", text)
+        self.assertEqual(self.baseline.read_bytes(), baseline)
+        self.assertEqual(json.loads(report.read_bytes())["files"], [entry])
+
+    def test_unrecorded_or_file_failure_explains_all_unstarted_tests_once(self):
+        pending = [{"name": name, "status": "not_run"} for name in ("stable", "later")]
+        baseline = self.original + b"case.xr::later\r\n"
+        self.baseline.write_bytes(baseline)
+        for failed in (False, True):
+            with self.subTest(failed=failed):
+                active = [{"name": "new", "status": "failed", "message": "panic"}] if failed else []
+                entry = self.entry("case.xr", active + pending, None if failed else "setup failed")
+                entry.update(tests=len(entry["cases"]), passed=0, failed=len(active), errors=1 - len(active),
+                             timeouts=0, skipped=0, notRun=2)
+                status, text = self.invoke([entry], update=True)
+                self.assertEqual(status, 1)
+                cause = "case.xr::new: panic" if failed else "case.xr::<file>: setup failed"
+                self.assertEqual(text.count(cause), 1)
+                for name in ("stable", "later"):
+                    self.assertLess(text.index(cause), text.index(f"case.xr::{name}: not_run"))
+                self.assertEqual(self.baseline.read_bytes(), baseline)
+
+    def test_unstarted_lost_test_is_neither_missing_nor_verified(self):
+        lost = self.corpus / gate.LOST
+        original = b"gone.xr::blocked | old defect\r\n"
+        lost.write_bytes(original)
+        stable = self.entry("case.xr", [{"name": "stable", "status": "passed"}])
+        for failed in (False, True):
+            active = [{"name": "new", "status": "error", "message": "panic"}] if failed else []
+            entry = self.entry("gone.xr", active + [{"name": "blocked", "status": "not_run"}],
+                               None if failed else "setup failed")
+            entry.update(tests=len(entry["cases"]), passed=0, failed=0, errors=1, timeouts=0, skipped=0, notRun=1)
+            for update in (False, True):
+                with self.subTest(failed=failed, update=update):
+                    status, text = self.invoke([stable, entry], update=update)
+                    self.assertEqual(status, 1)
+                    self.assertNotIn("no longer exist", text)
+                    self.assertNotIn("still fail", text)
+                    self.assertIn("gone.xr::blocked: not_run", text)
+                    self.assertIn("gone.xr::new: panic" if failed else "gone.xr::<file>: setup failed", text)
+                    self.assertEqual(lost.read_bytes(), original)
+                    self.assertEqual(self.baseline.read_bytes(), self.original)
+
+    def test_interruption_cannot_create_or_replace_an_invalid_baseline(self):
+        entry = self.entry("case.xr", [{"name": "stable", "status": "not_run"}], "session failed")
+        entry.update(tests=1, passed=0, failed=0, errors=1, timeouts=0, skipped=0, notRun=1)
+        for contents in (None, b"# no results\n", b"case.xr::stable\n" * 2):
+            self.baseline.unlink(missing_ok=True)
+            if contents is not None:
+                self.baseline.write_bytes(contents)
+            for update in (False, True):
+                with self.subTest(contents=contents, update=update):
+                    status, output = self.invoke([entry], update)
+                    self.assertEqual(status, 1)
+                    self.assertIn("missing, empty or duplicate regression baseline", output)
+                    self.assertEqual(self.baseline.read_bytes() if self.baseline.exists() else None, contents)
+
+    def test_unstarted_cases_require_an_interruption_and_exact_counts(self):
+        entry = self.entry("case.xr", [{"name": "stable", "status": "not_run"}], "session failed")
+        entry.update(tests=1, passed=0, failed=0, errors=1, timeouts=0, skipped=0, notRun=1)
+        for invalid in (dict(entry, notRun=0), dict(entry, tests=2), dict(entry, error="", errors=0)):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                gate.collect({"schema": 1, "files": [invalid]}, corpus=self.corpus)
+
     def test_lost_tests_must_exist_and_return_to_the_baseline_when_they_pass(self) -> None:
         lost = self.corpus / gate.LOST
         header = "# Lost tests.\n"
@@ -126,7 +210,8 @@ class RegressionCorpusRatchet(unittest.TestCase):
                 mock.patch.object(gate, "run_corpus", side_effect=AssertionError("unexpected second test run")):
             self.assertEqual(gate.check_results(core, rows, baseline=self.baseline, report=report), 0)
             self.assertEqual(json.loads(report.read_bytes()), {"schema": 1, "files": entries})
-            self.assertEqual(gate.collect(report), ({"case.xr::stable"}, {"broken.xr::<file>": "source error"}, 3))
+            self.assertEqual(gate.collect(report),
+                             ({"case.xr::stable"}, {"broken.xr::<file>": "source error"}, set(), 3))
 
     def test_incomplete_or_stale_observations_never_update_baseline(self):
         core, rows = self.observations([self.entry("case.xr", [{"name": "stable", "status": "passed"}]),
@@ -137,6 +222,7 @@ class RegressionCorpusRatchet(unittest.TestCase):
             self.assertEqual(gate.check_results(core, rows, baseline=self.baseline, report=report), 0)
             for invalid in (rows[:1], rows * 2, [rows[0], dict(rows[1], sha256="changed")],
                             [rows[0], dict(rows[1], test={"status": "timeout"})],
+                            [rows[0], dict(rows[1], test={"status": "pass", "file": None})],
                             [dict(rows[0], test=rows[1]["test"]), dict(rows[1], test=rows[0]["test"])]):
                 with self.subTest(invalid=invalid):
                     self.assertEqual(gate.check_results(core, invalid, baseline=self.baseline,
@@ -149,7 +235,7 @@ class RegressionCorpusRatchet(unittest.TestCase):
         expected = {Path(entry["path"]) for entry in files}
         with mock.patch.object(gate, "CORPUS", self.corpus):
             self.assertEqual(gate.collect({"schema": 1, "files": files}, expected),
-                             ({"case.xr::stable"}, {}, 1))
+                             ({"case.xr::stable"}, {}, set(), 1))
             for invalid in (files[:-1], files * 2, [self.entry("case.xr", [case, case]), files[1]],
                             [self.entry("case.xr", [dict(case, status="unknown")]), files[1]],
                             [dict(files[0], tests=2), files[1]]):
