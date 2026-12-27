@@ -96,25 +96,7 @@ def validate_stage(row: dict, stage: str, checkout: Path, trace=None, reviewed_k
         file = record["file"]
         if row["path"] is not None:
             require(Path(file["path"]) == checkout / row["path"], f"{key} wrong test source")
-        cases = file["cases"]
-        names = {case["name"] for case in cases}
-        planned = file["tests"]
-        # Session creation and module initialization can fail after discovery.
-        # The report counts the full plan but omits pending cases.
-        setup_failed = (status == "failure" and file.get("errors") == 1
-                        and isinstance(file.get("error"), str) and file["error"]
-                        and not any(file.get(field) for field in ("passed", "failed", "timeouts"))
-                        and file.get("skipped", 0) == len(cases)
-                        and all(case["status"] == "skipped" for case in cases))
-        counts = Counter(case["status"] for case in cases)
-        regression.validate_interruption(file, counts, key)
-        require(isinstance(cases, list) and len(names) == len(cases) and all(names)
-                and type(planned) is int and (planned == len(cases) or (planned > len(cases) and setup_failed))
-                and counts.keys() <= regression.CASE_STATUSES,
-                f"{key} invalid test cases")
-        if status == "pass":
-            require("error" not in file and all(c["status"] in {"passed", "skipped"} for c in cases),
-                    f"{key} successful exit contradicts test report")
+        regression.validate_cases(file, key, status)
     if rc is None:
         require(status in {"timeout", "host_error"}, f"{key} missing exit")
     elif "sanitizer" in record:
@@ -205,25 +187,31 @@ def validate(scope: dict, rows: list[dict], checkout: Path, binary: Path | None 
 
 def regression_evidence(directory: Path, root: Path, core: dict, rows: list[dict], *, write=False) -> dict:
     baseline = directory / "xir_passing.txt"
+    lost_path = directory / regression.LOST
     raw = directory / "regression.json"
     corpus = root / "tests/regression"
     if write:
         shutil.copyfile(corpus / baseline.name, baseline)
+        shutil.copyfile(corpus / lost_path.name, lost_path)
     recorded = regression.read_baseline(baseline)
     require(recorded and len(recorded) == len(set(recorded))
             and sorted(recorded) == core["regression_baseline"], "invalid regression baseline")
+    lost = regression.read_lost(lost_path)
+    require(lost_path.is_file() and lost == core["regression_lost"], "invalid lost regression list")
     if write:
         status = regression.check_results(core, rows, root=root, baseline=baseline, report=raw)
     payload = json.loads(raw.read_bytes())
     require(payload == runner.regression_report(rows), "regression report differs from test observations")
     expected = {root / p["path"] for p in core["programs"] if p["group"] in runner.REGRESSION}
-    passing, failing, _, files = regression.collect(payload, expected, corpus=corpus)
+    passing, failing, not_run, files = regression.collect(payload, expected, corpus=corpus)
+    stale, unverified = regression.lost_problems(payload, corpus, lost, set(recorded), passing, failing, not_run)
     missing = sorted(set(recorded) - passing)
     unrecorded = sorted(passing - set(recorded))
-    gate = int(bool(missing or unrecorded))
+    gate = int(bool(missing or unrecorded or stale or unverified))
     require(files and (not write or status == gate), "invalid regression gate result")
     return dict(files=files, passed=len(passing), failed=len(failing), missing=missing,
-                unrecorded=unrecorded, gate=gate, sha256=sha256(raw), baseline_sha256=sha256(baseline))
+                unrecorded=unrecorded, stale=stale, unverified=unverified, gate=gate,
+                sha256=sha256(raw), baseline_sha256=sha256(baseline), lost_sha256=sha256(lost_path))
 
 
 def capture_smoke(root: Path, core: dict, binary: Path, report: Path, cli: dict, archive: Path) -> dict:
@@ -559,7 +547,7 @@ def check(baseline: Path, candidate: Path, records: dict[str, dict] | None = Non
         # A reviewed file may drop a test, but not keep one that stopped passing.
         if file not in accepted or test in tests.get(file, {}):
             failures.append(f"regression: {name}: removed from pass baseline")
-    for field in ("missing", "unrecorded"):
+    for field in ("missing", "unrecorded", "stale", "unverified"):
         for name in sorted(set(actual["regression"][field]) - set(prior["regression"][field])):
             failures.append(f"regression: {name}: newly {field}")
     print("regression gate:", prior["regression"]["gate"], "->", actual["regression"]["gate"])

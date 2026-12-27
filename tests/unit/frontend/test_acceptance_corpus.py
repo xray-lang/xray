@@ -96,6 +96,36 @@ class TestProcessEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate.validate_stage(row, "test", ROOT)
 
+    def test_lost_cases_are_checked_on_measurement_and_replay(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name).resolve()
+        corpus = root / "tests/regression"
+        corpus.mkdir(parents=True)
+        output = root / "evidence"
+        output.mkdir()
+        (corpus / "xir_passing.txt").write_text("case.xr::stable\n", encoding="utf-8")
+        item = program("tests/regression/case.xr", "regression", test=True)
+        cases = [dict(name="stable", status="passed"), dict(name="active", status="failed"),
+                 dict(name="later", status="not_run")]
+        row = observation(item)
+        row["test"] = stage(status="failure", code=1)
+        row["test"]["file"] = dict(path=str(root / item["path"]), tests=3, passed=1, failed=1,
+                                   cases=cases, errors=0, skipped=0, timeouts=0, notRun=1)
+        for name, expected in (("active", 0), ("later", 1), ("gone", 1)):
+            key = "case.xr::" + name
+            core = dict(programs=[item], regression_baseline=["case.xr::stable"], regression_lost={key: "old"})
+            lost = corpus / "xir_lost.txt"
+            lost.write_text(f"{key} | old\n", encoding="utf-8")
+            with self.subTest(name=name), redirect_stdout(StringIO()):
+                measured = gate.regression_evidence(output, root, core, [row], write=True)
+                self.assertEqual(measured["gate"], expected)
+                lost.unlink()
+                self.assertEqual(gate.regression_evidence(output, root, core, [row]), measured)
+                (output / "xir_lost.txt").write_text("", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "lost"):
+                    gate.regression_evidence(output, root, core, [row])
+
     def test_terminated_probe_is_retained_but_cannot_replace_a_regression_report(self):
         item = program("waiting.xr", test=True)
         row = observation(item)
@@ -194,7 +224,7 @@ class GateTests(unittest.TestCase):
             cls.test_cases["tests/regression/" + path].append({"name": name, "status": "passed"})
         programs += [program(p, "regression", test=True) for p in cls.test_cases]
         programs.sort(key=lambda p: p["id"])
-        core = dict(programs=programs, regression_baseline=names, head=head,
+        core = dict(programs=programs, regression_baseline=names, regression_lost={}, head=head,
                     groups=dict(Counter(p["group"] for p in programs)), support=[])
         ports = dict(head="e" * 40, programs=[program("port.xr", "ports")], groups={"ports": 1})
         cls.inventory = {"schema": 1, "core": core, "ports": ports}

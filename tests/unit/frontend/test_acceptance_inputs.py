@@ -247,6 +247,7 @@ class CheckoutCatalog(unittest.TestCase):
         direct = {path.relative_to(ROOT).as_posix() for path in inputs.reg.collect_cases()}
         self.assertEqual({p["path"] for p in self.rows if p["group"] == "regression"}, direct)
         self.assertEqual(self.core["regression_baseline"], sorted(inputs.gate.read_baseline(inputs.gate.BASELINE)))
+        self.assertEqual(self.core["regression_lost"], inputs.gate.read_lost(ROOT / "tests/regression/xir_lost.txt"))
         self.assertEqual(set(self.core["modules"]), inputs.stdlib.loadable_modules(ROOT))
         self.assertTrue(all("import:" + module in self.by_id for module in self.core["modules"]))
 

@@ -49,7 +49,7 @@ class RegressionCorpusRatchet(unittest.TestCase):
         return status, output.getvalue()
 
     def entry(self, name: str, cases: list[dict], error: str | None = None) -> dict:
-        result = {"path": str(self.corpus / name), "cases": cases}
+        result = {"path": str(self.corpus / name), "tests": len(cases), "cases": cases}
         if error is not None:
             result["error"] = error
         return result
@@ -136,6 +136,18 @@ class RegressionCorpusRatchet(unittest.TestCase):
                     self.assertLess(text.index(cause), text.index(f"case.xr::{name}: not_run"))
                 self.assertEqual(self.baseline.read_bytes(), baseline)
 
+    def test_before_all_error_explains_each_case_without_an_extra_failure(self):
+        reason = "hook @before_all 'setup': [Uncaught Error] Failure.Bad"
+        entry = self.entry("case.xr", [{"name": "stable", "status": "error"},
+                                      {"name": "other", "status": "error"}], reason)
+        entry.update(passed=0, failed=0, errors=2, timeouts=0, skipped=0)
+        status, text = self.invoke([entry], update=True)
+        self.assertEqual(status, 1)
+        self.assertIn("case.xr::stable: " + reason, text)
+        self.assertIn("2 fail or error", text)
+        self.assertIn("refusing --update", text)
+        self.assertEqual(self.baseline.read_bytes(), self.original)
+
     def test_unstarted_lost_test_is_neither_missing_nor_verified(self):
         lost = self.corpus / gate.LOST
         original = b"gone.xr::blocked | old defect\r\n"
@@ -171,12 +183,49 @@ class RegressionCorpusRatchet(unittest.TestCase):
                     self.assertIn("missing, empty or duplicate regression baseline", output)
                     self.assertEqual(self.baseline.read_bytes() if self.baseline.exists() else None, contents)
 
+    def test_file_error_does_not_hide_a_lost_test_missing_from_a_complete_plan(self):
+        (self.corpus / gate.LOST).write_text("gone.xr::blocked | old defect\n", encoding="utf-8")
+        stable = self.entry("case.xr", [{"name": "stable", "status": "passed"}])
+        for name in ("other", "blocked"):
+            cases = [{"name": name, "status": "skipped"}, {"name": "later", "status": "not_run"}]
+            entry = self.entry("gone.xr", cases, "hook interrupted")
+            entry.update(tests=2, passed=0, failed=0, skipped=1, timeouts=0, errors=1, notRun=1)
+            with self.subTest(name=name):
+                status, output = self.invoke([stable, entry], update=False)
+                self.assertEqual(status, 1)
+                self.assertIn("gone.xr::blocked", output)
+                self.assertNotIn("still fail", output)
+
     def test_unstarted_cases_require_an_interruption_and_exact_counts(self):
         entry = self.entry("case.xr", [{"name": "stable", "status": "not_run"}], "session failed")
         entry.update(tests=1, passed=0, failed=0, errors=1, timeouts=0, skipped=0, notRun=1)
         for invalid in (dict(entry, notRun=0), dict(entry, tests=2), dict(entry, error="", errors=0)):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 gate.collect({"schema": 1, "files": [invalid]}, corpus=self.corpus)
+
+    def test_report_cannot_replace_either_baseline(self):
+        lost = self.corpus / gate.LOST
+        lost.write_bytes(b"# no lost tests\n")
+        core, rows = self.observations([self.entry("case.xr", [{"name": "stable", "status": "passed"}])])
+        for path in (lost, self.baseline):
+            original = path.read_bytes()
+            with self.subTest(path=path), mock.patch.object(gate, "CORPUS", self.corpus), \
+                    mock.patch.object(gate, "REPO_ROOT", self.root), redirect_stdout(StringIO()):
+                self.assertEqual(gate.check_results(core, rows, baseline=self.baseline, report=path), 1)
+                self.assertEqual(path.read_bytes(), original)
+
+    def test_partial_or_contradictory_observations_do_not_match_a_stable_pass(self):
+        stable = self.entry("case.xr", [{"name": "stable", "status": "passed"}])
+        failed = dict(stable, cases=stable["cases"] + [{"name": "active", "status": "failed"}])
+        for file, status in ((dict(stable, tests=2, errors=1, error="interrupted"), "failure"),
+                             (dict(stable, tests=0, error="interrupted"), "failure"),
+                             (dict(stable, failed=1), "pass"), (failed, "pass"), (stable, "failure")):
+            core, rows = self.observations([file])
+            rows[0]["test"]["status"] = status
+            with self.subTest(file=file, status=status), mock.patch.object(gate, "CORPUS", self.corpus), \
+                    mock.patch.object(gate, "REPO_ROOT", self.root), redirect_stdout(StringIO()):
+                self.assertEqual(gate.check_results(core, rows, baseline=self.baseline, update=True), 1)
+                self.assertEqual(self.baseline.read_bytes(), self.original)
 
     def test_lost_tests_must_exist_and_return_to_the_baseline_when_they_pass(self) -> None:
         lost = self.corpus / gate.LOST

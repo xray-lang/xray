@@ -375,6 +375,7 @@ def _inventory(root: Path, *, external: bool, platform: str = sys.platform) -> d
                 or any("tests/regression/" + k.split("::")[0] not in paths for k in baseline)):
             raise ValueError("missing or inconsistent regression baseline")
         inventory["regression_baseline"] = sorted(baseline)
+        inventory["regression_lost"] = gate.read_lost(root / "tests/regression" / gate.LOST)
         inventory["modules"] = sorted(modules)
     programs.sort(key=lambda row: row["id"])
     if len({row["id"] for row in programs}) != len(programs):
