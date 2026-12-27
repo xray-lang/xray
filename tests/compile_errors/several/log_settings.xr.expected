@@ -12,3 +12,15 @@ the module exports nothing with the name `DEBUG`
 
 --> 7:5 E0503
 the module exports nothing with the name `setLevel`
+
+--> 8:5 E0503
+the module exports nothing with the name `fatal`
+
+--> 9:20 E0380
+the enum has no such variant or static method: `Fatal`
+
+--> 10:16 E0503
+the module exports nothing with the name `child`
+
+--> 11:37 E0352
+this value has another type than this place needs: `log.LogLevel` instead of `Map<string, JSON.Value>`

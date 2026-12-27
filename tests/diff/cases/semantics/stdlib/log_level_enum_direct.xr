@@ -6,7 +6,6 @@ print(LogLevel.Debug)
 print(LogLevel.Info)
 print(LogLevel.Warn)
 print(LogLevel.Error)
-print(LogLevel.Fatal)
 print(LogFormat.Text)
 print(LogFormat.JSON)
 
@@ -17,10 +16,10 @@ provide (log.level: LogLevel.Warn) {
     print(log.enabled(LogLevel.Debug))
     print(log.enabled(LogLevel.Info))
     print(log.enabled(LogLevel.Warn))
-    print(log.enabled(LogLevel.Fatal))
+    print(log.enabled(LogLevel.Error))
 }
 print(log.enabled(LogLevel.Info))
 
-var stored: Array<LogLevel> = [LogLevel.Fatal, LogLevel.Debug]
+var stored: Array<LogLevel> = [LogLevel.Error, LogLevel.Debug]
 print(stored[0])
 print(len(stored))

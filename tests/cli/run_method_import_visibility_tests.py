@@ -4,7 +4,7 @@
 A method is selected through the nominal declaration that owns it. Using one
 from a module that neither declares nor imports that owner used to fail inside
 the constructed-module check, with no source position. These cases pin the two
-source-level refusals and the ordinary imported call that must keep compiling.
+source-level refusals, the one for a hidden type inside another type, and the ordinary imported call that must keep compiling.
 """
 import argparse
 import os
@@ -53,6 +53,25 @@ const made = makeS()
 print(made.value())
 """
 
+HIDDEN = """class S {
+    const n: i64
+    init(n: i64) { this.n = n }
+}
+export class A {
+    const n: i64
+    init(n: i64, base: S? = null) { this.n = n + (base == null ? 0 : base.n) }
+}
+export fn take(n: i64, all: Array<S> = []) -> i64 { return n + len(all) }
+"""
+
+OMITTED = """import { A } from "./hidden"
+print(A(1).n)
+"""
+
+OMITTED_LIST = """import { take } from "./hidden"
+print(take(1))
+"""
+
 IMPORTED = """import { P } from "./parent"
 const made = P()
 print(made.greet())
@@ -90,6 +109,10 @@ CASES = (
      "owner_unexported.xr:3:12: error: method owner type is not exported from its declaring module"),
     ("unexported", {"secret.xr": SECRET, "unexported.xr": UNEXPORTED},
      "unexported.xr", "unexported.xr:2:7: error: the type of this value is not exported from its declaring module"),
+    ("omitted", {"hidden.xr": HIDDEN, "omitted.xr": OMITTED},
+     "omitted.xr", "omitted.xr:2:1: error: the type of this value is not exported from its declaring module"),
+    ("omitted_list", {"hidden.xr": HIDDEN, "omitted_list.xr": OMITTED_LIST},
+     "omitted_list.xr", "omitted_list.xr:2:1: error: the type of this value is not exported from its declaring module"),
 )
 
 PASSING = (

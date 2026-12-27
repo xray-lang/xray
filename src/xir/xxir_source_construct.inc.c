@@ -703,22 +703,34 @@ static const char *source_move_cause(SourceContext *ctx, XrXirDiagnostic locatio
     return status == XR_DIAG_OK ? buffer : NULL;
 }
 
+/* Whether TYPE names, at any depth, a type that its own module keeps from USER. */
+static bool source_type_hidden(SourceContext *ctx, XrXirType id, uint32_t user, uint32_t depth) {
+    const XrXirTypeNode *type = depth ? xr_xir_type_node(&ctx->types, id) : NULL;
+    if (!type) return false;
+    const XrXirNominalType *named = &type->nominal;
+    if (type->kind == XR_XIR_TYPE_NOMINAL && named->declaration < ctx->nominals.count) {
+        const XrXirNominalDeclaration *declaration = &ctx->nominals.declarations[named->declaration];
+        XrXirDeclarations declarations;
+        (void)source_module_view(ctx, &declarations);
+        for (uint32_t m = 0; m < ctx->module_count && !declaration->exported; ++m)
+            if (ctx->modules[m].name_length == declaration->module.length &&
+                !memcmp(ctx->modules[m].name, declaration->module.bytes, declaration->module.length))
+                return !xr_xir_module_same_scope(&declarations, user, m);
+    }
+    bool hidden = source_type_hidden(ctx, type->element, user, depth - 1) ||
+        source_type_hidden(ctx, type->result, user, depth - 1);
+    for (uint32_t a = 0; !hidden && type->kind == XR_XIR_TYPE_NOMINAL && a < named->argument_count; ++a)
+        hidden = source_type_hidden(ctx, named->arguments[a], user, depth - 1);
+    for (uint32_t p = 0; !hidden && type->parameters && p < type->parameter_count; ++p)
+        hidden = source_type_hidden(ctx, type->parameters[p].type, user, depth - 1);
+    return hidden;
+}
 /* Whether an instruction gives a value whose type its own module keeps. */
 static bool source_type_kept(SourceContext *ctx, const XrXirDiagnostic *location) {
-    if (location->function >= ctx->function_count ||
-        location->instruction >= ctx->functions[location->function].instruction_count) return false;
-    const XrXirTypeNode *type = xr_xir_type_node(&ctx->types,
-        ctx->functions[location->function].instructions[location->instruction].type);
-    if (!type || type->kind != XR_XIR_TYPE_NOMINAL || type->nominal.declaration >= ctx->nominals.count) return false;
-    const XrXirNominalDeclaration *declaration = &ctx->nominals.declarations[type->nominal.declaration];
-    const uint32_t user = ctx->bodies[location->function].module;
-    XrXirDeclarations declarations;
-    (void)source_module_view(ctx, &declarations);
-    for (uint32_t m = 0; m < ctx->module_count && !declaration->exported; ++m)
-        if (ctx->modules[m].name_length == declaration->module.length &&
-            !memcmp(ctx->modules[m].name, declaration->module.bytes, declaration->module.length))
-            return !xr_xir_module_same_scope(&declarations, user, m);
-    return false;
+    return location->function < ctx->function_count &&
+        location->instruction < ctx->functions[location->function].instruction_count &&
+        source_type_hidden(ctx, ctx->functions[location->function].instructions[location->instruction].type,
+            ctx->bodies[location->function].module, 8);
 }
 static XrXirOp source_check_operation(const SourceContext *ctx, XrXirDiagnostic location) {
     return location.function < ctx->function_count &&

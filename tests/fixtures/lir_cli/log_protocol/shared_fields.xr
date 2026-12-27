@@ -1,0 +1,53 @@
+// Shared fields reach every record of a block and of the tasks that start in it.
+// A name that occurs again keeps its place and has the later value: first the
+// block, then the logger, then the call.
+import io
+import log
+import { LogFormat } from log
+
+enum Stop { Now }
+
+fn work(id: i64, started: Sender<bool>, go_on: Receiver<bool>) {
+    log.info("begins", {"id": id})
+    _ = started.send(true)
+    go_on.recv()
+    log.info("ends", {"id": id})
+}
+
+fn fails() throws(Stop) {
+    provide (log.fields: log.Fields({"inner": true})) {
+        log.info("fails")
+        throw Stop.Now
+    }
+}
+
+// Prints what WORK logs, with one word for every time.
+fn printRecords(work: fn()) {
+    const file = try! io.createTempFile()
+    provide (log.sink: log.Sink.file(file)) { work() }
+    const text = try! io.readFile(file)
+    try! io.remove(file)
+    print(text.replaceAll(re"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", "TIME"))
+}
+
+fn run() {
+    const (started, ready) = Channel<bool>(1)
+    const (release, go_on) = Channel<bool>(1)
+    provide (log.fields: log.Fields({"trace": "t-1", "from": "block"})) {
+        const job = go work(1, started, go_on)
+        ready.recv()
+        provide (log.fields: log.fields.get().with({"user": 7, "from": "inner block"})) {
+            log.info("both")
+            _ = release.send(true)
+            await job
+        }
+        provide (log.fields: log.Fields({"user": 8})) { log.info("only its own") }
+        try { fails() } catch (e: Stop) { log.info("restored") }
+        const db = log.Logger({"from": "logger", "table": "users"})
+        db.info("logger")
+        db.info("call", {"from": "call"})
+        provide (log.format: LogFormat.JSON) { db.with({"table": "roles"}).info("json", {"trace": null}) }
+    }
+    log.info("outside")
+}
+printRecords(run)

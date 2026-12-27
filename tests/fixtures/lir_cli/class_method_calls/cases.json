@@ -267,13 +267,13 @@
   },
   "log_json_typed_fields": {
     "exit": 0,
-    "stdout": "",
-    "stderr": "{\"level\":\"INFO\",\"msg\":\"not finite\",\"value\":\"Infinity\"}\n{\"level\":\"INFO\",\"msg\":\"\\\"quoted\\\" 红\",\"count\":4}\n{\"level\":\"INFO\",\"msg\":\"from a child\",\"bad\":\"Infinity\"}\n{\"level\":\"INFO\",\"msg\":\"ready\",\"module\":\"网络\",\"elapsed\":2}\n"
+    "stdout": "{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"not finite\",\"value\":\"Infinity\"}\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"\\\"quoted\\\" 红\",\"count\":4}\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"from a logger\",\"bad\":\"Infinity\"}\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"ready\",\"module\":\"网络\",\"elapsed\":2}\n\n",
+    "stderr": ""
   },
-  "log_child_text": {
+  "log_logger_text": {
     "exit": 0,
-    "stdout": "",
-    "stderr": "WARN slow response module=http ms=42\n"
+    "stdout": "TIME WARN slow response module=http ms=42\n\n",
+    "stderr": ""
   },
   "cleanup": {
     "exit": 0,

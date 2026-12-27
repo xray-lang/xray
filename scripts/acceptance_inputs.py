@@ -143,6 +143,7 @@ _FIXTURE_EXCLUDED = {
     "directory_link",  # The test first makes a link that the program reads.
     "lowering_error",  # Neither backend can lower the program yet.
     "native_lowering_error",  # Only the VM has this result. The native build is refused.
+    "record_times",  # The output holds times, which the test replaces before it compares.
     "source_error",  # The checker refuses the program.
     "stdlib_module",  # The program compiles only at the end of the source of that module.
     "temp_directories",  # The test counts what is left in a temporary directory of its own.

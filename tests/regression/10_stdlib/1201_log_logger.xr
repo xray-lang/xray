@@ -1,0 +1,37 @@
+// A logger states its own fields in every record
+
+import log
+import { LogFormat, LogLevel } from log
+
+@test
+fn test_logger_creation() {
+    const http = log.Logger({"module": "http", "version": "1.0"})
+    expectEqual(typeName(http), "Logger")
+}
+
+@test
+fn test_logger_methods() {
+    provide (log.level: LogLevel.Debug, log.format: LogFormat.JSON) {
+        const http = log.Logger({"module": "http"})
+        http.debug("debug from a logger")
+        http.info("request received", {"path": "/api"})
+        http.warn("slow response")
+        http.error("connection failed")
+    }
+}
+
+@test
+fn test_logger_with_more_fields() {
+    const http = log.Logger({"module": "http"})
+    const db = http.with({"component": "database"})
+    expectEqual(typeName(db), "Logger")
+    db.info("query executed", {"table": "users"})
+}
+
+@test
+fn test_shared_fields() {
+    provide (log.fields: log.Fields({"trace": "t-1"})) { log.info("traced") }
+    log.info("not traced")
+}
+
+print("All log logger tests passed")

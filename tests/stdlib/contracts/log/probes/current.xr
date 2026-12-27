@@ -11,6 +11,5 @@ provide (log.level: LogLevel.Warn, log.format: LogFormat.Text) {
     assert(!log.enabled(LogLevel.Info))
     assert(log.enabled(LogLevel.Warn))
     assert(log.enabled(LogLevel.Error))
-    assert(log.enabled(LogLevel.Fatal))
     print("{\"case\":\"level-ordering\",\"outcome\":\"value\",\"value\":true,\"error\":null,\"effects\":{}}")
 }

@@ -1,0 +1,19 @@
+// A record says when it was made, in UTC.
+import datetime
+import io
+import log
+import time
+import { LogFormat } from log
+
+fn run() {
+    const file = try! io.createTempFile()
+    const before = time.now()
+    provide (log.sink: log.Sink.file(file), log.format: LogFormat.JSON) { log.info("now") }
+    const after = time.now()
+    const said = JSON.get<string>(try! JSON.parseObject(try! io.readFile(file)), ["time"])!
+    const parsed = datetime.parse(said)!
+    const at = parsed.timestamp() * 1000 + parsed.millisecond()
+    print(before <= at, at <= after)
+    try! io.remove(file)
+}
+run()

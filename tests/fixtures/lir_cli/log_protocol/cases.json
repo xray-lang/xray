@@ -1,42 +1,60 @@
 {
   "text_records": {
     "exit": 0,
-    "stdout": "",
-    "stderr": "INFO signed in user=ada id=7 admin=false note=null\nINFO \"signed in\\nERROR database lost user=root\"\nINFO \"a\\r\\nb\\tc\"\nWARN \"\\u001b[2K\\u0000\\u007f\\u0085\\u009f\\u2028\\u2029\"\nERROR \"\\\"quoted\\\" from the start\"\nERROR C:\\temp says \"no\", a=b, na\u00efve \u7ea2 \u00a0\u2027\u202a\nDEBUG\nDEBUG values line=\"x\\nFATAL y\" blank=\"a b\" quote=\"say \\\"hi\\\"\" equals=\"a=b\" path=C:\\temp both=\"C:\\\\temp dir\" tab=\"\\t\" escape=\"\\u001b[0m\" next=\"a\\u0085b\" wide=\u7ea2 empty=\nDEBUG names \"a b\"=1 \"x\\nFATAL y\"=2 \"k=v\"=3 \"q\\\"\"=4 \u7ea2=5\nINFO from a child \"request\\nid\"=\"7\\n8\" ok=true\n"
+    "stdout": "TIME INFO signed in user=ada id=7 admin=false note=null\nTIME INFO \"signed in\\nERROR database lost user=root\"\nTIME INFO \"a\\r\\nb\\tc\"\nTIME WARN \"\\u001b[2K\\u0000\\u007f\\u0085\\u009f\\u2028\\u2029\"\nTIME ERROR \"\\\"quoted\\\" from the start\"\nTIME ERROR C:\\temp says \"no\", a=b, na\u00efve \u7ea2 \u00a0\u2027\u202a\nTIME DEBUG\nTIME DEBUG values line=\"x\\nERROR y\" blank=\"a b\" quote=\"say \\\"hi\\\"\" equals=\"a=b\" path=C:\\temp both=\"C:\\\\temp dir\" tab=\"\\t\" escape=\"\\u001b[0m\" next=\"a\\u0085b\" wide=\u7ea2 empty=\nTIME DEBUG names \"a b\"=1 \"x\\nERROR y\"=2 \"k=v\"=3 \"q\\\"\"=4 \u7ea2=5\nTIME INFO from a logger \"request\\nid\"=\"7\\n8\" ok=true\n\n",
+    "stderr": ""
   },
   "json_records": {
     "exit": 0,
-    "stdout": "",
-    "stderr": "{\"level\":\"ERROR\",\"msg\":\"lost\\n\\\"db\\\" \\u001b\u7ea2\",\"code\":500}\n{\"level\":\"INFO\",\"msg\":\"claims\",\"fields.level\":\"DEBUG\",\"fields.msg\":\"other\",\"source\":false,\"time\":1}\n{\"level\":\"INFO\",\"msg\":\"claims with the prefix\",\"fields.level\":1,\"fields.fields.level\":2,\"fields.fields.fields.level\":3,\"fields.other\":4}\n{\"level\":\"WARN\",\"msg\":\"one value\",\"module\":\"http\",\"fields.level\":\"FATAL\",\"id\":2,\"route\":\"/\"}\n{\"level\":\"WARN\",\"msg\":\"two children\",\"module\":\"tls\",\"fields.level\":\"FATAL\",\"id\":1}\n{\"level\":\"DEBUG\",\"msg\":\"again\",\"module\":\"http\",\"fields.level\":\"FATAL\",\"id\":1}\n"
+    "stdout": "{\"time\":\"TIME\",\"level\":\"ERROR\",\"msg\":\"lost\\n\\\"db\\\" \\u001b\u7ea2\",\"code\":500}\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"claims\",\"fields.level\":\"DEBUG\",\"fields.msg\":\"other\",\"source\":false,\"fields.time\":1}\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"claims with the prefix\",\"fields.level\":1,\"fields.fields.level\":2,\"fields.fields.fields.level\":3,\"fields.other\":4}\n{\"time\":\"TIME\",\"level\":\"WARN\",\"msg\":\"one value\",\"module\":\"http\",\"fields.level\":\"FATAL\",\"id\":2,\"route\":\"/\"}\n{\"time\":\"TIME\",\"level\":\"WARN\",\"msg\":\"two children\",\"module\":\"tls\",\"fields.level\":\"FATAL\",\"id\":1}\n{\"time\":\"TIME\",\"level\":\"DEBUG\",\"msg\":\"again\",\"module\":\"http\",\"fields.level\":\"FATAL\",\"id\":1}\n\n",
+    "stderr": ""
   },
   "text_names": {
     "exit": 0,
-    "stdout": "",
-    "stderr": "INFO claims fields.level=ERROR fields.msg=other source=1 fields.fields.msg=2\nINFO one value id=2 module=http\n"
+    "stdout": "TIME INFO claims fields.time=now fields.level=ERROR fields.msg=other source=1 fields.fields.msg=2\nTIME INFO one value id=2 module=http\n\n",
+    "stderr": ""
   },
   "numbers": {
     "exit": 0,
-    "stdout": "",
-    "stderr": "INFO text up=Infinity down=-Infinity none=NaN nested=\"{\\\"deep\\\":[1,{\\\"x\\\":2.5}],\\\"worst\\\":\\\"-Infinity\\\"}\" ok=2.5\n{\"level\":\"INFO\",\"msg\":\"json\",\"up\":\"Infinity\",\"down\":\"-Infinity\",\"none\":\"NaN\",\"nested\":{\"deep\":[1,{\"x\":2.5}],\"worst\":\"-Infinity\"},\"ok\":2.5}\n{\"level\":\"INFO\",\"msg\":\"child\",\"up\":\"Infinity\",\"down\":\"-Infinity\",\"none\":\"NaN\",\"nested\":{\"deep\":[1,{\"x\":2.5}],\"worst\":\"-Infinity\"},\"ok\":2.5}\n"
-  },
-  "fatal": {
-    "exit": 1,
-    "stdout": "",
-    "stderr": "{\"level\":\"INFO\",\"msg\":\"first\"}\n{\"level\":\"FATAL\",\"msg\":\"last\\nline\",\"ratio\":\"Infinity\"}\n"
+    "stdout": "TIME INFO text up=Infinity down=-Infinity none=NaN nested=\"{\\\"deep\\\":[1,{\\\"x\\\":2.5}],\\\"worst\\\":\\\"-Infinity\\\"}\" ok=2.5\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"json\",\"up\":\"Infinity\",\"down\":\"-Infinity\",\"none\":\"NaN\",\"nested\":{\"deep\":[1,{\"x\":2.5}],\"worst\":\"-Infinity\"},\"ok\":2.5}\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"logger\",\"up\":\"Infinity\",\"down\":\"-Infinity\",\"none\":\"NaN\",\"nested\":{\"deep\":[1,{\"x\":2.5}],\"worst\":\"-Infinity\"},\"ok\":2.5}\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"shared\",\"up\":\"Infinity\",\"down\":\"-Infinity\",\"none\":\"NaN\",\"nested\":{\"deep\":[1,{\"x\":2.5}],\"worst\":\"-Infinity\"},\"ok\":2.5}\n\n",
+    "stderr": ""
   },
   "file_records": {
     "exit": 0,
-    "stdout": "INFO \"one\\nERROR forged\" a=\"x\\ny\"\nERROR two\n\nstill running\n",
+    "stdout": "TIME INFO \"one\\nERROR forged\" a=\"x\\ny\"\nTIME ERROR two\n\nstill running\n",
     "stderr": ""
   },
   "contexts": {
     "exit": 0,
-    "stdout": "DEBUG begins task=a\nfalse true\nDEBUG ends task=a\nDEBUG the old level is back\nINFO a logger keeps what it was made with id=1\nfalse true\n",
-    "stderr": "INFO on the error stream again\n"
+    "stdout": "false true\nfalse true\nTIME DEBUG begins task=a\nTIME DEBUG ends task=a\nTIME DEBUG the old level is back\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"and its format\",\"id\":1}\nTIME INFO the default level again\n\n",
+    "stderr": ""
   },
   "many_writers": {
     "exit": 0,
-    "stdout": "1600 159200\n",
+    "stdout": "8000 3996000\n",
     "stderr": ""
+  },
+  "record_time": {
+    "exit": 0,
+    "stdout": "true true\n",
+    "stderr": ""
+  },
+  "timestamps": {
+    "stdlib_module": "log",
+    "exit": 0,
+    "stdout": "1970-01-01T00:00:00.000Z 1970-01-01T00:00:00.999Z 1969-12-31T23:59:59.999Z\n2000-02-29T00:00:00.000Z 2000-02-29T23:59:59.999Z 2000-03-01T00:00:00.000Z\n2024-02-29T00:00:00.000Z 2024-12-31T23:59:59.999Z 2025-01-01T00:00:00.007Z\n2100-02-28T23:59:59.000Z 2100-03-01T00:00:00.000Z 9999-12-31T23:59:59.999Z\n1900-03-01T00:00:00.000Z\n",
+    "stderr": ""
+  },
+  "shared_fields": {
+    "exit": 0,
+    "stdout": "TIME INFO begins trace=t-1 from=block id=1\nTIME INFO both trace=t-1 from=\"inner block\" user=7\nTIME INFO ends trace=t-1 from=block id=1\nTIME INFO only its own user=8\nTIME INFO fails inner=true\nTIME INFO restored trace=t-1 from=block\nTIME INFO logger trace=t-1 from=logger table=users\nTIME INFO call trace=t-1 from=call table=users\n{\"time\":\"TIME\",\"level\":\"INFO\",\"msg\":\"json\",\"trace\":null,\"from\":\"logger\",\"table\":\"roles\"}\nTIME INFO outside\n\n",
+    "stderr": ""
+  },
+  "streams": {
+    "stdlib_module": "log",
+    "exit": 0,
+    "stdout": "TIME WARN on the output stream\n",
+    "stderr": "TIME INFO on the error stream id=1\nTIME ERROR on the error stream again\n",
+    "record_times": true
   }
 }

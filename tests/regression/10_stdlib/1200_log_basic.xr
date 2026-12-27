@@ -7,7 +7,7 @@ import { LogFormat, LogLevel } from log
 
 @test
 fn test_log_level_ordering() {
-    expectEqual(log.enabled(LogLevel.Fatal), true)
+    expectEqual(log.enabled(LogLevel.Error), true)
     expectEqual(LogLevel.Debug == LogLevel.Debug, true)
     expectEqual(LogLevel.Debug == LogLevel.Info, false)
 }

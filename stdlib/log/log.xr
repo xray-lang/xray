@@ -1,25 +1,24 @@
 // log - structured records of what a program does.
 //
-// The level, the format and the destination are three context keys. `provide`
-// sets one for a block and for the tasks that start in it, and a task that is
-// already running keeps what it started with. The module itself holds no
-// setting that could change.
+// The level, the format, the destination and the shared fields are four context
+// keys. `provide` sets one for a block and for the tasks that start in it, and
+// a task that is already running keeps what it started with. The module itself
+// holds no setting that could change.
 //
 // A record is one line and one write in both formats, whatever its message and
-// fields hold, and a field never takes the place of what the record says
-// itself. Logging reports no error to the caller.
+// fields hold. It says when it was made, and a field never takes the place of
+// what the record says itself. Logging reports no error to the caller.
 
 import io
 import { IoError } from io
-import os
 import { Path } from path
+import time
 
 export enum LogLevel {
     Debug,
     Info,
     Warn,
-    Error,
-    Fatal
+    Error
 }
 
 export enum LogFormat {
@@ -51,9 +50,34 @@ export final class Sink implements Sendable {
     }
 }
 
+// The values of some fields, written out in one of the formats.
+type _Texts = Map<string, string>
+
+// Fields for every record of a block and of the tasks that start in it, such as
+// the number of a request. A JSON value cannot go from one task to another, so
+// each value is kept as each format writes it. The method whose name begins
+// with an underscore belongs to this module.
+export final class Fields implements Sendable {
+    private const text: _Texts
+    private const json: _Texts
+
+    // The fields of `base` come first; a name that is there already gets the
+    // new value.
+    init(fields: JSON.Object = {}, base: Fields? = null) {
+        this.text = _written(fields, base, LogFormat.Text)
+        this.json = _written(fields, base, LogFormat.JSON)
+    }
+
+    // These fields and more.
+    with(fields: JSON.Object) -> Fields { return Fields(fields, this) }
+
+    _in(form: LogFormat) -> _Texts { return form == LogFormat.JSON ? copy this.json : copy this.text }
+}
+
 export const level: ContextKey<LogLevel> = ContextKey<LogLevel>(LogLevel.Info)
 export const format: ContextKey<LogFormat> = ContextKey<LogFormat>(LogFormat.Text)
 export const sink: ContextKey<Sink> = ContextKey<Sink>(Sink.stderr())
+export const fields: ContextKey<Fields> = ContextKey<Fields>(Fields())
 
 fn _levelValue(level: LogLevel) -> i64 {
     return match (level) {
@@ -61,7 +85,6 @@ fn _levelValue(level: LogLevel) -> i64 {
         LogLevel.Info  => 1,
         LogLevel.Warn  => 2,
         LogLevel.Error => 3,
-        LogLevel.Fatal => 4,
     }
 }
 
@@ -71,7 +94,6 @@ fn _levelName(level: LogLevel) -> string {
         LogLevel.Info  => "INFO",
         LogLevel.Warn  => "WARN",
         LogLevel.Error => "ERROR",
-        LogLevel.Fatal => "FATAL",
     }
 }
 
@@ -79,22 +101,14 @@ fn _levelName(level: LogLevel) -> string {
 
 const _FIELD_PREFIX = "fields."
 
-// A record states its own level and msg. A field under one of these
+// A record states its own time, level and msg. A field under one of these
 // names is written as fields.level, and a field that would then share its name
 // gets the prefix once more, so no two names ever become the same.
 fn _fieldName(name: string) -> string {
     var base = name
     while (base.startsWith(_FIELD_PREFIX)) { base = base.slice(len(_FIELD_PREFIX), len(base)) }
-    if (base == "level" || base == "msg") { return _FIELD_PREFIX + name }
+    if (base == "time" || base == "level" || base == "msg") { return _FIELD_PREFIX + name }
     return name
-}
-
-// The fields of a context, then the ones of a call. A name occurs once and has
-// the later value.
-fn _withFields(context: JSON.Object, fields: JSON.Object) -> JSON.Object {
-    var merged = copy context
-    for (name, value in fields) { merged[name] = copy value }
-    return merged
 }
 
 // JSON has no token for a number that is not finite. A record names it with a
@@ -220,107 +234,116 @@ fn _textValue(value: JSON.Value) -> string {
 
 // ========== Records ==========
 
-fn _formatLine(logger: Logger, level: LogLevel, message: string, fields: JSON.Object) -> string {
-    const members = _withFields(logger.context, fields)
-    if (logger.format == LogFormat.JSON) {
-        var out = "{\"level\":" + _json(_levelName(level)) + ",\"msg\":" + _json(message)
-        for (name, value in members) { out += "," + _json(_fieldName(name)) + ":" + _json(value) }
+// Adds fields to the ones that come before them. A name occurs once, where it
+// came first, and has the later value.
+fn _write(out: ref _Texts, fields: JSON.Object, form: LogFormat) {
+    for (name, value in fields) { out[name] = form == LogFormat.JSON ? _json(value) : _textToken(_textValue(value)) }
+}
+
+fn _written(fields: JSON.Object, base: Fields?, form: LogFormat) -> _Texts {
+    var out: _Texts = {}
+    if (base != null) { out = base._in(form) }
+    _write(ref out, fields, form)
+    return out
+}
+
+const _DAY_MS: i64 = 86400000
+
+fn _digits(out: ref Array<u8>, number: i64, width: i64, end: i64) {
+    var unit = 1
+    for (var i = 1; i < width; i++) { unit *= 10 }
+    while (unit > 0) {
+        out.push((48 + number / unit % 10) as u8)
+        unit /= 10
+    }
+    out.push(end as u8)
+}
+
+// A time in milliseconds since 1970 in UTC, as RFC 3339 writes it. A calendar
+// that starts in March has its leap day at the end of a year.
+fn _timestamp(ms: i64) -> string {
+    const days = ms >= 0 ? ms / _DAY_MS : (ms + 1) / _DAY_MS - 1
+    const inDay = ms - days * _DAY_MS
+    const since = days + 719468
+    const era = since / 146097
+    const dayOfEra = since - era * 146097
+    const yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36524 - dayOfEra / 146096) / 365
+    const dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
+    const fromMarch = (5 * dayOfYear + 2) / 153
+    const month = fromMarch < 10 ? fromMarch + 3 : fromMarch - 9
+    var out = Array<u8>.withCapacity(24)
+    _digits(ref out, yearOfEra + era * 400 + (month <= 2 ? 1 : 0), 4, 45)
+    _digits(ref out, month, 2, 45)
+    _digits(ref out, dayOfYear - (153 * fromMarch + 2) / 5 + 1, 2, 84)
+    _digits(ref out, inDay / 3600000, 2, 58)
+    _digits(ref out, inDay / 60000 % 60, 2, 58)
+    _digits(ref out, inDay / 1000 % 60, 2, 46)
+    _digits(ref out, inDay % 1000, 3, 90)
+    return try! string.fromUtf8(out[:])
+}
+
+fn _formatLine(at: LogLevel, message: string, members: _Texts, form: LogFormat) -> string {
+    const when = _timestamp(time.now())
+    if (form == LogFormat.JSON) {
+        var out = "{\"time\":\"" + when + "\",\"level\":\"" + _levelName(at) + "\",\"msg\":" + _json(message)
+        for (name, value in members) { out += "," + _json(_fieldName(name)) + ":" + value }
         return out + "}\n"
     }
 
-    var out = _levelName(level)
+    var out = when + " " + _levelName(at)
     if (len(message) > 0) { out += " " + (_messageNeedsQuote(message) ? _quote(message) : message) }
-    for (name, value in members) {
-        out += " " + _textToken(_fieldName(name)) + "=" + _textToken(_textValue(value))
-    }
+    for (name, value in members) { out += " " + _textToken(_fieldName(name)) + "=" + value }
     return out + "\n"
 }
 
-fn _logAt(logger: Logger, level: LogLevel, message: string, fields: JSON.Object) {
-    if (_levelValue(level) < _levelValue(logger.level)) { return }
-    logger.sink.write(_formatLine(logger, level, message, fields))
+// Writes the fields in force here, then those of a logger, then those of the
+// call. Callers ask whether the record is wanted, so that one that is not costs
+// no more than the question.
+fn _emit(at: LogLevel, message: string, bound: Fields?, own: JSON.Object) {
+    const form = format.get()
+    var members = fields.get()._in(form)
+    if (bound != null) { for (name, value in bound._in(form)) { members[name] = value } }
+    _write(ref members, own, form)
+    sink.get().write(_formatLine(at, message, members, form))
 }
 
-fn _fatalAt(logger: Logger, message: string, fields: JSON.Object) {
-    _logAt(logger, LogLevel.Fatal, message, fields)
-    os.exit(1)
-}
+// States the same fields in every record. Everything else is what is in force
+// where a record is written.
+export final class Logger implements Sendable {
+    private const bound: Fields
 
-fn _currentLogger() -> Logger {
-    return Logger(level.get(), format.get(), sink.get())
-}
+    init(fields: JSON.Object = {}, base: Fields? = null) { this.bound = Fields(fields, base) }
 
-// Keeps the settings it was made with and states its fields in every record.
-export final class Logger {
-    level: LogLevel
-    format: LogFormat
-    sink: Sink
-    context: JSON.Object
-
-    init(
-        level: LogLevel = LogLevel.Info,
-        format: LogFormat = LogFormat.Text,
-        sink: Sink = Sink.stderr(),
-        context: JSON.Object = {}
-    ) {
-        this.level = level
-        this.format = format
-        this.sink = sink
-        this.context = copy context
-    }
+    // A logger with these fields and more.
+    with(fields: JSON.Object) -> Logger { return Logger(fields, this.bound) }
 
     debug(message: string, fields: JSON.Object = {}) {
-        _logAt(this, LogLevel.Debug, message, fields)
+        if (enabled(LogLevel.Debug)) { _emit(LogLevel.Debug, message, this.bound, fields) }
     }
-
     info(message: string, fields: JSON.Object = {}) {
-        _logAt(this, LogLevel.Info, message, fields)
+        if (enabled(LogLevel.Info)) { _emit(LogLevel.Info, message, this.bound, fields) }
     }
-
     warn(message: string, fields: JSON.Object = {}) {
-        _logAt(this, LogLevel.Warn, message, fields)
+        if (enabled(LogLevel.Warn)) { _emit(LogLevel.Warn, message, this.bound, fields) }
     }
-
     error(message: string, fields: JSON.Object = {}) {
-        _logAt(this, LogLevel.Error, message, fields)
-    }
-
-    fatal(message: string, fields: JSON.Object = {}) {
-        _fatalAt(this, message, fields)
-    }
-
-    child(fields: JSON.Object) -> Logger {
-        return Logger(this.level, this.format, this.sink, _withFields(this.context, fields))
+        if (enabled(LogLevel.Error)) { _emit(LogLevel.Error, message, this.bound, fields) }
     }
 }
 
 // Whether a record of this level is written here. Ask first when only the
 // record needs an expensive value.
-export fn enabled(at: LogLevel) -> bool {
-    return _levelValue(at) >= _levelValue(level.get())
-}
+export fn enabled(at: LogLevel) -> bool { return _levelValue(at) >= _levelValue(level.get()) }
 
 export fn debug(message: string, fields: JSON.Object = {}) {
-    if (enabled(LogLevel.Debug)) { _logAt(_currentLogger(), LogLevel.Debug, message, fields) }
+    if (enabled(LogLevel.Debug)) { _emit(LogLevel.Debug, message, null, fields) }
 }
-
 export fn info(message: string, fields: JSON.Object = {}) {
-    if (enabled(LogLevel.Info)) { _logAt(_currentLogger(), LogLevel.Info, message, fields) }
+    if (enabled(LogLevel.Info)) { _emit(LogLevel.Info, message, null, fields) }
 }
-
 export fn warn(message: string, fields: JSON.Object = {}) {
-    if (enabled(LogLevel.Warn)) { _logAt(_currentLogger(), LogLevel.Warn, message, fields) }
+    if (enabled(LogLevel.Warn)) { _emit(LogLevel.Warn, message, null, fields) }
 }
-
 export fn error(message: string, fields: JSON.Object = {}) {
-    if (enabled(LogLevel.Error)) { _logAt(_currentLogger(), LogLevel.Error, message, fields) }
-}
-
-export fn fatal(message: string, fields: JSON.Object = {}) {
-    _fatalAt(_currentLogger(), message, fields)
-}
-
-// A logger with the settings in force here.
-export fn child(fields: JSON.Object) -> Logger {
-    return _currentLogger().child(fields)
+    if (enabled(LogLevel.Error)) { _emit(LogLevel.Error, message, null, fields) }
 }

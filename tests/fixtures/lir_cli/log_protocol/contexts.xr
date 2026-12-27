@@ -1,5 +1,6 @@
 // The settings belong to the block that provides them and to the tasks that
 // start in it. Nothing outside sees them, and a running task keeps its own.
+import io
 import log
 import { LogFormat, LogLevel } from log
 
@@ -19,24 +20,34 @@ fn fails() throws(Stop) {
     }
 }
 
+// Prints what WORK logs, with one word for every time.
+fn printRecords(work: fn()) {
+    const file = try! io.createTempFile()
+    provide (log.sink: log.Sink.file(file)) { work() }
+    const text = try! io.readFile(file)
+    try! io.remove(file)
+    print(text.replaceAll(re"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", "TIME"))
+}
+
 fn run() {
     const (started, ready) = Channel<bool>(1)
     const (release, go_on) = Channel<bool>(1)
     log.debug("hidden by the default level")
-    provide (log.level: LogLevel.Debug, log.sink: log.Sink.stdout()) {
+    provide (log.level: LogLevel.Debug) {
         const job = go work("a", started, go_on)
         ready.recv()
-        provide (log.level: LogLevel.Fatal, log.format: LogFormat.JSON) {
-            log.error("hidden here")
-            print(log.enabled(LogLevel.Error), log.enabled(LogLevel.Fatal))
+        provide (log.level: LogLevel.Error, log.format: LogFormat.JSON) {
+            log.warn("hidden here")
+            print(log.enabled(LogLevel.Warn), log.enabled(LogLevel.Error))
             _ = release.send(true)
             await job
         }
         try { fails() } catch (e: Stop) { log.debug("the old level is back") }
-        const kept = log.child({"id": 1})
-        provide (log.level: LogLevel.Fatal) { kept.info("a logger keeps what it was made with") }
+        const bound = log.Logger({"id": 1})
+        provide (log.level: LogLevel.Error) { bound.info("hidden, since a logger follows the block") }
+        provide (log.format: LogFormat.JSON) { bound.info("and its format") }
     }
-    log.info("on the error stream again")
+    log.info("the default level again")
     print(log.enabled(LogLevel.Debug), log.enabled(LogLevel.Info))
 }
-run()
+printRecords(run)

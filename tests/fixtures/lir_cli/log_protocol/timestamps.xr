@@ -1,0 +1,8 @@
+// The calendar of a record at the ends of days, months, leap years and centuries.
+export fn probe() {
+    print(_timestamp(0), _timestamp(999), _timestamp(-1))
+    print(_timestamp(951782400000), _timestamp(951868799999), _timestamp(951868800000))
+    print(_timestamp(1709164800000), _timestamp(1735689599999), _timestamp(1735689600007))
+    print(_timestamp(4107542399000), _timestamp(4107542400000), _timestamp(253402300799999))
+    print(_timestamp(-2203891200000))
+}

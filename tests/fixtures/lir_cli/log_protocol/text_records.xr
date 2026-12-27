@@ -1,7 +1,17 @@
 // Whatever a message or a field holds, a call writes one line, and what was
 // written can be told from what was logged.
+import io
 import log
 import { LogLevel } from log
+
+// Prints what WORK logs, with one word for every time.
+fn printRecords(work: fn()) {
+    const file = try! io.createTempFile()
+    provide (log.sink: log.Sink.file(file)) { work() }
+    const text = try! io.readFile(file)
+    try! io.remove(file)
+    print(text.replaceAll(re"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", "TIME"))
+}
 
 fn write() {
     log.info("signed in", {"user": "ada", "id": 7, "admin": false, "note": null})
@@ -12,11 +22,11 @@ fn write() {
     log.error("C:\\temp says \"no\", a=b, naïve 红 \u{a0}\u{2027}\u{202a}")
     log.debug("")
     log.debug("values", {
-        "line": "x\nFATAL y", "blank": "a b", "quote": "say \"hi\"", "equals": "a=b", "path": "C:\\temp",
+        "line": "x\nERROR y", "blank": "a b", "quote": "say \"hi\"", "equals": "a=b", "path": "C:\\temp",
         "both": "C:\\temp dir", "tab": "\t", "escape": "\u{1b}[0m", "next": "a\u{85}b", "wide": "红", "empty": "",
     })
-    log.debug("names", {"a b": 1, "x\nFATAL y": 2, "k=v": 3, "q\"": 4, "红": 5})
-    const loud = log.child({"request\nid": "7\n8"})
-    loud.info("from a child", {"ok": true})
+    log.debug("names", {"a b": 1, "x\nERROR y": 2, "k=v": 3, "q\"": 4, "红": 5})
+    const loud = log.Logger({"request\nid": "7\n8"})
+    loud.info("from a logger", {"ok": true})
 }
-provide (log.level: LogLevel.Debug) { write() }
+provide (log.level: LogLevel.Debug) { printRecords(write) }

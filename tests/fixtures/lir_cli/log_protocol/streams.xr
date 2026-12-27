@@ -1,0 +1,6 @@
+// Records go to the error stream unless a block names another place.
+export fn probe() {
+    info("on the error stream", {"id": 1})
+    provide (sink: Sink.stdout()) { warn("on the output stream") }
+    error("on the error stream again")
+}
