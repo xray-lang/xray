@@ -332,7 +332,9 @@ find() {
         fake = SimpleNamespace(main=lambda args: observed.append(args) or 1)
         def report(commit):
             return json.dumps(dict(compiler=dict(identity=dict(commit=commit)))).encode()
-        size = SimpleNamespace(load=lambda folder: folder, compare=lambda a, b, records: ({}, []))
+        loaded = []
+        size = SimpleNamespace(load=lambda folder, earlier=False: loaded.append((folder.parent.name, earlier)),
+                               compare=lambda a, b, records: ({}, []))
         for pair in ((HEAD, BASE), (BASE, HEAD)):
             receipts = [report(commit) for commit in pair for _ in range(2)]
             with patch.dict(sys.modules, acceptance_corpus=fake, acceptance_reviews=REVIEWS,
@@ -347,12 +349,14 @@ find() {
                 self.assertEqual(error.exception.code, 1)
                 self.assertEqual(observed, [["check", "--baseline", str(Path("/evidence/baseline/report")),
                                              "--candidate", str(Path("/evidence/candidate/report"))]])
+                self.assertEqual(loaded, [("baseline", True), ("candidate", False)])
 
 
     def test_generated_c_must_use_the_same_binary_and_pass_its_own_gate(self):
         body, = snippets(JOBS["compare"]["steps"][-1]["run"])
         fake = SimpleNamespace(main=lambda args: 0)
-        size = SimpleNamespace(load=lambda folder: folder, compare=lambda a, b, records: ({}, ["function doubled"]))
+        size = SimpleNamespace(load=lambda folder, earlier=False: folder,
+                               compare=lambda a, b, records: ({}, ["function doubled"]))
         for swapped in (True, False):
             receipts = [json.dumps(dict(compiler=dict(identity=dict(commit=commit), sha256=digest))).encode()
                         for commit in (BASE, HEAD) for digest in ("one", "two" if swapped else "one")]

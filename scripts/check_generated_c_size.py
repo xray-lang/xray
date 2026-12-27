@@ -391,12 +391,13 @@ def emission_command(source: dict, row: dict, checkout: Path | None) -> tuple[st
     return args[0], output
 
 
-def verified_summary(directory: Path, compiler: dict, core: dict, programs: list[dict], rows: list[dict]) -> dict:
+def verified_summary(directory: Path, compiler: dict, core: dict, programs: list[dict], rows: list[dict],
+                     *, earlier=False) -> dict:
     from acceptance_corpus import load as load_acceptance
 
     # Both measurements must agree on the checkout and compiler even if all inputs succeed.
     folder = directory.parent / "report"
-    report, groups = load_acceptance(folder)
+    report, groups = load_acceptance(folder, earlier=earlier)
     require(report["compiler"] == compiler and json.loads((folder / "inputs.json").read_bytes())["core"] == core,
             "different acceptance compiler or core inputs")
     peers = {r["id"]: r for r in groups["core"]}
@@ -485,7 +486,9 @@ def measure(root: Path, binary: Path, output: Path, jobs: int) -> dict:
             rows.append(row)
             if len(rows) % 100 == 0:
                 print(f"generated C: {len(rows)}/{len(programs)}", flush=True)
-    summary = verified_summary(output, compiler, core, programs, rows)
+    # These tools also measure the baseline, which may hold earlier versions of the programs.
+    earlier = core["head"] != inputs._git(ROOT, "rev-parse", "HEAD").strip()
+    summary = verified_summary(output, compiler, core, programs, rows, earlier=earlier)
     require(product(root, binary) == compiler and inputs.discover(root)["core"] == core,
             "compiler or input changed while measuring")
     report = dict(schema=1, compiler=compiler, summary=summary,
@@ -494,7 +497,8 @@ def measure(root: Path, binary: Path, output: Path, jobs: int) -> dict:
     return summary
 
 
-def load(directory: Path) -> tuple[dict, list[dict], list[dict]]:
+def load(directory: Path, *, earlier=False) -> tuple[dict, list[dict], list[dict]]:
+    """With `earlier` the programs with their own rules may be those of before their last change."""
     from acceptance_corpus import sha256 as file_hash, validate_product
 
     report = json.loads((directory / "report.json").read_bytes())
@@ -506,7 +510,7 @@ def load(directory: Path) -> tuple[dict, list[dict], list[dict]]:
     programs = units(core)
     with observations.open("rb") as stream:
         rows = [json.loads(line) for line in stream]
-    summary = verified_summary(directory, report["compiler"], core, programs, rows)
+    summary = verified_summary(directory, report["compiler"], core, programs, rows, earlier=earlier)
     require(report["summary"] == summary, "C size summary mismatch")
     # Only use launch identities reconstructed from the validated command logs.
     for row in rows:
@@ -715,7 +719,7 @@ def main(argv=None) -> int:
                               args.output.resolve(), args.jobs)
             failures = []
         else:
-            summary, failures = compare(load(args.baseline), load(args.candidate), reviews.load())
+            summary, failures = compare(load(args.baseline, earlier=True), load(args.candidate), reviews.load())
         print(json.dumps(summary, sort_keys=True))
         for error in failures:
             print(error, file=sys.stderr)

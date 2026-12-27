@@ -268,7 +268,8 @@ jobs:
               args.extend(["--" + scope, str(directory)])
               sizes.append(generated)
           status = corpus.main(args)
-          summary, failures = emitted.compare(*(emitted.load(folder) for folder in sizes), reviews.load())
+          summary, failures = emitted.compare(
+              emitted.load(sizes[0], earlier=True), emitted.load(sizes[1]), reviews.load())
           print(json.dumps(summary, sort_keys=True))
           for error in failures:
               print(error, file=sys.stderr)

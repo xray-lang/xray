@@ -401,7 +401,7 @@ class Evidence(unittest.TestCase):
                 peer["check"].update(status="pass", exit_code=0, stderr_base64="", first_diagnostic="",
                                      **streams(b"", b""))
             size.refusals.verify_program(peer, CHECKOUT, BINARY)
-            loaded = SimpleNamespace(load=lambda _: (report, {"core": self.programs + [peer]}))
+            loaded = SimpleNamespace(load=lambda _, earlier: (report, {"core": self.programs + [peer]}))
             with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, acceptance_corpus=loaded):
                 directory = Path(temp) / "generated-c"
                 folder = Path(temp) / "report"
@@ -641,7 +641,7 @@ class Evidence(unittest.TestCase):
         cases = self.rows + [row]
         report = {"compiler": CLI, "scopes": {"core": {"root": str(CHECKOUT)}},
                   "smoke_evidence": {"binary": str(BINARY)}}
-        fake = SimpleNamespace(load=lambda _: (report, {"core": self.programs + [peer]}))
+        fake = SimpleNamespace(load=lambda _, earlier: (report, {"core": self.programs + [peer]}))
         with tempfile.TemporaryDirectory() as work, patch.dict(sys.modules, acceptance_corpus=fake):
             directory = Path(work) / "generated-c"
             folder = Path(work) / "report"
@@ -649,6 +649,12 @@ class Evidence(unittest.TestCase):
             (folder / "inputs.json").write_text(json.dumps({"core": core}), encoding="utf-8")
             summary = size.verified_summary(directory, CLI, core, programs, cases)
             self.assertEqual(summary["core"]["post_check_failures"], 1)
+            for earlier in (False, True):
+                asked = []
+                with patch.object(fake, "load", lambda _, earlier: asked.append(earlier) or (
+                        report, {"core": self.programs + [peer]})):
+                    size.verified_summary(directory, CLI, core, programs, cases, earlier=earlier)
+                self.assertEqual(asked, [earlier])
             for compiler, inventory in (({}, core), (CLI, {})):
                 with self.assertRaisesRegex(ValueError, "different acceptance"):
                     size.verified_summary(directory, compiler, inventory, programs, cases)
@@ -670,7 +676,7 @@ class Evidence(unittest.TestCase):
             folder.mkdir()
             directory = folder.parent / "generated-c"
 
-            def load(path):
+            def load(path, earlier):
                 self.assertEqual(path, folder)
                 return report, {"core": programs[:2] + ([peer] if len(programs) == 3 else [])}
 
@@ -778,8 +784,11 @@ class Evidence(unittest.TestCase):
             command[-1].write_bytes(C)
             return success(command[-1])
 
-        def load(folder):
+        asked = []
+
+        def load(folder, earlier):
             self.assertEqual(folder, report)
+            asked.append(earlier)
             return ({"compiler": {"identity": CLI}, "scopes": {"core": {"root": str(root)}},
                      "smoke_evidence": {"binary": str(binary)}}, {"core": self.programs})
 
@@ -788,13 +797,18 @@ class Evidence(unittest.TestCase):
             load=load,
             product=lambda root, binary: {"identity": CLI},
             validate_product=lambda compiler, head: self.assertEqual(head, "revision"),
-            inputs=SimpleNamespace(discover=lambda root: {"core": core}),
+            inputs=SimpleNamespace(discover=lambda root: {"core": core}, _git=lambda root, *args: tools + "\n"),
             encoded=lambda item: (json.dumps(item) + "\n").encode(),
             sha256=lambda path: sha256(path.read_bytes()).hexdigest())
         with patch.dict(sys.modules, acceptance_runner=runner, acceptance_corpus=corpus):
             with self.assertRaisesRegex(ValueError, "workers"):
                 size.measure(root, binary, output, 42)
+            # The tools of a later revision measure the programs of this one.
+            tools = "later"
+            size.measure(root, binary, root / "baseline", 2)
+            tools = "revision"
             summary = size.measure(root, binary, output, 2)
+            self.assertEqual(asked, [True, False])
             self.assertEqual(summary["stdlib"]["generated"], 1)
             self.assertEqual(summary["core"]["bytes"], 2 * len(C))
             evidence = size.load(output)
