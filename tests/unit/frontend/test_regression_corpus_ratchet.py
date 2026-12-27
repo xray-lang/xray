@@ -203,6 +203,24 @@ class RegressionCorpusRatchet(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 gate.collect({"schema": 1, "files": [invalid]}, corpus=self.corpus)
 
+    def test_an_interrupted_plan_cannot_resume_after_an_unstarted_test(self):
+        cases = [{"name": "active", "status": "failed"}, {"name": "later", "status": "not_run"},
+                 {"name": "ignored", "status": "skipped"}, {"name": "stable", "status": "passed"}]
+        entry = self.entry("case.xr", cases)
+        entry.update(passed=1, failed=1, skipped=1, timeouts=0, errors=0, notRun=1)
+        status, output = self.invoke([entry], update=False)
+        self.assertEqual(status, 1)
+        self.assertIn("invalid report", output)
+        cases.insert(0, cases.pop())
+        self.assertEqual(self.invoke([entry], update=False)[0], 0)
+
+    def test_file_errors_are_bounded_by_teardown_and_process_exit(self):
+        entry = self.entry("case.xr", [{"name": "stable", "status": "passed"}], "teardown failed")
+        for errors in (1, 2, 3, 9999):
+            with self.subTest(errors=errors):
+                status, output = self.invoke([dict(entry, errors=errors)], update=False)
+                self.assertEqual(status, int(errors > 2), output)
+
     def test_report_cannot_replace_either_baseline(self):
         lost = self.corpus / gate.LOST
         lost.write_bytes(b"# no lost tests\n")

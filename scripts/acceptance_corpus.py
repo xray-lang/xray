@@ -420,6 +420,7 @@ def load(directory: Path, *, earlier=False) -> tuple[dict, dict]:
                     "regression summary mismatch")
         groups[group] = rows
     report["recorded_tests"] = core["regression_baseline"]
+    report["lost_tests"] = core["regression_lost"]
     return report, groups
 
 
@@ -542,11 +543,16 @@ def check(baseline: Path, candidate: Path, records: dict[str, dict] | None = Non
     removed = {case for change in changes if change["change"] == "removed" and change["id"] in accepted
                for case in change["before"]["smoke_ids"]}
     failures = compare_smoke(prior, actual, accepted, removed)
-    for name in sorted(set(prior["recorded_tests"]) - set(actual["recorded_tests"])):
-        file, _, test = ("tests/regression/" + name).partition("::")
-        # A reviewed file may drop a test, but not keep one that stopped passing.
-        if file not in accepted or test in tests.get(file, {}):
-            failures.append(f"regression: {name}: removed from pass baseline")
+    for name in sorted(actual["lost_tests"].keys() - prior["lost_tests"].keys()):
+        failures.append(f"regression: {name}: added to lost list")
+    passing = set(actual["recorded_tests"])
+    for label, missing in (("pass baseline", set(prior["recorded_tests"]) - passing),
+                           ("lost list", prior["lost_tests"].keys() - actual["lost_tests"].keys() - passing)):
+        for name in sorted(missing):
+            file, _, test = ("tests/regression/" + name).partition("::")
+            # A reviewed file may retire a test with its source.
+            if file not in accepted or test in tests.get(file, {}):
+                failures.append(f"regression: {name}: removed from {label}")
     for field in ("missing", "unrecorded", "stale", "unverified"):
         for name in sorted(set(actual["regression"][field]) - set(prior["regression"][field])):
             failures.append(f"regression: {name}: newly {field}")

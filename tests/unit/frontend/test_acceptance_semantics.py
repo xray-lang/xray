@@ -123,7 +123,8 @@ def validate(row):
 def comparison(left, right, records=None):
     def load(rows):
         report = dict(compiler=dict(identity=dict(target=TARGET, buildProfile="Release")),
-                      recorded_tests=[], regression=dict(missing=[], unrecorded=[], stale=[], unverified=[], gate=0),
+                      recorded_tests=[], lost_tests={},
+                      regression=dict(missing=[], unrecorded=[], stale=[], unverified=[], gate=0),
                       scopes=dict(core=dict(summary=runner.summarize(rows))))
         return report, {"core": rows}
 

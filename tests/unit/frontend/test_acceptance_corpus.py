@@ -594,6 +594,20 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(any("core: check fell from" in e for e in errors), broken)
                 self.assertEqual(bool(errors), broken)
 
+    def test_lost_tests_cannot_be_added_or_silently_forgotten(self):
+        report, rows = gate.load(self.baseline)
+        name = "case.xr::blocked"
+        lost = dict(report, lost_tests={name: "unsupported"})
+        recovered = dict(report, recorded_tests=report["recorded_tests"] + [name])
+        for prior, actual, reason in ((report, lost, "added to lost list"),
+                                      (lost, report, "removed from lost list"),
+                                      (lost, recovered, None)):
+            with (self.subTest(reason=reason), patch.object(gate, "verify_refusal_origins"),
+                  patch.object(gate, "load", side_effect=[(prior, rows), (actual, rows)]),
+                  redirect_stdout(StringIO())):
+                errors = gate.check(self.baseline, self.candidate)
+                self.assertEqual(errors, [f"regression: {name}: {reason}"] if reason else [])
+
     def test_reviewed_file_may_retire_a_recorded_test_with_its_source(self):
         name = min(self.inventory["core"]["regression_baseline"])
         file, _, test = ("tests/regression/" + name).partition("::")

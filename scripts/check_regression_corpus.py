@@ -66,7 +66,8 @@ def validate_cases(file: dict, key: str, status: str | None = None) -> Counter[s
     if not isinstance(cases, list):
         raise ValueError(f"{key} invalid test cases")
     names = [case["name"] for case in cases]
-    counts = Counter(case["status"] for case in cases)
+    statuses = [case["status"] for case in cases]
+    counts = Counter(statuses)
     error = file.get("error")
     if ("error" in file and (not isinstance(error, str) or not error.strip())
             or not all(isinstance(name, str) and name for name in names)
@@ -85,16 +86,22 @@ def validate_cases(file: dict, key: str, status: str | None = None) -> Counter[s
                 "notRun": counts["not_run"]}
     interrupted = counts["not_run"] or "notRun" in file
     for field, value in expected.items():
-        # A before_all failure explains the errors already charged to its
-        # cases. A later teardown or process exit can add a separate error.
+        # A failed before_all charges every selected case. Teardown and
+        # process shutdown can each add at most one file error.
         if field == "errors" and error and not interrupted and type(file.get(field)) is int:
-            if file[field] >= max(1, counts["error"]):
+            before_all = counts["error"] and counts["error"] + counts["skipped"] == len(cases)
+            if (0 if before_all else 1) <= file[field] - counts["error"] <= 2:
                 continue
         if (interrupted or field in file) and (type(file.get(field)) is not int or file[field] != value):
             raise ValueError(f"{key} inconsistent test counts: {field}")
     failed = bool(error or counts["failed"] or counts["error"] or counts["timeout"])
-    if counts["not_run"] and not failed:
-        raise ValueError(f"{key} unexplained unstarted tests")
+    if counts["not_run"]:
+        if not failed:
+            raise ValueError(f"{key} unexplained unstarted tests")
+        # Skips are known before execution. No test can start after the
+        # process exited and left the rest of the plan unstarted.
+        if set(statuses[statuses.index("not_run"):]) - {"not_run", "skipped"}:
+            raise ValueError(f"{key} executed test after an unstarted test")
     # The CLI can also exit unsuccessfully when no test executed.
     if (status == "pass" and failed) or (status == "failure" and counts["passed"] and not failed):
         raise ValueError(f"{key} exit contradicts test report")
