@@ -9,6 +9,22 @@
  * KEY CONCEPT:
  *   Compaction remaps all consumers before the artifact is published.
  */
+/* Every row that holds a type is renumbered here, and a type that is left out
+ * names another one afterwards. A new field stops the build at this place: add
+ * the field to the function named here when it holds a type, then the size. */
+#if UINTPTR_MAX == UINT64_MAX
+#define LOWERED_TYPES_OF(row, bytes, place) _Static_assert(sizeof(row) == (bytes), "renumber the types of a new field in " place)
+LOWERED_TYPES_OF(XrXirTypeNode, 72, "lower_type_node");
+LOWERED_TYPES_OF(XrXirFunction, 112, "lower_type_uses");
+LOWERED_TYPES_OF(XrXirInstruction, 40, "lower_type_uses");
+LOWERED_TYPES_OF(XrXirDeclarations, 168, "lower_type_uses");
+LOWERED_TYPES_OF(XrXirFunctionIdentity, 48, "lower_type_uses");
+LOWERED_TYPES_OF(XrXirSlot, 12, "lower_type_uses");
+LOWERED_TYPES_OF(XrXirHashableWitness, 12, "lower_type_uses");
+LOWERED_TYPES_OF(XrXirOrigin, 40, "lower_provenance");
+LOWERED_TYPES_OF(XrXirEffectArgument, 8, "lower_provenance");
+#undef LOWERED_TYPES_OF
+#endif
 static bool lower_type_id(XrXirType *type, const uint32_t *map, uint32_t count) {
     uint32_t id = (uint32_t) *type;
     if (id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT) return false;
@@ -106,6 +122,10 @@ static XrXirStatus lower_type_uses(XrXirModule *module, const uint32_t *map, uin
         XrXirSlot *slots = (XrXirSlot *) module->declarations->slots;
         for (uint32_t s = 0; s < module->declarations->slot_count; ++s)
             if (!lower_type_id(&slots[s].type, map, count)) return XR_XIR_BAD_TYPE;
+        /* The map keeps the order of the types, so the rows stay sorted. */
+        XrXirHashableWitness *witnesses = (XrXirHashableWitness *) module->declarations->hashable_witnesses;
+        for (uint32_t w = 0; w < module->declarations->hashable_witness_count; ++w)
+            if (!lower_type_id(&witnesses[w].nominal_type, map, count)) return XR_XIR_BAD_TYPE;
     }
     return lower_provenance(module, map, count, budget, control);
 }

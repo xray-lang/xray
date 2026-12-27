@@ -266,7 +266,11 @@ XrXirStatus xir_hashable_witnesses_verify(const XrXirCompileContext *work,
     for(uint32_t i=0;i<d->hashable_witness_count;++i) {
         const XrXirHashableWitness *r=&d->hashable_witnesses[i];
         const XrXirTypeNode *n=hashable_node(module->types,r->nominal_type);
-        XirMetadataProofContext context={&domain,{XR_XIR_CONTEXT_NOMINAL,n->nominal.declaration,0}};
+        /* Lowering leaves only the identities of the declared types, and every
+         * type is concrete then, so no declaration has binders to prove from. */
+        const bool declared=module->types->nominals->declarations!=NULL;
+        XirMetadataProofContext context={&domain,{declared?XR_XIR_CONTEXT_NOMINAL:XR_XIR_CONTEXT_CLOSED,
+            declared?n->nominal.declaration:0,0}};
         s=xir_hashable_witness_read(work,&context,r->nominal_type,NULL,control);
         if(s==XR_XIR_OK)s=xr_xir_compile_method_signature_verify(work,module,r->equals_function);
         if(s==XR_XIR_OK)s=xr_xir_compile_method_signature_verify(work,module,r->hash_function);
