@@ -1,0 +1,29 @@
+// One holder at a time, also while a waiter is cancelled.
+import sync
+const cv = sync.Condvar()
+const inside = Atomic<i64>(0)
+const broken = Atomic<i64>(0)
+fn idle() {
+    cv.lock()
+    defer { cv.unlock() }
+    while (true) { cv.wait() }
+}
+fn work(n: i64) {
+    for (var i = 0; i < n; i++) {
+        cv.lock()
+        if (inside.fetchAdd(1) != 0) { broken.fetchAdd(1) }
+        Task.yieldNow()
+        inside.fetchSub(1)
+        cv.unlock()
+        Task.yieldNow()
+    }
+}
+var waiter = go idle()
+const a = go work(20)
+const b = go work(20)
+Task.yieldNow()
+waiter.cancel()
+_ = waiter.awaitResult()
+await a
+await b
+print(broken.load())
