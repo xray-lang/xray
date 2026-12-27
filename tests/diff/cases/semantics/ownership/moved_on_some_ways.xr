@@ -1,0 +1,46 @@
+// A generic function may move a parameter on some of its ways only, whatever
+// the type argument is.
+struct Point {
+    x: i64
+    y: f64
+}
+
+fn grow<T: Copyable>(items: ref Array<T>?, item: move T) {
+    if (items != null) {
+        items!.push(move item)
+    }
+}
+
+fn place<T: Copyable>(way: i64, item: move T) -> Array<T> {
+    var all: Array<T> = []
+    if (way == 0) {
+        all.push(move item)
+    } else if (way == 1) {
+        const kept = move item
+        all.push(copy kept)
+        all.push(move kept)
+    }
+    for (_ in 0..way) {
+        all.push(copy all[0])
+    }
+    return all
+}
+
+var numbers: Array<i64>? = [1]
+grow(ref numbers, 2)
+print(numbers)
+var flags: Array<bool>? = null
+grow(ref flags, true)
+print(flags)
+var words: Array<string>? = ["a"]
+grow(ref words, "b" + "c")
+print(words)
+var points: Array<Point>? = []
+grow(ref points, Point{x: 1, y: 2.5})
+print(points![0].x, points![0].y)
+var rows: Array<Array<i64>>? = []
+grow(ref rows, [1, 2])
+print(rows)
+for (way in 0..2) {
+    print(place(way, 5), place(way, 1.5), place(way, "s" + "t"), place(way, [way]))
+}

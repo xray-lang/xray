@@ -4884,10 +4884,13 @@ static bool lower_body_instruction(LowerFunction *f, uint32_t b, uint32_t *at) {
                 lower_error(c, XR_LIR_VERIFY_ERROR, "Cell read has no SSA state");
                 return false;
             }
+            const bool managed = lower_managed_type(c, f->cell_types[cell]);
             if (lower_read_takes(f, b, i)) {
+                /* A number stays where it was: the binding owns nothing that
+                 * an edge behind it would have to tell apart. */
                 f->values[result] = f->current[cell];
-                f->current[cell] = (XrLirValue){0};
-            } else if (lower_managed_type(f->owner, f->cell_types[cell])) {
+                if (managed) f->current[cell] = (XrLirValue){0};
+            } else if (managed) {
                 if (!lower_array_display_read(f, b, i, cell, result)) return false;
             } else f->values[result] = f->current[cell];
         } else {
