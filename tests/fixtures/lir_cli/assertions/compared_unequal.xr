@@ -1,0 +1,6 @@
+fn changed(a: i64) -> i64 {
+    defer { print("unreachable") }
+    assert(a != a * 1, "changed") // fault
+    return a
+}
+print(changed(3))

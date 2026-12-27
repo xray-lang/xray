@@ -1,0 +1,6 @@
+fn below(a: i64) -> i64 {
+    defer { print("unreachable") }
+    assert(a < 3, "below three") // fault
+    return a
+}
+print(below(3))

@@ -1,0 +1,10 @@
+// The message can stand before the condition. Both are read in that order.
+fn condition(holds: bool) -> bool { print("condition"); return holds }
+fn message() -> string { print("message"); return "made" }
+fn ordered(n: i64) {
+    assert(msg: message(), cond: condition(n == 3))
+    assert(msg: "literal", cond: n == 3)
+    assert(cond: n == 3, msg: "in order")
+    assert(msg: "first", cond: n > 3) // fault
+}
+ordered(3)

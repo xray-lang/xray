@@ -1,0 +1,8 @@
+fn kept(n: i64) -> string {
+    const message = "kept"
+    const same = n == 3
+    assert(n > 0, message)
+    assert(same, message) // fault
+    return same ? message : "other"
+}
+print(kept(4))

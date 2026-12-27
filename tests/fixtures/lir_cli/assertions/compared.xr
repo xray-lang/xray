@@ -1,0 +1,78 @@
+// Every form that an assertion can take, each of them true.
+fn integers(a: i64, b: i64, u: u64, v: u64) -> i64 {
+    assert(a == b)
+    assert(a != b + 1, "different")
+    assert(a != 7)
+    assert(7 != a)
+    assert(a < b + 1)
+    assert(a <= b)
+    assert(b + 1 > a)
+    assert(5 > a)
+    assert(3 >= a)
+    assert(u < v)
+    assert(v > 0)
+    return a
+}
+fn floats(x: f64, y: f64, z: f32) -> f64 {
+    assert(x < y)
+    assert(x != y, "float")
+    assert(z == 1.5 as f32)
+    return x + y
+}
+// The message and the condition are used again after the assertion.
+fn reused(holds: bool, n: i64) -> string {
+    const message = "kept"
+    assert(holds, message)
+    const same = n == 3
+    assert(same, message)
+    assert(same)
+    return same ? message : "other"
+}
+fn made(holds: bool, n: i64) {
+    assert(holds, "n is ${n}")
+    assert(n > 0 && holds, "both")
+    assert(!(n == 4) || !holds, "either")
+}
+// More values than there are registers.
+fn many(a: i64) -> i64 {
+    const b = a + 1
+    const c = b * 3
+    const d = c ^ a
+    const e = d + b
+    const f = e * c
+    const g = f - d
+    const h = g ^ e
+    const i = h + f
+    const j = i * g
+    const k = j ^ h
+    const l = k + i
+    const m = l ^ j
+    const n = m + k
+    const o = n ^ l
+    const p = o + m
+    const q = p ^ n
+    const r = q + o
+    assert(a != b, "spilled")
+    assert(p != q + 1)
+    return a + b + c + d + e + f + g + h + i + j + k + l + m + n + o + p + q + r
+}
+fn worker(n: i64) {
+    for (i in 0..n) {
+        assert(i < n, "in a task")
+        Task.yieldNow()
+        assert(i >= 0)
+    }
+}
+scope {
+    go worker(3)
+    go worker(4)
+}
+print(integers(3, 3, 1, 2), floats(1.0, 2.5, 1.5), reused(true, 3), many(5))
+made(true, 5)
+const check = assert
+check(true, "value")
+const names: Map<string, i64> = {"a": 1}
+for (i in 0..3) {
+    assert(names["a"] == 1, "a")
+    assert(len(names) == 1)
+}

@@ -1,0 +1,8 @@
+fn worker(n: i64) {
+    for (i in 0..n) {
+        Task.yieldNow()
+        assert(i != 2, "second") // fault
+    }
+}
+scope { go worker(3) }
+print("unreachable")

@@ -185,6 +185,9 @@ typedef struct {
     XrLirLoopReads loop_reads;
     uint32_t memo_base;
     size_t memo_open;
+    /* One past the position of the jump over an assertion that holds, from its
+     * test until the end of the assertion. Otherwise zero. */
+    size_t assertion_jump;
 } RbcLirCompiler;
 
 static XrRbcCompileStatus rbc_lir_error(XrRbcCompileDiagnostic *d,
@@ -2206,6 +2209,56 @@ static bool rbc_lir_memo_close(RbcLirCompiler *c) {
     c->code[at] = word | (uint32_t)span << 24;
     return rbc_lir_emit(c, XR_RBC_MAP_MEMO_KEEP, flag, result, 0, 0);
 }
+static bool rbc_lir_asserts(const RbcLirCompiler *c, const XrLirInstructionView *i) {
+    XrLirFunctionView target;
+    return i->op == XR_LIR_ASSERT_CONDITION || (i->op == XR_LIR_CALL &&
+        xr_lir_function_view(c->input, (XrLirFunction){c->input, i->callee}, &target) == XR_LIR_OK &&
+        target.kind == XR_LIR_FUNCTION_EXTERNAL && target.extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION);
+}
+/* Whether the assertion that alone reads a literal message comes right after
+ * it. The release of the message shows that nothing reads it later. */
+static bool rbc_lir_assertion_message(const RbcLirCompiler *c, XrLirBlock block, uint32_t n, const XrLirBlockView *bv,
+    const XrLirInstructionView *literal, XrLirInstructionView *assertion) {
+    XrLirInstructionView release;
+    return literal->op == XR_LIR_STRING_LITERAL && c->homes && literal->result <= c->homes->value_count &&
+        c->homes->values[literal->result].literal_borrow && n + 2 < bv->instruction_count &&
+        xr_lir_instruction_view(c->input, block, n + 1, assertion) == XR_LIR_OK && rbc_lir_asserts(c, assertion) &&
+        assertion->operands[1] == literal->result &&
+        xr_lir_instruction_view(c->input, block, n + 2, &release) == XR_LIR_OK &&
+        release.op == XR_LIR_STRING_DROP && release.operands[0] == literal->result;
+}
+/* An assertion that holds costs one test, as an `if` does. A jump leads past
+ * the words that take its message and check it again to report it. The test
+ * stands where the first of these starts: the comparison that only the
+ * assertion reads, its literal message, or the assertion itself. */
+static bool rbc_lir_assertion_open(RbcLirCompiler *c, XrLirBlock block, uint32_t n, const XrLirBlockView *bv,
+    const XrLirInstructionView *i, bool *tested) {
+    *tested = false;
+    if (c->assertion_jump || !c->typed_values) return true;
+    XrLirInstructionView first = *i, assertion;
+    bool comparison = i->op == XR_LIR_ICMP && c->output.uses[i->result] == 1 && n + 1 < bv->instruction_count;
+    if (comparison && xr_lir_instruction_view(c->input, block, ++n, &first) != XR_LIR_OK) return true;
+    if (rbc_lir_asserts(c, &first)) assertion = first;
+    else if (!rbc_lir_assertion_message(c, block, n, bv, &first, &assertion)) return true;
+    if (comparison && assertion.operands[0] != i->result) return true;
+    uint32_t condition = c->slots[assertion.operands[0]], immediate = comparison ? rbc_lir_immediate_operand(c, i) : 0;
+    for (uint32_t a = 0; comparison && a < 2; ++a)
+        if (a != immediate && c->slots[i->operands[a]] == UINT32_MAX) return true;
+    if (condition == UINT32_MAX) return true;
+    if (comparison ? !rbc_lir_predicate(c, i) : !rbc_lir_emit(c, XR_RBC_EQI, condition, 0, 0, 1)) return false;
+    if (comparison && i->predicate == XR_LIR_NE && !rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 1)) return false;
+    c->assertion_jump = c->code_count + 1;
+    *tested = comparison;
+    return rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0) &&
+        (!comparison || rbc_lir_emit(c, XR_RBC_LOADI, condition, 0, 0, 0));
+}
+/* The words of the assertion end here. A later word always follows them. */
+static bool rbc_lir_assertion_close(RbcLirCompiler *c) {
+    size_t jump = c->assertion_jump - 1;
+    c->assertion_jump = 0;
+    return xr_rbc_jump(&c->code[jump], jump, c->code_count, c->code_count + 1) ||
+        rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "assertion exceeds jump encoding");
+}
 /* How the environment of this function gives it capture P. */
 static bool rbc_lir_capture_kind(RbcLirCompiler *c, uint32_t p, XrRbcCallableValue *out) {
     XrLirType type = c->view.parameter_types[p];
@@ -2317,8 +2370,12 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
                         return false;
                 }
             }
+            bool tested = false;
+            if (!rbc_lir_assertion_open(c, block, n, &bv, &i, &tested)) return false;
+            if (tested) continue;
             if (!rbc_lir_memo_open(c, block, n, &bv, &i, &close) ||
                 !rbc_lir_spilled_instruction(c, &i) ||
+                (c->assertion_jump && rbc_lir_asserts(c, &i) && !rbc_lir_assertion_close(c)) ||
                 /* Some operations span several words or a parked call. Only
                  * normal completion passes this point. A cancellation takes
                  * and clears the mark directly in rbc_fail_resume. */

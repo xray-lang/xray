@@ -1,0 +1,54 @@
+// A true assertion over every kind of condition leaves its values as they are.
+enum Kind { One, Two }
+struct Point { x: i64; on: bool }
+class Counter { count: i64 = 1; on: bool = true }
+fn conditions(n: i64, x: f64, b: bool, u: u8, s: string, o: i64?, k: Kind, p: Point, c: Counter, a: Array<i64>, r: rune) -> i64 {
+    var total = 0
+    for (i in 0..n) {
+        assert(b)
+        assert(!b == false)
+        assert(u == 7, "byte")
+        assert(u < (200 as u8))
+        assert(x > 0.5, "float")
+        assert(!(x != x), "number")
+        assert(s == "s", "text")
+        assert(s != "t")
+        assert(o != null, "optional")
+        assert(o == 5)
+        assert(k == Kind.One, "enum")
+        assert(k != Kind.Two)
+        assert(p.on, "field")
+        assert(p.x == 3)
+        assert(c.on, "object")
+        assert(c.count == 1, "count")
+        assert(a[i % 3] >= 0, "element")
+        assert(len(a) == 3)
+        assert(a == [0, 1, 2], "array")
+        assert(r == 'x', "rune")
+        assert(i < n ? true : false, "either")
+        assert(b && i >= 0 && x < 9.0, "all")
+        assert(i == 0 || b, "any")
+        assert(total == total + 0, "same")
+        total += i
+        assert(total >= i, "total")
+    }
+    return total
+}
+// The words between two assertions, a way out of the loop and a cleanup.
+fn cleaned(n: i64) -> i64 {
+    const words: Array<string> = ["a", "b${n}"]
+    defer { print("cleanup ${words[1]}") }
+    for (i in 0..n) {
+        const text = "x${i}"
+        assert(len(text) == 2, "length")
+        assert(text != words[0], "text")
+        if (i == 2) { continue }
+        assert(i != 5, "five")
+    }
+    return len(words)
+}
+const big = 9223372036854775807
+const none = 0.0 / 0.0
+assert(big + 1 < 0, "wraps")
+assert(none != none, "not a number")
+print(conditions(5, 1.0, true, 7, "s", 5, Kind.One, Point{x: 3, on: true}, Counter(), [0, 1, 2], 'x'), cleaned(4))

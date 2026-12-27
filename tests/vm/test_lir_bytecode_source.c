@@ -1397,6 +1397,56 @@ static uint32_t replica_back_edge(const XrRbcModule *module, XrRbcOp marker) {
     return xr_rbc_word_replica(module->functions[f].code[loop.last]);
 }
 
+/* An assertion that holds runs a test and a jump. The words that take its
+ * message and report it are all between that jump and its target. */
+static void held_assertions(void) {
+    XrRbcProgram *program = callable_lowered(lower(
+        "fn checked(n: i64) -> i64 {\n"
+        "    var total = 0\n"
+        "    var small = true\n"
+        "    for (i in 0..n) {\n"
+        "        assert(i < n)\n"
+        "        assert(total != -1, \"total\")\n"
+        "        assert(small, \"small\")\n"
+        "        assert(3 <= n, \"three\")\n"
+        "        total = total + i\n"
+        "        small = total < 1000\n"
+        "    }\n"
+        "    return total\n"
+        "}\n"
+        "assert(checked(4) == 6)\n", false));
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    size_t checked = 0;
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrRbcFunction *function = &module->functions[f];
+        const XrRbcValueCode *values = xr_rbc_module_value_code(module, f);
+        size_t reports = 0, ran = 0;
+        for (size_t pc = 0; values && pc < function->code_count; ++pc) {
+            const uint32_t word = function->code[pc], op = xr_rbc_word_op(word);
+            const int64_t offset = (int64_t)(word >> 8);
+            size_t end = pc + 1;
+            if (op == XR_RBC_JMP && offset <= XR_RBC_JUMP_MAX) end += (size_t)offset;
+            size_t held = 0;
+            for (size_t at = pc + 1; at < end; ++at)
+                held += xr_rbc_word_op(function->code[at]) == XR_RBC_VALUE_ACCESS &&
+                    values->accesses[function->code[at] >> 16].operation == XR_RBC_VALUE_ASSERT_CONDITION;
+            reports += held == 1;
+            ran += op == XR_RBC_VALUE_ACCESS;
+            if (held == 1) pc = end - 1;
+        }
+        CHECK(reports != 4 || !ran);
+        checked += reports == 4;
+    }
+    CHECK(checked == 1);
+    XrRbcExecution *execution = NULL;
+    CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
+    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+    CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK);
+    xr_rbc_outcome_free(&outcome);
+    CHECK(xr_rbc_execution_free(&execution) == XR_OS_IO_OK);
+    xr_rbc_program_destroy(program);
+}
+
 /* Every word back on its base handler: the copies must not change a result. */
 static void replica_reset(XrRbcProgram *program) {
     const XrRbcModule *module = xr_rbc_program_view(program);
@@ -2474,6 +2524,7 @@ int main(int argc, char **argv) {
     value_places();
     literal_table_reads();
     dispatch_replicas();
+    held_assertions();
     owner_call_reuse();
     numbered_values();
     kept_map_reads();
