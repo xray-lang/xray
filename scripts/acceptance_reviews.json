@@ -1953,6 +1953,7 @@
   "tests/fixtures/lir_cli/os_lock_waits/allowed.xr": {"input": "3a9126d5f891d6bc3893c1fdadb86101e6bc67c6a779e1a81c3d5347cfa64308"},
   "tests/fixtures/lir_cli/os_lock_waits/batches_beside_a_lock.xr": {"removed": "ade008dc530f523f388d0c360c1e34b14d0108653d4ccd2b88992d7e0c5d36e0"},
   "tests/fixtures/lir_cli/os_lock_waits/refused.xr": {"input": "f02c0ef4b3eb29c2c19365c8b6092d1bfd3566049c6847c956894cbeffc52aff"},
+  "tests/fixtures/lir_cli/parallel_blocks/blocks_stay_whole.xr": {"input": "9805ae15233dbb9593d6f674ec20872a378fb265ec27fb1087c46f34cff9b8e6"},
   "tests/fixtures/lir_cli/parallel_blocks/reduce_blocks.xr": {"input": "becd70a801b4ae368ea71128a9afbd9bd58442d1fd6865f0c4d0fc84ec95e66c"},
   "tests/fixtures/lir_cli/recovery_aggregates/nested_owner.xr": {"input": "57276d99018322d97e9f7c1f5fc544a7b21220520ca6ac884cbbb98277850f21"},
   "tests/fixtures/lir_cli/recovery_boundary/array_state_early.xr": {"input": "587ebcf8ff903c612e0b65ed4dc3c470f355ac16e59852f8186197f090199b4c"},
