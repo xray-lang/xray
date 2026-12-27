@@ -2913,7 +2913,7 @@ if(BUILD_TESTS)
                     XRAY_DIFF_HOT_MAX_AUTO_JOBS=8
                     ${XRAY_PYTHON}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/diff/${runner}
-                    $<TARGET_FILE:xray>
+                    $<TARGET_FILE:xray> ${ARGN}
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         )
         set_tests_properties(${name} PROPERTIES
@@ -2923,8 +2923,9 @@ if(BUILD_TESTS)
         )
     endfunction()
     xray_add_backend_diff(backend_diff run_backend_diff.py)
-    xray_add_backend_diff(backend_diff_one_worker run_one_worker.py)
-    set_property(TEST backend_diff_one_worker APPEND PROPERTY LABELS concurrency)
+    xray_add_backend_diff(backend_diff_one_worker run_worker_diff.py --workers 1)
+    xray_add_backend_diff(backend_diff_two_workers run_worker_diff.py --workers 2)
+    set_property(TEST backend_diff_one_worker backend_diff_two_workers APPEND PROPERTY LABELS concurrency)
     # See the asan_focused COST note: pin heavy lanes so a cold run schedules
     # them first. Measured ~228s.
     set_tests_properties(backend_diff PROPERTIES COST 230)

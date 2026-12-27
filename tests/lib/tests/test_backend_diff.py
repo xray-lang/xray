@@ -26,9 +26,9 @@ _RUNNER = Path(__file__).resolve().parents[2] / "diff" / "run_backend_diff.py"
 rbd = load_module("rbd_under_test", _RUNNER)
 
 
-class SingleWorkerCasesTest(unittest.TestCase):
+class WorkerCasesTest(unittest.TestCase):
     def setUp(self):
-        self.worker = load_module("one_worker_under_test", _RUNNER.with_name("run_one_worker.py"))
+        self.worker = load_module("worker_under_test", _RUNNER.with_name("run_worker_diff.py"))
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
@@ -58,9 +58,53 @@ class SingleWorkerCasesTest(unittest.TestCase):
         self.assertEqual(self.worker.discover(self.root), sorted(paths))
 
     def test_only_exact_exception_paths_are_excluded(self):
-        self.source("semantics/coro/poll_try_send_safepoint.xr", "go drain()")
-        other = self.source("liveness/poll_try_send_safepoint.xr", "go drain()")
-        self.assertEqual(self.worker.discover(self.root), [other])
+        other = []
+        for name in ("semantics/coro/poll_try_send_safepoint.xr", "liveness/busy_poll_progress.xr",
+                     "semantics/stdlib/parallel_calls_keep_to_their_own_body.xr"):
+            self.source(name, "go drain()")
+            other.append(self.source("other/" + Path(name).name, "go drain()"))
+        self.assertEqual(self.worker.discover(self.root), sorted(other))
+
+    def test_two_workers_run_each_exception_and_nothing_else(self):
+        names = {
+            "liveness/busy_poll_progress.xr",
+            "semantics/stdlib/parallel_calls_keep_to_their_own_body.xr",
+            "semantics/coro/poll_try_send_safepoint.xr",
+            "semantics/coro/poll_try_recv_safepoint.xr",
+            "semantics/coro/scope_wait_begins_cancelled.xr",
+            "semantics/coro/stored_call_failures.xr",
+        }
+        self.assertEqual(set(self.worker.MULTI_WORKER), names)
+        cases = sorted(rbd.CASE_DIR / name for name in names)
+        self.assertTrue(set(cases).isdisjoint(self.worker.discover(rbd.CASE_DIR)))
+        for case in cases:
+            self.assertTrue(case.is_file(), case)
+            self.assertIsNotNone(rbd.read_expected_stdout(case), case)
+
+        def inspect(argv):
+            self.assertEqual(os.environ["XRAY_WORKERS"], "2")
+            self.assertEqual(os.environ["XRAY_DIFF_BACKENDS"], "vm,aot")
+            self.assertFalse(os.environ["XRAY_DIFF_SINGLE_CASE"])
+            self.assertEqual(os.environ["XRAY_DIFF_SHARD_TOTAL"], "1")
+            self.assertEqual(os.environ["XRAY_DIFF_SHARD_INDEX"], "0")
+            self.assertEqual(rbd.collect_cases(os.environ["XRAY_DIFF_CASES_FILE"],
+                                               os.environ["XRAY_DIFF_EXTRA_CASES_FILE"]), cases)
+            return 1
+
+        env = dict(XRAY_WORKERS="1", XRAY_DIFF_BACKENDS="vm", XRAY_DIFF_SINGLE_CASE="one.xr",
+                   XRAY_DIFF_EXTRA_CASES_FILE="extra.txt", XRAY_DIFF_SHARD_TOTAL="2", XRAY_DIFF_SHARD_INDEX="1")
+        with mock.patch.dict(os.environ, env), mock.patch.dict(sys.modules, run_backend_diff=rbd), \
+                mock.patch.object(rbd, "main", inspect):
+            self.assertEqual(self.worker.main(["xray", "--workers", "2"]), 1)
+
+    def test_missing_multi_worker_program_or_expected_output_is_an_error(self):
+        with mock.patch.dict(sys.modules, run_backend_diff=rbd), mock.patch.object(rbd, "CASE_DIR", self.root), \
+                mock.patch.object(self.worker, "MULTI_WORKER", {"peer.xr": "needs a peer"}):
+            with self.assertRaisesRegex(ValueError, "peer.xr"):
+                self.worker.main(["xray", "--workers", "2"])
+            self.source("peer.xr", "go peer()")
+            with self.assertRaisesRegex(ValueError, "peer.xr"):
+                self.worker.main(["xray", "--workers", "2"])
 
     def test_follows_local_imports_without_running_helpers(self):
         self.source("_task.xr", 'import "./_sibling" as s\ngo f()')
@@ -70,6 +114,21 @@ class SingleWorkerCasesTest(unittest.TestCase):
         self.source("ordinary.xr", 'import "./_plain" as p\n// import "./_task" as t')
         caller = self.source("nested.xr", 'import "./child/_indirect" as mod')
         self.assertEqual(self.worker.discover(self.root), [caller])
+
+    def test_comments_are_whitespace_between_import_tokens(self):
+        self.source("_task.xr", "Task.yieldNow()")
+        a = self.source("a.xr", 'import /* helper */ "./_task" as t\nt.f()')
+        b = self.source("b.xr", 'import { f } from // helper\n"./_task"\nf()')
+        c = self.source("c.xr", 'import /* /* nested */ " */ "./_task" as t\nt.f()')
+        self.source("ordinary.xr", 'print("/*")\n/* /* nested */ import "./_task" as t */')
+        self.assertEqual(self.worker.discover(self.root), [a, b, c])
+
+    def test_local_import_uses_index_only_when_the_file_is_absent(self):
+        index = self.source("_task/index.xr", "fn f() { Task.yieldNow() }")
+        caller = self.source("caller.xr", 'import "./_task" as t\nt.f()')
+        self.assertEqual(self.worker.discover(self.root), sorted([index, caller]))
+        self.source("_task.xr", "fn f() {}")
+        self.assertEqual(self.worker.discover(self.root), [index])
 
     def test_lane_uses_the_entire_manifest_and_both_backends(self):
         paths = [self.source(f"job{i}.xr", "go f()") for i in range(2)]
@@ -89,7 +148,7 @@ class SingleWorkerCasesTest(unittest.TestCase):
         with mock.patch.dict(os.environ, env), mock.patch.dict(sys.modules, run_backend_diff=rbd), \
                 mock.patch.object(rbd, "CASE_DIR", self.root), mock.patch.object(rbd, "main", inspect), \
                 mock.patch.object(self.worker, "MULTI_WORKER", {}):
-            self.assertEqual(self.worker.main(), 1)
+            self.assertEqual(self.worker.main(["xray", "--workers", "1"]), 1)
 
     def test_vm_only_policy_cannot_replace_a_comparison(self):
         self.source("job.xr", "go f()")
@@ -97,7 +156,7 @@ class SingleWorkerCasesTest(unittest.TestCase):
         with mock.patch.dict(os.environ), mock.patch.dict(sys.modules, run_backend_diff=rbd), \
                 mock.patch.object(rbd, "CASE_DIR", self.root), mock.patch.object(rbd, "main", return_value=0), \
                 mock.patch.object(self.worker, "MULTI_WORKER", {}), self.assertRaisesRegex(ValueError, "job.xr"):
-            self.worker.main()
+            self.worker.main(["xray", "--workers", "1"])
 
     def test_regression_programs_are_in_the_lane(self):
         cases = {case.relative_to(rbd.CASE_DIR).as_posix()
@@ -105,9 +164,6 @@ class SingleWorkerCasesTest(unittest.TestCase):
         self.assertIn("semantics/coro/scope_error_before_cancellation.xr", cases)
         self.assertIn("semantics/stdlib/condvar_cancelled_wait.xr", cases)
         self.assertIn("liveness/busy_poll_progress_single_worker.xr", cases)
-        for name in ("poll_try_recv_safepoint", "poll_try_send_safepoint",
-                     "scope_wait_begins_cancelled", "stored_call_failures"):
-            self.assertNotIn(f"semantics/coro/{name}.xr", cases)
 
 
 class PathIdentityTest(unittest.TestCase):
