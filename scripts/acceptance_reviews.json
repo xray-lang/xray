@@ -2625,7 +2625,7 @@
   "tests/regression/10_stdlib/1410_url_encode.xr": {"input": "66f867555085c34385af7323c184e05492b50f485b88d699de69927ed441d4c1"},
   "tests/regression/10_stdlib/1411_url_parse.xr": {"input": "51708315df46df70d1bee32f0f1c6cc7a3ccad9460ae92550cfffc399bd3bc8f"},
   "tests/regression/10_stdlib/1438_ws_self_connect.xr": {"input": "bd33ce16f6628a8c76d6382c950e3c77cd89c5b5909e45b489c1e522d4938201"},
-  "tests/regression/10_stdlib/1502_http_request_options.xr": {"input": "f62f435388044a2163755e2fec333a162dd36cbc8c99d85fbbb2ba347a828044"},
+  "tests/regression/10_stdlib/1502_http_request_options.xr": {"input": "fab8e7e948f93a9be9eef80f726ac874d42d031d22cbbbbd593a837deb563160"},
   "tests/regression/10_stdlib/1505_http_response_body.xr": {"input": "24aceae7c647284ec9f6c2423161821ae2547bc3d463380f3e70093d37093e7e"},
   "tests/regression/10_stdlib/1506_http_pure_helpers.xr": {"input": "44a05f9d46f0cf1a06745f1ead1a79e53642cdd28cabba11ad14b71350ba2a7c"},
   "tests/regression/10_stdlib/1507_http_formdata_pure.xr": {"input": "d312e77b0603b99e0b58c8be6f38672f438d28378d380970ea509f8d913be752"},

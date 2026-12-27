@@ -12,6 +12,9 @@ from pathlib import Path
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.proc import scaled_timeout  # noqa: E402
+
 BODY = 'print(comptime (1 + 2))\nprint(len("a1b".findAll(re"[a-z]")))\n'
 EXPECTED = "3\n2\n"
 
@@ -23,7 +26,8 @@ def modules(library):
 def run(binary, output, name, imports):
     program = output / f"{name}.xr"
     program.write_text("".join(f"import {module}\n" for module in imports) + BODY, encoding="utf-8", newline="\n")
-    result = subprocess.run([binary, "run", program], capture_output=True, timeout=120, cwd=output)
+    result = subprocess.run([binary, "run", program], capture_output=True, cwd=output,
+                            timeout=scaled_timeout(120))
     text = result.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
     if result.returncode or text != EXPECTED:
         return f"{name}: exit {result.returncode}, {text!r}, {result.stderr.decode('utf-8', 'replace')[:400]}"
