@@ -44,7 +44,7 @@ typedef struct SourceLiteralForm {
     size_t decimal_length;
     union {
         double float_val;
-        const char *bigint_val, *string_val;
+        const char *string_val;
         uint32_t rune_val;
     } raw_value;
 } SourceLiteralForm;

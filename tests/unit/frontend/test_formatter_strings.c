@@ -436,7 +436,7 @@ TEST(literals_keep_the_text_of_the_source) {
     static const char *kLiterals[] = {
         /* integers */
         "0xFF", "0Xff", "0x0F_F0", "0b1010", "0o17", "007", "1_000_000", "18446744073709551615",
-        "0xFFFF_FFFF_FFFF_FFFF", "100n", "0xFFn",
+        "0xFFFF_FFFF_FFFF_FFFF",
         /* decimals */
         "0.50", "1E5", "1e+5", "1_234.5_678e-0_2",
         /* runes */

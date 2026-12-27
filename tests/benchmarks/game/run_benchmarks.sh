@@ -48,7 +48,7 @@ check_dependencies() {
     fi
 }
 
-# 10 个标准基准测试及其参数
+# 9 个标准基准测试及其参数
 # 格式: "名称:xray参数:快速参数:描述[:lua参数]"
 # 如果指定了 lua参数，则 lua 使用该参数；否则使用 xray参数
 BENCHMARKS=(
@@ -58,7 +58,6 @@ BENCHMARKS=(
     "knucleotide:100000:10000:K-核苷酸频率统计"
     "mandelbrot:1000:200:Mandelbrot 集计算"
     "nbody:5000000:50000:N-体问题模拟"
-    "pidigits:50:30:Pi 数字计算（大整数运算）"
     "regexredux:100000:10000:正则表达式替换"
     "revcomp:2500000:250000:DNA 反向补码"
     "spectralnorm:500:100:光谱范数计算"

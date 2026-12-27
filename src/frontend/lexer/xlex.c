@@ -552,10 +552,6 @@ static Token number(Scanner *scanner) {
             while (XR_IS_HEX(peek(scanner)) || peek(scanner) == '_') {
                 advance(scanner);
             }
-            if (peek(scanner) == 'n') {
-                advance(scanner);
-                return make_token(scanner, TK_LITERAL_BIGINT);
-            }
             return make_token(scanner, TK_LITERAL_INT);
         }
 
@@ -568,10 +564,6 @@ static Token number(Scanner *scanner) {
             while (is_binary_digit(peek(scanner)) || peek(scanner) == '_') {
                 advance(scanner);
             }
-            if (peek(scanner) == 'n') {
-                advance(scanner);
-                return make_token(scanner, TK_LITERAL_BIGINT);
-            }
             return make_token(scanner, TK_LITERAL_INT);
         }
 
@@ -583,10 +575,6 @@ static Token number(Scanner *scanner) {
             }
             while (is_octal_digit(peek(scanner)) || peek(scanner) == '_') {
                 advance(scanner);
-            }
-            if (peek(scanner) == 'n') {
-                advance(scanner);
-                return make_token(scanner, TK_LITERAL_BIGINT);
             }
             return make_token(scanner, TK_LITERAL_INT);
         }
@@ -620,15 +608,6 @@ static Token number(Scanner *scanner) {
         while (XR_IS_DIGIT(peek(scanner)) || peek(scanner) == '_') {
             advance(scanner);
         }
-    }
-
-    // BigInt suffix 'n'
-    if (peek(scanner) == 'n') {
-        if (type == TK_LITERAL_FLOAT) {
-            return error_token(scanner, "BigInt cannot have decimal part");
-        }
-        advance(scanner);
-        return make_token(scanner, TK_LITERAL_BIGINT);
     }
 
     return make_token(scanner, type);
@@ -1341,7 +1320,6 @@ static const char *token_names[] = {
     // Literals
     [TK_LITERAL_INT] = "LITERAL_INT",
     [TK_LITERAL_FLOAT] = "LITERAL_FLOAT",
-    [TK_LITERAL_BIGINT] = "LITERAL_BIGINT",
     [TK_LITERAL_STRING] = "LITERAL_STRING",
     [TK_LITERAL_BYTE_STRING] = "LITERAL_BYTE_STRING",
     [TK_LITERAL_C_STRING] = "LITERAL_C_STRING",

@@ -5,8 +5,7 @@
 //   INT64_MAX =  9223372036854775807  ( 2^63 - 1)
 //   INT64_MIN = -9223372036854775808  (-2^63)
 //
-// All integer overflow wraps (Go/Rust/Java semantics).
-// No auto-promotion to BigInt. BigInt must be used explicitly.
+// With overflow checks off, integer arithmetic wraps at the type width.
 
 // ===== Boundary constants =====
 

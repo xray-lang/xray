@@ -30,22 +30,6 @@ static const char *XR_ARROW_RETURN_TYPE_DIAGNOSTIC =
     "arrow lambda has no return-type position; use `fn(x: T) -> R { ... }`, "
     "annotate the binding (`var f: fn(T) -> R = x => ...`), or rely on the call-site signature";
 
-// Strip underscore separators from numeric literal into dst buffer.
-// Returns number of characters written (not counting NUL).
-static int strip_underscores(Parser *parser, const char *src, int src_len, char *dst, int dst_size) {
-    if (!xr_parser_healthy(parser)) return 0;
-    int n = 0;
-    for (int i = 0; xr_parser_healthy(parser) && (i < src_len && n < dst_size - 1); i++) {
-        if (xr_parser_read_byte(parser, src + (i)) != '_')
-            do {
-                dst[n++] = xr_parser_read_byte(parser, src + (i));
-                if (!xr_parser_healthy(parser)) return 0;
-            } while (0);
-    }
-    do { dst[n] = '\0'; } while (0);
-    return n;
-}
-
 typedef struct XrArrowHeadLookahead {
     bool is_arrow_head;
     bool has_return_type_position;
@@ -355,20 +339,6 @@ AstNode *xr_parse_literal(Parser *parser) {
             text[length] = 0;
             node->as.literal.decimal_text = text; node->as.literal.decimal_length = length;
             node->column = column;
-            return node;
-        }
-
-        case TK_LITERAL_BIGINT: {
-            // Strip 'n' suffix and underscores
-            int length = parser->previous.length - 1;  // Strip 'n' suffix
-            char *buf = (char *) ast_alloc(parser->compiler_session, length + 1);
-            if (!xr_parser_healthy(parser)) return NULL;
-            strip_underscores(parser, parser->previous.start, length, buf, length + 1);
-            AstNode *node =
-                xr_ast_literal_bigint(parser->compiler_session, buf, parser->previous.line);
-            if (!xr_parser_healthy(parser)) return NULL;
-            node->column = column;
-
             return node;
         }
 

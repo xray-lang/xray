@@ -65,7 +65,7 @@ static void print_payload(const XrHirTreeView *view, const XrHirNode *node) {
     case XR_HIR_NODE_INT: case XR_HIR_NODE_RUNE: case XR_HIR_NODE_FLOAT:
         printf(" 0x%" PRIx64, view->literals[node->data - 1].bits);
         break;
-    case XR_HIR_NODE_BIGINT: case XR_HIR_NODE_STRING: case XR_HIR_NODE_REGEX: case XR_HIR_NODE_BYTES:
+    case XR_HIR_NODE_STRING: case XR_HIR_NODE_REGEX: case XR_HIR_NODE_BYTES:
         putchar(' ');
         print_text(view, view->literals[node->data - 1].text);
         break;

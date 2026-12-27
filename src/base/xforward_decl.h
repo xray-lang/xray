@@ -62,7 +62,6 @@ typedef struct XrCoroutine XrCoroutine;
 typedef struct XrChannel XrChannel;
 // Json uses XrObjectInstance storage; the XrObjectInstance runtime handle is defined with
 // the object API rather than as a separate struct declaration here.
-typedef struct XrBigInt XrBigInt;
 typedef struct XrIterator XrIterator;
 typedef struct XrCFunction XrCFunction;
 typedef struct XrBoundMethod XrBoundMethod;

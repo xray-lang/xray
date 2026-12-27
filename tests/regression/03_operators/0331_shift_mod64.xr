@@ -1,14 +1,10 @@
 // 0331_shift_mod64.xr
 // Test: shift count is taken modulo 64 (spec "Expressions" §3).
 //
-// Unlike C, xray shifts are ALWAYS defined:
+// These tests exercise wrapping shifts with overflow checks off.
+// In panic mode, counts below zero or at least 64 stop execution.
 //   x << n  ===  x << (n & 63)   (left shift via uint64, wraps)
 //   x >> n  ===  x >> (n & 63)   (ARITHMETIC right shift, sign-extends)
-//
-// This must hold identically across VM, JIT (hardware CL/LSL/SLL masking),
-// AOT (xrt_i64_shl/shr) and constant folding (xi_opt / SCCP / xm_fold).
-// Each case is exercised twice: once with runtime variables (interpreter /
-// JIT path) and once inside a hot loop (forces JIT + optimizer folds).
 
 // ===== Count mod 64: out-of-range counts wrap around =====
 
@@ -95,7 +91,7 @@ fn test_shl_negative_value_defined() {
     expectEqual(-1 << 1, -2)
 }
 
-// ===== Hot loop: exercise the JIT + optimizer pipeline =====
+// ===== Repeated shifts in a loop =====
 
 @test
 fn test_shift_mod64_in_hot_loop() {
@@ -122,25 +118,4 @@ fn test_compound_shift_mod64() {
     y >>= 2
     expectEqual(y, -8)
 }
-
-// ===== BigInt: counts are NOT masked; negative counts are an error =====
-
-@test
-fn test_bigint_shift_positive_count_unmasked() {
-    var a = 1.toBigInt()
-    // BigInt << 64 is a true 64-bit shift (arbitrary precision, no mod-64)
-    expectEqual((a << 64).toString(), "18446744073709551616")
-}
-
-@test(panics: "E0404")
-fn test_bigint_negative_shift_count_panics() {
-    var a = 1.toBigInt()
-    var r = a << -1
-    print(r)
-}
-
-@test
-fn test_bigint_right_shift_past_magnitude_is_zero() {
-    expectEqual((1.toBigInt() >> 4096).toString(), "0")
-    expectEqual((((-8).toBigInt()) >> 1).toString(), "-4")
-}
+// overflow-checks: off

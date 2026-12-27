@@ -340,7 +340,7 @@ IdContinue ::= IdStart | '0'..'9'
 类型注解中写 `unknown` 会被解析器拒绝；它不是词法关键字，表达式位置仍可作为普通标识符使用。
 
 > **注意**：以下名字**不是**词法关键字，而是 `stdlib/prelude/builtin_symbols.def` 自动引入的类型符号：
-> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `TestFailure` · `Path` · `Range` · `Receiver` · `Sender` · `Set` · `Slice` · `Thread`。
+> `Array` · `Atomic` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `TestFailure` · `Path` · `Range` · `Receiver` · `Sender` · `Set` · `Slice` · `Thread`。
 > `Channel` 是构造端点对的 prelude 函数。
 > `DateTime`、`Logger` 等模块类型必须从对应模块显式 import。
 > 这些名字**不可被重新声明**：`class Array {}`、`enum TaskResult {}`、`interface Stringable {}` 一律是编译错误。
@@ -398,7 +398,7 @@ BinInt       ::= '0b' ('0' | '1') ('_'? ('0' | '1'))*
 <!-- /xr-source -->
 
 - 千位分隔符 `_` 仅用于可读性，可出现在数字之间任意位置。
-- 无唯一数值上下文的整数字面量默认类型为 `i64`。后缀 `n` 转为 `BigInt`（见 §1.6.3）。
+- 无唯一数值上下文的整数字面量默认类型为 `i64`。
 - 范围：默认 `i64` 上下文为 `[-(2^63), 2^63 - 1]`；溢出在编译期检测。
 - 当整数字面量直接出现在唯一数值上下文（变量初始化、赋值、参数、返回值、集合元素或另一已定型数值操作数）时，字面量直接取得目标类型，而不是先构造 `i64` 再转换。整数目标必须能表示该值；浮点目标必须能精确表示该值。否则编译器拒绝，并要求用显式 `as` 表达截断、符号变化或舍入意图。
 
@@ -433,24 +433,6 @@ Exponent     ::= ('e' | 'E') ('+' | '-')? DecimalDigit+
 .5             // 等价 0.5
 ```
 <!-- /xr-source -->
-
-#### 1.6.3 BigInt 字面量
-
-<!-- xr-source:grammar 002-1-lexical-structure-grammar-04 -->
-```ebnf
-BigIntLiteral ::= (DecimalInt | HexInt | BinInt | OctInt) 'n'
-```
-<!-- /xr-source -->
-
-<!-- xr-source:example 002-1-lexical-structure-example-007 -->
-```xray
-123n
-0xFFn
-0b1010n
-```
-<!-- /xr-source -->
-
-任意精度整数，运算永不溢出。类型见 §14.8。
 
 #### 1.6.4 布尔与 null 字面量
 
@@ -749,7 +731,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | 容器 | `Array<T>`、`Map<K,V>`、`Set<T>`、`Sender<T>` / `Receiver<T>` |
 | 定长布局 | `[T; N]` |
 | 借用视图 | `Slice<T>` / `MutSlice<T>`（共享只读 / 独占可写，不拥有元素，见 §2.4.2） |
-| Prelude 特殊类型/命名空间 | `JSON`（含 `JSON.Value` / `JSON.Object`）、`BigInt`、`Range`、`Regex`、`Atomic<T>`、`Path`、`Thread<T>`、`Os*` 同步类型 |
+| Prelude 特殊类型/命名空间 | `JSON`（含 `JSON.Value` / `JSON.Object`）、`Range`、`Regex`、`Atomic<T>`、`Path`、`Thread<T>`、`Os*` 同步类型 |
 | 模块导出类型 | `DateTime`、`Logger`、`NetConn`、`NetListener`、`Plan`、`Mutex<T>` 等；必须从定义它们的模块显式 import |
 | 错误处理 prelude | `TestFailure`（见 §12）、`TaskFailure<E>` / `TaskFailures<E>`（见 §10.7） |
 | Nullable | `T?` |
@@ -777,7 +759,6 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 |--|--|
 | `Array<T>` | prelude |
 | `Atomic<T>` | prelude |
-| `BigInt` | prelude |
 | `CFn<T>` | 解析器内建 |
 | `Context` | prelude |
 | `ContextKey<T>` | prelude |
@@ -1221,10 +1202,6 @@ data["traceId"] = "req-1"
 
 Map 的裸标识符键是变量值，不能把 `{name: value}` 当作命名字段构造。Map 不支持 `.name` 字段访问。需要固定字段时写 `User{name: value, age: 30}`；需要命名调用参数时写 `request(url: value)`（§5.2.2）。
 
-#### 2.4.8 `BigInt`
-
-任意精度整数。见 §14.8。
-
 #### 2.4.9 `Range<T>`
 
 `Range<T>` 表示整数区间，由 `a..b` 或 `a..=b` 产生。`T` 是八种定宽整数之一，由两端决定（§3.9）：
@@ -1603,7 +1580,7 @@ typeName(value)   // 返回类型名字符串
 
 `Type.i64`、`Type.f64`、`Type.string`、`Type.bool`、`Type.null`、
 `Type.Array`、`Type.Map`、`Type.Set`、`Type.Channel`、
-`Type.function`、`Type.class`、`Type.struct`、`Type.enum`、`Type.module`、`Type.bigint`、...
+`Type.function`、`Type.class`、`Type.struct`、`Type.enum`、`Type.module`、...
 
 使用 `typeName(value)` 可以取得具体值的调试类型名。
 
@@ -5993,7 +5970,7 @@ print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
 | 接口 | 含义 |
 |---|---|
 | `Comparable` | 可用 `<` `<=` `>` `>=` 比较；i64/f64/string/Comparable 实现者 |
-| `Hashable` | 可作为 `Map` 键或 `Set` 元素；内置 `i64` / `f64` / `string` / `bool` / `enum` / `BigInt` 默认满足，用户类型必须同时提供 `equals(other: T) -> bool` 与 `hash() -> i64`（签名见下） |
+| `Hashable` | 可作为 `Map` 键或 `Set` 元素；内置 `i64` / `f64` / `string` / `bool` / `enum` 默认满足，用户类型必须同时提供 `equals(other: T) -> bool` 与 `hash() -> i64`（签名见下） |
 | `Stringable` | 可调 `.toString()`；几乎所有内置类型默认实现 |
 | `Iterable<T>` | 通过 iterator 协议被 `for-in` 遍历；Array、Slice、Map（含 `JSON.Object`）、Set、string、Range、生成器返回的 `Iterator<T>` 与自定义 `iterator()` 满足此约束。`JSON.Value` 不可直接迭代。`Receiver<T>` 虽可用 `for-in` 接收，但走专用接收循环而非 iterator 协议，不满足此约束。unit-only enum 的 `for (value in E)` 与 concrete enum 的 `E.variants` 是编译期有限域语法，不使 enum 满足 `Iterable<T>`，也不能替代泛型 `Iterable<T>` 约束 |
 
@@ -7323,7 +7300,7 @@ print(x is i64)                 // true
 | `Set.from(iterable)` | 从 string / Array / Set 创建 Set |
 | `Set.range(start, end)` | 创建闭区间整数 Set |
 
-BigInt 使用 `123n` 字面量或 `i64.toBigInt()`；JSON 使用 `JSON.parse<T>` / `JSON.parseObject` / `JSON.value` / `JSON.stringify`；DateTime 使用 `datetime` 模块工厂函数。
+JSON 使用 `JSON.parse<T>` / `JSON.parseObject` / `JSON.value` / `JSON.stringify`；DateTime 使用 `datetime` 模块工厂函数。
 
 ### 13.7 取出旧值
 
@@ -7370,7 +7347,6 @@ old true
 |--|--|--|
 | `abs()` | `() -> i64` | 绝对值 |
 | `toString()` | `() -> string` | 十进制字符串 |
-| `toBigInt()` | `() -> BigInt` | 转 BigInt |
 | `toHex()` | `() -> string` | 十六进制字符串 |
 | `max(other)` / `min(other)` | `(i64) -> i64` | 双值最值 |
 | `checkedAdd(other)` / `checkedSub(other)` / `checkedMul(other)` | `(Self) -> Self?` | 溢出返回 `null` |
@@ -7394,17 +7370,6 @@ old true
 | `toFixed(decimals?)` | `(i64?) -> string` | 固定位数小数字符串 |
 
 数值类型之间用 `as` 转换。取整、平方根、乘方和 NaN 判断由 `math` 模块提供（见 §15.7）。
-
-### 14.3 `BigInt` 方法
-
-| 方法 | 签名 | 说明 |
-|--|--|--|
-| `abs()` | `() -> BigInt` | 绝对值 |
-| `toString()` | `() -> string` | 字符串化 |
-| `sign()` | `() -> i64` | -1 / 0 / 1 |
-| `isZero()` / `isNegative()` / `isPositive()` | `() -> bool` | 符号判断 |
-| `toI64()` | `() -> i64?` | 无法表示时返回 null |
-| `toF64()` | `() -> f64` | 转 f64 |
 
 ### 14.4 `bool` 方法
 
@@ -7823,7 +7788,7 @@ print("12-25".replace(day, (m) => m.group(2)! + "/" + m.group(1)!))  // 25/12
 >
 > `base64`、`cluster`、`compress`、`crypto`、`csv`、`datetime`、`encoding`、`http`、`io`、`log`、`math`、`mem`、`net`、`os`、`parallel`、`path`、`runtime`、`sync`、`sys`、`time`、`toml`、`url`、`ws`、`xml`、`yaml`。
 >
-> 无需显式导入的 prelude 名称包括 `Array`、`Atomic`、`OsBarrier`、`BigInt`、`Channel`、`OsCondvar`、`TestFailure`、`JSON`（含 `JSON.Value` / `JSON.Object`）、`Map`、`OsMutex`、`OsOnce`、`Path`、`Range`、`Regex`、`OsRwLock`、`Set`、`Thread`。`Array<u8>` 是 `Array` 的具体化；`DateTime`、`Logger`、`NetConn`、`NetListener` 等模块类型需要从对应模块导入。详见 §1.5.6 / §2.2。
+> 无需显式导入的 prelude 名称包括 `Array`、`Atomic`、`OsBarrier`、`Channel`、`OsCondvar`、`TestFailure`、`JSON`（含 `JSON.Value` / `JSON.Object`）、`Map`、`OsMutex`、`OsOnce`、`Path`、`Range`、`Regex`、`OsRwLock`、`Set`、`Thread`。`Array<u8>` 是 `Array` 的具体化；`DateTime`、`Logger`、`NetConn`、`NetListener` 等模块类型需要从对应模块导入。详见 §1.5.6 / §2.2。
 
 ### 15.1 文件 IO 与系统
 
@@ -8974,7 +8939,7 @@ CTFE在完整Lowered及整个可达闭包准入后支持以真实私有Cell为�
 
 TO_STRING在完整Lowered及整个可达闭包准入后支持bool、整数、Rune和f32/f64。唯一`xr_xir_scalar_text`产生普通十进制整数、true/false、完整Rune UTF-8和最短往返浮点文本；CTFE不使用Instance输出或另一套转换器。浮点仍沿仅整数的共同IEEE格式化，正负零、subnormal、NaN/inf和指数记法不依赖宿主FPU或locale。NUL按长度传递。普通Array数值/bool/Rune join配方由相同TO_STRING接通；该准入不授予I/O、身份或外部状态权限。
 
-每次格式化前先支付有界元数据观察，随后预付原累计账本的算法费用和原frame中的固定工作区。整数/bool/Rune使用256 work、512 frame字节；浮点零及非有限值使用1024 work、512 frame字节。有限非零浮点以正常数的无偏二进制指数、或subnormal最低可能指数的绝对值d，预付131072+(d+2)×2048 work和16384 frame字节，覆盖至多17位/每位9次减法、全部bigint复制和正规化；费用判定只观察位宽/指数，不决定文本语义。共同decimal workspace的sizeof≤1024由编译断言保持，扩大它必须重新证明费用和frame上界。剩余frame不足或无法预付先失败；不得先进入格式化再检查预算。String构造的真实复制、分配和所有权继续计入原Domain/ledger。
+每次格式化前先支付有界元数据观察，随后预付原累计账本的算法费用和原frame中的固定工作区。整数/bool/Rune使用256 work、512 frame字节；浮点零及非有限值使用1024 work、512 frame字节。有限非零浮点以正常数的无偏二进制指数、或subnormal最低可能指数的绝对值d，预付131072+(d+2)×2048 work和16384 frame字节，覆盖至多17位/每位9次减法、全部多字整数复制和正规化；费用判定只观察位宽/指数，不决定文本语义。共同decimal workspace的sizeof≤1024由编译断言保持，扩大它必须重新证明费用和frame上界。剩余frame不足或无法预付先失败；不得先进入格式化再检查预算。String构造的真实复制、分配和所有权继续计入原Domain/ledger。
 
 逻辑输出仍按完整UTF-8字节数遵守原17.61规定的输出上限；内部较长文本可用于比较，不能把内部长度误当导出权限。独立Source重放普通String/Bool常量并经过完整Checker/query。物理OOM、work/step/frame/output拒绝保全空输出与借用参数，费用不退款，释放全部帧/临时owner。真正格式化得到的最后String在Source/Artifact/ledger调用者死亡后保持有效，最终drop无分配。声明绑定nominal与内部函数值分别遵守17.53/17.55；cleanup、foreign接收及正式完整安全资格仍按原P11责任推进。
 
@@ -9684,7 +9649,6 @@ FloatLiteral ::= DecimalInt '.' DecimalInt? Exponent?
               |  DecimalInt Exponent
               |  '.' DecimalInt Exponent?
 Exponent     ::= ('e' | 'E') ('+' | '-')? DecimalDigit+
-BigIntLiteral ::= (DecimalInt | HexInt | BinInt | OctInt) 'n'
 QuotedLiteral ::= StringLiteral | FixedByteLiteral
 StringLiteral ::= StringPrefix (InlineQuoted | BlockQuoted)
 FixedByteLiteral ::= FixedBytePrefix (InlineQuoted | BlockQuoted)
@@ -9766,7 +9730,7 @@ PostfixOp   ::= '(' ArgList? ')'              // call
              |  '[' Expression ']'             // index
              |  '[' Expression? ':' Expression? ']'  // slice
              |  '!'                            // force unwrap
-Primary ::= IntLiteral | FloatLiteral | BigIntLiteral
+Primary ::= IntLiteral | FloatLiteral
          |  QuotedLiteral | CharLiteral | RegexLiteral
          |  BoolLiteral | NullLiteral
          |  Identifier
@@ -10138,7 +10102,7 @@ xray 在开发过程中借鉴了现有语言的许多优秀设计，但还是有
 | 维度 | JS/TS | xray |
 |--|--|--|
 | 静态类型 | TS 可选 | **强制**；schema-less 数据显式使用 `JSON.Value` / `JSON.Object` |
-| 数值 | 仅 `number`（双精度） | `i64` `f64` `BigInt` 严格区分 |
+| 数值 | 仅 `number`（双精度） | `i64` 与 `f64` 严格区分 |
 | 条件 | truthy / falsy | 条件必须是 `bool`；nullable 存在性须显式比较 `value != null`，i64/string 不做 truthy 转换 |
 | 相等比较 | `===` 强、`==` 弱（string↔number 自动转） | 仅 `==`/`!=`；值相等只做数值 i64↔f64 提升，不提供 `===`/`!==` |
 | 闭包捕获 | 引用 | 引用（默认）；`go` 闭包严格受限 |

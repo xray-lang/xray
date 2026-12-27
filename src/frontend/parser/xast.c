@@ -139,20 +139,6 @@ AstNode *xr_ast_literal_float(XrCompilerSession *session, xr_Number value, int l
     return node;
 }
 
-// Create bigint literal node
-// Store text representation (without 'n' suffix)
-AstNode *xr_ast_literal_bigint(XrCompilerSession *session, const char *value, int line) {
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    AstNode *node = alloc_node(session, AST_LITERAL_BIGINT, line);
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    node->as.literal.kind = LITERAL_KIND_BIGINT;
-    do {
-        node->as.literal.raw_value.bigint_val = ast_strdup(session, value);
-        if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    } while (0);
-    return node;
-}
-
 // Create string literal node
 AstNode *xr_ast_literal_string(XrCompilerSession *session, const char *value, size_t length,
                                XrLiteralEscapeMode escape_mode, XrLiteralSourceForm source_form,
@@ -1826,8 +1812,6 @@ const char *xr_ast_typename(AstNodeType type) {
             return "LiteralInt";
         case AST_LITERAL_FLOAT:
             return "LiteralFloat";
-        case AST_LITERAL_BIGINT:
-            return "LiteralBigInt";
         case AST_LITERAL_STRING:
             return "LiteralString";
         case AST_FIXED_BYTES_LITERAL:

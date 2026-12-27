@@ -30,7 +30,6 @@ static void fmt_literal(XrFmtContext *ctx, AstNode *node) {
             break;
         case AST_LITERAL_INT:
         case AST_LITERAL_FLOAT:
-        case AST_LITERAL_BIGINT:
         case AST_FIXED_BYTES_LITERAL:
         case AST_LITERAL_RUNE:
         case AST_LITERAL_REGEX:
@@ -322,7 +321,6 @@ XR_FUNC void xfmt_emit_expression(XrFmtContext *ctx, AstNode *node) {
         // Literals
         case AST_LITERAL_INT:
         case AST_LITERAL_FLOAT:
-        case AST_LITERAL_BIGINT:
         case AST_LITERAL_STRING:
         case AST_FIXED_BYTES_LITERAL:
         case AST_LITERAL_RUNE:

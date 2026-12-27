@@ -15,7 +15,7 @@ xray 在开发过程中借鉴了现有语言的许多优秀设计，但还是有
 | 维度 | JS/TS | xray |
 |--|--|--|
 | 静态类型 | TS 可选 | **强制**；schema-less 数据显式使用 `JSON.Value` / `JSON.Object` |
-| 数值 | 仅 `number`（双精度） | `i64` `f64` `BigInt` 严格区分 |
+| 数值 | 仅 `number`（双精度） | `i64` 与 `f64` 严格区分 |
 | 条件 | truthy / falsy | 条件必须是 `bool`；nullable 存在性须显式比较 `value != null`，i64/string 不做 truthy 转换 |
 | 相等比较 | `===` 强、`==` 弱（string↔number 自动转） | 仅 `==`/`!=`；值相等只做数值 i64↔f64 提升，不提供 `===`/`!==` |
 | 闭包捕获 | 引用 | 引用（默认）；`go` 闭包严格受限 |
@@ -83,7 +83,7 @@ Xray draws inspiration from many existing languages but has notable differences 
 | Dimension | JS/TS | xray |
 |--|--|--|
 | Static typing | Optional in TS | **Mandatory**; schema-less data explicitly uses `JSON.Value` / `JSON.Object` |
-| Numerics | Single `number` (double) | `i64`, `f64`, `BigInt` strictly distinguished |
+| Numerics | Single `number` (double) | `i64` and `f64` strictly distinguished |
 | Conditions | truthy / falsy | conditions must be `bool`; nullable presence requires `value != null`; i64/string have no truthy conversion |
 | Equality | `===` is strict, `==` is weak (string↔number coercion) | Only `==`/`!=`; value equality only promotes numeric i64↔f64, and `===`/`!==` are not operators |
 | Closure capture | by reference | by reference (default); `go` closures are strictly restricted |

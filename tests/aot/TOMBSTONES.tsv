@@ -34,14 +34,11 @@ basic/enum_static_iteration_metadata	stale-source	E0352: this name is a type, no
 basic/enum_static_iteration_scalar_abi	stale-source	E0352: `as` converts only to a number type that is not nullable, or to string
 basic/fixed_array_value_lanes	compiler-gap	this fixed array element is not yet supported by the compiler
 basic/generic_enum_tuple_payload	stale-source	E0357: this type takes another number of type arguments
-basic/int_bitwise_owner	stale-source	E0355: this integer method does not take these arguments
-basic/int_wrap_shift	stale-source	E0355: this integer method does not take these arguments
 basic/interface_ref_out_call_plan	stale-source	this form of interface method parameter is not supported
 basic/interface_single_implementor_direct	stale-source	an interface cannot be the type of a value yet; use it as a constraint
 basic/interface_type_switch_direct	stale-source	an interface cannot be the type of a value yet; use it as a constraint
-basic/is_native_class	stale-source	E0351: there is no type with this name here: `BigInt`
+basic/is_native_class	stale-source	E0351: there is no type with this name here: `StringBuilder`
 basic/net_udp_multicast_bind	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `net.NetError`)
-basic/numeric_neg_owner	stale-source	E0355: this integer method does not take these arguments
 basic/pod_slice_owner	stale-source	E0380: a value of this type has no such member: `copyFrom`
 basic/pod_slice_view_owner	stale-source	E0380: a value of this type has no such member: `asBytes`
 basic/pod_slice_view_owner_alignment	stale-source	E0380: a value of this type has no such member: `asBytes`

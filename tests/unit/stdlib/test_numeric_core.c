@@ -71,7 +71,7 @@ TEST(numeric_core_integer_arithmetic_wraps) {
     ASSERT_EQ_INT(xr_numeric_core_i64_neg_wrap(INT64_MIN), INT64_MIN);
 }
 
-TEST(numeric_neg_owner_freezes_scalar_bits_and_bigint_sign) {
+TEST(numeric_neg_owner_freezes_scalar_bits) {
     XrNumericNegResult scalar = XR_NUMERIC_NEG_OWNER_APPLY(
         XR_SEM_OWNER_ID_SHARED_NUMERIC_NEG_HI, XR_SEM_OWNER_ID_SHARED_NUMERIC_NEG_LO,
         XR_SEM_CONSUMER_VM, XR_NUMERIC_NEG_I64, INT64_MIN, 0.0);
@@ -94,23 +94,6 @@ TEST(numeric_neg_owner_freezes_scalar_bits_and_bigint_sign) {
     scalar = xr_numeric_neg_eval(XR_NUMERIC_NEG_F64, 0, input);
     memcpy(&result_bits, &scalar.f64, sizeof(result_bits));
     ASSERT_EQ_UINT(result_bits, UINT64_C(0x7ff8123456789abc));
-
-    const uint32_t positive[2] = {0, 1};
-    const uint32_t zero[1] = {0};
-    const uint32_t denormalized[2] = {1, 0};
-    XrNumericNegBigIntPlan plan = XR_NUMERIC_NEG_BIGINT_OWNER_PLAN(
-        XR_SEM_OWNER_ID_SHARED_NUMERIC_NEG_HI, XR_SEM_OWNER_ID_SHARED_NUMERIC_NEG_LO,
-        XR_SEM_CONSUMER_RUNTIME, positive, 2, 1);
-    ASSERT_TRUE(plan.valid);
-    ASSERT_EQ_INT(plan.length, 2);
-    ASSERT_EQ_INT(plan.result_sign, -1);
-    plan = xr_numeric_neg_bigint_plan(positive, 2, -1);
-    ASSERT_TRUE(plan.valid);
-    ASSERT_EQ_INT(plan.result_sign, 1);
-    plan = xr_numeric_neg_bigint_plan(zero, 1, 1);
-    ASSERT_TRUE(plan.valid);
-    ASSERT_EQ_INT(plan.result_sign, 1);
-    ASSERT_FALSE(xr_numeric_neg_bigint_plan(denormalized, 2, 1).valid);
 }
 
 TEST(int_div_mod_owner_freezes_signed_unsigned_and_zero_edges) {
@@ -220,7 +203,7 @@ TEST(numeric_core_shift_counts_are_mod64) {
                   INT64_MIN);
 }
 
-TEST(bitwise_binary_owner_freezes_scalar_and_bigint_edges) {
+TEST(bitwise_binary_owner_freezes_scalar_edges) {
     ASSERT_EQ_INT(xr_bitwise_binary_i64(XR_BITWISE_BINARY_AND, -1, 0x55), 0x55);
     ASSERT_EQ_INT(xr_bitwise_binary_i64(XR_BITWISE_BINARY_OR, INT64_MIN, 1), INT64_MIN + 1);
     ASSERT_EQ_INT(xr_bitwise_binary_i64(XR_BITWISE_BINARY_XOR, -1, INT64_MIN), INT64_MAX);
@@ -229,70 +212,6 @@ TEST(bitwise_binary_owner_freezes_scalar_and_bigint_edges) {
                       XR_SEM_OWNER_ID_SHARED_BITWISE_BINARY_LO, XR_SEM_CONSUMER_VM,
                       XR_BITWISE_BINARY_XOR, 1, 1),
                   0);
-
-    const uint32_t positive_2_32[2] = {0, 1};
-    const uint32_t negative_3[1] = {3};
-    uint32_t result[3] = {0};
-    int8_t sign = 0;
-
-    XrBigIntBitwisePlan plan = xr_bitwise_binary_bigint_plan(
-        XR_BITWISE_BINARY_AND, 2, 1, 1, -1);
-    ASSERT_EQ_INT(plan.status, XR_BITWISE_BINARY_STATUS_OK);
-    ASSERT_EQ_INT(plan.capacity, 3);
-    ASSERT_FALSE(plan.result_negative);
-    ASSERT_EQ_INT(xr_bitwise_binary_bigint_apply(&plan, positive_2_32, 2, 1, negative_3, 1,
-                                                 -1, result, &sign),
-                  2);
-    ASSERT_EQ_UINT(result[0], 0);
-    ASSERT_EQ_UINT(result[1], 1);
-    ASSERT_EQ_INT(sign, 1);
-
-    memset(result, 0, sizeof(result));
-    plan = xr_bitwise_binary_bigint_plan(XR_BITWISE_BINARY_OR, 2, 1, 1, -1);
-    ASSERT_TRUE(plan.result_negative);
-    ASSERT_EQ_INT(xr_bitwise_binary_bigint_apply(&plan, positive_2_32, 2, 1, negative_3, 1,
-                                                 -1, result, &sign),
-                  1);
-    ASSERT_EQ_UINT(result[0], 3);
-    ASSERT_EQ_INT(sign, -1);
-
-    memset(result, 0, sizeof(result));
-    plan = xr_bitwise_binary_bigint_plan(XR_BITWISE_BINARY_XOR, 2, 1, 1, -1);
-    ASSERT_TRUE(plan.result_negative);
-    ASSERT_EQ_INT(xr_bitwise_binary_bigint_apply(&plan, positive_2_32, 2, 1, negative_3, 1,
-                                                 -1, result, &sign),
-                  2);
-    ASSERT_EQ_UINT(result[0], 3);
-    ASSERT_EQ_UINT(result[1], 1);
-    ASSERT_EQ_INT(sign, -1);
-
-    plan = xr_bitwise_binary_bigint_plan((XrBitwiseBinaryKind) 99, 1, 1, 1, 1);
-    ASSERT_EQ_INT(plan.status, XR_BITWISE_BINARY_STATUS_INVALID_KIND);
-    plan = xr_bitwise_binary_bigint_plan(XR_BITWISE_BINARY_AND, UINT32_MAX, 1, 1, 1);
-    ASSERT_EQ_INT(plan.status, XR_BITWISE_BINARY_STATUS_CAPACITY_OVERFLOW);
-}
-
-TEST(shift_owner_bigint_plan_and_limb_kernel) {
-    uint32_t one[1] = {1};
-    uint32_t wide[4] = {0};
-    int8_t sign = 0;
-    XrBigIntShiftPlan left = xr_shift_bigint_plan(XR_SHIFT_LEFT, 1, false, 64);
-    ASSERT_EQ_INT(left.status, XR_SHIFT_STATUS_OK);
-    ASSERT_EQ_INT(left.capacity, 4);
-    ASSERT_EQ_INT(xr_shift_bigint_apply(&left, one, 1, 1, wide, &sign), 3);
-    ASSERT_EQ_UINT(wide[0], 0);
-    ASSERT_EQ_UINT(wide[1], 0);
-    ASSERT_EQ_UINT(wide[2], 1);
-    ASSERT_EQ_INT(sign, 1);
-
-    uint32_t narrowed[3] = {0};
-    XrBigIntShiftPlan right = xr_shift_bigint_plan(XR_SHIFT_RIGHT_SIGNED, 3, false, 64);
-    ASSERT_EQ_INT(xr_shift_bigint_apply(&right, wide, 3, 1, narrowed, &sign), 1);
-    ASSERT_EQ_UINT(narrowed[0], 1);
-    ASSERT_EQ_INT(sign, 1);
-
-    XrBigIntShiftPlan negative = xr_shift_bigint_plan(XR_SHIFT_LEFT, 1, false, -1);
-    ASSERT_EQ_INT(negative.status, XR_SHIFT_STATUS_COUNT_RANGE);
 }
 
 TEST(numeric_conversion_integer_matrix_is_bit_defined) {
@@ -942,12 +861,11 @@ RUN_TEST(numeric_core_format_i64_rejects_short_buffer);
 RUN_TEST(numeric_core_hex_matches_signed_magnitude_rule);
 RUN_TEST(numeric_core_abs_wraps_int64_min);
 RUN_TEST(numeric_core_integer_arithmetic_wraps);
-RUN_TEST(numeric_neg_owner_freezes_scalar_bits_and_bigint_sign);
+RUN_TEST(numeric_neg_owner_freezes_scalar_bits);
 RUN_TEST(int_div_mod_owner_freezes_signed_unsigned_and_zero_edges);
 RUN_TEST(integer_divmod_preserves_exact_width_and_signedness);
 RUN_TEST(numeric_core_shift_counts_are_mod64);
-RUN_TEST(shift_owner_bigint_plan_and_limb_kernel);
-RUN_TEST(bitwise_binary_owner_freezes_scalar_and_bigint_edges);
+RUN_TEST(bitwise_binary_owner_freezes_scalar_edges);
 RUN_TEST(numeric_width_owner_freezes_lowbits_sign_extension_rounding_nan_and_overflow);
 RUN_TEST(numeric_conversion_integer_matrix_is_bit_defined);
 RUN_TEST(numeric_conversion_integer_to_float_is_round_to_even);

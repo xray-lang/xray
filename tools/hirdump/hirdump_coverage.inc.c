@@ -18,7 +18,6 @@ static DumpKinds fitting_expression(AstNodeType type) {
     switch (type) {
     case AST_LITERAL_INT: return FITS(XR_HIR_NODE_INT);
     case AST_LITERAL_FLOAT: return FITS(XR_HIR_NODE_FLOAT);
-    case AST_LITERAL_BIGINT: return FITS(XR_HIR_NODE_BIGINT);
     case AST_LITERAL_STRING: return FITS(XR_HIR_NODE_STRING);
     case AST_LITERAL_RUNE: return FITS(XR_HIR_NODE_RUNE);
     case AST_LITERAL_REGEX: return FITS(XR_HIR_NODE_REGEX);

@@ -207,28 +207,10 @@ typedef enum XrBitwiseBinaryKind {
     XR_BITWISE_BINARY_XOR = 2,
 } XrBitwiseBinaryKind;
 
-typedef enum XrBitwiseBinaryStatus {
-    XR_BITWISE_BINARY_STATUS_OK = 0,
-    XR_BITWISE_BINARY_STATUS_INVALID_KIND = 1,
-    XR_BITWISE_BINARY_STATUS_CAPACITY_OVERFLOW = 2,
-} XrBitwiseBinaryStatus;
-
-typedef struct XrBigIntBitwisePlan {
-    XrBitwiseBinaryStatus status;
-    XrBitwiseBinaryKind kind;
-    uint32_t capacity;
-    uint8_t result_negative;
-} XrBigIntBitwisePlan;
-
 static inline int64_t xr_bits_i64_from_pattern(uint64_t bits) {
     if ((bits & (UINT64_C(1) << 63)) == 0)
         return (int64_t) bits;
     return INT64_MIN + (int64_t) (bits & (uint64_t) INT64_MAX);
-}
-
-static inline int xr_bitwise_binary_kind_valid(XrBitwiseBinaryKind kind) {
-    return kind == XR_BITWISE_BINARY_AND || kind == XR_BITWISE_BINARY_OR ||
-           kind == XR_BITWISE_BINARY_XOR;
 }
 
 /* Canonical xi.band/xi.bor/xi.bxor scalar semantics operate on the complete
@@ -247,107 +229,11 @@ static inline int64_t xr_bitwise_binary_i64(XrBitwiseBinaryKind kind, int64_t lh
     return xr_bits_i64_from_pattern(result);
 }
 
-/* BigInts use sign-magnitude storage but bitwise operators observe an
- * unbounded two's-complement value. One extra high limb carries the sign
- * extension; adapters allocate only the capacity selected here. */
-static inline XrBigIntBitwisePlan xr_bitwise_binary_bigint_plan(
-    XrBitwiseBinaryKind kind, uint32_t lhs_len, int8_t lhs_sign, uint32_t rhs_len,
-    int8_t rhs_sign) {
-    XrBigIntBitwisePlan plan = {XR_BITWISE_BINARY_STATUS_OK, kind, 0, 0};
-    if (!xr_bitwise_binary_kind_valid(kind)) {
-        plan.status = XR_BITWISE_BINARY_STATUS_INVALID_KIND;
-        return plan;
-    }
-    uint32_t max_len = lhs_len > rhs_len ? lhs_len : rhs_len;
-    if (max_len == UINT32_MAX) {
-        plan.status = XR_BITWISE_BINARY_STATUS_CAPACITY_OVERFLOW;
-        return plan;
-    }
-    plan.capacity = max_len + 1u;
-    int lhs_negative = lhs_sign < 0;
-    int rhs_negative = rhs_sign < 0;
-    if (kind == XR_BITWISE_BINARY_AND)
-        plan.result_negative = (uint8_t) (lhs_negative && rhs_negative);
-    else if (kind == XR_BITWISE_BINARY_OR)
-        plan.result_negative = (uint8_t) (lhs_negative || rhs_negative);
-    else
-        plan.result_negative = (uint8_t) (lhs_negative != rhs_negative);
-    return plan;
-}
-
-static inline uint32_t xr_bitwise_binary_twos_limb(const uint32_t *source,
-                                                   uint32_t source_len, int8_t source_sign,
-                                                   uint32_t index, uint32_t *borrow) {
-    uint64_t limb = index < source_len ? source[index] : 0;
-    if (source_sign >= 0)
-        return (uint32_t) limb;
-    uint64_t subtracted = limb - *borrow;
-    *borrow = limb < *borrow ? 1u : 0u;
-    return ~(uint32_t) subtracted;
-}
-
-/* Apply one validated plan directly into little-endian base-2^32 magnitude
- * limbs. Two's-complement conversion, operator selection, result sign and
- * normalization all remain in this owner. */
-static inline uint32_t xr_bitwise_binary_bigint_apply(
-    const XrBigIntBitwisePlan *plan, const uint32_t *lhs, uint32_t lhs_len, int8_t lhs_sign,
-    const uint32_t *rhs, uint32_t rhs_len, int8_t rhs_sign, uint32_t *result,
-    int8_t *result_sign) {
-    if (!plan || plan->status != XR_BITWISE_BINARY_STATUS_OK || plan->capacity == 0 || !lhs ||
-        !rhs || !result || !result_sign)
-        return 0;
-
-    uint32_t lhs_borrow = lhs_sign < 0 ? 1u : 0u;
-    uint32_t rhs_borrow = rhs_sign < 0 ? 1u : 0u;
-    for (uint32_t i = 0; i < plan->capacity; i++) {
-        uint32_t left = xr_bitwise_binary_twos_limb(lhs, lhs_len, lhs_sign, i, &lhs_borrow);
-        uint32_t right = xr_bitwise_binary_twos_limb(rhs, rhs_len, rhs_sign, i, &rhs_borrow);
-        if (plan->kind == XR_BITWISE_BINARY_AND)
-            result[i] = left & right;
-        else if (plan->kind == XR_BITWISE_BINARY_OR)
-            result[i] = left | right;
-        else
-            result[i] = left ^ right;
-    }
-
-    if (plan->result_negative) {
-        uint32_t carry = 1;
-        for (uint32_t i = 0; i < plan->capacity; i++) {
-            uint64_t magnitude = (uint64_t) (~result[i]) + carry;
-            result[i] = (uint32_t) magnitude;
-            carry = (uint32_t) (magnitude >> 32);
-        }
-    }
-
-    uint32_t result_len = plan->capacity;
-    while (result_len > 1 && result[result_len - 1] == 0)
-        result_len--;
-    int is_zero = result_len == 1 && result[0] == 0;
-    *result_sign = (int8_t) (is_zero ? 1 : plan->result_negative ? -1 : 1);
-    return result_len;
-}
-
 typedef enum XrShiftKind {
     XR_SHIFT_LEFT = 0,
     XR_SHIFT_RIGHT_SIGNED = 1,
     XR_SHIFT_RIGHT_UNSIGNED = 2,
 } XrShiftKind;
-
-typedef enum XrShiftStatus {
-    XR_SHIFT_STATUS_OK = 0,
-    XR_SHIFT_STATUS_COUNT_RANGE = 1,
-    XR_SHIFT_STATUS_CAPACITY_OVERFLOW = 2,
-} XrShiftStatus;
-
-typedef struct XrBigIntShiftPlan {
-    XrShiftStatus status;
-    XrShiftKind kind;
-    uint32_t limb_shift;
-    uint32_t bit_shift;
-    uint32_t capacity;
-    uint8_t copy_input;
-    uint8_t zero_result;
-} XrBigIntShiftPlan;
 
 /* Canonical scalar shift semantics. Counts are modulo 64, left shift wraps,
  * and signed right shift is explicitly sign-extending on every C compiler. */
@@ -361,92 +247,6 @@ static inline int64_t xr_shift_i64(XrShiftKind kind, int64_t value, int64_t coun
     if (n == 0 || value >= 0)
         return xr_bits_i64_from_pattern(bits >> n);
     return xr_bits_i64_from_pattern((bits >> n) | (UINT64_MAX << (64u - n)));
-}
-
-/* Canonical BigInt planning. Unlike scalar shifts, BigInt counts are not
- * masked: they must fit uint32_t and must not be negative. */
-static inline XrBigIntShiftPlan xr_shift_bigint_plan(XrShiftKind kind, uint32_t source_len,
-                                                     int source_is_zero, int64_t count) {
-    XrBigIntShiftPlan plan = {XR_SHIFT_STATUS_OK, kind, 0, 0, 1, 0, 0};
-    if (kind != XR_SHIFT_LEFT && kind != XR_SHIFT_RIGHT_SIGNED &&
-        kind != XR_SHIFT_RIGHT_UNSIGNED) {
-        plan.status = XR_SHIFT_STATUS_COUNT_RANGE;
-        return plan;
-    }
-    if (count < 0 || (uint64_t) count > UINT32_MAX) {
-        plan.status = XR_SHIFT_STATUS_COUNT_RANGE;
-        return plan;
-    }
-    if (source_len == 0)
-        source_len = 1;
-    if (source_is_zero || count == 0) {
-        plan.capacity = source_len;
-        plan.copy_input = 1;
-        return plan;
-    }
-    plan.limb_shift = (uint32_t) count / 32u;
-    plan.bit_shift = (uint32_t) count % 32u;
-    if (kind == XR_SHIFT_LEFT) {
-        if (source_len == UINT32_MAX ||
-            plan.limb_shift > UINT32_MAX - source_len - 1u) {
-            plan.status = XR_SHIFT_STATUS_CAPACITY_OVERFLOW;
-            return plan;
-        }
-        plan.capacity = source_len + plan.limb_shift + 1u;
-        return plan;
-    }
-    if (plan.limb_shift >= source_len) {
-        plan.zero_result = 1;
-        return plan;
-    }
-    plan.capacity = source_len - plan.limb_shift;
-    return plan;
-}
-
-/* Apply a validated plan to little-endian base-2^32 magnitude limbs. The
- * returned length and sign are normalized; adapters only allocate storage. */
-static inline uint32_t xr_shift_bigint_apply(const XrBigIntShiftPlan *plan,
-                                             const uint32_t *source, uint32_t source_len,
-                                             int8_t source_sign, uint32_t *result,
-                                             int8_t *result_sign) {
-    uint32_t result_len = 1;
-    if (!plan || plan->status != XR_SHIFT_STATUS_OK || !source || !result || !result_sign)
-        return 0;
-    for (uint32_t i = 0; i < plan->capacity; i++)
-        result[i] = 0;
-    if (plan->copy_input) {
-        result_len = source_len ? source_len : 1;
-        for (uint32_t i = 0; i < source_len; i++)
-            result[i] = source[i];
-    } else if (plan->zero_result) {
-        result[0] = 0;
-    } else if (plan->kind == XR_SHIFT_LEFT) {
-        uint32_t carry = 0;
-        for (uint32_t i = 0; i < source_len; i++) {
-            uint64_t shifted = ((uint64_t) source[i] << plan->bit_shift) | carry;
-            result[i + plan->limb_shift] = (uint32_t) shifted;
-            carry = (uint32_t) (shifted >> 32);
-        }
-        result_len = source_len + plan->limb_shift;
-        if (carry != 0)
-            result[result_len++] = carry;
-    } else {
-        uint32_t carry = 0;
-        uint32_t carry_mask = plan->bit_shift == 0
-                                  ? 0
-                                  : UINT32_MAX >> (32u - plan->bit_shift);
-        result_len = source_len - plan->limb_shift;
-        for (uint32_t i = result_len; i-- > 0;) {
-            uint32_t limb = source[i + plan->limb_shift];
-            uint64_t joined = ((uint64_t) carry << 32) | limb;
-            result[i] = (uint32_t) (joined >> plan->bit_shift);
-            carry = limb & carry_mask;
-        }
-    }
-    while (result_len > 1 && result[result_len - 1] == 0)
-        result_len--;
-    *result_sign = (result_len == 1 && result[0] == 0) ? 1 : (source_sign < 0 ? -1 : 1);
-    return result_len;
 }
 
 /* Number of set bits in the receiver's exact-width bit pattern. */
@@ -684,23 +484,6 @@ static inline int64_t xr_bits_exact_kernel_mul_high(int64_t lhs, int64_t rhs,
      XR_BITWISE_BINARY_CONSUMER_GUARD((consumer_bit)),                                            \
      xr_bitwise_binary_i64((XrBitwiseBinaryKind) (kind), (int64_t) (lhs), (int64_t) (rhs)))
 
-#define XR_BITWISE_BINARY_BIGINT_OWNER_PLAN(owner_hi, owner_lo, consumer_bit, kind, lhs_len,       \
-                                             lhs_sign, rhs_len, rhs_sign)                          \
-    (XR_BITWISE_BINARY_OWNER_GUARD((owner_hi), (owner_lo)),                                       \
-     XR_BITWISE_BINARY_CONSUMER_GUARD((consumer_bit)),                                            \
-     xr_bitwise_binary_bigint_plan((XrBitwiseBinaryKind) (kind), (uint32_t) (lhs_len),            \
-                                    (int8_t) (lhs_sign), (uint32_t) (rhs_len),                     \
-                                    (int8_t) (rhs_sign)))
-
-#define XR_BITWISE_BINARY_BIGINT_OWNER_APPLY(                                                      \
-    owner_hi, owner_lo, consumer_bit, plan, lhs, lhs_len, lhs_sign, rhs, rhs_len, rhs_sign,       \
-    result, result_sign)                                                                           \
-    (XR_BITWISE_BINARY_OWNER_GUARD((owner_hi), (owner_lo)),                                       \
-     XR_BITWISE_BINARY_CONSUMER_GUARD((consumer_bit)),                                            \
-     xr_bitwise_binary_bigint_apply((plan), (lhs), (uint32_t) (lhs_len), (int8_t) (lhs_sign),     \
-                                     (rhs), (uint32_t) (rhs_len), (int8_t) (rhs_sign), (result),  \
-                                     (result_sign)))
-
 #define XR_SHIFT_OWNER_GUARD(owner_hi, owner_lo)                                                   \
     ((void) sizeof(struct {                                                                        \
         unsigned int owner_id_must_be_shared_shift                                                \
@@ -724,19 +507,5 @@ static inline int64_t xr_bits_exact_kernel_mul_high(int64_t lhs, int64_t rhs,
     (XR_SHIFT_OWNER_GUARD((owner_hi), (owner_lo)),                                                 \
      XR_SHIFT_CONSUMER_GUARD((consumer_bit)),                                                      \
      xr_shift_i64((XrShiftKind) (kind), (int64_t) (value), (int64_t) (count)))
-
-#define XR_SHIFT_BIGINT_OWNER_PLAN(owner_hi, owner_lo, consumer_bit, kind, source_len,             \
-                                   source_is_zero, count)                                          \
-    (XR_SHIFT_OWNER_GUARD((owner_hi), (owner_lo)),                                                 \
-     XR_SHIFT_CONSUMER_GUARD((consumer_bit)),                                                      \
-     xr_shift_bigint_plan((XrShiftKind) (kind), (uint32_t) (source_len),                           \
-                          (source_is_zero), (int64_t) (count)))
-
-#define XR_SHIFT_BIGINT_OWNER_APPLY(owner_hi, owner_lo, consumer_bit, plan, source, source_len,    \
-                                    source_sign, result, result_sign)                              \
-    (XR_SHIFT_OWNER_GUARD((owner_hi), (owner_lo)),                                                 \
-     XR_SHIFT_CONSUMER_GUARD((consumer_bit)),                                                      \
-     xr_shift_bigint_apply((plan), (source), (uint32_t) (source_len), (int8_t) (source_sign),      \
-                           (result), (result_sign)))
 
 #endif  // XRAY_SHARED_XR_BITS_CORE_H

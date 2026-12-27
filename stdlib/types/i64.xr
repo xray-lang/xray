@@ -10,8 +10,6 @@ class i64 {
     abs() -> i64
     @native("integer_to_string", builtin)
     toString() -> string
-    @native("integer_to_bigint", unimplemented)
-    toBigInt() -> BigInt
     @native("integer_max", builtin)
     max(other: i64) -> i64
     @native("integer_min", builtin)

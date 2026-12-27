@@ -18,11 +18,6 @@ fn xray_regex_reject() -> i64 {
     return 0
 }
 
-fn xray_bigint_reject() -> i64 {
-    var b = 123n
-    return 0
-}
-
 fn xray_closure_reject() -> i64 {
     var f = fn() -> i64 { return 1 }
     return f()

@@ -1,0 +1,2 @@
+const value: i64 = 42
+print(value.toBigInt())

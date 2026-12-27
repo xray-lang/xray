@@ -31,7 +31,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | 容器 | `Array<T>`、`Map<K,V>`、`Set<T>`、`Sender<T>` / `Receiver<T>` |
 | 定长布局 | `[T; N]` |
 | 借用视图 | `Slice<T>` / `MutSlice<T>`（共享只读 / 独占可写，不拥有元素，见 §2.4.2） |
-| Prelude 特殊类型/命名空间 | `JSON`（含 `JSON.Value` / `JSON.Object`）、`BigInt`、`Range`、`Regex`、`Atomic<T>`、`Path`、`Thread<T>`、`Os*` 同步类型 |
+| Prelude 特殊类型/命名空间 | `JSON`（含 `JSON.Value` / `JSON.Object`）、`Range`、`Regex`、`Atomic<T>`、`Path`、`Thread<T>`、`Os*` 同步类型 |
 | 模块导出类型 | `DateTime`、`Logger`、`NetConn`、`NetListener`、`Plan`、`Mutex<T>` 等；必须从定义它们的模块显式 import |
 | 错误处理 prelude | `TestFailure`（见 §12）、`TaskFailure<E>` / `TaskFailures<E>`（见 §10.7） |
 | Nullable | `T?` |
@@ -59,7 +59,6 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 |--|--|
 | `Array<T>` | prelude |
 | `Atomic<T>` | prelude |
-| `BigInt` | prelude |
 | `CFn<T>` | 解析器内建 |
 | `Context` | prelude |
 | `ContextKey<T>` | prelude |
@@ -503,10 +502,6 @@ data["traceId"] = "req-1"
 
 Map 的裸标识符键是变量值，不能把 `{name: value}` 当作命名字段构造。Map 不支持 `.name` 字段访问。需要固定字段时写 `User{name: value, age: 30}`；需要命名调用参数时写 `request(url: value)`（§5.2.2）。
 
-#### 2.4.8 `BigInt`
-
-任意精度整数。见 §14.8。
-
 #### 2.4.9 `Range<T>`
 
 `Range<T>` 表示整数区间，由 `a..b` 或 `a..=b` 产生。`T` 是八种定宽整数之一，由两端决定（§3.9）：
@@ -885,7 +880,7 @@ typeName(value)   // 返回类型名字符串
 
 `Type.i64`、`Type.f64`、`Type.string`、`Type.bool`、`Type.null`、
 `Type.Array`、`Type.Map`、`Type.Set`、`Type.Channel`、
-`Type.function`、`Type.class`、`Type.struct`、`Type.enum`、`Type.module`、`Type.bigint`、...
+`Type.function`、`Type.class`、`Type.struct`、`Type.enum`、`Type.module`、...
 
 使用 `typeName(value)` 可以取得具体值的调试类型名。
 
@@ -1330,7 +1325,7 @@ Xray is statically typed; every expression has a determined type at compile time
 | Containers | `Array<T>`, `Map<K,V>`, `Set<T>`, `Sender<T>` / `Receiver<T>`; `Array<u8>` is the contiguous-byte specialization of `Array` |
 | Fixed layout | `[T; N]` |
 | Borrowed view | `Slice<T>` / `MutSlice<T>` (shared read-only / exclusive writable; no element ownership, see §2.4.2) |
-| Special prelude types/namespaces | `JSON` (including `JSON.Value` / `JSON.Object`), `BigInt`, `Range`, `Regex`, `Atomic<T>`, `Path`, `Thread<T>`, and the `Os*` synchronization types |
+| Special prelude types/namespaces | `JSON` (including `JSON.Value` / `JSON.Object`), `Range`, `Regex`, `Atomic<T>`, `Path`, `Thread<T>`, and the `Os*` synchronization types |
 | Module-exported types | `DateTime`, `Logger`, `NetConn`, `NetListener`, `Plan`, `Mutex<T>`, and others; these require explicit imports from their defining modules |
 | Error-handling prelude | `TestFailure` (see §12), `TaskFailure<E>` / `TaskFailures<E>` (see §10.7) |
 | Nullable | `T?` |
@@ -1358,7 +1353,6 @@ This table lists names available without an import. It is generated from `stdlib
 |--|--|
 | `Array<T>` | prelude |
 | `Atomic<T>` | prelude |
-| `BigInt` | prelude |
 | `CFn<T>` | resolver built-in |
 | `Context` | prelude |
 | `ContextKey<T>` | prelude |
@@ -1815,10 +1809,6 @@ data["traceId"] = "req-1"
 
 A bare Map key reads a variable; `{name: value}` is not named-field construction. Maps have no `.name` field access. For fixed fields, write `User{name: value, age: 30}`. For named call arguments, write `request(url: value)` (§5.2.2).
 
-#### 2.4.8 `BigInt`
-
-Arbitrary-precision integer. See §14.8.
-
 #### 2.4.9 `Range<T>`
 
 `Range<T>` represents an integer interval and is produced by `a..b` or `a..=b`. `T` is one of the eight fixed-width integers, and the two ends decide it (§3.9):
@@ -2213,7 +2203,7 @@ typeName(value)   // returns the type name as a string
 
 `Type.i64`, `Type.f64`, `Type.string`, `Type.bool`, `Type.null`,
 `Type.Array`, `Type.Map`, `Type.Set`, `Type.Channel`,
-`Type.function`, `Type.class`, `Type.struct`, `Type.enum`, `Type.module`, `Type.bigint`, ...
+`Type.function`, `Type.class`, `Type.struct`, `Type.enum`, `Type.module`, ...
 
 Use `typeName(value)` to obtain the concrete debug name of a value's type.
 

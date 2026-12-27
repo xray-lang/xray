@@ -347,7 +347,6 @@ static SourceLiteralForm source_literal_form(const SourceContext *ctx, const Sou
         if (kind == XR_HIR_NODE_INT) form.int_bits = value->bits;
         else memcpy(&form.raw_value.float_val, &value->bits, sizeof(value->bits));
         break;
-    case XR_HIR_NODE_BIGINT: form.raw_value.bigint_val = text; break;
     case XR_HIR_NODE_RUNE: form.raw_value.rune_val = (uint32_t)value->bits; break;
     default:
         form.raw_value.string_val = text;

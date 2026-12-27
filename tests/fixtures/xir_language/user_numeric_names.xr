@@ -1,0 +1,13 @@
+class BigInt {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+
+struct Amount {
+    value: i64
+    toBigInt() -> BigInt { return BigInt(this.value) }
+}
+
+const amount = Amount{ value: 42 }
+const result: BigInt = amount.toBigInt()
+print(result.value)

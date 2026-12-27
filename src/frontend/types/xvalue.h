@@ -178,9 +178,6 @@ XR_FUNC bool xr_value_is_enum_ctor(XrValue v);
  * header (consumers don't need to include xclass.h / xinstance.h). */
 XR_FUNC bool xr_value_is_iterator(XrValue v);
 #define XR_IS_ITERATOR(v) xr_value_is_iterator(v)
-/* BigInt is no longer a dedicated GC type; check builtin_kind. */
-XR_FUNC bool xr_value_is_bigint(XrValue v);
-#define XR_IS_BIGINT(v) xr_value_is_bigint(v)
 /* Json is no longer a dedicated GC type; use xr_value_is_json(v)
  * from xjson.h which checks builtin_kind on the instance's class. */
 #define XR_IS_AGG_REF(v) ((v).tag == XR_TAG_AGG_REF)

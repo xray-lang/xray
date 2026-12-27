@@ -48,7 +48,6 @@ typedef enum XrHirNodeClass {
     X(BOOL, EXPRESSION, "bool")                      /* zero or one */ \
     X(INT, EXPRESSION, "int")                        /* literal */ \
     X(FLOAT, EXPRESSION, "float")                    /* literal */ \
-    X(BIGINT, EXPRESSION, "bigint")                  /* literal */ \
     X(RUNE, EXPRESSION, "rune")                      /* literal */ \
     X(STRING, EXPRESSION, "string")                  /* literal */ \
     X(REGEX, EXPRESSION, "regex")                    /* literal */ \

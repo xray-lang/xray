@@ -10,7 +10,7 @@
  * KEY CONCEPT:
  *   Avoids hardcoded type name strings.
  *   Primitives (exact scalars/string/bool/null) lowercase.
- *   Object types (Array/Map/BigInt/DateTime etc.) PascalCase.
+ *   Object types (Array/Map/DateTime etc.) PascalCase.
  *
  * The TYPE_NAME_* spellings, the XrTypeId enum and the id -> name mapping all
  * come from the shared kernel xr_type_names_core.h; this header adds only what

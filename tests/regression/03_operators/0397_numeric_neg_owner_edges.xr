@@ -1,3 +1,4 @@
+// Negating the minimum signed integer wraps only when panic mode is off.
 @test
 fn test_numeric_neg_owner_integer_edges() {
     var min: i64 = -9223372036854775807 - 1
@@ -5,13 +6,4 @@ fn test_numeric_neg_owner_integer_edges() {
     expectEqual(-(-42), 42)
     expectEqual(-0, 0)
 }
-
-@test
-fn test_numeric_neg_owner_bigint_sign_and_zero() {
-    var positive = 4294967296.toBigInt()
-    var negative = (-4294967296).toBigInt()
-    var zero = 0.toBigInt()
-    expectEqual((-positive).toString(), "-4294967296")
-    expectEqual((-negative).toString(), "4294967296")
-    expectEqual((-zero).toString(), "0")
-}
+// overflow-checks: off

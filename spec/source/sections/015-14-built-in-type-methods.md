@@ -19,7 +19,6 @@ order: 015
 |--|--|--|
 | `abs()` | `() -> i64` | 绝对值 |
 | `toString()` | `() -> string` | 十进制字符串 |
-| `toBigInt()` | `() -> BigInt` | 转 BigInt |
 | `toHex()` | `() -> string` | 十六进制字符串 |
 | `max(other)` / `min(other)` | `(i64) -> i64` | 双值最值 |
 | `checkedAdd(other)` / `checkedSub(other)` / `checkedMul(other)` | `(Self) -> Self?` | 溢出返回 `null` |
@@ -43,17 +42,6 @@ order: 015
 | `toFixed(decimals?)` | `(i64?) -> string` | 固定位数小数字符串 |
 
 数值类型之间用 `as` 转换。取整、平方根、乘方和 NaN 判断由 `math` 模块提供（见 §15.7）。
-
-### 14.3 `BigInt` 方法
-
-| 方法 | 签名 | 说明 |
-|--|--|--|
-| `abs()` | `() -> BigInt` | 绝对值 |
-| `toString()` | `() -> string` | 字符串化 |
-| `sign()` | `() -> i64` | -1 / 0 / 1 |
-| `isZero()` / `isNegative()` / `isPositive()` | `() -> bool` | 符号判断 |
-| `toI64()` | `() -> i64?` | 无法表示时返回 null |
-| `toF64()` | `() -> f64` | 转 f64 |
 
 ### 14.4 `bool` 方法
 
@@ -477,7 +465,6 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 |--|--|--|
 | `abs()` | `() -> i64` | absolute value |
 | `toString()` | `() -> string` | decimal string |
-| `toBigInt()` | `() -> BigInt` | convert to BigInt |
 | `toHex()` | `() -> string` | hexadecimal string |
 | `max(other)` / `min(other)` | `(i64) -> i64` | binary max/min |
 | `checkedAdd(other)` / `checkedSub(other)` / `checkedMul(other)` | `(Self) -> Self?` | returns `null` on overflow |
@@ -501,17 +488,6 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 | `toFixed(decimals?)` | `(i64?) -> string` | fixed-decimal string |
 
 Convert between numeric types with `as`. Rounding, square roots, powers and the NaN test belong to the `math` module (see §15.7).
-
-### 14.3 `BigInt` Methods
-
-| Method | Signature | Description |
-|--|--|--|
-| `abs()` | `() -> BigInt` | absolute value |
-| `toString()` | `() -> string` | string conversion |
-| `sign()` | `() -> i64` | -1 / 0 / 1 |
-| `isZero()` / `isNegative()` / `isPositive()` | `() -> bool` | sign predicates |
-| `toI64()` | `() -> i64?` | returns null when not representable as `i64` |
-| `toF64()` | `() -> f64` | convert to f64 |
 
 ### 14.4 `bool` Methods
 

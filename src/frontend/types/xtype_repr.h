@@ -361,7 +361,7 @@ static inline int64_t xr_type_enum_metadata_token(const XrType *t) {
            (int64_t) xr_type_enum_metadata_kind(t);
 }
 
-// Named instance class check: used to identify BIGINT/REGEX/etc after INSTANCE merge
+// Named instance class check: used to identify REGEX/etc after INSTANCE merge
 static inline bool xr_type_is_named_class(const XrType *t, const char *name) {
     if (!t || t->kind != XR_KIND_INSTANCE)
         return false;

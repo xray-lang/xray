@@ -559,7 +559,6 @@ static bool source_fail_syntax(SourceContext *ctx, SourceNode *node, const char 
     const char *feature = !strcmp(family,"statement") ? "this statement syntax" : "this expression syntax";
     if (node) switch (source_kind(node)) {
     case XR_HIR_NODE_BYTES: feature = "fixed byte literal syntax"; break;
-    case XR_HIR_NODE_BIGINT: feature = "big integer literal syntax"; break;
     case XR_HIR_NODE_TASK_SCOPE: feature = "scope statement syntax"; break;
     case XR_HIR_NODE_SELECT: feature = "select statement syntax"; break;
     case XR_HIR_NODE_DESTRUCTURE:

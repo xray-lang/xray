@@ -339,7 +339,7 @@ The current lexer reserves **63 keywords**. Appendix B is generated from the lex
 Writing `unknown` in a type annotation is rejected by the parser; it is not a lexical keyword, and remains usable as an ordinary identifier in expression position.
 
 > **Note**: the following names are **not** lexer keywords; `stdlib/prelude/builtin_symbols.def` introduces them automatically:
-> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `TestFailure` · `Path` · `Range` · `Receiver` · `Sender` · `Set` · `Slice` · `Thread`.
+> `Array` · `Atomic` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `TestFailure` · `Path` · `Range` · `Receiver` · `Sender` · `Set` · `Slice` · `Thread`.
 > `Channel` is the prelude constructor for an endpoint pair.
 > `Array<u8>` is an `Array` specialization, not a separate name. Module-owned types such as `DateTime` and `Logger` require explicit imports from their modules.
 > These names **cannot be redeclared**: `class Array {}`, `enum TaskResult {}` and `interface Stringable {}` are all compile errors.
@@ -397,7 +397,7 @@ BinInt       ::= '0b' ('0' | '1') ('_'? ('0' | '1'))*
 <!-- /xr-source -->
 
 - Digit separators `_` exist purely for readability and may appear anywhere between digits.
-- An integer literal without a unique numeric context defaults to `i64`. The `n` suffix promotes to `BigInt` (see §1.6.3).
+- An integer literal without a unique numeric context defaults to `i64`.
 - Range: the default `i64` context covers `[-(2^63), 2^63 - 1]`; overflow is detected at compile time.
 - When an integer literal appears directly in a unique numeric context (variable initialization, assignment, argument, return value, collection element, or another already-typed numeric operand), it acquires the target type directly instead of first becoming `i64` and then being converted. An integer target must represent the value; a floating target must represent it exactly. Otherwise compilation fails and an explicit `as` is required to express truncation, sign change, or rounding intent.
 
@@ -432,24 +432,6 @@ Without a unique floating context the literal type is `f64` (IEEE-754 double pre
 .5             // equivalent to 0.5
 ```
 <!-- /xr-source -->
-
-#### 1.6.3 BigInt Literals
-
-<!-- xr-source:grammar 002-1-lexical-structure-grammar-04 -->
-```ebnf
-BigIntLiteral ::= (DecimalInt | HexInt | BinInt | OctInt) 'n'
-```
-<!-- /xr-source -->
-
-<!-- xr-source:example 002-1-lexical-structure-example-007 -->
-```xray
-123n
-0xFFn
-0b1010n
-```
-<!-- /xr-source -->
-
-Arbitrary-precision integers; arithmetic never overflows. See §14.8 for the type.
 
 #### 1.6.4 Boolean and Null Literals
 
@@ -748,7 +730,7 @@ Xray is statically typed; every expression has a determined type at compile time
 | Containers | `Array<T>`, `Map<K,V>`, `Set<T>`, `Sender<T>` / `Receiver<T>`; `Array<u8>` is the contiguous-byte specialization of `Array` |
 | Fixed layout | `[T; N]` |
 | Borrowed view | `Slice<T>` / `MutSlice<T>` (shared read-only / exclusive writable; no element ownership, see §2.4.2) |
-| Special prelude types/namespaces | `JSON` (including `JSON.Value` / `JSON.Object`), `BigInt`, `Range`, `Regex`, `Atomic<T>`, `Path`, `Thread<T>`, and the `Os*` synchronization types |
+| Special prelude types/namespaces | `JSON` (including `JSON.Value` / `JSON.Object`), `Range`, `Regex`, `Atomic<T>`, `Path`, `Thread<T>`, and the `Os*` synchronization types |
 | Module-exported types | `DateTime`, `Logger`, `NetConn`, `NetListener`, `Plan`, `Mutex<T>`, and others; these require explicit imports from their defining modules |
 | Error-handling prelude | `TestFailure` (see §12), `TaskFailure<E>` / `TaskFailures<E>` (see §10.7) |
 | Nullable | `T?` |
@@ -776,7 +758,6 @@ This table lists names available without an import. It is generated from `stdlib
 |--|--|
 | `Array<T>` | prelude |
 | `Atomic<T>` | prelude |
-| `BigInt` | prelude |
 | `CFn<T>` | resolver built-in |
 | `Context` | prelude |
 | `ContextKey<T>` | prelude |
@@ -1233,10 +1214,6 @@ data["traceId"] = "req-1"
 
 A bare Map key reads a variable; `{name: value}` is not named-field construction. Maps have no `.name` field access. For fixed fields, write `User{name: value, age: 30}`. For named call arguments, write `request(url: value)` (§5.2.2).
 
-#### 2.4.8 `BigInt`
-
-Arbitrary-precision integer. See §14.8.
-
 #### 2.4.9 `Range<T>`
 
 `Range<T>` represents an integer interval and is produced by `a..b` or `a..=b`. `T` is one of the eight fixed-width integers, and the two ends decide it (§3.9):
@@ -1631,7 +1608,7 @@ typeName(value)   // returns the type name as a string
 
 `Type.i64`, `Type.f64`, `Type.string`, `Type.bool`, `Type.null`,
 `Type.Array`, `Type.Map`, `Type.Set`, `Type.Channel`,
-`Type.function`, `Type.class`, `Type.struct`, `Type.enum`, `Type.module`, `Type.bigint`, ...
+`Type.function`, `Type.class`, `Type.struct`, `Type.enum`, `Type.module`, ...
 
 Use `typeName(value)` to obtain the concrete debug name of a value's type.
 
@@ -6038,7 +6015,7 @@ print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
 | Interface | Meaning |
 |---|---|
 | `Comparable` | usable with `<` `<=` `>` `>=`; i64/f64/string and types implementing `Comparable` |
-| `Hashable` | usable as a `Map` key or `Set` element; built-in `i64` / `f64` / `string` / `bool` / `enum` / `BigInt` satisfy it by default, and user types must provide both `equals(other: T) -> bool` and `hash() -> i64` (signature below) |
+| `Hashable` | usable as a `Map` key or `Set` element; built-in `i64` / `f64` / `string` / `bool` / `enum` satisfy it by default, and user types must provide both `equals(other: T) -> bool` and `hash() -> i64` (signature below) |
 | `Stringable` | callable via `.toString()`; almost every built-in type implements it by default |
 | `Iterable<T>` | usable through the iterator protocol in `for-in`; Array, Slice, Map (including `JSON.Object`), Set, string, Range, the `Iterator<T>` a generator returns, and types with a custom `iterator()` satisfy this constraint. `JSON.Value` is not directly iterable. `Receiver<T>` is receivable with `for-in` but drives a dedicated receive loop instead of the iterator protocol, so it does not satisfy it. Unit-only `for (value in E)` and concrete `E.variants` are compile-time finite-domain forms; they do not make an enum satisfy `Iterable<T>` and cannot stand in for a generic `Iterable<T>` constraint |
 
@@ -7376,7 +7353,7 @@ Evaluate the condition and message once in source order, including the message o
 | `Set.from(iterable)` | Set from a string / Array / Set |
 | `Set.range(start, end)` | inclusive integer Set |
 
-BigInt uses the `123n` literal or `i64.toBigInt()`; JSON uses `JSON.parse<T>` / `JSON.parseObject` / `JSON.value` / `JSON.stringify`; DateTime uses factory functions in the `datetime` module.
+JSON uses `JSON.parse<T>` / `JSON.parseObject` / `JSON.value` / `JSON.stringify`; DateTime uses factory functions in the `datetime` module.
 
 ### 13.7 Taking the old value out
 
@@ -7423,7 +7400,6 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 |--|--|--|
 | `abs()` | `() -> i64` | absolute value |
 | `toString()` | `() -> string` | decimal string |
-| `toBigInt()` | `() -> BigInt` | convert to BigInt |
 | `toHex()` | `() -> string` | hexadecimal string |
 | `max(other)` / `min(other)` | `(i64) -> i64` | binary max/min |
 | `checkedAdd(other)` / `checkedSub(other)` / `checkedMul(other)` | `(Self) -> Self?` | returns `null` on overflow |
@@ -7447,17 +7423,6 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 | `toFixed(decimals?)` | `(i64?) -> string` | fixed-decimal string |
 
 Convert between numeric types with `as`. Rounding, square roots, powers and the NaN test belong to the `math` module (see §15.7).
-
-### 14.3 `BigInt` Methods
-
-| Method | Signature | Description |
-|--|--|--|
-| `abs()` | `() -> BigInt` | absolute value |
-| `toString()` | `() -> string` | string conversion |
-| `sign()` | `() -> i64` | -1 / 0 / 1 |
-| `isZero()` / `isNegative()` / `isPositive()` | `() -> bool` | sign predicates |
-| `toI64()` | `() -> i64?` | returns null when not representable as `i64` |
-| `toF64()` | `() -> f64` | convert to f64 |
 
 ### 14.4 `bool` Methods
 
@@ -7873,7 +7838,7 @@ The complete constraints and operation admission follow §9.2/§10.9: the type r
 >
 > `base64`, `cluster`, `compress`, `crypto`, `csv`, `datetime`, `encoding`, `http`, `io`, `log`, `math`, `mem`, `net`, `os`, `parallel`, `path`, `runtime`, `sync`, `sys`, `time`, `toml`, `url`, `ws`, `xml`, `yaml`.
 >
-> Prelude names available without an explicit import include `Array`, `Atomic`, `OsBarrier`, `BigInt`, `Channel`, `OsCondvar`, `TestFailure`, `JSON` (including `JSON.Value` / `JSON.Object`), `Map`, `OsMutex`, `OsOnce`, `Path`, `Range`, `Regex`, `OsRwLock`, `Set`, and `Thread`. `Array<u8>` is an `Array` specialization; module types such as `DateTime`, `Logger`, `NetConn`, and `NetListener` must be imported. See §1.5.6 / §2.2.
+> Prelude names available without an explicit import include `Array`, `Atomic`, `OsBarrier`, `Channel`, `OsCondvar`, `TestFailure`, `JSON` (including `JSON.Value` / `JSON.Object`), `Map`, `OsMutex`, `OsOnce`, `Path`, `Range`, `Regex`, `OsRwLock`, `Set`, and `Thread`. `Array<u8>` is an `Array` specialization; module types such as `DateTime`, `Logger`, `NetConn`, and `NetListener` must be imported. See §1.5.6 / §2.2.
 
 ### 15.1 File I/O and System
 
@@ -9194,7 +9159,7 @@ Existing snapshots retain ordinary COW semantics. Physical OOM, bounds and work/
 
 After complete Lowered and entire reachable closure admission, TO_STRING supports bool, integers, Rune and f32/f64. Sole xr_xir_scalar_text produces ordinary decimal integers, true/false, complete Rune UTF-8 and shortest round-trip floating text. CTFE invokes neither Instance output nor another converter. Floating text retains the common integer-only IEEE formatter; signed zeros, subnormals, NaN/inf and exponent notation depend on neither the host FPU nor locale. NUL retains explicit lengths. Ordinary numeric/bool/Rune Array join recipes use this same TO_STRING admission, granting no I/O, identity or external-state authority.
 
-Before each formatter call, bounded metadata observation and algorithm work pay the original cumulative ledger and fixed workspace consumes remaining frame. Integer/bool/Rune reserve 256 work and 512 frame bytes; floating zero/nonfinite values reserve 1024 work and 512 frame bytes. For finite nonzero floats, d is the magnitude of the normal unbiased binary exponent or the lowest possible subnormal exponent. A reserve of 131072+(d+2)*2048 work and 16384 frame bytes covers at most 17 digits/9 subtractions per digit, complete bigint copies and normalization. Cost selection reads width/exponent only and determines no text semantics. A compile assertion bounds the common decimal workspace sizeof to 1024; growing it requires reproving work and frame limits. Insufficient frame or unpayable work fails before entering formatting. Authentic String copies, allocations and owners remain on the original Domain/ledger.
+Before each formatter call, bounded metadata observation and algorithm work pay the original cumulative ledger and fixed workspace consumes remaining frame. Integer/bool/Rune reserve 256 work and 512 frame bytes; floating zero/nonfinite values reserve 1024 work and 512 frame bytes. For finite nonzero floats, d is the magnitude of the normal unbiased binary exponent or the lowest possible subnormal exponent. A reserve of 131072+(d+2)*2048 work and 16384 frame bytes covers at most 17 digits/9 subtractions per digit, complete multiword integer copies and normalization. Cost selection reads width/exponent only and determines no text semantics. A compile assertion bounds the common decimal workspace sizeof to 1024; growing it requires reproving work and frame limits. Insufficient frame or unpayable work fails before entering formatting. Authentic String copies, allocations and owners remain on the original Domain/ledger.
 
 Logical export still counts complete UTF-8 bytes under the original the output ceiling in17.61 ceiling. Longer internal text may participate in comparisons without gaining export permission. Source independently replays ordinary String/Bool constants through complete Checker/query publication. Physical OOM and work/step/frame/output refusal preserve empty output and borrowed arguments, retain spent charges and release every frame/temporary owner. An actual formatted last String remains valid after Source/Artifact/ledger caller death and final drop allocates nothing. Declaration-bound nominals and internal Function values follow 17.53/17.55. Cleanup, foreign receiving and complete mandatory safety qualification remain original P11 responsibilities.
 
@@ -9904,7 +9869,6 @@ FloatLiteral ::= DecimalInt '.' DecimalInt? Exponent?
               |  DecimalInt Exponent
               |  '.' DecimalInt Exponent?
 Exponent     ::= ('e' | 'E') ('+' | '-')? DecimalDigit+
-BigIntLiteral ::= (DecimalInt | HexInt | BinInt | OctInt) 'n'
 QuotedLiteral ::= StringLiteral | FixedByteLiteral
 StringLiteral ::= StringPrefix (InlineQuoted | BlockQuoted)
 FixedByteLiteral ::= FixedBytePrefix (InlineQuoted | BlockQuoted)
@@ -9986,7 +9950,7 @@ PostfixOp   ::= '(' ArgList? ')'              // call
              |  '[' Expression ']'             // index
              |  '[' Expression? ':' Expression? ']'  // slice
              |  '!'                            // force unwrap
-Primary ::= IntLiteral | FloatLiteral | BigIntLiteral
+Primary ::= IntLiteral | FloatLiteral
          |  QuotedLiteral | CharLiteral | RegexLiteral
          |  BoolLiteral | NullLiteral
          |  Identifier
@@ -10358,7 +10322,7 @@ Xray draws inspiration from many existing languages but has notable differences 
 | Dimension | JS/TS | xray |
 |--|--|--|
 | Static typing | Optional in TS | **Mandatory**; schema-less data explicitly uses `JSON.Value` / `JSON.Object` |
-| Numerics | Single `number` (double) | `i64`, `f64`, `BigInt` strictly distinguished |
+| Numerics | Single `number` (double) | `i64` and `f64` strictly distinguished |
 | Conditions | truthy / falsy | conditions must be `bool`; nullable presence requires `value != null`; i64/string have no truthy conversion |
 | Equality | `===` is strict, `==` is weak (string↔number coercion) | Only `==`/`!=`; value equality only promotes numeric i64↔f64, and `===`/`!==` are not operators |
 | Closure capture | by reference | by reference (default); `go` closures are strictly restricted |

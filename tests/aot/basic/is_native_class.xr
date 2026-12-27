@@ -1,31 +1,19 @@
 // `is` / `as` must answer identically under VM and AOT for source-defined net
 // classes and prelude native classes. Source classes use runtime type identity;
-// BigInt/StringBuilder use their dedicated native value tags.
+// StringBuilder uses its dedicated native value tag.
 
 import net
 import { NetConn, NetListener } from net
 
 fn isConn(x: NetConn | i64) -> bool { return x is NetConn }
 fn isListener(x: NetListener | i64) -> bool { return x is NetListener }
-fn isBig(x: BigInt | i64) -> bool { return x is BigInt }
 fn isSb(x: StringBuilder | i64) -> bool { return x is StringBuilder }
-
-fn describeBig(x: BigInt | i64) -> string {
-    match (x) {
-        is BigInt => { return "big" },
-        is i64 => { return "int" },
-    }
-}
 
 fn main() {
     print(isConn(1))
     print(isListener(2))
-    print(isBig(3))
     print(isSb(4))
 
-    print(isBig(123n))
-    print(describeBig(45n))
-    print(describeBig(6))
     var sb = StringBuilder()
     print(isSb(sb))
 

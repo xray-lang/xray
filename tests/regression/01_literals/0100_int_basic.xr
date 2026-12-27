@@ -70,11 +70,8 @@ fn test_single_digit() {
 fn test_large_numbers() {
     var billion = 1000000000
     expectEqual(billion, 1000000000)
-    // Test max 48-bit signed integer (NaN Boxing limit)
     var max_int = 140737488355327
     expectEqual(max_int > 0, true)
-    // For larger numbers, use BigInt
-    var large = 9223372036854775807n
-    // INT64_MAX as BigInt
-    expectEqual(large > 0n, true)
+    var large: i64 = 9223372036854775807
+    expectEqual(large > 0, true)
 }

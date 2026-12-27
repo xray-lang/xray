@@ -6,10 +6,3 @@ print(-dynamic)
 
 var floating: f64 = 1.5
 print(-floating)
-
-var positive = 4294967296.toBigInt()
-var negative = (-4294967296).toBigInt()
-var zero = 0.toBigInt()
-print((-positive).toString())
-print((-negative).toString())
-print((-zero).toString())

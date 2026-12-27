@@ -148,10 +148,8 @@ EXEMPT = {
     "E0480": "dead: the HTTP/2 module is source-owned and has no module-specific native binding",
     # -- Module (E05xx).
     "E0505": "runtime: XR_ERR_MOD_UNINITIALIZED in src/runtime/native/xnative_values.c, reached from generated C and the register VM; pinned on both backends by tests/cli/run_lir_module_state.py",
-    # -- IO (E06xx): the whole section is unused, except one misuse.
-    "E0601": "runtime: the only emission points are bigint allocation failures in "
-             "src/aot/xrt_arith.h:485 and :507, which is a misuse of an IO code; the declared "
-             "file-not-found meaning is emitted nowhere",
+    # -- IO (E06xx): the whole section is unused.
+    "E0601": "dead: no IO emission point anywhere in the repository",
     "E0602": "dead: no IO emission point anywhere in the repository",
     "E0603": "dead: no IO emission point anywhere in the repository",
     "E0604": "dead: no IO emission point anywhere in the repository",

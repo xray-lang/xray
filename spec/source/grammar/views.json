@@ -12,7 +12,6 @@
     "OctInt",
     "FloatLiteral",
     "Exponent",
-    "BigIntLiteral",
     "QuotedLiteral",
     "StringLiteral",
     "FixedByteLiteral",
@@ -201,9 +200,6 @@
   "002-1-lexical-structure-grammar-03": [
     "FloatLiteral",
     "Exponent"
-  ],
-  "002-1-lexical-structure-grammar-04": [
-    "BigIntLiteral"
   ],
   "002-1-lexical-structure-grammar-05": [
     "InlineEscapedString",

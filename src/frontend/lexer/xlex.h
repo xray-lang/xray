@@ -165,7 +165,7 @@ typedef enum {
     TK_ISIZE,
     TK_USIZE,
     // None of the uppercase native type names are lexer keywords any
-    // more. Array / BigInt / Channel / DateTime / Json / Map /
+    // more. Array / Channel / DateTime / Json / Map /
     // Range / Regex / Set all reach the parser as plain
     // TK_NAME tokens and resolve through the prelude symbol table. Channel additionally gets a contextual
     // intercept in xr_parse_variable so that `Channel(...)` still
@@ -200,7 +200,6 @@ typedef enum {
     // Literals and identifiers
     TK_LITERAL_INT,          // integer literal
     TK_LITERAL_FLOAT,        // float literal
-    TK_LITERAL_BIGINT,       // bigint literal 123n
     TK_LITERAL_STRING,       // string literal
     TK_LITERAL_BYTE_STRING,  // b"..." fixed [u8; N] literal
     TK_LITERAL_C_STRING,     // c"..." fixed [u8; N+1] literal with trailing NUL

@@ -13,8 +13,8 @@
  *   1. The relation. Given a kind and a lane, which boolean comes out. The
  *      lanes are the machine domains a comparison can land on - signed 64-bit,
  *      unsigned 64-bit, IEEE double, address identity - plus the two answers a
- *      domain comparator hands back: a three-way ordering (big integers,
- *      strings) or a bare equality verdict (aggregates, enum payloads).
+ *      domain comparator hands back: a three-way ordering (strings) or
+ *      a bare equality verdict (aggregates, enum payloads).
  *
  *   2. The route. Given what each operand is, which lane the pair evaluates on,
  *      or that the pair has no lossless common type at all.
@@ -57,7 +57,6 @@ typedef enum XrCompareOperandClass {
     XR_COMPARE_OPERAND_OTHER = 0,  /* not a number: strings, aggregates, null   */
     XR_COMPARE_OPERAND_INT = 1,    /* machine integer in the i64 value slot     */
     XR_COMPARE_OPERAND_FLOAT = 2,  /* IEEE double                               */
-    XR_COMPARE_OPERAND_BIGINT = 3  /* arbitrary-precision integer               */
 } XrCompareOperandClass;
 
 /* Which lane a pair of numeric operands evaluates on. */
@@ -65,9 +64,6 @@ typedef enum XrCompareRoute {
     XR_COMPARE_ROUTE_OTHER = 0,       /* not a numeric pair; consumer's own rule */
     XR_COMPARE_ROUTE_I64 = 1,         /* both machine integers                   */
     XR_COMPARE_ROUTE_F64 = 2,         /* evaluate as IEEE doubles                */
-    XR_COMPARE_ROUTE_BIGINT = 3,      /* both arbitrary precision                */
-    XR_COMPARE_ROUTE_BIGINT_INT = 4,  /* big on the left, machine int on the right */
-    XR_COMPARE_ROUTE_INT_BIGINT = 5,  /* machine int on the left, big on the right */
     XR_COMPARE_ROUTE_UNRELATED = 6    /* no lossless common type                 */
 } XrCompareRoute;
 
@@ -153,7 +149,7 @@ XR_COMPARE_INLINE bool xr_compare_ptr_core(XrCompareKind kind, const void *a, co
 }
 
 /* Three-way lane: the answer of a domain comparator that reports negative,
- * zero or positive - big integers and strings. */
+ * zero or positive, as in string comparisons. */
 XR_COMPARE_INLINE bool xr_compare_ordering_core(XrCompareKind kind, int ordering) {
     switch (kind) {
         case XR_COMPARE_EQ:
@@ -222,22 +218,10 @@ XR_COMPARE_INLINE XrCompareKind xr_compare_kind_mirrored_core(XrCompareKind kind
  * int-to-float promotion, so a tagged integer never equals a tagged float, and
  * a runtime that answered otherwise would disagree with the static rule that
  * rejects the spelling outright. An order relation still evaluates the pair in
- * double, which is what every executor does today.
- *
- * An integer and a big integer do have a lossless common type, so both the
- * equality and the order relation widen to the big lane. */
+ * double, which is what every executor does today. */
 XR_COMPARE_INLINE XrCompareRoute xr_compare_route_core(XrCompareKind kind,
                                                        XrCompareOperandClass left,
                                                        XrCompareOperandClass right) {
-    if (left == XR_COMPARE_OPERAND_BIGINT || right == XR_COMPARE_OPERAND_BIGINT) {
-        if (left == XR_COMPARE_OPERAND_BIGINT && right == XR_COMPARE_OPERAND_BIGINT)
-            return XR_COMPARE_ROUTE_BIGINT;
-        if (left == XR_COMPARE_OPERAND_BIGINT && right == XR_COMPARE_OPERAND_INT)
-            return XR_COMPARE_ROUTE_BIGINT_INT;
-        if (left == XR_COMPARE_OPERAND_INT && right == XR_COMPARE_OPERAND_BIGINT)
-            return XR_COMPARE_ROUTE_INT_BIGINT;
-        return XR_COMPARE_ROUTE_OTHER;
-    }
     if (left == XR_COMPARE_OPERAND_INT && right == XR_COMPARE_OPERAND_INT)
         return XR_COMPARE_ROUTE_I64;
     if (left == XR_COMPARE_OPERAND_FLOAT && right == XR_COMPARE_OPERAND_FLOAT)

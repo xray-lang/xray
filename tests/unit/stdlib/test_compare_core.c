@@ -114,21 +114,6 @@ TEST(an_integer_never_equals_a_float_but_still_orders_against_one) {
     ASSERT_TRUE(xr_compare_equal_core(XR_COMPARE_NE, false));
 }
 
-TEST(an_integer_and_a_big_integer_share_a_lossless_type) {
-    ASSERT_EQ_INT(XR_COMPARE_ROUTE_BIGINT,
-                  (int) xr_compare_route_core(XR_COMPARE_EQ, XR_COMPARE_OPERAND_BIGINT,
-                                              XR_COMPARE_OPERAND_BIGINT));
-    ASSERT_EQ_INT(XR_COMPARE_ROUTE_BIGINT_INT,
-                  (int) xr_compare_route_core(XR_COMPARE_EQ, XR_COMPARE_OPERAND_BIGINT,
-                                              XR_COMPARE_OPERAND_INT));
-    ASSERT_EQ_INT(XR_COMPARE_ROUTE_INT_BIGINT,
-                  (int) xr_compare_route_core(XR_COMPARE_LT, XR_COMPARE_OPERAND_INT,
-                                              XR_COMPARE_OPERAND_BIGINT));
-    ASSERT_EQ_INT(XR_COMPARE_ROUTE_OTHER,
-                  (int) xr_compare_route_core(XR_COMPARE_EQ, XR_COMPARE_OPERAND_BIGINT,
-                                              XR_COMPARE_OPERAND_FLOAT));
-}
-
 TEST(scalar_routes_pick_their_own_lane) {
     ASSERT_EQ_INT(XR_COMPARE_ROUTE_I64,
                   (int) xr_compare_route_core(XR_COMPARE_EQ, XR_COMPARE_OPERAND_INT,
@@ -206,7 +191,6 @@ RUN_TEST(three_way_lane_turns_a_comparator_answer_into_each_relation);
 RUN_TEST(equality_only_lane_refuses_to_order);
 RUN_TEST(address_lane_compares_identity);
 RUN_TEST(an_integer_never_equals_a_float_but_still_orders_against_one);
-RUN_TEST(an_integer_and_a_big_integer_share_a_lossless_type);
 RUN_TEST(scalar_routes_pick_their_own_lane);
 RUN_TEST(mirroring_a_relation_swaps_the_operand_it_reads_from);
 RUN_TEST(owner_adapters_answer_the_same_as_the_kernel);

@@ -39,9 +39,6 @@ static XrHirId build_literal(HirBuilder *b, const AstNode *syntax) {
             value.text = xr_hir_tree_intern(b->tree, literal->decimal_text, literal->decimal_length);
         value.flags = literal->int_overflows_i64 ? XR_HIR_LITERAL_UNSIGNED_ONLY : 0;
         return literal_node(b, syntax->type == AST_LITERAL_INT ? XR_HIR_NODE_INT : XR_HIR_NODE_FLOAT, syntax, value);
-    case AST_LITERAL_BIGINT:
-        value.text = text_of(b, literal->raw_value.bigint_val);
-        return literal_node(b, XR_HIR_NODE_BIGINT, syntax, value);
     case AST_LITERAL_RUNE:
         value.bits = literal->raw_value.rune_val;
         return literal_node(b, XR_HIR_NODE_RUNE, syntax, value);

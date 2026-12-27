@@ -2848,7 +2848,6 @@
     aot-hosted
     aot-freestanding
     cgen
-    runtime
   )
   :cgen-adapter xrt_numeric_neg_eval
   :production-bindings (
@@ -2857,7 +2856,6 @@
     (aot-hosted "src/aot/xrt.h" "xrt_numeric_neg_eval")
     (aot-freestanding "src/aot/xrt_core_freestanding.h" "xrt_numeric_neg_eval")
     (cgen "src/aot/xi_cgen.c" "cg_numeric_neg_adapter_name")
-    (runtime "src/runtime/object/xbigint.c" "XR_NUMERIC_NEG_BIGINT_OWNER_PLAN")
   ))
 
 (define-xi-observable-owner shared.int-div-mod
@@ -3018,7 +3016,6 @@
     aot-hosted
     aot-freestanding
     cgen
-    runtime
   )
   :cgen-adapter xrt_bitwise_binary_eval
   :production-bindings (
@@ -3027,7 +3024,6 @@
     (aot-hosted "src/aot/xrt.h" "xrt_bitwise_binary_eval")
     (aot-freestanding "src/aot/xrt_core_freestanding.h" "xrt_bitwise_binary_eval")
     (cgen "src/aot/xi_cgen.c" "cg_bitwise_binary_adapter_name")
-    (runtime "src/runtime/object/xbigint.c" "XR_BITWISE_BINARY_BIGINT_OWNER_APPLY")
   ))
 
 (define-xi-observable-owner shared.shift
@@ -3042,7 +3038,6 @@
     aot-hosted
     aot-freestanding
     cgen
-    runtime
   )
   :cgen-adapter xrt_shift_eval
   :production-bindings (
@@ -3051,7 +3046,6 @@
     (aot-hosted "src/aot/xrt.h" "xrt_shift_eval")
     (aot-freestanding "src/aot/xrt_core_freestanding.h" "xrt_shift_eval")
     (cgen "src/aot/xi_cgen.c" "cg_shift_adapter_name")
-    (runtime "src/runtime/object/xbigint.c" "XR_SHIFT_BIGINT_OWNER_APPLY")
   ))
 
 (define-xi-observable-owner shared.numeric-conversion

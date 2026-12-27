@@ -55,10 +55,6 @@
       }
     }
   },
-  "002-1-lexical-structure-example-007": {
-    "fence": "xray",
-    "code": "123n\n0xFFn\n0b1010n"
-  },
   "002-1-lexical-structure-example-008": {
     "fence": "xray",
     "code": "true\nfalse\nnull"

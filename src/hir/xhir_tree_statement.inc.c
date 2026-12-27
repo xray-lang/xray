@@ -490,7 +490,7 @@ static XrHirId build_expression(HirBuilder *b, const AstNode *syntax) {
     if (is_chain_link(syntax))
         return build_chain(b, syntax);
     switch (syntax->type) {
-    case AST_LITERAL_INT: case AST_LITERAL_FLOAT: case AST_LITERAL_BIGINT: case AST_LITERAL_STRING:
+    case AST_LITERAL_INT: case AST_LITERAL_FLOAT: case AST_LITERAL_STRING:
     case AST_LITERAL_RUNE: case AST_LITERAL_REGEX: case AST_LITERAL_NULL: case AST_LITERAL_TRUE:
     case AST_LITERAL_FALSE: case AST_FIXED_BYTES_LITERAL: return build_literal(b, syntax);
     case AST_TEMPLATE_STRING: return build_template(b, syntax);

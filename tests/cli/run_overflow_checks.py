@@ -88,6 +88,16 @@ def shifts(program):
                             f"({name}): 1 {operator} {count}" if not 0 <= count < bits else "")
 
 
+# Each operation must be first in its own program so panic mode reaches it.
+def shift_by_width(program):
+    program.add("", "id(12345) ", "<<", " id(64)", 12345, "(i64): 12345 << 64")
+
+
+def negate_minimum(program):
+    minimum = low("i64")
+    program.add("", "", "-", spell("i64", minimum), minimum, f"(i64): -({minimum})")
+
+
 def conversions(program):
     for source, (width, _) in TYPES.items():
         for target, (bits, _) in TYPES.items():
@@ -252,6 +262,7 @@ def main():
     options = parser.parse_args()
     runner = Runner(options.binary.resolve(), options.output.resolve() / "overflow-checks")
     for name, fill in (("arithmetic", arithmetic), ("shifts", shifts),
+                       ("shift_by_width", shift_by_width), ("negate_minimum", negate_minimum),
                        ("conversions", conversions), ("compounds", compounds),
                        ("constants", constants)):
         values, reports = check_reports(runner, name, fill)

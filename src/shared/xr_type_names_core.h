@@ -70,7 +70,6 @@
 #define TYPE_NAME_JSON "JSON.Value"
 #define TYPE_NAME_BUFFER "Buffer"
 #define TYPE_NAME_UNKNOWN "unknown"
-#define TYPE_NAME_BIGINT "BigInt"
 #define TYPE_NAME_CLOSURE "closure"
 #define TYPE_NAME_UPVALUE "upvalue"
 #define TYPE_NAME_OPTIONAL "optional"

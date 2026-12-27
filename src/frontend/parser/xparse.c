@@ -149,7 +149,6 @@ static ParseRule rules[] = {
     // Literals and identifiers
     [TK_LITERAL_INT] = {xr_parse_literal, NULL, PREC_NONE},
     [TK_LITERAL_FLOAT] = {xr_parse_literal, NULL, PREC_NONE},
-    [TK_LITERAL_BIGINT] = {xr_parse_literal, NULL, PREC_NONE},
     [TK_LITERAL_STRING] = {xr_parse_literal, NULL, PREC_NONE},
     [TK_LITERAL_BYTE_STRING] = {xr_parse_literal, NULL, PREC_NONE},
     [TK_LITERAL_C_STRING] = {xr_parse_literal, NULL, PREC_NONE},
@@ -238,7 +237,6 @@ bool xr_token_can_end_expr(XrTokenType type) {
         case TK_NAME:
         case TK_LITERAL_INT:
         case TK_LITERAL_FLOAT:
-        case TK_LITERAL_BIGINT:
         case TK_LITERAL_STRING:
         case TK_LITERAL_BYTE_STRING:
         case TK_LITERAL_C_STRING:
@@ -435,6 +433,17 @@ const XrFunctionModifiers *xr_parser_keep_modifiers(Parser *parser, const XrFunc
     return kept;
 }
 
+static void report_numeric_suffix(Parser *parser) {
+    const Token *suffix = &parser->current;
+    char message[128];
+    if (suffix->length > 96) {
+        xr_parser_error_at_current(parser, "unknown numeric suffix");
+    } else if (xr_parser_format(parser, message, sizeof(message), "unknown numeric suffix `%.*s`",
+                                suffix->length, suffix->start)) {
+        xr_parser_error_at_current(parser, message);
+    }
+}
+
 // Advance to next token
 void xr_parser_advance(Parser *parser) {
     if (!xr_parser_healthy(parser)) return;
@@ -458,6 +467,11 @@ void xr_parser_advance(Parser *parser) {
             xr_parser_error_at_current(parser, msg ? msg : "lexical error");
             if (!xr_parser_healthy(parser)) return;
         } while (0);
+    }
+    if (parser->current.type == TK_NAME &&
+        (parser->previous.type == TK_LITERAL_INT || parser->previous.type == TK_LITERAL_FLOAT) &&
+        parser->previous.start + parser->previous.length == parser->current.start) {
+        report_numeric_suffix(parser);
     }
 }
 

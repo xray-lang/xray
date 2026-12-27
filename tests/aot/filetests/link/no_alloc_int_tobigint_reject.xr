@@ -1,5 +1,0 @@
-fn xray_no_alloc_int_tobigint_reject(value: i64) -> BigInt {
-    return value.toBigInt()
-}
-
-print(xray_no_alloc_int_tobigint_reject(7).toString())

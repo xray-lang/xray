@@ -80,7 +80,6 @@ typedef struct LiteralNode {
     union {
         int64_t int_val;
         double float_val;
-        const char *bigint_val;
         const char *string_val;
         uint32_t rune_val;
         bool bool_val;

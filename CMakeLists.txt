@@ -1628,24 +1628,6 @@ if(BUILD_TESTS)
         )
     endif()
 
-    # BigInt literals must survive every execution form. The source run is the
-    # oracle; the embedded-bytecode build and native build must reproduce its
-    # stdout exactly. Guards the constant serializer that once degraded BigInt
-    # constants to null in built artifacts.
-    add_test(
-        NAME bigint_bytecode_cli_roundtrip
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/run_bigint_bytecode_roundtrip.py
-                $<TARGET_FILE:xray>
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/bigint_bytecode_roundtrip.xr
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(bigint_bytecode_cli_roundtrip PROPERTIES
-        LABELS "vm;aot;bytecode;bigint;cli;regression"
-        PROCESSORS 1
-        TIMEOUT 180
-    )
-
     add_test(
         NAME bytecode_build_scheduler
         COMMAND ${XRAY_PYTHON}
@@ -1748,19 +1730,6 @@ if(BUILD_TESTS)
     )
     set_tests_properties(stdlib_embedded_layout PROPERTIES
         LABELS "vm;aot;stdlib;embed;regression"
-        PROCESSORS 1
-        TIMEOUT 300
-    )
-
-    add_test(
-        NAME bigint_literal_build_form_parity
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/run_bigint_literal_build_form_parity.py
-                $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(bigint_literal_build_form_parity PROPERTIES
-        LABELS "vm;aot;bytecode;embed;regression"
         PROCESSORS 1
         TIMEOUT 300
     )
@@ -3219,7 +3188,7 @@ if(BUILD_TESTS)
         NAME aot_standalone_suite
         COMMAND ${CMAKE_COMMAND} -E env
                 XRAY_AOT_TOMBSTONE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/TOMBSTONES.tsv
-                XRAY_AOT_TOMBSTONE_MAX=84
+                XRAY_AOT_TOMBSTONE_MAX=81
                 ${XRAY_PYTHON}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_aot_tests.py
                 $<TARGET_FILE:xray>
