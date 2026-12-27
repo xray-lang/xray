@@ -725,7 +725,8 @@ static const XrNativeTypeDeclaration *source_native_find(SourceContext *ctx, con
 static const XrNativeMemberDeclaration *source_native_member(SourceContext *ctx,
     const XrNativeTypeDeclaration *declaration, const char *name) {
     if (ctx->diagnostic.status != XR_XIR_OK) return NULL;
-    return xr_native_declaration_member(declaration, name);
+    ctx->call_member = xr_native_declaration_member(declaration, name);
+    return ctx->call_member;
 }
 static void *source_scratch(SourceContext *ctx, size_t count, size_t size, bool clear) {
     if (ctx->diagnostic.status != XR_XIR_OK) return NULL;
@@ -2868,6 +2869,44 @@ static bool source_name_assignment(SourceContext *ctx, SourceNode *node) {
         !source_module_union_storage(ctx,node,symbol->type,assigned.static_type)) return false;
     return symbol->kind == SOURCE_UNIT_LOCAL || source_binding_assign(ctx,node,symbol,assigned);
 }
+static bool source_call_kind(SourceContext *ctx, SourceNode *node, SourceExpectedType context, SourceValue *value) {
+    if (source_is_super_method_call(ctx, node)) return source_super_method(ctx, node, value);
+    if (source_is_super_call(ctx, node)) return source_class_super(ctx, node, value);
+    if (source_is_construction(ctx, node)) return source_construction(ctx, node, context, value);
+    return source_call(ctx, node, context, value);
+}
+/* The compiler places the arguments of some calls itself, by their position.
+ * Their names have to agree with it: one that nothing looked at would be
+ * accepted whatever it says. */
+static bool source_argument_names_agree(SourceContext *ctx, SourceNode *node) {
+    const SourceArgumentRows rows = source_argument_rows(ctx, node);
+    const SourceNode *callee = source_children(ctx, node)[0];
+    const XrNativeMemberDeclaration *member = source_is_member(ctx, callee) ? ctx->call_member : NULL;
+    if (member && !source_text_same(ctx, node, source_member_access_form(ctx, callee).name, member->name)) member = NULL;
+    for (int a = 0; a < rows.count && ctx->diagnostic.status == XR_XIR_OK; ++a) {
+        if (!rows.labels[a].name) continue;
+        uint32_t p = 0;
+        while (member && p < member->parameter_count &&
+            !source_text_same(ctx, node, rows.labels[a].name, member->parameters[p].name)) ++p;
+        if (member && p == (uint32_t)a) continue;
+        return source_fail_at(ctx, rows.labels[a].span.line, rows.labels[a].span.column, XR_XIR_BAD_TYPE,
+            !member ? "E0327: this call takes its arguments without names" :
+            p == member->parameter_count ? "E0327: unknown named argument" :
+            "E0327: this call takes its arguments in the order of its parameters");
+    }
+    return ctx->diagnostic.status == XR_XIR_OK;
+}
+static bool source_call_expression(SourceContext *ctx, SourceNode *node, SourceExpectedType context, SourceValue *value) {
+    const bool outer = ctx->argument_names_bound;
+    const XrNativeMemberDeclaration *outer_member = ctx->call_member;
+    ctx->argument_names_bound = false;
+    ctx->call_member = NULL;
+    const bool good = source_call_kind(ctx, node, context, value) &&
+        (ctx->argument_names_bound || !source_argument_rows(ctx, node).labels || source_argument_names_agree(ctx, node));
+    ctx->argument_names_bound = outer;
+    ctx->call_member = outer_member;
+    return good;
+}
 static bool expression_structural_body(SourceContext *ctx, SourceNode *node, SourceExpectedType context, SourceValue *value) {
     switch (source_kind(node)) {
     case XR_HIR_NODE_TYPE_TEST: return source_is_expression(ctx,node,value);
@@ -2908,11 +2947,7 @@ static bool expression_structural_body(SourceContext *ctx, SourceNode *node, Sou
     case XR_HIR_NODE_REGEX: return source_regex_literal(ctx, node, value);
     case XR_HIR_NODE_COPY: return source_copy(ctx,node,context,value);
     case XR_HIR_NODE_MOVE: return source_move(ctx,node,value);
-    case XR_HIR_NODE_CALL:
-        if (source_is_super_method_call(ctx, node)) return source_super_method(ctx, node, value);
-        if (source_is_super_call(ctx, node)) return source_class_super(ctx, node, value);
-        if (source_is_construction(ctx, node)) return source_construction(ctx, node, context, value);
-        return source_call(ctx, node, context, value);
+    case XR_HIR_NODE_CALL: return source_call_expression(ctx, node, context, value);
     case XR_HIR_NODE_OPTIONAL_BIND: return source_optional_bind(ctx, node, value);
     case XR_HIR_NODE_OPTIONAL_SCOPE: return source_optional_scope(ctx, node, value);
     case XR_HIR_NODE_GO: return source_go_call(ctx, node, value);

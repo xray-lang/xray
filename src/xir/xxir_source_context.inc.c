@@ -198,6 +198,10 @@ struct SourceContext {
     /* Checking asked for a result as a constant before it was known. */
     bool comptime_demanded;
     const SourceExpression *active_expression;
+    /* Whether the names written in the current call reached its parameters,
+     * and the built-in member that was last looked up for it. */
+    bool argument_names_bound;
+    const XrNativeMemberDeclaration *call_member;
     XrXirSourceDebugPoint debug_point;
     uint32_t debug_function;
     uint32_t preparing_initializers; /* Generated initializers whose bodies are being built now. */

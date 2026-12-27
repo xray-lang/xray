@@ -1,0 +1,11 @@
+// A name must be that of the parameter which takes the argument, also where
+// the compiler places the arguments itself.
+print(size: 1)
+const length = len(size: [1])
+const (tx, rx) = Channel<i64>(size: 1)
+const count = Atomic<i64>(1)
+count.store(size: 2)
+print(count.compareExchange(desired: 3, expected: 2))
+const (sender, receiver) = Channel<i64>(1)
+_ = sender.trySend(size: 1)
+assert(size: true)

@@ -47,6 +47,18 @@ static bool source_call_binding_begin(SourceContext *ctx, SourceNode *node,
         return source_call_binding_failure(ctx, node, call, first, status, error);
     }
     plan->named_arguments = true;
+    ctx->argument_names_bound = true;
+    return true;
+}
+
+/* For a form that places its arguments itself: argument A may be called NAME. */
+static bool source_argument_name(SourceContext *ctx, SourceNode *node, const SourceArgumentLabel *labels, int a,
+    const char *name) {
+    if (!labels || !labels[a].name) return true;
+    if (!source_text_same(ctx, node, labels[a].name, name))
+        return ctx->diagnostic.status == XR_XIR_OK && source_fail_at(ctx, labels[a].span.line, labels[a].span.column,
+            XR_XIR_BAD_TYPE, "E0327: unknown named argument");
+    ctx->argument_names_bound = true;
     return true;
 }
 

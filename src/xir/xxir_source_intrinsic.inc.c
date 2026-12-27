@@ -75,7 +75,8 @@ static bool source_assert(SourceContext *ctx, SourceNode *node, const SourceCall
     uint32_t formals[2] = {0, 0};
     for (int i = 0; i < call->arg_count; ++i) {
         const char *label = call->arg_labels ? call->arg_labels[i].name : NULL;
-        const int slot = label ? source_text_same(ctx, node, label, "msg") : i;
+        if (!source_argument_name(ctx, node, call->arg_labels, i, "msg")) return false;
+        const int slot = label ? 1 : i;
         const XrXirType type = slot ? XR_XIR_STRING : XR_XIR_BOOL;
         if (ctx->diagnostic.status != XR_XIR_OK || !source_expression(ctx, call->arguments[i],
             (SourceExpectedType) {true, type, false}, &operands[slot])) return false;

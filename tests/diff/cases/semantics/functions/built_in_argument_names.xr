@@ -1,0 +1,16 @@
+// The declared names of built-in members and constructors can be written.
+const (tx, rx) = Channel<i64>(capacity: 2)
+_ = tx.trySend(value: len([1, 2, 3]))
+match (rx.tryRecv()) {
+    Recv.Value { value } => {
+        print(value)
+    },
+    _                    => {
+        print("nothing")
+    },
+}
+const count = Atomic<i64>(1)
+count.store(value: 2, ordering: Ordering.Release)
+print(count.compareExchange(expected: 2, desired: 3))
+print(count.load(ordering: Ordering.Acquire))
+assert(count.load() == 3, msg: "three")

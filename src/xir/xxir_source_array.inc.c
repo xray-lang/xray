@@ -295,9 +295,15 @@ static bool source_array_construct(SourceContext *ctx, SourceNode *node, SourceV
     if (call.type_arg_count != 1 || !call.type_args || call.arg_count < 0 || call.arg_count > 2 ||
         (call.arg_count && !call.arguments))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array construction takes one element type and at most a length and a fill");
-    for (int a = 0; a < call.arg_count; ++a)
+    for (int a = 0; a < call.arg_count; ++a) {
+        /* A name such as `capacity` would promise something else than n values. */
+        if (call.arg_labels && call.arg_labels[a].name)
+            return source_fail_at(ctx, call.arg_labels[a].span.line, call.arg_labels[a].span.column, XR_XIR_BAD_TYPE,
+                "E0327: the length and the fill of an Array construction have no names; "
+                "`Array<T>.withCapacity(n)` makes an empty Array with room for n values");
         if (call.arg_accesses && call.arg_accesses[a] != XR_CALL_ARG_PLAIN)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array construction arguments are values");
+    }
     XrXirType element, array;
     if (!source_type(ctx, call.type_args[0], &element) || !source_array_element_type(ctx, element, &array) ||
         !source_native_array_declaration(ctx)) return false;

@@ -53,6 +53,7 @@ static bool source_channel_explicit_construct(SourceContext *ctx,SourceNode *nod
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel construction requires one element type and an optional ordinary capacity");
     XrXirType element=XR_XIR_UNIT;
     return source_channel_constructor_element(ctx,call.type_args[0],&element) &&
+        (!call.arg_count || source_argument_name(ctx,node,call.arg_labels,0,"capacity")) &&
         source_channel_construct(ctx,node,element,call.arg_count ? call.arguments[0] : NULL,value);
 }
 static bool source_channel_inferred_construct(SourceContext *ctx,SourceNode *node,
@@ -68,7 +69,8 @@ static bool source_channel_inferred_construct(SourceContext *ctx,SourceNode *nod
         if (!source_channel_context_element(ctx, expected, &element))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel construction requires an explicit or contextual element type");
     }
-    return source_channel_construct(ctx,node,element,call.arg_count ? call.arguments[0] : NULL,value);
+    return (!call.arg_count || source_argument_name(ctx,node,call.arg_labels,0,"capacity")) &&
+        source_channel_construct(ctx,node,element,call.arg_count ? call.arguments[0] : NULL,value);
 }
 /* The type of the answer DECLARATION to an operation on messages of ELEMENT. */
 static bool source_channel_result_type(SourceContext *ctx,XrNativeDeclarationId declaration,XrXirType element,

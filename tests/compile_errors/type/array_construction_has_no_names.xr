@@ -1,0 +1,3 @@
+// `capacity` reads as room for values; the call makes that many values.
+const bytes = Array<u8>(capacity: 4)
+print(len(bytes))
