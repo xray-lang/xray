@@ -99,6 +99,8 @@ static bool source_comptime_failure(SourceContext *ctx,SourceNode *node,XrXirCtf
         status==XR_XIR_CTFE_ASSERTION_FAILURE?"comptime assertion failed":
         status==XR_XIR_CTFE_TRY_ASSERT_FAILURE?"comptime forced try raised panic":
         status==XR_XIR_CTFE_MATCH_FAILURE?"comptime non-exhaustive match":
+        status==XR_XIR_CTFE_BAD_ARTIFACT || status==XR_XIR_CTFE_IDENTITY || status==XR_XIR_CTFE_BAD_ARGUMENT?
+            "internal compiler error: the program that `comptime` runs is not well formed":
         "`comptime` cannot run this: it only computes from values known while compiling";
     source_fail(ctx,node,mapped,message);
     if (status==XR_XIR_CTFE_MATCH_FAILURE) source_mistake_doubt(ctx);
