@@ -48,6 +48,10 @@ class SingleWorkerCasesTest(unittest.TestCase):
             "ch.recvTimeout(5)", "ch.sendTimeout(1, 5)", "import { Plan } from parallel",
             'print("https://example.test"); go f()', 'print("${await job}")',
             'print("${name}")\ngo f()\nprint("done")', 'semaphore.acquire()', 'mutex.lock()',
+            "produce(1, rows())", "merge([a, b])", "sys.Thread.spawn(f)", "time.sleepUntil(at)",
+            "time.sleepMicros(5)", "import { sleep as pause } from time\npause(1)",
+            "import { request as send } from http", "import os\nos.run(program)",
+            "import net\nnet.accept(listener)", "yield step(n)",
         ))]
         self.assertEqual(self.worker.discover(self.root), sorted(paths))
         paths.append(self.source("new.xr", "go child()\nTask.yieldNow()"))
@@ -57,6 +61,43 @@ class SingleWorkerCasesTest(unittest.TestCase):
         self.source("semantics/coro/poll_try_send_safepoint.xr", "go drain()")
         other = self.source("liveness/poll_try_send_safepoint.xr", "go drain()")
         self.assertEqual(self.worker.discover(self.root), [other])
+
+    def test_follows_local_imports_without_running_helpers(self):
+        self.source("_task.xr", 'import "./_sibling" as s\ngo f()')
+        self.source("_sibling.xr", 'import "./_task" as t')
+        self.source("child/_indirect.xr", 'import { f } from "../_sibling"')
+        self.source("_plain.xr", 'print("go")')
+        self.source("ordinary.xr", 'import "./_plain" as p\n// import "./_task" as t')
+        caller = self.source("nested.xr", 'import "./child/_indirect" as mod')
+        self.assertEqual(self.worker.discover(self.root), [caller])
+
+    def test_lane_uses_the_entire_manifest_and_both_backends(self):
+        paths = [self.source(f"job{i}.xr", "go f()") for i in range(2)]
+        env = dict(XRAY_WORKERS="4", XRAY_DIFF_BACKENDS="vm", XRAY_DIFF_SINGLE_CASE="one.xr",
+                   XRAY_DIFF_EXTRA_CASES_FILE="extra.txt", XRAY_DIFF_SHARD_TOTAL="2", XRAY_DIFF_SHARD_INDEX="1")
+
+        def inspect(argv):
+            self.assertEqual(os.environ["XRAY_WORKERS"], "1")
+            self.assertEqual(os.environ["XRAY_DIFF_BACKENDS"], "vm,aot")
+            self.assertFalse(os.environ.get("XRAY_DIFF_SINGLE_CASE"))
+            self.assertEqual(os.environ.get("XRAY_DIFF_SHARD_TOTAL", "1"), "1")
+            self.assertEqual(os.environ.get("XRAY_DIFF_SHARD_INDEX", "0"), "0")
+            self.assertEqual(rbd.collect_cases(os.environ["XRAY_DIFF_CASES_FILE"],
+                                               os.environ["XRAY_DIFF_EXTRA_CASES_FILE"]), paths)
+            return 1
+
+        with mock.patch.dict(os.environ, env), mock.patch.dict(sys.modules, run_backend_diff=rbd), \
+                mock.patch.object(rbd, "CASE_DIR", self.root), mock.patch.object(rbd, "main", inspect), \
+                mock.patch.object(self.worker, "MULTI_WORKER", {}):
+            self.assertEqual(self.worker.main(), 1)
+
+    def test_vm_only_policy_cannot_replace_a_comparison(self):
+        self.source("job.xr", "go f()")
+        self.source("job.xr.backends.json", '{"backends":["vm"],"aot_reject":"not supported"}')
+        with mock.patch.dict(os.environ), mock.patch.dict(sys.modules, run_backend_diff=rbd), \
+                mock.patch.object(rbd, "CASE_DIR", self.root), mock.patch.object(rbd, "main", return_value=0), \
+                mock.patch.object(self.worker, "MULTI_WORKER", {}), self.assertRaisesRegex(ValueError, "job.xr"):
+            self.worker.main()
 
     def test_regression_programs_are_in_the_lane(self):
         cases = {case.relative_to(rbd.CASE_DIR).as_posix()
