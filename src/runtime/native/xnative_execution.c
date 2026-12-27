@@ -2531,7 +2531,7 @@ XR_FUNC XR_NORET void xrt_fatal_static(XrtExec *exec, uint32_t code, const char 
  * that runs backwards has none. */
 XRT_API_NORET void xrt_fatal_range(int64_t start, int64_t end, int64_t length, uint32_t source_id) {
     XrtExec *exec = xrt_exec_current();
-    XR_CHECK(length >= 0, "a range check reads the length of an array");
+    if (length < 0) xrt_fatal_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_BOUNDS, .source_id=source_id});
     const bool start_outside = start < 0 || start > length;
     if (start_outside || end < 0 || end > length)
         xrt_fatal_index(exec, source_id, start_outside ? start : end, (uint64_t)length);
