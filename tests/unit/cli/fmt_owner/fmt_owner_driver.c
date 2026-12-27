@@ -45,6 +45,7 @@ static void inject(void){
     const char *value;
     if((value=getenv("XR_FMT_TEST_ALLOC")))fail_allocation=(size_t)strtoull(value,NULL,10);
     if((value=getenv("XR_FMT_TEST_IO")))fail_io=(size_t)strtoull(value,NULL,10);
+    if((value=getenv("XR_FMT_TEST_REFUSALS")))rename_refusals=(size_t)strtoull(value,NULL,10);
     if((value=getenv("XR_FMT_TEST_OS_ERROR")))injected_error=(DWORD)strtoul(value,NULL,10);
     if((value=getenv("XR_FMT_TEST_MODE"))){
         if(!strcmp(value,"published-close"))permanent_close=true;

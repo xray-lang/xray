@@ -25,6 +25,15 @@ static bool publication_fault(void) {
     if(io_attempts++!=fail_io)return false;
     SetLastError(injected_error);return true;
 }
+/* A refusal to give up the name lasts for this many attempts. */
+static size_t rename_refusals=SIZE_MAX;
+static bool publication_rename_fault(void) {
+    static bool refused;
+    if(!refused && !publication_fault())return false;
+    refused=true;
+    if(!rename_refusals)return false;
+    --rename_refusals;SetLastError(injected_error);return true;
+}
 static DWORD WINAPI publication_fullpath(LPCWSTR name,DWORD count,LPWSTR out,LPWSTR *part) {
     if(publication_fault())return 0;
     return GetFullPathNameW(name,count,out,part);
@@ -59,7 +68,7 @@ static BOOL WINAPI publication_flush(HANDLE file) {
     return FlushFileBuffers(file);
 }
 static BOOL WINAPI publication_setinfo(HANDLE file,FILE_INFO_BY_HANDLE_CLASS kind,LPVOID value,DWORD size) {
-    if(kind==FileRenameInfo && publication_fault())return FALSE;
+    if(kind==FileRenameInfo && publication_rename_fault())return FALSE;
     if(kind==FileDispositionInfo && fail_disposition){SetLastError(ERROR_ACCESS_DENIED);return FALSE;}
     return SetFileInformationByHandle(file,kind,value,size);
 }

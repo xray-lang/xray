@@ -231,6 +231,19 @@ static bool publication_destination(XtcXirPublication *owner) {
     }
     return true;
 }
+/* Windows keeps the file of a program for a moment after it ended, and a
+ * scanner opens each new one. Both refuse to give up the name and let go by
+ * themselves; a refusal that lasts is reported as it came. */
+static bool publication_rename(XtcXirPublication *owner) {
+    enum { LAST_DELAY_MS = 128 };
+    for (DWORD delay = 1;; delay *= 2) {
+        if (SetFileInformationByHandle(owner->file, FileRenameInfo, owner->rename, owner->rename_size)) return true;
+        const DWORD error = GetLastError();
+        const bool held = error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION;
+        if (!held || delay > LAST_DELAY_MS) return publication_windows_error(owner, error);
+        Sleep(delay);
+    }
+}
 static bool publication_create(XtcXirPublication *owner, size_t prefix) {
     owner->diagnostic.stage = XTC_XIR_PUBLICATION_CREATE;
     if (owner->diagnostic.status != XTC_XIR_PUBLICATION_OK) return false;
@@ -322,9 +335,7 @@ XR_FUNC XtcXirPublicationStatus xtc_xir_publication_commit(XtcXirPublication *ow
 #else
     owner->diagnostic.stage = XTC_XIR_PUBLICATION_RENAME;
     if (!publication_destination(owner)) return owner->diagnostic.status;
-    if (!SetFileInformationByHandle(owner->file, FileRenameInfo, owner->rename, owner->rename_size)) {
-        publication_windows_error(owner, GetLastError()); return owner->diagnostic.status;
-    }
+    if (!publication_rename(owner)) return owner->diagnostic.status;
     owner->diagnostic.published = true; owner->phase = XTC_XIR_PUBLICATION_PUBLISHED;
     return XTC_XIR_PUBLICATION_OK;
 #endif

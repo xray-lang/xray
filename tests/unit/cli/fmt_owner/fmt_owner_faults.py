@@ -26,6 +26,12 @@ r,baseline=run('baseline',bytes_after=new)
 for i in range(baseline[0]):run(f'oom-{i}',{'XR_FMT_TEST_ALLOC':str(i)},4)
 for error,exitcode in ((5,1),(8,4),(14,4)):
     for i in range(baseline[1]):run(f'io-{error}-{i}',{'XR_FMT_TEST_IO':str(i),'XR_FMT_TEST_OS_ERROR':str(error)},exitcode)
+# The replacement is the last step. Whoever holds the former file lets go of it
+# after a moment (5 access denied, 32 sharing violation) or keeps it.
+for error in (5,32):
+    held={'XR_FMT_TEST_IO':str(baseline[1]-1),'XR_FMT_TEST_OS_ERROR':str(error)}
+    run(f'name-held-{error}',held,1)
+    run(f'name-given-up-{error}',{**held,'XR_FMT_TEST_REFUSALS':'3'},None,new)
 run('exact-HELD',{'XR_FMT_TEST_HELD':str(baseline[3])},bytes_after=new)
 run('minus1-HELD',{'XR_FMT_TEST_HELD':str(baseline[3]-1)},1)
 run('plus1-HELD',{'XR_FMT_TEST_HELD':str(baseline[3]+1)},bytes_after=new)
