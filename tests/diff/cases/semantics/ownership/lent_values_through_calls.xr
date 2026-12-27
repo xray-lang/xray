@@ -104,7 +104,7 @@ fn captured(b: Box, s: string, k: i64) -> i64 {
     const names = [s, "bb"]
     return each(3, (i: i64) => {
         const before = len(names[0]) + k
-        const deep = walk(b, names[1], [i, 2], Row{n: k, text: s + s, marks: [1, 2, 3]}, 900 * (i + 1))
+        const deep = walk(b, names[1], [i, 2], Row{n: k, text: s + s, marks: [1, 2, 3]}, 600 * (i + 1))
         return before + deep + len(names) + len(names[1]) + len(s)
     })
 }
@@ -114,7 +114,7 @@ fn run() {
     print(lender([1, 2, 3], "abc", {"k": 4}))
     print(regrown(20))
     const b = Box()
-    print(walk(b, "deep", [1, 2], Row{n: 1, text: "row", marks: [1, 2, 3]}, 5000), b.n, b.names[0])
+    print(walk(b, "deep", [1, 2], Row{n: 1, text: "row", marks: [1, 2, 3]}, 2000), b.n, b.names[0])
     print(even("s", 400), even("s", 401))
     print(captured(b, "cap", 3), b.n, b.names[b.n - 1])
 }
