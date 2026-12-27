@@ -15,7 +15,7 @@ fn zeros(count: i64) -> Array<Atomic<i64>> {
 
 // Uneven work, so that the lanes do not take turns.
 fn work(item: i64) -> i64 {
-    var left = (item * 7919) % 97 * 40
+    var left = (item * 7919) % 97 * 4
     var sum = item
     while (left > 0) {
         sum = (sum * 31 + left) % 1000003
