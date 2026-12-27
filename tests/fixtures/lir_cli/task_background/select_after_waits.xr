@@ -1,0 +1,16 @@
+// The entry waits several times and then ends. A select that finds its
+// channel closed right after must not take one of those waits for a new one.
+fn drain(ready: Sender<i64>, rx: Receiver<i64>) {
+    defer { print("cleanup") }
+    while (true) {
+        select { v from rx => { _ = ready.send(v) } }
+    }
+}
+const (ready, answers) = Channel<i64>(1)
+const (tx, rx) = Channel<i64>(4)
+go(background) drain(ready, rx)
+for (i in 0..8) {
+    _ = tx.send(i)
+    answers.recv()
+}
+print("done")

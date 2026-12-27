@@ -1,16 +1,20 @@
 // The end of a program closes the channel of a background task that waits in a
 // select. The task then waits for its cancellation, which runs its cleanup.
+// The root waits until the task runs, so the cleanup is always registered.
 import time
 
-fn drain(rx: Receiver<string>) {
+fn drain(ready: Sender<i64>, rx: Receiver<string>) {
     defer { print("cleanup") }
+    _ = ready.send(1)
     var total = 0
     while (true) {
         select { v from rx => { total += len(v) } }
     }
 }
+const (ready, started) = Channel<i64>(1)
 const (tx, rx) = Channel<string>(4)
 _ = tx.send("a")
-go(background) drain(rx)
+go(background) drain(ready, rx)
+started.recv()
 time.sleep(3)
 print("done")

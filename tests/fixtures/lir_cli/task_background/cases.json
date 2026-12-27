@@ -48,6 +48,11 @@
     "stdout": "done\n1\ncleanup\n",
     "stderr": ""
   },
+  "select_after_waits": {
+    "exit": 0,
+    "stdout": "done\ncleanup\n",
+    "stderr": ""
+  },
   "select_at_exit": {
     "exit": 0,
     "stdout": "done\ncleanup\n",

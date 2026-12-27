@@ -1,11 +1,14 @@
-// Cleanup is not cancelled, so a select in it reports at once.
+// Cleanup is not cancelled, so a select in it reports at once. The root waits
+// until the task runs, so the cleanup is always registered.
 import time
 
-fn cleaning(rx: Receiver<i64>) {
+fn cleaning(ready: Sender<i64>, rx: Receiver<i64>) {
     defer { select { v from rx => { print(v) } } }
+    _ = ready.send(1)
     time.sleep(60000)
 }
+const (ready, started) = Channel<i64>(1)
 const (tx, rx) = Channel<i64>(1)
-go(background) cleaning(rx)
-time.sleep(3)
+go(background) cleaning(ready, rx)
+started.recv()
 print("done")

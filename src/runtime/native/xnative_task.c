@@ -950,11 +950,24 @@ XR_FUNC bool xrt_sched_rest(XrtScheduler *s) {
     xrt_sched_unlock(s);
     return rests;
 }
-/* The program goes on, or it waits in vain: the tasks at rest report. */
+/* Under the lock: the program goes on, or it waits in vain, so the tasks at
+ * rest report. */
+static void rest_end_locked(XrtScheduler *s) {
+    for (XrtTask *t; (t=atomic_load_explicit(&s->resting,memory_order_relaxed)); ) (void)rest_wake(s,t);
+}
 static void rest_end(XrtScheduler *s) {
     if (XR_LIKELY(!atomic_load_explicit(&s->resting,memory_order_seq_cst))) return;
     xrt_sched_lock(s);
-    for (XrtTask *t; (t=atomic_load_explicit(&s->resting,memory_order_relaxed)); ) (void)rest_wake(s,t);
+    rest_end_locked(s);
+    xrt_sched_unlock(s);
+}
+/* The same after the entry parked, for a task that came to rest meanwhile.
+ * Another runner may have resumed the entry since, and even ended it, so only
+ * an entry that still waits ends the rest. */
+static void rest_end_parked(XrtScheduler *s) {
+    if (XR_LIKELY(!atomic_load_explicit(&s->resting,memory_order_seq_cst))) return;
+    xrt_sched_lock(s);
+    if (entry_waits(s)) rest_end_locked(s);
     xrt_sched_unlock(s);
 }
 /* A task that waits for another parks on its own word, registered in the
@@ -1498,6 +1511,7 @@ static XR_AINLINE void step_end_as(XrtScheduler *s,XrtTask *t,const XrtTaskStep 
      * scheduler lock. */
     if (previous_drop) previous_drop(previous_frame);
     if (previous_dependency) xrt_sched_unpin(s,previous_dependency);
+    if (XR_UNLIKELY(entry_goes_on)) rest_end(s);
     if (fault!=XRT_MANAGED_OK) {}
     else if (yielding) {
         sched_count_suspension(s);
@@ -1512,7 +1526,7 @@ static XR_AINLINE void step_end_as(XrtScheduler *s,XrtTask *t,const XrtTaskStep 
         if (fault==XRT_MANAGED_OK) finish_step(s,t);
     }
     if (XR_UNLIKELY(fault!=XRT_MANAGED_OK)) step_fault(s,fault);
-    if (XR_UNLIKELY(entry_goes_on)) rest_end(s);
+    if (XR_UNLIKELY(entry_goes_on)) rest_end_parked(s);
 }
 /* Only a first step carries the spent entry, so later steps do not pay for
  * its copy. */
@@ -2459,6 +2473,7 @@ static void root_adopt(RootLoop *r) {
      * the root's bindings. */
     s->root_bindings=NULL;
     if (XR_UNLIKELY(r->exec->replaced || r->exec->unwinding)) task_cleanup_park(t, r->exec);
+    rest_end_locked(s);
     XrtManagedStatus status=XRT_MANAGED_OK;
     if (r->step.wait_for==XRT_TASK_YIELD) {
         t->cancel_resume=!t->step.cancel_masked;
@@ -2495,7 +2510,6 @@ static void root_adopt(RootLoop *r) {
     if (status!=XRT_MANAGED_OK) return;
     r->adopted=t;
     r->step=(XrtTaskStep){.wait_for=handle_of(t)};
-    rest_end(s);
 }
 /* A step or drive inside the root's loop failed: its failure is pending in
  * the loop's context, and the root returns to the loop's landing. */

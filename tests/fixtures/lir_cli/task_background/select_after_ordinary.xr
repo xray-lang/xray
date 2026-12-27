@@ -1,20 +1,20 @@
-// The channel closes only when an ordinary task ends, after the entry did.
-import time
-
+// The channel closes only when an ordinary task ends, after the entry did:
+// that task goes on once the end of the entry closes its gate.
 fn drain(rx: Receiver<i64>) {
     defer { print("cleanup") }
     while (true) {
         select { v from rx => { print(v) } }
     }
 }
-fn produce(tx: Sender<i64>) {
-    time.sleep(3)
+fn produce(gate: Receiver<i64>, tx: Sender<i64>) {
+    gate.recv()
     _ = tx.send(1)
 }
-fn start() {
+fn start(gate: Receiver<i64>) {
     const (tx, rx) = Channel<i64>(0)
     go(background) drain(rx)
-    go produce(tx)
+    go produce(gate, tx)
 }
-start()
+const (open, gate) = Channel<i64>(0)
+start(gate)
 print("done")
