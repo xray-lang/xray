@@ -901,6 +901,62 @@ static XrtManagedStatus park_commit(XrtScheduler *s,XrtTask *t) {
         return XRT_MANAGED_OK;
     }
 }
+/* Under the lock: whether the entry waits, so that it has more to run. */
+static bool entry_waits(XrtScheduler *s) {
+    if (atomic_load_explicit(&s->entry_waits,memory_order_seq_cst)) return true;
+    const XrtTask *root=atomic_load_explicit(&s->root_task,memory_order_relaxed);
+    if (!root) return false;
+    const unsigned phase=xrt_park_phase(atomic_load_explicit(&root->park,memory_order_seq_cst));
+    return phase==XRT_PARK_PARKED || phase==XRT_PARK_PARKED_MASKED || phase==XRT_PARK_REVOKING;
+}
+/* Under the lock: takes a task from the list of those at rest and wakes it,
+ * unless that happened before. */
+static bool rest_wake(XrtScheduler *s,XrtTask *t) {
+    if (t->wait_previous) t->wait_previous->next=t->next;
+    else if (atomic_load_explicit(&s->resting,memory_order_relaxed)==t)
+        atomic_store_explicit(&s->resting,t->next,memory_order_relaxed);
+    else return false;
+    if (t->next) t->next->wait_previous=t->wait_previous;
+    t->next=t->wait_previous=NULL;
+    park_wake(s,t,xrt_park_epoch(atomic_load_explicit(&t->park,memory_order_relaxed)));
+    return true;
+}
+/* Under the lock, for a cancellation of a task at rest. */
+XR_FUNC bool xrt_sched_rest_revoke(void *task) {
+    XrtTask *t=task;
+    return rest_wake(t->scheduler,t);
+}
+/* The end of the program releases what the entry holds before it cancels the
+ * background tasks, so one of them can find every channel of its select closed
+ * although nothing is wrong. An entry that waits afterwards was not at its
+ * end. The answer is the one that a single worker gives, which runs no task
+ * before the entry waits or ends. The task lists itself before it looks at the
+ * entry, and an entry that waits looks at the list afterwards. */
+XR_FUNC bool xrt_sched_rest(XrtScheduler *s) {
+    XrtTask *t=xrt_task_current(s);
+    if (!t || !t->background || t->native_cancel_mask || t->cancel_delivered) return false;
+    XrtTaskPark park={0};
+    xrt_sched_lock(s);
+    bool rests=!s->disposing && !atomic_load_explicit(&t->cancel_requested,memory_order_relaxed) &&
+        xrt_sched_park_arm(s,xrt_sched_rest_revoke,t,&park)==XRT_MANAGED_OK;
+    if (rests) {
+        XrtTask *first=atomic_load_explicit(&s->resting,memory_order_relaxed);
+        t->next=first;
+        t->wait_previous=NULL;
+        if (first) first->wait_previous=t;
+        atomic_store_explicit(&s->resting,t,memory_order_seq_cst);
+        if (entry_waits(s)) (void)rest_wake(s,t);
+    }
+    xrt_sched_unlock(s);
+    return rests;
+}
+/* The program goes on, or it waits in vain: the tasks at rest report. */
+static void rest_end(XrtScheduler *s) {
+    if (XR_LIKELY(!atomic_load_explicit(&s->resting,memory_order_seq_cst))) return;
+    xrt_sched_lock(s);
+    for (XrtTask *t; (t=atomic_load_explicit(&s->resting,memory_order_relaxed)); ) (void)rest_wake(s,t);
+    xrt_sched_unlock(s);
+}
 /* A task that waits for another parks on its own word, registered in the
  * dependency's waiter list; the dependency's completion is the wakeup. The
  * list has its own lock, so waiting, completing and cancelling a wait take
@@ -1414,6 +1470,7 @@ static XR_AINLINE void step_end_as(XrtScheduler *s,XrtTask *t,const XrtTaskStep 
     if (previous_drop && previous_frame==next->frame && previous_drop==next->drop_frame) previous_drop=NULL;
     bool parks=next->wait_for==XRT_TASK_PARKED, yielding=next->wait_for==XRT_TASK_YIELD, ready=false;
     XrtManagedStatus fault=XRT_MANAGED_OK;
+    const bool entry_goes_on=t->root_continuation && next->wait_for;
     t->dependency=NULL;
     t->cancel_resume=false;
     /* The first step spent the entry, whose place the step takes. A start
@@ -1455,6 +1512,7 @@ static XR_AINLINE void step_end_as(XrtScheduler *s,XrtTask *t,const XrtTaskStep 
         if (fault==XRT_MANAGED_OK) finish_step(s,t);
     }
     if (XR_UNLIKELY(fault!=XRT_MANAGED_OK)) step_fault(s,fault);
+    if (XR_UNLIKELY(entry_goes_on)) rest_end(s);
 }
 /* Only a first step carries the spent entry, so later steps do not pay for
  * its copy. */
@@ -1928,6 +1986,12 @@ XR_FUNC XrtManagedStatus xrt_sched_settle(XrtScheduler *s) {
     atomic_store_explicit(&s->awaiting_foreground,true,memory_order_seq_cst);
     if (!foreground_done(s) && xrt_sched_has_runnable(s)) {
         alive_watch_start(s);
+        status = drive(s,NULL,false);
+    }
+    /* An ordinary task that nothing can wake may wait for one at rest. */
+    while (status == XRT_MANAGED_OK && !drive_pending() && !foreground_done(s) &&
+        atomic_load_explicit(&s->resting,memory_order_relaxed)) {
+        rest_end(s);
         status = drive(s,NULL,false);
     }
     atomic_store_explicit(&s->awaiting_foreground,false,memory_order_seq_cst);
@@ -2431,6 +2495,7 @@ static void root_adopt(RootLoop *r) {
     if (status!=XRT_MANAGED_OK) return;
     r->adopted=t;
     r->step=(XrtTaskStep){.wait_for=handle_of(t)};
+    rest_end(s);
 }
 /* A step or drive inside the root's loop failed: its failure is pending in
  * the loop's context, and the root returns to the loop's landing. */
@@ -2557,7 +2622,10 @@ static void root_body(void *context) {
         r->dispatch.driving=true;
         s->root_wait_source=step.wait_source;
         bool cancelled=false;
+        atomic_store_explicit(&s->entry_waits,true,memory_order_seq_cst);
+        rest_end(s);
         XrtManagedStatus status=yielding && !drive_yield ? XRT_MANAGED_OK : root_wait(s,&step,dependency,&cancelled);
+        atomic_store_explicit(&s->entry_waits,false,memory_order_relaxed);
         if (root_step_failed()) return;
         s->root_wait_source=0;
         r->dispatch.driving=false;

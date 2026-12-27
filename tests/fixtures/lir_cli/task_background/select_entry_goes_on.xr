@@ -1,0 +1,19 @@
+// The entry still has work to wait for, so a select that can never become
+// ready is an error, whether the entry waits when the channel closes or later.
+import time
+
+fn drain(rx: Receiver<string>) {
+    while (true) {
+        select { _v from rx => { } }
+    }
+}
+fn feed() {
+    const (tx, rx) = Channel<string>(4)
+    _ = tx.send("a")
+    go(background) drain(rx)
+    time.sleep(3)
+    print("fed")
+}
+feed()
+time.sleep(60000)
+print("not reached")

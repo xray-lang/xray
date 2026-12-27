@@ -1,0 +1,18 @@
+// An ordinary task waits for a background task that can never go on.
+import time
+
+fn drain(rx: Receiver<i64>) -> i64 {
+    var total = 0
+    while (true) {
+        select { v from rx => { total += v } }
+    }
+    return total
+}
+fn wait(worker: Task<i64>) {
+    print(await worker)
+}
+const (tx, rx) = Channel<i64>(4)
+const worker = go(background) drain(rx)
+go wait(worker)
+time.sleep(3)
+print("done")

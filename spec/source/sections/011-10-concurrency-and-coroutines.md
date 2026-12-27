@@ -344,6 +344,7 @@ select {
 - 每个发送目标都要有 `closed tx => body` 分支，缺少时报 `E0707`；默认分支和 `after` 不能代替它。同一目标的多个发送分支共用一个 `closed` 分支。目标须写成变量或由变量开始的字段路径，使两个分支能指同一个端点；其他表达式先存入 `const`。
 - 可复制的 Sendable 值保留逻辑副本，身份类型保持身份。`move data to tx` 只在这个分支被选中时移走 `data`；其他分支里 `data` 仍可使用。
 - 默认分支 `_ => body` 在没有其他就绪操作时立即执行。省略默认分支时等待就绪操作；若所有分支永久不可能触发，则 panic。
+- 在后台任务（§10.2）里，永久不可能触发的 `select` 只在程序还要继续时 panic：根任务正在等待就立即报，否则等根任务下一次等待时报。根任务结束后，它停着等待任务被取消；因此程序正常结束时，不会因为最后一个发送端先释放而失败。有两种情况仍会 panic：某个非后台任务离开它就永远无法结束；或者它写在清理代码里，因为清理不受取消打断。
 - 多个分支同时就绪时随机选择一个。
 
 ### 10.7 `scope` — 结构化并发
@@ -1032,6 +1033,7 @@ select {
 - Every send target needs a `closed tx => body` arm; leaving it out is rejected with `E0707`. The default arm and `after` do not replace it. Several send arms on one target share one `closed` arm. Write the target as a variable or as a field path that starts at a variable, so that both arms can name the same endpoint; store any other expression in a `const` first.
 - Copyable Sendable values retain logical copies and identity types retain identity. `move data to tx` moves `data` only when that arm is selected; the other arms can still use `data`.
 - The default arm `_ => body` runs immediately when no other operation is ready. Without a default, selection waits for readiness. If every arm is permanently impossible, selection panics.
+- In a background task (§10.2), a permanently impossible selection panics only while the program goes on: at once when the root task is waiting, otherwise when the root task next waits. Once the root task has ended, the selection waits for the cancellation of the task, so a program that ends normally does not fail because its last sender is released first. It still panics when a non-background task can never finish without it, and in cleanup code, which cancellation does not interrupt.
 - When multiple arms are ready, one is selected randomly.
 
 ### 10.7 `scope` — structured concurrency

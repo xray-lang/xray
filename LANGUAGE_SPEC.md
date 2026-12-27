@@ -6602,6 +6602,7 @@ select {
 - Every send target needs a `closed tx => body` arm; leaving it out is rejected with `E0707`. The default arm and `after` do not replace it. Several send arms on one target share one `closed` arm. Write the target as a variable or as a field path that starts at a variable, so that both arms can name the same endpoint; store any other expression in a `const` first.
 - Copyable Sendable values retain logical copies and identity types retain identity. `move data to tx` moves `data` only when that arm is selected; the other arms can still use `data`.
 - The default arm `_ => body` runs immediately when no other operation is ready. Without a default, selection waits for readiness. If every arm is permanently impossible, selection panics.
+- In a background task (§10.2), a permanently impossible selection panics only while the program goes on: at once when the root task is waiting, otherwise when the root task next waits. Once the root task has ended, the selection waits for the cancellation of the task, so a program that ends normally does not fail because its last sender is released first. It still panics when a non-background task can never finish without it, and in cleanup code, which cancellation does not interrupt.
 - When multiple arms are ready, one is selected randomly.
 
 ### 10.7 `scope` — structured concurrency

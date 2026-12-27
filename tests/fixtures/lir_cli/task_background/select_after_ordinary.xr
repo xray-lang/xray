@@ -1,0 +1,20 @@
+// The channel closes only when an ordinary task ends, after the entry did.
+import time
+
+fn drain(rx: Receiver<i64>) {
+    defer { print("cleanup") }
+    while (true) {
+        select { v from rx => { print(v) } }
+    }
+}
+fn produce(tx: Sender<i64>) {
+    time.sleep(3)
+    _ = tx.send(1)
+}
+fn start() {
+    const (tx, rx) = Channel<i64>(0)
+    go(background) drain(rx)
+    go produce(tx)
+}
+start()
+print("done")

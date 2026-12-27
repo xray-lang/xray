@@ -1,0 +1,16 @@
+// The end of a program closes the channel of a background task that waits in a
+// select. The task then waits for its cancellation, which runs its cleanup.
+import time
+
+fn drain(rx: Receiver<string>) {
+    defer { print("cleanup") }
+    var total = 0
+    while (true) {
+        select { v from rx => { total += len(v) } }
+    }
+}
+const (tx, rx) = Channel<string>(4)
+_ = tx.send("a")
+go(background) drain(rx)
+time.sleep(3)
+print("done")

@@ -196,6 +196,8 @@ XR_FUNC XrtManagedStatus xrt_channel_select_poll_until(XrtChannelSelection *, Xr
  * winner kept in the selection and the running task's wakeup already due,
  * when the budget ran out; the step then parks and resumes to the winner. */
 XR_FUNC bool xrt_channel_select_yield(XrtScheduler *, XrtChannelSelection *, XrtChannelWinner);
+/* The same for a select that can never become ready, whose task may rest. */
+XR_FUNC bool xrt_channel_select_rest(XrtScheduler *, XrtChannelSelection *, XrtChannelWinner);
 XR_FUNC XrtChannelWinner xrt_channel_select_decided(const XrtChannelSelection *);
 XR_FUNC XrtManagedStatus xrt_channel_select_park(XrtScheduler *, XrtChannelSelection *,
     XrtChannelDeadline *, XrtChannelSelectWatch **empty);

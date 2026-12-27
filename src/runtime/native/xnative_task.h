@@ -134,6 +134,11 @@ struct XrtScheduler {
      * asked the background tasks to cancel, after which a new one is
      * cancelled at birth. */
     bool background_started, closing_background;
+    /* The background tasks at rest, changed under the scheduler lock: see
+     * xrt_sched_rest. entry_waits: the entry thread drives a wait of the root
+     * itself; a root continuation waits when its record is parked. */
+    XrtTask *_Atomic resting;
+    _Atomic(bool) entry_waits;
     uint64_t root_epoch;
     /* Suspensions counted where no processor is held; each processor counts
      * its own. xrt_sched_suspensions adds them up. */
@@ -525,6 +530,13 @@ XR_FUNC void xrt_sched_require_host_uninstalled(const XrtScheduler *);
  * task to its end, then cancels the background tasks and runs them to
  * theirs. A wait that can never complete stops it early. */
 XR_FUNC XrtManagedStatus xrt_sched_settle(XrtScheduler *);
+/* The running task waits for something that can never happen any more. That
+ * is an error of the program, unless the task is a background one and the
+ * program is over, which cancels it. Where only the entry can tell, the
+ * task parks and the answer is true: it resumes to its cancellation, or to
+ * report the error once the entry waits again. False: it reports now. */
+XR_FUNC bool xrt_sched_rest(XrtScheduler *);
+XR_FUNC bool xrt_sched_rest_revoke(void *task);
 /* Runs the tasks until none can make progress. */
 XR_FUNC XrtManagedStatus xrt_sched_drain(XrtScheduler *);
 /* Records that the host withdrew the execution. True when a task runs, which

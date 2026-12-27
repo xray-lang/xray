@@ -43,6 +43,31 @@
   "scope_member": {
     "source_error": ":5:9: error: go(background) has no effect in a task scope, which waits for every member"
   },
+  "select_after_ordinary": {
+    "exit": 0,
+    "stdout": "done\n1\ncleanup\n",
+    "stderr": ""
+  },
+  "select_at_exit": {
+    "exit": 0,
+    "stdout": "done\ncleanup\n",
+    "stderr": ""
+  },
+  "select_entry_goes_on": {
+    "exit": 1,
+    "stdout": "fed\n",
+    "stderr": "[Uncaught Panic] E0701: no select arm can become ready\n"
+  },
+  "select_ordinary_waits": {
+    "exit": 1,
+    "stdout": "done\n",
+    "stderr": "[Uncaught Panic] E0701: no select arm can become ready\n"
+  },
+  "select_while_cleaning": {
+    "exit": 70,
+    "stdout": "done\n",
+    "stderr": "[Fatal Cleanup] E0701: no select arm can become ready\n[Prior Cancellation]\n"
+  },
   "ticker": {
     "exit": 0,
     "stdout": "root done\nticker cleanup\n",

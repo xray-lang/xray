@@ -647,6 +647,10 @@ XR_FUNC bool xrt_channel_select_yield(XrtScheduler *sched, XrtChannelSelection *
     xrt_sched_unpark(sched, park);
     return true;
 }
+XR_FUNC bool xrt_channel_select_rest(XrtScheduler *sched, XrtChannelSelection *s, XrtChannelWinner winner) {
+    s->decided = winner;
+    return xrt_sched_rest(sched);
+}
 XR_FUNC XrtChannelWinner xrt_channel_select_decided(const XrtChannelSelection *s) { return s->decided; }
 
 XR_FUNC XrtTaskWait xrt_channel_park_wait(XrtParkRevoke revoke, const void *context, uint32_t *origin) {
@@ -656,7 +660,8 @@ XR_FUNC XrtTaskWait xrt_channel_park_wait(XrtParkRevoke revoke, const void *cont
         if (h->wait.endpoint) *origin = h->wait.endpoint->queue->origin;
         return h->wait.sending ? XRT_WAIT_SEND : XRT_WAIT_RECEIVE;
     }
-    return revoke == select_revoke || revoke == select_decided_revoke ? XRT_WAIT_SELECT : XRT_WAIT_PARKED;
+    return revoke == select_revoke || revoke == select_decided_revoke || revoke == xrt_sched_rest_revoke ?
+        XRT_WAIT_SELECT : XRT_WAIT_PARKED;
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_select_park(XrtScheduler *sched, XrtChannelSelection *s,

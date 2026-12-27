@@ -125,7 +125,8 @@ struct XrtTask {
     XrtScheduler *scheduler;
     XrtTask *dependency;
     /* While parked on its dependency, the task's links in that task's waiter
-     * list and the epoch it parked with; see XrtTaskCold. */
+     * list and the epoch it parked with; see XrtTaskCold. A task at rest is
+     * linked the same way in the scheduler's list. */
     XrtTask *wait_previous;
     uint64_t wait_epoch;
     /* Terminal tasks have left every ready and dependency queue. */

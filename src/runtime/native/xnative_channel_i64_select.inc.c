@@ -46,6 +46,11 @@ static XrtChannelI64SelectResult channel_i64_select_poll(XrtExec *exec, XrtChann
         token->ready = XRT_TASK_PARKED;
         return (XrtChannelI64SelectResult){0};
     }
+    if (status == XRT_MANAGED_OK && winner.choice == XRT_CHANNEL_IMPOSSIBLE &&
+        xrt_channel_select_rest(xrt_execution_tasks(), token->selection, winner)) {
+        token->ready = XRT_TASK_PARKED;
+        return (XrtChannelI64SelectResult){0};
+    }
     return channel_i64_select_finish(exec, token, status, winner, source);
 }
 static XrtChannelI64SelectResult channel_i64_select_finish(XrtExec *exec, XrtChannelI64Select *token,

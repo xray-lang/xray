@@ -1,0 +1,11 @@
+// Cleanup is not cancelled, so a select in it reports at once.
+import time
+
+fn cleaning(rx: Receiver<i64>) {
+    defer { select { v from rx => { print(v) } } }
+    time.sleep(60000)
+}
+const (tx, rx) = Channel<i64>(1)
+go(background) cleaning(rx)
+time.sleep(3)
+print("done")
