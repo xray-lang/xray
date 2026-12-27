@@ -1,2 +1,2 @@
---> 3:12
-only a static method can be called on a type
+--> 3:12 E0380
+only a static method can be called on a type: `variants`

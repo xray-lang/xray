@@ -44,11 +44,11 @@ static bool source_static_select(SourceContext *ctx, SourceNode *node, SourceNam
     if (!owner || owner->kind != SOURCE_NOMINAL) return true;
     SourceName *method = find_name(ctx, ctx->nominal_methods[owner->index], member.name);
     if (!method)
-        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "only a static method can be called on a type");
+        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0380: only a static method can be called on a type");
     const XrXirFunctionIdentity *identity = source_method_identity(ctx,node,method);
     if (!identity) return false;
     if (identity->method_kind != XR_XIR_STATIC_METHOD)
-        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "only a static method can be called on a type");
+        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0380: only a static method can be called on a type");
     if (!source_method_visible(ctx, identity)) return ground_only || source_method_refused(ctx, node, method);
     if (ground_only) {
         /* A concrete result needs no argument completion or use-site reference. */

@@ -48,7 +48,7 @@ class Builder {
         this.value = ""
     }
 
-    ref add(s: string) -> Builder {
+    add(s: string) -> Builder {
         this.value += s
         return this
     }

@@ -43,7 +43,7 @@
     "source_error": ":5:20: error: E0380: an integer has no such member: `value`"
   },
   "instance_through_type": {
-    "source_error": ":4:15: error: only a static method can be called on a type"
+    "source_error": ":4:15: error: E0380: only a static method can be called on a type: `count`"
   },
   "match_payload_scope": {
     "exit": 0,

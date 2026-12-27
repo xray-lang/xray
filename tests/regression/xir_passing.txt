@@ -438,6 +438,13 @@
 05_functions/0531_bare_lambda.xr::test_bare_lambda_foreach
 05_functions/0531_bare_lambda.xr::test_bare_lambda_map
 05_functions/0531_bare_lambda.xr::test_bare_lambda_string_map
+05_functions/0560_method_chaining.xr::test_array_complex_chain
+05_functions/0560_method_chaining.xr::test_array_filter_map
+05_functions/0560_method_chaining.xr::test_array_map_filter
+05_functions/0560_method_chaining.xr::test_builder_chain
+05_functions/0560_method_chaining.xr::test_multiple_chain
+05_functions/0560_method_chaining.xr::test_string_chain
+05_functions/0560_method_chaining.xr::test_string_split_join
 05_functions/0580_default_params.xr::test_default_params
 05_functions/0581_function_item_value_binding.xr::test_const_function_value_call_after_binding
 05_functions/0581_function_item_value_binding.xr::test_function_item_hoists_before_definition
