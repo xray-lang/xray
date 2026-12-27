@@ -1,6 +1,16 @@
 // JSON has no number for these values, and a record is not lost over them.
+import io
 import log
 import { LogFormat } from log
+
+// Prints what WORK logs, with one word for every time.
+fn printRecords(work: fn()) {
+    const file = try! io.createTempFile()
+    provide (log.sink: log.Sink.file(file)) { work() }
+    const text = try! io.readFile(file)
+    try! io.remove(file)
+    print(text.replaceAll(re"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", "TIME"))
+}
 
 fn write() {
     const infinity = f64.tryParse("1e400")!
@@ -12,7 +22,8 @@ fn write() {
     log.info("text", fields)
     provide (log.format: LogFormat.JSON) {
         log.info("json", fields)
-        log.child(fields).info("child")
+        log.Logger(fields).info("logger")
+        provide (log.fields: log.Fields(fields)) { log.info("shared") }
     }
 }
-write()
+printRecords(write)

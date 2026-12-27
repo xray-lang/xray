@@ -1,15 +1,25 @@
-// A record says its own level and msg, and says every name once.
+// A record says its own time, level and msg, and says every name once.
+import io
 import log
 import { LogFormat, LogLevel } from log
+
+// Prints what WORK logs, with one word for every time.
+fn printRecords(work: fn()) {
+    const file = try! io.createTempFile()
+    provide (log.sink: log.Sink.file(file)) { work() }
+    const text = try! io.readFile(file)
+    try! io.remove(file)
+    print(text.replaceAll(re"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", "TIME"))
+}
 
 fn write() {
     log.error("lost\n\"db\" \u{1b}红", {"code": 500})
     log.info("claims", {"level": "DEBUG", "msg": "other", "source": false, "time": 1})
     log.info("claims with the prefix", {"level": 1, "fields.level": 2, "fields.fields.level": 3, "fields.other": 4})
-    const http = log.child({"module": "http", "level": "FATAL", "id": 1})
+    const http = log.Logger({"module": "http", "level": "FATAL", "id": 1})
     http.warn("one value", {"id": 2, "route": "/"})
-    http.child({"module": "tls"}).warn("two children")
-    // The fields of a child are not changed by a call.
+    http.with({"module": "tls"}).warn("two children")
+    // A call does not change the fields of a logger.
     http.debug("again")
 }
-provide (log.level: LogLevel.Debug, log.format: LogFormat.JSON) { write() }
+provide (log.level: LogLevel.Debug, log.format: LogFormat.JSON) { printRecords(write) }

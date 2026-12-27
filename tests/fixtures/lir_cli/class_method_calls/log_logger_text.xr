@@ -1,0 +1,18 @@
+import io
+import log
+
+// Prints what WORK logs, with one word for every time.
+fn printRecords(work: fn()) {
+    const file = try! io.createTempFile()
+    provide (log.sink: log.Sink.file(file)) { work() }
+    const text = try! io.readFile(file)
+    try! io.remove(file)
+    print(text.replaceAll(re"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", "TIME"))
+}
+
+fn report() {
+    const http = log.Logger({"module": "http"})
+    http.warn("slow response", {"ms": 42})
+}
+
+printRecords(report)

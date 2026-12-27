@@ -10,7 +10,8 @@ fn write() {
         log.info("one\nERROR forged", {"a": "x\ny"})
         log.error("two")
     }
-    print(try! io.readFile(file))
+    const text = try! io.readFile(file)
+    print(text.replaceAll(re"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", "TIME"))
     try! io.remove(file)
     provide (log.sink: log.Sink.file(file.join(Path("inside a file")))) { log.error("lost") }
     print("still running")

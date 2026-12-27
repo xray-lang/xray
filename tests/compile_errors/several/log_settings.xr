@@ -5,3 +5,7 @@ provide (log.format: "json") { log.info("x") }
 provide (log.sink: "app.log") { log.info("x") }
 provide (log.level: log.DEBUG) { log.info("x") }
 log.setLevel(log.LogLevel.Debug)
+log.fatal("x")
+print(log.LogLevel.Fatal)
+const db = log.child({"component": "db"})
+const own = log.Logger(log.LogLevel.Debug)

@@ -3,12 +3,12 @@ import { LogLevel } from log
 
 provide (log.level: LogLevel.Debug) {
     print(log.enabled(LogLevel.Debug))
-    print(log.enabled(LogLevel.Fatal))
+    print(log.enabled(LogLevel.Error))
 }
 provide (log.level: LogLevel.Error) {
     print(log.enabled(LogLevel.Warn))
     print(log.enabled(LogLevel.Error))
 }
 print(LogLevel.Debug)
-print(LogLevel.Fatal)
-print(LogLevel.Debug == LogLevel.Fatal)
+print(LogLevel.Error)
+print(LogLevel.Debug == LogLevel.Error)

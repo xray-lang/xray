@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import sys
 import tempfile
@@ -18,6 +19,9 @@ from xraytest.artifacts import attempt_folder, run_attempt
 from xraytest.build_limits import MODULE_BUILD_SECONDS, PRODUCT_SECONDS, native_build_seconds
 from xraytest.diagnostics import fixture_stderr, stdlib_site
 from xraytest.overflow import overflow_checks
+
+
+RECORD_TIME = re.compile(rb"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z")
 
 
 def main() -> None:
@@ -96,7 +100,11 @@ def main() -> None:
     def run_fixture(label, command, case, *, trace=False):
         expected = case.get("temp_directories")
         if expected is None:
-            return run(label, command, trace=trace, set_env=case.get("set_env"))
+            code, out, err = run(label, command, trace=trace, set_env=case.get("set_env"))
+            if case.get("record_times"):
+                # Each time in the output is another one; its form is not.
+                out, err = RECORD_TIME.sub(b"TIME", out), RECORD_TIME.sub(b"TIME", err)
+            return code, out, err
 
         with tempfile.TemporaryDirectory(prefix="temp-dir-", dir=work) as directory:
             host_root = Path(directory)

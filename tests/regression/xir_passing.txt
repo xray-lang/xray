@@ -1385,12 +1385,13 @@
 10_stdlib/1200_log_basic.xr::test_log_level_ordering
 10_stdlib/1200_log_basic.xr::test_log_with_attrs
 10_stdlib/1200_log_basic.xr::test_provide_level
+10_stdlib/1201_log_logger.xr::test_logger_creation
+10_stdlib/1201_log_logger.xr::test_logger_methods
+10_stdlib/1201_log_logger.xr::test_logger_with_more_fields
+10_stdlib/1201_log_logger.xr::test_shared_fields
 10_stdlib/1200_runtime_info.xr::test_handles_cover_module_state_and_the_test
 10_stdlib/1200_runtime_info.xr::test_live_values_rise_and_return
 10_stdlib/1200_runtime_info.xr::test_shared_bytes_follow_a_channel
-10_stdlib/1201_log_child.xr::test_child_logger_creation
-10_stdlib/1201_log_child.xr::test_child_logger_methods
-10_stdlib/1201_log_child.xr::test_nested_child_logger
 10_stdlib/1204_runtime.xr::test_alloc_increases_memory
 10_stdlib/1204_runtime.xr::test_mem_live_bytes
 10_stdlib/1204_runtime.xr::test_mem_live_objects

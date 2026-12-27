@@ -11,18 +11,17 @@ print(LogLevel.Debug)
 print(LogLevel.Info)
 print(LogLevel.Warn)
 print(LogLevel.Error)
-print(LogLevel.Fatal)
 
 provide (log.sink: log.Sink.file(logPath), log.level: LogLevel.Debug) {
     log.info("server started", {"port": 8080, "host": "localhost"})
 
-    const child = log.child({"module": "http"})
-    print(typeName(child))
-    child.warn("slow response", {"ms": 42})
+    const bound = log.Logger({"module": "http"})
+    print(typeName(bound))
+    bound.warn("slow response", {"ms": 42})
 
     provide (log.format: LogFormat.JSON) {
-        const http = log.child({"module": "http"})
-        http.child({"route": "/api"}).error("request failed", {"code": 500})
+        const http = log.Logger({"module": "http"})
+        http.with({"route": "/api"}).error("request failed", {"code": 500})
     }
     log.debug("detail", {"ok": true})
 }

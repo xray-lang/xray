@@ -346,14 +346,14 @@ static const XlspSymbolInfo g_xlsp_stdlib_log_symbols[] = {
     {"info", XLSP_SYM_FUNCTION, "fn(message: string, fields?: JSON.Object): ()", "", NULL, 0},
     {"warn", XLSP_SYM_FUNCTION, "fn(message: string, fields?: JSON.Object): ()", "", NULL, 0},
     {"error", XLSP_SYM_FUNCTION, "fn(message: string, fields?: JSON.Object): ()", "", NULL, 0},
-    {"fatal", XLSP_SYM_FUNCTION, "fn(message: string, fields?: JSON.Object): ()", "", NULL, 0},
-    {"child", XLSP_SYM_FUNCTION, "fn(fields: JSON.Object): Logger", "", NULL, 0},
     {"level", XLSP_SYM_CONSTANT, "ContextKey<LogLevel>", "", NULL, 0},
     {"format", XLSP_SYM_CONSTANT, "ContextKey<LogFormat>", "", NULL, 0},
     {"sink", XLSP_SYM_CONSTANT, "ContextKey<Sink>", "", NULL, 0},
+    {"fields", XLSP_SYM_CONSTANT, "ContextKey<Fields>", "", NULL, 0},
     {"LogLevel", XLSP_SYM_CLASS, "type LogLevel", "Enum type", NULL, 0},
     {"LogFormat", XLSP_SYM_CLASS, "type LogFormat", "Enum type", NULL, 0},
     {"Sink", XLSP_SYM_CLASS, "type Sink", "Class type", NULL, 0},
+    {"Fields", XLSP_SYM_CLASS, "type Fields", "Class type", NULL, 0},
     {"Logger", XLSP_SYM_CLASS, "type Logger", "Class type", NULL, 0},
 };
 #define GEN_XLSP_STDLIB_LOG_SYMBOL_COUNT 14

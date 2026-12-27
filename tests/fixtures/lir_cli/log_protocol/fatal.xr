@@ -1,8 +1,0 @@
-import log
-import { LogFormat } from log
-
-provide (log.format: LogFormat.JSON) {
-    log.info("first")
-    log.fatal("last\nline", {"ratio": f64.tryParse("1e400")!})
-}
-print("not reached")
