@@ -721,7 +721,7 @@
   "tests/diff/cases/semantics/closure/unsigned_parameter_capture.xr": {"input": "0c91793f62c25b0e79e18e6ba91258ec13b242f3d91bc8611b2d85a6efce0296"},
   "tests/diff/cases/semantics/collections/array_dead_argument_transfer.xr": {"input": "ff3505510a3baa5ed1bb35ae97d893731c474a6207ed4184fc5015dde185af34"},
   "tests/diff/cases/semantics/collections/array_every_element_kind.xr": {"input": "dedc4afcfd5d9059add69cfe0684ab7765485054cb7432f562b1e599305463a9"},
-  "tests/diff/cases/semantics/collections/array_fill_bounds.xr": {"exit": 1, "input": "22aa6b07f96a1cb49402c79201ae2d38cc642bbdaf507e0233111b204c60c4b4"},
+  "tests/diff/cases/semantics/collections/array_fill_bounds.xr": {"exit": 1, "input": "cbe0ec089fb7ca44516cbf6840f684a065a48ced62081125313493d4feabe556"},
   "tests/diff/cases/semantics/collections/array_library_edits.xr": {"input": "4b15c99445e746bd8a93d76205fedcff636958c0571af0c5915e732174014d85"},
   "tests/diff/cases/semantics/collections/array_narrow_numbers.xr": {"input": "27c50ecb2f047ff08af265de3953738b55178ac60df2ffc34753e6e2d1d2365e"},
   "tests/diff/cases/semantics/collections/array_narrow_optional.xr": {"input": "00ad9197fb11ed5b7548048d08d81482e54dd394a8368260aadd3ec2f1013725"},
