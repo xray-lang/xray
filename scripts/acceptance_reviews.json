@@ -1092,6 +1092,7 @@
   "tests/diff/cases/semantics/stdlib/cluster_protocol_pure_direct.xr": {"input": "bfd268b5b00c03923aeda87e5200f0407e45faedad445e3ead9607bd38cc4760"},
   "tests/diff/cases/semantics/stdlib/cluster_record_snapshot.xr": {"input": "e14ccfd244f2bc800ed0c7efbe39f215593ba5149fccf91e2877b4af730a8b7c"},
   "tests/diff/cases/semantics/stdlib/cluster_wire_protocol_pure_direct.xr": {"input": "4b041b51d052fc6224f4302b622d1b6d87b3205b751c755cd7ab9f7954e7c710"},
+  "tests/diff/cases/semantics/stdlib/condvar_cancelled_wait.xr": {"input": "04d65ed191d34ba025241c539edd200bec1ee4b6d6fda2c5fec8320faab2f302"},
   "tests/diff/cases/semantics/stdlib/crypto_random_system_direct.xr": {"input": "21829593227c11c8022417c6db27b08b4e923d405ff3f22b660f2b56a9b6ffee"},
   "tests/diff/cases/semantics/stdlib/csv_grammar_direct.xr": {"input": "54d46a41f36525a6ea4c4e80ea278114b811dfb76c188e2b5bb00361c7d24c1b"},
   "tests/diff/cases/semantics/stdlib/encoding_core_direct.xr": {"input": "19a136fb0c44fcdf16ad93af914670a6d3610f662a2c2210f4a11c2e637a1217"},
