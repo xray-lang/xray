@@ -13,9 +13,9 @@
 #include "xir_core_declarations_source.inc.c"
 #include "xxir_core_source_identity.h"
 
-enum { SOURCE_CORE_TYPES=2, SOURCE_CORE_ASSERTIONS=4 };
+enum { SOURCE_CORE_TYPES=2 };
 static bool source_core_contract(SourceContext *ctx) {
-    if (!ctx->core_factory || ctx->graph->spec_count != 1 || ctx->function_count != 15 ||
+    if (!ctx->core_factory || ctx->graph->spec_count != 1 || ctx->function_count != 16 ||
         !ctx->has_generics || ctx->types.count != SOURCE_CORE_TYPES || !ctx->types.nominals ||
         ctx->types.nominals->count!=1 || ctx->types.interfaces ||
         ctx->slot_count || ctx->defaults.count != 10 || ctx->graph->specs[0].dep_count)
@@ -54,7 +54,7 @@ static bool source_core_contract(SourceContext *ctx) {
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"core condition declaration is invalid");
         for (uint32_t p=message;p<count;++p,++next) {
             const XrXirDefaultBinding *binding=&ctx->defaults.records[next];
-            uint32_t helper=1+SOURCE_CORE_ASSERTIONS+next;
+            uint32_t helper=1+SOURCE_CORE_UNEQUAL+next;
             if (binding->owner_kind!=XR_XIR_DEFAULT_PARAMETER || binding->owner!=f || binding->ordinal!=p ||
                 binding->function!=helper || ctx->functions[helper].parameter_count || ctx->functions[helper].parameters ||
                 ctx->functions[helper].result!=owner->parameters[p] ||
@@ -211,7 +211,7 @@ static bool source_core_query(SourceContext *ctx, const SourceContext *core, uin
     return true;
 }
 
-typedef struct SourceCoreMap { uint32_t literal; XrXirType actions[SOURCE_CORE_TYPES]; } SourceCoreMap;
+typedef struct SourceCoreMap { uint32_t literal, unequal; XrXirType actions[SOURCE_CORE_TYPES]; } SourceCoreMap;
 static bool source_core_function_copy(SourceContext *ctx, const XrXirModule *module,
     uint32_t source, uint32_t target, SourceCoreMap map) {
     const XrXirFunction *original=&module->functions[source];
@@ -248,6 +248,7 @@ static bool source_core_function_copy(SourceContext *ctx, const XrXirModule *mod
     for (uint32_t i=0;i<original->instruction_count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (instructions[i].op==XR_XIR_CONST_STRING) instructions[i].immediate+=map.literal;
+        if (instructions[i].op==XR_XIR_CALL) instructions[i].immediate=map.unequal;
         if (xr_xir_spawn_name(&instructions[i])) instructions[i].targets[0]+=map.literal;
         if ((uint32_t)instructions[i].type>=XR_XIR_CONSTRUCTED_TYPE_BASE && (uint32_t)instructions[i].type<XR_XIR_CONSTRUCTED_TYPE_BASE+SOURCE_CORE_TYPES)
             instructions[i].type=map.actions[instructions[i].type-XR_XIR_CONSTRUCTED_TYPE_BASE];
@@ -325,7 +326,9 @@ static bool source_core_install(SourceContext *ctx, const SourceContext *core,
         ctx->module_count==UINT32_MAX)
         return source_fail(ctx,NULL,XR_XIR_BUDGET,"core declaration capacity exhausted");
     uint32_t literal=ctx->literal_count;
-    SourceCoreMap map={.literal=literal};
+    const SourceName *unequal=source_tree_name(ctx,ctx->tree->view.library[XR_HIR_LIBRARY_UNEQUAL]);
+    if (ctx->diagnostic.status!=XR_XIR_OK) return false;
+    SourceCoreMap map={.literal=literal,.unequal=unequal ? unequal->index : first+SOURCE_CORE_UNEQUAL};
     if (!module->types || module->types->count!=SOURCE_CORE_TYPES || !ctx->prelude_module)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"assertion call requires the prelude");
     const SourceName *failure=find_name(ctx,ctx->names[ctx->prelude_module-1],XIR_TEST_FAILURE_NAME);
@@ -355,7 +358,8 @@ static bool source_core_install(SourceContext *ctx, const SourceContext *core,
     if (!source_core_install_identity(ctx,original,&identity,&length)) return false;
     modules[ctx->module_count]=(XrXirSourceModule){identity,length,NULL,0,first,0,XR_XIR_MODULE_FRESH_STORAGE};
     ctx->modules=modules;
-    if (!source_module_dependency(ctx,ctx->module_count,ctx->prelude_module-1)) return false;
+    if (!source_module_dependency(ctx,ctx->module_count,ctx->prelude_module-1) ||
+        (unequal && !source_module_dependency(ctx,ctx->module_count,ctx->bodies[unequal->index].module))) return false;
     for (uint32_t d=0;d<module->defaults->count;++d) {
         const XrXirDefaultBinding *binding=&module->defaults->records[d];
         if (!source_default_binding_add(ctx,NULL,first+binding->owner,

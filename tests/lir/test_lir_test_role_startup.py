@@ -160,7 +160,7 @@ fn selected() {
 }
 ''')
     assert run_entry(args, root, failing, "selected-expectation", "--test", "selected") == (
-        1, b"", b'[Uncaught Error] TestFailure.Failed("wrong state", 4, 5)\n'), root
+        1, b"", b'[Uncaught Error] TestFailure.Failed("wrong state: 41 != 42", 4, 5)\n'), root
 
     contextual = root / "contextual-equality.xr"
     contextual.write_bytes(b'''@test

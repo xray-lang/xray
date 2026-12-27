@@ -15,6 +15,7 @@
 static const struct { const char *file, *function; } library_functions[XR_HIR_LIBRARY_COUNT] = {
     [XR_HIR_LIBRARY_TEXT] = {"prelude/text.xr", "textOf"},
     [XR_HIR_LIBRARY_NAME] = {"prelude/text.xr", "nameOf"},
+    [XR_HIR_LIBRARY_UNEQUAL] = {"prelude/unequal.xr", "unequal"},
     [XR_HIR_LIBRARY_JSON_VALUE] = {"json/typed-encoding.xr", "jsonValue"},
     [XR_HIR_LIBRARY_JSON_ARRAY] = {"json/value.xr", "jsonOfArray"},
     [XR_HIR_LIBRARY_JSON_OBJECT] = {"json/value.xr", "jsonOfObject"},
@@ -342,8 +343,7 @@ static void write_names(HirTyper *t, XrHirDefId definition, XrHirDefId function,
 
 /* ---- What asks for them ---- */
 
-static void needs_form(HirTyper *t, XrHirLibrary library, XrHirTypeId type) {
-    const XrHirDefId definition = xr_hir_pool_definition(t->tree, type);
+static void write_form(HirTyper *t, XrHirLibrary library, XrHirDefId definition) {
     if (def_at(t, definition)->kind != XR_HIR_DEF_ENUM || t->forms[definition] & 1u << library)
         return;
     t->forms[definition] |= 1u << library;
@@ -353,7 +353,7 @@ static void needs_form(HirTyper *t, XrHirLibrary library, XrHirTypeId type) {
 /* The compiler calls the function for a value of this type. */
 static void uses_library(HirTyper *t, XrHirLibrary library, XrHirTypeId type) {
     if (library_function(t, library))
-        needs_form(t, library, type);
+        write_form(t, library, xr_hir_pool_definition(t->tree, type));
 }
 
 /* A place that shows a value as text. Most types have an instruction for it. */
@@ -364,6 +364,46 @@ static void shows(HirTyper *t, XrHirTypeId type) {
         is_scalar(element, XR_XIR_STRING) || (xr_hir_pool_is(t->tree, element, XR_XIR_TYPE_ARRAY) &&
             is_scalar(xr_hir_pool_element(t->tree, element), XR_XIR_U8)))
         uses_library(t, XR_HIR_LIBRARY_TEXT, type);
+}
+
+/* A value of a type with equality holds enums only as itself, in an optional
+ * or in an array. */
+static XrHirTypeId compared_leaf(HirTyper *t, XrHirTypeId type) {
+    while (xr_hir_pool_is(t->tree, type, XR_XIR_TYPE_NULLABLE) || xr_hir_pool_is(t->tree, type, XR_XIR_TYPE_ARRAY))
+        type = xr_hir_pool_element(t->tree, type);
+    return type;
+}
+
+/* A failed `expectEqual` shows its values. In a generic function they can be
+ * of any enum that takes the place of a type parameter somewhere. */
+static void shows_unequal(HirTyper *t, XrHirTypeId type) {
+    if (!library_function(t, XR_HIR_LIBRARY_UNEQUAL))
+        return;
+    const XrHirTypeId leaf = compared_leaf(t, type);
+    if (def_at(t, xr_hir_pool_definition(t->tree, leaf))->kind == XR_HIR_DEF_ENUM)
+        uses_library(t, XR_HIR_LIBRARY_TEXT, leaf);
+    t->shows_any |= xr_xir_type_is_parameter(xr_hir_type_of(leaf));
+}
+
+static void binds_shown(HirTyper *t, const HirBinder *binder) {
+    for (uint32_t i = 0; i < binder->count; ++i) {
+        const XrHirDefId definition = xr_hir_pool_definition(t->tree, compared_leaf(t, binder->with[i]));
+        if (def_at(t, definition)->kind == XR_HIR_DEF_ENUM)
+            t->forms[definition] |= HIR_FORM_BOUND;
+    }
+}
+
+/* A checked module does not say whether its generic functions show values. */
+static void write_shown(HirTyper *t) {
+    for (uint32_t m = 0; m < t->modules; ++m)
+        t->shows_any |= t->tree->input.modules[m].outline != NULL;
+    for (XrHirDefId d = 1; t->shows_any && d <= t->definitions && healthy(t); ++d) {
+        if (!(t->forms[d] & HIR_FORM_BOUND))
+            continue;
+        t->here = (HirPlace){.module = def_at(t, d)->module};
+        if (library_function(t, XR_HIR_LIBRARY_TEXT))
+            write_form(t, XR_HIR_LIBRARY_TEXT, d);
+    }
 }
 
 /* The children of a node from `first` on, which are shown. */

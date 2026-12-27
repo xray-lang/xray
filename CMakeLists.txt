@@ -930,6 +930,7 @@ list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/string_shape.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/string_trim.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/text.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/unequal.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/unicode_table.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/io/_error.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/io/_host.xr"

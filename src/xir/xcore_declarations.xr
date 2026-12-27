@@ -5,6 +5,10 @@ export fn expectEqual<T: Equal>(a: T, b: T, msg: string = "", __line: i64 = 0, _
 export fn expectThrows<E: Error>(action: fn() throws(E) -> R, msg: string = "", __line: i64 = 0, __column: i64 = 0) throws(TestFailure) {}
 export fn expect(cond: bool, msg: string = "", __line: i64 = 0, __column: i64 = 0) throws(TestFailure) {}
 
+// The message of a failed `expectEqual`. Installation calls the function of the
+// library in its place when the program has it.
+nosuspend fn unequal<T>(a: T, b: T, msg: string) -> string { return msg }
+
 // Isolated factory witness. Installation binds this shape to the receiving
 // prelude's checked declaration, never to a user-defined name.
 export enum TestFailure { Failed { message: string, line: i64, column: i64 } }

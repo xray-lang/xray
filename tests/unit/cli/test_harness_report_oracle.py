@@ -20,10 +20,10 @@ CASES = {
     "no_tests": (1, (0, 0, 0, 0), {}),
 }
 
-# A failed expectation reports the error it threw and its own position.
+# A failed expectation reports the error it threw, with both values and its own position.
 FAILURES = {
-    "test_deliberate_failure": '[Uncaught Error] TestFailure.Failed("", 6, 5)',
-    "test_fails": '[Uncaught Error] TestFailure.Failed("", 11, 5)',
+    "test_deliberate_failure": '[Uncaught Error] TestFailure.Failed("1 != 2", 6, 5)',
+    "test_fails": '[Uncaught Error] TestFailure.Failed("1 != 99", 11, 5)',
 }
 
 

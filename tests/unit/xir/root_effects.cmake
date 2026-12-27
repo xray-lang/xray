@@ -27,6 +27,7 @@ set_tests_properties(test_xir_control_summary_owner test_xir_source_storage_owne
 add_executable(test_xir_nosuspend_cold ${CMAKE_CURRENT_LIST_DIR}/test_xir_nosuspend_cold.c)
 target_include_directories(test_xir_nosuspend_cold PRIVATE ${XRAY_COMMON_INCLUDES})
 target_link_libraries(test_xir_nosuspend_cold PRIVATE xray_xir_source)
+target_compile_definitions(test_xir_nosuspend_cold PRIVATE XR_NOSUSPEND_COLD_STDLIB="${PROJECT_SOURCE_DIR}/stdlib")
 if(MSVC)
     target_compile_options(test_xir_nosuspend_cold PRIVATE /W4 /WX /utf-8)
 else()

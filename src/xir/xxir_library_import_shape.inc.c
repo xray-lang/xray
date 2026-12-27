@@ -84,7 +84,7 @@ static bool library_catalog_local_instruction(const XrXirInstruction *op) {
     case XR_XIR_CONST_BOOL:
     // Canonical intrinsic IDs do not belong to a module's function or type tables.
     case XR_XIR_CALL_INTRINSIC:
-    case XR_XIR_CONCAT_STRING:
+    case XR_XIR_CONCAT_STRING: case XR_XIR_STRING_APPEND:
     case XR_XIR_STRING_COPY_BYTES: case XR_XIR_STRING_REPLACE:
     case XR_XIR_CLEANUP_ENTER: case XR_XIR_CLEANUP_ENTER_ERROR: case XR_XIR_CLEANUP_EXIT: case XR_XIR_CLEANUP_ABANDON: case XR_XIR_UNWIND:
     case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:

@@ -1,0 +1,55 @@
+// Both values are shown wherever `expectEqual` stands, and names of the program
+// that are the same as those of the library change nothing.
+import {Color, same, unequal} from "./support/compared"
+enum Mine { One, Two }
+enum Tone { Low, High }
+enum Side { Left, Right }
+enum Third { A, B }
+enum Fourth { P, Q }
+enum Fifth { V, W }
+enum Sixth { M, N }
+fn shown(value: i64) -> i64 { return value }
+fn textOf(value: i64) -> string { return "user" }
+fn show(action: fn() throws(TestFailure)) {
+    try { action(); print("equal") } catch (failed: TestFailure) {
+        print(match (failed) { TestFailure.Failed { message, line, column } => message })
+    }
+}
+struct Pair<T: Equal & Copyable> { a: T; b: T; same() throws(TestFailure) { expectEqual(this.a, this.b, "struct") } }
+class Holder {
+    static check<T: Equal>(a: T, b: T) throws(TestFailure) { expectEqual(a, b, "static") }
+    each<T: Equal>(a: T, b: T) throws(TestFailure) { expectEqual(a, b, "method") }
+}
+fn inner<T: Equal>(a: T, b: T) throws(TestFailure) {
+    const compare = (x: T, y: T) => { expectEqual(x, y, "closure") }
+    compare(a, b)
+}
+fn optional<T: Equal & Copyable>(a: T?, b: T?) throws(TestFailure) { expectEqual(a, b) }
+fn apply<T>(a: T, b: T, compare: fn(T, T) throws(TestFailure)) throws(TestFailure) { compare(a, b) }
+fn value<T: Equal>(a: T, b: T) throws(TestFailure) { expectEqual(a, b, "value") }
+fn worker(n: i64) throws(TestFailure) -> i64 { Task.yieldNow(); expectEqual(n, 3, "task"); return n }
+fn cleaned() throws(TestFailure) {
+    defer { print("cleanup") }
+    const words: Array<string> = ["x", "y"]
+    expectEqual(words, ["x"])
+}
+nosuspend fn direct(a: string, b: string) throws(TestFailure) { expectEqual(a, b) }
+var count = 0
+fn next() -> i64 { count += 1; return count }
+const none: Mine? = null
+show(() => { same(Color.Red, Color.Green) })
+show(() => { same(Mine.One, Mine.Two) })
+show(() => { same<Mine?>(none, Mine.Two) })
+show(() => { expectEqual(unequal(1), shown(2), textOf(3)) })
+show(() => { Pair<Fifth>{a: Fifth.V, b: Fifth.W}.same() })
+show(() => { Holder.check(Fourth.P, Fourth.Q) })
+show(() => { Holder().each(Third.A, Third.B) })
+show(() => { inner(Side.Left, Side.Right) })
+show(() => { optional<Tone>(Tone.Low, null) })
+show(() => { apply(Sixth.M, Sixth.N, value<Sixth>) })
+show(() => { const task = go worker(4); print(await task) })
+show(() => { cleaned() })
+show(() => { direct("a", "b") })
+show(() => { expectEqual(next(), next(), "read ${next()}") })
+show(() => { expectEqual(-0.0, 0.0) })
+print(count)

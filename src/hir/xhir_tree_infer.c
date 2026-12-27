@@ -144,7 +144,8 @@ typedef struct HirTyper {
     XrHirTypeId *written; /* of each written type */
     HirInteger *constants; /* of each name whose number was asked for */
     XrHirTypeId *initial_errors; /* what the initial value of a parameter or a field lets out */
-    uint32_t *forms; /* of each definition, the library functions that the compiler has written for it */
+    uint32_t *forms; /* of each definition, the library functions that the compiler has written for it,
+                      * and HIR_FORM_BOUND for an enum that takes the place of a type parameter */
     uint8_t *digits; uint32_t digit_count; /* of each node the source produced */
     HirOperator *operators; uint32_t operator_count, operator_capacity;
     HirWrite *writes; uint32_t write_count, write_capacity;
@@ -156,6 +157,7 @@ typedef struct HirTyper {
     HirCoded *coded; uint32_t coded_count, coded_capacity, coded_written;
     uint32_t readings;    /* the sources that those were given functions for */
     bool keeps_rest;      /* the program keeps the fields that a type does not have */
+    bool shows_any;       /* a generic function shows values that differ, of a type that it is given */
     XrHirId path_root;    /* the argument that a path into a JSON value starts at */
     HirShape *shapes; uint32_t shape_count, shape_capacity;
     uint64_t tuples;      /* the numbers of members that tuples with a JSON form have */
@@ -175,6 +177,9 @@ typedef struct HirTyper {
     XrHirDefinition absent;
     HirPiece no_piece;
 } HirTyper;
+
+#define HIR_FORM_BOUND (1u << 31)
+XR_STATIC_ASSERT(XR_HIR_LIBRARY_COUNT <= 31, "every library function has a bit below HIR_FORM_BOUND");
 
 /* The replacements for the type parameters a declaration sees. */
 typedef struct HirBinder {
@@ -339,8 +344,10 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequ
     /* Reading one module can bring in another. */
     for (uint32_t m = 0; m < HIR_COUNT(MODULES) && healthy(t);) {
         infer_module(t, m++);
-        if (m == HIR_COUNT(MODULES))
+        if (m == HIR_COUNT(MODULES)) {
+            write_shown(t);
             write_coders(t);
+        }
     }
     xr_compile_resources_free(t->states);
     xr_compile_resources_free(t->written);

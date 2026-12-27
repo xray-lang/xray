@@ -1,0 +1,36 @@
+// What `expectEqual` reports when its values differ. Only a failure calls this,
+// and a program without `expectEqual` does not load it.
+
+import {textOf} from "./text"
+
+// A value looks as it does inside an array: a string and a rune have quotes.
+@by_type
+nosuspend fn shown<T>(value: T) -> string { return textOf(value) }
+
+@by_type(shown, string)
+nosuspend fn shownString(value: string) -> string { return "\"${value}\"" }
+
+@by_type(shown, rune)
+nosuspend fn shownRune(value: rune) -> string { return "'${value}'" }
+
+@by_type(shown, E?)
+nosuspend fn shownOptional<E>(value: E?) -> string {
+    if (value == null) { return "null" }
+    return shown(value)
+}
+
+@by_type(shown, Array<E>)
+nosuspend fn shownArray<E>(values: Array<E>) -> string {
+    var out = "["
+    for (i in 0..len(values)) {
+        if (i > 0) { out += ", " }
+        const item = shown(values[i])
+        out += item
+    }
+    return out + "]"
+}
+
+export nosuspend fn unequal<T>(a: T, b: T, message: string) -> string {
+    const values = "${shown(a)} != ${shown(b)}"
+    return message == "" ? values : "${message}: ${values}"
+}

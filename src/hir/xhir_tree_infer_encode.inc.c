@@ -70,6 +70,7 @@ static void binds_as(HirTyper *t, XrHirDefId definition, const HirBinder *binder
 
 /* These types take the place of the type parameters that `definition` sees. */
 static void binds_coded(HirTyper *t, XrHirDefId definition, const HirBinder *binder) {
+    binds_shown(t, binder);
     binds_as(t, definition, binder, false);
     binds_as(t, definition, binder, true);
 }

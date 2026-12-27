@@ -62,6 +62,7 @@ static XrHirTypeId call_builtin(HirTyper *t, XrHirId node, XrHirDefId target) {
         solve_pieces(t, &pieces, &binder, 0, 0);
         close_pieces(t, &pieces);
         keep_types(t, node, &binder);
+        shows_unequal(t, binder.with[0]);
         return gives(t, unit, failure);
     }
     case XR_CORE_BUILTIN_EXPECT_THROWS: {

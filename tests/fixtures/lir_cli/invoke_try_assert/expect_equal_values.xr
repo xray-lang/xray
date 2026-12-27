@@ -1,0 +1,41 @@
+// A failed `expectEqual` says both values.
+enum Color { Red, Green }
+enum Side { Left, Right }
+enum Tone { Low, High }
+class Box<T: Equal & Copyable> {
+    value: T
+    init(value: T) { this.value = copy value }
+    same(other: T) throws(TestFailure) { expectEqual(this.value, other, "box") }
+}
+fn same<T: Equal>(a: T, b: T) throws(TestFailure) { expectEqual(a, b) }
+fn forwarded<T: Equal>(a: T, b: T) throws(TestFailure) { same(a, b) }
+fn optional(a: i64?, b: i64?) throws(TestFailure) { expectEqual(a, b) }
+fn optionals(a: Array<string?>, b: Array<string?>) throws(TestFailure) { expectEqual(a, b) }
+fn failure(action: fn() throws(TestFailure)) -> string {
+    try { action() } catch (failed: TestFailure) {
+        return match (failed) { TestFailure.Failed { message, line, column } => message }
+    }
+    return "equal"
+}
+print(failure(() => expectEqual(1, 2)))
+print(failure(() => expectEqual(1, 2, "sum")))
+print(failure(() => expectEqual(2, 2, "sum")))
+print(failure(() => expectEqual(0.1 + 0.2, 0.3)))
+print(failure(() => expectEqual(0.0 / 0.0, 0.0 / 0.0)))
+print(failure(() => expectEqual(1.5 as f32, 2.0 as f32)))
+print(failure(() => expectEqual(255 as u8, 0 as u8)))
+print(failure(() => expectEqual(true, false)))
+print(failure(() => expectEqual("a", "")))
+print(failure(() => expectEqual("a", "b", "name")))
+print(failure(() => expectEqual("null", "a\nb")))
+print(failure(() => expectEqual(Color.Red, Color.Green)))
+print(failure(() => expectEqual([1, 2], [1])))
+print(failure(() => expectEqual(["a"], ["a", "b"])))
+print(failure(() => expectEqual([[1], [2]], [[1], []])))
+print(failure(() => optional(4, null)))
+print(failure(() => optionals(["a", null], ["a", ""])))
+print(failure(() => forwarded(1, 2)))
+print(failure(() => forwarded("x", "y")))
+print(failure(() => forwarded(Tone.Low, Tone.High)))
+print(failure(() => forwarded([1.0], [2.0])))
+print(failure(() => Box(Side.Left).same(Side.Right)))

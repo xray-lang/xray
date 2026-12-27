@@ -12,14 +12,14 @@ from xraytest.native_suite import compile_command
 from xraytest.toolchain import add_native_sanitizers
 
 
-def run_pair(args, work, source, mode, expected_location, *, stdout=b"91\n41\n"):
+def run_pair(args, work, source, mode, expected_location, *, stdout=b"91\n41\n", message=b""):
     work.mkdir()
     generated = work / "deadline.c"
     limit = 5 if mode == "timer" else 30
     vm = invoke(work, "vm", [args.driver, source, args.source_root / "stdlib", generated, mode], timeout=limit)
     if mode == "expectation":
         assert vm[:2] == (0, b"41\n") and generated.is_file(), (vm, work)
-        assert vm[2].splitlines() == [b'[Uncaught Error] TestFailure.Failed("within budget", 5, 5)'], (vm, work)
+        assert vm[2].splitlines() == [b'[Uncaught Error] TestFailure.Failed("' + message + b'", 5, 5)'], (vm, work)
     elif expected_location is None:
         assert vm == (0, b"", b""), (vm, work)
         text = generated.read_bytes()
@@ -104,17 +104,23 @@ fn subsequent() { print(41) }
 ''')
     run_pair(args, work / "timer", timer, "timer", b":5:5-5:5")
     run_pair(args, work / "frozen", args.source_root / "demos/07-advanced/testing.xr", "frozen", None)
-    expectation = work / "expectation.xr"
-    expectation.write_bytes(b'''@test(timeout: 5000)
+    # The text of the two values is made between two looks at the clock.
+    for name, compared, message in (
+            ("integer", b'sum, 46, "within budget"', b"within budget: 45 != 46"),
+            ("float", b"0.5, 1.0", b"0.5 != 1.0"),
+            ("bool", b"sum > 45, true", b"false != true"),
+            ("byte", b"7 as u8, 9 as u8", b"7 != 9")):
+        expectation = work / f"expectation-{name}.xr"
+        expectation.write_bytes(b'''@test(timeout: 5000)
 fn fails_before_timeout() {
     var sum = 0
     for (i in 0..10) { sum = sum + i }
-    expectEqual(sum, 46, "within budget")
+    expectEqual(''' + compared + b''')
 }
 @test
 fn subsequent() { print(41) }
 ''')
-    run_pair(args, work / "expectation", expectation, "expectation", None)
+        run_pair(args, work / f"expectation-{name}", expectation, "expectation", None, message=message)
     reject(args, work / "declared", "declared", b'''enum Other { Bad }
 @test(timeout: 50)
 fn additional_error() throws(Other) { throw Other.Bad }

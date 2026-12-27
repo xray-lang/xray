@@ -1,0 +1,3 @@
+export enum Color { Red, Green }
+export fn unequal(value: i64) -> i64 { return value }
+export fn same<T: Equal>(a: T, b: T) throws(TestFailure) { expectEqual(a, b, "library") }

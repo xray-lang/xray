@@ -9,11 +9,12 @@
  * The provider is checked, encoded, decoded and served without its source. A
  * program then uses a function that the provider's package has, a function of
  * the same type that the package does not have, a function that names places
- * with `ref`, and a generic function of the package for a type of its own.
+ * with `ref`, and generic functions of the package for types of its own. One of
+ * them compares values, and its failure shows them.
  */
 #include "lir_catalog_execution.h"
 
-enum { MODULE_LIMIT = 8, NAME_LIMIT = 512 };
+enum { MODULE_LIMIT = 16, NAME_LIMIT = 512 };
 
 typedef struct ModuleName {
     char text[NAME_LIMIT];
@@ -72,7 +73,9 @@ int main(int argc, char **argv) {
         "}\n"
         "export fn joined<T>(first: T, second: T, text: fn(T) -> string) -> string {\n"
         "    return text(first) + \"+\" + text(second)\n"
-        "}\n";
+        "}\n"
+        "export fn same<T: Equal>(first: T, second: T) throws(TestFailure) { expectEqual(first, second, \"same\") }\n"
+        "export fn hiddenSame() throws(TestFailure) { expectEqual(Hidden.One, Hidden.Two) }\n";
     XrXirSourceResult source = {0};
     CHECK(check(&context, scripts, stdlib, "library.xr", provider, XR_XIR_LIBRARY, NULL, &source) == XR_XIR_OK);
     XrXirCheckedPacket packet = {0};
@@ -95,17 +98,28 @@ int main(int argc, char **argv) {
     xr_xir_compile_checked_packet_free(&packet);
 
     static const char consumer[] =
-        "import { Level, Unused, hidden, marked, named, joined } from \"./library\"\n"
+        "import { Level, Unused, hidden, hiddenSame, marked, named, joined, same } from \"./library\"\n"
         "enum Own { Here, There }\n"
+        "enum Compared { Left, Right }\n"
+        "fn failure(action: fn() throws(TestFailure)) -> string {\n"
+        "    try { action() } catch (failed: TestFailure) {\n"
+        "        return match (failed) { TestFailure.Failed { message, line, column } => message }\n"
+        "    }\n"
+        "    return \"passed\"\n"
+        "}\n"
         "assert(hidden() == \"Hidden.Two\")\n"
         "assert(marked(\"a\") == \"a!\")\n"
         "assert(named(Level.High) == \"High\" && Level.Low.name == \"Low\")\n"
         "assert(\"${Level.Low}\" == \"Level.Low\")\n"
         "assert(\"${Unused.Second} ${Unused.First.name}\" == \"Unused.Second First\")\n"
-        "assert(joined<Own>(Own.Here, Own.There, (own: Own) => own.toString()) == \"Own.Here+Own.There\")\n";
+        "assert(joined<Own>(Own.Here, Own.There, (own: Own) => own.toString()) == \"Own.Here+Own.There\")\n"
+        "assert(failure(() => hiddenSame()) == \"Hidden.One != Hidden.Two\")\n"
+        "assert(failure(() => same(Compared.Left, Compared.Right)) == \"same: Compared.Left != Compared.Right\")\n"
+        "assert(failure(() => same([1], [2, 3])) == \"same: [1] != [2, 3]\")\n"
+        "assert(failure(() => same(\"a\", \"a\")) == \"passed\")\n";
     CHECK(check(&context, scripts, stdlib, "consumer.xr", consumer, XR_XIR_PROGRAM, catalog, &source) == XR_XIR_OK);
-    /* Two came with the package. The rest is the text of three enums and one name. */
-    CHECK(written_modules(xr_xir_compile_artifact_module(source.checked)) == 6);
+    /* Two came with the package. The rest is the text of four enums and one name. */
+    CHECK(written_modules(xr_xir_compile_artifact_module(source.checked)) == 7);
     CHECK(xr_xir_compile_artifact_verify(source.checked, NULL) == XR_XIR_OK);
     execute_source(&source, resources, "consumer.xr", NULL, true, false);
     xr_xir_compile_library_catalog_free(catalog);

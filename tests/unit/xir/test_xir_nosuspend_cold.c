@@ -41,8 +41,10 @@ static XrXirStatus check_text(const XrXirCompileContext *compile, const char *ro
     char entry[2048];
     int length = snprintf(entry, sizeof(entry), "%s/%s", root, path);
     CHECK(length > 0 && (size_t)length < sizeof(entry));
+    /* The packages of a catalog, and a library file of the test, come from its own directory. */
+    const char *stdlib = catalog || authority->kind == XR_MODULE_IDENTITY_STDLIB ? root : XR_NOSUSPEND_COLD_STDLIB;
     XrXirSourceRequest request = {.session = session, .entry_path = entry, .authority = authority,
-        .context = compile, .stdlib_path = root, .linkage_kind = kind, .libraries = catalog,
+        .context = compile, .stdlib_path = stdlib, .linkage_kind = kind, .libraries = catalog,
         .target = XR_XIR_HOST_TARGET};
     XrXirSourceText input = {path, text, strlen(text)};
     XrXirStatus status = xr_xir_compile_source_check_text(&request, &input, result, diagnostic, NULL);
@@ -283,7 +285,8 @@ static void expectation_signatures(const char *root, const XrModuleIdentityAutho
         CHECK(strstr(diagnostic.message, "E0352: this value has another type than this place needs: ") && strstr(diagnostic.message, mismatches[i].types));
     }
     char entry[2048];
-    int length = snprintf(entry, sizeof(entry), "%s/observed.xr", root);
+    static const char observed[] = "observed.xr";
+    int length = snprintf(entry, sizeof(entry), "%s/%s", root, observed);
     CHECK(length > 0 && (size_t)length < sizeof(entry));
     static const char source[] = "enum Other { Refused }\n"
         "fn other() throws(Other) { throw Other.Refused }\n"
@@ -296,7 +299,7 @@ static void expectation_signatures(const char *root, const XrModuleIdentityAutho
     XrCompilerSession *session = NULL;
     CHECK(xr_compile_session_new(compile.resources, &session) == XR_COMPILE_RESOURCE_OK);
     XrXirSourceRequest request = {.session=session, .entry_path=entry, .authority=authority,
-        .context=&compile, .stdlib_path=root, .linkage_kind=XR_XIR_PROGRAM, .target=XR_XIR_HOST_TARGET};
+        .context=&compile, .stdlib_path=XR_NOSUSPEND_COLD_STDLIB, .linkage_kind=XR_XIR_PROGRAM, .target=XR_XIR_HOST_TARGET};
     XrModuleOverlayInput input = {*authority, "observed.xr", entry, source, sizeof(source)-1};
     XrXirSourceCorpusRequest corpus={&request, &input, 1, NULL, 0};
     XrXirSourceResult result = {0};
@@ -312,7 +315,10 @@ static void expectation_signatures(const char *root, const XrModuleIdentityAutho
     for (uint32_t i=0; i<calls->count; ++i) {
         const XrXirSourceCall *call=&calls->items[i];
         uint32_t target=view->references[call->reference].target;
-        if (!target) continue;
+        /* The library function that makes a failure's message has calls too. */
+        const char *path=view->modules[call->range.module].path;
+        size_t bytes=path ? strlen(path) : 0;
+        if (!target || bytes<sizeof(observed) || strcmp(path+bytes-(sizeof(observed)-1),observed)) continue;
         const XrXirSourceDeclaration *decl=&view->declarations[target-1];
         if (decl->kind!=XR_XIR_SOURCE_INTRINSIC || !decl->native_identity) continue;
         const XrCoreIntrinsicDesc *intrinsic=xr_core_intrinsic_by_id((XrCoreBuiltinId)decl->native_identity);

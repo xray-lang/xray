@@ -474,6 +474,7 @@ typedef struct XrHirUnresolved {
 typedef enum XrHirLibrary {
     XR_HIR_LIBRARY_TEXT,        /* what a program shows for a value */
     XR_HIR_LIBRARY_NAME,        /* the name of the variant an enum value holds */
+    XR_HIR_LIBRARY_UNEQUAL,     /* what `expectEqual` reports of two values that differ */
     XR_HIR_LIBRARY_JSON_VALUE,  /* the JSON form of a value */
     XR_HIR_LIBRARY_JSON_ARRAY,  /* an array of JSON values as one of them */
     XR_HIR_LIBRARY_JSON_OBJECT, /* an object as a JSON value */
