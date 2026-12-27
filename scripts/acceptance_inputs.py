@@ -210,7 +210,8 @@ def _fixtures(root: Path) -> dict[str, dict]:
                 if not 1 <= workers <= 256:
                     raise ValueError(f"invalid worker count in {catalog}: {name}")
                 metadata["workers"] = workers
-            if "{source}" not in spec["stderr"] and "{raw_source}" not in spec["stderr"]:
+            # A place in a file depends on the checkout, so such a text is no exact expectation.
+            if not any(place in spec["stderr"] for place in ("{source}", "{raw_source}", "{stdlib}")):
                 metadata["oracle"] = _oracle(spec["exit"], spec["stdout"].encode(), spec["stderr"].encode())
             key = path.relative_to(root).as_posix()
             if key in result and metadata != result[key]:

@@ -72,6 +72,7 @@ class SmallCatalog(unittest.TestCase):
                  "whole": dict(ordinary, whole_module=True),
                  "other": dict(ordinary, set_env={"OTHER": "value"}),
                  "location": dict(ordinary, stderr="{raw_source}:1"),
+                 "library": dict(ordinary, stderr="error\n    at {stdlib}/prelude/string.xr\n"),
                  "rejected": dict(ordinary, source_error="bad token")}
         for name in cases:
             self.put(f"{folder}/{name}.xr", b"")
@@ -80,7 +81,7 @@ class SmallCatalog(unittest.TestCase):
         self.assertEqual(result[f"{folder}/ordinary.xr"],
                          {"oracle": inputs._oracle(1, b"ok\n", b"error\n"), "workers": 2})
         self.assertEqual(result[f"{folder}/whole.xr"], {"oracle": inputs._oracle(1, b"ok\n", b"error\n")})
-        for name in ("other", "location", "rejected"):
+        for name in ("other", "location", "library", "rejected"):
             self.assertFalse(result.get(f"{folder}/{name}.xr"))
 
     def test_every_excluding_key_keeps_the_expectations_of_its_case_out(self):
