@@ -192,7 +192,7 @@ typedef struct EffectCheckCause {
 
 typedef struct EffectCheckedRoots {
     XrCompileResources *resources;
-    uint32_t functions, nodes, dependencies, aliases, calls, arguments;
+    uint32_t functions, nodes, dependencies, aliases, calls, scheduled_calls, arguments;
     uint32_t dependency_capacity, alias_capacity, call_capacity, argument_capacity;
     uint32_t modules, pending_count, pending_capacity;
     uint32_t type_arguments, type_argument_capacity;
@@ -874,8 +874,10 @@ static bool effect_check_call_record(EffectCheckBuild *build, uint32_t output, E
             use == 2 && p < callee.capture_count ? 1u : use;
     if (call.protocol == 1) for (uint32_t p = call.count; p < callee.parameters; ++p)
         roots->node[callee.first + p].cell_use |= 2;
-    if (!effect_check_dependency(build, call.target, output) ||
-        (call.protected_callback && !effect_check_dependency(build, roots->function[call.protected_callback - 1].root, output)))
+    /* The target can still change during specialization. Only the final
+     * binding contributes a target dependency when the equations close. */
+    if (call.protected_callback &&
+        !effect_check_dependency(build, roots->function[call.protected_callback - 1].root, output))
         return false;
     for (uint32_t p = 0; p < call.count; ++p) {
         uint32_t actual = roots->argument[call.first + p];
@@ -1990,7 +1992,6 @@ static bool effect_check_bind_calls(EffectCheckBuild *build, uint32_t function) 
             roots->call[c].target = call.target == roots->function[callee].root ? roots->function[target].root :
                 call.target == roots->function[callee].result_contents ? roots->function[target].result_contents :
                 roots->function[target].result;
-            if (!effect_check_dependency(build, roots->call[c].target, n)) return false;
         }
     }
     return true;

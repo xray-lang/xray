@@ -689,6 +689,11 @@ static void module_interface_lifetime(void) {
             memset(functions, 0xCE, sizeof(functions));
             CHECK(roots->functions > roots->templates);
             module_components_precede(roots, 1, 0);
+            uint32_t entry = roots->function[0].root;
+            CHECK(roots->node[entry].calls < roots->calls);
+            uint32_t selected = roots->call[roots->node[entry].calls].target;
+            CHECK(selected != roots->function[1].root && module_dependency_count(roots, selected, entry) == 1);
+            CHECK(module_dependency_count(roots, roots->function[1].root, entry) == 0);
             uint32_t mask = 0;
             CHECK(effect_checked_root_mask(roots, roots->function[0].root, NULL, 0, &mask) == XR_XIR_OK &&
                 mask == XR_XIR_CALLABLE_ROOT_REQUIRED);
@@ -1827,6 +1832,8 @@ int main(int argc, char **argv) {
         {checkpoint_cases,true},
         {control_summary_detached,true},
         {control_modules_close_in_dependency_order,true},
+        {module_search_workspace,true},
+        {module_search_siblings,true},
         {suspension_parameter_equations,true},
         {suspension_reason_order,true},
         {suspension_dependency_reclosure,true},

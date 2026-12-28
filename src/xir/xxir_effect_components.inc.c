@@ -41,33 +41,63 @@ static XrXirStatus effect_check_module_functions(EffectCheckBuild *build) {
     return XR_XIR_OK;
 }
 
-static XrXirStatus effect_check_component(EffectCheckBuild *build, const uint32_t *members,
-    uint32_t count, uint32_t component, uint32_t *queue) {
+/* Schedule the final target of each linked call once. Repeated calls
+ * retain distinct argument lists, locations and diagnostic witnesses. */
+static XrXirStatus effect_check_schedule_calls(EffectCheckBuild *build) {
+    EffectCheckedRoots *roots = build->roots;
+    for (; roots->scheduled_calls < roots->calls; ++roots->scheduled_calls) {
+        if (!effect_check_poll(build)) return build->status;
+        const EffectCheckCall *call = &roots->call[roots->scheduled_calls];
+        if (call->target >= roots->nodes || call->output >= roots->nodes) return XR_XIR_BAD_STRUCTURE;
+        uint32_t last = roots->node[call->target].consumers;
+        if (last != UINT32_MAX && roots->dependency[last].target == call->output) continue;
+        if (!effect_check_dependency(build, call->target, call->output)) return build->status;
+    }
+    return XR_XIR_OK;
+}
+
+/* The live Tarjan stack contains every active search frame and sometimes
+ * more members waiting for their component root. Keep these two stacks in
+ * separate columns. Popping a component turns its member column into the
+ * work queue, which cannot grow beyond the component's original size. */
+typedef struct EffectCheckFrame {
+    uint32_t member;
+    uint32_t node, dependency, low;
+} EffectCheckFrame;
+
+typedef struct EffectCheckSearch {
+    EffectCheckFrame *frames;
+    uint32_t capacity, depth, stacked, components, visited;
+} EffectCheckSearch;
+
+static XrXirStatus effect_check_component(EffectCheckBuild *build, EffectCheckFrame *queue,
+    uint32_t count, uint32_t component) {
     EffectCheckedRoots *roots = build->roots;
     uint32_t front = 0, back = 0, pending = count;
     for (uint32_t m = 0; m < count; ++m) {
-        uint32_t node = members[m];
-        roots->node[node].component = component;
-        roots->node[node].queued = true;
-        queue[m] = node;
+        if (!effect_check_poll(build)) return build->status;
+        roots->node[queue[m].member].component = component;
     }
     while (pending) {
         if (!effect_check_poll(build)) return build->status;
-        uint32_t node = queue[front];
+        uint32_t node = queue[front].member;
         front = front + 1 == count ? 0 : front + 1;
         --pending;
         roots->node[node].queued = false;
         bool changed = effect_check_evaluate(roots, node);
         changed |= effect_module_evaluate(build, node);
         if (build->status != XR_XIR_OK) return build->status;
-        changed |= effect_callback_loans_evaluate(build,node);
+        changed |= effect_callback_loans_evaluate(build, node);
         if (build->status != XR_XIR_OK) return build->status;
         if (!changed) continue;
         for (uint32_t e = roots->node[node].consumers; e != UINT32_MAX; e = roots->dependency[e].next_source) {
+            if (!effect_check_poll(build)) return build->status;
             uint32_t target = roots->dependency[e].target;
-            if (roots->node[target].component != component || roots->node[target].queued) continue;
+            /* Live ancestors are still queued. Their stack positions can
+             * equal this component number, but they never enter its queue. */
+            if (roots->node[target].queued || roots->node[target].component != component) continue;
             XR_DCHECK(pending < count, "Each member has at most one pending equation");
-            queue[back] = target;
+            queue[back].member = target;
             back = back + 1 == count ? 0 : back + 1;
             ++pending;
             roots->node[target].queued = true;
@@ -76,100 +106,126 @@ static XrXirStatus effect_check_component(EffectCheckBuild *build, const uint32_
     return XR_XIR_OK;
 }
 
-typedef struct EffectCheckFrame {
-    uint32_t node, dependency, parent;
-} EffectCheckFrame;
+static bool effect_check_push(EffectCheckBuild *build, EffectCheckSearch *search, uint32_t node) {
+    EffectCheckedRoots *roots = build->roots;
+    XR_DCHECK(search->depth <= search->stacked, "Every active frame has a pending member");
+    if (search->stacked == search->capacity) {
+        uint64_t next = search->capacity ? (uint64_t)search->capacity * 2 : 32;
+        if (next > roots->nodes) next = roots->nodes;
+        if (next <= search->capacity || next > SIZE_MAX / sizeof(*search->frames)) {
+            build->status = XR_XIR_OVERFLOW;
+            return false;
+        }
+        EffectCheckFrame *frames = xir_compile_alloc(build->memory, (size_t)next * sizeof(*frames), &build->status);
+        if (!frames) return false;
+        if (search->stacked) {
+            build->status = xir_receive_copy(build->control, frames, search->frames,
+                (size_t)search->stacked * sizeof(*frames));
+            if (build->status != XR_XIR_OK) {
+                xr_compile_resources_free(frames);
+                return false;
+            }
+        }
+        xr_compile_resources_free(search->frames);
+        search->frames = frames;
+        search->capacity = (uint32_t)next;
+    }
+    /* Pending nodes use their live stack position as discovery order.
+     * It remains stable until closure assigns the final component number. */
+    roots->node[node].component = search->stacked;
+    roots->node[node].queued = true;
+    EffectCheckFrame *frame = &search->frames[search->depth++];
+    frame->node = node;
+    frame->dependency = roots->node[node].dependencies;
+    frame->low = search->stacked;
+    search->frames[search->stacked++].member = node;
+    ++search->visited;
+    return true;
+}
 
-typedef struct EffectCheckSearch {
-    uint32_t *index, *low, *stack, *queue;
-    EffectCheckFrame *frames;
-    uint32_t next, components;
-} EffectCheckSearch;
-
-/* An imported summary is normally already closed. A refined argument or
- * captured binding can introduce a reverse dependency in the equation
- * graph. Follow that edge too, so a cycle always has one work queue. */
+/* Imported summaries normally close before their users. A refined argument
+ * or captured binding can add a reverse edge. Follow it so a real cycle
+ * always has a single work queue, even across an import boundary. */
 static void effect_check_visit(EffectCheckBuild *build, EffectCheckSearch *search, uint32_t start) {
     EffectCheckedRoots *roots = build->roots;
-    uint32_t *index = search->index, *low = search->low, *stack = search->stack;
-    EffectCheckFrame *frames = search->frames;
-    uint32_t depth = 1, stacked = 1;
-    frames[0] = (EffectCheckFrame){start, roots->node[start].dependencies, UINT32_MAX};
-    index[start] = low[start] = ++search->next;
-    stack[0] = start;
-    while (depth && effect_check_poll(build)) {
-        EffectCheckFrame *frame = &frames[depth - 1];
-        uint32_t node = frame->node;
+    if (!effect_check_push(build, search, start)) return;
+    while (search->depth && effect_check_poll(build)) {
+        EffectCheckFrame *frame = &search->frames[search->depth - 1];
         if (frame->dependency != UINT32_MAX) {
             const EffectCheckDependency *edge = &roots->dependency[frame->dependency];
             frame->dependency = edge->next_target;
-            uint32_t target = edge->source;
-            if (roots->node[target].component != UINT32_MAX) continue;
-            if (!index[target]) {
-                index[target] = low[target] = ++search->next;
-                stack[stacked++] = target;
-                frames[depth++] = (EffectCheckFrame){target, roots->node[target].dependencies, node};
-            } else if (index[target] < low[node]) {
-                low[node] = index[target];
+            const EffectCheckNode *source = &roots->node[edge->source];
+            if (source->component == UINT32_MAX) {
+                if (!effect_check_push(build, search, edge->source)) return;
+            } else if (source->queued && source->component < frame->low) {
+                frame->low = source->component;
             }
             continue;
         }
-        uint32_t parent = frame->parent;
-        --depth;
-        if (index[node] == low[node]) {
-            uint32_t end = stacked;
-            do {
-                XR_DCHECK(stacked, "A live component contains its root");
-                --stacked;
-            } while (stack[stacked] != node);
-            build->status = effect_check_component(build, stack + stacked, end - stacked,
-                search->components++, search->queue);
+        --search->depth;
+        uint32_t low = frame->low;
+        if (roots->node[frame->node].component == low) {
+            uint32_t count = search->stacked - low;
+            search->stacked = low;
+            build->status = effect_check_component(build, search->frames + low, count, search->components++);
         }
-        if (parent != UINT32_MAX && low[node] < low[parent]) low[parent] = low[node];
+        if (search->depth && low < search->frames[search->depth - 1].low)
+            search->frames[search->depth - 1].low = low;
     }
 }
 
-static void effect_check_module_close(EffectCheckBuild *build, EffectCheckSearch *search, uint32_t module) {
+static XrXirStatus effect_check_module_close(EffectCheckBuild *build, EffectCheckSearch *search, uint32_t module) {
     EffectCheckedRoots *roots = build->roots;
+    if (module >= roots->modules || roots->module_offsets[module + 1] > roots->functions)
+        return XR_XIR_BAD_STRUCTURE;
     for (uint32_t i = roots->module_offsets[module]; i < roots->module_offsets[module + 1]; ++i) {
-        const EffectCheckFunction *function = &roots->function[roots->module_functions[i]];
+        uint32_t f = roots->module_functions[i];
+        if (f >= roots->functions || roots->function[f].module != module) return XR_XIR_BAD_STRUCTURE;
+        const EffectCheckFunction *function = &roots->function[f];
         for (uint32_t n = function->first; n <= function->last; ++n) {
-            if (search->index[n]) continue;
+            if (roots->node[n].component != UINT32_MAX) continue;
             effect_check_visit(build, search, n);
-            if (build->status != XR_XIR_OK) return;
+            if (build->status != XR_XIR_OK) return build->status;
         }
     }
+    return XR_XIR_OK;
+}
+
+/* Relocation can replace all node ranges. Every equation must still have
+ * exactly one owner before a module can publish its result. */
+static XrXirStatus effect_check_reset_components(EffectCheckBuild *build) {
+    EffectCheckedRoots *roots = build->roots;
+    uint32_t next = 0;
+    for (uint32_t f = 0; f < roots->functions; ++f) {
+        const EffectCheckFunction *row = &roots->function[f];
+        if (row->first != next || row->last < next || row->last >= roots->nodes)
+            return XR_XIR_BAD_STRUCTURE;
+        for (; next <= row->last; ++next) {
+            if (!effect_check_poll(build)) return build->status;
+            EffectCheckNode *node = &roots->node[next];
+            if (node->function != f) return XR_XIR_BAD_STRUCTURE;
+            node->component = UINT32_MAX;
+            node->queued = false;
+            node->package_dispatch = node->package_dispatch_seed;
+        }
+    }
+    return next == roots->nodes ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
 }
 
 static XrXirStatus effect_check_close(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
+    build->status = effect_check_reset_components(build);
+    if (build->status != XR_XIR_OK) return build->status;
     if (!effect_callback_loans_schedule(build)) return build->status;
+    build->status = effect_check_schedule_calls(build);
+    if (build->status != XR_XIR_OK) return build->status;
     build->status = effect_check_module_functions(build);
     if (build->status != XR_XIR_OK) return build->status;
-    uint32_t count = roots->nodes;
-    uint64_t frames_bytes = (uint64_t)count * sizeof(EffectCheckFrame);
-    if (frames_bytes > SIZE_MAX) return XR_XIR_OVERFLOW;
-    EffectCheckSearch search = {0};
-    search.index = xir_compile_calloc(build->memory, count, sizeof(*search.index), &build->status);
-    search.low = xir_compile_calloc(build->memory, count, sizeof(*search.low), &build->status);
-    search.stack = xir_compile_alloc(build->memory, (size_t)count * sizeof(*search.stack), &build->status);
-    search.queue = xir_compile_alloc(build->memory, (size_t)count * sizeof(*search.queue), &build->status);
-    search.frames = xir_compile_alloc(build->memory, (size_t)frames_bytes, &build->status);
-    if (!search.index || !search.low || !search.stack || !search.queue || !search.frames) goto done;
     effect_module_reset(roots);
-    /* Every close schedules the current dependency graph, including edges
-     * appended by argument refinement. Previous SCC membership is retired. */
-    for (uint32_t n = 0; n < count; ++n) {
-        roots->node[n].component = UINT32_MAX;
-        roots->node[n].package_dispatch = roots->node[n].package_dispatch_seed;
-    }
+    EffectCheckSearch search = {0};
     for (uint32_t i = 0; i < roots->modules && build->status == XR_XIR_OK; ++i)
-        effect_check_module_close(build, &search, roots->module_order ? roots->module_order[i] : 0);
-done:
-    xr_compile_resources_free(search.index);
-    xr_compile_resources_free(search.low);
-    xr_compile_resources_free(search.stack);
-    xr_compile_resources_free(search.queue);
+        build->status = effect_check_module_close(build, &search, roots->module_order ? roots->module_order[i] : 0);
     xr_compile_resources_free(search.frames);
+    if (build->status == XR_XIR_OK && search.visited != roots->nodes) return XR_XIR_BAD_STRUCTURE;
     return build->status;
 }
