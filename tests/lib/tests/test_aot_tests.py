@@ -8,6 +8,7 @@ clean tree. Its policy is the shared only-shrink ratchet plus a size ceiling.
 import contextlib
 import io
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -51,6 +52,17 @@ class TombstoneParseTest(unittest.TestCase):
     def test_empty_inventory(self):
         self.path.write_text("# only comments\n", encoding="utf-8")
         self.assertEqual(runner.read_tombstones(self.path), set())
+
+    def test_repository_pins_ceiling_to_current_inventory(self):
+        table = _AOT_DIR / "TOMBSTONES.tsv"
+        inventory = runner.read_tombstones(table)
+        rows = [line.split("\t", 1)[0] for line in table.read_text(encoding="utf-8").splitlines()
+                if line.strip() and not line.lstrip().startswith("#")]
+        self.assertEqual(rows[0], "case")
+        self.assertCountEqual(rows[1:], inventory)
+        cmake = (_AOT_DIR.parents[1] / "CMakeLists.txt").read_text(encoding="utf-8")
+        ceilings = re.findall(r"(?m)^[ \t]*XRAY_AOT_TOMBSTONE_MAX=(\d+)[ \t]*$", cmake)
+        self.assertEqual(ceilings, [str(len(inventory))])
 
 
 class TombstoneGateTest(unittest.TestCase):

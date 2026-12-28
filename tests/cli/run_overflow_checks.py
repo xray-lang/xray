@@ -11,6 +11,10 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.build_limits import PRODUCT_SECONDS
 
 TYPES = {"i8": (8, True), "i16": (16, True), "i32": (32, True), "i64": (64, True),
          "u8": (8, False), "u16": (16, False), "u32": (32, False), "u64": (64, False)}
@@ -154,7 +158,7 @@ class Runner:
 
     def run(self, *command, cwd=None):
         return subprocess.run([os.fspath(part) for part in command], cwd=cwd or self.output,
-                              capture_output=True, timeout=120)
+                              capture_output=True, timeout=PRODUCT_SECONDS)
 
     def both(self, source, *options, cwd=None):
         """Run a source on both back ends."""
