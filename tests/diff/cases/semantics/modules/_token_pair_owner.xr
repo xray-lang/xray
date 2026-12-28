@@ -1,0 +1,16 @@
+class Token {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+
+export open class Pair {
+    private left: Token
+    protected right: Token
+
+    init(n: i64) {
+        this.left = Token(n)
+        this.right = Token(n + 1)
+    }
+
+    code() -> i64 { return this.left.value * 100 + this.right.value }
+}

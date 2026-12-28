@@ -29,14 +29,9 @@ bool xr_xir_module_imports(const XrXirDeclarations *d, uint32_t from, uint32_t t
     return false;
 }
 
-bool xr_xir_imports_type(const XrXirDeclarations *scope,uint32_t caller,
-    uint32_t owner,XrXirBindingFamily family,uint32_t declaration) {
-    if (!scope || !scope->modules || caller>=scope->module_count || owner>=scope->module_count ||
-        (unsigned)family>=XR_XIR_BIND_FAMILIES) return false;
-    if (xr_xir_module_imports(scope,caller,owner)) return true;
-    const XrXirTypeBindings *table=&scope->type_bindings[family];
-    if (!table->rows) return false;
+XR_FUNC uint32_t xr_xir_first_type_import(const XrXirTypeBindings *table, uint32_t caller) {
     /* Imports follow all forwards, grouped by consumer module. */
+    if (!table->rows) return table->count;
     uint32_t lo=0,hi=table->count;
     while (lo<hi) {
         uint32_t mid=lo+(hi-lo)/2;
@@ -44,7 +39,17 @@ bool xr_xir_imports_type(const XrXirDeclarations *scope,uint32_t caller,
         if (row->role==XR_XIR_TYPE_FORWARD || row->module<caller) lo=mid+1;
         else hi=mid;
     }
-    for (uint32_t i=lo;i<table->count && table->rows[i].module==caller;++i) {
+    return lo;
+}
+
+bool xr_xir_imports_type(const XrXirDeclarations *scope,uint32_t caller,
+    uint32_t owner,XrXirBindingFamily family,uint32_t declaration) {
+    if (!scope || !scope->modules || caller>=scope->module_count || owner>=scope->module_count ||
+        (unsigned)family>=XR_XIR_BIND_FAMILIES) return false;
+    if (xr_xir_module_imports(scope,caller,owner)) return true;
+    const XrXirTypeBindings *table=&scope->type_bindings[family];
+    uint32_t first = xr_xir_first_type_import(table, caller);
+    for (uint32_t i=first;i<table->count && table->rows[i].module==caller;++i) {
         const XrXirTypeBinding *row=&table->rows[i];
         if ((row->role==XR_XIR_TYPE_SELECT || row->role==XR_XIR_TYPE_QUALIFY) &&
             row->owner==owner && row->declaration==declaration) return true;

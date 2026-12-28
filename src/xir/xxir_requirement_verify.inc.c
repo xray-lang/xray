@@ -12,8 +12,9 @@
 /* Private specializations retain the declaration's source call permission.
  * This only replaces export visibility; complete provenance checking still
  * proves every substitution, operand and effect binding before publication. */
-static XrXirStatus instance_call_visibility(const XrXirModule *module,
+XR_FUNC XrXirStatus xir_instance_call_visibility(const XrXirModule *module,
     uint32_t caller, uint32_t instruction, uint32_t target, bool *authorized) {
+    if (!module || !module->functions || !authorized) return XR_XIR_BAD_STRUCTURE;
     *authorized = false;
 
     if (!xir_effect_evidence_is_closed(module)) return XR_XIR_OK;
@@ -66,7 +67,22 @@ static XrXirStatus instance_call_visibility(const XrXirModule *module,
         if (owner->dependencies[i] >= before->module_count) return XR_XIR_BAD_STRUCTURE;
         if (owner->dependencies[i] == target_module) imported = true;
     }
-    if (!imported) return XR_XIR_BAD_STRUCTURE;
+    if (imported) {
+        if (!xr_xir_module_imports(after, caller_module, target_module)) return XR_XIR_BAD_STRUCTURE;
+    } else {
+        /* A specialized class method loses its export bit. The source call
+         * still has the precise type import and the original receiver. */
+        const XrXirFunction *method = &source->functions[to_id];
+        if (!p->origins[target].argument_count || !p->origins[target].arguments ||
+            !source->types || !method->parameter_count || !method->parameters ||
+            !xr_xir_type_is_class(source->types, method->parameters[0]) ||
+            !original->args[1] || original->args[1] != edge->args[1] ||
+            !from->operands || !actual->operands || original->args[0] >= from->operand_count ||
+            edge->args[0] >= actual->operand_count || from->operands[original->args[0]] != actual->operands[edge->args[0]] ||
+            !xir_imports_direct_call(source, from_id, instruction, to_id) ||
+            !xir_imports_class_instance(module, caller, instruction, target, origin_target))
+            return XR_XIR_BAD_STRUCTURE;
+    }
     *authorized = true;
     return XR_XIR_OK;
 }

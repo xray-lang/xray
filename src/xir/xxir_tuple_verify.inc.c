@@ -16,8 +16,14 @@ static XrXirStatus tuple_uses(const Graph *graph, const XrXirFunction *function,
     if (status!=XR_XIR_OK) return status;
     if (description.kind!=XR_XIR_TYPE_TUPLE) return XR_XIR_BAD_TYPE;
     const XrXirTypeNode *node=description.node;
-    status=type_use_context(context,context->location.function,type);
-    if (status!=XR_XIR_OK) return status;
+    /* The producer's result has already passed the type proof. Requiring
+     * its name again at a projection would expose a parent-only field.
+     * The transfer proof checks every consumer of a deferred tuple. */
+    uint32_t source=construct?instruction:op->args[0]-function->parameter_count;
+    if (!context->transfers || source>=function->instruction_count || !(context->transfers[source] & XIR_FIELD_NAME_REQUIRED)) {
+        status=type_use_context(context,context->location.function,type);
+        if (status!=XR_XIR_OK) return status;
+    }
     if (!construct) {
         if (op->immediate<0 || (uint64_t)op->immediate>=node->parameter_count) return XR_XIR_BAD_STRUCTURE;
         XrXirFieldDescription member={0};

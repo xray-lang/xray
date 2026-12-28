@@ -8,7 +8,7 @@ static bool derived_cancel(const void *opaque) {
     DerivedProbe *probe=(DerivedProbe *)opaque;
     return ++probe->polls==probe->cancel_at;
 }
-static void derived_receipt(const XrXirCompileContext *compile,XrXirCheckedPacket *packet) {
+static void derived_receipt(const XrXirCompileContext *compile,XrXirCheckedPacket *packet,uint32_t expected_creates) {
     XrXirArtifact *copy=NULL;
     CHECK(xr_xir_compile_checked_read(compile,packet->bytes,packet->length,&copy,NULL)==XR_XIR_OK);
     memset(packet->bytes,0xa5,packet->length);
@@ -31,7 +31,7 @@ static void derived_receipt(const XrXirCompileContext *compile,XrXirCheckedPacke
                 ++super_calls;
         }
     }
-    CHECK(stages==3 && creates==3 && super_calls==2);
+    CHECK(stages==3 && creates==expected_creates && super_calls==2);
     xr_xir_compile_artifact_free(copy);
 }
 static DerivedProbe derived_attempt(const XrXirCompileContext *compile,size_t point,size_t cancel_at,bool receive) {
@@ -67,13 +67,13 @@ static DerivedProbe derived_attempt(const XrXirCompileContext *compile,size_t po
     XrXirCheckedPacket packet={0};
     if(receive)CHECK(xr_xir_compile_checked_write(result.checked,&packet,NULL)==XR_XIR_OK);
     xr_xir_compile_source_result_free(&result);
-    if(receive)derived_receipt(compile,&packet);
+    if(receive)derived_receipt(compile,&packet,3);
     CHECK(physical_live==live && physical_bytes==bytes);
     return probe;
 }
 /* The producer is retired before two consumers share its relocated helper.
  * An imported class without an openness promise remains file-local. */
-static void derived_library(const XrXirCompileContext *compile,const char *owner,bool open_parent) {
+static void derived_library(const XrXirCompileContext *compile,const char *owner,bool open_parent,uint32_t expected_creates) {
     static const char consumer[]="import { Base } from \"./derived-base\"\n"
         "class Left extends Base{a:i64=1}\nclass Right extends Base{b:i64=2}\n"
         "print(Left().n,Right().n)\n";
@@ -100,7 +100,7 @@ static void derived_library(const XrXirCompileContext *compile,const char *owner
         CHECK(strstr(diagnostic.message,"E0350: the library does not open class 'Base' for inheritance"));
     }
     xr_xir_compile_source_result_free(&source);
-    if(open_parent)derived_receipt(compile,&packet);
+    if(open_parent)derived_receipt(compile,&packet,expected_creates);
 }
 static void derived_failures(void) {
     XrCompileResources *resources=NULL;
@@ -112,14 +112,32 @@ static void derived_failures(void) {
     for(size_t point=0;point<probe.allocations;++point)(void)derived_attempt(&compile,point,0,false);
     for(size_t n=1;n<=32;++n)(void)derived_attempt(&compile,SIZE_MAX,n*probe.polls/32,false);
     (void)derived_attempt(&compile,SIZE_MAX,0,true);
-    derived_library(&compile,"export open class Base{n:i64\ninit(){this.n=41}}\n",true);
+    derived_library(&compile,"class Token {\n"
+        "    value: i64 = 7\n"
+        "}\n"
+        "export open class Base {\n"
+        "    private item: Token = Token()\n"
+        "    n: i64 = 41\n"
+        "}\n",true,4);
+    derived_library(&compile,"class Token {\n"
+        "    value: i64 = 7\n"
+        "}\n"
+        "export open class Base {\n"
+        "    protected item: Token\n"
+        "    n: i64\n"
+        "    init() {\n"
+        "        this.item = Token()\n"
+        "        this.n = 41\n"
+        "    }\n"
+        "}\n",true,4);
+    derived_library(&compile,"export open class Base{n:i64\ninit(){this.n=41}}\n",true,3);
     derived_library(&compile,"fn keep<T>(value:move T)->T{return value}\n"
-        "export open class Base{n:i64\ninit(){this.n=keep<i64>(41)}}\n",true);
+        "export open class Base{n:i64\ninit(){this.n=keep<i64>(41)}}\n",true,3);
     derived_library(&compile,"fn note(value:i64)->i64{return value}\n"
-        "export open class Base{n:i64\ninit(){const step=fn()->i64{return 40}\ndefer{note(1)}\nthis.n=step()\nthis.n+=1}}\n",true);
-    derived_library(&compile,"export open class Base{n:i64=41}\n",true);
-    derived_library(&compile,"export class Base{n:i64=41}\n",false);
-    derived_library(&compile,"export class Base{n:i64\ninit(){this.n=41}}\n",false);
+        "export open class Base{n:i64\ninit(){const step=fn()->i64{return 40}\ndefer{note(1)}\nthis.n=step()\nthis.n+=1}}\n",true,3);
+    derived_library(&compile,"export open class Base{n:i64=41}\n",true,3);
+    derived_library(&compile,"export class Base{n:i64=41}\n",false,3);
+    derived_library(&compile,"export class Base{n:i64\ninit(){this.n=41}}\n",false,3);
     xr_compile_resources_release(resources);
     CHECK(!physical_live&&!physical_bytes);
     printf("Implicit derived constructors: %zu allocation failures, 32 cancellations, retry PASS\n",probe.allocations);

@@ -57,4 +57,8 @@ XR_FUNC XrXirStatus xir_compile_witness_resolve_controlled(const XrXirCompileCon
  * imports of the template. */
 XR_FUNC XrXirStatus xir_chosen_call_authorized(const XrXirCompileContext *context,
     const XrXirModule *module, uint32_t caller, uint32_t instruction, uint32_t callee, bool *authorized);
+/* A private specialization can use the permission of its checked source
+ * declaration only at the corresponding direct call. */
+XR_FUNC XrXirStatus xir_instance_call_visibility(const XrXirModule *module,
+    uint32_t caller, uint32_t instruction, uint32_t target, bool *authorized);
 #endif // XXIR_IMPLEMENTATION_VERIFY_H

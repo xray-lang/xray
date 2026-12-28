@@ -1,0 +1,6 @@
+import { Animal } from "./zoo"
+
+class Cat extends Animal {
+    override speak() -> string { return "meow" }
+}
+print(Cat().speak())

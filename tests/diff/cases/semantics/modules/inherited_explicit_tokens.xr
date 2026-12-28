@@ -1,0 +1,17 @@
+import { Pair } from "./_token_pair_owner"
+
+class Triple extends Pair {
+    last: i64
+    init(n: i64) {
+        super(n)
+        if (n < 20) {
+            this.last = n + 1
+            return
+        }
+        this.last = n + 2
+    }
+}
+
+const first = Triple(11)
+const second = Triple(21)
+print(first.code(), first.last, second.code(), second.last)

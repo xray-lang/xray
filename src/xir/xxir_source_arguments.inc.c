@@ -50,7 +50,8 @@ static bool source_default_binding_get(SourceContext *ctx, SourceNode *node,
     return status == XR_XIR_OK || source_fail(ctx, node, status, "parameter default lookup failed");
 }
 static SourceName *source_overridden_method(SourceContext *, uint32_t);
-static bool source_nominal_declaration_imported(SourceContext *, SourceNode *, uint32_t, const char *, const char *);
+static bool source_method_declaration_imported(SourceContext *, SourceNode *, uint32_t,
+    const XrXirFunctionIdentity *, const char *, const char *);
 /* The method whose declaration has the default arguments. An override has none
  * of its own, so a call does the same through every type of its receiver. */
 static uint32_t source_default_declarer(SourceContext *ctx, uint32_t function) {
@@ -87,7 +88,8 @@ static bool source_argument_default(SourceContext *ctx, SourceNode *node, uint32
     const SourceSubstitution *substitution, bool fixed, SourceValue *value) {
     const XrXirDefaultBinding *binding = NULL;
     const uint32_t declarer = source_default_declarer(ctx, index);
-    if (declarer != index && !source_nominal_declaration_imported(ctx, node, ctx->identities[declarer].nominal_owner - 1,
+    if (declarer != index && !source_method_declaration_imported(ctx, node, ctx->identities[index].nominal_owner,
+            &ctx->identities[declarer],
             "omitting this argument requires importing the module that declares its default",
             "the default of this argument belongs to a method of a type that is not exported")) return false;
     if (!source_default_binding_get(ctx, node, declarer, parameter, &binding)) return false;

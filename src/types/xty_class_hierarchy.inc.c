@@ -27,17 +27,63 @@ XR_FUNC uint32_t xr_xir_field_declarer(const XrXirNominalTable *table, uint32_t 
     return declaration;
 }
 
+static bool class_has_ancestor(const XrXirNominalTable *table, uint32_t child, uint32_t ancestor) {
+    for (uint32_t depth = 0; depth < table->count && child && child <= table->count; ++depth) {
+        child = nominal_identity_header(table, child - 1).parent;
+        if (child == ancestor) return true;
+    }
+    return false;
+}
+
 XR_FUNC bool xr_xir_member_visible(const XrXirNominalTable *table, uint32_t owner,
     XrXirMemberAccess access, uint32_t caller) {
     if (access == XR_XIR_MEMBER_PUBLIC) return true;
     if (!owner || !caller) return false;
     if (caller == owner) return true;
-    if (access != XR_XIR_MEMBER_PROTECTED || !table) return false;
-    for (uint32_t depth = 0; depth < table->count && caller && caller <= table->count; ++depth) {
-        caller = nominal_identity_header(table, caller - 1).parent;
-        if (caller == owner) return true;
+    return access == XR_XIR_MEMBER_PROTECTED && table && class_has_ancestor(table, caller, owner);
+}
+
+/* A named import carries the instance methods inherited by that class from
+ * exported classes in its own module. It never imports the ancestor itself.
+ * The caller still checks the visibility of the member at the use site. */
+static bool class_imports_inherited_member(const XrXirDeclarations *scope, const XrXirNominalTable *table,
+    uint32_t caller, uint32_t receiver, const XrXirFunctionIdentity *method) {
+    if (!scope || !scope->modules || !scope->type_bindings[XR_XIR_BIND_NOMINAL].count ||
+        !table || (!table->declarations && !table->identities) || !method ||
+        caller >= scope->module_count || method->module >= scope->module_count ||
+        xr_xir_module_imports(scope, caller, method->module) ||
+        !method->nominal_owner || method->nominal_owner > table->count ||
+        method->method_kind != XR_XIR_READ_METHOD ||
+        !(method->member_access == XR_XIR_MEMBER_PROTECTED ||
+            (method->member_access == XR_XIR_MEMBER_PUBLIC && method->exported))) return false;
+    const XrXirNominalIdentity owner = nominal_identity_header(table, method->nominal_owner - 1);
+    if (owner.kind != XR_XIR_NOMINAL_CLASS || !owner.exported) return false;
+    const XrXirTypeBindings *bindings = &scope->type_bindings[XR_XIR_BIND_NOMINAL];
+    for (uint32_t i = xr_xir_first_type_import(bindings, caller); i < bindings->count; ++i) {
+        const XrXirTypeBinding *row = &bindings->rows[i];
+        if (row->module != caller) break;
+        if ((row->role != XR_XIR_TYPE_SELECT && row->role != XR_XIR_TYPE_QUALIFY) ||
+            row->owner != method->module || row->declaration >= table->count) continue;
+        const XrXirNominalIdentity type = nominal_identity_header(table, row->declaration);
+        if (type.kind != XR_XIR_NOMINAL_CLASS || !type.exported) continue;
+        const uint32_t imported = row->declaration + 1;
+        if (receiver && receiver != imported && !class_has_ancestor(table, receiver, imported)) continue;
+        if (class_has_ancestor(table, imported, method->nominal_owner)) return true;
     }
     return false;
+}
+
+XR_FUNC bool xr_xir_imports_inherited_method(const XrXirDeclarations *scope, const XrXirNominalTable *table,
+    uint32_t caller, uint32_t receiver, const XrXirFunctionIdentity *method) {
+    return receiver && class_imports_inherited_member(scope, table, caller, receiver, method);
+}
+
+/* A default instruction names a declaration and parameter, with no receiver.
+ * The imported class must inherit that declaration. The method call verifies
+ * its own receiver independently. */
+XR_FUNC bool xr_xir_imports_inherited_default(const XrXirDeclarations *scope, const XrXirNominalTable *table,
+    uint32_t caller, const XrXirFunctionIdentity *method) {
+    return class_imports_inherited_member(scope, table, caller, 0, method);
 }
 
 XR_FUNC bool xr_xir_field_visible(const XrXirNominalTable *table, uint32_t declaration,

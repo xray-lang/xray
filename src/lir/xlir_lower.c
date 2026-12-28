@@ -34,6 +34,7 @@
 #include "../types/xty_data_union.h"
 #include "../types/xty_json_domain.h"
 #include "../xir/xxir_implementation_verify.h"
+#include "../xir/xxir_defaults_internal.h"
 #include "../types/xty_description.h"
 #include "../xir/xxir_constraint_proof.h"
 #include "../xir/xxir_class_cycles.h"
@@ -2088,7 +2089,7 @@ static bool lower_call_target_valid(Lower *c, uint32_t callee, bool invoke, bool
     if (c->initializer_owner[callee] != UINT32_MAX)
         return lower_unsupported(c, "call back to module initializer");
     if (owner >= d->module_count || target >= d->module_count ||
-        !c->active_modules[target] || (!checked_target && !xr_xir_imports_callee(d,owner,&d->functions[callee])))
+        !c->active_modules[target] || !checked_target)
         return lower_unsupported(c, "module call authority");
     if (!invoke && !lower_empty_error(c->source->functions[callee].error_type))
         return lower_unsupported(c,"error-capable CALL without INVOKE");
@@ -2096,13 +2097,20 @@ static bool lower_call_target_valid(Lower *c, uint32_t callee, bool invoke, bool
 }
 
 static bool lower_direct_call_valid(Lower *c, uint32_t callee, bool invoke) {
-    bool authorized = false;
+    bool authorized = xir_imports_direct_call(c->source, c->function, c->instruction, callee);
     const XrXirDeclarations *declarations = c->source->declarations;
-    if (!xr_xir_imports_callee(declarations, declarations->functions[c->function].module,
-            &declarations->functions[callee])) {
+    if (!authorized) {
         const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
-        XrXirStatus status = xir_chosen_call_authorized(context,c->source,
-            c->function,c->instruction,callee,&authorized);
+        XrXirStatus status = xir_chosen_call_authorized(context, c->source,
+            c->function, c->instruction, callee, &authorized);
+        const XrXirFunctionIdentity *target = &declarations->functions[callee];
+        if (status == XR_XIR_OK && !authorized && target->method_kind == XR_XIR_READ_METHOD &&
+            !target->exported && target->member_access == XR_XIR_MEMBER_PUBLIC)
+            status = xir_instance_call_visibility(c->source, c->function, c->instruction, callee, &authorized);
+        /* An omitted argument becomes a call to a private helper. Only the
+         * original default at this instruction can authorize that call. */
+        if (status == XR_XIR_OK && !authorized && target->method_kind == XR_XIR_MEMBER_HELPER)
+            status = xir_compile_default_call_origin(context, c->source, c->function, c->instruction, callee, &authorized);
         if (status == XR_XIR_OUT_OF_MEMORY) {
             lower_error(c,XR_LIR_OUT_OF_MEMORY,"cannot allocate requirement call proof");
             return false;

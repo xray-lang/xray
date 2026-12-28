@@ -1,0 +1,17 @@
+import { Pair } from "./_token_pair_owner"
+
+class Stamp {
+    value: i64 = 3
+}
+
+export open class Stamped extends Pair {
+    private stamp: Stamp = Stamp()
+    serial: i64
+
+    init(n: i64) {
+        super(n + 1)
+        this.serial = n
+    }
+
+    mark() -> i64 { return this.stamp.value }
+}

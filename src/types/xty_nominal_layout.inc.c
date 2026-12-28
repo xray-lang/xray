@@ -15,8 +15,10 @@ static XrXirStatus nominal_field_visibility(const XrXirTypes *types) {
     if (!table->declarations) return XR_XIR_OK;
     for (uint32_t i = 0; i < table->count; ++i) {
         const XrXirNominalDeclaration *d = &table->declarations[i];
-        for (uint32_t f = 0; f < d->field_count; ++f) {
-
+        /* Earlier fields can only move the declarer towards the root.
+         * Walk each link at most once, even for an all-private chain. */
+        uint32_t owner = i, depth = 0;
+        for (uint32_t f = d->field_count; f-- > 0;) {
             const XrXirTypeNode *node = xr_xir_type_node(types, d->fields[f].type);
             while (node && xr_xir_inline_element_node(node)) {
                 node = xr_xir_type_node(types, node->element);
@@ -25,7 +27,14 @@ static XrXirStatus nominal_field_visibility(const XrXirTypes *types) {
             const XrXirNominalDeclaration *target = &table->declarations[node->nominal.declaration];
             if (target->exported) continue;
             bool same = false;
-            XrXirStatus status = nominal_same_name(d->module, target->module, &same);
+            while (table->declarations[owner].parent) {
+                uint32_t parent = table->declarations[owner].parent - 1;
+                if (parent >= table->count) return XR_XIR_BAD_STRUCTURE;
+                if (f >= table->declarations[parent].field_count) break;
+                if (++depth >= table->count) return XR_XIR_BAD_TYPE;
+                owner = parent;
+            }
+            XrXirStatus status = nominal_same_name(table->declarations[owner].module, target->module, &same);
             if (status != XR_XIR_OK) return status;
             if (!same) return XR_XIR_BAD_TYPE;
         }

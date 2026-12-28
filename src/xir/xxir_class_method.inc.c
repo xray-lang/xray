@@ -12,6 +12,54 @@
  */
 #include "../base/xhash.h"
 
+static bool class_direct_call_imported(const XrXirModule *module, uint32_t caller,
+    uint32_t instruction, uint32_t target, const XrXirFunctionIdentity *method) {
+    const XrXirDeclarations *scope = module->declarations;
+    const uint32_t from = scope->functions[caller].module;
+    if (!scope->modules || from >= scope->module_count || method->module >= scope->module_count) return false;
+    if (xr_xir_imports_callee(scope, from, method)) return true;
+    if (method->method_kind != XR_XIR_READ_METHOD || !module->types || !module->types->nominals) return false;
+    const XrXirFunction *body = &module->functions[caller], *callee = &module->functions[target];
+    if (!body->instructions || instruction >= body->instruction_count || !body->operands ||
+        !callee->parameter_count || !callee->parameters) return false;
+    const XrXirInstruction *call = &body->instructions[instruction];
+    if ((call->op != XR_XIR_CALL && call->op != XR_XIR_INVOKE && call->op != XR_XIR_GENERATOR_NEW &&
+            call->op != XR_XIR_FUNCTION_REF) || call->immediate != target ||
+        !call->args[1] || call->args[0] >= body->operand_count) return false;
+    /* A direct inherited call converts its first argument to the method's
+     * declaring class. Only the receiver before that conversion witnesses
+     * the import. The caller's class says nothing about this argument. */
+    const uint32_t value = body->operands[call->args[0]];
+    if (value < body->parameter_count || value - body->parameter_count >= body->instruction_count) return false;
+    const XrXirInstruction *cast = &body->instructions[value - body->parameter_count];
+    if ((cast->op != XR_XIR_COPY && cast->op != XR_XIR_OWNED_RETAIN) ||
+        cast->type != callee->parameters[0] || cast->args[0] >= value) return false;
+    const XrXirType source = xr_xir_operand_type(body, cast->args[0]);
+    if (source == cast->type || !xr_xir_class_is_subtype(module->types, source, cast->type)) return false;
+    const XrXirTypeNode *type = xr_xir_type_node(module->types, source);
+    return xr_xir_imports_inherited_method(scope, module->types->nominals, from,
+        type->nominal.declaration + 1, method);
+}
+
+XR_FUNC bool xir_imports_direct_call(const XrXirModule *module, uint32_t caller,
+    uint32_t instruction, uint32_t target) {
+    if (!module || !module->declarations || !module->declarations->functions || !module->functions ||
+        caller >= module->function_count || target >= module->function_count) return false;
+    return class_direct_call_imported(module, caller, instruction, target, &module->declarations->functions[target]);
+}
+
+XR_FUNC bool xir_imports_class_instance(const XrXirModule *module, uint32_t caller,
+    uint32_t instruction, uint32_t target, const XrXirFunctionIdentity *declaration) {
+    if (!module || !module->declarations || !module->declarations->functions || !module->functions ||
+        !declaration || caller >= module->function_count || target >= module->function_count) return false;
+    const XrXirFunctionIdentity *instance = &module->declarations->functions[target];
+    if (declaration->method_kind != XR_XIR_READ_METHOD || instance->method_kind != XR_XIR_READ_METHOD ||
+        declaration->member_access != XR_XIR_MEMBER_PUBLIC || instance->member_access != XR_XIR_MEMBER_PUBLIC ||
+        !declaration->nominal_owner || declaration->nominal_owner != instance->nominal_owner ||
+        declaration->module != instance->module || !declaration->exported || instance->exported) return false;
+    return class_direct_call_imported(module, caller, instruction, target, declaration);
+}
+
 static uint32_t class_method_parent(const XrXirNominalTable *table,uint32_t owner) {
     return table->declarations?table->declarations[owner].parent:table->identities[owner].parent;
 }
@@ -215,12 +263,15 @@ XR_FUNC XrXirStatus xir_compile_class_method_binding(const XrXirModule *module,c
                 anchor.consume_parameters,anchor.consume_parameter_count,p+1))return XR_XIR_BAD_TYPE;
     const XrXirDeclarations *scope=domain.declarations;
     const XrXirFunctionIdentity *target=&scope->functions[slot],*from=&scope->functions[caller];
-    if(from->module>=scope->module_count || target->module>=scope->module_count ||
+    const XrXirTypeNode *type = xr_xir_type_node(module->types, receiver);
+    if(!type || from->module>=scope->module_count || target->module>=scope->module_count ||
         !xr_xir_member_visible(module->types->nominals,target->nominal_owner,(XrXirMemberAccess)target->member_access,
             from->nominal_owner) ||
         (!xr_xir_module_same_scope(scope,from->module,target->module) && !target->exported &&
             target->member_access!=XR_XIR_MEMBER_PROTECTED) ||
-        !xr_xir_imports_callee(scope,from->module,target))return XR_XIR_BAD_TYPE;
+        (!xr_xir_imports_callee(scope, from->module, target) &&
+            !xr_xir_imports_inherited_method(scope, module->types->nominals, from->module,
+                type->nominal.declaration + 1, target)))return XR_XIR_BAD_TYPE;
     *site = (XirClassMethodSite){slot,receiver,anchor.parameters[0]};
     return XR_XIR_OK;
 }

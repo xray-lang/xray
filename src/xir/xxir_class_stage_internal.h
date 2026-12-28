@@ -19,6 +19,16 @@ XR_FUNC XrXirStatus xir_compile_class_stage_signature(const XrXirModule *module,
  * standalone Program permission and do not replace ordinary body verification. */
 XR_FUNC XrXirStatus xir_compile_class_stage_verify(const XrXirCompileContext *context,const XrXirModule *module,
     const XirClassMethodIndex *index,XrCompileRequestControl *control);
+/* The ordinary body check records the instructions transferring hidden
+ * fields. A standalone check of the call has no body obligations to mark. */
+typedef struct XirClassStageCheck {
+    XrCompileRequestControl *control;
+    uint8_t *transfers;
+} XirClassStageCheck;
 XR_FUNC XrXirStatus xir_compile_class_stage_call(const XrXirCompileContext *context,const XrXirModule *module,
-    const XirClassMethodIndex *index,uint32_t caller,uint32_t instruction,XrCompileRequestControl *control);
+    const XirClassMethodIndex *index,uint32_t caller,uint32_t instruction,XirClassStageCheck check);
+enum { XIR_FIELD_NAME_REQUIRED = 1 };
+XR_FUNC XrXirStatus xir_compile_class_field_transfers(const XrXirCompileContext *context,
+    const XrXirModule *module,const XirClassMethodIndex *index,uint32_t function,
+    uint8_t *transfers,XrCompileRequestControl *control);
 #endif // XXIR_CLASS_STAGE_INTERNAL_H

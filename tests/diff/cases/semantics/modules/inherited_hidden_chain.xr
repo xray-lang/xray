@@ -1,0 +1,14 @@
+import { Pair } from "./_token_pair_owner"
+import { Stamped } from "./_stamped_pair"
+
+class Leaf extends Stamped {
+    last: i64
+    init(n: i64) {
+        super(n)
+        this.last = n + 4
+    }
+}
+
+const leaf = Leaf(30)
+const pair: Pair = leaf
+print(pair.code(), leaf.serial, leaf.mark(), leaf.last)

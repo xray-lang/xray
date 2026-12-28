@@ -187,8 +187,14 @@ typedef struct XrXirDeclarations {
 /* The caller proves both rows in range. A module imports itself. */
 XR_FUNC bool xr_xir_module_imports(const XrXirDeclarations *declarations, uint32_t from, uint32_t target);
 XR_FUNC bool xr_xir_module_same_scope(const XrXirDeclarations *declarations, uint32_t from, uint32_t target);
+XR_FUNC uint32_t xr_xir_first_type_import(const XrXirTypeBindings *table, uint32_t caller);
 XR_FUNC bool xr_xir_imports_type(const XrXirDeclarations *scope,uint32_t caller,
     uint32_t owner,XrXirBindingFamily family,uint32_t declaration);
+/* Receiver and method owner are one-based class identities. */
+XR_FUNC bool xr_xir_imports_inherited_method(const XrXirDeclarations *scope, const XrXirNominalTable *table,
+    uint32_t caller, uint32_t receiver, const XrXirFunctionIdentity *method);
+XR_FUNC bool xr_xir_imports_inherited_default(const XrXirDeclarations *scope, const XrXirNominalTable *table,
+    uint32_t caller, const XrXirFunctionIdentity *method);
 
 /* The runtime ends this test at its deadline wherever the test has got to. */
 static inline bool xr_xir_function_timed_test(const XrXirDeclarations *declarations, uint32_t function) {

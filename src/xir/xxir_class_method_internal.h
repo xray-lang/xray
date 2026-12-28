@@ -14,6 +14,15 @@
 #define XXIR_CLASS_METHOD_INTERNAL_H
 #include "xxir.h"
 
+/* Requires admitted declaration tables. Only checks the import of this call.
+ * Member visibility and the declaration's calling convention are separate. */
+XR_FUNC bool xir_imports_direct_call(const XrXirModule *module, uint32_t caller,
+    uint32_t instruction, uint32_t target);
+/* Check the specialized receiver against the declaration at the matching
+ * checked source instruction. The caller authenticates that source first. */
+XR_FUNC bool xir_imports_class_instance(const XrXirModule *module, uint32_t caller,
+    uint32_t instruction, uint32_t target, const XrXirFunctionIdentity *declaration);
+
 /* A call names its method in the instruction in front of it. That reference
  * makes no value and borrows its receiver. Any other CLASS_METHOD_REF is a
  * function value that keeps its receiver, and VALUE is its result. */

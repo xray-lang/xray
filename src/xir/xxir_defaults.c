@@ -171,7 +171,9 @@ XR_FUNC XrXirStatus xir_compile_default_call_verify(const XrXirCompileContext *c
 
     if (!xr_xir_member_visible(m->types ? m->types->nominals : NULL, f->nominal_owner,
             (XrXirMemberAccess)f->member_access, c->nominal_owner) ||
-        !xr_xir_imports_callee(d,c->module,f) || (!xr_xir_module_same_scope(d,c->module,f->module) && !f->exported &&
+        (!xr_xir_imports_callee(d, c->module, f) &&
+            !xr_xir_imports_inherited_default(d, m->types ? m->types->nominals : NULL, c->module, f)) ||
+        (!xr_xir_module_same_scope(d,c->module,f->module) && !f->exported &&
             f->member_access != XR_XIR_MEMBER_PROTECTED))
         return XR_XIR_BAD_STRUCTURE;
     XrXirInstruction call=*op; call.immediate=a->owner;

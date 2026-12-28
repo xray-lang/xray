@@ -248,7 +248,13 @@ XR_FUNC XrXirStatus xr_xir_compile_declarations_clone(const XrXirCompileContext 
 XR_FUNC void xr_xir_compile_declarations_free(XrXirDeclarations *declarations);
 static inline bool xr_xir_imports_callee(const XrXirDeclarations *scope,uint32_t caller,
     const XrXirFunctionIdentity *target) {
-    if (!target->nominal_owner || !target->exported)
+    /* A subclass can reach its parent's field initializer and protected
+     * members through the imported class. The call site still checks the
+     * constructor pair or member access. */
+    bool protected_method = target->member_access == XR_XIR_MEMBER_PROTECTED &&
+        (target->method_kind == XR_XIR_READ_METHOD || target->method_kind == XR_XIR_STATIC_METHOD);
+    if (!target->nominal_owner ||
+        (!target->exported && target->method_kind != XR_XIR_CONSTRUCTOR_FIELDS && !protected_method))
         return xr_xir_module_imports(scope,caller,target->module);
     return xr_xir_imports_type(scope,caller,target->module,XR_XIR_BIND_NOMINAL,target->nominal_owner-1);
 }

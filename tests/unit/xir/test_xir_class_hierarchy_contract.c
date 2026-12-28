@@ -195,6 +195,25 @@ static void hierarchy_owned_forms(const XrXirCompileContext *context) {
     xr_xir_compile_nominal_free(projected);xr_xir_compile_nominal_free(clone);
 }
 
+/* The inherited field was declared alongside Peer. The derived class has
+ * no permission to declare another field of that unexported type. */
+static void hierarchy_field_types(const XrXirCompileContext *context) {
+    HierarchyFixture fixture;
+    hierarchy_fixture(&fixture);
+    fixture.declarations[0].module = fixture.declarations[3].module = (XrXirLiteral){"core",4};
+    fixture.declarations[0].flags = XR_XIR_NOMINAL_OPEN;
+    fixture.declarations[3].exported = 0;
+    XrXirType peer = (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + 3);
+    for (uint32_t d = 0; d < 3; ++d)
+        fixture.fields[d][0].type = fixture.field_types[d][0] = peer;
+    CHECK(hierarchy_verify(context, &fixture) == XR_XIR_OK);
+    fixture.fields[2][2].type = fixture.field_types[2][2] = peer;
+    CHECK(hierarchy_verify(context, &fixture) == XR_XIR_BAD_TYPE);
+    fixture.declarations[3].exported = 1;
+    CHECK(hierarchy_verify(context, &fixture) == XR_XIR_OK);
+}
+
+
 int main(void) {
     XrCompileResourceLimits limits=XR_RESOURCE_DEFAULT_COMPILER_LIMITS;
     XrXirCompileContext context={NULL,xr_xir_compile_default_limits()};
@@ -202,7 +221,7 @@ int main(void) {
     XrCompileResourceStats before={0},after={0};
     CHECK(xr_compile_resources_stats(context.resources,&before)==XR_COMPILE_RESOURCE_OK);
     hierarchy_parent_controls(&context);hierarchy_prefix_controls(&context);
-    hierarchy_member_access();
+    hierarchy_member_access();hierarchy_field_types(&context);
     hierarchy_generic_and_sendable_controls(&context);hierarchy_owned_forms(&context);
     CHECK(xr_compile_resources_stats(context.resources,&after)==XR_COMPILE_RESOURCE_OK);
     CHECK(before.held_bytes==after.held_bytes);

@@ -209,8 +209,15 @@ static bool source_changed_field_imported(SourceContext *ctx, SourceNode *node, 
         "changing a field requires importing the module that declares its type",
         "the type of this value is not exported from its declaring module");
 }
-/* An inherited method keeps the declaration that owns it, so its module is
- * required in addition to the receiver type's module. */
+static bool source_method_declaration_imported(SourceContext *ctx, SourceNode *node, uint32_t receiver,
+    const XrXirFunctionIdentity *method, const char *missing_import, const char *not_exported) {
+    XrXirDeclarations declarations;
+    (void)source_module_view(ctx, &declarations);
+    return xr_xir_imports_inherited_method(&declarations, &ctx->nominals, ctx->bodies[ctx->function].module,
+               receiver, method) ||
+        source_nominal_declaration_imported(ctx, node, method->nominal_owner - 1, missing_import, not_exported);
+}
+/* Check the receiver itself before following its inherited methods. */
 static bool source_method_receiver_imported(SourceContext *ctx, SourceNode *node, XrXirType type,
     const XrXirFunctionIdentity *method) {
     if (xr_xir_type_is_cell(&ctx->types, type)) type = xr_xir_cell_element(&ctx->types, type);
@@ -223,8 +230,7 @@ static bool source_method_receiver_imported(SourceContext *ctx, SourceNode *node
             "method receiver type is not exported from its declaring module")) return false;
     if (!method || !method->nominal_owner || method->nominal_owner > ctx->nominals.count ||
         method->nominal_owner - 1 == receiver->nominal.declaration) return true;
-    return source_nominal_declaration_imported(ctx, node,
-        method->nominal_owner - 1,
+    return source_method_declaration_imported(ctx, node, receiver->nominal.declaration + 1, method,
         "method requires importing the module that declares it",
         "method owner type is not exported from its declaring module");
 }

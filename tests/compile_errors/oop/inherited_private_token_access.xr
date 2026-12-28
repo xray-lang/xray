@@ -1,0 +1,5 @@
+import { Base } from "./lib/private_token"
+
+class Child extends Base {
+    readItem() -> i64 { return this.item.value }
+}

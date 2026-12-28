@@ -1,0 +1,6 @@
+import { Base } from "./_implicit_token_owner"
+
+class Child extends Base {}
+
+const value: Base = Child()
+print(value.read())

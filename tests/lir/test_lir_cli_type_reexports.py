@@ -36,6 +36,22 @@ def main():
             elif native.exists():
                 raise AssertionError(f"unexpected artifact for {source}")
 
+        exercise(root / "tests/fixtures/class_reexports/through_index.xr", b"meow\n")
+        (work / "token.xr").write_bytes(
+            b"class Token { value:i64 = 7 }\n"
+            b"export open class Holder { private item:Token = Token() "
+            b"read()->i64{return this.item.value} }\n")
+        (work / "public.xr").write_bytes(b'export { Holder as Base } from "./token"\n')
+        entry = work / "hidden_parent_field.xr"
+        prefix = b'import { Base } from "./public"\nclass Child extends Base '
+        entry.write_bytes(prefix + b"{}\nprint(Child().read())\n")
+        exercise(entry, b"7\n")
+        entry = work / "invalid_parent_field.xr"
+        entry.write_bytes(prefix + b"{ readItem()->i64{return this.item.value} }\n")
+        exercise(entry, rejected=b"E0377: field 'item' is private: only 'Holder' itself can use it")
+        entry.write_bytes(prefix + b"{ own:Token = Token() }\n")
+        exercise(entry, rejected=b"E0351: there is no type with this name here: `Token`")
+
         (work / "options.xr").write_bytes(b'export { Base64Options as Options, Base64Padding as Padding } from base64\n')
         entry = work / "options_only.xr"
         entry.write_bytes(b'import { Base64Options as Aliased } from base64\n'
@@ -49,13 +65,16 @@ def main():
             b"export enum Marker { Some, Other }\n"
             b"export class Cell { value:i64 init(v:i64){this.value=v} "
             b"private hidden()->i64{return this.value} read()->i64{return this.hidden()} }\n"
+            b"export open class Parent { private value:i64 init(v:i64){this.value=v} "
+            b"protected read()->i64{return this.value} private hidden()->i64{return this.value} }\n"
+            b"class Hidden {}\n"
             b"export fn secret()->i64{return 42}\n"
             b"export interface Drawable { area()->i64 }\n")
         (work / "bridge.xr").write_bytes(b'export { Public as Second } from "./facade"\n')
         facade = work / "facade.xr"
         alias = b'export { Box as Public } from "./owner"\n'
         facade.write_bytes(alias +
-                           b'export { Cell as Ref, Marker as Tag, Drawable as Surface } from "./owner"\n')
+                           b'export { Cell as Ref, Marker as Tag, Drawable as Surface, Parent as Base } from "./owner"\n')
         direct = b'import {Box} from "./owner"\n'
         indirect = b'import {Public} from "./facade"\n'
         entry = work / "positive.xr"
@@ -83,8 +102,69 @@ def main():
                           b"print(Tag.Some==Tag.Other)\nprint(Shape().area())\n")
         exercise(entry, b"8\n10\nfalse\n11\n")
 
+        (work / "parent.xr").write_bytes(b'export { Base as Animal } from "./facade"\n')
+        entry = work / "child.xr"
+        entry.write_bytes(b'import "./parent" as api\n'
+                          b"class Child extends api.Animal {\n"
+                          b"    init() { super(42) }\n"
+                          b"    valueOf() -> i64 { return this.read() }\n"
+                          b"}\nprint(Child().valueOf())\n")
+        exercise(entry, b"42\n")
+
+        (work / "far.xr").write_bytes(b"export open class Far { protected get()->i64{return 33} }\n")
+        (work / "ancestor.xr").write_bytes(
+            b'import {Far} from "./far"\n'
+            b"export class Root { protected read(by:i64=42)->i64{return by} "
+            b"peek()->i64{return 21} weight(by:i64=9)->i64{return by} "
+            b"take<T>(x:move T)->T{return x} protected echo<T>(x:move T)->T{return x} }\n"
+            b"export open class Branch extends Root { count(by:i64=7)->i64{return by} "
+            b"other()->Other{return Other()} repeatValue<T>(x:move T)->T{return x} }\n"
+            b"export open class Near extends Far {}\n"
+            b"export open class Other { read()->i64{return 0} take<T>(x:move T)->T{return x} }\n")
+        (work / "branch.xr").write_bytes(b'export { Branch as Base, Near } from "./ancestor"\n')
+        entry = work / "public_default.xr"
+        entry.write_bytes(b'import {Base} from "./branch"\nclass Leaf extends Base {}\nprint(Leaf().count())\n')
+        exercise(entry, b"7\n")
+
+        entry = work / "inherited.xr"
+        entry.write_bytes(b'import {Base} from "./branch"\n'
+                          b"class Leaf extends Base {\n"
+                          b"    protected override read(by:i64)->i64 { return super.read(by) + 1 }\n"
+                          b"    valueOf()->i64 { return this.read() }\n"
+                          b"}\nconst x=Leaf()\nconst peek=x.peek\nprint(x.valueOf(), x.peek(), peek(), x.weight())\n")
+        exercise(entry, b"43 21 21 9\n")
+
+        entry = work / "direct_call.xr"
+        entry.write_bytes(b'import {Base} from "./branch"\n'
+                          b"class Leaf extends Base { valueOf()->i64{return this.take<i64>(this.echo<i64>(10))} }\n"
+                          b"print(Base().take<i64>(11), Leaf().take<i64>(12), Leaf().valueOf(), "
+                          b"Leaf().repeatValue<i64>(13))\n")
+        exercise(entry, b"11 12 10 13\n")
+
         entry = work / "negative.xr"
         for source, declarations, diagnostic in (
+            (b'import {Other} from "./branch"\n', alias, b"E0503: the module exports nothing with the name"),
+            (b'import {Root} from "./branch"\n', alias, b"E0503: the module exports nothing with the name"),
+            (b'import {Base} from "./branch"\nprint(Base().other().read())\n',
+             alias, b"method requires importing the module that declares its receiver type"),
+            (b'import {Base} from "./branch"\nprint(Base().other().take<i64>(42))\n',
+             alias, b"method requires importing the module that declares its receiver type"),
+            (b'import {Base} from "./branch"\nprint(Base().echo<i64>(42))\n',
+             alias, b"E0377: method 'echo' is protected"),
+            (b'import {Near} from "./branch"\nclass Leaf extends Near { valueOf()->i64{return this.get()} }\n',
+             alias, b"method requires importing the module that declares it"),
+            (b'import {Base} from "./branch"\nprint(Base().read())\n', alias, b"E0377: method 'read' is protected"),
+            (b'import {Ref as Base} from "./facade"\nclass Child extends Base { init(){super(1)} }\n',
+             b'export { Cell as Ref } from "./owner"\n',
+             b"E0350: class 'Cell' can only be extended in 'owner.xr'. To extend it here, declare it as 'export open class Cell'"),
+            (b'import {Base} from "./facade"\nclass Child extends Base {}\n',
+             b'export { Hidden as Base } from "./owner"\n',
+             b"E0503: only a type that the other module exports can be exported again, and `Hidden` is not one"),
+            (b'import {Base} from "./facade"\nclass Child extends Base { init(){super(1)} '
+             b'bad()->i64{return this.hidden()} }\n', b'export { Parent as Base } from "./owner"\n',
+             b"E0377: method 'hidden' is private: only 'Parent' itself can use it"),
+            (b'import {Base} from "./facade"\nprint(Base(1).read())\n',
+             b'export { Parent as Base } from "./owner"\n', b"E0377: method 'read' is protected"),
             (b'import {Box} from "./bridge"\n', alias, b"E0503: the module exports nothing with the name"),
             (b'import {Public} from "./bridge"\n', alias, b"E0503: the module exports nothing with the name"),
             (b'import "./bridge" as f\nprint(f.secret())\n', alias, b"E0503: the module exports nothing with the name"),
