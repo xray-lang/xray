@@ -36,9 +36,11 @@ Environment overrides:
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
@@ -49,7 +51,7 @@ def _bootstrap() -> None:
 
 
 _bootstrap()
-from xraytest import buildlock, platform, proc, sanitizer  # noqa: E402
+from xraytest import buildlock, platform, proc, quarantine, sanitizer  # noqa: E402
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 LANE = "asan_focused"
@@ -85,8 +87,80 @@ environment variables documented in this module's header.
 """
 
 
+# A known language refusal cannot excuse a sanitizer finding or a dead
+# subprocess. Some drivers include the exit code or stderr in a JSON report.
+FATAL = re.compile(
+    rb"(?:Address|UndefinedBehavior|Leak)Sanitizer:|:\d+:\d+: runtime error:|"
+    rb"interception_win:|DEADLYSIGNAL|TimeoutExpired|timed out waiting for LSP response|"
+    rb"(?:exit_code|returncode)[\"']?\s*[:=]\s*(?:-[1-9]\d*|0x[c-f][\da-f]{7}|[23]\d{9})\b", re.I)
+
+
+def check_group(report: Path, selected: set[str], registered: set[str],
+                entries: list[quarantine.Entry], build_dir: Path, result: proc.ProcResult) -> list[str]:
+    """Require complete, normal execution before comparing known failures."""
+    results = quarantine.read_junit(report)
+    problems = []
+    if not selected <= registered:
+        problems.append(f"unregistered tests: {sorted(selected - registered)}")
+    if selected != results.keys():
+        problems.append(f"missing {sorted(selected - results.keys())}, "
+                        f"unexpected {sorted(results.keys() - selected)}")
+    failed = any(state == "fail" for state, _ in results.values())
+    if result.timed_out or result.returncode != (8 if failed else 0):
+        problems.append(f"CTest exit={result.returncode}, timed out={result.timed_out}")
+    for case in ET.parse(report).iter("testcase"):
+        name = case.attrib["name"]
+        failure = case.find("failure")
+        wanted = "fail" if failure is not None else "run"
+        if (case.find("skipped") is not None or case.find("error") is not None or
+                case.get("status") != wanted or
+                (failure is not None and failure.get("message") != "Failed")):
+            problems.append(f"{name}: abnormal or missing execution")
+        if failure is not None and not results[name][1].strip():
+            problems.append(f"{name}: missing failure output")
+        if FATAL.search(ET.tostring(case, encoding="utf-8")):
+            problems.append(f"{name}: sanitizer or process failure")
+    if FATAL.search(result.stdout) or FATAL.search(result.stderr):
+        problems.append("sanitizer or process failure in CTest output")
+    problems.extend(quarantine.compare(entries, results, registered,
+                                       quarantine.host_name(), quarantine.build_name(build_dir)))
+    return problems
+
+
+def run_group(log, build_dir: Path, evidence: Path, registered: set[str],
+              entries: list[quarantine.Entry], label: str, include: str,
+              exclude: str, jobs: int, timeout_each: int,
+              timeout: float | None) -> bool:
+    log(f"{label}: regex={include}, exclude={exclude}, jobs={jobs}")
+    try:
+        selected = sanitizer.ctest_inventory(build_dir, include, exclude)
+        if not selected:
+            if label == "unit":
+                log("no matching unit tests", error=True)
+                return False
+            log(f"{label}: no matching tests registered")
+            return True
+        report = evidence / f"{label}.xml"
+        result = sanitizer.ctest(build_dir, include=include, exclude=exclude, jobs=jobs,
+                                 timeout_each=timeout_each, timeout=timeout, junit=report)
+        (evidence / f"{label}.stdout").write_bytes(result.stdout)
+        (evidence / f"{label}.stderr").write_bytes(result.stderr)
+        problems = check_group(report, selected, registered, entries, build_dir, result)
+    except (OSError, ValueError, KeyError, ET.ParseError, quarantine.QuarantineError) as error:
+        log(f"{label}: {error}", error=True)
+        return False
+    if problems:
+        sanitizer.write_console(sys.stdout, result.combined_text())
+        for problem in problems:
+            log(f"{label}: {problem}", error=True)
+        return False
+    log(f"{label}: {len(selected)} results match the table")
+    return True
+
+
 def compile_workload(log, xray: Path, main: Path, label: str,
-                     timeout: float | None, required: bool) -> bool:
+                     timeout: float | None, required: bool,
+                     evidence: Path | None = None) -> bool:
     """AOT-compile a real workload to C only. Exercises the whole front end and
     code generator on code far larger than any unit test."""
     if not main.is_file():
@@ -104,7 +178,11 @@ def compile_workload(log, xray: Path, main: Path, label: str,
         log(f"AOT-compiling (emit C only) {label}: {main}")
         result = proc.run([xray, "build", main, "--native", "--c-only", "-o", out],
                           cwd=project, timeout=timeout)
-        if not result.ok:
+        if evidence is not None:
+            (evidence / f"{label}.stdout").write_bytes(result.stdout)
+            (evidence / f"{label}.stderr").write_bytes(result.stderr)
+        if (not result.ok or FATAL.search(result.stdout) or FATAL.search(result.stderr)
+                or not out.is_file() or not out.stat().st_size):
             log(f"{label} AOT emit failed", error=True)
             sanitizer.write_console(sys.stderr, result.combined_text()[-8000:])
             return False
@@ -165,8 +243,10 @@ def _run_main(argv: list[str]) -> int:
         # code under test.  Keep Debug code generation while selecting the
         # supported dynamic release CRT explicitly.
         extra_cache=("CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL",),
-        c_compiler=c_compiler,
-        cxx_compiler=cxx_compiler,
+        # VsDevCmd can put its own clang-cl first on PATH. Use the same
+        # drivers for runtime discovery, configuration and cache verification.
+        c_compiler=resolved_c_compiler,
+        cxx_compiler=resolved_cxx_compiler,
         verify_cache_contains=(
             "ENABLE_ASAN=ON",
             "ENABLE_UBSAN=ON",
@@ -199,36 +279,27 @@ def _run_main(argv: list[str]) -> int:
         log(f"ASan xray binary not found at {xray}", error=True)
         return 1
 
-    log(f"running unit tests (regex: {ctest_regex}, exclude: {ctest_exclude})")
-    result = sanitizer.ctest(build_dir, include=ctest_regex, exclude=ctest_exclude,
-                             jobs=jobs, timeout_each=300, timeout=timeout)
-    if not result.ok:
-        sanitizer.write_console(sys.stdout, result.combined_text())
+    try:
+        registered = sanitizer.ctest_inventory(build_dir)
+        entries = quarantine.parse((PROJECT_DIR / "tests/quarantine.txt").read_text(encoding="utf-8"))
+    except (OSError, ValueError, KeyError, quarantine.QuarantineError) as error:
+        log(f"cannot load test inventory: {error}", error=True)
         return 1
-
-    log(f"running subprocess-sensitive unit tests serially (regex: {serial_regex})")
-    if sanitizer.ctest_has_match(build_dir, serial_regex):
-        result = sanitizer.ctest(build_dir, include=serial_regex, jobs=1,
-                                 timeout_each=300, timeout=timeout)
-        if not result.ok:
-            sanitizer.write_console(sys.stdout, result.combined_text())
-            return 1
-    else:
-        log(f"no serial unit tests matched {serial_regex}; skipping")
-
-    log(f"running fast backend-diff subset (regex: {diff_regex})")
-    if sanitizer.ctest_has_match(build_dir, diff_regex):
-        result = sanitizer.ctest(build_dir, include=diff_regex, jobs=jobs,
-                                 timeout_each=600, timeout=timeout)
-        if not result.ok:
-            sanitizer.write_console(sys.stdout, result.combined_text())
-            return 1
-    else:
-        log(f"no backend-diff tests matched {diff_regex}; skipping")
-
-    if not compile_workload(log, xray, xxhash_main, "xxhash", timeout, required=False):
-        return 1
-    if not compile_workload(log, xray, bili_main, "bili", timeout, required=True):
+    evidence = Path(tempfile.mkdtemp(prefix="asan-results-", dir=build_dir))
+    log(f"evidence={evidence}")
+    # Keep the complete evidence even when an earlier group failed.
+    groups = (("unit", ctest_regex, ctest_exclude, jobs, 300),
+              ("serial", serial_regex, "", 1, 300),
+              ("diff", diff_regex, "", jobs, 600))
+    outcomes = [run_group(log, build_dir, evidence, registered, entries, *group, timeout)
+                for group in groups]
+    for main, label, required in ((xxhash_main, "xxhash", False), (bili_main, "bili", True)):
+        try:
+            outcomes.append(compile_workload(log, xray, main, label, timeout, required, evidence))
+        except OSError as error:
+            log(f"{label}: {error}", error=True)
+            outcomes.append(False)
+    if not all(outcomes):
         return 1
 
     log("PASS")

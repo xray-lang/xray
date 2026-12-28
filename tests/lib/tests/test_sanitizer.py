@@ -10,7 +10,9 @@ Either failing silently produces the worst possible outcome for these lanes: a
 green result the tree never earned.
 """
 
+import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -34,6 +36,34 @@ asan_runner = load_module(
 
 
 class AsanEntryPointTest(unittest.TestCase):
+    def test_sdk_activation_cannot_replace_the_selected_clang_cl(self):
+        selected = "C:/tools/llvm/bin/clang-cl.exe"
+        bundled = "C:/tools/vs/bin/clang-cl.exe"
+        activated = False
+
+        def resolve(command):
+            if command == "clang-cl":
+                return bundled if activated else selected
+            return command
+
+        def activate(_log):
+            nonlocal activated
+            activated = True
+            return True
+
+        with mock.patch.dict(os.environ, {}, clear=True), \
+             mock.patch.object(asan_runner.platform, "IS_WINDOWS", True), \
+             mock.patch.object(sanitizer, "resolve_compiler_command", side_effect=resolve), \
+             mock.patch.object(sanitizer, "activate_windows_msvc_environment", side_effect=activate), \
+             mock.patch.object(sanitizer, "activate_windows_dynamic_asan_runtime", return_value=True) as runtime, \
+             mock.patch.object(sanitizer, "configure", return_value=False) as configure:
+            self.assertEqual(asan_runner._run_main(["run_asan_focused.py"]), 1)
+        self.assertTrue(activated)
+        spec = configure.call_args.args[0]
+        self.assertIs(runtime.call_args.args[0], spec)
+        self.assertEqual((resolve(spec.c_compiler), resolve(spec.cxx_compiler)), (selected, selected))
+        self.assertIn("CMAKE_C_COMPILER=" + selected, spec.verify_cache_contains)
+
     def test_help_never_acquires_the_build_tree_or_runs_the_lane(self):
         with mock.patch.object(asan_runner.buildlock, "BuildTreeLock") as lock, \
                 mock.patch.object(asan_runner, "_run_main") as run, \
@@ -52,14 +82,17 @@ class AsanEntryPointTest(unittest.TestCase):
             self.assertEqual(asan_runner._run_main(["run_asan_focused.py"]), 1)
         configure.assert_not_called()
 
-    def _run_full(self, root: Path, events: list[str], tree_problem=None) -> int:
+    def _run_full(self, root: Path, events: list[str], tree_problem=None,
+                  *, scenario=None) -> int:
         build_dir = root / "build-asan"
         build_dir.mkdir()
         binary = build_dir / asan_runner.platform.exe_name("xray")
         binary.write_bytes(b"binary")
         binary.chmod(0o755)
-        ok = sanitizer.proc.ProcResult(
-            argv=("ctest",), returncode=0, stdout=b"", stderr=b"", timed_out=False)
+        (build_dir / "CMakeCache.txt").write_text("ENABLE_ASAN:BOOL=ON\n", encoding="utf-8")
+        (root / "tests").mkdir()
+        table = "test_known | asan | defect | A | 2026-12-22 | known | existing refusal\n"
+        (root / "tests/quarantine.txt").write_text(table if scenario else "", encoding="utf-8")
 
         def configure(*_args, **_kwargs):
             events.append("configure")
@@ -73,9 +106,40 @@ class AsanEntryPointTest(unittest.TestCase):
             events.append("verify")
             return tree_problem
 
-        def ctest(*_args, **_kwargs):
-            events.append("ctest")
-            return ok
+        def command(argv, **_kwargs):
+            self.assertEqual(argv[0], "ctest")
+            names = ["test_unit"]
+            if scenario:
+                names += ["test_known", "test_cli_toolchain", "task190_layout_backend_diff"]
+            for option in ("-R", "-E"):
+                if option in argv:
+                    pattern = argv[argv.index(option) + 1]
+                    names = [n for n in names if bool(re.search(pattern, n)) == (option == "-R")]
+
+            def result(code=0, text=""):
+                return sanitizer.proc.ProcResult(
+                    tuple(argv), code, text.encode("utf-8"), b"", False)
+
+            if "--show-only=json-v1" in argv:
+                return result(text=json.dumps({"tests": [
+                    {"name": name, "command": ["driver"]} for name in names]}))
+            events.append(names[0] if scenario else "ctest")
+            code, report = 0, ""
+            for name in names:
+                state = ""
+                if name == "test_known":
+                    code, state = scenario
+                status = "fail" if state else "run"
+                report += f'<testcase name="{name}" status="{status}">{state}</testcase>'
+            if "--output-junit" in argv:
+                junit = Path(argv[argv.index("--output-junit") + 1])
+                junit.write_text(f"<testsuite>{report}</testsuite>", encoding="utf-8")
+            return result(code)
+
+        def compile_workload(_log, _binary, _path, label, *_args, **_kwargs):
+            if scenario:
+                events.append(label)
+            return True
 
         with mock.patch.dict(os.environ, {
                 "XR_ASAN_BUILD_DIR": "build-asan",
@@ -92,10 +156,8 @@ class AsanEntryPointTest(unittest.TestCase):
              mock.patch.object(asan_runner.sanitizer, "build", side_effect=build), \
              mock.patch.object(asan_runner.sanitizer, "verify_build_tree",
                                side_effect=verify), \
-             mock.patch.object(asan_runner.sanitizer, "ctest", side_effect=ctest), \
-             mock.patch.object(asan_runner.sanitizer, "ctest_has_match",
-                               return_value=False), \
-             mock.patch.object(asan_runner, "compile_workload", return_value=True):
+             mock.patch.object(asan_runner.proc, "run", side_effect=command), \
+             mock.patch.object(asan_runner, "compile_workload", side_effect=compile_workload):
             return asan_runner._run_main(["run_asan_focused.py"])
 
     def test_lane_always_builds_before_post_check_and_ctest(self):
@@ -103,6 +165,75 @@ class AsanEntryPointTest(unittest.TestCase):
             events: list[str] = []
             self.assertEqual(self._run_full(Path(temp), events), 0)
         self.assertEqual(events, ["configure", "build", "verify", "ctest"])
+
+    def test_focused_groups_require_the_exact_expected_failures_and_finish_the_lane(self):
+        failure = '<failure message="Failed"/>'
+        refusal = failure + '<system-out>fixture.xr:3:22: error: rejected expression</system-out>'
+        for code, state, expected in (
+            (8, refusal, 0),
+            (8, failure, 1),
+            (8, failure + '<system-out>{"exit_code": 1, "second": {"exit_code": -11}}</system-out>', 1),
+            (8, failure + '<system-out>CompletedProcess(returncode=3221226505)</system-out>', 1),
+            (8, failure + '<system-out>subprocess.TimeoutExpired</system-out>', 1),
+            (8, failure + '<system-out>timed out waiting for LSP response 1</system-out>', 1),
+            (0, "", 1),
+            (0, '<skipped/>', 1),
+            (8, failure + '<system-out>==73==ERROR: AddressSanitizer: bad-free</system-out>', 1),
+            (8, failure + '<system-out>source.c:10:7: runtime error: overflow</system-out>', 1),
+            (8, failure + '<system-out>exit_code: -1073741515</system-out>', 1),
+            (8, '<failure message="Timeout"/>', 1),
+            (8, '<failure message="Exit code 0xc0000005"/>', 1),
+            (8, '<error/>', 1),
+            (1, failure, 1),
+        ):
+            with self.subTest(code=code, state=state), tempfile.TemporaryDirectory() as temp:
+                events = []
+                with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                    outcome = self._run_full(Path(temp), events, scenario=(code, state))
+                self.assertEqual(outcome, expected)
+                self.assertEqual(events[3:], ["test_unit", "test_cli_toolchain",
+                                              "task190_layout_backend_diff", "xxhash", "bili"])
+
+    def test_report_must_cover_every_selected_test_and_no_other(self):
+        with tempfile.TemporaryDirectory() as temp:
+            build = Path(temp)
+            (build / "CMakeCache.txt").write_text("ENABLE_ASAN:BOOL=ON", encoding="utf-8")
+            report = build / "unit.xml"
+            result = sanitizer.proc.ProcResult(("ctest",), 0, b"", b"", False)
+            for case in (
+                '<testcase name="other" status="run"/>',
+                '<testcase name="test_unit"/>',
+                '<testcase name="test_unit" status="run">'
+                '<system-out>AddressSanitizer: bad-free</system-out></testcase>',
+                '<testcase name="test_unit" status="disabled"/>',
+                '<testcase name="test_unit" status="fail"/>',
+            ):
+                with self.subTest(case=case):
+                    report.write_text(f"<testsuite>{case}</testsuite>", encoding="utf-8")
+                    problems = asan_runner.check_group(report, {"test_unit"}, {"test_unit"},
+                                                       [], build, result)
+                    self.assertTrue(problems)
+
+    def test_failed_discovery_is_not_an_empty_group(self):
+        for code, data in ((1, b""), (0, b'{"tests":[{"name":"test_unit"}]}'),
+                           (0, b'{"tests":[{"name":"test_unit","command":[""]}]}')):
+            result = sanitizer.proc.ProcResult(("ctest",), code, data, b"", False)
+            with self.subTest(code=code), mock.patch.object(sanitizer.proc, "run", return_value=result):
+                with self.assertRaises(ValueError):
+                    sanitizer.ctest_inventory(Path("build"), "^test_")
+
+    def test_workload_needs_a_nonempty_c_file(self):
+        result = sanitizer.proc.ProcResult(("xray",), 0, b"", b"", False)
+        with mock.patch.object(sanitizer.proc, "run", return_value=result):
+            self.assertFalse(asan_runner.compile_workload(mock.Mock(), Path("xray"),
+                                                         Path(__file__), "test", 5, required=True))
+
+    def test_workload_rejects_a_report_even_with_exit_zero(self):
+        result = sanitizer.proc.ProcResult(
+            ("xray",), 0, b"", b"==73==ERROR: AddressSanitizer: bad-free", False)
+        with mock.patch.object(sanitizer.proc, "run", return_value=result), redirect_stderr(StringIO()):
+            self.assertFalse(asan_runner.compile_workload(mock.Mock(), Path("xray"),
+                                                         Path(__file__), "test", 5, required=True))
 
     def test_failed_post_check_starts_no_ctest(self):
         with tempfile.TemporaryDirectory(prefix="xt_asan_entry.") as temp:

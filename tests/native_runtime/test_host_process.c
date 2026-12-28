@@ -163,9 +163,9 @@ static void close_process(int64_t token) {
 
 static void invalid_process(void *context) {
     const int64_t token = *(const int64_t *)context;
-    XrOsProcessProgress sentinel = {true, 99};
+    XrOsProcessProgress sentinel = {.exited = true, .code = 99, .signal = 7};
     CHECK(xrt_host_process_poll(token, &sentinel, 1) == XR_OS_IO_BAD_ARGUMENT);
-    CHECK(sentinel.exited && sentinel.code == 99);
+    CHECK(sentinel.exited && sentinel.code == 99 && sentinel.signal == 7);
     bool closed = false;
     CHECK(xrt_host_process_close(token, &closed, 1) == XR_OS_IO_BAD_ARGUMENT && !closed);
     CHECK(xrt_os_process_poll(token, 1) == -1);

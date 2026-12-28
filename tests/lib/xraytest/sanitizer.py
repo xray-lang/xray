@@ -19,6 +19,7 @@ Two invariants are enforced here rather than left to each lane:
 
 from __future__ import annotations
 
+import json
 import ntpath
 import os
 import shutil
@@ -466,31 +467,37 @@ def build(spec: BuildSpec, jobs: int, timeout: float | None, log) -> bool:
     return True
 
 
+def _selection(include: str, exclude: str) -> list[str]:
+    return (["-R", include] if include else []) + (["-E", exclude] if exclude else [])
+
+
+def ctest_inventory(build_dir: Path, include: str = "", exclude: str = "") -> set[str]:
+    """Ask CTest itself which names its regexes select. Discovery failure is fatal."""
+    result = proc.run(["ctest", "--test-dir", str(build_dir), "--show-only=json-v1",
+                       *_selection(include, exclude)], timeout=120)
+    if not result.ok:
+        raise ValueError("CTest discovery failed: " + result.combined_text())
+    tests = json.loads(result.stdout)["tests"]
+    names = {test["name"] for test in tests}
+    if len(names) != len(tests) or "" in names:
+        raise ValueError("Duplicate or unnamed CTest registration")
+    if include or exclude:
+        missing = [test["name"] for test in tests if not test.get("command") or not test["command"][0]]
+        if missing:
+            raise ValueError(f"Missing CTest commands: {sorted(missing)}")
+    return names
+
+
 def ctest(build_dir: Path, *, include: str = "", exclude: str = "", jobs: int = 1,
           timeout_each: int = 300, timeout: float | None = None,
           junit: Path | None = None) -> proc.ProcResult:
     argv = ["ctest", "--test-dir", str(build_dir), "--output-on-failure",
             "-j", str(jobs), "--timeout", str(timeout_each)]
-    if include:
-        argv.extend(["-R", include])
-    if exclude:
-        argv.extend(["-E", exclude])
+    argv.extend(_selection(include, exclude))
     if junit is not None:
-        argv.extend(["--output-junit", str(junit)])
+        argv.extend(["--no-tests=error", "--test-output-size-passed", str(1 << 24),
+                     "--test-output-size-failed", str(1 << 24), "--output-junit", str(junit)])
     return proc.run(argv, timeout=timeout)
-
-
-def ctest_has_match(build_dir: Path, pattern: str,
-                    timeout: float | None = 120) -> bool:
-    """Whether any registered test matches, so a lane can skip an empty subset
-    instead of failing on ctest's 'no tests were found' exit."""
-    result = proc.run(["ctest", "--test-dir", str(build_dir), "-N", "-R", pattern],
-                      timeout=timeout)
-    if not result.ok:
-        return False
-    import re
-
-    return bool(re.search(r"Test +#", result.stdout.decode("utf-8", "replace")))
 
 
 def default_jobs(env_var: str) -> int:

@@ -2,7 +2,7 @@
 from __future__ import annotations
 import argparse,hashlib,json,os,subprocess,tempfile
 from pathlib import Path
-from xir_no_child_process import NoChildProcess
+from xir_no_child_process import NoChildProcess,provider_free_environment
 from xir_nominal_ctfe_cases import CASES
 
 
@@ -18,9 +18,8 @@ def main(cases=CASES, negative_cases=None, family='NOMINAL_CTFE', case_semantics
         policy=NoChildProcess(root,output);stdlib=output/'stdlib';(stdlib/'types').mkdir(parents=True)
         poisons=[stdlib/'types'/name for name in ['Array.xr','string.xr','i64.xr']]
         for path in poisons:path.write_text('invalid declaration source must not supply compiler values\n',encoding='utf-8')
-        env=dict(os.environ,XRAY_STDLIB_PATH=str(stdlib),NO_COLOR='1');hidden=dict(env,PATH=str(output/'no-C-provider'))
-        # Without a PATH the sanitizer runtime reports that it finds no symbolizer.
-        hidden['ASAN_OPTIONS']=':'.join(filter(None,(env.get('ASAN_OPTIONS'),'symbolize=0')))
+        env=dict(os.environ,XRAY_STDLIB_PATH=str(stdlib),NO_COLOR='1')
+        hidden=provider_free_environment(binary,output,env)
         def invoke(name,executable,arguments,environment):
             argv=[str(executable),*arguments]
             result=policy.run(name,argv,environment) if environment is hidden else subprocess.run(argv,cwd=root,env=environment,capture_output=True,timeout=60)

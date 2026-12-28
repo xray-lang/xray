@@ -1,9 +1,23 @@
 """Prove VM runs cannot launch even an absolute-path host C provider on Windows."""
 from __future__ import annotations
-import ctypes,json,os,subprocess,sys,time
+import ctypes,json,os,shutil,subprocess,sys,time
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'lib'))
 from xraytest import windows_owned_job as owned_job
+
+
+def provider_free_environment(binary: Path, output: Path, env: dict) -> dict:
+    """Temporary native executables need the CLI's ASan DLL but no toolchain."""
+    isolated = output / 'no-C-provider'
+    if os.name == 'nt':
+        runtime = binary.parent / 'clang_rt.asan_dynamic-x86_64.dll'
+        if runtime.is_file():
+            isolated.mkdir()
+            shutil.copyfile(runtime, isolated / runtime.name)
+    hidden = dict(env, PATH=str(isolated))
+    # Without a toolchain on PATH the runtime cannot launch a symbolizer.
+    hidden['ASAN_OPTIONS'] = ':'.join(filter(None, (env.get('ASAN_OPTIONS'), 'symbolize=0')))
+    return hidden
 
 
 class _Accounting(ctypes.Structure):

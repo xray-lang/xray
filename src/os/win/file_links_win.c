@@ -184,7 +184,9 @@ static XrOsIoStatus file_links_reparse(XrIoContext *io,HANDLE handle,
                 else {
                     wchar_t *substitute=(wchar_t *)(data+8+header+offset);size_t units=length/sizeof(wchar_t);
                     if (!(flags&1u)) {
-                        if (units>=4 && !wmemcmp(substitute,L"\\??\\",4)) {
+                        /* A reparse span guarantees UTF-16 alignment only.
+                         * The UCRT inline wmemcmp loads a wider integer. */
+                        if (units>=4 && !memcmp(substitute,L"\\??\\",4*sizeof(*substitute))) {
                             /* Preserve the actual DOS substitute namespace;
                              * only its NT spelling changes to Win32 syntax. */
                             substitute[1]=L'\\';substitute[2]=L'?';

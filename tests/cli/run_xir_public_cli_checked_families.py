@@ -7,6 +7,7 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
+from xir_no_child_process import provider_free_environment
 
 
 def main() -> int:
@@ -36,9 +37,7 @@ def main() -> int:
         time_poison.write_text('invalid clock source must not be parsed\n', encoding='utf-8')
         poison_digest = hashlib.sha256(poison.read_bytes()).hexdigest()
         env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR='1')
-        hidden = dict(env, PATH=str(output / 'no-C-provider'))
-        # Without a PATH the sanitizer runtime reports that it finds no symbolizer.
-        hidden['ASAN_OPTIONS'] = ':'.join(filter(None, (env.get('ASAN_OPTIONS'), 'symbolize=0')))
+        hidden = provider_free_environment(binary, output, env)
         cases = [
             ('nominal', 'import "std/io/output" as Lib\nenum User { Ready, Done }\n'
              'fn emit<T>(value:T)->T { Lib.writeStdout("A\\0B"); return value }\n'
