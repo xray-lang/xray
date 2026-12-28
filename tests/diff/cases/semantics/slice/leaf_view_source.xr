@@ -1,0 +1,6 @@
+class Window {
+    tail(bytes: Slice<u8>) -> Slice<u8> { return bytes[1:] }
+}
+const window = Window()
+var bytes: Array<u8> = [1, 2]
+print(window.tail(bytes[:])[0])

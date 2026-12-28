@@ -159,6 +159,14 @@ static bool source_type_has_view(const SourceContext *ctx, XrXirType type) {
         if (source_type_is_view(ctx, node->parameters[p].type)) return true;
     return false;
 }
+static bool source_can_lend_view(const SourceContext *ctx, XrXirCallableParameter parameter) {
+    return parameter.mode == XR_PARAM_REF || source_type_has_view(ctx, parameter.type);
+}
+static bool source_view_result_has_one_source(SourceContext *ctx, uint32_t sources) {
+    return sources == 1 || source_fail(ctx, NULL, XR_XIR_BAD_TYPE, sources ?
+        "E0384: the result is a view, and more than one parameter can be what it borrows from" :
+        "E0384: the result is a view, and no parameter is a view or a ref that it can borrow from");
+}
 #define SOURCE_VIEW_STORED "E0383: a view cannot be stored in another value, because it only borrows its data"
 /* The checker refuses these types without a place. Here the place is known. A
  * view that hides deeper is still left to it. */
@@ -176,10 +184,8 @@ static bool source_type_keeps_no_view(SourceContext *ctx, const XrXirTypeNode *n
     if (!source_type_has_view(ctx, node->result)) return true;
     uint32_t sources = 0;
     for (uint32_t p = 0; p < node->parameter_count; ++p)
-        if (node->parameters[p].mode == XR_PARAM_REF || source_type_has_view(ctx, node->parameters[p].type)) ++sources;
-    return sources == 1 || source_fail(ctx, NULL, XR_XIR_BAD_TYPE, sources ?
-        "E0384: the result is a view, and more than one parameter can be what it borrows from" :
-        "E0384: the result is a view, and no parameter is a view or a ref that it can borrow from");
+        if (source_can_lend_view(ctx, node->parameters[p])) ++sources;
+    return source_view_result_has_one_source(ctx, sources);
 }
 static bool source_intern_type_raw(SourceContext *ctx, XrXirTypeNode node, XrXirType *type) {
     uint32_t span = xr_xir_type_span(&ctx->types,

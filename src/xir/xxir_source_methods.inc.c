@@ -94,14 +94,19 @@ static bool source_static_value(SourceContext *ctx, SourceNode *node, SourceStat
         source_query_target_token_reference(ctx,node,
             selected->method->declaration, XR_XIR_SOURCE_FUNCTION_VALUE) && source_recipe_record(ctx, op, value);
 }
-/* A class below the owner can replace every method that it can see. */
-static bool source_class_virtual_method(SourceContext *ctx,SourceName *method) {
-    const XrXirFunctionIdentity *identity=&ctx->identities[method->index];
-    if(identity->method_kind!=XR_XIR_READ_METHOD || identity->member_access==XR_XIR_MEMBER_PRIVATE ||
-        !identity->nominal_owner || (identity->promises&XR_XIR_FUNCTION_GENERATOR))return false;
-    const XrXirNominalDeclaration *owner=&ctx->nominals.declarations[identity->nominal_owner-1];
-    if(owner->kind!=XR_XIR_NOMINAL_CLASS || owner->native.native_id || owner->parameter_count ||
-        ctx->generics[method->index].parameter_count)return false;
+/* Whether this method can participate in class dispatch if its owner has children. */
+static bool source_class_dispatch_candidate(const SourceContext *ctx, const SourceName *method) {
+    const XrXirFunctionIdentity *identity = &ctx->identities[method->index];
+    if (identity->method_kind != XR_XIR_READ_METHOD || identity->member_access == XR_XIR_MEMBER_PRIVATE ||
+        !identity->nominal_owner || (identity->promises & XR_XIR_FUNCTION_GENERATOR)) return false;
+    const XrXirNominalDeclaration *owner = &ctx->nominals.declarations[identity->nominal_owner - 1];
+    return owner->kind == XR_XIR_NOMINAL_CLASS && !owner->native.native_id && !owner->parameter_count &&
+        !ctx->generics[method->index].parameter_count;
+}
+static bool source_class_virtual_method(SourceContext *ctx, SourceName *method) {
+    if (!source_class_dispatch_candidate(ctx, method)) return false;
+    const XrXirFunctionIdentity *identity = &ctx->identities[method->index];
+    const XrXirNominalDeclaration *owner = &ctx->nominals.declarations[identity->nominal_owner - 1];
     SourceName *symbol = ctx->nominal_sources[identity->nominal_owner - 1];
     if (symbol->node)
         return xr_hir_class_overridable(source_definition(ctx, symbol->node));
@@ -132,14 +137,31 @@ static bool source_method_promises_no_suspend(SourceContext *ctx, uint32_t funct
     }
     return true;
 }
+static XrXirCallableParameter source_class_method_parameter(const SourceContext *ctx,
+    const XrXirFunction *function, uint32_t index) {
+    const XrXirType type = function->parameters[index];
+    return (XrXirCallableParameter){type,
+        xr_xir_declared_parameter_mode(&ctx->types, type, function->consume_parameters,
+            function->consume_parameter_count, index),
+        xr_xir_function_parameter_escaping(function, index)};
+}
+/* A direct call skips the bound signature that normally checks the source of a
+ * returned view. The same explicit parameters can lend it with or without children. */
+static bool source_direct_method_view(SourceContext *ctx, const SourceName *method) {
+    const XrXirFunction *function = &ctx->functions[method->index];
+    if (!source_type_has_view(ctx, function->result) || !source_class_dispatch_candidate(ctx, method)) return true;
+    uint32_t sources = 0;
+    for (uint32_t p = 1; p < function->parameter_count; ++p)
+        if (source_can_lend_view(ctx, source_class_method_parameter(ctx, function, p))) ++sources;
+    return source_view_result_has_one_source(ctx, sources);
+}
 static bool source_class_method_reference(SourceContext *ctx,SourceNode *node,SourceValue receiver,
     SourceName *method,SourceValue *value) {
     XrXirFunction function=ctx->functions[method->index];uint32_t count=function.parameter_count-1;
     XrXirCallableParameter *parameters=count?source_alloc(ctx,count,sizeof(*parameters)):NULL;
     if(count&&!parameters)return false;
-    for(uint32_t p=0;p<count;++p)parameters[p]=(XrXirCallableParameter){function.parameters[p+1],
-        xr_xir_declared_parameter_mode(&ctx->types,function.parameters[p+1],function.consume_parameters,function.consume_parameter_count,p+1),
-        xr_xir_function_parameter_escaping(&function,p+1)};
+    for (uint32_t p = 0; p < count; ++p)
+        parameters[p] = source_class_method_parameter(ctx, &function, p + 1);
     XrXirType signature;
     if(!source_signature(ctx,parameters,count,function.result,function.error_type,&signature))return false;
     if ((ctx->identities[method->index].promises & XR_XIR_FUNCTION_REST) && !source_signature_rest(ctx, &signature)) return false;
@@ -260,9 +282,10 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
     }
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     const XrXirTypeNode *returned=xr_xir_type_node(&ctx->types,ctx->functions[method->index].result);
-    if (identity->nominal_owner && source_mem_buffer(ctx,identity->nominal_owner-1u) &&
-        (xr_xir_type_is_pointer(&ctx->types,ctx->functions[method->index].result) ||
-         (returned && returned->kind==XR_XIR_TYPE_SLICE))) {
+    const bool borrows_receiver = identity->nominal_owner && source_mem_buffer(ctx, identity->nominal_owner - 1) &&
+        (xr_xir_type_is_pointer(&ctx->types, ctx->functions[method->index].result) ||
+         (returned && returned->kind == XR_XIR_TYPE_SLICE));
+    if (borrows_receiver) {
         SourceNode *object=source_member_access_form(ctx, call.callee).object;
         SourceName *binding=object && (source_is_name(object) || source_is(object, XR_HIR_NODE_THIS))?source_ref_binding(ctx,object):NULL;
         if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT) || binding->construction)
@@ -276,6 +299,7 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
         .reference_receiver=reference_receiver};
     SourceDirectArguments prepared = {0};
     if (!source_direct_arguments(ctx,node,&direct,&prepared)) return false;
+    if (!borrows_receiver && !source_direct_method_view(ctx, method)) return false;
     XrXirOp kind=(identity->promises & XR_XIR_FUNCTION_GENERATOR) ? XR_XIR_GENERATOR_NEW : XR_XIR_CALL;
     XrXirInstruction op = {kind,prepared.result,{0},{0},method->index,{0}};
     uint32_t reference_before=ctx->query.reference_count;
