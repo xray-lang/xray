@@ -36,6 +36,29 @@ def require(condition: bool, message: str) -> None:
         raise RuntimeError(message)
 
 
+def require_test_commands(tests, required) -> None:
+    """CTest can list a test by name while omitting its missing executable."""
+    selected = set(required)
+    missing = []
+    for test in tests:
+        command = test.get("command")
+        if test["name"] not in selected or (command and command[0]):
+            continue
+        if any(p["name"] == "DISABLED" and p["value"] is True for p in test.get("properties", [])):
+            continue
+        missing.append(test["name"])
+    require(not missing, "Build all test targets. Missing CTest commands: " + ", ".join(sorted(missing)))
+
+
+def host_skips(cases) -> "list[str]":
+    """A driver can disappear between listing and execution."""
+    skipped = {case.attrib["name"]: skip.get("message", "") for case in cases
+               if (skip := case.find("skipped")) is not None}
+    missing = [name for name, reason in skipped.items() if reason == "Unable to find executable"]
+    require(not missing, "CTest could not find test executables: " + ", ".join(sorted(missing)))
+    return list(skipped)
+
+
 def report_failures(junit: Path, problems: "list[str]") -> None:
     """Print each unexpected failure with the end of its output into the job log."""
     unexpected = {problem.partition(": ")[2].partition("::")[0] for problem in problems}
@@ -102,6 +125,7 @@ def main() -> None:
         # Every lowering refusal must have exactly one registered owner.
         refusal_owners(registry, ROOT)
     required = shard_tests(names, int(shard[1]), int(shard[2]))
+    require_test_commands(registry["tests"], required)
 
     # Name the tests left out: a Windows command line cannot hold them all.
     omitted = "^(" + "|".join(map(re.escape, sorted(set(names) - set(required)))) + ")$"
@@ -117,7 +141,7 @@ def main() -> None:
     cases = list(ET.parse(junit).getroot().iter("testcase"))
     require(sorted(case.attrib["name"] for case in cases) == required,
             "Requested and executed tests differ")
-    skipped = [case.attrib["name"] for case in cases if case.find("skipped") is not None]
+    skipped = host_skips(cases)
     if skipped:
         print("Skipped on this host: " + ", ".join(skipped), flush=True)
     problems = check_quarantine.check(args.build, junit, registered=set(names))
