@@ -102,12 +102,6 @@
       "cn": "字面量",
       "en": "Literal"
     },
-    "final": {
-      "section": "§5.3",
-      "group": 2,
-      "cn": "`final class` 禁止继承",
-      "en": "`final class` cannot be inherited"
-    },
     "fn": {
       "section": "§5.2",
       "group": 1,
@@ -427,6 +421,10 @@
     "nosuspend": {
       "cn": "函数类型的无挂起承诺前缀",
       "en": "Non-suspending function type prefix"
+    },
+    "open": {
+      "cn": "在 `export open class` 中允许跨文件继承（§5.3），其他位置是普通名字",
+      "en": "Permits inheritance from other files in `export open class` (§5.3). An ordinary name elsewhere"
     },
     "override": {
       "cn": "类实例方法的显式覆写标记",

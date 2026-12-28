@@ -42,7 +42,7 @@ export enum YamlPathError {
 
 // Diagnostic - One mistake that parseReport found. The fields are those of
 // YamlError.At.
-export final class Diagnostic {
+export class Diagnostic {
     const problem: Problem
     const line: i64
     const column: i64
@@ -57,7 +57,7 @@ export final class Diagnostic {
 }
 
 // Report - What is left of a document without its mistakes, and every mistake.
-export final class Report {
+export class Report {
     const value: Value
     const diagnostics: Array<Diagnostic>
 
@@ -68,14 +68,14 @@ export final class Report {
 }
 
 // Anchor - The name that an alias refers to.
-export final class Anchor implements Sendable {
+export class Anchor implements Sendable {
     const name: string
 
     init(name: string) { this.name = name }
 }
 
 // Tag - The two parts of a tag such as !custom: the handle ! and the suffix.
-export final class Tag implements Sendable {
+export class Tag implements Sendable {
     const handle: string
     const suffix: string
 
@@ -333,7 +333,7 @@ fn _nameHash(name: string) -> i64 {
 
 // The parser records a fault, steps over the text it concerns and goes on, so
 // one run serves the strict entries and parseReport.
-final class Parser {
+class Parser {
     const maxDepth: i64
     pos: i64
     lineStart: i64

@@ -162,7 +162,7 @@ export move struct File {
 
 // Lines of an open File, standard input included. A line is returned as soon
 // as its end arrives.
-export final class BufReader {
+export class BufReader {
     private _file: File?
     private _name: string
     private _buffer: Array<u8>
@@ -224,7 +224,7 @@ export final class BufReader {
 // Buffered output to an open File. Nothing is written when a BufWriter is
 // dropped: call close, which sends the rest and reports whether it arrived.
 // After a failed write every later call throws that error again.
-export final class BufWriter {
+export class BufWriter {
     private _file: File?
     private _name: string
     private _buffer: Array<u8>

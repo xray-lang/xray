@@ -1,6 +1,6 @@
 import { RwLock } from sync
 
-final class Counter {
+class Counter {
     value: i64
     init() { this.value = 0 }
 }

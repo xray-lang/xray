@@ -41,7 +41,7 @@ static bool source_json_with_rest_field(SourceContext *ctx, const SourceNode *no
     if (!node || source_item(ctx, node) != XR_HIR_DEF_FIELD) return false;
     SourceFieldDeclForm field = source_field_decl_form(ctx, node);
     const SourceTypeRef *annotation = field.field_type;
-    return !field.is_private && !field.is_protected && !field.is_static && !field.is_final &&
+    return !field.is_private && !field.is_protected && !field.is_static &&
         !field.is_const && !field.is_flexible && !field.is_weak && !field.initializer &&
         source_text_same(ctx, NULL, field.name, name) && annotation && annotation->row.kind == XR_HIR_SYNTAX_NAMED &&
         source_names_parameter(ctx, annotation) == parameter && !annotation->row.count && source_text_same(ctx, NULL, source_type_ref_form(ctx, annotation).name, type);

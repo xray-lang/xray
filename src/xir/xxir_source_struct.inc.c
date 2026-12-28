@@ -337,6 +337,15 @@ static bool source_sendable_marker(SourceContext *ctx,const SourceTypeRef *ref) 
     return ref && source_is_type_name(ref) && !source_type_ref_form(ctx, ref).nchildren && source_type_ref_form(ctx, ref).name &&
         source_text_same(ctx,NULL,source_type_ref_form(ctx, ref).name,"Sendable");
 }
+static bool source_class_open_refused(SourceContext *ctx, SourceNode *node, const char *reason) {
+    char message[sizeof(ctx->diagnostic.message)];
+    if (source_format(ctx, message, sizeof(message), "E0350: cannot declare '%s' open because %s",
+            source_definition_name(ctx, node), reason) != XR_DIAG_OK &&
+        source_format(ctx, message, sizeof(message), "E0350: cannot declare this class open because %s",
+            reason) != XR_DIAG_OK)
+        return source_fail(ctx, node, XR_XIR_BUDGET, "class diagnostic size exhausted");
+    return source_fail(ctx, node, XR_XIR_BAD_TYPE, message);
+}
 static bool source_class_declare(SourceContext *ctx, SourceNode *node) {
     SourceClassDeclForm decl = source_class_decl_form(ctx, node);
     if ((!decl.super_name && decl.super_module) || decl.is_packed ||
@@ -345,14 +354,21 @@ static bool source_class_declare(SourceContext *ctx, SourceNode *node) {
         (decl.interface_count && !decl.interfaces))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this form of class declaration is not supported");
     uint32_t constructors=0;
+    bool private_init = false, throwing_init = false;
     for (int i=0;i<decl.method_count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (source_is_method(ctx, decl.methods[i]) && source_method_decl_form(ctx, decl.methods[i]).is_constructor) ++constructors;
+        if (!source_is_method(ctx, decl.methods[i])) continue;
+        SourceMethodDeclForm method = source_method_decl_form(ctx, decl.methods[i]);
+        if (method.is_constructor) {
+            ++constructors;
+            private_init = method.is_private;
+            throwing_init = method.throws_clause.type != NULL;
+        }
     }
     if (constructors>1) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a class has at most one constructor");
     if (!source_nominal_declare(ctx,node,decl.name,decl.type_params,
         (uint32_t)decl.type_param_count,XR_XIR_NOMINAL_CLASS)) return false;
-    uint32_t flags=decl.explicit_final?XR_XIR_NOMINAL_FINAL:0;
+    uint32_t flags=decl.is_open?XR_XIR_NOMINAL_OPEN:0;
     if (decl.attr_count) flags |= XR_XIR_NOMINAL_DERIVE_JSON;
     if (source_definition(ctx, node)->making == XR_HIR_MAKING_DECODABLE) flags |= XR_XIR_NOMINAL_JSON_DECODABLE;
     for (int i=0;i<decl.interface_count;++i) {
@@ -362,6 +378,13 @@ static bool source_class_declare(SourceContext *ctx, SourceNode *node) {
                 return source_fail(ctx,node,XR_XIR_BAD_TYPE,"the declaration names Sendable twice");
             flags|=XR_XIR_NOMINAL_SENDABLE;
         }
+    }
+    if (decl.is_open) {
+        const char *reason = xr_hir_class_open_refusal(decl.type_param_count != 0,
+            (flags & XR_XIR_NOMINAL_SENDABLE) != 0, private_init);
+        if (!reason && throwing_init)
+            reason = "a constructor that declares errors cannot be inherited yet";
+        if (reason) return source_class_open_refused(ctx, node, reason);
     }
     ((XrXirNominalDeclaration *)ctx->nominals.declarations)[ctx->nominals.count-1].flags=flags;
     return true;

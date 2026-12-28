@@ -1,5 +1,5 @@
 enum Status { Ready, Empty }
-final class Reading {
+class Reading {
     Ready: i64
     init(n: i64) { this.Ready = n }
 }
@@ -7,7 +7,7 @@ fn pick(Status: Reading?) -> i64 {
     if (Status == null) { return -1 }
     return Status.Ready
 }
-final class Service {
+class Service {
     static value<T>(input: move T) -> T { return input }
 }
 const method = Service.value<i64>

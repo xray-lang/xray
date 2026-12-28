@@ -1,7 +1,7 @@
 // Parents whose constructors change a field in place, hold a closure and defer
 // work, and one parent without fields.
 
-export class Meter {
+export open class Meter {
     total: i64
     label: string
     init(steps: Array<i64>, label: string) {
@@ -22,7 +22,7 @@ fn warn(label: string) {
     print("large step in", label)
 }
 
-export class Announced {
+export open class Announced {
     init(name: string, times: i64) {
         for (i in 0..times) { print("announce", name, i) }
     }

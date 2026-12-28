@@ -4,7 +4,7 @@ import { Path } from path
 import "std/path/_lexical" as lexical
 
 // A relative sequence of components that every platform reads the same way.
-export final class LogicalPath implements Sendable, Hashable {
+export class LogicalPath implements Sendable, Hashable {
     private const _raw: string
     private init(raw: string) { this._raw=raw }
     toString() -> string { return this._raw }

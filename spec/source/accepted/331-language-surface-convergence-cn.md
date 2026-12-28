@@ -8,7 +8,7 @@
 
 | ID | 决策 | 内容 | 来源 |
 |---|---|---|---|
-| G1 | class 继承：维持现状 | 保留 `extends`、`super`、`protected`、`final`：class 默认可继承，`final class` 禁止继承；覆写必须写 `override`（Task308 §11）。实现归 Task327 F03。性能由 Task328 P3 的 class 方法去虚化承担：`final class` 的方法和没有被任何子类覆写的方法直接调用，其余经虚表。整体评审 L3 改为不采纳 | L3（不采纳）；用户 2026-10-20 |
+| G1 | 类的继承范围 | 默认只能在声明文件里继承。跨文件继承需要 `export open class`。`extends`、`super`、`protected` 和 `override` 的规则见 §5.3。方法派发按实际覆写判断。 | 用户 2026-12-26 |
 | G2 | `scope` 只表示结构化并发 | 见 G2 小节：默认一个失败全部取消；isolated 失败互不影响，只汇总业务错误为 `TaskFailures<E>`，panic 立即终止进程；E=Never 保留免 `try`；删除 `linked` | L5；用户 2026-10-20；2026-10-21 明确 panic 通道 |
 | G3 | 整数溢出：语义不变，增加两种检查 | 见 G3 小节：所有配置下都环绕；静态溢出审查（`[check] overflow`，默认 `off`）；可选运行时溢出检查（`overflow-checks`，分 `report` 与 `panic` 两种模式），冒烟门和 CI 默认 `panic`；两种检查都覆盖整数窄化和移位位数；`wrapping*` / `checked*` / `saturating*` / `overflowing*` 扩展到全部定宽整数。取代原 G3"默认 panic" | L6（改判）；用户 2026-10-20；2026-12-19 复核并补充 |
 | G4 | 泛型实参按语法消歧，不依赖空白 | 采用 C# 的规则：`<` 之后的内容能解析为类型实参列表，并且与之配对的 `>` 后面紧跟 `(`、`)`、`]`、`}`、`:`、`;`、`,`、`.`、`?`、`==`、`!=` 或行尾时，按类型实参解析；否则按比较运算解析。删除规范 §1.2"`<` 前有无空白决定含义"的规则。`a < b > (c)` 按规则解析为泛型调用；`b` 不是类型或 `a` 不是泛型时报错，提示写成 `(a < b) > (c)`。类型位置的写法不变，嵌套泛型的 `>>` 照旧按语法位置拆分。格式化器统一输出：泛型不加空格（`Array<i64>`），比较运算两侧加空格（`a < b`），格式只是风格，不影响含义 | L7；用户 2026-10-20 |
@@ -196,7 +196,7 @@ E0336 检查覆盖直接 throw、嵌套区域和内部多余表达式。旧式 p
 | | `linked` | 随 G2 删除 |
 | | `cancelled` | 随 G11 删除，改用 `Task.isCancelled()` |
 | | `await` 后的 `all`、`any`、`anySuccess` | 随 G11 删除 |
-| 保留 | `super`、`protected`、`final`、`extends` | 随 G1 维持现状 |
+| 保留 | `super`、`protected`、`extends` | 见 §5.3 |
 | | 上下文关键字 `override`、`init`、`ref`、`move`、`from`、`to`、`after`、`panic` | 不变 |
 | | `yield` | 今后只用于生成器 |
 | 收窄 | `where` | 只用于条件方法：泛型类型的方法用 `where` 约束外层类型的参数（例如 `Atomic<T>` 的 `add` 要求 `where T: AtomicNumber`）。函数自己的类型参数只能写 `<T: C>`。`where` 由保留字改为上下文关键字。这修正了 Task287"整个删除 `where`"的结论：规范 §9 在 2026-10-05 加入的方法级约束无法用 `<T: C>` 表达。先例：Swift 的方法级 `where`、Rust 的 `impl<T: Num>` |

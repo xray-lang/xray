@@ -51,7 +51,7 @@ int main(void) {
     const XrXirNominalFieldIdentity field={.name={"_storage",8},.flags=XR_XIR_FIELD_PRIVATE};
     const XrXirNominalIdentity nominal={.module={"mem",3},
         .name={"Buffer",6},.exported=1,.fields=&field,.field_count=1,
-        .kind=XR_XIR_NOMINAL_CLASS,.flags=XR_XIR_NOMINAL_FINAL};
+        .kind=XR_XIR_NOMINAL_CLASS,.flags=0};
     const XrXirNominalTable nominals={NULL,1,&nominal};
     const XrXirTypeNode nodes[]={
         {.kind=XR_XIR_TYPE_SLICE,.element=XR_XIR_U8},

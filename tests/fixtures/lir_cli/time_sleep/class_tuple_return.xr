@@ -1,6 +1,6 @@
 import time
 
-final class Result {
+class Result {
     private const _value: i64
     init(value: i64) { this._value = value }
 

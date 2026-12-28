@@ -45,19 +45,60 @@ static bool source_method_refused(SourceContext *ctx,SourceNode *node,const Sour
         (XrXirMemberAccess)identity->member_access);
 }
 /* Say which property of the parent stands against inheritance. */
-static bool source_class_parent_open(SourceContext *ctx,SourceName *symbol,const XrXirNominalDeclaration *base) {
-    char message[256];
-    if(base->flags&XR_XIR_NOMINAL_FINAL) {
-        if(source_format(ctx,message,sizeof(message),"E0350: class '%.*s' is final and cannot be extended",
-            (int)base->name.length,(const char *)base->name.bytes)!=XR_DIAG_OK)
-            return source_fail(ctx,symbol->node,XR_XIR_BUDGET,"class name size exhausted");
-        return source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,message);
+static bool source_class_parent_open(SourceContext *ctx, SourceName *symbol, uint32_t parent) {
+    const XrXirNominalDeclaration *base = &ctx->nominals.declarations[parent];
+    if (base->kind != XR_XIR_NOMINAL_CLASS)
+        return source_fail(ctx, symbol->node, XR_XIR_BAD_TYPE, "E0350: a class can only extend another class");
+    const SourceName *owner = ctx->nominal_sources[parent];
+    if (!owner || owner->module >= (uint32_t)ctx->graph->spec_count)
+        return source_fail(ctx, symbol->node, XR_XIR_BAD_STRUCTURE, "the parent class has no declaring module");
+    if (!xr_hir_class_can_extend(owner->module == symbol->module, (base->flags & XR_XIR_NOMINAL_OPEN) != 0)) {
+        const XrModuleSpec *module = &ctx->graph->specs[owner->module];
+        char text[sizeof(ctx->diagnostic.message)];
+        const char *message = text;
+        int size = (int)base->name.length;
+        const char *name = (const char *)base->name.bytes;
+        bool library = module->authority.kind == XR_MODULE_IDENTITY_STDLIB ||
+                       module->authority.kind == XR_MODULE_IDENTITY_PACKAGE || owner->checked_library;
+        if (library) {
+            if (source_format(ctx, text, sizeof(text),
+                    "E0350: the library does not open class '%.*s' for inheritance. "
+                    "Store a '%.*s' in a field and write your own methods", size, name, size, name) != XR_DIAG_OK)
+                message = "E0350: the library does not open this class for inheritance. "
+                          "Store it in a field and write your own methods";
+        } else {
+            const char *path = module->source_path ? module->source_path : module->logical_path;
+            if (!path) path = module->canonical;
+            if (!path) return source_fail(ctx, symbol->node, XR_XIR_BAD_STRUCTURE, "the parent class has no file");
+            const char *file = path;
+            for (const char *at = path; *at; ++at)
+                if (*at == '/' || *at == '\\') file = at + 1;
+            /* Keep the diagnostic and its remedy even if quoting the parent
+             * twice would exceed the buffer. Never split a UTF-8 name. */
+            if (source_format(ctx, text, sizeof(text),
+                    "E0350: class '%.*s' can only be extended in '%s'. "
+                    "To extend it here, declare it as 'export open class %.*s'", size, name, file, size, name) != XR_DIAG_OK &&
+                source_format(ctx, text, sizeof(text),
+                    "E0350: class '%.*s' can only be extended in '%s'. "
+                    "To extend it here, use 'export open class'", size, name, file) != XR_DIAG_OK &&
+                source_format(ctx, text, sizeof(text),
+                    "E0350: this class can only be extended in '%s'. "
+                    "To extend it here, use 'export open class'", file) != XR_DIAG_OK)
+                message = "E0350: this class can only be extended in its declaring file. "
+                          "To extend it here, use 'export open class'";
+        }
+        const XrHirSyntaxId clause = source_item_signature(ctx, symbol->node)->base;
+        if (clause) {
+            const XrHirTypeSyntax *site = &ctx->tree->view.types[clause - 1];
+            if (site->line && (int)site->line != source_span(ctx, symbol->node).line)
+                return source_fail_position(ctx, symbol->node, (int)site->line, (int)site->column,
+                    XR_XIR_BAD_TYPE, message);
+        }
+        return source_fail(ctx, symbol->node, XR_XIR_BAD_TYPE, message);
     }
-    const char *reason=base->kind!=XR_XIR_NOMINAL_CLASS?"E0350: a class can only extend another class":
-        base->native.native_id?"a class of the runtime cannot be extended":
-        base->parameter_count?"a generic class cannot be extended yet":
-        base->flags&XR_XIR_NOMINAL_SENDABLE?"a Sendable class cannot be extended yet":NULL;
-    return !reason || source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,reason);
+    const char *reason = base->native.native_id ? "a class of the runtime cannot be extended" :
+        xr_hir_class_open_refusal(base->parameter_count != 0, (base->flags & XR_XIR_NOMINAL_SENDABLE) != 0, false);
+    return !reason || source_fail(ctx, symbol->node, XR_XIR_BAD_TYPE, reason);
 }
 static SourceTypeScope source_class_scope(const SourceName *symbol,const SourceClassDeclForm *syntax) {
     return (SourceTypeScope){true,symbol->node,syntax->type_params,(uint32_t)syntax->type_param_count,
@@ -78,8 +119,7 @@ static SourceName *source_class_parent(SourceContext *ctx,SourceName *symbol,Sou
         snprintf(message,sizeof(message),"E0351: there is no class with this name here to extend: `%.80s`",syntax->super_name);
         source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,message);return NULL;
     }
-    const XrXirNominalDeclaration *base=&ctx->nominals.declarations[parent->index];
-    return source_class_parent_open(ctx,symbol,base)?parent:NULL;
+    return source_class_parent_open(ctx,symbol,parent->index)?parent:NULL;
 }
 /* The name may be private to a class that this one never shows, so say whose it is. */
 static bool source_field_hides(SourceContext *ctx,SourceNode *node,uint32_t declaration,uint32_t prior,const char *name) {
@@ -97,7 +137,7 @@ static bool source_field_build_rows(SourceContext *ctx,SourceFieldBuild *build) 
         SourceNode *node=syntax->fields[own];uint32_t f=build->prefix+own;
         if(source_item(ctx, node) != XR_HIR_DEF_FIELD)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"field declaration is missing");
         SourceFieldDeclForm field = source_field_decl_form(ctx, node);
-        if(!field.field_type || field.is_static || field.is_final || field.is_flexible || field.is_weak)
+        if(!field.field_type || field.is_static || field.is_flexible || field.is_weak)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this form of field declaration is not supported");
         if(!source_stored_type(ctx,field.field_type,&build->types[f]) || build->types[f]==XR_XIR_UNIT)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a field cannot have this type");

@@ -832,7 +832,7 @@ static void owner_calls(void) {
  * The deepest callee reads through the owner that the first call lent. */
 static void owner_call_kinds(void) {
     XrRbcProgram *program = callable(
-        "final class Counter {\n"
+        "class Counter {\n"
         "    count:i64\n"
         "    init() { this.count=0 }\n"
         "    add(i:i64)->i64 {\n"
@@ -1796,7 +1796,7 @@ static void local_array_updates(void) {
  * keeps the generic word. */
 static void inline_array_push_generic(void) {
     XrRbcProgram *program = callable(
-        "final class Box {\n"
+        "class Box {\n"
         "    private v: i64\n"
         "    init(v: i64) { this.v = v }\n"
         "    value() -> i64 { return this.v }\n"

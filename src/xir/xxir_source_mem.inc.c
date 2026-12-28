@@ -23,7 +23,7 @@ static bool source_mem_buffer(SourceContext *ctx,uint32_t ordinal) {
     SourceName *owner=ctx->nominal_sources[ordinal];
     const XrXirNominalDeclaration *decl=&ctx->nominals.declarations[ordinal];
     return source_mem_module(ctx,owner->module) && decl->kind==XR_XIR_NOMINAL_CLASS &&
-        decl->flags==XR_XIR_NOMINAL_FINAL && decl->exported && !decl->native.native_id &&
+        decl->flags==0 && decl->exported && !decl->native.native_id &&
         !decl->parameter_count && decl->field_count==1 && decl->fields &&
         decl->fields[0].type==XR_XIR_BUFFER_STORAGE && (decl->fields[0].flags&XR_XIR_FIELD_PRIVATE) &&
         source_text_same(ctx,NULL,owner->name,"Buffer");

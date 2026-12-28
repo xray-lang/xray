@@ -1,0 +1,2 @@
+import { Base } from "./_token_owner"
+export open class Child extends Base {}

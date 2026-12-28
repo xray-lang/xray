@@ -791,7 +791,7 @@ static void source_member_runs(const SourceContext *ctx, const SourceNode *node,
 static SourceClassDeclForm source_class_decl_form(const SourceContext *ctx, const SourceNode *node) {
     const XrHirSignature *signature = source_item_signature(ctx, node);
     const uint32_t flags = source_definition(ctx, node)->flags;
-    SourceClassDeclForm form = {.name = source_definition_name(ctx, node), .explicit_final = flags & XR_HIR_DEF_FINAL,
+    SourceClassDeclForm form = {.name = source_definition_name(ctx, node), .is_open = flags & XR_HIR_DEF_OPEN,
         .is_packed = flags & XR_HIR_DEF_PACKED, .explicit_align = signature->alignment,
         .attributes = source_attributes(ctx, signature), .attr_count = (int)signature->attribute_count};
     if (signature->base) {
@@ -826,7 +826,7 @@ static SourceFieldDeclForm source_field_decl_form(const SourceContext *ctx, cons
     return (SourceFieldDeclForm){.name = source_tree_text(ctx, field->name),
         .field_type = source_written_type(ctx, field->type), .is_private = flags & XR_HIR_DEF_PRIVATE,
         .is_protected = flags & XR_HIR_DEF_PROTECTED, .is_static = flags & XR_HIR_DEF_STATIC,
-        .is_final = flags & XR_HIR_DEF_FINAL, .is_const = !(flags & XR_HIR_DEF_MUTABLE),
+        .is_const = !(flags & XR_HIR_DEF_MUTABLE),
         .is_flexible = flags & XR_HIR_DEF_FLEXIBLE, .is_weak = flags & XR_HIR_DEF_WEAK,
         .initializer = source_only(ctx, node)};
 }

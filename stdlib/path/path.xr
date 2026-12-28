@@ -16,7 +16,7 @@ const _windows: bool=__isWindows()
 export fn separator() -> string { return _windows ? "\\" : "/" }
 export fn isSeparator(c: rune) -> bool { return c == '/' || (_windows && c == '\\') }
 
-export final class Path implements Sendable, Hashable {
+export class Path implements Sendable, Hashable {
     private const _raw: string
 
     init(raw: string) { this._raw = raw }

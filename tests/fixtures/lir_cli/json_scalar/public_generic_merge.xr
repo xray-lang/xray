@@ -3,7 +3,7 @@ import {compose, recompose, forwarded} from "./generic_merge_reader"
 struct Item { label: string; rank: i64? }
 
 @derive(JSON)
-final class Parcel {
+class Parcel {
     title: string
     private secret: string
     init(title: string, secret: string) {

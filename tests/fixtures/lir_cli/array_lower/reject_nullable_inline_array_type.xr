@@ -1,6 +1,6 @@
 import path
 
-final class Other {
+class Other {
     const name: string
     init(name: string) { this.name = name }
 }

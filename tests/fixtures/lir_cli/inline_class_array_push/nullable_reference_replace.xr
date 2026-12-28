@@ -1,8 +1,8 @@
-final class Item {
+class Item {
     value: i64
     init(value: i64) { this.value = value }
 }
-final class Holder {
+class Holder {
     private item: Item?
     init(item: Item?) { this.item = item }
     replace(value: Item?) {

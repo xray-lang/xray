@@ -1,4 +1,4 @@
-final class Tail {
+class Tail {
     bytes: Array<u8>
     init() { this.bytes = Array<u8>([1, 2, 3]) }
     invalid() { this.bytes.repeatFrom(4, 1) }

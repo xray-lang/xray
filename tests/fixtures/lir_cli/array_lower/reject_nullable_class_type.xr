@@ -1,9 +1,9 @@
-final class Payload {
+class Payload {
     private const value: i64
     init(value: i64) { this.value = value }
 }
 
-final class Other {
+class Other {
     private const value: i64
     init(value: i64) { this.value = value }
 }

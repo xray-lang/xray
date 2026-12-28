@@ -18,7 +18,7 @@ fn exchange(a: Box, b: Box) { time.sleep(1); a.n = b.n; time.sleep(1); b.n = 0 }
 fn joined(a: Box, b: Box) -> string { time.sleep(1); return a.name + b.name }
 fn temporary(a: Box) -> i64 { exchange(Box(1, "t"), a); return a.n }
 
-final class Token implements Sendable {
+class Token implements Sendable {
     const id: i64
     const name: string
     init(id: i64, name: string) { this.id = id; this.name = name }

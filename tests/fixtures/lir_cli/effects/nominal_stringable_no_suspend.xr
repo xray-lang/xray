@@ -1,6 +1,6 @@
 import time
 
-final class Token implements Stringable {
+class Token implements Stringable {
     init() {}
     toString() -> string {
         time.sleep(1)

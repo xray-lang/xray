@@ -1,4 +1,4 @@
-final class Local { value: i64 init(value: i64) { this.value = value } }
+class Local { value: i64 init(value: i64) { this.value = value } }
 enum UnsafeFailure { Empty, Unsafe { hidden: Local } }
 
 fn divide(n: i64) -> i64 { return 1 / n }

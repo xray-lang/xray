@@ -257,13 +257,14 @@ enum {
     XR_HIR_DEF_STATIC = 1u << 4,
     XR_HIR_DEF_PRIVATE = 1u << 5,
     XR_HIR_DEF_PROTECTED = 1u << 6,
-    XR_HIR_DEF_FINAL = 1u << 7,
+    XR_HIR_DEF_OPEN = 1u << 7,
     XR_HIR_DEF_WEAK = 1u << 8,
     XR_HIR_DEF_FLEXIBLE = 1u << 9,
     XR_HIR_DEF_PACKED = 1u << 10,
     XR_HIR_DEF_OVERRIDE = 1u << 11,
     XR_HIR_DEF_GETTER = 1u << 12,
     XR_HIR_DEF_SETTER = 1u << 13,
+    XR_HIR_DEF_HAS_CHILD = 1u << 14, /* CLASS: a resolved base of another class */
     XR_HIR_DEF_GENERATOR = 1u << 15,
     XR_HIR_DEF_EXTERN = 1u << 16,
     XR_HIR_DEF_UNSAFE = 1u << 17,
@@ -314,6 +315,24 @@ typedef struct XrHirDefinition {
     XrHirTypeId value;  /* what a value holds; zero while unknown */
     XrHirId whole;      /* BINDING of a loop, a pattern or a parameter written as one: what it names a part of */
 } XrHirDefinition;
+
+/* An open class promises possible overrides even in a program with no child. */
+static inline bool xr_hir_class_overridable(const XrHirDefinition *owner) {
+    return owner->kind == XR_HIR_DEF_CLASS && (owner->flags & (XR_HIR_DEF_OPEN | XR_HIR_DEF_HAS_CHILD));
+}
+
+/* A public name gives permission to use the class. Only an explicit
+ * inheritance promise also admits subclasses outside its declaring file. */
+static inline bool xr_hir_class_can_extend(bool same_file, bool is_open) {
+    return same_file || is_open;
+}
+
+static inline const char *xr_hir_class_open_refusal(bool generic, bool sendable, bool private_init) {
+    if (generic) return "a generic class cannot be extended yet";
+    if (sendable) return "a Sendable class cannot be extended yet";
+    if (private_init) return "a class with a private constructor cannot be extended";
+    return NULL;
+}
 
 typedef struct XrHirAttribute {
     uint32_t kind, timeout, derive, panic_code, native; /* AttributeKind and its fields */

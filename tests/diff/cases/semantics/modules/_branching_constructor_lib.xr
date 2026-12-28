@@ -10,7 +10,7 @@ export class Reading {
     }
 }
 
-export class Clamped extends Reading {
+export open class Clamped extends Reading {
     clipped: bool
     history: Array<i64>
     init(value: i64, limit: i64) {

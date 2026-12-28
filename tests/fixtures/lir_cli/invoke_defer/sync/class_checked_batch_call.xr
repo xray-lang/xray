@@ -5,7 +5,7 @@ class Lock {
     release() { this._held.store(false, Ordering.Release) }
 }
 
-final class Batch {
+class Batch {
     private const _lock: Lock
     private _sum: i64
     private _count: i64

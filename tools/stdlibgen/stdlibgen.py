@@ -556,7 +556,7 @@ def validate_source_provider_bridges(
             raise SystemExit(f"{provider.symbol}: source provider wrapper requires {path}")
         text = path.read_text(encoding="utf-8")
         class_re = re.compile(
-            rf"^\s*export\s+final\s+class\s+{re.escape(provider.source_wrapper)}"
+            rf"^\s*export\s+class\s+{re.escape(provider.source_wrapper)}"
             r"(?:\s+implements\s+[A-Za-z_][A-Za-z0-9_]*"
             r"(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)?\s*\{",
             re.MULTILINE,
@@ -564,7 +564,7 @@ def validate_source_provider_bridges(
         matches = list(class_re.finditer(text))
         if len(matches) != 1:
             raise SystemExit(
-                f"{provider.symbol}: expected exactly one exported final source class "
+                f"{provider.symbol}: expected exactly one exported source class without an open modifier "
                 f"{provider.module}.{provider.source_wrapper}, found {len(matches)}"
             )
         match = matches[0]

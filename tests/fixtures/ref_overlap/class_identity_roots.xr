@@ -4,7 +4,7 @@ fn inner(left: ref i64, right: ref i64) -> i64 {
     right += 1
     return left + right
 }
-final class Holder {
+class Holder {
     left: i64
     right: i64
     init() { this.left = 40; this.right = 90 }

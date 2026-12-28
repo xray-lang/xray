@@ -1,11 +1,11 @@
 // A binding that a function uses stands in a place of the module, which is laid
 // out as the union's first Class member. A sibling member is rejected at compile
 // time instead of failing at startup.
-final class Conn {
+class Conn {
     fd: i64
     init(fd: i64) { this.fd = fd }
 }
-final class Listener {
+class Listener {
     fd: i64
     init(fd: i64) { this.fd = fd }
 }

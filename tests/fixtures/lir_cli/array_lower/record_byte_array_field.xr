@@ -1,4 +1,4 @@
-final class DatagramSender {
+class DatagramSender {
     host: string
 
     init(host: string) { this.host = host }

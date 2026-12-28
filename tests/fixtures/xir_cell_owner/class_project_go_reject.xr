@@ -1,5 +1,5 @@
 fn worker(value: ref i64) -> i64 { value += 1; return value; }
-final class Holder {
+class Holder {
     value: i64
     init() { this.value = 40; }
 }

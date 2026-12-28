@@ -12,7 +12,7 @@
  */
 static bool class_extensible_header(XrXirNominalIdentity base) {
     return base.kind == XR_XIR_NOMINAL_CLASS && !base.arity && !base.native.native_id &&
-        !(base.flags & (XR_XIR_NOMINAL_FINAL | XR_XIR_NOMINAL_SENDABLE));
+        !(base.flags & XR_XIR_NOMINAL_SENDABLE);
 }
 
 /* A derived class repeats the fields of its base class before its own, so a
@@ -49,22 +49,22 @@ XR_FUNC bool xr_xir_field_visible(const XrXirNominalTable *table, uint32_t decla
         xr_xir_member_visible(table, xr_xir_field_declarer(table, declaration, field) + 1, access, caller);
 }
 
-XR_FUNC XrXirStatus xir_compile_class_declaration_extensible(const XrXirNominalTable *table,
-    uint32_t declaration, bool *output, XrCompileRequestControl *control) {
-    if (!table || (!table->declarations && !table->identities) ||
-        declaration >= table->count || !output) return XR_XIR_BAD_STRUCTURE;
-    XrXirStatus status = xir_receive_poll(control);
-    if (status != XR_XIR_OK) return status;
-    *output = class_extensible_header(nominal_identity_header(table, declaration));
-    return XR_XIR_OK;
-}
-
 static XrXirStatus class_hierarchy_prefix(const XrXirNominalTable *table,
     uint32_t child,uint32_t parent,XrCompileRequestControl *control,uint32_t *steps) {
     XrXirNominalIdentity derived=nominal_identity_header(table,child);
     XrXirNominalIdentity base=nominal_identity_header(table,parent);
     if (derived.kind!=XR_XIR_NOMINAL_CLASS || derived.arity || derived.native.native_id ||
         !class_extensible_header(base) || derived.field_count<base.field_count) return XR_XIR_BAD_TYPE;
+    if (!(base.flags & XR_XIR_NOMINAL_OPEN)) {
+        if (!base.module.bytes || !derived.module.bytes || !base.module.length)
+            return XR_XIR_BAD_STRUCTURE;
+        if (base.module.length != derived.module.length) return XR_XIR_BAD_TYPE;
+        int order = 0;
+        XrXirStatus status = xir_receive_compare(control, base.module.bytes, derived.module.bytes,
+            base.module.length, &order);
+        if (status != XR_XIR_OK) return status;
+        if (order) return XR_XIR_BAD_TYPE;
+    }
     for(uint32_t f=0;f<base.field_count;++f) {
         XrXirStatus status=xir_receive_step(control,steps);if(status!=XR_XIR_OK)return status;
         XrXirNominalFieldIdentity a=nominal_identity_field(table,child,f);
@@ -111,6 +111,8 @@ XR_FUNC XrXirStatus xir_compile_class_hierarchy_verify(const XrXirCompileContext
     for(uint32_t d=0;d<table->count;++d) {
         status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
         XrXirNominalIdentity child=nominal_identity_header(table,d);
+        if (child.kind == XR_XIR_NOMINAL_CLASS && (child.flags & XR_XIR_NOMINAL_OPEN) &&
+            (!child.exported || !class_extensible_header(child))) return XR_XIR_BAD_TYPE;
         if(!child.parent)continue;
         if(child.parent>table->count || child.parent==d+1)return XR_XIR_BAD_STRUCTURE;
         status=class_hierarchy_prefix(table,d,child.parent-1,control,&steps);

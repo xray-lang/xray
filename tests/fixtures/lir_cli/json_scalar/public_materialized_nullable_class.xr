@@ -2,7 +2,7 @@ import {findDocument} from "./nullable_nominal_invoke_provider"
 import {constructed, defaulted} from "./counters"
 
 @derive(JSON)
-final class Parcel {
+class Parcel {
     label: string
     sequence: i64
 

@@ -1,7 +1,7 @@
-final class Service {
+class Service {
     static value() -> i64 { return 7 }
 }
-final class Item {
+class Item {
     n: i64
     init(n: i64) { this.n = n }
     value() -> i64 { return this.n }

@@ -1,4 +1,4 @@
-export final class Counter {
+export class Counter {
  private value:i64
  const label:string
  init(value:i64,label:string){this.value=value;this.label=label}

@@ -1,4 +1,4 @@
-final class LocalPayload { value: i64 init(value: i64) { this.value = value } }
+class LocalPayload { value: i64 init(value: i64) { this.value = value } }
 enum UnsafeError { Bad { hidden: LocalPayload } }
 enum B { Bad { text: string } }
 fn failB() throws(B) -> i64 { throw B.Bad { text: "panic é\0界" } }

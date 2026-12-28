@@ -1,7 +1,7 @@
 // Every way to let go of a generator releases what its frame holds, once.
 import runtime
 
-final class C {
+class C {
     n: i64
     init(n: i64) { this.n = n }
 }

@@ -17,7 +17,7 @@ struct Rule {
     seen: Array<Ordering>
 }
 
-final class Holder {
+class Holder {
     rule: Rule
     last: Ordering? = null
     init() { this.rule = Rule{order: Ordering.Relaxed, seen: []} }

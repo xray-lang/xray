@@ -1,4 +1,4 @@
-final class Snapshot<T: Sendable & Copyable> implements Sendable {
+class Snapshot<T: Sendable & Copyable> implements Sendable {
     private const _value: T
 
     init(value: move T) { this._value = move value }

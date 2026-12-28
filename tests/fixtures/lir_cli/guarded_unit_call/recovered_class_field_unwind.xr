@@ -1,4 +1,4 @@
-final class Gate {
+class Gate {
     private const held: Atomic<bool>
 
     init(held: Atomic<bool>) { this.held = held }

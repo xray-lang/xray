@@ -1,4 +1,4 @@
-export class Base {
+export open class Base {
     init() {}
     show() -> string { return "base" }
 }

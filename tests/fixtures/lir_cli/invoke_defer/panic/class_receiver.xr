@@ -4,7 +4,7 @@ fn interrupt() throws(Refusal) -> i64 {
     throw Refusal.Failed { code: 29 }
 }
 
-final class Gate {
+class Gate {
     private _busy: Atomic<bool>
     init() { this._busy = Atomic<bool>(false) }
 

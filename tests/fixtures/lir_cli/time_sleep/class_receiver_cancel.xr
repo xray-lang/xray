@@ -1,6 +1,6 @@
 import time
 
-final class Gate {
+class Gate {
     private const _busy: Atomic<bool>
     init(busy: Atomic<bool>) { this._busy = busy }
 

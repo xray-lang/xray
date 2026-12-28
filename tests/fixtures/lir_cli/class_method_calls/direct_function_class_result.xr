@@ -1,10 +1,10 @@
 import time
 import runtime
-final class Options {
+class Options {
     code: i64
     init(code: i64) { this.code = code }
 }
-final class Reply {
+class Reply {
     name: string
     code: i64
     init(name: string, code: i64) { this.name = name; this.code = code }

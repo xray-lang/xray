@@ -1,6 +1,6 @@
 import time
 // A suspended reader and writer each owns an entry flag that its defer releases.
-final class Gate implements Sendable {
+class Gate implements Sendable {
     private const _entry: Atomic<bool>
     private const _state: Atomic<i64>
 

@@ -1,0 +1,2 @@
+--> 4:7 E0350
+class 'Square' can only be extended in 'shape.xr'. To extend it here, declare it as 'export open class Square'

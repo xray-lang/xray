@@ -260,7 +260,7 @@ const _SEQUENCE_MAX = 36028797018963967 // 2^55 - 1
 
 enum _Arrival { First, Farther, Repeated }
 
-final class _OriginWindow {
+class _OriginWindow {
     origin: Array<u8>
     usedAt: i64
     // The latest message of each residue: its sequence number times 256, plus
@@ -277,7 +277,7 @@ final class _OriginWindow {
 // Which published messages this node has already taken. Nodes forward to all
 // their peers, so the same message arrives once for every path between two
 // nodes, and comes back to the node that sent it.
-final class _MessageLedger {
+class _MessageLedger {
     windows: Array<_OriginWindow>
     clock: i64
 
@@ -333,7 +333,7 @@ final class _MessageLedger {
 // directions share the same NetConn exactly as net.copyBidirectional does;
 // shutdown wakes both directions and the coordinator performs the sole close
 // after its structured children finish.
-final class _PeerEndpoint {
+class _PeerEndpoint {
     runtimeToken: i64
     generation: i64
     conn: NetConn
@@ -1970,7 +1970,7 @@ fn _phiValue(samples: i64, mean: f64, variance: f64,
     return -math.log10(later)
 }
 
-export final class PhiDetector {
+export class PhiDetector {
     intervals: Array<f64>
     sampleCount: i64
     writeIndex: i64

@@ -1,4 +1,4 @@
-final class Snapshot {
+class Snapshot {
     private const saved: JSON.Value
 
     init(value: JSON.Value) {

@@ -1,0 +1,10 @@
+fn open() -> i64 { return 7 }
+var final = open()
+class Local {
+    final: i64 = 3
+    open() -> i64 { return this.final }
+}
+export class Middle extends Local {}
+export open class Top extends Middle {}
+class Leaf extends Top {}
+print(final, Leaf().open())

@@ -161,7 +161,7 @@ static void contains_function_authority(void) {
 static void contains_class_authority(void) {
     XrXirNominalFieldIdentity field = {{"value", 5}, XR_XIR_FIELD_MUTABLE};
     XrXirNominalIdentity identity = {.module = {"contains", 8}, .name = {"Node", 4},
-        .fields = &field, .field_count = 1, .kind = XR_XIR_NOMINAL_CLASS, .flags = XR_XIR_NOMINAL_FINAL};
+        .fields = &field, .field_count = 1, .kind = XR_XIR_NOMINAL_CLASS, .flags = 0};
     XrXirNominalTable table = {NULL, 1, &identity}; XrXirType field_type = XR_XIR_I64;
     XrXirTypeNode nodes[] = {
         {.kind = XR_XIR_TYPE_NOMINAL, .nominal = {.fields = &field_type, .field_count = 1}},

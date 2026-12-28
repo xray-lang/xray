@@ -7,7 +7,7 @@ fn show(tag: string, rx: Receiver<i64>) {
     }
 }
 
-final class P {
+class P {
     tx: Sender<i64>
     init(tx: Sender<i64>) { this.tx = tx }
 }

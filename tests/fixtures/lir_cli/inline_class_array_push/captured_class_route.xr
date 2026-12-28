@@ -1,4 +1,4 @@
-final class Offset implements Sendable {
+class Offset implements Sendable {
     const amount: i64
     init(amount: i64) { this.amount = amount }
 }

@@ -2,7 +2,7 @@
 // Uses a named recursive class for child links.
 import os
 
-final class Tree {
+class Tree {
     left: Tree?
     right: Tree?
 

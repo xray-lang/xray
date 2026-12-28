@@ -16,7 +16,7 @@
 // none is allocated and boxed. The call site has to spell the receiver the way
 // the emitter actually built it, not the way the plan names its storage.
 
-final class Counter {
+class Counter {
     n: i64
 
     init(n: i64) {
@@ -44,7 +44,7 @@ final class Counter {
     }
 }
 
-final class Boxed {
+class Boxed {
     m: i64 = 4
 
     value() -> i64 {

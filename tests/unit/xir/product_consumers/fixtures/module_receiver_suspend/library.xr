@@ -1,4 +1,4 @@
-export final class Worker {
+export class Worker {
   value: i64
   init(value: i64) { this.value = value }
   child(add: i64) -> i64 {

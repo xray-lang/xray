@@ -29,7 +29,7 @@ fn roundtrip(n: i64) -> i64 {
     return describe(choose(n))
 }
 
-final class Painter {
+class Painter {
     favourite() -> Color {
         return Color.Green
     }

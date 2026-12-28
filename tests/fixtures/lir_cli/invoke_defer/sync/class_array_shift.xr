@@ -6,7 +6,7 @@ class Lock {
     held() -> bool { return this._held.load(Ordering.Acquire) }
 }
 
-final class Queue {
+class Queue {
     private const _lock: Lock
     private _items: Array<i64>
     init() {

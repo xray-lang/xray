@@ -1,9 +1,9 @@
-final class Reading {
+class Reading {
     private count: i64
     init(count: i64) { this.count = count }
 }
 
-final class OtherReading {
+class OtherReading {
     private count: i64
     init(count: i64) { this.count = count }
 }

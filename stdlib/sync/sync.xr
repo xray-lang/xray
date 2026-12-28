@@ -386,7 +386,7 @@ export class RwLock<T: Sendable> {
 }
 
 // Once — run a body exactly once across repeated calls, even under contention.
-export final class Once implements Sendable {
+export class Once implements Sendable {
     private const _busy: Semaphore
     private const _done: Atomic<bool>
 

@@ -1,0 +1,2 @@
+enum ErrorType { Failed }
+export open class Base { init() throws(ErrorType) { throw ErrorType.Failed } }

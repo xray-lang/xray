@@ -1,0 +1,2 @@
+export open class Base<T> { item: T
+init(t: T) { this.item = t } }

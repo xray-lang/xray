@@ -1,6 +1,6 @@
 var selectors: i64 = 0;
 var bodyCalls: i64 = 0;
-final class Holder {
+class Holder {
     values: Array<i64>
     init(values: Array<i64>) { this.values = copy values; }
 }

@@ -379,7 +379,7 @@ bool xr_parser_check_move_type(Parser *parser) {
     lookahead.collect_trivia = false;
     const Token next = xr_scanner_scan(&lookahead);
     if (!xr_parser_healthy(parser) || next.line != parser->current.line) return false;
-    return next.type == TK_STRUCT || next.type == TK_ENUM || next.type == TK_CLASS || next.type == TK_FINAL ||
+    return next.type == TK_STRUCT || next.type == TK_ENUM || next.type == TK_CLASS ||
            next.type == TK_INTERFACE || next.type == TK_UNION || next.type == TK_PACKED;
 }
 

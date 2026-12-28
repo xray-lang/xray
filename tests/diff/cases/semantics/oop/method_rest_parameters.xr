@@ -17,7 +17,7 @@ fn total(...values: i64) -> i64 {
     return sum
 }
 
-final class Counter {
+class Counter {
     base: i64
 
     init(base: i64) {

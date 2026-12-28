@@ -2,7 +2,7 @@ var count: i64 = 0;
 fn inner(left: ref i64, right: ref i64) -> i64 {
     count += 1; left += 1; right += 1; return left;
 }
-final class Holder {
+class Holder {
     left: i64
     right: i64
     init() { this.left = 40; this.right = 90; }

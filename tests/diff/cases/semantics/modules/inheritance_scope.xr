@@ -1,0 +1,9 @@
+import { Shape, Square } from "./_scope_shapes"
+
+class Strip extends Shape {
+    override label() -> string { return "strip" }
+    override area() -> f64 { return 2.5 }
+}
+
+const all: Array<Shape> = [Shape(), Square(3.0), Strip()]
+for (s in all) { print(s.describe()) }

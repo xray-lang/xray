@@ -1,6 +1,6 @@
 import time
 
-final class Result {
+class Result {
     private const _starting: Atomic<bool>
     init(starting: Atomic<bool>) { this._starting = starting }
 

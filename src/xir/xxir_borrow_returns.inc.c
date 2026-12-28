@@ -38,7 +38,7 @@ static bool borrow_return_owner(const XrXirModule *m,uint32_t f,uint32_t *nomina
     uint32_t fields=decl?decl->field_count:identity->field_count;
     const XrXirNominalNativeRecord *native=decl?&decl->native:&identity->native;
     if ((decl?decl->kind:identity->kind)!=XR_XIR_NOMINAL_CLASS ||
-        (decl?decl->flags:identity->flags)!=XR_XIR_NOMINAL_FINAL || !(decl?decl->exported:identity->exported) ||
+        (decl?decl->flags:identity->flags)!=0 || !(decl?decl->exported:identity->exported) ||
         (decl?decl->parameter_count:identity->arity) || native->native_id || fields!=1 ||
         (decl?!decl->fields:!identity->fields) ||
         (decl && decl->fields[0].type!=XR_XIR_BUFFER_STORAGE) ||

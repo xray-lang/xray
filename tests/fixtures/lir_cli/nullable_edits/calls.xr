@@ -2,7 +2,7 @@
 enum Stop { Now }
 struct Row { ids: Array<i64>?
     count: i64 }
-final class Box { ids: Array<i64>?
+class Box { ids: Array<i64>?
     init() { this.ids = [1] } }
 
 fn work(target: ref Array<i64>, fail: bool) throws(Stop) {

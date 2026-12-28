@@ -75,7 +75,7 @@ def main():
         # fields per instance. The inherited Record has no implicit zero value.
         parent = work / "owner.xr"
         parent.write_bytes(b'export class Record{value:i64=42}\n'
-                           b'export class Base{const rec:Record\n'
+                           b'export open class Base{const rec:Record\n'
                            b' init(){print("begin");this.rec=Record()}}\n')
         chain = work / "chain.xr"
         chain.write_bytes(b'import {Base,Record} from "./owner"\n'
@@ -88,7 +88,7 @@ def main():
         exercise(chain, b"begin\nstep\nend\n42 3 7\nbegin\nstep\n42 3\n")
 
         parent.write_bytes(b'fn mark()->i64{print("parent");return 41}\n'
-                           b'export class Base{const n:i64=mark()}\n')
+                           b'export open class Base{const n:i64=mark()}\n')
         child = work / "child.xr"
         child.write_bytes(b'import {Base} from "./owner"\n'
                           b'class Mid extends Base{value:i64}\nclass Leaf extends Mid{init(){super()}}\n'
@@ -101,7 +101,7 @@ def main():
         exercise(empty, b"empty\n")
 
         refusals = {
-            "final_base": (b'final class Base{}', b"class 'Base' is final and cannot be extended"),
+            "final_base": (b'final class Base{}', b"E0211: remove 'final'"),
             "throwing": (b'enum Failure{Bad}\nclass Base{init() throws(Failure){throw Failure.Bad}}',
                          b'a constructor that declares errors cannot be inherited yet'),
             "private": (b'class Base{private init(){}}', b'E0377: the constructor of the base class is not public'),

@@ -651,7 +651,7 @@ static void borrowed_bindings_stay_held(void) {
  * its read and its write can change it. */
 static void text_updates_in_place(void) {
     Text printed = held_program(
-        "final class H { s: string; init() { this.s = \"\" } }\n"
+        "class H { s: string; init() { this.s = \"\" } }\n"
         "fn next(i: i64) -> string { return i.toString() }\n"
         "fn change(h: H) -> string { h.s = \"x\"; return \"y\" }\n"
         "fn formal(s: ref string, i: i64) { s += next(i) }\n"

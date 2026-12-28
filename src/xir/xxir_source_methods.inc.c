@@ -102,7 +102,17 @@ static bool source_class_virtual_method(SourceContext *ctx,SourceName *method) {
     const XrXirNominalDeclaration *owner=&ctx->nominals.declarations[identity->nominal_owner-1];
     if(owner->kind!=XR_XIR_NOMINAL_CLASS || owner->native.native_id || owner->parameter_count ||
         ctx->generics[method->index].parameter_count)return false;
-    return owner->parent || !(owner->flags&(XR_XIR_NOMINAL_FINAL|XR_XIR_NOMINAL_SENDABLE));
+    SourceName *symbol = ctx->nominal_sources[identity->nominal_owner - 1];
+    if (symbol->node)
+        return xr_hir_class_overridable(source_definition(ctx, symbol->node));
+    /* The outline of a checked module has the same declaration facts
+     * as a source class, even when there is no body for its declaration. */
+    if (!symbol->checked_library || symbol->module >= ctx->tree->view.module_count) return false;
+    XrHirDefId declared = xr_hir_tree_find(ctx->tree->tree, ctx->tree->view.modules[symbol->module].definition,
+        symbol->name, owner->name.length);
+    if (!declared) return source_fail(ctx, method->node, XR_XIR_BAD_STRUCTURE,
+        "the checked class has no declaration in its module");
+    return xr_hir_class_overridable(&ctx->tree->view.definitions[declared - 1]);
 }
 /* The method of the nearest ancestor class that a method replaces. */
 static SourceName *source_overridden_method(SourceContext *ctx, uint32_t function) {

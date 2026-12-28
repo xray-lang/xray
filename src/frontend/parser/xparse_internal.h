@@ -296,6 +296,7 @@ XR_FUNC void xr_parse_borrow_origin_set(Parser *parser, XrBorrowOriginSyntaxStat
 /* ========== OOP Parsing ========== */
 
 XR_FUNC AstNode *xr_parse_class_declaration(Parser *parser);
+XR_FUNC bool xr_parser_check_class_modifier(Parser *parser);
 #define XR_PARSER_NO_OPERATOR_MEMBERS \
     "a type cannot define operators; write a method with a name instead"
 XR_FUNC AstNode *xr_parse_struct_declaration(Parser *parser);

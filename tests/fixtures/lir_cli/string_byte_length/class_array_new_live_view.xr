@@ -1,4 +1,4 @@
-final class Token {
+class Token {
     value: i64
     init(v: i64) { this.value = v }
 }

@@ -59,7 +59,7 @@ fn maps() -> i64 {
     put(ref m, "a", 5)
     return m["a"]! * 100 + c["a"]! * 10 + len(m)
 }
-final class Box {
+class Box {
     n: i64
     init() { this.n = 3 }
     fill(a: ref Array<i64>, s: ref string) -> i64 { a.push(this.n); s += "!"; return len(a) }

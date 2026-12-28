@@ -1,5 +1,5 @@
 fn bump(value: ref i64) -> i64 { value += 2; return value; }
-final class Holder {
+class Holder {
     values: Array<i64>
     init() { this.values = [40, 90]; }
     adjust() -> i64 {

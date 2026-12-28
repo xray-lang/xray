@@ -1,0 +1,14 @@
+class Named {                                  // this file only
+    label() -> string { return "shape" }
+}
+
+export open class Shape extends Named {        // other files may extend it
+    area() -> f64 { return 0.0 }
+    describe() -> string { return "${this.label()} ${this.area()}" }
+}
+
+export class Square extends Shape {            // other files may use it, not extend it
+    side: f64
+    init(side: f64) { super(); this.side = side }
+    override area() -> f64 { return this.side * this.side }
+}

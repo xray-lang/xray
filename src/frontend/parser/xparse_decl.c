@@ -658,6 +658,44 @@ bool xr_parser_validate_enum_method_attr(Parser *parser, XrAttribute *attr) {
     return xr_parser_validate_member_attr(parser, attr);
 }
 
+/* Only a class header gives these names special meaning. Calls, assignments
+ * and declarations with either name remain ordinary uses. */
+XR_FUNC bool xr_parser_check_class_modifier(Parser *parser) {
+    if (!xr_parser_check_name(parser, "open") && !xr_parser_check_name(parser, "final")) return false;
+    Scanner lookahead;
+    if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner,
+                               sizeof(lookahead)) != XR_COMPILE_RESOURCE_OK) return false;
+    lookahead.collect_trivia = false;
+    Token next = xr_scanner_scan(&lookahead);
+    return xr_parser_healthy(parser) && (next.type == TK_CLASS || next.type == TK_EXPORT);
+}
+
+static AstNode *parse_class_header(Parser *parser, bool exported) {
+    bool is_open = false;
+    if (!xr_parser_check(parser, TK_CLASS)) {
+        Token modifier = parser->current;
+        is_open = xr_parser_check_name(parser, "open");
+        xr_parser_advance(parser);
+        if (!xr_parser_healthy(parser)) return NULL;
+        const char *message = !is_open ?
+            "remove 'final'. Classes already restrict inheritance to their declaring file by default" :
+            xr_parser_check(parser, TK_EXPORT) ? "write 'export open class' in that order" :
+            !exported ? "classes can already be extended in this file. Use 'export open class' "
+                        "to allow inheritance in other files" : NULL;
+        if (message) {
+            xr_parser_error_coded_note(parser, &modifier, XR_ERR_SYN_CLASS_MODIFIER, message, NULL);
+            if (!xr_parser_healthy(parser)) return NULL;
+            xr_parser_skip_invalid_construct(parser, modifier.line, current_can_start_top_level_after_recovery, false);
+            return NULL;
+        }
+    }
+    xr_parser_advance(parser);
+    if (!xr_parser_healthy(parser)) return NULL;
+    AstNode *cls = xr_parse_class_declaration(parser);
+    if (cls) cls->as.class_decl.is_open = is_open;
+    return cls;
+}
+
 // Parse a declaration carrying one of the seven public attribute spellings.
 static AstNode *xr_parse_attributed_declaration(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
@@ -692,30 +730,11 @@ static AstNode *xr_parse_attributed_declaration(Parser *parser) {
         return NULL;
 
     // Type metadata: @derive and @deprecated.
-    if (xr_parser_check(parser, TK_CLASS) || xr_parser_check(parser, TK_FINAL)) {
+    if (xr_parser_check(parser, TK_CLASS) || xr_parser_check_class_modifier(parser)) {
         if (!validate_attribute_target(parser, attributes, attr_count, XR_ATTR_TARGET_CLASS))
             return NULL;
-        bool explicit_final = xr_parser_match(parser, TK_FINAL);
-        if (!xr_parser_healthy(parser)) return NULL;
-        if (explicit_final) {
-            if (!xr_parser_match(parser, TK_CLASS)) {
-                do {
-                    xr_parser_error_at_current(parser, "expected 'class' after 'final'");
-                    if (!xr_parser_healthy(parser)) return NULL;
-                } while (0);
-                return NULL;
-            }
-        } else {
-            do {
-                xr_parser_advance(parser);
-                if (!xr_parser_healthy(parser)) return NULL;
-            } while (0);  // consume TK_CLASS
-        }
-        AstNode *cls = xr_parse_class_declaration(parser);
-        if (!xr_parser_healthy(parser)) return NULL;
-        if (!cls)
-            return NULL;
-        cls->as.class_decl.explicit_final = explicit_final;
+        AstNode *cls = parse_class_header(parser, is_exported);
+        if (!xr_parser_healthy(parser) || !cls) return NULL;
         cls->as.class_decl.attributes = attributes;
         cls->as.class_decl.attr_count = attr_count;
         validate_decl_derive_contract(parser, derive_flags);
@@ -2244,13 +2263,10 @@ AstNode *xr_parse_declaration(Parser *parser) {
         return NULL;
     }
 
-    if (xr_parser_check_name(parser, "open") || xr_parser_check_name(parser, "virtual")) {
+    if (xr_parser_check_name(parser, "virtual")) {
         int modifier_line = parser->current.line;
-        const char *modifier = xr_parser_check_name(parser, "open") ? "open" : "virtual";
         if (!xr_parser_healthy(parser)) return NULL;
-        char msg[128];
-        xr_parser_format(parser, msg, sizeof(msg), "'%s' was removed; class dispatch strategy is inferred",
-                 modifier);
+        const char *msg = "'virtual' was removed; class dispatch strategy is inferred";
         do {
             xr_parser_error_at_current(parser, msg);
             if (!xr_parser_healthy(parser)) return NULL;
@@ -2267,26 +2283,8 @@ AstNode *xr_parse_declaration(Parser *parser) {
         return NULL;
     }
 
-    // Class declaration (with optional 'final' prefix)
-    if (xr_parser_match(parser, TK_FINAL)) {
-        if (!xr_parser_match(parser, TK_CLASS)) {
-            do {
-                xr_parser_error_at_current(parser,
-                                       "'final' can only be used before 'class' at top level");
-                if (!xr_parser_healthy(parser)) return NULL;
-            } while (0);
-            return NULL;
-        }
-        AstNode *cls = xr_parse_class_declaration(parser);
-        if (!xr_parser_healthy(parser)) return NULL;
-        if (cls)
-            cls->as.class_decl.explicit_final = true;
-        return cls;
-    }
-
-    if (xr_parser_match(parser, TK_CLASS)) {
-        return xr_parse_class_declaration(parser);
-    }
+    if (xr_parser_check(parser, TK_CLASS) || xr_parser_check_class_modifier(parser))
+        return parse_class_header(parser, parser->previous.type == TK_EXPORT);
 
     // Struct declaration
     bool moves = false;

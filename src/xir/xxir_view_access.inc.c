@@ -305,9 +305,9 @@ static bool view_reach_declaration_apart(ViewReach *r, uint32_t declaration, uin
     const XrXirNominalIdentity d = view_reach_nominal(table, declaration);
     if (!view_reach_fields_apart(r, &d, declaration, depth)) return false;
     if (d.kind != XR_XIR_NOMINAL_CLASS) return true;
-    if (r->open_world && d.exported && !(d.flags & XR_XIR_NOMINAL_FINAL)) return false;
-    /* A class value carries every ancestor field and may be any descendant. */
-    if (d.parent && !view_reach_declaration_apart(r, d.parent - 1u, depth + 1)) return false;
+    if (r->open_world && (d.flags & XR_XIR_NOMINAL_OPEN)) return false;
+    /* Inherited fields are already in the prefix. An open descendant can add
+     * fields, while a sibling or an ancestor cannot add fields to this value. */
     for (uint32_t e = 0; e < table->count; ++e) {
         bool descends;
         if (!view_reach_descends(r, e, declaration, &descends) ||

@@ -2,7 +2,7 @@ import time
 
 enum Problem { Missing, Rejected }
 
-final class Receipt {
+class Receipt {
     const number: i64
 
     init(number: i64) { this.number = number }

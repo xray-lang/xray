@@ -30,7 +30,6 @@ order: 021
 | `f32` | §2.3.2 |
 | `f64` | §2.3.2 |
 | `false` | §1.6.4 |
-| `final` | §5.3 |
 | `fn` | §5.2 |
 | `for` | §4.4 |
 | `go` | §10.2 |
@@ -106,7 +105,6 @@ This table is generated from the current lexical declarations. Reservation does 
 | `f32` | §2.3.2 |
 | `f64` | §2.3.2 |
 | `false` | §1.6.4 |
-| `final` | §5.3 |
 | `fn` | §5.2 |
 | `for` | §4.4 |
 | `go` | §10.2 |

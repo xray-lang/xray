@@ -1,4 +1,4 @@
-final class Metadata {
+class Metadata {
     uid: i64?
     init(uid: i64?) { this.uid = uid }
 }

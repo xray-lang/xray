@@ -1,6 +1,6 @@
 import time
 
-final class Marker {
+class Marker {
     base: i64
     init(base: i64) { this.base = base }
 

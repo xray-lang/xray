@@ -1,6 +1,6 @@
 // A path that goes through an object starts at that object, so what holds the object may be read-only.
 enum Bad { No }
-final class Doc {
+class Doc {
     lines: Array<string>
     n: i64
     title: string
@@ -33,7 +33,7 @@ class Desk {
     shelf: Shelf?
     init(shelf: Shelf?) { this.shelf = shelf }
 }
-final class Keep<T: Copyable> {
+class Keep<T: Copyable> {
     value: T
     list: Array<T>
     init(value: move T) { this.value = move value; this.list = [] }

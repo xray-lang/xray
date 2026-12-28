@@ -186,7 +186,7 @@ static bool member_carries_type(const Withdrawal *w, XrHirId type, XrHirId membe
     const XrHirSignature *shape = owner->signature ?
         (const XrHirSignature *)w->tree->tables[XR_HIR_TABLE_SIGNATURES].rows + (owner->signature - 1) : NULL;
     return definition_at(w, node_at(w, member)->data)->kind == XR_HIR_DEF_CONSTRUCTOR ||
-        owner->kind == XR_HIR_DEF_INTERFACE || (owner->kind == XR_HIR_DEF_CLASS && !(owner->flags & XR_HIR_DEF_FINAL)) ||
+        owner->kind == XR_HIR_DEF_INTERFACE || xr_hir_class_overridable(owner) ||
         (shape && (shape->base || shape->interfaces));
 }
 

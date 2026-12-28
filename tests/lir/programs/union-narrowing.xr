@@ -3,11 +3,11 @@
 // edge on, `&&` carries the left edge into the right operand, and an `is T` arm
 // narrows the scrutinee binding inside that arm only. A narrowed read takes
 // the member out of the union storage on every read.
-final class Conn {
+class Conn {
     fd: i64
     init(fd: i64) { this.fd = fd }
 }
-final class Listener {
+class Listener {
     port: i64
     init(port: i64) { this.port = port }
 }

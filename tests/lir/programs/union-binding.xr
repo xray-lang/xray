@@ -2,11 +2,11 @@
 // reads the variant's single field; a Class-only union retags its handle.
 // A managed member is copied out, so the binding outlives later writes to the
 // union it came from.
-final class Conn {
+class Conn {
     fd: i64
     init(fd: i64) { this.fd = fd }
 }
-final class Listener {
+class Listener {
     port: i64
     init(port: i64) { this.port = port }
 }

@@ -1,0 +1,3 @@
+enum Fault { Fail }
+fn fail() throws(Fault) -> i64 { throw Fault.Fail }
+export open class Base { item: i64 = fail() }

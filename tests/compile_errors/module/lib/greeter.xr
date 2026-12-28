@@ -4,6 +4,6 @@ class Base {
 export class Child extends Base {
     override greet(name: string) -> string { return "child ${name}" }
 }
-export class Open {
+export open class Open {
     greet(name: string = "open") -> string { return name }
 }

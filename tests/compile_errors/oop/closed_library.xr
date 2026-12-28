@@ -1,0 +1,2 @@
+import { Path } from path
+class Child extends Path { init() { super(".") } }

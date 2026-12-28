@@ -1,4 +1,4 @@
-final class Win {
+class Win {
   cb: (escaping fn())?
   init() { this.cb = null }
   onChange(f: escaping fn()) { this.cb = f }

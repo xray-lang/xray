@@ -1,10 +1,10 @@
-final class Payload {
+class Payload {
     private const label: string
     init(label: string) { this.label = label }
     text() -> string { return this.label }
 }
 
-final class Holder {
+class Holder {
     private const value: Payload?
     init(value: Payload?) { this.value = value }
     get() -> Payload? { return this.value }

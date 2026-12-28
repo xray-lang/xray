@@ -40,8 +40,8 @@ static XrXirStatus nominal_native_verify(
         if(identity->kind!=XR_XIR_NOMINAL_CLASS || identity->exported || identity->arity ||
             identity->fields || identity->field_count || identity->variants || identity->variant_count ||
             (xir_native_sendable_storage(record->native_id) ?
-                identity->flags != (XR_XIR_NOMINAL_FINAL | XR_XIR_NOMINAL_SENDABLE) :
-                (identity->flags & ~XR_XIR_NOMINAL_FINAL) != 0) ||
+                identity->flags != XR_XIR_NOMINAL_SENDABLE :
+                identity->flags != 0) ||
             memcmp(record->source_fingerprint,storage->source_fingerprint.bytes,
                 sizeof(record->source_fingerprint))) return XR_XIR_BAD_STRUCTURE;
         if (record->native_id == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&

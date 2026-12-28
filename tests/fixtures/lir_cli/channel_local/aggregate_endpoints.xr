@@ -1,4 +1,4 @@
-final class Pipe {
+class Pipe {
     writer: Sender<string>
     reader: Receiver<string>
     init(writer: Sender<string>, reader: Receiver<string>) {

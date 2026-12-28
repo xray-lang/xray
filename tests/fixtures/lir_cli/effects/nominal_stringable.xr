@@ -1,6 +1,6 @@
 import time
 
-final class Token implements Stringable {
+class Token implements Stringable {
     const wire: string
     init(wire: string) { this.wire = wire }
     toString() -> string {
@@ -29,7 +29,7 @@ fn throughBase(value: Base) {
     print("<${value}>")
 }
 
-final class DelayedToken implements Stringable {
+class DelayedToken implements Stringable {
     init() {}
     toString() -> string {
         time.sleep(1)

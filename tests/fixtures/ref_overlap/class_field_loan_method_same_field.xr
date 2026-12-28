@@ -1,5 +1,5 @@
 // A method lends this.items to another method that reads this.items.
-final class Buf {
+class Buf {
     items: Array<i64>
     init() { this.items = [] }
     fill(xs: ref Array<i64>) -> i64 {

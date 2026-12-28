@@ -392,8 +392,8 @@ static void emit_class_header(XrFmtContext *ctx, const AstNode *node, const Clas
 
     if (node->is_exported)
         xfmt_write_str(ctx, "export ");
-    if (!is_struct && !is_union && cls->explicit_final)
-        xfmt_write_str(ctx, "final ");
+    if (!is_struct && !is_union && cls->is_open)
+        xfmt_write_str(ctx, "open ");
     if (is_struct && cls->is_move_only)
         xfmt_write_str(ctx, "move ");
     if (is_struct && cls->is_packed)

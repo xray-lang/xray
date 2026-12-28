@@ -1,4 +1,4 @@
-final class Reading {
+class Reading {
     private open: bool
     private count: i64
     private amount: f64

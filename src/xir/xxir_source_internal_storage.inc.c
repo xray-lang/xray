@@ -10,7 +10,7 @@
  * KEY CONCEPT:
  *   The generated table decides which storage class a standard module owns. A
  *   name resolves only while that module is being declared, and the class it
- *   becomes is final with no fields: the host keeps the body.
+ *   becomes has no fields or external subclasses: the host keeps the body.
  */
 #include "xxir_internal_storage.h"
 #include "../types/xty_native_opaque.h"
@@ -33,8 +33,7 @@ static bool source_internal_storage_nominal(SourceContext *ctx, const XrNativeTy
     XrXirSourceModule module = ctx->modules[ctx->module];
     XrXirNominalDeclaration record = {.module = {module.name, module.name_length},
         .name = {name, (uint32_t) strlen(name)}, .kind = XR_XIR_NOMINAL_CLASS,
-        .flags = XR_XIR_NOMINAL_FINAL |
-            (xir_native_sendable_storage(native->id) ? XR_XIR_NOMINAL_SENDABLE : 0u),
+        .flags = xir_native_sendable_storage(native->id) ? XR_XIR_NOMINAL_SENDABLE : 0u,
         .fields = NULL, .field_count = 0};
     record.native.native_id = native->id;
     if (!source_copy_bytes(ctx, NULL, record.native.source_fingerprint,

@@ -1264,7 +1264,7 @@ static XrXirStatus record_method_visit(void *owner,const XirClassMethodTarget *t
 
 static void class_method_index_program(const XrXirSourceRequest *request, uint32_t child) {
     static const char definitions[] =
-        "class Box { value:i64; init(value:i64){this.value=value}\n"
+        "export open class Box { value:i64; init(value:i64){this.value=value}\n"
         " first()->i64{return this.value} second()->i64{return 1} }\n"
         "class Other { value:i64; init(value:i64){this.value=value}\n"
         " first()->i64{return this.value} }\n"
@@ -1727,7 +1727,7 @@ int main(int argc,char **argv) {
         static const char iterated[] =
             "fn walk(text:string){\nfor(i,point in text){if(i==1){continue};if(point=='x'){break}}\n}\n";
         static const char handles[] =
-            "final class Item { tag:i64 init(v:i64){this.tag=v} }\n"
+            "class Item { tag:i64 init(v:i64){this.tag=v} }\n"
             "fn keep(item:Item,loan:Slice<i64>)->i64{const items=[item,item];return loan[0]+items[0].tag}\n";
         static const char captured[] =
             "fn make()->fn()->i64{var table={\"key\":4}\nvar data=[1,2]\nconst part:Slice<i64> = data[:]\n"

@@ -1,7 +1,7 @@
 // Base class imported by xmod_inherit.xr (skipped as a standalone diff case
 // because its basename starts with '_').  The importer defines a subclass that
 // extends this class across the module boundary.
-export class Animal {
+export open class Animal {
     name: string
     legs: i64
     init(n: string, l: i64) {

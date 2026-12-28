@@ -1,6 +1,6 @@
 // A view borrows from one array. Passing an object on while the view is in use is
 // no conflict, because the object does not hold that array.
-final class Host implements Sendable {
+class Host implements Sendable {
     const id: i64
     init(id: i64) { this.id = id }
 }
@@ -8,7 +8,7 @@ final class Host implements Sendable {
 struct Item { host: Host }
 enum Entry { Used { host: Host }, Free }
 
-final class Holder {
+class Holder {
     host: Host
     init(host: Host) { this.host = host }
 }

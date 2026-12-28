@@ -1,5 +1,5 @@
 // The module that declares the field knows no class that extends Shape.
-export class Shape {
+export open class Shape {
     size: i64
     init(size: i64) { this.size = size }
     area() -> i64 { return this.size }

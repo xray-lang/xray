@@ -1,4 +1,4 @@
-final class BuilderModel {
+class BuilderModel {
     private text: string
     private empty: string
     init() { this.text = ""; this.empty = "" }

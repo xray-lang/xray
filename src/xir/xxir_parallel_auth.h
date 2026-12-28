@@ -38,7 +38,7 @@ static inline bool xir_parallel_plan_method(const XrXirModule *module, uint32_t 
     const XrXirNominalTable *types = module->types ? module->types->nominals : NULL;
     if (!nominal || !types || !types->declarations || nominal > types->count) return false;
     const XrXirNominalDeclaration *plan = &types->declarations[nominal - 1];
-    return plan->kind == XR_XIR_NOMINAL_CLASS && (plan->flags & XR_XIR_NOMINAL_FINAL) &&
+    return plan->kind == XR_XIR_NOMINAL_CLASS && !(plan->flags & XR_XIR_NOMINAL_OPEN) &&
         plan->name.length == sizeof(plan_name) - 1 && plan->name.bytes &&
         !memcmp(plan->name.bytes, plan_name, sizeof(plan_name) - 1);
 }

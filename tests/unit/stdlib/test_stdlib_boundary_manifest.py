@@ -196,7 +196,7 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
     def test_regex_object_and_literal_policy_are_source_owned(self) -> None:
         source = (ROOT / "stdlib/prelude/regex.xr").read_text(encoding="utf-8")
         definitions = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8")
-        self.assertIn("export final class Regex implements Sendable {", source)
+        self.assertIn("export class Regex implements Sendable {", source)
         self.assertIn("init(pattern: string, flags: string", source)
         self.assertIn("fn rxParseFlags(", source)
         self.assertIn("private const program: Array<i64>", source)
@@ -208,7 +208,7 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
     def test_regex_match_shape_is_source_owned(self) -> None:
         source = (ROOT / "stdlib/prelude/regex.xr").read_text(encoding="utf-8")
         definitions = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8")
-        self.assertIn("export final class Match {", source)
+        self.assertIn("export class Match {", source)
         for field in ("const start: i64", "const end: i64", "private const source: string",
                       "private const offsets: Array<i64>"):
             self.assertIn(field, source)

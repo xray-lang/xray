@@ -41,7 +41,7 @@ static bool data_union_mentions_parameter(const XrXirTypes *types, XrXirType typ
  * struct, a tuple, an enum, an Array, a Map, a Set, or an Optional of any of
  * these or of a union. Borrowed views can never be members; callables, Cells,
  * Atomics, Tasks, Channels, iterators, pointers and fixed arrays are not
- * admitted as members. Distinct final classes are told apart by nominal
+ * admitted as members. Distinct unrelated classes are told apart by nominal
  * identity, and two members of one numeric family are told apart by the tag. */
 static bool data_union_value_member(const XrXirTypes *types, XrXirType type,
     uint32_t depth, DataUnionShapeWork *work) {

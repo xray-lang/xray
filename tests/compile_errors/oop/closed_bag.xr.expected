@@ -1,0 +1,2 @@
+--> 3:7 E0350
+class 'Bag' can only be extended in 'bag2.xr'. To extend it here, declare it as 'export open class Bag'

@@ -1,6 +1,6 @@
 enum Refusal { TooMany { limit: i64 } }
 
-final class Sink {
+class Sink {
     private _bytes: Array<u8>
     private _limit: i64
 

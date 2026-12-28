@@ -11,7 +11,7 @@ from xraytest import proc
 
 PROBE = """
 import time
-final class _SlotProbe<T: Sendable & Copyable> implements Sendable {
+class _SlotProbe<T: Sendable & Copyable> implements Sendable {
     private const storage: __ProtectedSlotStorage
     private const readers: Atomic<i64>
     private const writer: Atomic<bool>
@@ -202,7 +202,7 @@ export fn unsafeWorker() -> i64 { var task = go writeGlobal(); return await task
 
         # A second application to an ordinary ref retains the unscoped bound.
         module.write_bytes(original + PROBE.encode() + b"""
-final class _MixedSlot implements Sendable {
+class _MixedSlot implements Sendable {
     private const slot: __ProtectedSlotStorage
     init() { this.slot = __ProtectedSlotStorage(5) }
     run(cb: fn(ref i64) -> i64) -> i64 {

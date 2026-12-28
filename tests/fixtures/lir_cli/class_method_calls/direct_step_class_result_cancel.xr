@@ -1,7 +1,7 @@
 import runtime
 import time
 
-final class Reply {
+class Reply {
     id: i64
     init(id: i64) { this.id = id }
 

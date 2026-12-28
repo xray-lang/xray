@@ -4,7 +4,7 @@ struct Pair {
     x: i64
     y: i64
 }
-final class Outer {
+class Outer {
     pair: Pair
     init() { this.pair = Pair{x: 1, y: 2} }
 }

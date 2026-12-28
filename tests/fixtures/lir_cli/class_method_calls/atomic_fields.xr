@@ -1,4 +1,4 @@
-final class Counters {
+class Counters {
     private _n: Atomic<i64>
     private _ready: Atomic<bool>
     private _ratio: Atomic<f64>

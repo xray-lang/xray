@@ -36,7 +36,7 @@ PROVIDER_DEF = """module sample {
 """
 
 
-GOOD_SOURCE = """export final class Box {
+GOOD_SOURCE = """export class Box {
     private _storage: __BoxStorage
 
     private constructor(storage: __BoxStorage) { this._storage = storage }
@@ -56,7 +56,7 @@ class SourceProviderBridgeTests(unittest.TestCase):
 
     def test_wrapper_may_have_additional_source_fields(self) -> None:
         self.parse(
-            source="""export final class Box {
+            source="""export class Box {
     private _tag: i64
     private _storage: __BoxStorage
     private _cached: bool
@@ -67,18 +67,18 @@ class SourceProviderBridgeTests(unittest.TestCase):
     def test_wrapper_can_implement_interfaces(self) -> None:
         self.parse(source=GOOD_SOURCE.replace("class Box {", "class Box implements Lengthable, Display {"))
 
-    def test_nonfinal_wrapper_with_interfaces_is_rejected(self) -> None:
-        with self.assertRaisesRegex(SystemExit, "expected exactly one exported final source class"):
-            self.parse(source=GOOD_SOURCE.replace("final class Box {", "class Box implements Lengthable {"))
+    def test_open_wrapper_with_interfaces_is_rejected(self) -> None:
+        with self.assertRaisesRegex(SystemExit, "expected exactly one exported source class without an open modifier"):
+            self.parse(source=GOOD_SOURCE.replace("class Box {", "open class Box implements Lengthable {"))
 
     def test_missing_storage_field_is_rejected(self) -> None:
         with self.assertRaisesRegex(SystemExit, "exactly one _storage storage field"):
-            self.parse(source="export final class Box {}\n")
+            self.parse(source="export class Box {}\n")
 
     def test_duplicate_storage_field_is_rejected(self) -> None:
         with self.assertRaisesRegex(SystemExit, "exactly one _storage storage field"):
             self.parse(
-                source="""export final class Box {
+                source="""export class Box {
     private _storage: __BoxStorage
     private _storage: __BoxStorage
 }
@@ -87,16 +87,16 @@ class SourceProviderBridgeTests(unittest.TestCase):
 
     def test_wrong_storage_type_is_rejected(self) -> None:
         with self.assertRaisesRegex(SystemExit, "exact storage type __BoxStorage"):
-            self.parse(source="export final class Box {\n    private _storage: i64\n}\n")
+            self.parse(source="export class Box {\n    private _storage: i64\n}\n")
 
     def test_non_private_storage_field_is_rejected(self) -> None:
         with self.assertRaisesRegex(SystemExit, "must be private"):
-            self.parse(source="export final class Box {\n    _storage: __BoxStorage\n}\n")
+            self.parse(source="export class Box {\n    _storage: __BoxStorage\n}\n")
 
     def test_static_storage_field_is_rejected(self) -> None:
         with self.assertRaisesRegex(SystemExit, "must be an instance field"):
             self.parse(
-                source="export final class Box {\n    private static _storage: __BoxStorage\n}\n"
+                source="export class Box {\n    private static _storage: __BoxStorage\n}\n"
             )
 
 if __name__ == "__main__":

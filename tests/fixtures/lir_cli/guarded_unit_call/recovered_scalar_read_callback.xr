@@ -1,4 +1,4 @@
-final class Gate implements Sendable {
+class Gate implements Sendable {
     private const held: Atomic<bool>
     private const value: i64
     init(held: Atomic<bool>, value: i64) { this.held = held; this.value = value }

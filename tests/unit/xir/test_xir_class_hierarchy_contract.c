@@ -68,9 +68,15 @@ static void hierarchy_parent_controls(const XrXirCompileContext *context) {
         fixture.declarations[d].field_count=1;fixture.nodes[d].nominal.field_count=1;
     }
     CHECK(hierarchy_verify(context,&fixture)==XR_XIR_BAD_STRUCTURE);
-    hierarchy_fixture(&fixture);fixture.declarations[0].flags=XR_XIR_NOMINAL_FINAL;
+    hierarchy_fixture(&fixture);
+    fixture.declarations[0].module=(XrXirLiteral){"core",4};
     CHECK(hierarchy_verify(context,&fixture)==XR_XIR_BAD_TYPE);
-    fixture.declarations[0].flags=0;fixture.declarations[1].kind=XR_XIR_NOMINAL_STRUCT;
+    fixture.declarations[0].flags=XR_XIR_NOMINAL_OPEN;
+    CHECK(hierarchy_verify(context,&fixture)==XR_XIR_OK);
+    fixture.declarations[0].exported=0;
+    CHECK(hierarchy_verify(context,&fixture)==XR_XIR_BAD_TYPE);
+    hierarchy_fixture(&fixture);
+    fixture.declarations[1].kind=XR_XIR_NOMINAL_STRUCT;
     CHECK(hierarchy_verify(context,&fixture)==XR_XIR_BAD_TYPE);
     fixture.declarations[1].kind=XR_XIR_NOMINAL_CLASS;fixture.declarations[0].kind=XR_XIR_NOMINAL_STRUCT;
     CHECK(hierarchy_verify(context,&fixture)==XR_XIR_BAD_TYPE);
@@ -140,6 +146,8 @@ static void hierarchy_generic_and_sendable_controls(const XrXirCompileContext *c
         CHECK(hierarchy_verify(context,&fixture)==XR_XIR_BAD_TYPE);
         for(unsigned n=0;n<4;++n)fixture.declarations[n].parent=0;
         CHECK(hierarchy_verify(context,&fixture)==XR_XIR_OK);
+        fixture.declarations[d].flags = XR_XIR_NOMINAL_OPEN;
+        CHECK(hierarchy_verify(context,&fixture)==XR_XIR_BAD_TYPE);
     }
     hierarchy_fixture(&fixture);
     for(unsigned d=0;d<3;++d)fixture.fields[d][0].flags=0;
@@ -147,6 +155,8 @@ static void hierarchy_generic_and_sendable_controls(const XrXirCompileContext *c
     CHECK(hierarchy_verify(context,&fixture)==XR_XIR_BAD_TYPE);
     for(unsigned d=0;d<4;++d)fixture.declarations[d].parent=0;
     CHECK(hierarchy_verify(context,&fixture)==XR_XIR_OK);
+    fixture.declarations[0].flags |= XR_XIR_NOMINAL_OPEN;
+    CHECK(hierarchy_verify(context,&fixture)==XR_XIR_BAD_TYPE);
 }
 
 static void hierarchy_owned_forms(const XrXirCompileContext *context) {
@@ -168,6 +178,13 @@ static void hierarchy_owned_forms(const XrXirCompileContext *context) {
     owned.nominals=projected;
     CHECK(xr_xir_compile_nominal_structure_verify(context,projected,&owned)==XR_XIR_OK);
     XrXirNominalIdentity *identities=(XrXirNominalIdentity *)projected->identities;
+    XrXirLiteral original_module = identities[0].module;
+    identities[0].module = (XrXirLiteral){"core",4};
+    CHECK(xr_xir_compile_nominal_structure_verify(context,projected,&owned)==XR_XIR_BAD_TYPE);
+    identities[0].flags = XR_XIR_NOMINAL_OPEN;
+    CHECK(xr_xir_compile_nominal_structure_verify(context,projected,&owned)==XR_XIR_OK);
+    identities[0].module = original_module;
+    identities[0].flags = 0;
     identities[1].parent=5;
     CHECK(xr_xir_compile_nominal_structure_verify(context,projected,&owned)==XR_XIR_BAD_STRUCTURE);
     identities[1].parent=1;

@@ -4,7 +4,7 @@ fn small(n: i64) throws(Failure) -> i64 {
     if (n > 100) { throw Failure.Wrong }
     return n
 }
-final class Early {
+class Early {
     value: i64
     init(n: i64) {
         defer { print("leaving") }

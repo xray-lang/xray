@@ -1,6 +1,6 @@
 struct Point { x: i64; y: i64 }
 struct Row { points: Array<Point> }
-final class Doc {
+class Doc {
     row: Row
     const fixed: Array<i64>
     init() {

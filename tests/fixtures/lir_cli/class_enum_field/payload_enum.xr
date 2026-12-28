@@ -1,5 +1,5 @@
 enum Token { Value { code: i64 }, Empty }
-final class State {
+class State {
     token: Token
     init() { this.token = Token.Empty }
 }

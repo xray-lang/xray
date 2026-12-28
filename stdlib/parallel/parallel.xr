@@ -213,7 +213,7 @@ const PLAN_ACTIVE = 1
 const PLAN_CLOSING = 2
 const PLAN_CLOSED = 3
 
-export final class Plan<S: Sendable & Copyable> {
+export class Plan<S: Sendable & Copyable> {
     const options: Options
     private _states: Array<S>
     private _lifecycle: i64

@@ -2,7 +2,7 @@ import runtime
 
 enum Failure { Rejected { reason: string } }
 
-final class Label {
+class Label {
     value: string
     init(value: string) { this.value = value }
 }

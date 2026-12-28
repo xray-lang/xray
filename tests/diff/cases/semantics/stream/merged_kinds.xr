@@ -11,7 +11,7 @@ enum Shape {
     Named { name: string },
 }
 
-final class Token implements Sendable {
+class Token implements Sendable {
     const id: i64
 
     init(id: i64) {

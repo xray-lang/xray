@@ -2,7 +2,7 @@
 // releases each one once, whether the loop runs to the end or leaves early.
 import runtime
 
-final class C {
+class C {
     n: i64
     init(n: i64) { this.n = n }
 }

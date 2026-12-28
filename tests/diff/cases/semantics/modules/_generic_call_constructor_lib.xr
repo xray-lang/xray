@@ -12,7 +12,7 @@ export class Named {
     }
 }
 
-export class Counted extends Named {
+export open class Counted extends Named {
     items: Array<i64>
     init(name: string, count: i64) {
         super(keep(name))

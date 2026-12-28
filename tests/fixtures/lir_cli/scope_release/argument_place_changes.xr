@@ -1,5 +1,5 @@
 // The place an argument was read from changes while the callee still reads it.
-final class Node {
+class Node {
     name: string
     tags: Array<i64>
     init(name: string, tags: Array<i64>) { this.name = name; this.tags = copy tags }

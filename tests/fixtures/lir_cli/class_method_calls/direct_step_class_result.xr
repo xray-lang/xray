@@ -1,7 +1,7 @@
 import runtime
 import time
 
-final class Mark {
+class Mark {
     value: i64
     init(value: i64) { this.value = value }
 

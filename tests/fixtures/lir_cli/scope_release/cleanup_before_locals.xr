@@ -2,7 +2,7 @@
 import runtime
 
 // Each Token keeps one channel alive, so the shared storage counts live tokens.
-final class Token {
+class Token {
     tx: Sender<i64>
     init(tx: Sender<i64>) { this.tx = tx }
     size() -> i64 { return this.tx.capacity }

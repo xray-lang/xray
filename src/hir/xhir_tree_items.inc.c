@@ -70,7 +70,7 @@ static void declare_fields(HirBuilder *b, XrHirDefId owner, const ClassDeclNode 
             name_span(syntax->line, syntax->column, field->name));
         def_at(b, member)->flags = (field->is_private ? XR_HIR_DEF_PRIVATE : 0u) |
             (field->is_protected ? XR_HIR_DEF_PROTECTED : 0u) | (field->is_static ? XR_HIR_DEF_STATIC : 0u) |
-            (field->is_final ? XR_HIR_DEF_FINAL : 0u) | (field->is_const ? 0u : XR_HIR_DEF_MUTABLE) |
+            (field->is_const ? 0u : XR_HIR_DEF_MUTABLE) |
             (field->is_flexible ? XR_HIR_DEF_FLEXIBLE : 0u) | (field->is_weak ? XR_HIR_DEF_WEAK : 0u);
         declare_member(b, owner, member);
     }
@@ -134,7 +134,7 @@ static XrHirDefId declare_item(HirBuilder *b, const AstNode *syntax, XrHirDefId 
     uint32_t flags = syntax->is_exported ? XR_HIR_DEF_EXPORTED : 0;
     const ClassDeclNode *decl = &syntax->as.class_decl;
     if (kind == XR_HIR_DEF_CLASS || kind == XR_HIR_DEF_STRUCT || kind == XR_HIR_DEF_UNION) {
-        flags |= (decl->explicit_final ? XR_HIR_DEF_FINAL : 0u) | (decl->is_packed ? XR_HIR_DEF_PACKED : 0u) |
+        flags |= (decl->is_open ? XR_HIR_DEF_OPEN : 0u) | (decl->is_packed ? XR_HIR_DEF_PACKED : 0u) |
             (kind == XR_HIR_DEF_STRUCT && decl->is_move_only ? XR_HIR_DEF_MOVE_ONLY : 0u);
         declare_fields(b, definition, decl);
         declare_methods(b, definition, decl->methods, decl->method_count);
@@ -594,7 +594,13 @@ static XrHirSyntaxId base_type(HirBuilder *b, const ClassDeclNode *decl, const A
     XrHirDefId target = decl->super_module ? find_export(b, owner, name, true) : find_name(b, name, true);
     set_type_name(b, type, decl->super_module, decl->super_name);
     if (healthy(b) && type) {
-        type_at(b, type)->target = target;
+        XrHirTypeSyntax *base = type_at(b, type);
+        base->line = (uint32_t)decl->extends_span.line;
+        base->column = (uint32_t)decl->extends_span.column;
+        base->target = target;
+        XrHirDefId parent = target ? subject_of(b, target) : 0;
+        if (parent && def_at(b, parent)->kind == XR_HIR_DEF_CLASS)
+            def_at(b, parent)->flags |= XR_HIR_DEF_HAS_CHILD;
         if (!target)
             unresolved(b, 0, type, XR_HIR_POISON_UNKNOWN_NAME, name, span_of(syntax));
     }

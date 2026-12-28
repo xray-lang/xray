@@ -124,7 +124,6 @@ typedef enum {
     TK_PRIVATE,                 // private
     TK_PROTECTED,               // protected
     TK_OPERATOR,                // operator
-    TK_FINAL,                   // final
     TK_ENUM,                    // enum
     TK_MATCH,                   // match
     TK_TYPE_ALIAS,              // type (type alias definition)

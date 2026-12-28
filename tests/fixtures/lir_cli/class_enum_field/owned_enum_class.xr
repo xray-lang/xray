@@ -1,6 +1,6 @@
 import { CsvHeader } from csv
 
-final class State {
+class State {
     header: CsvHeader
     init() { this.header = CsvHeader.None }
 }

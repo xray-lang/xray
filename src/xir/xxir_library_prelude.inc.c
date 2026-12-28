@@ -136,7 +136,7 @@ static XrXirStatus library_range_function(const XrXirModule *module,
 
 static XrXirStatus library_task_local_record(const XrXirNominalDeclaration *record) {
     if(record->kind!=XR_XIR_NOMINAL_CLASS || record->exported!=1 || record->native.native_id ||
-        record->flags!=(XR_XIR_NOMINAL_FINAL|XR_XIR_NOMINAL_SENDABLE) || record->parent ||
+        record->flags!=XR_XIR_NOMINAL_SENDABLE || record->parent ||
         record->parameter_count!=1 || !record->constraints ||
         record->constraints[0].markers!=(XR_XIR_CONSTRAINT_SENDABLE|XR_XIR_CONSTRAINT_COPYABLE) || record->constraints[0].interface_count ||
         record->variant_count || record->field_count!=1 || !record->fields ||
@@ -179,7 +179,7 @@ static XrXirStatus library_task_local_method(const XrXirModule *module,uint32_t 
 }
 static XrXirStatus library_context_record(const XrXirNominalDeclaration *record) {
     if(record->kind!=XR_XIR_NOMINAL_CLASS || record->exported!=1 || record->native.native_id ||
-        record->flags!=(XR_XIR_NOMINAL_FINAL|XR_XIR_NOMINAL_SENDABLE) || record->parent ||
+        record->flags!=XR_XIR_NOMINAL_SENDABLE || record->parent ||
         record->parameter_count || record->variant_count || record->field_count!=1 || !record->fields ||
         record->fields[0].type!=XR_XIR_I64 || record->fields[0].flags!=XR_XIR_FIELD_PRIVATE)
         return XR_XIR_BAD_STRUCTURE;

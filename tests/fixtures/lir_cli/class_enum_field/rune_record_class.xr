@@ -1,6 +1,6 @@
 import { CsvDelimiter } from csv
 
-final class State {
+class State {
     delimiter: CsvDelimiter
     init() { this.delimiter = CsvDelimiter.Auto }
 }

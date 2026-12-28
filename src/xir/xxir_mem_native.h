@@ -28,7 +28,7 @@ static inline bool xir_mem_buffer_type(const XrXirTypes *types,XrXirType type) {
     const XrXirNominalDeclaration *d=table->declarations?&table->declarations[ordinal]:NULL;
     const XrXirNominalIdentity *id=d?NULL:&table->identities[ordinal];
     XrXirLiteral name=d?d->name:id->name;
-    return (d?d->kind:id->kind)==XR_XIR_NOMINAL_CLASS && (d?d->flags:id->flags)==XR_XIR_NOMINAL_FINAL &&
+    return (d?d->kind:id->kind)==XR_XIR_NOMINAL_CLASS && (d?d->flags:id->flags)==0 &&
         (d?d->exported:id->exported) && !(d?d->parameter_count:id->arity) &&
         !(d?d->native.native_id:id->native.native_id) && (d?d->field_count:id->field_count)==1 &&
         (d?d->fields!=NULL:id->fields!=NULL) && (!d || d->fields[0].type==XR_XIR_BUFFER_STORAGE) &&

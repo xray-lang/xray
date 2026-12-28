@@ -1,4 +1,4 @@
-final class Gate implements Sendable {
+class Gate implements Sendable {
     private const readers: Atomic<i64>
     private const value: i64
     init(readers: Atomic<i64>, value: i64) {

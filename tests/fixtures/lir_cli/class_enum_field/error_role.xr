@@ -1,6 +1,6 @@
 enum Signal { Waiting, Stopped }
 
-final class State {
+class State {
     signal: Signal
     init() { this.signal = Signal.Waiting }
 }

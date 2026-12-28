@@ -1,4 +1,4 @@
-export class Base {
+export open class Base {
     init() {}
     value() -> i64 { return 1 }
 }

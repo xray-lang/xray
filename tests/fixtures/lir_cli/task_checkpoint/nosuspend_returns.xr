@@ -1,6 +1,6 @@
 // A request that is already pending does not end a function that cannot
 // suspend. Removing a row and adding to a shared float finish first.
-final class Queue {
+class Queue {
     private const _held: Atomic<bool>
     private _items: Array<i64>
 

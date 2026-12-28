@@ -1,4 +1,4 @@
-final class Connection { number: i64; init() { this.number = 0 } }
+class Connection { number: i64; init() { this.number = 0 } }
 var sharedConnection = Connection()
 
 fn call(handler: escaping fn(ref Connection)) {

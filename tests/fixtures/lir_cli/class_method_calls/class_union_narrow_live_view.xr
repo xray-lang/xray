@@ -1,8 +1,8 @@
-final class Box {
+class Box {
     value: i64
     init(value: i64) { this.value = value }
 }
-final class Other {}
+class Other {}
 
 fn observe(box: Box | Other, bytes: Array<u8>) -> i64 {
     const view: Slice<u8> = bytes[:]

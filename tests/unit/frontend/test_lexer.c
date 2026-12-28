@@ -635,7 +635,7 @@ TEST(lexer_keyword_table_completeness) {
         {"export", TK_EXPORT},
         {"extends", TK_EXTENDS},
         {"false", TK_FALSE},
-        {"final", TK_FINAL},
+        {"final", TK_NAME},
         {"f32", TK_F32},
         {"f64", TK_F64},
         {"fn", TK_FN},

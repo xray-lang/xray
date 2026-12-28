@@ -32,7 +32,7 @@ bytes.push(4)
 print(lend(bytes[:]))
 
 // A constant object binding publishes a handle, and lends bytes afterwards.
-final class Sink {
+class Sink {
     private _bytes: Array<u8>
     init() { this._bytes = Array<u8>() }
     static open() -> Sink { return Sink() }

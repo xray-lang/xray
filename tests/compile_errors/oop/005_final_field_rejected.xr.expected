@@ -1,2 +1,2 @@
---> 2:5
-'final' applies only to class declarations
+--> 2:5 E0211
+remove 'final' from this field. Use 'const' for a read-only field

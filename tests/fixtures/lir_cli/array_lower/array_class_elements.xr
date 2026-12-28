@@ -1,4 +1,4 @@
-final class Reading {
+class Reading {
     private count: i64
     init(count: i64) { this.count = count }
     set(count: i64) { this.count = count }

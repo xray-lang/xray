@@ -3,7 +3,7 @@
 
 // ===== Final class basic usage =====
 
-final class Config {
+class Config {
     name: string
     value: i64
 
@@ -69,7 +69,7 @@ class Animal {
     }
 }
 
-final class Cat extends Animal {
+class Cat extends Animal {
     init(name) {
         super(name)
     }

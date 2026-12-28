@@ -1,4 +1,4 @@
-final class ByteCollector {
+class ByteCollector {
     private buffer: Array<u8>
 
     init() {

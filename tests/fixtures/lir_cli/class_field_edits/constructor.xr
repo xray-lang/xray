@@ -3,7 +3,7 @@ enum Stop { Now }
 struct Point { x: i64
     ids: Array<i64>
     name: string }
-final class Leaf { n: i64
+class Leaf { n: i64
     init(n: i64) { this.n = n } }
 
 fn grow(target: ref Array<i64>) { target.push(9) }
@@ -20,7 +20,7 @@ fn work(target: ref Array<i64>, fail: bool) throws(Stop) {
     if (fail) { throw Stop.Now }
 }
 
-final class Whole { a: Array<i64>
+class Whole { a: Array<i64>
     b: Array<i64>
     n: i64
     s: string
@@ -43,7 +43,7 @@ final class Whole { a: Array<i64>
         try { work(ref this.b, false) } catch (e) { print("stopped") }
     }
 }
-final class Parts { point: Point
+class Parts { point: Point
     leaf: Leaf
     ids: Array<i64>?
     maybe: Leaf?
@@ -67,7 +67,7 @@ final class Parts { point: Point
         bump(ref this.count!)
     }
 }
-final class Loop { ids: Array<i64>
+class Loop { ids: Array<i64>
     total: i64
     init(count: i64) {
         this.ids = []
@@ -84,7 +84,7 @@ final class Loop { ids: Array<i64>
     }
 }
 // The error leaves the constructor, and the fields go with it.
-final class Failing { ids: Array<i64>
+class Failing { ids: Array<i64>
     names: Array<string>?
     init(fail: bool) throws(Stop) {
         this.ids = [1]

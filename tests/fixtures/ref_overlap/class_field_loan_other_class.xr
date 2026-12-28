@@ -1,9 +1,9 @@
 // A same-named field of an unrelated class cannot be the lent storage.
-final class A {
+class A {
     value: i64
     init() { this.value = 1 }
 }
-final class B {
+class B {
     value: i64
     init() { this.value = 2 }
 }

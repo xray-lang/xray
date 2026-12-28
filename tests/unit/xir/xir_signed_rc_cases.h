@@ -170,7 +170,7 @@ static XrXirTypeArena *signed_projection_arena(void) {
     XrXirNominalFieldIdentity class_fields[] = {{{"record",6},XR_XIR_FIELD_MUTABLE}};
     XrXirNominalIdentity identities[] = {
         {{"rc",2},{"Record",6},1,0,record_fields,2,XR_XIR_NOMINAL_STRUCT,NULL,0,0,{0},0},
-        {{"rc",2},{"Owner",5},1,0,class_fields,1,XR_XIR_NOMINAL_CLASS,NULL,0,XR_XIR_NOMINAL_FINAL,{0},0}};
+        {{"rc",2},{"Owner",5},1,0,class_fields,1,XR_XIR_NOMINAL_CLASS,NULL,0,0,{0},0}};
     XrXirNominalTable table = {NULL,2,identities};
     XrXirType record[] = {(XrXirType)256,XR_XIR_I64}, object[] = {(XrXirType)257};
     XrXirTypeNode nodes[] = {{.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_I64},

@@ -6,7 +6,7 @@ class Lock {
     held() -> bool { return this._held.load(Ordering.Acquire) }
 }
 
-final class Batch {
+class Batch {
     private const _lock: Lock
     private _batchSize: i64
     private _sum: i64

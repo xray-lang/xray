@@ -1,10 +1,10 @@
 // A later module-level assignment has the same first-member storage rule as
 // initialization: a sibling Class member is rejected at compile time.
-final class Conn {
+class Conn {
     fd: i64
     init(fd: i64) { this.fd = fd }
 }
-final class Listener {
+class Listener {
     fd: i64
     init(fd: i64) { this.fd = fd }
 }

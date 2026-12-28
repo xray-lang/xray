@@ -22,7 +22,7 @@ static inline bool xir_task_local_key_type(const XrXirTypes *types,XrXirType inp
     const XrXirNominalDeclaration *d=table->declarations?&table->declarations[index]:NULL;
     const XrXirNominalIdentity *id=d?NULL:&table->identities[index];
     XrXirLiteral module=d?d->module:id->module,name=d?d->name:id->name;
-    return (d?d->kind:id->kind)==XR_XIR_NOMINAL_CLASS && (d?d->flags:id->flags)==(XR_XIR_NOMINAL_SENDABLE|XR_XIR_NOMINAL_FINAL) &&
+    return (d?d->kind:id->kind)==XR_XIR_NOMINAL_CLASS && (d?d->flags:id->flags)==XR_XIR_NOMINAL_SENDABLE &&
         (d?d->exported:id->exported) && (d?d->parameter_count:id->arity)==1 &&
         (d?d->field_count:id->field_count)==1 && (d?d->fields!=NULL:id->fields!=NULL) &&
         (d?d->fields[0].flags:id->fields[0].flags)==XR_XIR_FIELD_PRIVATE &&
@@ -43,7 +43,7 @@ static inline bool xir_context_type(const XrXirTypes *types,XrXirType input) {
     const XrXirNominalDeclaration *d=table->declarations?&table->declarations[index]:NULL;
     const XrXirNominalIdentity *id=d?NULL:&table->identities[index];
     XrXirLiteral module=d?d->module:id->module,name=d?d->name:id->name;
-    return (d?d->kind:id->kind)==XR_XIR_NOMINAL_CLASS && (d?d->flags:id->flags)==(XR_XIR_NOMINAL_SENDABLE|XR_XIR_NOMINAL_FINAL) &&
+    return (d?d->kind:id->kind)==XR_XIR_NOMINAL_CLASS && (d?d->flags:id->flags)==XR_XIR_NOMINAL_SENDABLE &&
         (d?d->exported:id->exported) && !(d?d->parameter_count:id->arity) &&
         (d?d->field_count:id->field_count)==1 && (d?d->fields!=NULL:id->fields!=NULL) &&
         (d?d->fields[0].flags:id->fields[0].flags)==XR_XIR_FIELD_PRIVATE &&

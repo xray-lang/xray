@@ -1,5 +1,5 @@
 enum Failure { Rejected }
-final class Connection { number: i64; init() { this.number = 0 } }
+class Connection { number: i64; init() { this.number = 0 } }
 
 fn call(handler: escaping fn(ref Connection)) {
     var local = Connection()

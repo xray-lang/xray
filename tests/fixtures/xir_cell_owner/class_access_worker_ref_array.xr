@@ -7,7 +7,7 @@ fn bump(values: ref Array<i64>) -> i64 {
     return values[0] * 1000 + values[2] * 100 + len(values) * 10 +
         (capacity >= size ? 1 : 0) + before[0];
 }
-final class Holder {
+class Holder {
     values: Array<i64>
     constructor() { this.values = [40, 90]; }
     adjust() -> i64 {

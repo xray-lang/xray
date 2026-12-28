@@ -102,6 +102,8 @@ import { publicFn } from "./modules/mod_a"
 
 ### 11.4 `export` 与可见性
 
+`export class` 允许别的文件使用该类。要让别的文件继承，还要写 `export open class`（§5.3）。重导出不改变继承范围。
+
 `export` 可见性**只能出现在模块顶层声明上**。跨模块重导出仍是独立声明：
 
 <!-- xr-source:grammar 012-11-modules-grammar-02 -->
@@ -118,7 +120,7 @@ ExportSpec ::= Identifier ('as' Identifier)?
 ```xray @id=modules-export
 // 1. 声明自身携带 export 可见性
 export fn helper() { return }
-export final class MyClass {
+export class MyClass {
     value: i64
     init() { this.value = 1 }
 }
@@ -299,6 +301,8 @@ Quoting is only how text that is not an identifier gets written, which is why a 
 
 ### 11.4 `export` and Visibility
 
+`export class` permits use from other files. To allow subclasses there, write `export open class` (§5.3). Re-exporting preserves the original inheritance scope.
+
 `export` visibility **must appear on a module-level declaration**. Cross-module re-exports remain declarations of their own:
 
 <!-- xr-source:grammar 012-11-modules-grammar-02 -->
@@ -315,7 +319,7 @@ ExportSpec ::= Identifier ('as' Identifier)?
 ```xray @id=modules-export
 // 1. visibility belongs to the declaration
 export fn helper() { return }
-export final class MyClass {
+export class MyClass {
     value: i64
     init() { this.value = 1 }
 }

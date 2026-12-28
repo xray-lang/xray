@@ -1,4 +1,4 @@
-final class Service {
+class Service {
     static value() -> i64 { return 7 }
 }
 fn shadow(Service: i64) -> i64 {

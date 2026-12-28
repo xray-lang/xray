@@ -1,6 +1,6 @@
 // anchor: print-group-atomic-formatter-panic-last
 // death: E0420
-final class Explodes implements Stringable {
+class Explodes implements Stringable {
     label: string
 
     init(label) {

@@ -1,5 +1,5 @@
 fn escape(value: ref i64) -> fn() -> i64 { return fn() -> i64 { return value; }; }
-final class Holder {
+class Holder {
     value: i64
     init() { this.value = 0; }
 }

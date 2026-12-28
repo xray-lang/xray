@@ -1,6 +1,6 @@
 import encoding
 
-final class Tail {
+class Tail {
     bytes: Array<u8>
 
     init() { this.bytes = Array<u8>([0, 255, 3]) }

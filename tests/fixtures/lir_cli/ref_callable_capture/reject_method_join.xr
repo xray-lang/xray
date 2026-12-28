@@ -1,4 +1,4 @@
-final class Box {
+class Box {
     v: i64
     init() { this.v = 0 }
     edit(n: ref i64, cb: fn()) { n += 1; cb(); print(n) }

@@ -22,7 +22,7 @@ static XrXirTypeArena *class_inline_arena(XrXirDomain *domain) {
         {{"m",1},{"Record",6},1,0,rf,3,XR_XIR_NOMINAL_STRUCT,NULL,0,0,{0}, 0},
         {{"m",1},{"Choice",6},1,0,ef,1,XR_XIR_NOMINAL_ENUM,variants,2,0,{0}, 0},
         {{"m",1},{"Empty",5},1,0,NULL,0,XR_XIR_NOMINAL_STRUCT,NULL,0,0,{0}, 0},
-        {{"m",1},{"Owner",5},1,0,cf,4,XR_XIR_NOMINAL_CLASS,NULL,0,XR_XIR_NOMINAL_FINAL,{0}, 0}};
+        {{"m",1},{"Owner",5},1,0,cf,4,XR_XIR_NOMINAL_CLASS,NULL,0,0,{0}, 0}};
     XrXirNominalTable table={NULL,4,ids};
     XrXirType rfields[]={XR_XIR_I64,XR_XIR_STRING,XR_XIR_I64};
     XrXirType efields[]={XR_XIR_CONSTRUCTED_TYPE_BASE};

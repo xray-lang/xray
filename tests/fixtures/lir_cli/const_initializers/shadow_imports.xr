@@ -1,7 +1,7 @@
 import { version } from "./support/version"
 import "./support/version" as data
 
-final class Counter {
+class Counter {
     version: i64
     init(n: i64) { this.version = n }
 }

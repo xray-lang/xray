@@ -9,7 +9,7 @@
 // A queue has shared mutable identity; its elements keep their declared value type.
 import os
 
-final class Queue<T: Copyable> {
+class Queue<T: Copyable> {
     data: Array<T?>
     head: i64
     tail: i64
@@ -34,7 +34,7 @@ struct ValueItem {
     v: i64
 }
 
-final class PartnerItem {
+class PartnerItem {
     id: i64
     partner: PartnerItem?
 

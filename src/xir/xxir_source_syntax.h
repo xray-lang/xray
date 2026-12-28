@@ -147,7 +147,7 @@ typedef struct SourceClassDeclForm {
     int interface_count;
     SourceNode **fields, **methods;
     int field_count, method_count;
-    bool explicit_final, is_packed;
+    bool is_open, is_packed;
     uint32_t explicit_align;
     const XrHirAttribute *attributes;
     int attr_count;
@@ -174,7 +174,7 @@ typedef struct SourceInterfaceDeclForm {
 typedef struct SourceFieldDeclForm {
     const char *name;
     SourceTypeRef *field_type;
-    bool is_private, is_protected, is_static, is_final, is_const, is_flexible, is_weak;
+    bool is_private, is_protected, is_static, is_const, is_flexible, is_weak;
     SourceNode *initializer;
 } SourceFieldDeclForm;
 typedef struct SourceMethodDeclForm {

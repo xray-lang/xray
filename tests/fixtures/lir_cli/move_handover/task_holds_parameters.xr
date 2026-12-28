@@ -5,7 +5,7 @@ import time
 
 const SIZE = 131072
 
-final class Box implements Sendable {
+class Box implements Sendable {
     const out: Sender<i64>
     init(out: Sender<i64>) {
         this.out = out

@@ -1,0 +1,10 @@
+import { Bag } from "./lib/bag2"
+
+class PositiveBag extends Bag {
+    init() { super() }
+    override add(x: i64) { if (x > 0) { this.items.push(x) } }
+}
+
+const b = PositiveBag()
+b.addAll([1, -2, 3])
+print(b.items)

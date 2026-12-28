@@ -676,7 +676,7 @@ const _WS_CLOSE_ABNORMAL = 1006
 const _WS_CLOSE_INVALID_DATA = 1007
 const _WS_CLOSE_TOO_LARGE = 1009
 
-export final class WsConnectOptions {
+export class WsConnectOptions {
     timeoutMs: i64
     pingIntervalMs: i64
     pongTimeoutMs: i64
@@ -704,7 +704,7 @@ export final class WsConnectOptions {
 // and reason of the peer's close frame, 1005 when that frame had no code, 1006
 // when the stream ended without one, and after a fault or a close on this side
 // the code sent to the peer.
-export final class WsMessage {
+export class WsMessage {
     data: Array<u8>?
     binary: bool
     error: string?
@@ -775,7 +775,7 @@ fn _received(bytes: move Array<u8>, binary: bool) -> WsMessage {
 
 // A WebSocket connection. Wraps a net connection plus the read buffer and the
 // fragmentation and close state needed to reassemble messages.
-export final class WsConn {
+export class WsConn {
     private _conn: NetConn?
     private _isServer: bool
     private _rbuf: Array<u8>

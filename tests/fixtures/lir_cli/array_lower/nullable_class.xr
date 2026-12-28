@@ -1,4 +1,4 @@
-final class Payload {
+class Payload {
     private const label: string
     init(label: string) { this.label = label }
     text() -> string { return this.label }

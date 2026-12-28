@@ -1,5 +1,5 @@
 // A module object passed by value, then its field lent while the callee writes the module binding's field.
-final class Holder {
+class Holder {
     left: i64
     init() { this.left = 1 }
 }

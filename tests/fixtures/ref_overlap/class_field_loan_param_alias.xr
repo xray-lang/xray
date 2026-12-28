@@ -1,5 +1,5 @@
 // A lent class field written through another parameter that may be the same object.
-final class Holder {
+class Holder {
     left: i64
     init() { this.left = 1 }
 }

@@ -1,0 +1,2 @@
+--> 2:7 E0350
+class 'Base' can only be extended in 'closed.xr'. To extend it here, declare it as 'export open class Base'

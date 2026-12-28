@@ -27,7 +27,7 @@ export enum LogFormat {
 }
 
 // Where records go.
-export final class Sink implements Sendable {
+export class Sink implements Sendable {
     private const stream: i64
     private const path: string
 
@@ -57,7 +57,7 @@ type _Texts = Map<string, string>
 // the number of a request. A JSON value cannot go from one task to another, so
 // each value is kept as each format writes it. The method whose name begins
 // with an underscore belongs to this module.
-export final class Fields implements Sendable {
+export class Fields implements Sendable {
     private const text: _Texts
     private const json: _Texts
 
@@ -309,7 +309,7 @@ fn _emit(at: LogLevel, message: string, bound: Fields?, own: JSON.Object) {
 
 // States the same fields in every record. Everything else is what is in force
 // where a record is written.
-export final class Logger implements Sendable {
+export class Logger implements Sendable {
     private const bound: Fields
 
     init(fields: JSON.Object = {}, base: Fields? = null) { this.bound = Fields(fields, base) }

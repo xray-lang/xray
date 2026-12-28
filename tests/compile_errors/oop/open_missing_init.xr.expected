@@ -1,0 +1,2 @@
+--> 2:19 E0350
+cannot declare 'Base' open because a field has no default value and the class has no constructor

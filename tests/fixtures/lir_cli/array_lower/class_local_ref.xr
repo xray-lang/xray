@@ -1,4 +1,4 @@
-final class Connection {
+class Connection {
     sequence: i64
     init(sequence: i64) { this.sequence = sequence }
 }

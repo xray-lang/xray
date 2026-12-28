@@ -6,7 +6,7 @@ class Lock {
     held() -> bool { return this._held.load(Ordering.Acquire) }
 }
 
-final class Counter {
+class Counter {
     private const _lock: Lock
     private _pending: Atomic<i64>
 

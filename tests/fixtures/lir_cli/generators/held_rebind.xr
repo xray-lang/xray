@@ -2,7 +2,7 @@
 // cleanup that ends before the next yield.
 import runtime
 
-final class C {
+class C {
     n: i64
     init(n: i64) { this.n = n }
 }

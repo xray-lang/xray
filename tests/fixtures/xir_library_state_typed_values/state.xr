@@ -1,6 +1,6 @@
 struct Record<T>{const n:T;const text:string="seed";}
 enum Packet<T>{Empty,Count{n:T,text:string}}
-final class Holder{n:i64=0;text:string="seed";}
+class Holder{n:i64=0;text:string="seed";}
 export fn pure(value:i64)->i64 { return value + 1 }
 var record = Record<i64>{n:0}
 var values:Array<i64> = [0]

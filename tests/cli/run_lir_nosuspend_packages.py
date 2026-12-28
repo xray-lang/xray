@@ -16,7 +16,9 @@ from xraytest.artifacts import attempt_folder, run_attempt
 
 
 CASES = (
-    ("final", "final", "base", b"1\n", None),
+    ("file_local", "final", "base", b"1\n", None),
+    ("library_closed", "final", "child", None, "closed"),
+    ("open_descendant", "descendant", "base", None, "dispatch"),
     ("ordinary", "ordinary", "child", b"2\n", None),
     ("closed_subclass", "ordinary", "closed_subclass", b"1\n", None),
     ("open_without_override", "open", "base", None, "dispatch"),
@@ -59,6 +61,10 @@ def install_package(profile, provider, obsolete_manifest):
 
 
 def diagnostic_matches(reason, stderr, provider, entry):
+    if reason == "closed":
+        return stderr.startswith(
+            f"{entry}:3:7: error: E0350: the library does not open class 'Base' for inheritance. "
+            "Store a 'Base' in a field and write your own methods".encode())
     if reason == "checksum":
         return stderr.startswith(f"{entry}:1:1: error: package 'fixture/dispatch' has no valid entry in the lock file".encode())
     path, marker, expected = {

@@ -961,7 +961,7 @@ TEST(parser_direct_visibility_owns_declaration) {
     setup();
     AstNode *program = parse_ok("@deprecated(\"use hash64\")\n"
                                 "export fn hash() -> i64 { return 1 }\n"
-                                "export final class FinalBox {}\n"
+                                "export open class OpenBox {}\n"
                                 "export struct Word { value: u32 }\n");
     ASSERT_EQ_INT(program->as.program.count, 3);
 
@@ -975,7 +975,7 @@ TEST(parser_direct_visibility_owns_declaration) {
     AstNode *cls = program->as.program.statements[1];
     ASSERT_EQ_INT(cls->type, AST_CLASS_DECL);
     ASSERT_TRUE(cls->is_exported);
-    ASSERT_TRUE(cls->as.class_decl.explicit_final);
+    ASSERT_TRUE(cls->as.class_decl.is_open);
 
     AstNode *st = program->as.program.statements[2];
     ASSERT_EQ_INT(st->type, AST_STRUCT_DECL);

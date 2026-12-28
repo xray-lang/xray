@@ -1,0 +1,6 @@
+import { Base } from "./_token_owner"
+import { Child } from "./_token_child"
+
+class Grandchild extends Child {}
+const value: Base = Grandchild()
+print(value.read())

@@ -1,5 +1,5 @@
 // Appending to a string keeps every other holder of the old text as it was, whatever holds the string that grows.
-final class H {
+class H {
     s: string
     n: i64
     init(s: string) { this.s = s; this.n = 1 }
@@ -7,7 +7,7 @@ final class H {
     own() { this.s += this.s }
     nested() { this.s += this.add("n") }
 }
-final class Pair {
+class Pair {
     left: H
     right: H
     init() { this.left = H("l"); this.right = H("r") }

@@ -541,7 +541,7 @@ fn _readString(src: Array<u8>, pos: i64, limit: i64) -> (Array<u8>, i64) {
 // The capacity bounds the number of dynamic entries. With the default
 // budget of 4096 bytes and at least 32 bytes charged per entry, the table
 // can hold at most 128 entries.
-final class HpackTable {
+class HpackTable {
     names: Array<string>
     values: Array<string>
     sizes: Array<i64>
@@ -606,7 +606,7 @@ final class HpackTable {
 // ---- HPACK decoding ----
 
 // One decoded header block. Names and values are parallel.
-export final class HeaderList {
+export class HeaderList {
     names: Array<string>
     values: Array<string>
 
@@ -626,7 +626,7 @@ export final class HeaderList {
 // The decoding half of an HPACK context. The dynamic table is connection
 // state: it must see every block the peer sends, in order, or later blocks
 // decode to the wrong headers.
-export final class HpackDecoder {
+export class HpackDecoder {
     table: HpackTable
     private const tableSizeLimit: i64
 
@@ -736,7 +736,7 @@ export final class HpackDecoder {
     }
 }
 
-final class _NameValue {
+class _NameValue {
     name: string
     value: string
     pos: i64
@@ -769,7 +769,7 @@ fn _secretField(lowerName: string) -> bool {
 // The dynamic table is deliberately not fed. Adding to it is only a win
 // across requests on one connection, and this module opens a connection per
 // request (see `request`), so entries would never be read back.
-export final class HpackEncoder {
+export class HpackEncoder {
     table: HpackTable
 
     init(maxTableSize: i64 = DEFAULT_HEADER_TABLE_SIZE) {
@@ -829,7 +829,7 @@ export final class HpackEncoder {
 // Nine bytes: a 24-bit length, an 8-bit type, 8 bits of flags, and a 32-bit
 // stream identifier whose top bit is reserved and always cleared.
 
-export final class FrameHeader {
+export class FrameHeader {
     length: i64
     kind: i64
     flags: i64
@@ -926,7 +926,7 @@ export fn validateFrameHeader(header: FrameHeader) -> i64 {
 
 // The six settings, indexed by their protocol identifier. Slot 0 is unused
 // so that a setting's index and its wire identifier are the same number.
-export final class Settings {
+export class Settings {
     values: Array<i64>
 
     init() {
@@ -1098,7 +1098,7 @@ fn _parseStatus(value: string) -> i64 {
 
 // Just enough of a URL to open a connection and write the pseudo-headers:
 // the authority to connect to and the path to ask for.
-final class Target {
+class Target {
     host: string
     port: i64
     path: string
@@ -1180,7 +1180,7 @@ fn _parseTarget(url: string) throws(Http2Error) -> Target {
 // The C implementation pooled connections and could keep the tables in C.
 // Giving up the pool is what buys the tables a safe home while they live
 // here; it costs a TLS handshake per request and is recorded as such.
-final class Exchange {
+class Exchange {
     outbox: Array<u8>
     buf: Array<u8>
     pos: i64

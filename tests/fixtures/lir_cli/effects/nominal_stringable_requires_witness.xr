@@ -2,7 +2,7 @@ interface Unrelated {
     toString() -> string
 }
 
-final class Token implements Unrelated {
+class Token implements Unrelated {
     init() {}
     toString() -> string { return "token" }
 }

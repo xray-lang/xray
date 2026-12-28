@@ -22,7 +22,9 @@ static const char struct_text[]=
     " static pick()->i64 { return 1 }\n"
     "}\n"
     "fn outer()->i64 { return 1 }\n";
-static const char class_text[]="/* \xf0\x9f\x98\x80 */ final class C {}\n";
+static const char class_text[]=
+    "/* \xf0\x9f\x98\x80 */ class C {}\n"
+    "export open class Base {}\n";
 static const XrCompileResourceLimits limits={XR_COMPILE_MEMORY_FINITE,UINT64_C(8)*1024*1024,true};
 
 static char *input_copy(const char *text) {
@@ -50,7 +52,23 @@ static void facts(XrJsonValue *root,XrJsonValue *lib,unsigned mode) {
         CHECK(root->as.array.count==4&&!lib);
         lens_fact(root,0,0,16,1,"0 references");lens_fact(root,1,2,5,4,"0 references");
         lens_fact(root,2,3,8,4,"0 references");lens_fact(root,3,5,3,5,"0 references");
-    } else {CHECK(root->as.array.count==1&&!lib);lens_fact(root,0,0,21,1,"0 references");}
+    } else {
+        CHECK(root->as.array.count == 2 && !lib);
+        lens_fact(root, 0, 0, 15, 1, "0 references");
+        lens_fact(root, 1, 1, 18, 4, "0 references");
+    }
+}
+
+static XrXirStatus class_hover(XlspSourceWorkspace *workspace, const char *uri, XrLspPosition position,
+    const char *expected) {
+    XrJsonValue *hover = NULL;
+    XrXirStatus status = xlsp_source_workspace_navigation(workspace, uri, strlen(uri), position, 3, false, &hover);
+    if (status == XR_XIR_OK) {
+        XrJsonValue *contents = xjson_get_object(hover, "contents");
+        CHECK(contents && xjson_get_string(contents, "value") && !strcmp(xjson_get_string(contents, "value"), expected));
+    }
+    xjson_free(hover);
+    return status;
 }
 static XrXirStatus once(const char *root_uri,const char *lib_uri,unsigned mode,
     XrCompileResourceLimits caps,XrCompileResourceStats *stats,size_t json_fault,bool *injected) {
@@ -71,6 +89,10 @@ static XrXirStatus once(const char *root_uri,const char *lib_uri,unsigned mode,
         CHECK(workspace&&stage==0);lsp_json_calls=0;lsp_json_fail=json_fault;lsp_json_injected=false;
         status=xlsp_source_code_lens_json(resources,workspace,root_uri,strlen(root_uri),&root);
         if(status==XR_XIR_OK&&mode==0)status=xlsp_source_code_lens_json(resources,workspace,lib_uri,strlen(lib_uri),&lib);
+        if (status == XR_XIR_OK && mode == 2)
+            status = class_hover(workspace, root_uri, (XrLspPosition){0, 15}, "class C");
+        if (status == XR_XIR_OK && mode == 2)
+            status = class_hover(workspace, root_uri, (XrLspPosition){1, 18}, "export open class Base");
         if(injected)*injected=lsp_json_injected;
         lsp_json_fail=SIZE_MAX;lsp_json_injected=false;
         if(status==XR_XIR_OK) {

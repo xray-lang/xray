@@ -1,4 +1,4 @@
-final class Queue {
+class Queue {
     private const _held: Atomic<bool>
     private _next: i64
     private _items: Array<i64>

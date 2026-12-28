@@ -1,6 +1,6 @@
 import time
 
-final class Holder {
+class Holder {
     private _marker: i64
     init(marker: i64) { this._marker = marker }
 

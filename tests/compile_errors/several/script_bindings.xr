@@ -22,7 +22,7 @@ class Counter {
 }
 export fn total() -> i64 { return work() + count }
 
-final class Store {
+class Store {
     items: Array<i64> = []
 }
 const store = Store()

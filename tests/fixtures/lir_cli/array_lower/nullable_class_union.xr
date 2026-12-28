@@ -1,9 +1,9 @@
-final class First {
+class First {
     private const number: i64
     init(number: i64) { this.number = number }
 }
 
-final class Second {
+class Second {
     private const number: i64
     init(number: i64) { this.number = number }
 }

@@ -71,7 +71,7 @@ fn __pageProtect(ptr: MutPtr<u8>, size: i64, prot: i64) -> bool
 @native("xrt_mem_page_free", unimplemented)
 fn __pageFree(ptr: MutPtr<u8>, size: i64) -> bool
 
-export final class Buffer implements Lengthable {
+export class Buffer implements Lengthable {
     private _storage: __BufferStorage
 
     // Every byte starts at zero. asBytes is a safe read, so no byte this class

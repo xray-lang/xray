@@ -1,5 +1,5 @@
 import { Shape } from "./_protected_shapes_lib"
-export class Square extends Shape {
+export open class Square extends Shape {
     private side: i64
     protected depth: i64 = 1
     init(id: i64, side: i64) {

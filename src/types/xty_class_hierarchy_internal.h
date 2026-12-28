@@ -27,9 +27,6 @@ XR_FUNC bool xr_xir_field_visible(const XrXirNominalTable *table, uint32_t decla
     uint32_t field, uint32_t caller);
 XR_FUNC XrXirStatus xir_compile_class_hierarchy_verify(const XrXirCompileContext *context,
     const XrXirTypes *types,XrCompileRequestControl *control);
-/* The same admission rules apply to real and prospective subclass edges. */
-XR_FUNC XrXirStatus xir_compile_class_declaration_extensible(const XrXirNominalTable *table,
-    uint32_t declaration, bool *output, XrCompileRequestControl *control);
 /* Both descriptors must belong to the same completely verified owning pool. */
 XR_FUNC bool xr_xir_class_is_subtype(const XrXirTypes *types,XrXirType actual,XrXirType expected);
 XR_FUNC XrXirStatus xir_compile_class_common_base(const XrXirTypes *types,XrXirType left,

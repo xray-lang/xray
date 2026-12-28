@@ -5,14 +5,14 @@ enum Refusal { Empty, Long { limit: i64 } }
 
 const MARK = "/"
 
-final class Name {
+class Name {
     raw: string
     init(raw: string) { this.raw = raw }
     toString() -> string { return this.raw }
     isNested() -> bool { return this.raw.contains(MARK) }
 }
 
-final class Writer {
+class Writer {
     target: Name
     limit: i64
     queue: Array<u8>

@@ -14,7 +14,7 @@ from xraytest import proc
 from xraytest.artifacts import attempt_folder, run_attempt
 
 # The library source keeps its two leaves private. The copy under test gives them to the program as members of Regex.
-CLASS_HEAD = b"export final class Regex implements Sendable {\n"
+CLASS_HEAD = b"export class Regex implements Sendable {\n"
 MEMBERS = b"""    static unicodeId(name: string) -> i64 { return __unicodePropId(name) }
     static unicodeMatch(cp: i64, property: i64) -> bool { return __unicodeHasProp(cp, property) }
     static unicodeCtfeAgrees(id: i64) -> bool { return id == testHan && testMatches && !testNoMatch }

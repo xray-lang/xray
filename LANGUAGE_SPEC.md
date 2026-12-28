@@ -217,7 +217,7 @@ The character `_` is a **dedicated wildcard token**, not an ordinary identifier:
 ### 1.5 Keywords
 
 <!-- xr-source:keywords count -->
-The current lexer reserves **63 keywords**. Appendix B is generated from the lexical declarations; a target classification change does not imply implementation.
+The current lexer reserves **62 keywords**. Appendix B is generated from the lexical declarations; a target classification change does not imply implementation.
 <!-- /xr-source -->
 
 #### 1.5.1 Declarations and Control Flow
@@ -251,7 +251,6 @@ The current lexer reserves **63 keywords**. Appendix B is generated from the lex
 | `class` | class / struct declaration |
 | `enum` | enum declaration |
 | `extends` | class inheritance |
-| `final` | `final class` cannot be inherited |
 | `implements` | interface declaration / implementation |
 | `interface` | interface declaration / implementation |
 | `is` | runtime type check / cast |
@@ -374,6 +373,7 @@ Writing `unknown` in a type annotation is rejected by the parser; it is not a le
 | `escaping` | Before `fn` or `nosuspend fn` in a parameter type, allowing the function value to outlive the invocation |
 | `copy` | Explicit copy expression on a place (§2.14) |
 | `nosuspend` | Non-suspending function type prefix |
+| `open` | Permits inheritance from other files in `export open class` (§5.3). An ordinary name elsewhere |
 | `override` | Explicit override marker on an instance method |
 | `pinned` | pinned-thread prefix on extern functions and function types, and the `go(pinned)` option (§10.2) |
 | `provide` | `provide (k: v) { ... }` at the start of a statement provides `ContextKey` values (§10.13) |
@@ -4009,7 +4009,7 @@ Classes have identity; assignment and saving a parameter copy references only. C
 
 <!-- xr-source:grammar 006-5-declarations-grammar-03 -->
 ```ebnf
-ClassDecl ::= AttrList? Visibility? 'final'? 'class' Identifier TypeParams?
+ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
@@ -4022,7 +4022,7 @@ NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Blo
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
-              // public visibility is the default; final is only a class prefix
+              // public visibility is the default
 ```
 <!-- /xr-source -->
 
@@ -4084,7 +4084,10 @@ class Dog extends Animal {
 - **Overriding requires `override`**, only on class instance methods. Fields, constructors, static methods, struct and enum methods cannot declare it. Modifier order is optional visibility followed by `override`; class methods do not declare `ref` receivers.
 - Same-name different-signature methods are not overloads or hiding; rename the method or use default arguments / named factories.
 - Apart from an override, a derived class cannot declare a field or method, static methods included, with the name of an inherited member. A `private` member of the parent chain is not accessible, but its name stays taken. A violation reports `E0374`.
-- A `final class` cannot be inherited.
+- By default, a class may be extended only in its declaring file. `export class` permits use from other files. Extending a class in another file requires an explicit `export open class` declaration on the parent. Direct, renamed and qualified imports and re-exports all use the original declaring file. This also applies to the standard library and third-party packages. One interactive session counts as one file.
+- A subclass does not inherit openness. An open class may extend a non-open parent in the same file. Subclasses in other files may override inherited public and `protected` instance methods. Methods have no individual openness modifier. Every override requires `override`.
+- A class with a private constructor or an operator declaration, a generic class and a class implementing `Sendable` cannot be declared `open`. A class defining an operator cannot have subclasses even in its own file. Inheritance also currently requires a non-throwing constructor on the parent. Without an explicit constructor, every field must have a non-throwing default. Violations of inheritance scope or eligibility report `E0350`.
+- `open` acts as a contextual modifier only before `class` and must follow `export`. Attributes come first. `final` is an ordinary name. Bare `open class`, the obsolete `final class` form and individual `open` or `final` method modifiers report `E0211`.
 - `super.method()` invokes the shadowed parent method from inside an override.
 
 #### 5.3.3 Modifiers
@@ -4097,7 +4100,7 @@ class Dog extends Animal {
 | `override` | class instance method | Requires a matching non-private inherited signature and receiver contract; cannot narrow visibility: the override of a public method stays public, and the override of a `protected` method may stay `protected` or become public; a violation reports `E0374` |
 | `static` | field/method | Class-level, not part of an instance; called as `ClassName.method()` |
 | `const` | field | Immutable field—assignable once via `this` in the declaring class's constructor; later writes report `E0378` |
-| `final` | class declaration prefix | `final class C` cannot be inherited; `final` is not used on fields or methods |
+| `open` | exported class declaration prefix | Allows subclasses in other files |
 
 **Modifiers may combine**: `private const secret: string = "key123"`, `protected static counter: i64 = 0`.
 
@@ -4105,7 +4108,7 @@ Static methods are qualified by their declaring type, for example `Box<i64>.make
 
 Direct static calls obey the trailing default-argument, left-to-right evaluation, effect, suspension and failure-cleanup contracts. Their function values capture no receiver and indirect calls require the full signature. Private static methods and private construction inside a static factory require declaration-owner authority; a public factory grants callers no direct access to private members. Results obey ordinary function value and ownership rules. Admitting static methods does not implicitly admit static fields, static initialization or inheritance rules.
 
-> `const` = immutable field/binding, `final class` = cannot be inherited. Immutable fields use `const` only; writing `final` on a field or method is an error.
+> Use `const` for immutable fields.
 
 #### 5.3.4 Constructors
 
@@ -6889,7 +6892,7 @@ main()
 <!-- /xr-source -->
 **Snapshots**: to hand one task's context to another task, use a `Context` snapshot.
 
-- **`Context`**: a prelude `final class` that implements Sendable. It cannot be constructed, has no public members and has no string display.
+- **`Context`**: a prelude class that implements Sendable. It cannot be constructed, has no public members and has no string display.
 - **`Context.current()`**: captures the current task's whole binding chain in constant time. A snapshot holds only entries bound by `provide`, never defaults.
 - **Spreading**: `provide (...ctx) { }` lays the innermost entry of each key in the snapshot over the current context; keys the snapshot does not mention keep their current values.
 - A snapshot is a Sendable value: it can be handed to another task or thread and spread there. Values are read only with `k.get()` and set only with `provide`; there is no `ctx.get(k)` or `ctx.with(k, v)`.
@@ -7025,6 +7028,8 @@ Quoting is only how text that is not an identifier gets written, which is why a 
 
 ### 11.4 `export` and Visibility
 
+`export class` permits use from other files. To allow subclasses there, write `export open class` (§5.3). Re-exporting preserves the original inheritance scope.
+
 `export` visibility **must appear on a module-level declaration**. Cross-module re-exports remain declarations of their own:
 
 <!-- xr-source:grammar 012-11-modules-grammar-02 -->
@@ -7041,7 +7046,7 @@ ExportSpec ::= Identifier ('as' Identifier)?
 ```xray
 // 1. visibility belongs to the declaration
 export fn helper() { return }
-export final class MyClass {
+export class MyClass {
     value: i64
     init() { this.value = 1 }
 }
@@ -10133,11 +10138,11 @@ ParamMode ::= 'ref' | 'move'
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ReturnType ::= '->' Type | '->' '(' Type (',' Type)+ ')'
 Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
-              // public visibility is the default; final is only a class prefix
+              // public visibility is the default
 TypeParams ::= '<' TypeParam (',' TypeParam)* ','? '>'
 TypeParam  ::= Identifier (':' Type ('&' Type)*)?         // constraints use ':', multiple use '&'
 AliasTypeParams ::= '<' Identifier (',' Identifier)* ','? '>'
-ClassDecl ::= AttrList? Visibility? 'final'? 'class' Identifier TypeParams?
+ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
@@ -10212,7 +10217,6 @@ This table is generated from the current lexical declarations. Reservation does 
 | `f32` | §2.3.2 |
 | `f64` | §2.3.2 |
 | `false` | §1.6.4 |
-| `final` | §5.3 |
 | `fn` | §5.2 |
 | `for` | §4.4 |
 | `go` | §10.2 |

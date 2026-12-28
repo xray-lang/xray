@@ -16,7 +16,7 @@ enum Shape {
     Named { name: string, at: Point }
 }
 
-final class Badge implements Sendable {
+class Badge implements Sendable {
     const text: string
     init(text: string) { this.text = text }
 }

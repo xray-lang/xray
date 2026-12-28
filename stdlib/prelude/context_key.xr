@@ -1,6 +1,6 @@
 // The key is an immutable identity; its one field is the value read when nothing is provided.
 // Task bindings retain the same key when inherited.
-export final class ContextKey<T: Sendable & Copyable> implements Sendable {
+export class ContextKey<T: Sendable & Copyable> implements Sendable {
     private const _default: T
 
     init(value: move T) { this._default = move value }
@@ -12,7 +12,7 @@ export final class ContextKey<T: Sendable & Copyable> implements Sendable {
 
 // A snapshot of the bindings a task sees, made by Context.current() and
 // applied by provide (...context). The field owns the captured bindings.
-export final class Context implements Sendable {
+export class Context implements Sendable {
     private const _chain: i64
 
     private init(chain: i64) { this._chain = chain }

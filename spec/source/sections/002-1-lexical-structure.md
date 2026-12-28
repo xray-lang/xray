@@ -112,7 +112,7 @@ IdContinue ::= IdStart | '0'..'9'
 ### 1.5 关键字
 
 <!-- xr-source:keywords count -->
-当前词法实现保留 **63 个关键字**。完整名单由词法声明生成，见附录 B；目标分类的变更不代表已实现。
+当前词法实现保留 **62 个关键字**。完整名单由词法声明生成，见附录 B；目标分类的变更不代表已实现。
 <!-- /xr-source -->
 
 #### 1.5.1 声明与流程控制
@@ -146,7 +146,6 @@ IdContinue ::= IdStart | '0'..'9'
 | `class` | 类/结构体声明 |
 | `enum` | 枚举声明 |
 | `extends` | 类继承 |
-| `final` | `final class` 禁止继承 |
 | `implements` | 接口声明/实现 |
 | `interface` | 接口声明/实现 |
 | `is` | 运行时类型检查 / 转换 |
@@ -269,6 +268,7 @@ IdContinue ::= IdStart | '0'..'9'
 | `escaping` | 参数类型中 `fn` 或 `nosuspend fn` 前，声明函数值可跨调用保存 |
 | `copy` | 位置的显式复制表达式（§2.14） |
 | `nosuspend` | 函数类型的无挂起承诺前缀 |
+| `open` | 在 `export open class` 中允许跨文件继承（§5.3），其他位置是普通名字 |
 | `override` | 类实例方法的显式覆写标记 |
 | `pinned` | extern 函数与函数类型的钉住线程前缀，以及 `go(pinned)` 选项（§10.2） |
 | `provide` | 语句开头为 `ContextKey` 提供值的 `provide (k: v) { ... }`（§10.13） |
@@ -709,7 +709,7 @@ The character `_` is a **dedicated wildcard token**, not an ordinary identifier:
 ### 1.5 Keywords
 
 <!-- xr-source:keywords count -->
-The current lexer reserves **63 keywords**. Appendix B is generated from the lexical declarations; a target classification change does not imply implementation.
+The current lexer reserves **62 keywords**. Appendix B is generated from the lexical declarations; a target classification change does not imply implementation.
 <!-- /xr-source -->
 
 #### 1.5.1 Declarations and Control Flow
@@ -743,7 +743,6 @@ The current lexer reserves **63 keywords**. Appendix B is generated from the lex
 | `class` | class / struct declaration |
 | `enum` | enum declaration |
 | `extends` | class inheritance |
-| `final` | `final class` cannot be inherited |
 | `implements` | interface declaration / implementation |
 | `interface` | interface declaration / implementation |
 | `is` | runtime type check / cast |
@@ -866,6 +865,7 @@ Writing `unknown` in a type annotation is rejected by the parser; it is not a le
 | `escaping` | Before `fn` or `nosuspend fn` in a parameter type, allowing the function value to outlive the invocation |
 | `copy` | Explicit copy expression on a place (§2.14) |
 | `nosuspend` | Non-suspending function type prefix |
+| `open` | Permits inheritance from other files in `export open class` (§5.3). An ordinary name elsewhere |
 | `override` | Explicit override marker on an instance method |
 | `pinned` | pinned-thread prefix on extern functions and function types, and the `go(pinned)` option (§10.2) |
 | `provide` | `provide (k: v) { ... }` at the start of a statement provides `ContextKey` values (§10.13) |

@@ -1,6 +1,6 @@
 import time
 
-export final class Watch {
+export class Watch {
     const name: string
     const state: Atomic<i64>
     private const requested: Atomic<i64>
@@ -97,7 +97,7 @@ export fn exitReason(state: i64) -> string {
 
 // Cluster owns this directory on the root execution stream. A liveness query
 // may suspend, so its snapshot must be rechecked before installing a name.
-export final class Directory {
+export class Directory {
     private _generation: i64
     private _revision: i64
     private _entries: Array<Watch>

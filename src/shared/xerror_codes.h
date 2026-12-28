@@ -37,6 +37,7 @@
 #define XR_ERR_SYN_EFFECTLESS_STMT 208
 #define XR_ERR_SYN_TRY_FORM 209
 #define XR_ERR_SYN_THROWS_TYPE 210
+#define XR_ERR_SYN_CLASS_MODIFIER 211
 
 /* ---- Compile errors (E03xx, 301-319) ---- */
 #define XR_ERR_CMP_UNDEFINED_VAR 301

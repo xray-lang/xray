@@ -21,7 +21,6 @@ static SourceNode *source_class_constructor(SourceContext *ctx,const SourceClass
 static const char *source_class_stage_refusal(SourceContext *ctx,SourceNode **node) {
     SourceClassDeclForm type = source_class_decl_form(ctx, *node);
     if(type.type_param_count)return "a generic class cannot extend another class yet";
-    if(type.explicit_final)return "a final class cannot extend another class yet";
     for(int i=0;i<type.interface_count;++i)
         if(source_sendable_marker(ctx,type.interfaces[i]))return "a Sendable class cannot extend another class yet";
     SourceNode *constructor=source_class_constructor(ctx,&type);
@@ -38,7 +37,12 @@ static const char *source_class_stage_refusal(SourceContext *ctx,SourceNode **no
 static bool source_class_stage_eligible(SourceContext *ctx,SourceNode *node) {
     if(!node || source_item(ctx, node) != XR_HIR_DEF_CLASS)return false;
     SourceClassDeclForm type = source_class_decl_form(ctx, node);
-    return source_class_constructor(ctx,&type) && !source_class_stage_refusal(ctx,&node);
+    /* A standalone leaf initializes directly. Staging its fields would add
+     * an unnecessary call and require a tuple for otherwise opaque storage. */
+    const XrHirDefinition *decl = source_definition(ctx, node);
+    bool needs_stage = type.super_name || (decl->flags & XR_HIR_DEF_HAS_CHILD) ||
+        (ctx->linkage_kind == XR_XIR_LIBRARY && type.is_open);
+    return needs_stage && source_class_constructor(ctx,&type) && !source_class_stage_refusal(ctx,&node);
 }
 static bool source_class_stage_declare(SourceContext *ctx,SourceName *owner,
     uint32_t constructor,uint32_t index,bool implicit) {

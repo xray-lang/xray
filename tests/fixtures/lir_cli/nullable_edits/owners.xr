@@ -4,14 +4,14 @@ struct Point { x: i64
 struct Row { ids: Array<i64>?
     point: Point?
     count: i64? }
-final class Leaf { value: i64
+class Leaf { value: i64
     tags: Array<string>?
     init(value: i64) {
         this.value = value
         this.tags = null
     }
 }
-final class Box { ids: Array<i64>?
+class Box { ids: Array<i64>?
     point: Point?
     leaf: Leaf?
     init() {

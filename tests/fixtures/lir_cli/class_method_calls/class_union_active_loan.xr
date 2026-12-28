@@ -1,6 +1,6 @@
 import { Buffer } from mem
 
-final class Other {}
+class Other {}
 
 fn inspect(buffer: Buffer | Other) -> i64 { return 1 }
 

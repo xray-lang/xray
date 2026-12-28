@@ -1,7 +1,7 @@
 import mem
 import { Buffer } from mem
 
-export final class ByteEnvelope {
+export class ByteEnvelope {
     contractId: i64
     methodId: i64
     requestId: i64

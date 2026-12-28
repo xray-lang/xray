@@ -1,10 +1,10 @@
 // Tasks share an object that nothing can change. A field may be a nullable
 // value, with and without a value in it.
-final class Rate implements Sendable {
+class Rate implements Sendable {
     const limit: f64?
     init(limit: f64?) { this.limit = limit }
 }
-final class Settings implements Sendable {
+class Settings implements Sendable {
     const name: string?
     const port: i64?
     const secure: bool?

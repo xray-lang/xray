@@ -450,7 +450,7 @@ static void checked_boolean_opcodes(void) {
     _Static_assert(XR_XIR_DATA_UNION_IS == 192 && XR_XIR_BOOL_TRY_PARSE == 193,
         "published Checked instruction ordinals must remain stable");
     XrXirSourceResult source = compile_text(
-        "final class A {}\nfinal class B {}\n"
+        "class A {}\nclass B {}\n"
         "fn isA(v: A | B) -> bool { return v is A }\n"
         "fn parse(s:string) -> bool? { return bool.tryParse(s) }\n");
     XrXirCheckedPacket canonical = {0}, restored = {0};

@@ -18,7 +18,7 @@ fn fetch(left: i64, size: i64, rounds: Atomic<i64>) -> Array<u8>? {
     return Array<u8>(size, 1)
 }
 
-final class Source {
+class Source {
     private _left: i64
     private _name: string
     private _rounds: Atomic<i64>

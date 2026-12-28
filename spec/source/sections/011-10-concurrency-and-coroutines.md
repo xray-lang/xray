@@ -652,7 +652,7 @@ main()
 <!-- /xr-source -->
 **快照**：把一个任务的上下文交给另一个任务处理时，用 `Context` 快照。
 
-- **`Context`**：prelude 的 `final class`，实现 Sendable。不能构造，没有公开成员，也没有字符串显示。
+- **`Context`**：prelude 的类，实现 Sendable。不能构造，没有公开成员，也没有字符串显示。
 - **`Context.current()`**：捕获当前任务的整条绑定链，耗时为常数。快照只含被 `provide` 过的条目，不含默认值。
 - **展开**：`provide (...ctx) { }` 把快照中每个 key 的最内层条目叠加到当前上下文上；快照没有涉及的 key 保持当前值。
 - 快照是 Sendable 值，可以交给其他任务或线程，在那里展开。读值只有 `k.get()`，设值只有 `provide`；没有 `ctx.get(k)` 或 `ctx.with(k, v)`。
@@ -1343,7 +1343,7 @@ main()
 <!-- /xr-source -->
 **Snapshots**: to hand one task's context to another task, use a `Context` snapshot.
 
-- **`Context`**: a prelude `final class` that implements Sendable. It cannot be constructed, has no public members and has no string display.
+- **`Context`**: a prelude class that implements Sendable. It cannot be constructed, has no public members and has no string display.
 - **`Context.current()`**: captures the current task's whole binding chain in constant time. A snapshot holds only entries bound by `provide`, never defaults.
 - **Spreading**: `provide (...ctx) { }` lays the innermost entry of each key in the snapshot over the current context; keys the snapshot does not mention keep their current values.
 - A snapshot is a Sendable value: it can be handed to another task or thread and spread there. Values are read only with `k.get()` and set only with `provide`; there is no `ctx.get(k)` or `ctx.with(k, v)`.

@@ -1,0 +1,2 @@
+--> 2:7 E0350
+class 'ParentLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLongLong' can only be extended in 'long.xr'. To extend it here, use 'export open class'

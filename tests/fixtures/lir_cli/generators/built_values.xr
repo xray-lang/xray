@@ -1,5 +1,5 @@
 // A generator body may be the first code that constructs a nominal value.
-final class C {
+class C {
     n: i64
     init(n: i64) { this.n = n }
 }

@@ -1,7 +1,7 @@
-final class Service {
+class Service {
     static value<T>(input: move T) -> T { return input }
 }
-final class Item {
+class Item {
     init() {}
     static value<T>(input: move T) -> T { return input }
 }

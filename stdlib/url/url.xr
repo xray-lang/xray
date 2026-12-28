@@ -23,7 +23,7 @@ export enum UrlError {
 
 // QueryParams - The names and values of a query, in the order of the text.
 // A name may occur more than once, and both may be empty. Case counts.
-export final class QueryParams implements Stringable {
+export class QueryParams implements Stringable {
     private names: Array<string>
     private values: Array<string>
 
@@ -115,7 +115,7 @@ export final class QueryParams implements Stringable {
 
 // Url - A URL, or a reference that is relative to one.
 // Nothing can change it, and its text reads back as an equal Url.
-export final class Url implements Sendable, Hashable, Stringable {
+export class Url implements Sendable, Hashable, Stringable {
     // In lower case and without the ':'. A relative reference has none.
     const scheme: string
     // As written, each null when the text has none: http://@h/ has an empty
@@ -528,7 +528,7 @@ fn foldCase(src: Array<u8>, start: i64, end: i64) -> string {
 
 // The parts of a reference while it is read or changed. An authority may be
 // there with an empty host (file:///p).
-final class UrlParts {
+class UrlParts {
     scheme: string
     hasAuthority: bool
     username: string?

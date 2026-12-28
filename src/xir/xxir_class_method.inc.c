@@ -440,9 +440,13 @@ static XrXirStatus class_declaration_method(const XirClassMethodRead *input, uin
     return promised && !(identity->promises & XR_XIR_FUNCTION_NO_SUSPEND) ? XR_XIR_BAD_TYPE : XR_XIR_OK;
 }
 
-static bool class_declaration_exported(const XrXirNominalTable *table, uint32_t declaration) {
-    return table->declarations ? table->declarations[declaration].exported != 0 :
-        table->identities[declaration].exported != 0;
+static bool class_declared_open(const XrXirNominalTable *table, uint32_t declaration) {
+    if (table->declarations) {
+        const XrXirNominalDeclaration *row = &table->declarations[declaration];
+        return row->kind == XR_XIR_NOMINAL_CLASS && (row->flags & XR_XIR_NOMINAL_OPEN);
+    }
+    const XrXirNominalIdentity *row = &table->identities[declaration];
+    return row->kind == XR_XIR_NOMINAL_CLASS && (row->flags & XR_XIR_NOMINAL_OPEN);
 }
 
 /* A closed Program target set does not remove an externally extensible class. */
@@ -450,22 +454,21 @@ XR_FUNC XrXirStatus xir_compile_class_dispatch_externally_open(const XrXirModule
     XrXirType static_receiver, bool *output, XrCompileRequestControl *control) {
     if (!module || !module->types || !module->types->nominals || !output) return XR_XIR_BAD_STRUCTURE;
     const XrXirNominalTable *table = module->types->nominals;
+    if (!table->declarations && !table->identities) return XR_XIR_BAD_STRUCTURE;
     const XrXirTypeNode *node = xr_xir_type_node(module->types, static_receiver);
     if (!node || node->kind != XR_XIR_TYPE_NOMINAL || node->nominal.declaration >= table->count)
         return XR_XIR_BAD_TYPE;
     uint32_t base = node->nominal.declaration, steps = 0;
-    bool extensible = false;
-    XrXirStatus status = xir_compile_class_declaration_extensible(table, base, &extensible, control);
+    XrXirStatus status = xir_receive_poll(control);
     if (status != XR_XIR_OK) return status;
-    if (!extensible || class_declaration_exported(table, base)) {
-        status = xir_receive_poll(control);
-        if (status == XR_XIR_OK) *output = extensible;
-        return status;
+    if (class_declared_open(table, base)) {
+        *output = true;
+        return XR_XIR_OK;
     }
     for (uint32_t candidate = 0; candidate < table->count; ++candidate) {
         status = xir_receive_step(control, &steps);
         if (status != XR_XIR_OK) return status;
-        if (candidate == base || !class_declaration_exported(table, candidate)) continue;
+        if (candidate == base || !class_declared_open(table, candidate)) continue;
         uint32_t current = candidate;
         for (uint32_t depth = 0; depth < table->count; ++depth) {
             status = xir_receive_step(control, &steps);
@@ -475,14 +478,8 @@ XR_FUNC XrXirStatus xir_compile_class_dispatch_externally_open(const XrXirModule
             if (parent > table->count) return XR_XIR_BAD_STRUCTURE;
             current = parent - 1;
             if (current != base) continue;
-            status = xir_compile_class_declaration_extensible(table, candidate, &extensible, control);
-            if (status != XR_XIR_OK) return status;
-            if (extensible) {
-                status = xir_receive_poll(control);
-                if (status == XR_XIR_OK) *output = true;
-                return status;
-            }
-            break;
+            *output = true;
+            return XR_XIR_OK;
         }
     }
     status = xir_receive_poll(control);

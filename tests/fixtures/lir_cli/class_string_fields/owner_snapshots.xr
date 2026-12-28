@@ -1,9 +1,9 @@
-final class Entry {
+class Entry {
     const name: string
     init(name: string) { this.name = name }
 }
 
-final class Shelf {
+class Shelf {
     item: Entry
     spare: Entry?
     label: string?

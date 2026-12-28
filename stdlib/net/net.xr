@@ -54,7 +54,7 @@ export enum NetError {
 // unexported storage parameter: external modules can neither name nor
 // manufacture that argument, and no raw-storage getter exists. The methods
 // whose names begin with an underscore belong to this module.
-export final class NetConn implements Sendable {
+export class NetConn implements Sendable {
     private const _storage: __NetConnStorage
 
     init(storage: __NetConnStorage) { this._storage = storage }
@@ -88,7 +88,7 @@ export final class NetConn implements Sendable {
     _senderPort() -> i64 { return __udpSenderPort(this._storage) }
 }
 
-export final class NetListener implements Sendable {
+export class NetListener implements Sendable {
     private const _storage: __NetListenerStorage
 
     init(storage: __NetListenerStorage) { this._storage = storage }
@@ -203,7 +203,7 @@ fn _classify(code: i64) -> NetError {
     return NetError.Io
 }
 
-export final class IpAddress {
+export class IpAddress {
     value: string
 
     init(value: string) { this.value = value }
@@ -211,7 +211,7 @@ export final class IpAddress {
     toString() -> string { return this.value }
 }
 
-export final class Endpoint {
+export class Endpoint {
     host: string
     port: i64
 
@@ -221,7 +221,7 @@ export final class Endpoint {
     }
 }
 
-export final class DialOptions {
+export class DialOptions {
     timeoutMs: i64
     tls: bool
     alpnProtocols: Array<string>?
@@ -240,7 +240,7 @@ export struct CopyBidirectionalResult {
 }
 
 // Sender identity attached to a received datagram.
-export final class UdpFrom {
+export class UdpFrom {
     n: i64
     host: string
     port: i64
@@ -383,7 +383,7 @@ fn _encodeAlpnProtocols(protocols: Array<string>?) throws(NetError) -> Array<u8>
 // Public context identities and policy live in Xray. Their only native field
 // is an opaque, non-copyable OpenSSL storage object whose destroy hook runs
 // after the final Xray reference dies.
-export final class TlsClientContext {
+export class TlsClientContext {
     private _storage: __TlsContextStorage
 
     private init(storage: __TlsContextStorage) { this._storage = storage }
@@ -411,7 +411,7 @@ export final class TlsClientContext {
     }
 }
 
-export final class TlsServerContext {
+export class TlsServerContext {
     private _storage: __TlsContextStorage
 
     private init(storage: __TlsContextStorage) { this._storage = storage }

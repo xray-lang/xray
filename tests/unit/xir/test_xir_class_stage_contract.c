@@ -64,7 +64,7 @@ static void stage_fixture(StageFixture *f) {
         f->fields[field]=(XrXirNominalFieldIdentity){{field==0?"x":field==1?"y":"z",1},XR_XIR_FIELD_MUTABLE};
     }
     f->identities[0]=(XrXirNominalIdentity){.module={"base",4},.name={"Base",4},.exported=1,
-        .fields=f->fields,.field_count=2,.kind=XR_XIR_NOMINAL_CLASS};
+        .fields=f->fields,.field_count=2,.kind=XR_XIR_NOMINAL_CLASS,.flags=XR_XIR_NOMINAL_OPEN};
     f->identities[1]=(XrXirNominalIdentity){.module={"child",5},.name={"Child",5},.exported=1,
         .fields=f->fields,.field_count=3,.kind=XR_XIR_NOMINAL_CLASS,.parent=1};
     f->nominals=(XrXirNominalTable){.count=2,.identities=f->identities};

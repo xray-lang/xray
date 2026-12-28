@@ -38,7 +38,7 @@ export enum XmlError {
 
 // Diagnostic - One mistake that parseReport found. The fields are those of
 // XmlError.At.
-export final class Diagnostic {
+export class Diagnostic {
     const problem: Problem
     const line: i64
     const column: i64
@@ -54,7 +54,7 @@ export final class Diagnostic {
 
 // Report - What is left of a document without its mistakes, and every mistake.
 // The value is null if the text has no root element.
-export final class Report {
+export class Report {
     const value: Node?
     const diagnostics: Array<Diagnostic>
 
@@ -66,7 +66,7 @@ export final class Report {
 
 // Name - The name of an element or an attribute: svg:rect has the prefix svg
 // and the local name rect. Without a prefix the first part is empty.
-export final class Name implements Sendable, Stringable {
+export class Name implements Sendable, Stringable {
     const prefix: string
     const local: string
 
@@ -81,7 +81,7 @@ export final class Name implements Sendable, Stringable {
 
 // Attribute - One attribute of an element, made from its name as a document
 // writes it.
-export final class Attribute implements Sendable {
+export class Attribute implements Sendable {
     const name: Name
     const value: string
 

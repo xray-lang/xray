@@ -721,7 +721,7 @@ class 具有身份，赋值与保存参数只复制引用。class 方法不写 `
 
 <!-- xr-source:grammar 006-5-declarations-grammar-03 -->
 ```ebnf
-ClassDecl ::= AttrList? Visibility? 'final'? 'class' Identifier TypeParams?
+ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
@@ -734,7 +734,7 @@ NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Blo
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
-              // public visibility is the default; final is only a class prefix
+              // public visibility is the default
 ```
 <!-- /xr-source -->
 
@@ -743,7 +743,7 @@ Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
 > - 公开是**默认可见性**——所有未带 `private` / `protected` 的字段/方法都是公开的；语言没有 `public` 修饰符。
 > - 可见性受**编译期强制**：从类外访问 `private` / `protected` 成员、或从非子类访问 `protected` 成员，均报 `E0377`。
 > - 实际覆写必须声明 `override`：编译器独立验证父类链中非私有实例方法的名称、签名和 receiver 权限；漏标、无对应目标或合同不匹配均拒绝。
-> - 单纯实现接口方法不写 `override`。不支持 `abstract` / `final method`；同名不同签、字段/方法隐藏、静态方法隐藏均为编译错误。
+> - 单纯实现接口方法不写 `override`。不支持 `abstract`；同名不同签、字段/方法隐藏、静态方法隐藏均为编译错误。
 >
 > 标准库和回归测试一致采用"省略默认修饰符"风格。
 
@@ -796,7 +796,10 @@ class Dog extends Animal {
 - **覆写父类方法必须写 `override`**；该修饰符只用于类实例方法，不用于字段、构造器、静态方法、struct 或 enum。顺序为可选可见性、`override`；class 方法不声明 `ref` receiver。
 - 同名不同签不是重载，也不是隐藏；必须改名或使用默认参数 / 命名工厂。
 - 除覆写外，派生类不能声明与继承成员同名的字段或方法，静态方法也一样。父类链上的 `private` 成员虽然不可访问，名称仍被占用。违反报 `E0374`。
-- 父类标 `final class` 则不可继承。
+- 类默认只能在声明它的文件里被继承。`export class` 允许别的文件使用该类。跨文件继承需要父类显式声明为 `export open class`。直接导入、改名导入、带模块名的引用和重导出都按父类的声明文件判断。标准库和第三方包使用同一规则。一次交互会话算一个文件。
+- 子类不会自动开放。同一文件里，开放的类可以继承未开放的类。外部子类仍可覆写继承来的公开和 `protected` 实例方法。方法没有单独的开放标记，实际覆写必须写 `override`。
+- 私有构造器、定义了运算符、泛型或实现 `Sendable` 的类不能声明为 `open`。定义了运算符的类在本文件里也不能有子类。当前继承还要求父类能提供不会抛错的构造器。没有显式构造器时，每个字段都要有不会抛错的默认值。违反继承范围或开放条件报 `E0350`。
+- `open` 仅在 `class` 前作为上下文修饰符，前面必须有 `export`，注解放在最前面。`final` 是普通名字。单独写 `open class`、使用旧的 `final class` 或在方法前写 `open`、`final` 报 `E0211`。
 - `super.method()` 可在重写的方法体内调用被屏蔽的父类方法。
 
 #### 5.3.3 修饰符
@@ -809,7 +812,7 @@ class Dog extends Animal {
 | `override` | 类实例方法 | 必须匹配非私有父方法的签名与 receiver 权限；不可降低可见性：公开方法的覆写仍须公开，`protected` 方法的覆写可以保持 `protected` 或改为公开，违反报 `E0374` |
 | `static` | 字段/方法 | 类级别，不属于实例；调用为 `ClassName.method()` |
 | `const` | 字段 | 不可变字段——只能在声明类的构造器中经 `this` 赋值一次，之后重写报 `E0378` |
-| `final` | 类声明前缀 | `final class C` 禁止继承；`final` 不用于字段或方法 |
+| `open` | 已导出类的声明前缀 | 允许在其他文件里继承 |
 
 **修饰符可组合**：`private const secret: string = "key123"`、`protected static counter: i64 = 0`。
 
@@ -817,7 +820,7 @@ class Dog extends Animal {
 
 静态方法的直接调用沿用尾部默认参数、从左到右求值、效应、挂起和失败清理合同；其函数值不捕获接收者，间接调用必须提供完整签名参数。私有静态方法以及静态工厂中的私有构造操作按声明所有者授权；公开工厂不会使调用方获得私有成员的直接访问权。返回值沿用普通函数的值语义和所有权规则。静态字段、静态初始化及继承规则不由静态方法准入隐式开启。
 
-> `const` = 不可变字段/绑定，`final class` = 禁止继承。字段不可变只用 `const`；对字段或方法写 `final` 会报错。
+> 不可变字段使用 `const`。
 
 #### 5.3.4 构造器
 
@@ -2245,7 +2248,7 @@ Classes have identity; assignment and saving a parameter copy references only. C
 
 <!-- xr-source:grammar 006-5-declarations-grammar-03 -->
 ```ebnf
-ClassDecl ::= AttrList? Visibility? 'final'? 'class' Identifier TypeParams?
+ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
@@ -2258,7 +2261,7 @@ NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Blo
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
-              // public visibility is the default; final is only a class prefix
+              // public visibility is the default
 ```
 <!-- /xr-source -->
 
@@ -2320,7 +2323,10 @@ class Dog extends Animal {
 - **Overriding requires `override`**, only on class instance methods. Fields, constructors, static methods, struct and enum methods cannot declare it. Modifier order is optional visibility followed by `override`; class methods do not declare `ref` receivers.
 - Same-name different-signature methods are not overloads or hiding; rename the method or use default arguments / named factories.
 - Apart from an override, a derived class cannot declare a field or method, static methods included, with the name of an inherited member. A `private` member of the parent chain is not accessible, but its name stays taken. A violation reports `E0374`.
-- A `final class` cannot be inherited.
+- By default, a class may be extended only in its declaring file. `export class` permits use from other files. Extending a class in another file requires an explicit `export open class` declaration on the parent. Direct, renamed and qualified imports and re-exports all use the original declaring file. This also applies to the standard library and third-party packages. One interactive session counts as one file.
+- A subclass does not inherit openness. An open class may extend a non-open parent in the same file. Subclasses in other files may override inherited public and `protected` instance methods. Methods have no individual openness modifier. Every override requires `override`.
+- A class with a private constructor or an operator declaration, a generic class and a class implementing `Sendable` cannot be declared `open`. A class defining an operator cannot have subclasses even in its own file. Inheritance also currently requires a non-throwing constructor on the parent. Without an explicit constructor, every field must have a non-throwing default. Violations of inheritance scope or eligibility report `E0350`.
+- `open` acts as a contextual modifier only before `class` and must follow `export`. Attributes come first. `final` is an ordinary name. Bare `open class`, the obsolete `final class` form and individual `open` or `final` method modifiers report `E0211`.
 - `super.method()` invokes the shadowed parent method from inside an override.
 
 #### 5.3.3 Modifiers
@@ -2333,7 +2339,7 @@ class Dog extends Animal {
 | `override` | class instance method | Requires a matching non-private inherited signature and receiver contract; cannot narrow visibility: the override of a public method stays public, and the override of a `protected` method may stay `protected` or become public; a violation reports `E0374` |
 | `static` | field/method | Class-level, not part of an instance; called as `ClassName.method()` |
 | `const` | field | Immutable field—assignable once via `this` in the declaring class's constructor; later writes report `E0378` |
-| `final` | class declaration prefix | `final class C` cannot be inherited; `final` is not used on fields or methods |
+| `open` | exported class declaration prefix | Allows subclasses in other files |
 
 **Modifiers may combine**: `private const secret: string = "key123"`, `protected static counter: i64 = 0`.
 
@@ -2341,7 +2347,7 @@ Static methods are qualified by their declaring type, for example `Box<i64>.make
 
 Direct static calls obey the trailing default-argument, left-to-right evaluation, effect, suspension and failure-cleanup contracts. Their function values capture no receiver and indirect calls require the full signature. Private static methods and private construction inside a static factory require declaration-owner authority; a public factory grants callers no direct access to private members. Results obey ordinary function value and ownership rules. Admitting static methods does not implicitly admit static fields, static initialization or inheritance rules.
 
-> `const` = immutable field/binding, `final class` = cannot be inherited. Immutable fields use `const` only; writing `final` on a field or method is an error.
+> Use `const` for immutable fields.
 
 #### 5.3.4 Constructors
 

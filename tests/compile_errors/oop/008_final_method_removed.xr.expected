@@ -1,2 +1,2 @@
---> 2:5
-'final' applies only to class declarations
+--> 2:5 E0211
+public and protected instance methods of an open class can be overridden. Remove the individual method modifier

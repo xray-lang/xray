@@ -55,7 +55,7 @@ print(stored_score((entry, (missing, [2]))))
 
 enum Signal { Waiting, Stopped }
 
-final class Payload {
+class Payload {
     private const label: string
     private const signal: Signal
     init(label: string) {

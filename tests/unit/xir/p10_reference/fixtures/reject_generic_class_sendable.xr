@@ -1,4 +1,4 @@
-final class C<T> {
+class C<T> {
     x: i64
     constructor(x: i64) { this.x = x }
     get() -> i64 { return this.x }

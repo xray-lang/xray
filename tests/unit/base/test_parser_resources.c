@@ -619,7 +619,7 @@ static void this_positions(void) {
 }
 
 static const char this_ref_source[] =
-    "final class Holder {\n"
+    "class Holder {\n"
     " value:i64\n"
     " init(){this.value=0}\n"
     " update()->i64 {\n"

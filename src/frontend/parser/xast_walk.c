@@ -923,8 +923,8 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             sig_name(s, "name", n->as.class_decl.name);
             sig_name(s, "super", n->as.class_decl.super_name);
             sig_name(s, "supermod", n->as.class_decl.super_module);
-            sig_add(s, " final=%d packed=%d move=%d align=%u exported=%d",
-                    n->as.class_decl.explicit_final ? 1 : 0, n->as.class_decl.is_packed ? 1 : 0,
+            sig_add(s, " open=%d packed=%d move=%d align=%u exported=%d",
+                    n->as.class_decl.is_open ? 1 : 0, n->as.class_decl.is_packed ? 1 : 0,
                     n->as.class_decl.is_move_only ? 1 : 0,
                     (unsigned) n->as.class_decl.explicit_align, n->is_exported ? 1 : 0);
             sig_generic_params(s, n->as.class_decl.type_params, n->as.class_decl.type_param_count);
@@ -932,9 +932,9 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             return true;
         case AST_FIELD_DECL:
             sig_name(s, "name", n->as.field_decl.name);
-            sig_add(s, " priv=%d prot=%d static=%d final=%d const=%d flex=%d weak=%d",
+            sig_add(s, " priv=%d prot=%d static=%d const=%d flex=%d weak=%d",
                     n->as.field_decl.is_private ? 1 : 0, n->as.field_decl.is_protected ? 1 : 0,
-                    n->as.field_decl.is_static ? 1 : 0, n->as.field_decl.is_final ? 1 : 0,
+                    n->as.field_decl.is_static ? 1 : 0,
                     n->as.field_decl.is_const ? 1 : 0, n->as.field_decl.is_flexible ? 1 : 0,
                     n->as.field_decl.is_weak ? 1 : 0);
             return true;

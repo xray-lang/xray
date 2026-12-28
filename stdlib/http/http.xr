@@ -1874,7 +1874,7 @@ enum _BodyState {
 // _ChunkDecoder reads Transfer-Encoding: chunked (RFC 9112 section 7.1) out of
 // a buffer that grows between calls. It keeps its place, so no byte is decoded
 // twice, and it tells a malformed body from one that has not all arrived.
-final class _ChunkDecoder {
+class _ChunkDecoder {
     body: Array<u8>
     trailers: Headers
     // The first byte not consumed; one past the body once it is complete.

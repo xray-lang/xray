@@ -5,7 +5,7 @@ import "std/path/windows" as windows
 import "std/path/logical" as logical
 import { LogicalPath } from "std/path/logical"
 
-final class ArrayTransportBox {
+class ArrayTransportBox {
     value: i64
     init(value: i64) { this.value=value }
 }

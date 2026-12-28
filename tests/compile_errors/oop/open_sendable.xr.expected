@@ -1,0 +1,2 @@
+--> 1:19 E0350
+cannot declare 'Base' open because a Sendable class cannot be extended yet

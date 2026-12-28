@@ -1,0 +1,7 @@
+// Square may be used here but only Shape permits subclasses in this file.
+import { Square } from "./lib/shape"
+
+class Tile extends Square {
+    init() { super(1.0) }
+}
+print(Tile().describe())

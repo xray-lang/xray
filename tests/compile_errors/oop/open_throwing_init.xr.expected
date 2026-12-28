@@ -1,0 +1,2 @@
+--> 2:19 E0350
+cannot declare 'Base' open because a constructor that declares errors cannot be inherited yet

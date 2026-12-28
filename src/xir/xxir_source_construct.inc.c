@@ -907,18 +907,29 @@ static bool source_class_implicit_stages(SourceContext *ctx,uint32_t *begin,uint
     uint32_t count=0;
     for(uint32_t d=0;d<ctx->nominals.count;++d) {
         if(!(d%64) && !source_request_poll(ctx,NULL))return false;
-        uint32_t parent=ctx->nominals.declarations[d].parent;
-        if(!parent)continue;
-        SourceName *child=ctx->nominal_sources[d],*base=ctx->nominal_sources[parent-1];
+        const XrXirNominalDeclaration *type = &ctx->nominals.declarations[d];
+        uint32_t parent = type->parent;
+        bool is_open = type->kind == XR_XIR_NOMINAL_CLASS && (type->flags & XR_XIR_NOMINAL_OPEN);
+        if (!parent && !is_open) continue;
+        SourceName *child = ctx->nominal_sources[d];
+        SourceName *base = parent ? ctx->nominal_sources[parent - 1] : NULL;
         if(child->checked_library)continue;
         if(!source_request_poll(ctx,child->node))return false;
         XrXirTypedNominalDefaults own=source_hir_nominal_defaults(ctx,d);
         if(ctx->diagnostic.status!=XR_XIR_OK)return false;
+        if (!own.constructor && is_open) {
+            ctx->module = child->module;
+            return source_class_open_refused(ctx, child->node,
+                "a field has no default value and the class has no constructor");
+        }
         if(!own.constructor)
             return source_fail(ctx,child->node,XR_XIR_BAD_TYPE,"this class cannot be constructed: a field has no default value and no constructor gives it one");
+        /* A library must also supply a stage to future subclasses. In a
+         * program the actual child, if any, requests its parent's stage. */
+        if (!parent && ctx->linkage_kind != XR_XIR_LIBRARY) continue;
         if(!own.implicit_initializer && !ctx->bodies[own.constructor].constructor_stage)continue;
         bool implicit_base=false;
-        if(!base->checked_library && !(needed && needed[parent-1])) {
+        if(base && !base->checked_library && !(needed && needed[parent-1])) {
             implicit_base=source_hir_nominal_defaults(ctx,parent-1).implicit_initializer!=0;
             if(ctx->diagnostic.status!=XR_XIR_OK)return false;
         }
@@ -957,11 +968,30 @@ static bool source_class_implicit_stages_prepare(SourceContext *ctx,uint32_t beg
 /* Resolve the generated initializer graph before applying the existing
  * non-throwing class transaction boundary, including unused declarations. */
 static bool source_class_implicit_stages_check(SourceContext *ctx,uint32_t begin,uint32_t end) {
+    /* Even without a subclass the promise must hold. Check the inferred
+     * initializer after local errors settle, without synthesizing a stage. */
+    for (uint32_t d = 0; d < ctx->nominals.count; ++d) {
+        const XrXirNominalDeclaration *type = &ctx->nominals.declarations[d];
+        if (type->kind != XR_XIR_NOMINAL_CLASS || !(type->flags & XR_XIR_NOMINAL_OPEN)) continue;
+        SourceName *owner = ctx->nominal_sources[d];
+        if (owner->checked_library) continue;
+        if (!source_request_poll(ctx, owner->node)) return false;
+        uint32_t initializer = source_hir_nominal_defaults(ctx, d).implicit_initializer;
+        if (ctx->diagnostic.status != XR_XIR_OK) return false;
+        if (initializer && ctx->functions[initializer].error_type != XR_XIR_NEVER) {
+            ctx->module = owner->module;
+            return source_class_open_refused(ctx, owner->node, "a field default of a base class cannot throw yet");
+        }
+    }
     for(uint32_t f=begin;f<end;++f) {
         if(!source_request_poll(ctx,ctx->bodies[f].node))return false;
-        if(ctx->functions[f].error_type!=XR_XIR_NEVER)
-            return source_fail(ctx,ctx->bodies[f].node,XR_XIR_UNSUPPORTED,
-                "a field default of a class that extends or is extended cannot throw yet");
+        if (ctx->functions[f].error_type == XR_XIR_NEVER) continue;
+        SourceNode *node = ctx->bodies[f].node;
+        ctx->module = ctx->bodies[f].module;
+        if (source_definition(ctx, node)->flags & XR_HIR_DEF_OPEN)
+            return source_class_open_refused(ctx, node, "a field default of a base class cannot throw yet");
+        return source_fail(ctx, node, XR_XIR_UNSUPPORTED,
+            "a field default of a class that extends or is extended cannot throw yet");
     }
     return true;
 }

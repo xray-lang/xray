@@ -156,8 +156,8 @@ class ClusterAotBoundaryTests(unittest.TestCase):
         net_xr = (ROOT / "stdlib/net/net.xr").read_text(encoding='utf-8')
         tls_provider = (ROOT / "src/os/os_net_tls_openssl.c").read_text(encoding='utf-8')
 
-        self.assertIn("export final class TlsClientContext", net_xr)
-        self.assertIn("export final class TlsServerContext", net_xr)
+        self.assertIn("export class TlsClientContext", net_xr)
+        self.assertIn("export class TlsServerContext", net_xr)
         self.assertIn("requireClientCertificate: bool", net_xr)
         self.assertIn("SSL_VERIFY_FAIL_IF_NO_PEER_CERT", tls_provider)
 

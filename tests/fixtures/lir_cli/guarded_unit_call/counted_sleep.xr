@@ -1,6 +1,6 @@
 import time
 
-final class Gate implements Sendable {
+class Gate implements Sendable {
     private const waiting: Atomic<i64>
     private const open: Atomic<bool>
 

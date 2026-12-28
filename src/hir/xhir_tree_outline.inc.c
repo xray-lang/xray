@@ -268,7 +268,7 @@ static void declare_outline(HirBuilder *b, const XrHirOutline *outline) {
             declare_in(b, b->module_def, define_outline(b, row->kind == XR_XIR_NOMINAL_CLASS ? XR_HIR_DEF_CLASS :
                 row->kind == XR_XIR_NOMINAL_STRUCT ? XR_HIR_DEF_STRUCT : XR_HIR_DEF_ENUM, b->module_def, row->name,
                 (row->exported ? XR_HIR_DEF_EXPORTED : 0u) | (row->kind == XR_XIR_NOMINAL_CLASS &&
-                    row->flags & XR_XIR_NOMINAL_FINAL ? XR_HIR_DEF_FINAL : 0u) |
+                    row->flags & XR_XIR_NOMINAL_OPEN ? XR_HIR_DEF_OPEN : 0u) |
                 (row->flags & XR_XIR_NOMINAL_MOVE_ONLY ? XR_HIR_DEF_MOVE_ONLY : 0u) |
                 (row->flags & XR_XIR_NOMINAL_DERIVE_JSON ? XR_HIR_DEF_DERIVES_JSON : 0u)));
     }
@@ -316,7 +316,11 @@ static void outline_members(HirBuilder *b, const XrHirOutline *outline, uint32_t
         outline_field(b, outline, definition, &row->fields[f], defaults && defaults[f]);
     if (row->kind == XR_XIR_NOMINAL_CLASS && row->flags & XR_XIR_NOMINAL_JSON_DECODABLE)
         def_at(b, definition)->making = XR_HIR_MAKING_DECODABLE;
-    signature.base = row->parent ? given_name(b, outline, outline_nominal(b, outline, row->parent - 1), NULL, 0) : 0;
+    if (row->parent) {
+        XrHirDefId parent = outline_nominal(b, outline, row->parent - 1);
+        if (parent) def_at(b, parent)->flags |= XR_HIR_DEF_HAS_CHILD;
+        signature.base = given_name(b, outline, parent, NULL, 0);
+    }
     signature.interfaces = given_interfaces(b, outline, NULL, nominal);
     set_signature(b, definition, &signature);
 }

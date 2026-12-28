@@ -1,9 +1,9 @@
-final class Readers implements Sendable {
+class Readers implements Sendable {
     private const state: Atomic<i64>
     init(state: Atomic<i64>) { this.state = state }
     release() { this.state.fetchSub(1, Ordering.AcquireRelease) }
 }
-final class Gate implements Sendable {
+class Gate implements Sendable {
     private const readers: Readers
     private const value: i64
     private const count: Atomic<i64>

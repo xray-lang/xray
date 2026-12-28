@@ -1,7 +1,7 @@
 // The payload a match binds stays valid across the yields of its arm.
 import runtime
 
-final class C {
+class C {
     n: i64
     init(n: i64) { this.n = n }
 }

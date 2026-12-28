@@ -141,7 +141,7 @@ PURE_FN_PATTERN = re.compile(
 )
 PURE_CLASS_PATTERN = re.compile(
     r'^(?:@[A-Za-z_][^\n]*\n)*(?:export\s+)?'
-    r'(?:(?:final\s+)?class|(?:move\s+)?(?:packed\s+)?struct|union)\s+'
+    r'(?:(?:open\s+)?class|(?:move\s+)?(?:packed\s+)?struct|union)\s+'
     r'([A-Za-z_][A-Za-z0-9_]*)(?:<[^>{]+>)?[^\n{]*\{',
     re.M,
 )

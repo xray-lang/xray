@@ -49,7 +49,7 @@ intentional_semantic_changes = [
   "sendTo takes Array<u8> payloads and an explicit timeoutMs",
   "copyBidirectional throws NetError only for argument validation (Closed, Invalid); a per-direction I/O error ends that direction and the byte counts are still returned",
   "NetError gains Cancelled so cooperative cancellation is distinct from Closed",
-  "NetConn and NetListener are final source classes with private native storage; handle state, lifecycle, direction, and deadline policy are source-owned net module functions",
+  "NetConn and NetListener are source classes closed to other files with private native storage; handle state, lifecycle, direction, and deadline policy are source-owned net module functions",
   "ALPN protocol-list validation and wire encoding are source-owned; immutable client and server contexts delegate offer, server-preference selection and negotiated-protocol state to the generic TLS provider"
 ]
 # Byte-first convergence roadmap:

@@ -110,7 +110,7 @@ export fn regexLiteral(pattern: string, program: string) -> Regex {
 
 // A compiled pattern. Nothing in it changes, so tasks may share it. The
 // members of string that take one do the matching.
-export final class Regex implements Sendable {
+export class Regex implements Sendable {
     const pattern: string
     const flags: string
     private const program: Array<i64>
@@ -129,7 +129,7 @@ export final class Regex implements Sendable {
 
 // What one match covers. Positions are byte offsets into the searched text.
 // Programs call it Regex.Match.
-export final class Match {
+export class Match {
     const start: i64
     const end: i64
     private const source: string

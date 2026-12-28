@@ -4,7 +4,7 @@ import "std/path/_lexical" as lexical
 export const sep: string="\\"
 export const delimiter: string=";"
 
-export final class WindowsPath implements Sendable, Hashable {
+export class WindowsPath implements Sendable, Hashable {
     private const _raw: string
 
     init(raw: string) { this._raw = raw }

@@ -1,4 +1,4 @@
-export class Shape {
+export open class Shape {
     private id: i64
     protected scale: i64 = 2
     protected names: Array<string> = []

@@ -1,0 +1,1 @@
+export open class Base implements Sendable { const n: i64 = 1 }

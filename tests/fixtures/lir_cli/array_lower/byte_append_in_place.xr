@@ -6,7 +6,7 @@ const total = 262144
 const word: Array<u8> = [1, 2, 3, 4, 5, 6, 7, 8]
 var collected: Array<u8> = []
 
-final class Sink {
+class Sink {
     bytes: Array<u8>
 
     init() { this.bytes = [] }
@@ -15,7 +15,7 @@ final class Sink {
 
 }
 
-final class Outer {
+class Outer {
     inner: Sink
 
     init(inner: Sink) { this.inner = inner }

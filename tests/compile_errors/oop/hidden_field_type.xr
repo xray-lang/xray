@@ -1,0 +1,2 @@
+import { Token } from "./lib/private_token"
+const item = Token()

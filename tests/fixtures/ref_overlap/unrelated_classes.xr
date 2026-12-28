@@ -4,11 +4,11 @@ fn inner(left: ref i64, right: ref i64) -> i64 {
     right += 1
     return left + right
 }
-final class Meter {
+class Meter {
     value: i64
     init() { this.value = 1 }
 }
-final class Gauge {
+class Gauge {
     value: i64
     init() { this.value = 2 }
 }

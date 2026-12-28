@@ -4,7 +4,7 @@ export enum Failure {
 
 const reads = Atomic<i64>(40)
 
-export final class Box<T> {
+export class Box<T> {
     const value: T
 
     init(n: i64, create: nosuspend fn(i64) -> T) throws(Failure) {

@@ -67,7 +67,7 @@ const _mutexes = Atomic<i64>(0)
 // left behind. The callback must not wait for another thread: taking any OS
 // lock, OsOnce.call, OsBarrier.wait and joining a Thread all panic inside it.
 // tryWithLock does not wait and is allowed.
-export final class OsMutex implements Sendable {
+export class OsMutex implements Sendable {
     const _locked: Atomic<bool>
     const _number: i64
 
@@ -119,7 +119,7 @@ export final class OsMutex implements Sendable {
 // steady stream of them cannot keep it out. Both callbacks follow the rule of
 // OsMutex.withLock, the reading one too: a second read inside it could wait for
 // a writer that waits for the first.
-export final class OsRwLock implements Sendable {
+export class OsRwLock implements Sendable {
     // The number of readers inside, or -1 for a writer.
     const _state: Atomic<i64>
     const _waitingWriters: Atomic<i64>
@@ -174,7 +174,7 @@ export final class OsRwLock implements Sendable {
 // it again when they return. They panic unless that mutex is the only OS lock
 // the thread holds, because any other would stay taken during the wait. A wake
 // may come early, so the caller checks its condition in a loop.
-export final class OsCondvar implements Sendable {
+export class OsCondvar implements Sendable {
     const _epoch: Atomic<i64>
 
     init() { this._epoch = Atomic<i64>(0) }
@@ -220,7 +220,7 @@ export final class OsCondvar implements Sendable {
 // Holds threads back until a fixed number of them has arrived. Arrivals form
 // groups of that size in the order they come, so more threads than that may
 // use one barrier. A wait panics while the thread holds an OS lock.
-export final class OsBarrier implements Sendable {
+export class OsBarrier implements Sendable {
     const _parties: i64
     const _arrivals: Atomic<i64>
 
@@ -246,7 +246,7 @@ export final class OsBarrier implements Sendable {
 // the body has ended. The other callers wait for the body as they would for a
 // lock, so the body follows the rule of OsMutex.withLock, and a call panics
 // while the thread holds an OS lock, even after the body has ended.
-export final class OsOnce implements Sendable {
+export class OsOnce implements Sendable {
     // 0 before the first call, 1 while the body runs, 2 after it.
     const _state: Atomic<i64>
 

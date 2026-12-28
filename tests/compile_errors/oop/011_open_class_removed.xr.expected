@@ -1,2 +1,2 @@
---> 1:1
-'open' was removed
+--> 1:1 E0211
+classes can already be extended in this file. Use 'export open class' to allow inheritance in other files

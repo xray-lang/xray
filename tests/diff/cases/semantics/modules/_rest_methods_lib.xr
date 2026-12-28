@@ -1,6 +1,6 @@
 export enum Bad { Empty }
 
-export final class Name {
+export class Name {
     private const text: string
 
     init(text: string) {
@@ -19,7 +19,7 @@ export final class Name {
     }
 }
 
-export class Open {
+export open class Open {
     size(...parts: string) -> i64 { return len(parts) }
 }
 

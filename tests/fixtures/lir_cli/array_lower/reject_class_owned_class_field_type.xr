@@ -1,14 +1,14 @@
-final class First {
+class First {
     value: string
     init(value: string) { this.value = value }
 }
 
-final class Second {
+class Second {
     value: string
     init(value: string) { this.value = value }
 }
 
-final class Holder {
+class Holder {
     private value: First
     init(value: Second) { this.value = value }
 }

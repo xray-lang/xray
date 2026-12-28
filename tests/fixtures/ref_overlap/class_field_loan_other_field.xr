@@ -1,5 +1,5 @@
 // The callee writes a different field of a possibly identical object: disjoint.
-final class Holder {
+class Holder {
     left: i64
     right: i64
     init() { this.left = 1; this.right = 2 }

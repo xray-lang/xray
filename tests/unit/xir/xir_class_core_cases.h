@@ -26,7 +26,7 @@
 #define CLASS_OP(o,t,a,b,k) (XrXirInstruction){o,t,{a,b},{0,0},k,{0}}
 static void class_core_cases(void){
  XrXirNominalField fields[]={{{"value",5},XR_XIR_I64,XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_MUTABLE},{{"label",5},XR_XIR_STRING,0}};
- XrXirNominalDeclaration decl={.module={"root",4},.name={"Counter",7},.exported=1,.fields=fields,.field_count=2,.kind=XR_XIR_NOMINAL_CLASS,.flags=XR_XIR_NOMINAL_FINAL};
+ XrXirNominalDeclaration decl={.module={"root",4},.name={"Counter",7},.exported=1,.fields=fields,.field_count=2,.kind=XR_XIR_NOMINAL_CLASS,.flags=XR_XIR_NOMINAL_OPEN};
  XrXirNominalTable nt={&decl,1,NULL};XrXirType ft[]={XR_XIR_I64,XR_XIR_STRING};
  XrXirTypeNode node={.kind=XR_XIR_TYPE_NOMINAL,.nominal={0,NULL,0,ft,2}};XrXirTypes types={&node,1,&nt,NULL};
  XrXirType ct=XR_XIR_CONSTRUCTED_TYPE_BASE;
@@ -43,12 +43,12 @@ static void class_core_cases(void){
  CLASS_CHECK(s==XR_XIR_OK);
  XrXirArtifact *checked=NULL,*read=NULL,*special=NULL,*lowered=NULL;CLASS_CHECK(xir_fixture_check(&stage_context, &m, &checked, &d)==XR_XIR_OK);
  XrXirCheckedPacket packet={0};CLASS_CHECK(xr_xir_compile_checked_write(checked, &packet, &d)==XR_XIR_OK);CLASS_CHECK(xr_xir_compile_checked_read(&stage_context, packet.bytes, packet.length, &read, &d)==XR_XIR_OK);
- CLASS_CHECK(xr_xir_compile_artifact_module(read)->types->nominals->declarations[0].flags==XR_XIR_NOMINAL_FINAL);
+ CLASS_CHECK(xr_xir_compile_artifact_module(read)->types->nominals->declarations[0].flags==XR_XIR_NOMINAL_OPEN);
  CLASS_CHECK(xr_xir_compile_specialize(read, &special, &d, NULL)==XR_XIR_OK);XrXirTarget target=XR_XIR_HOST_TARGET;
- CLASS_CHECK(xr_xir_compile_lower(special, &target, NULL, &lowered, &d)==XR_XIR_OK);CLASS_CHECK(xr_xir_compile_artifact_module(lowered)->types->nominals->identities[0].flags==XR_XIR_NOMINAL_FINAL);
+ CLASS_CHECK(xr_xir_compile_lower(special, &target, NULL, &lowered, &d)==XR_XIR_OK);CLASS_CHECK(xr_xir_compile_artifact_module(lowered)->types->nominals->identities[0].flags==XR_XIR_NOMINAL_OPEN);
  uint32_t offsets[2]={0};XrXirStorageLayout layout={.field_offsets=offsets,.field_count=2};XrXirCompileContext budget=stage_context;CLASS_CHECK(xr_xir_compile_storage_layouts(&budget, xr_xir_compile_artifact_module(lowered)->types, &target, &layout, 1)==XR_XIR_OK);CLASS_CHECK(layout.value.size==8 && layout.value.alignment==8 && layout.body.size==16 && offsets[0]==0 && offsets[1]==8);
  decl.flags=0;CLASS_CHECK(xir_fixture_verify(&stage_context, &m, &d)==XR_XIR_OK);
- decl.flags=XR_XIR_NOMINAL_SENDABLE<<1;CLASS_CHECK(xir_fixture_verify(&stage_context, &m, &d)==XR_XIR_BAD_STRUCTURE);decl.flags=XR_XIR_NOMINAL_FINAL;
+ decl.flags=XR_XIR_NOMINAL_SENDABLE<<1;CLASS_CHECK(xir_fixture_verify(&stage_context, &m, &d)==XR_XIR_BAD_STRUCTURE);decl.flags=XR_XIR_NOMINAL_OPEN;
  fields[0].flags=XR_XIR_FIELD_PRIVATE;CLASS_CHECK(xir_fixture_verify(&stage_context, &m, &d)==XR_XIR_BAD_TYPE);fields[0].flags|=XR_XIR_FIELD_MUTABLE;
  ids[2].nominal_owner=0;ids[2].method_kind=XR_XIR_NON_MEMBER;CLASS_CHECK(xir_fixture_verify(&stage_context, &m, &d)==XR_XIR_BAD_TYPE);ids[2].nominal_owner=1;ids[2].method_kind=XR_XIR_READ_METHOD;
  add[0].immediate=2;CLASS_CHECK(xir_fixture_verify(&stage_context, &m, &d)==XR_XIR_BAD_STRUCTURE);add[0].immediate=0;
@@ -57,7 +57,7 @@ static void class_core_cases(void){
  ctor[0].args[1]=1;CLASS_CHECK(xir_fixture_verify(&stage_context, &m, &d)==XR_XIR_BAD_STRUCTURE);ctor[0].args[1]=2;
  XrXirNominalIdentity *identity=(XrXirNominalIdentity *)xr_xir_compile_artifact_module(lowered)->types->nominals->identities;
  identity[0].flags=0;CLASS_CHECK(xr_xir_compile_verify_v2(&stage_context, xr_xir_compile_artifact_module(lowered), xr_xir_compile_artifact_construction(lowered), &d)==XR_XIR_OK);
- identity[0].flags=XR_XIR_NOMINAL_SENDABLE<<1;CLASS_CHECK(xr_xir_compile_verify_v2(&stage_context, xr_xir_compile_artifact_module(lowered), xr_xir_compile_artifact_construction(lowered), &d)==XR_XIR_BAD_STRUCTURE);identity[0].flags=XR_XIR_NOMINAL_FINAL;
+ identity[0].flags=XR_XIR_NOMINAL_SENDABLE<<1;CLASS_CHECK(xr_xir_compile_verify_v2(&stage_context, xr_xir_compile_artifact_module(lowered), xr_xir_compile_artifact_construction(lowered), &d)==XR_XIR_BAD_STRUCTURE);identity[0].flags=XR_XIR_NOMINAL_OPEN;
  XrXirCompileContext denied = stage_context_limited(0);XrXirArtifact *rejected=NULL;
  CLASS_CHECK(xir_fixture_check(&denied, &m, &rejected, &d)==XR_XIR_MEMORY_LIMIT && rejected==NULL);
  xr_xir_compile_artifact_free(lowered);xr_xir_compile_artifact_free(special);xr_xir_compile_artifact_free(read);xr_xir_compile_checked_packet_free(&packet);xr_xir_compile_artifact_free(checked);

@@ -1,8 +1,8 @@
-final class Payload {
+class Payload {
     const label: string
     init(label: string) { this.label = label }
 }
-final class Holder {
+class Holder {
     next: Payload?
     init(next: Payload?) { this.next = next }
 }

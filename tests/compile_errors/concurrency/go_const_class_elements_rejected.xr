@@ -1,5 +1,5 @@
 // Class elements are not Sendable, so a worker may not read them.
-final class C {
+class C {
     n: i64
     init() { this.n = 0 }
 }

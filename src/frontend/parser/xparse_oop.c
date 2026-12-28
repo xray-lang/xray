@@ -12,6 +12,7 @@
  */
 
 #include "xparse_internal.h"
+#include "shared/xerror_codes.h"
 #include "../../base/xchecks.h"
 #include "xast.h"
 #include "xtype_ref.h"
@@ -79,30 +80,33 @@ static bool current_is_removed_public_modifier(Parser *parser) {
     if (!xr_parser_healthy(parser)) return false;
     return peek.type == TK_NAME || peek.type == TK_STATIC || peek.type == TK_PRIVATE ||
            peek.type == TK_PROTECTED || peek.type == TK_CONST ||
-           peek.type == TK_OPERATOR || peek.type == TK_FINAL;
+           peek.type == TK_OPERATOR;
 }
 
-static bool current_is_removed_oop_modifier(Parser *parser, const char **out_name) {
+static bool current_is_removed_oop_modifier(Parser *parser, const char **message) {
     if (!xr_parser_healthy(parser)) return false;
-    const char *name = NULL;
-    if (xr_parser_check_name(parser, "open")) {
-        name = "open";
-    } else if (xr_parser_check_name(parser, "virtual")) {
-        name = "virtual";
-    } else {
-        return false;
-    }
-
+    bool obsolete_modifier = xr_parser_check_name(parser, "final");
+    bool is_virtual = xr_parser_check_name(parser, "virtual");
+    if (!obsolete_modifier && !is_virtual && !xr_parser_check_name(parser, "open")) return false;
     Scanner saved;
-    if (xr_compile_state_copy(parser->state, &saved, &parser->scanner, sizeof(saved)) != XR_COMPILE_RESOURCE_OK) return false;
+    if (xr_compile_state_copy(parser->state, &saved, &parser->scanner, sizeof(saved)) != XR_COMPILE_RESOURCE_OK)
+        return false;
+    saved.collect_trivia = false;
     Token peek = xr_scanner_scan(&saved);
     if (!xr_parser_healthy(parser)) return false;
     if (peek.type != TK_NAME && peek.type != TK_STATIC && peek.type != TK_PRIVATE &&
-        peek.type != TK_PROTECTED && peek.type != TK_OPERATOR)
+        peek.type != TK_PROTECTED && peek.type != TK_OPERATOR && peek.type != TK_FN && peek.type != TK_CONST &&
+        peek.type != TK_UNSAFE)
         return false;
-    if (out_name)
-        *out_name = name;
-    return true;
+    if (is_virtual)
+        *message = "'virtual' was removed; class dispatch strategy is inferred";
+    else if (peek.type == TK_NAME && xr_scanner_scan(&saved).type == TK_COLON)
+        *message = obsolete_modifier ? "remove 'final' from this field. Use 'const' for a read-only field" :
+                              "remove 'open' from this field. Only classes can be open";
+    else
+        *message = "public and protected instance methods of an open class can be overridden. "
+                   "Remove the individual method modifier";
+    return xr_parser_healthy(parser);
 }
 
 static bool current_can_start_class_member_after_recovery(Parser *parser) {
@@ -110,7 +114,7 @@ static bool current_can_start_class_member_after_recovery(Parser *parser) {
     return xr_parser_check(parser, TK_NAME) || xr_parser_check(parser, TK_PRIVATE) ||
            xr_parser_check(parser, TK_PROTECTED) || xr_parser_check(parser, TK_CONST) ||
            xr_parser_check(parser, TK_STATIC) || xr_parser_check(parser, TK_UNSAFE) ||
-           xr_parser_check(parser, TK_FINAL) || xr_parser_check(parser, TK_OPERATOR) ||
+           xr_parser_check(parser, TK_OPERATOR) ||
            xr_parser_check(parser, TK_AT);
 }
 
@@ -128,7 +132,10 @@ static AstNode *reject_removed_member_modifier(Parser *parser, bool *is_method_o
     if (!xr_parser_healthy(parser)) return NULL;
     int modifier_line = parser->current.line;
     do {
-        xr_parser_error_at_current(parser, message);
+        if (xr_parser_check_name(parser, "open") || xr_parser_check_name(parser, "final"))
+            xr_parser_error_coded_note(parser, &parser->current, XR_ERR_SYN_CLASS_MODIFIER, message, NULL);
+        else
+            xr_parser_error_at_current(parser, message);
         if (!xr_parser_healthy(parser)) return NULL;
     } while (0);
     do {
@@ -177,7 +184,9 @@ AstNode *xr_parse_class_declaration(Parser *parser) {
     // Supports: extends Class or extends module.Class
     char *super_name = NULL;
     char *super_module = NULL;
+    XrNameSpan extends_span = {0};
     if (xr_parser_match(parser, TK_EXTENDS)) {
+        extends_span = (XrNameSpan){parser->previous.line, parser->previous.column};
         do {
             xr_parser_consume(parser, TK_NAME, "expected superclass name");
             if (!xr_parser_healthy(parser)) return NULL;
@@ -317,7 +326,7 @@ AstNode *xr_parse_class_declaration(Parser *parser) {
         if (!xr_parser_check(parser, TK_NAME) && !xr_parser_check(parser, TK_PRIVATE) &&
             !xr_parser_check(parser, TK_PROTECTED) && !xr_parser_check(parser, TK_CONST) &&
             !xr_parser_check(parser, TK_STATIC) && !xr_parser_check(parser, TK_UNSAFE) &&
-            !xr_parser_check(parser, TK_FINAL) && !xr_parser_check(parser, TK_OPERATOR) &&
+            !xr_parser_check(parser, TK_OPERATOR) &&
             !xr_parser_check(parser, TK_AT)) {
             do {
                 xr_parser_error_expected_name(parser, "expected field or method name");
@@ -383,6 +392,7 @@ AstNode *xr_parse_class_declaration(Parser *parser) {
 
     // Set superclass module (supports extends module.Class syntax)
     class_node->as.class_decl.super_module = super_module;
+    class_node->as.class_decl.extends_span = extends_span;
     class_node->as.class_decl.interfaces = interfaces;
     class_node->as.class_decl.interface_count = interface_count;
 
@@ -511,13 +521,6 @@ AstNode *xr_parse_struct_declaration(Parser *parser) {
                                            "'override' is not allowed in struct declarations");
             continue;
         }
-        if (xr_parser_check(parser, TK_FINAL)) {
-            bool ignored = false;
-            reject_removed_member_modifier(parser, &ignored,
-                                           "'final' is not allowed in struct declarations");
-            continue;
-        }
-
         if (xr_parser_check(parser, TK_VAR)) {
             do {
                 xr_parser_error_at_current(parser,
@@ -847,24 +850,12 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
             "'public' modifier was removed; members are public by default, delete it");
     }
 
-    for (; xr_parser_healthy(parser) && (true);) {
-        const char *removed_name = NULL;
-        if (xr_parser_check_name(parser, "abstract")) {
-            return reject_removed_member_modifier(
-                parser, is_method_out, "'abstract' was removed; use an interface for contracts");
-        }
-        if (xr_parser_check(parser, TK_FINAL)) {
-            return reject_removed_member_modifier(parser, is_method_out,
-                                                  "'final' applies only to class declarations");
-        }
-        if (current_is_removed_oop_modifier(parser, &removed_name)) {
-            char msg[128];
-            xr_parser_format(parser, msg, sizeof(msg), "'%s' was removed; class dispatch strategy is inferred",
-                     removed_name);
-            return reject_removed_member_modifier(parser, is_method_out, msg);
-        }
-        break;
-    }
+    if (xr_parser_check_name(parser, "abstract"))
+        return reject_removed_member_modifier(
+            parser, is_method_out, "'abstract' was removed; use an interface for contracts");
+    const char *removed = NULL;
+    if (current_is_removed_oop_modifier(parser, &removed))
+        return reject_removed_member_modifier(parser, is_method_out, removed);
 
     if (xr_parser_match(parser, TK_PRIVATE)) {
         is_private = true;
@@ -916,10 +907,8 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
         }
     }
 
-    if (xr_parser_check(parser, TK_FINAL)) {
-        return reject_removed_member_modifier(parser, is_method_out,
-                                              "'final' applies only to class declarations");
-    }
+    if (current_is_removed_oop_modifier(parser, &removed))
+        return reject_removed_member_modifier(parser, is_method_out, removed);
 
     XrFunctionModifiers modifiers = {0};
     if (xr_parser_check(parser, TK_UNSAFE) && !xr_parser_check_modified_fn(parser)) {
@@ -1127,7 +1116,6 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
              * the identifier globally.  Preserve it on the field rather than
              * disguising an unsized tail as a zero-length fixed array. */
             field->as.field_decl.is_flexible = is_flexible;
-            field->as.field_decl.is_final = false;
             field->as.field_decl.is_protected = is_protected;
             field->as.field_decl.is_const = is_const;
             field->as.field_decl.is_weak = is_weak;

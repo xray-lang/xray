@@ -3,7 +3,7 @@
 enum Payload { Name { text: string }, Data { bytes: Array<u8> }, Rows { names: Array<string> }, Nothing }
 enum Refused { Why { text: string } }
 
-final class Sink {
+class Sink {
     private _seen: i64
     init() { this._seen = 0 }
     take(value: Payload, fail: bool) throws(Refused) -> i64 {

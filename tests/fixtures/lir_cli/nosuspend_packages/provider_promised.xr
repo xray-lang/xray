@@ -1,4 +1,4 @@
-export class Base {
+export open class Base {
     init() {}
     nosuspend fn value() -> i64 { return 1 }
 }

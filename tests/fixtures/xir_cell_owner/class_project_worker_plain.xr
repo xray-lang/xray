@@ -1,4 +1,4 @@
-final class Holder {
+class Holder {
     value: i64
     init() { this.value = 40; }
     next() -> i64 { this.value += 1; return this.value; }

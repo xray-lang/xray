@@ -3,7 +3,7 @@ struct P { x: i64
     name: string }
 fn run(f: fn()) { f() }
 fn take(target: ref Array<string>, f: fn() -> string) { target.push(f()) }
-final class Whole { items: Array<string>
+class Whole { items: Array<string>
     p: P
     make: (fn() -> string)?
     init(seed: string) {

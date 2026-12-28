@@ -1,6 +1,6 @@
 // A local of every owned kind is handed over on one way only and released at the end on the other.
 import runtime
-final class Token {
+class Token {
     tx: Sender<i64>
     init(tx: Sender<i64>) { this.tx = tx }
     size() -> i64 { return this.tx.capacity }

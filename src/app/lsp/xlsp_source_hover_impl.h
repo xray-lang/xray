@@ -262,7 +262,7 @@ static void hover_declaration(LspHoverBuilder *b,const XrXirSourceView *v,const 
         }
         if(own) {
             if(nominal->kind>XR_XIR_NOMINAL_CLASS){b->status=XR_XIR_BAD_TYPE;return;}
-            if(nominal->kind==XR_XIR_NOMINAL_CLASS&&nominal->flags&XR_XIR_NOMINAL_FINAL)hover_text(b,"final ");
+            if(nominal->kind==XR_XIR_NOMINAL_CLASS&&nominal->flags&XR_XIR_NOMINAL_OPEN)hover_text(b,"open ");
             if(nominal->kind!=XR_XIR_NOMINAL_CLASS&&nominal->flags&XR_XIR_NOMINAL_MOVE_ONLY)hover_text(b,"move ");
             hover_text(b,nominal->kind==XR_XIR_NOMINAL_CLASS?"class ":nominal->kind==XR_XIR_NOMINAL_ENUM?"enum ":"struct ");
             hover_text(b,d->name);return;

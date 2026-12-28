@@ -87,7 +87,7 @@ print(call_text(null) == null)
 print(call_text(wrap<string?>(missing_text))! == null)
 print(call_text(wrap<string?>(label))!!)
 
-final class Counter {
+class Counter {
     private const value: i64
     init(value: i64) { this.value = value }
     read() -> i64 { return this.value }

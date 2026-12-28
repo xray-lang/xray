@@ -1,7 +1,7 @@
 const stored:string = "tuple-owner"
 export fn word() -> string { return stored }
 export fn pair<T:Sendable>(value:move T) -> (T,string) { return (move value,"generic-owner") }
-export final class Box {
+export class Box {
     private items:Array<(i64,(),string,())>?
     init(items:Array<(i64,(),string,())>?) { this.items=copy items }
     get() -> Array<(i64,(),string,())>? { return this.items }

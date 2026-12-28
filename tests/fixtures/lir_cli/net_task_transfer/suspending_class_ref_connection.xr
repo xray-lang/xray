@@ -1,7 +1,7 @@
 import net
 import time
 import runtime
-final class Connection {
+class Connection {
     conn: net.NetConn
     init(conn: net.NetConn) { this.conn = conn }
 }

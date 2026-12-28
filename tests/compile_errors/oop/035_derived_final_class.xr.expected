@@ -1,2 +1,2 @@
---> 6:13
-a final class cannot extend another class yet
+--> 6:1 E0211
+remove 'final'. Classes already restrict inheritance to their declaring file by default

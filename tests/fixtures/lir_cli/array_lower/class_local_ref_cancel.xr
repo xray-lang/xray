@@ -1,6 +1,6 @@
 import time
 
-final class Connection {
+class Connection {
     number: i64
     init(number: i64) { this.number = number }
 }

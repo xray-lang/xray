@@ -101,7 +101,6 @@ static const KwExpect kKnownKeywords[] = {
     {"export", TK_EXPORT},
     {"extends", TK_EXTENDS},
     {"false", TK_FALSE},
-    {"final", TK_FINAL},
     {"f32", TK_F32},
     {"f64", TK_F64},
     {"fn", TK_FN},
@@ -167,7 +166,7 @@ TEST(removed_keywords_are_identifiers) {
         "abstract", "char",    "override", "owned",   "shared",   "int",
         "byte",     "float",   "int8",     "int16",   "int32",    "int64",
         "uint8",    "uint16",  "uint32",   "uint64",  "float32",  "float64",
-        "intsize",  "uintsize",
+        "intsize",  "uintsize", "final",    "open",
     };
     int n = (int) (sizeof(removed) / sizeof(removed[0]));
     for (int i = 0; i < n; i++) {

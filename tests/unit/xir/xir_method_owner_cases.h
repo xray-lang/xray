@@ -41,7 +41,7 @@ static void method_owner_cases(void) {
     XrXirModule module = {XR_XIR_BUILT,functions,3,&declarations,generic,&types,NULL, XR_XIR_PROGRAM, NULL};
     for (unsigned kind = 0; kind < 3; ++kind) {
         nominal[0].kind = kind;
-        nominal[0].flags = kind == XR_XIR_NOMINAL_CLASS ? XR_XIR_NOMINAL_FINAL : 0;
+        nominal[0].flags = 0;
         nominal[0].variants = kind == XR_XIR_NOMINAL_ENUM ? &variant : NULL;
         nominal[0].variant_count = kind == XR_XIR_NOMINAL_ENUM ? 1 : 0;
         XrXirArtifact *checked = NULL;

@@ -293,7 +293,7 @@ const _CHUNK_BYTES: i64 = 65536
 const _LONGEST_READ: i64 = 1048576
 
 // The end of a pipe that bytes come out of. It can be read in another task.
-export final class PipeReader implements Sendable {
+export class PipeReader implements Sendable {
     const _handle: i64
 
     init(handle: i64) { this._handle = handle }
@@ -325,7 +325,7 @@ export final class PipeReader implements Sendable {
 
 // The end of a pipe that bytes go into. The reader sees the end of the stream
 // when every writer is closed.
-export final class PipeWriter implements Sendable {
+export class PipeWriter implements Sendable {
     const _handle: i64
 
     init(handle: i64) { this._handle = handle }
@@ -336,7 +336,7 @@ export final class PipeWriter implements Sendable {
     close() { __pipeClose(this._handle) }
 }
 
-export final class Pipe implements Sendable {
+export class Pipe implements Sendable {
     const reader: PipeReader
     const writer: PipeWriter
 

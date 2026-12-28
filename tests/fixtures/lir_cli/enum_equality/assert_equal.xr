@@ -1,6 +1,6 @@
 ﻿enum Flag { Off, On }
 
-final class Holder {
+class Holder {
     flag: Flag
     init() { this.flag = Flag.On }
 }

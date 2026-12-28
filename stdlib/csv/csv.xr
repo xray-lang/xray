@@ -140,7 +140,7 @@ fn _bytesOf(value: string) -> Array<u8> { return value.copyBytes() }
 
 // The parser of one text. The marks are the UTF-8 bytes of the characters that
 // give the text its form.
-final class _CsvParser {
+class _CsvParser {
     pos: i64
     line: i64
     // The number of records before the current one.
@@ -578,7 +578,7 @@ export fn parse(data: string, delimiter: CsvDelimiter = CsvDelimiter.Exact { del
 
 // ===== Writer =====
 
-final class _CsvWriter {
+class _CsvWriter {
     out: Array<u8>
     const delimiter: Array<u8>
     const quote: Array<u8>

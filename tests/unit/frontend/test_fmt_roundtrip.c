@@ -703,7 +703,7 @@ TEST(attribute_visibility_modifier_order_roundtrip) {
                       "@deprecated(\"use hash64\")\n"
                       "export fn hash() -> i64 { return 1 }\n"
                       "@derive(Clone)\n"
-                      "export final class Box {}\n"
+                      "export open class Box {}\n"
                       "export packed struct Word { value: u32 }\n"
                       "export move struct Handle { id: i64 }\n"
                       "move enum State { Open { handle: Handle }, Closed }\n";
@@ -711,7 +711,7 @@ TEST(attribute_visibility_modifier_order_roundtrip) {
     ASSERT_NOT_NULL(fmt1);
     ASSERT_TRUE(contains(fmt1, "@test(panics: \"E0430\")\nfn bounds"));
     ASSERT_TRUE(contains(fmt1, "@deprecated(\"use hash64\")\nexport fn hash"));
-    ASSERT_TRUE(contains(fmt1, "@derive(Clone)\nexport final class Box"));
+    ASSERT_TRUE(contains(fmt1, "@derive(Clone)\nexport open class Box"));
     ASSERT_TRUE(contains(fmt1, "export packed struct Word"));
     ASSERT_TRUE(contains(fmt1, "export move struct Handle"));
     ASSERT_TRUE(contains(fmt1, "\nmove enum State"));

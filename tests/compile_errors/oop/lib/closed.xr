@@ -1,0 +1,1 @@
+export class Base { value() -> i64 { return 1 } }

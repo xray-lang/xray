@@ -108,13 +108,14 @@ typedef struct ClassDeclNode {
     char *name;
     char *super_name;
     char *super_module;      // Parent class module (extends module.Class)
+    XrNameSpan extends_span; // Clause location for a split class header
     XrTypeRef **interfaces;  // Implemented interfaces (e.g. Iterable<int>, Comparable)
     int interface_count;
     AstNode **fields;
     int field_count;
     AstNode **methods;
     int method_count;
-    bool explicit_final;       // User-visible final class contract; not inferred-final evidence
+    bool is_open;              // Other files may extend this exported class
     bool is_packed;            // struct-only: `packed struct`
     bool is_move_only;         // struct-only: `move struct`
     uint32_t explicit_align;   // struct-only: `struct S align(N)`, 0 = natural
@@ -188,7 +189,6 @@ typedef struct FieldDeclNode {
     bool is_private;
     bool is_protected;
     bool is_static;
-    bool is_final;
     bool is_const;     // immutable field (assignable only in the constructor)
     bool is_flexible;  // extern-layout unsized tail: `name: flex T`
     // `weak parent: Node?` — the slot does not keep its target alive. A
