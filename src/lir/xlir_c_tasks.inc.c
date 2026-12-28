@@ -100,11 +100,11 @@ static bool c_task_points(const XrLirInstructionView *v) {
 }
 
 
-static bool c_task_tail_call(const XrLirBlockData *block, uint32_t i) {
-    if (i + 2 != block->instruction_count) return false;
-    const XrLirInstructionView *call = &block->instructions[i].view;
-    const XrLirInstructionView *ret = &block->instructions[i + 1].view;
-    return ret->op == XR_LIR_RET && (call->result ?
+static bool c_task_forward_candidate(const XrLirFunctionData *f) {
+    if (f->parameter_count || f->block_count != 1 || f->blocks[0].instruction_count != 2) return false;
+    const XrLirInstructionView *call = &f->blocks[0].instructions[0].view;
+    const XrLirInstructionView *ret = &f->blocks[0].instructions[1].view;
+    return call->op == XR_LIR_CALL && ret->op == XR_LIR_RET && (call->result ?
         ret->operand_count == 1 && ret->operands[0] == call->result : ret->operand_count == 0);
 }
 
@@ -448,12 +448,14 @@ static void c_admit_step_successor(LirC *c, const XrLirInstructionView *v, const
         return;
     }
     if (!target->may_suspend) return;
-    /* A word result or a fieldless error fits in a step. A nonthrowing
-     * call can also return a String or Array in the step's managed slot. */
-    const bool fixed_result = target->result == XR_LIR_UNIT || xr_lir_word_scalar(target->result) ||
-        (!target->error && c_task_owner_kind(target->result));
-    if (!fixed_result || target->suspend_conditional || !target->block_count || target->initializer_module ||
-        (target->error && !xr_lir_fieldless_error(c->request->module, target->error, NULL)))
+    /* A nonthrowing call needs its destination now only when the caller
+     * could forward the step. Other calls plan their storage after all
+     * entries have been selected. A fieldless error fits beside a word. */
+    const XrLirModule *module = c->request->module;
+    const bool word = target->result == XR_LIR_UNIT || xr_lir_word_scalar(target->result);
+    if (target->suspend_conditional || !target->block_count || target->initializer_module ||
+        (target->error && (!word || !xr_lir_fieldless_error(module, target->error, NULL))) ||
+        (!word && !c_task_owner_kind(target->result) && c_task_forward_candidate(&module->functions[c->function.id - 1])))
         c->direct_step_calls = false;
     else if (!(c->seen[v->callee - 1] & LIR_C_SCANNED) || (c->seen[v->callee - 1] & LIR_C_TASK_BODY))
         c->step_successor = true;
@@ -469,9 +471,8 @@ static void c_task_calls(LirC *c) {
         return;
     }
     c_task_transfer_types(c);
-    /* A fixed result transfer lets direct calls read the verified
-     * declaration regardless of sharing, recursion or admission order.
-     * Callables and iterators can depend on the selected implementation. */
+    /* Direct calls with no outstanding placement decision can read
+     * the declaration regardless of sharing or admission order. */
     const bool declared = c->direct_step_calls && !c->callables && !c->iterators && !c->test_action_count;
     bool revisit;
     do {
@@ -537,9 +538,7 @@ static void c_task_calls(LirC *c) {
                     if (root_driver || !f->may_suspend ||
                         (id == c->request->entry.id && !(c->seen[id - 1] & LIR_C_TASK_BODY))) continue;
                     if (!c_task_step(c, id)) {
-                        bool forward = v->op == XR_LIR_CALL && !c_direct_step_result_call(c, v) &&
-                            !f->parameter_count && f->block_count == 1 &&
-                            block->instruction_count == 2 && c_task_tail_call(block, i);
+                        bool forward = c_task_forward_candidate(f) && !c_direct_step_result_call(c, v);
                         c->seen[id - 1] |= forward ? LIR_C_TASK_FORWARD : LIR_C_TASK_BODY;
                         /* A direct CALL from the entry cannot turn it into a
                          * step. An INVOKE still needs its payload checked.

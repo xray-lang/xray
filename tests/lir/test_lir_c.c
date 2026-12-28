@@ -384,6 +384,48 @@ static void ready_call_conventions(bool recursive, bool waits) {
     module = NULL;
     xr_compile_resources_release(r);
 }
+/* Both relays contain only a call and its return. The nullable result
+ * needs a destination owned by each caller. Discovering the outer relay
+ * first must not turn it into a transparent step forwarder. */
+static void placed_tail_calls(void) {
+    OK(xr_lir_module_create(NULL, &module));
+    XrLirType nullable;
+    OK(xr_lir_nullable_type(module, XR_LIR_F32, &nullable));
+    XrLirFunction functions[4];
+    const char *names[] = {"value", "inner", "outer", "root"};
+    for (unsigned i = 0; i < 4; ++i) {
+        XrLirFunctionSpec spec = {.name=names[i], .name_length=strlen(names[i]),
+            .result=i == 3 ? XR_LIR_I64 : nullable, .may_suspend=true};
+        OK(xr_lir_declare_function(module, &spec, &functions[i]));
+        OK(xr_lir_define_function(module, functions[i]));
+        XrLirBlock b = block(functions[i], NULL, 0);
+        OK(xr_lir_set_entry(module, functions[i], b));
+        if (i == 0) {
+            OK(xr_lir_emit_effect(module, b, &(XrLirInstruction){.op=XR_LIR_SLEEP, .bits=1, .type=XR_LIR_UNIT}));
+            ret(b, fixed_c_emit(b, XR_LIR_NULLABLE_NONE, nullable, NULL, 0));
+        } else {
+            XrLirInstruction child = {.op=XR_LIR_CALL, .type=nullable, .callee=functions[i - 1]};
+            XrLirValue value = {0};
+            OK(xr_lir_emit_value(module, b, &child, &value));
+            ret(b, i == 3 ? constant(b, XR_LIR_I64, 0) : value);
+        }
+    }
+    OK(xr_lir_module_finish(module, NULL));
+    XrCompileResources *r = resources();
+    XrLirCRequest request = {.module=module, .entry=functions[3], .resources=r, .translation_unit="tail.c"};
+    XrLirCOutput output = {0};
+    XrLirCDiagnostic diagnostic = {0};
+    XrLirCStatus status = xr_lir_emit_c(&request, &output, &diagnostic);
+    if (status != XR_LIR_C_OK) fprintf(stderr, "placed tail calls: %s\n", diagnostic.message);
+    CHECK(status == XR_LIR_C_OK && output.bytes && output.length);
+    CHECK(strstr(output.bytes, "XrtTaskStep xrl_restore2("));
+    CHECK(strstr(output.bytes, "XrtTaskStep xrl_restore3("));
+    xr_lir_c_output_free(&output);
+    xr_lir_module_destroy(module);
+    module = NULL;
+    xr_compile_resources_release(r);
+}
+
 static void nullable_float_scalar_transport(void) {
     OK(xr_lir_module_create(NULL, &module));
     XrLirType nullable;
@@ -639,6 +681,7 @@ int main(int argc, char **argv) {
     string_map_lookup_result();
     for (unsigned variant = 0; variant < 4; ++variant)
         ready_call_conventions((variant & 1) != 0, (variant & 2) != 0);
+    placed_tail_calls();
     nullable_float_scalar_transport();
     scalar_export_publication();
     const char *cases[] = {"divrem", "arithmetic", "extremes", "overflow", "fib", "swap", "self",

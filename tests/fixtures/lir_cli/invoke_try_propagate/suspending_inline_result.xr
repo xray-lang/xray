@@ -1,0 +1,28 @@
+import runtime
+
+fn fields(n: i64) -> (i64, string, Array<i64>) {
+    const label = "value-${n}"
+    const values = [n, n + 1]
+    if (n > 0) { Task.yieldNow() }
+    return (n, label, values)
+}
+
+fn relay(n: i64) -> (i64, string, Array<i64>) { return fields(n) }
+
+fn selectRow(n: i64) -> (i64, string, Array<i64>) {
+    if (n == 0) { return fields(0) }
+    return relay(n)
+}
+
+fn exercise() {
+    const first = selectRow(0)
+    const second = selectRow(4)
+    print(first[1])
+    print(second[1])
+    print(first[2][1] + second[2][1])
+}
+
+exercise()
+const before = runtime.liveBytes()
+exercise()
+print(runtime.liveBytes() == before)
