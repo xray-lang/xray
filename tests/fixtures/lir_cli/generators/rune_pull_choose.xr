@@ -1,0 +1,10 @@
+fn slow() -> Iterator<rune> {
+    Task.yieldNow()
+    yield 'Z'
+}
+fn choose(useSlow: bool) -> rune {
+    var values = "X".runes()
+    if (useSlow) { values = slow() }
+    return values.next()
+}
+print(choose(false), choose(true))

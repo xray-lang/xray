@@ -74,6 +74,10 @@ XR_FUNC XrXirStatus xir_effects_module_export_copy(const XrXirArtifact *, XirMod
 XR_FUNC XrXirStatus xir_effects_module_export_view(const XirModuleEffectExport *, XirModuleEffectExportView *);
 XR_FUNC void xir_effects_module_export_free(XirModuleEffectExport *);
 
+/* A true result proves that the receiver at this Checked pull cannot
+ * suspend. Missing or mismatched producer evidence gives no such proof. */
+XR_FUNC bool xir_effects_iterator_pull_sync(const XrXirArtifact *, uint32_t function, uint32_t instruction);
+
 /* Source verifies the live Checked template before and after projecting
  * its declarations. This single-row query does not verify the artifact.
  * A bit cannot describe a loan or a suspension contract on a callback

@@ -39,7 +39,12 @@ static bool lower_unwinds(const Lower *c, const XrXirFunction *f, const XrXirIns
         return !signature || !(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND);
     }
     case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH:
-        return lower_iterator_waits(c, xr_xir_operand_type(f, op->args[0]));
+        /* The type bounds physical waits across producers. A checked
+         * receiver can exclude all of them at this particular pull. */
+        if (!c->iterator_waits) return true;
+        return lower_iterator_waits(c, xr_xir_operand_type(f, op->args[0])) &&
+            !xir_effects_iterator_pull_sync(c->request->closed, (uint32_t)(f - c->source->functions),
+                (uint32_t)(op - f->instructions));
     default: return xr_xir_instruction_may_cancel(op);
     }
 }

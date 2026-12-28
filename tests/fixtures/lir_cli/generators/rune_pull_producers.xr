@@ -1,0 +1,17 @@
+fn slow() -> Iterator<rune> {
+    Task.yieldNow()
+    yield 'D'
+}
+
+nosuspend fn readLetters() {
+    const values = "ABC".runes()
+    const alias = values
+    print(values.hasNext(), alias.next(), values.nth(1))
+}
+
+fn first() -> rune {
+    return "A".runes().nth(0)
+}
+
+readLetters()
+print(first(), slow().next())

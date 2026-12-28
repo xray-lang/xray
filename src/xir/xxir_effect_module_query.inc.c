@@ -58,7 +58,7 @@ typedef struct EffectModuleProjection {
 /* The specializing producer retains its exact Source derivation rather than
  * solving the same facts again for each physical function. Its real origins
  * relocate rows; no absent equation is replaced with an empty summary. */
-static XrXirStatus effect_module_export_projection(const XrXirArtifact *artifact,
+static XrXirStatus effect_module_producer(const XrXirArtifact *artifact,
     EffectModuleProjection *projection) {
     *projection = (EffectModuleProjection){.actual=artifact,.producer=artifact};
     if (!artifact->program_final && !artifact->checked_effects) {
@@ -73,6 +73,14 @@ static XrXirStatus effect_module_export_projection(const XrXirArtifact *artifact
     const XrXirDeclarations *source=projection->producer->module.declarations;
     if (!actual || !source || actual->module_count!=source->module_count || actual->slot_count!=source->slot_count)
         return XR_XIR_BAD_STRUCTURE;
+    return XR_XIR_OK;
+}
+static XrXirStatus effect_module_export_projection(const XrXirArtifact *artifact,
+    EffectModuleProjection *projection) {
+    XrXirStatus status = effect_module_producer(artifact, projection);
+    if (status != XR_XIR_OK) return status;
+    const XrXirDeclarations *actual = artifact->module.declarations;
+    const XrXirDeclarations *source = projection->producer->module.declarations;
     for (uint32_t slot=0;slot<actual->slot_count;++slot)
         if (actual->slots[slot].module!=source->slots[slot].module) return XR_XIR_BAD_STRUCTURE;
     for (uint32_t module=0;module<actual->module_count;++module) {
@@ -93,6 +101,31 @@ static XrXirStatus effect_module_export_function(const EffectModuleProjection *p
     const XrXirFunctionIdentity *b=&projection->producer->module.declarations->functions[*origin];
     return actual->parameter_count==source->parameter_count && actual->instruction_count==source->instruction_count &&
         a->module==b->module && a->capture_count==b->capture_count ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
+}
+XR_FUNC bool xir_effects_iterator_pull_sync(const XrXirArtifact *artifact, uint32_t function, uint32_t instruction) {
+    if (!artifact || artifact->module.stage != XR_XIR_CHECKED || function >= artifact->module.function_count)
+        return false;
+    EffectModuleProjection projection;
+    uint32_t origin;
+    if (effect_module_producer(artifact, &projection) != XR_XIR_OK ||
+        effect_module_export_function(&projection, function, &origin) != XR_XIR_OK) return false;
+    const XrXirArtifact *producer = projection.producer;
+    const XrXirEffects *effects = producer->program_final ? producer->program_final : producer->checked_effects;
+    if (!effects || !effect_final_outcomes(effects) || !effects->checked_roots ||
+        !xir_effects_context_matches(&producer->context, effects, producer->module.function_count)) return false;
+    const EffectCheckedRoots *roots = effects->checked_roots;
+    const XrXirFunction *body = &producer->module.functions[origin];
+    if (roots->templates != producer->module.function_count || origin >= roots->functions ||
+        instruction >= body->instruction_count)
+        return false;
+    const XrXirInstruction *pull = &body->instructions[instruction];
+    const XrXirInstruction *actual = &artifact->module.functions[function].instructions[instruction];
+    const EffectCheckFunction *row = &roots->function[origin];
+    if (!effect_iterator_pull(pull->op) || actual->op != pull->op || actual->args[0] != pull->args[0] ||
+        row->parameters != body->parameter_count || row->values != (uint64_t)body->parameter_count + body->instruction_count ||
+        row->first >= roots->nodes || row->values > roots->nodes - row->first || pull->args[0] >= row->values ||
+        !effect_iterator_type(producer->module.types, xr_xir_operand_type(body, pull->args[0]))) return false;
+    return !effect_checked_suspend_mask(roots, row->first + pull->args[0]);
 }
 static XrXirStatus effect_module_export_set(const EffectModuleProjection *projection, uint32_t node, uint8_t property,
     XirModuleEffectSpan *span, size_t *used, XirModuleEffectTerm *terms) {

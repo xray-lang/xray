@@ -1,0 +1,14 @@
+fn slow() -> Iterator<rune> {
+    Task.yieldNow()
+    yield 'D'
+}
+
+nosuspend fn first<T>(unused: T) -> rune {
+    return "A".runes().nth(0)
+}
+
+fn advance<T>(values: Iterator<T>) -> T {
+    return values.next()
+}
+
+print(first(3), first("C"), advance(slow()))

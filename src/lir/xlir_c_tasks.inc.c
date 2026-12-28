@@ -822,7 +822,7 @@ static bool c_step_struct_arguments(LirC *c, uint32_t function) {
     if (!c_direct_read_step(c, function)) return false;
     /* The entry of a stored function has no packet to read tagged words from. */
     for (uint32_t p = 0; p < count; ++p)
-        if (c_step_value_formal(c, f->parameter_types[p]) ||
+        if (c_step_value_formal(c, f->parameter_types[p]) || xr_lir_iterator_handle(c->request->module, f->parameter_types[p]) ||
             (f->closure.callable && f->parameter_types[p] != XR_LIR_I64) ||
             (xr_lir_class_payload(c->request->module, f->parameter_types[p], NULL) &&
              !xr_lir_class_storage(c->request->module, f->parameter_types[p])) ||

@@ -38,13 +38,12 @@ static bool lower_iterator_pull(XrXirOp op) {
         op == XR_XIR_ITERATOR_NTH || op == XR_XIR_ITERATOR_CLOSE;
 }
 
-/* A pull waits where a generator behind its type can. A generator that only
- * yields and pulls from others that do not wait leaves nothing suspended on
- * the stack of its consumer. Admission finds the generators of the program,
- * and until it is over any pull may wait. */
+/* Bound physical waits by the producers of this type. A generator that
+ * only yields leaves nothing suspended on the stack of its consumer.
+ * Once admission has found the producers, lower_unwinds also checks the
+ * receiver of each pull. */
 static bool lower_iterator_waits(const Lower *c, XrXirType type) {
     XR_CHECK((uint32_t)type >= XR_XIR_CONSTRUCTED_TYPE_BASE, "a pull names a planned Iterator type");
-    if (!c->iterator_waits) return true;
     return c->iterator_waits[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE] != 0;
 }
 static bool lower_generator_waits(const Lower *c, const XrXirFunction *body) {
@@ -242,7 +241,7 @@ static bool lower_iterator_terminator(LowerFunction *f, uint32_t b, const XrXirI
     }
     const uint64_t pull = nth ? XR_LIR_PULL_NTH : term->op == XR_XIR_ITERATOR_NEXT ? XR_LIR_PULL_NEXT : XR_LIR_PULL_HAS_NEXT;
     const XrLirInstruction advance = {.op=XR_LIR_ITERATOR_ADVANCE, .type=XR_LIR_I1, .operands=args,
-        .bits=pull | (lower_iterator_waits(c, type) ? XR_LIR_PULL_WAITS : 0), .operand_count=1u + nth, .source=site};
+        .bits=pull | (lower_unwinds(c, f->source, term) ? XR_LIR_PULL_WAITS : 0), .operand_count=1u + nth, .source=site};
     live[0] = args[0];
     if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &advance, &live[1])) ||
         !lower_fail_runtime_forward(f, b, live, 2)) return false;

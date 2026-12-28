@@ -1,0 +1,33 @@
+fn delayed(ready: Sender<i64>, input: Receiver<i64>) -> Iterator<rune> {
+    defer { print("producer") }
+    _ = ready.send(1)
+    _ = input.recvOr(0)
+    yield 'D'
+}
+
+fn read(values: Iterator<rune>) -> i64 {
+    defer { print("reader") }
+    print("A".runes().next())
+    print(values.next())
+    return 1
+}
+
+fn work(ready: Sender<i64>, input: Receiver<i64>) -> i64 {
+    return read(delayed(ready, input))
+}
+
+fn exercise(cancel: bool) {
+    const (ready, started) = Channel<i64>(0)
+    const (send, input) = Channel<i64>(0)
+    var task = go work(ready, input)
+    _ = started.recvOr(0)
+    if (cancel) {
+        task.cancel()
+    } else {
+        _ = send.send(1)
+    }
+    print(task.awaitResult().ordinal)
+}
+
+exercise(false)
+exercise(true)
