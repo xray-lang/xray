@@ -4,10 +4,11 @@
 #include <inttypes.h>
 
 typedef struct CheckedMathInterface {
+    /* The source artifact owns both the declarations and their final effects. */
+    const XrXirArtifact *artifact;
     const XrXirModule *checked;
     const XrXirSlotFacts *slots;
     const XrXirFunction *initializer;
-    XrXirEffects *effects;
     XrFingerprint source_fingerprint;
     uint32_t root, functions, binding_rows[MATH_SCALAR_EXPORT_COUNT];
 } CheckedMathInterface;
@@ -52,8 +53,7 @@ static bool interface_function(const CheckedMathInterface *view, uint32_t index)
             type.array != rest || xr_xir_declared_parameter_mode(module->types, function->parameters[p],
                 function->consume_parameters, function->consume_parameter_count, p) != XR_PARAM_READ) return false;
     }
-    XrXirEffectFacts facts = xr_xir_effects_read(view->effects, index);
-    return facts.status == XR_XIR_OK;
+    return xr_xir_checked_effects_read(view->artifact, index).status == XR_XIR_OK;
 }
 
 static bool interface_initializer(CheckedMathInterface *view) {
@@ -148,15 +148,15 @@ static bool interface_source(const XrXirSourceSnapshot *snapshot, CheckedMathInt
 }
 
 static bool prepare_interface(const XrXirSourceResult *source, const ScalarOutput *exports, CheckedMathInterface *view) {
-    view->checked = xr_xir_compile_artifact_module(source->checked);
+    view->artifact = source->checked;
+    view->checked = xr_xir_compile_artifact_module(view->artifact);
     const XrXirModule *checked = view->checked;
     const XrXirDeclarations *declarations = checked->declarations;
     view->root = declarations->root_module;
     view->slots = xr_xir_compile_construction_slots(xr_xir_compile_artifact_construction(source->checked));
     if (!view->slots || view->slots->count != declarations->slot_count ||
         (view->slots->count && !view->slots->rows) ||
-        !interface_initializer(view) ||
-        xr_xir_compile_effects_analyze(source->checked, &view->effects) != XR_XIR_OK) return false;
+        !interface_initializer(view)) return false;
 
     /* The projected table has no column for a default value. */
     for (uint32_t i = 0; checked->defaults && i < checked->defaults->count; ++i) {
@@ -216,14 +216,15 @@ static void write_interface_parameters(FILE *file, const CheckedMathInterface *v
     }
 }
 
-static void write_interface_functions(FILE *file, const CheckedMathInterface *view) {
+static bool write_interface_functions(FILE *file, const CheckedMathInterface *view) {
     const XrXirModule *module = view->checked;
     fputs("\nstatic const XrXirBuiltinFunction functions[] = {\n", file);
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const XrXirFunction *function = &module->functions[i];
         const XrXirFunctionIdentity *identity = &module->declarations->functions[i];
         if (identity->module != view->root || !identity->exported) continue;
-        XrXirEffectFacts facts = xr_xir_effects_read(view->effects, i);
+        XrXirEffectFacts facts = xr_xir_checked_effects_read(view->artifact, i);
+        if (facts.status != XR_XIR_OK) return false;
         fputs("    {", file);
         write_interface_name(file, (XrXirLiteral){function->name, function->name_length});
         if (function->parameter_count) fprintf(file, ", parameters_%u", i);
@@ -235,6 +236,7 @@ static void write_interface_functions(FILE *file, const CheckedMathInterface *vi
             facts.root.requires_pinned ? 1u : 0u);
     }
     fputs("};\n", file);
+    return true;
 }
 
 static void write_interface_slots(FILE *file, const CheckedMathInterface *view) {
@@ -282,11 +284,12 @@ static void write_interface_bindings(FILE *file, const CheckedMathInterface *vie
     fputs("};\n", file);
 }
 
-static void write_interface(FILE *file, const CheckedMathInterface *view, const XrXirTarget *target) {
+static bool write_interface(FILE *file, const CheckedMathInterface *view) {
+    const XrXirTarget *target = xr_xir_compile_artifact_target(view->artifact);
     fputs("/* Generated from the verified standard library declarations. */\n"
         "#include \"xir/xxir_builtin_stdlib.h\"\n\n", file);
     write_interface_parameters(file, view);
-    write_interface_functions(file, view);
+    if (!write_interface_functions(file, view)) return false;
     write_interface_slots(file, view);
     write_interface_initializer(file, view->initializer);
     write_interface_bindings(file, view);
@@ -304,4 +307,5 @@ static void write_interface(FILE *file, const CheckedMathInterface *view, const 
     fprintf(file, "    .initializer = initializer, .initializer_count = %u, .initializer_error = %u,\n"
         "    .bindings = bindings, .binding_count = %u,\n};\n", view->initializer->instruction_count,
         (unsigned)view->initializer->error_type, (unsigned)MATH_SCALAR_EXPORT_COUNT);
+    return !ferror(file);
 }

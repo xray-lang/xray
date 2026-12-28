@@ -224,8 +224,7 @@ static int produce(const char *stdlib, ScalarOutput *outputs, uint32_t count, co
         error = "write the generated Checked interface";
         FILE *file = open_output(resources, interface_destination);
         if (!file) goto done;
-        write_interface(file, &projection, xr_xir_compile_artifact_target(source.checked));
-        bool ok = !ferror(file);
+        bool ok = write_interface(file, &projection);
         if (fclose(file) || !ok) goto done;
     }
     result = 0;
@@ -234,7 +233,6 @@ done:
     if (result) fprintf(stderr, "stdlib scalar export %s%s%s: cannot %s\n", module_name,
         subject ? "." : "", subject ? subject : "", error);
     for (uint32_t i = 0; i < count; ++i) xr_lir_c_output_free(&outputs[i].c);
-    xr_xir_compile_effects_free(projection.effects);
     xr_xir_compile_effects_free(analysis);
     xr_xir_compile_artifact_free(closed);
     xr_xir_compile_source_result_free(&source);
