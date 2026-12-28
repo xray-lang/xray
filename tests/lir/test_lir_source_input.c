@@ -847,7 +847,7 @@ static XrXirStatus one_module_input(const XrXirSourceRequest *request,
 }
 
 static void module_input_cancellation(XrXirSourceRequest request, const char *const *names,
-    const XirModuleInputs *expected) {
+    const XirModuleInputs *expected, const XrModuleOverlayInput *overlay) {
     XrCompileResources *resources = request.context->resources;
     XrCompileResourceStats before, after;
     CHECK(xr_compile_resources_stats(resources, &before) == XR_COMPILE_RESOURCE_OK);
@@ -863,7 +863,7 @@ static void module_input_cancellation(XrXirSourceRequest request, const char *co
         XirModuleInputs output[3], sentinel[3];
         memset(sentinel, 0xa5, sizeof(sentinel));
         memcpy(output, sentinel, sizeof(output));
-        XrXirStatus status = xir_source_module_inputs(&request, NULL, 0, names, 3, output, NULL);
+        XrXirStatus status = xir_source_module_inputs(&request, overlay, overlay != NULL, names, 3, output, NULL);
         if (state.stop) {
             CHECK(status == XR_XIR_CANCELLED && state.polls == state.stop);
             CHECK(!memcmp(sentinel, output, sizeof(output)));
@@ -922,7 +922,7 @@ static void module_scalar_inputs(const XrXirSourceRequest *request, XrModuleOver
     }
 }
 
-static void module_array_inputs(const XrXirSourceRequest *request, XrModuleOverlayInput leaf,
+static void module_container_inputs(const XrXirSourceRequest *request, XrModuleOverlayInput leaf,
     const char *leaf_id, const char *adapter_id) {
     /* A private type can shift the constructed type index. Only the exported
      * shape and element should affect a direct importer. */
@@ -946,6 +946,48 @@ static void module_array_inputs(const XrXirSourceRequest *request, XrModuleOverl
         "export fn probe(arg:bool)->Array<i64>{return [1]}",
         "export fn probe(arg:bool)->Array<u8>{return [1]}",
         "export fn probe(arg:bool)->Array<string>{return [\"x\"]}",
+        "export fn probe(arg:Array<Array<i64>>)->bool{return true}",
+        "export fn probe(arg:Array<Array<string>>)->bool{return true}",
+        "export fn probe(arg:bool)->Array<Array<string>>{return [[\"x\"]]}",
+        "export fn probe(arg:[i64; 2])->bool{return true}",
+        "export fn probe(arg:[i64; 3])->bool{return true}",
+        "export fn probe(arg:[u8; 2])->bool{return true}",
+        "export fn probe(arg:i64?)->bool{return true}",
+        "export fn probe(arg:Array<i64?>)->bool{return true}",
+        "export fn probe(arg:Array<i64>?)->bool{return true}",
+        "export fn probe(arg:Set<i64>)->bool{return true}",
+        "export fn probe(arg:Map<i64,string>)->bool{return true}",
+        "export fn probe(arg:Map<string,i64>)->bool{return true}",
+        "export fn probe(arg:Map<string,Array<i64>>)->bool{return true}",
+        "export fn probe(arg:(i64,string))->bool{return true}",
+        "export fn probe(arg:(string,i64))->bool{return true}",
+        "export fn probe(arg:fn()->i64)->bool{return arg()>0}",
+        "export fn probe(arg:nosuspend fn()->i64)->bool{return arg()>0}",
+        "export fn probe(arg:fn()->bool)->bool{return arg()}",
+        "export fn probe(arg:fn(i64)->bool)->bool{return arg(1)}",
+        "export fn probe(arg:fn(string)->bool)->bool{return arg(\"x\")}",
+        "export fn probe(arg:fn(Array<string>)->bool)->bool{return arg([\"x\"])}",
+        "export fn probe(arg:fn(i64,i64)->bool)->bool{return arg(1,2)}",
+        "export fn probe(arg:fn(string,i64)->bool)->bool{return arg(\"x\",1)}",
+        "export fn probe(arg:fn(i64,string)->bool)->bool{return arg(1,\"x\")}",
+        "export fn probe(arg:escaping fn()->bool)->bool{return arg()}",
+        "export fn probe(arg:escaping nosuspend fn()->i64)->bool{return arg()>0}",
+        "export fn probe(arg:fn(fn()->bool)->bool)->bool{return true}",
+        "export fn probe(arg:Sender<i64>)->bool{return true}",
+        "export fn probe(arg:Sender<string>)->bool{return true}",
+        "export fn probe(arg:Receiver<i64>)->bool{return true}",
+        "export fn probe(arg:Receiver<string>)->bool{return true}",
+        "export fn probe(arg:Atomic<i64>)->bool{return true}",
+        "export fn probe(arg:Atomic<bool>)->bool{return true}",
+        "export fn probe(arg:Task<i64>)->bool{return true}",
+        "export fn probe(arg:Task<string>)->bool{return true}",
+        "export fn probe(arg:Thread<i64>)->bool{return true}",
+        "export fn probe(arg:Thread<string>)->bool{return true}",
+        "export fn probe(arg:Iterator<i64>)->bool{return true}",
+        "export fn probe(arg:Iterator<string>)->bool{return true}",
+        "export fn probe(arg:(Array<i64>,Array<i64>))->bool{return true}",
+        ("fn extra(arg:Map<string,bool>)->bool{return false}\n"
+         "export fn probe(arg:(Array<i64>,Array<i64>))->bool{return false}"),
     };
     enum { COUNT = sizeof(probes) / sizeof(*probes) };
     const char *names[] = {leaf_id, adapter_id};
@@ -960,10 +1002,10 @@ static void module_array_inputs(const XrXirSourceRequest *request, XrModuleOverl
         XrXirSourceDiagnostic diagnostic = {0};
         XrXirStatus status = xir_source_module_inputs(request, &leaf, 1, names, 2, seen[i], &diagnostic);
         if (status != XR_XIR_OK)
-            fprintf(stderr, "array interface %zu: %u: %s\n", i, status, diagnostic.message);
+            fprintf(stderr, "container interface %zu: %u: %s\n", i, status, diagnostic.message);
         XIR_OK(status);
         for (size_t j = 0; j < i; ++j) {
-            bool same = i == 1 && j == 0;
+            bool same = (i == 1 && j == 0) || (i + 1 == COUNT && j + 1 == i);
             CHECK(memcmp(&seen[i][0].input, &seen[j][0].input, sizeof(XrFingerprint)));
             CHECK((!memcmp(&seen[i][0].surface, &seen[j][0].surface, sizeof(XrFingerprint))) == same);
             CHECK((!memcmp(&seen[i][1].input, &seen[j][1].input, sizeof(XrFingerprint))) == same);
@@ -1106,6 +1148,9 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
     const char *supported_exports[] = {"export fn value() -> string { return \"text\" }\n",
         "export fn value(input:Array<string>)->bool{return true}\n",
         "export fn value()->Array<string>{return [\"x\"]}\n",
+        "export fn value(input:Array<Array<i64>>)->bool{return true}\n",
+        "export fn value(input:Array<Array<string>>)->bool{return true}\n",
+        "export fn value()->Array<Array<string>>{return [[\"x\"]]}\n",
         "var data:Array<i64>=[1]\nexport fn value(input:Array<i64>)->i64{return data[0]}\n"};
     for (size_t i = 0; i < sizeof(supported_exports) / sizeof(*supported_exports); ++i) {
         const char *text = supported_exports[i];
@@ -1119,10 +1164,12 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
     const char *unsupported_exports[] = {
         "export fn tail(part:Slice<i64>)->Slice<i64>{return part[1:]}\n",
         "export fn invoke(part:Slice<i64>,callback:fn()->i64)->i64{return callback()+part[0]}\n",
-        "export fn value(input:Array<Array<i64>>)->bool{return true}\n",
-        "export fn value(input:Array<Array<string>>)->bool{return true}\n",
         "export fn value(input:ref Array<string>)->bool{return true}\n",
-        "export fn value()->Array<Array<string>>{return [[\"x\"]]}\n",
+        "struct Box { n: i64 }\nexport fn value(input:Array<Array<Box>>)->bool{return true}\n",
+        "struct Cell { n: i64 }\nexport fn value(input:(string,Cell))->bool{return true}\n",
+        "enum Failure { Bad }\nexport fn value(input:Task<i64, Failure>)->bool{return true}\n",
+        "struct Box { n: i64 }\nexport fn value(input:fn(Box)->bool)->bool{return true}\n",
+        "struct Box { n: i64 }\nexport fn value(input:Iterator<Box>)->bool{return true}\n",
         "export fn value(input:ref Array<i64>)->bool{return true}\n",
         "export fn value(input:move Array<i64>)->bool{return true}\n",
         "export const value: i64 = 42\n", "export fn value(input: i64=42) -> i64 { return input }\n"};
@@ -1195,6 +1242,41 @@ static void module_suspend_inputs(const XrXirSourceRequest *request, XrModuleOve
     CHECK(memcmp(&seen[0][1].input, &seen[2][1].input, sizeof(XrFingerprint)));
 }
 
+/* A conditional wait and an independent wait both set may_suspend. Only
+ * the former can become synchronous by substituting a synchronous callback. */
+static void module_callback_inputs(const XrXirSourceRequest *request, XrModuleOverlayInput leaf,
+    const char *leaf_id, const char *adapter_id) {
+    const char *bodies[] = {
+        "return action()",
+        "return relay(action)",
+        "Task.yieldNow()\nreturn action()",
+        "pause()\nreturn relay(action)",
+    };
+    const char *names[] = {leaf_id, adapter_id};
+    XirModuleInputs seen[4][2] = {0};
+    for (size_t i = 0; i < 4; ++i) {
+        char source[512];
+        int n = snprintf(source, sizeof(source),
+            "fn pause(){Task.yieldNow()}\nfn relay(f:fn()->bool)->bool{return f()}\n"
+            "export fn combine(left:i64,right:i64)->i64{return left+right}\n"
+            "export fn probe(action:fn()->bool)->bool{%s}\n", bodies[i]);
+        CHECK(n > 0 && (size_t)n < sizeof(source));
+        leaf.text = source;
+        leaf.length = (size_t)n;
+        XrXirSourceDiagnostic diagnostic = {0};
+        XrXirStatus status = xir_source_module_inputs(request, &leaf, 1, names, 2, seen[i], &diagnostic);
+        if (status != XR_XIR_OK)
+            fprintf(stderr, "callback interface %zu: %u: %s\n", i, status, diagnostic.message);
+        XIR_OK(status);
+        for (size_t j = 0; j < i; ++j) {
+            bool same = i / 2 == j / 2;
+            CHECK((!memcmp(&seen[i][0].surface, &seen[j][0].surface, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][1].input, &seen[j][1].input, sizeof(XrFingerprint))) == same);
+            CHECK(!memcmp(&seen[i][1].surface, &seen[j][1].surface, sizeof(XrFingerprint)));
+        }
+    }
+}
+
 static void module_interface_fingerprints(const char *stdlib_path) {
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
     XrXirCompileContext context = {.limits = xr_xir_compile_default_limits()};
@@ -1247,13 +1329,20 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     CHECK(xir_source_module_inputs(&request, NULL, 0, order, 3, group, NULL) == XR_XIR_UNRESOLVED);
     CHECK(!memcmp(group, sentinel, sizeof(group)));
     order[2] = adapter_id;
-    module_input_cancellation(request, order, expected);
+    module_input_cancellation(request, order, expected, NULL);
+    const char aggregate[] = "export fn combine(left:i64,right:i64)->i64{return left+right}\n"
+        "export fn inspect(input:(Map<string,Array<i64>>,Map<string,Array<i64>>))->bool{return true}\n";
+    XrModuleOverlayInput aggregate_edit = {authority, "leaf.xr", leaf, aggregate, sizeof(aggregate) - 1};
+    XIR_OK(xir_source_module_inputs(&request, &aggregate_edit, 1, order, 3, group, NULL));
+    module_input_cancellation(request, order, group, &aggregate_edit);
     module_scalar_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
         leaf_id, adapter_id, adapter_inputs);
-    module_array_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
+    module_container_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
         leaf_id, adapter_id);
     module_suspend_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
         adapter_id, main_id);
+    module_callback_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
+        leaf_id, adapter_id);
     module_interface_revisions(request, leaf, order, expected);
     XirModuleInputs changed;
     XrFingerprint direct = {0};

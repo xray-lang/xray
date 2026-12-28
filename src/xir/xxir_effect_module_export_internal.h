@@ -76,8 +76,13 @@ XR_FUNC void xir_effects_module_export_free(XirModuleEffectExport *);
 XR_FUNC bool xir_effects_iterator_pull_sync(const XrXirArtifact *, uint32_t function, uint32_t instruction);
 
 /* Source verifies the live Checked template before and after projecting
- * its declarations. This single-row query does not verify the artifact.
- * A bit cannot describe a loan or a suspension contract on a callback
- * parameter. Such a row is unsupported and leaves the destination unchanged. */
-XR_FUNC XrXirStatus xir_effects_interface_suspension(const XrXirArtifact *, uint32_t function, bool *output);
+ * its declarations. These queries return only numeric facts. An unencoded
+ * loan makes the row unavailable and leaves the destination unchanged. */
+typedef enum XirInterfaceSuspension {
+    XIR_INTERFACE_SYNC, XIR_INTERFACE_MAY_SUSPEND, XIR_INTERFACE_BY_CALLBACK
+} XirInterfaceSuspension;
+XR_FUNC XrXirStatus xir_effects_interface_suspension(const XrXirArtifact *, uint32_t function,
+    XirInterfaceSuspension *output);
+XR_FUNC XrXirStatus xir_effects_interface_callback(const XrXirArtifact *, uint32_t function,
+    uint32_t parameter, bool *output);
 #endif

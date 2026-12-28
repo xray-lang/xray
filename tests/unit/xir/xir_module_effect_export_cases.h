@@ -34,20 +34,38 @@ static void compare_interface_effects(const XrXirArtifact *artifact, XirModuleEf
     module_export_summary_terms(full);
     CHECK(artifact->module.function_count == full.function_count);
     attempts = 0;
-    bool preserved = true;
-    CHECK(xir_effects_interface_suspension(NULL, 0, &preserved) == XR_XIR_BAD_STRUCTURE && preserved);
+    XirInterfaceSuspension preserved = XIR_INTERFACE_BY_CALLBACK;
+    bool term = true;
+    CHECK(xir_effects_interface_callback(NULL, 0, 0, &term) == XR_XIR_BAD_STRUCTURE && term);
+    CHECK(xir_effects_interface_callback(artifact, 0, 0, NULL) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_effects_interface_callback(artifact, full.function_count, 0, &term) == XR_XIR_BAD_VALUE && term);
+    CHECK(xir_effects_interface_suspension(NULL, 0, &preserved) == XR_XIR_BAD_STRUCTURE &&
+        preserved == XIR_INTERFACE_BY_CALLBACK);
     CHECK(xir_effects_interface_suspension(artifact, 0, NULL) == XR_XIR_BAD_STRUCTURE);
-    CHECK(xir_effects_interface_suspension(artifact, full.function_count, &preserved) == XR_XIR_BAD_VALUE && preserved);
+    CHECK(xir_effects_interface_suspension(artifact, full.function_count, &preserved) == XR_XIR_BAD_VALUE &&
+        preserved == XIR_INTERFACE_BY_CALLBACK);
     for (uint32_t f = 0; f < full.function_count; ++f) {
         const XirModuleEffectFunction *row = &full.functions[f];
         XrXirEffectFacts facts = xr_xir_checked_effects_read(artifact, f);
         CHECK(facts.status == XR_XIR_OK);
-        bool expected = facts.control.suspend != XR_XIR_EFFECT_NONE;
-        bool suspends = !expected;
+        XirInterfaceSuspension expected = facts.control.suspend_conditional ? XIR_INTERFACE_BY_CALLBACK :
+            facts.control.suspend == XR_XIR_EFFECT_NONE ? XIR_INTERFACE_SYNC : XIR_INTERFACE_MAY_SUSPEND;
+        XirInterfaceSuspension initial = expected == XIR_INTERFACE_SYNC ? XIR_INTERFACE_MAY_SUSPEND : XIR_INTERFACE_SYNC;
+        XirInterfaceSuspension suspends = initial;
         XrXirStatus status = xir_effects_interface_suspension(artifact, f, &suspends);
-        if (row->result_origin.count || row->callback_loans.count || facts.control.suspend_conditional)
-            CHECK(status == XR_XIR_UNSUPPORTED && suspends == !expected);
+        if (row->result_origin.count || row->callback_loans.count)
+            CHECK(status == XR_XIR_UNSUPPORTED && suspends == initial);
         else CHECK(status == XR_XIR_OK && suspends == expected);
+        const XrXirFunction *body = &artifact->module.functions[f];
+        CHECK(xir_effects_interface_callback(artifact, f, body->parameter_count, &term) == XR_XIR_BAD_VALUE && term);
+        for (uint32_t p = 0; p < body->parameter_count; ++p) {
+            bool depends = false;
+            status = xir_effects_interface_callback(artifact, f, p, &depends);
+            if (!xr_xir_callable_signature(artifact->module.types, body->parameters[p]) ||
+                xr_xir_function_parameter_escaping(body, p))
+                CHECK(status == XR_XIR_BAD_TYPE && !depends);
+            else CHECK(status == XR_XIR_OK && depends);
+        }
     }
     CHECK(!attempts);
     effect_mark_check(before);
@@ -77,12 +95,14 @@ static void module_export_retirement(void) {
     roots->module_member[member].kind = kind; effect_mark_check(source);
     uint32_t result = roots->function[1].result;
     roots->function[1].result = roots->nodes;
-    bool preserved_bit = true;
-    CHECK(xir_effects_interface_suspension(artifact, 1, &preserved_bit) == XR_XIR_BAD_STRUCTURE && preserved_bit);
+    XirInterfaceSuspension preserved_bit = XIR_INTERFACE_BY_CALLBACK;
+    CHECK(xir_effects_interface_suspension(artifact, 1, &preserved_bit) == XR_XIR_BAD_STRUCTURE &&
+        preserved_bit == XIR_INTERFACE_BY_CALLBACK);
     roots->function[1].result = result;
     CHECK(roots->module_access);
     roots->module_access = false;
-    CHECK(xir_effects_interface_suspension(artifact, 1, &preserved_bit) == XR_XIR_UNSUPPORTED && preserved_bit);
+    CHECK(xir_effects_interface_suspension(artifact, 1, &preserved_bit) == XR_XIR_UNSUPPORTED &&
+        preserved_bit == XIR_INTERFACE_BY_CALLBACK);
     roots->module_access = true;
     effect_mark_check(source);
     for (size_t point = 0; point < sites; ++point) {
@@ -362,8 +382,9 @@ static void module_export_callback_loans(void) {
     CHECK(xir_effects_module_export_view(owned,&view)==XR_XIR_OK);
     CHECK(closed->module.provenance && closed->module.provenance->kind==XR_XIR_EVIDENCE_INSTANCE);
     module_export_summary_terms(view);
-    bool unchanged = true;
-    CHECK(xir_effects_interface_suspension(closed, 0, &unchanged) != XR_XIR_OK && unchanged);
+    XirInterfaceSuspension unchanged = XIR_INTERFACE_BY_CALLBACK;
+    CHECK(xir_effects_interface_suspension(closed, 0, &unchanged) != XR_XIR_OK &&
+        unchanged == XIR_INTERFACE_BY_CALLBACK);
     unsigned families=0,instances=0;
     for(uint32_t f=0;f<closed->module.function_count;++f) {
         if(closed->module.provenance->origins[f].function!=relay)continue;
