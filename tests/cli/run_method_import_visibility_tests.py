@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.artifacts import attempt_folder, run_attempt
 
-PARENT = """export class P {
+PARENT = """export open class P {
     init() {}
     greet() -> string { return "p" }
 }
