@@ -387,6 +387,25 @@ static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstru
     return true;
 }
 
+/* The direct call has already prepared all its arguments. If the entire
+ * body returns its one consumed String unchanged, that prepared owner is
+ * the result. Looking only at the result type or the landing formal would
+ * also admit bodies that append to the String or perform other work. */
+static bool lower_returned_string_argument(const Lower *c, uint32_t index,
+    const XrLirInstruction *call, uint32_t *argument) {
+    if (!c->consuming || !call->callee.id || c->consuming[index].id != call->callee.id) return false;
+    const XrXirFunction *body = &c->source->functions[index];
+    if (body->result != XR_XIR_STRING || body->block_count != 1 || body->instruction_count != 1 ||
+        body->blocks[0].first || body->blocks[0].count != 1 || body->instructions[0].op != XR_XIR_RETURN ||
+        body->parameter_count != call->operand_count || lower_can_stop(c, index)) return false;
+    uint32_t p = body->instructions[0].args[0];
+    const XrLirFunctionData *callee = &c->module->functions[call->callee.id - 1];
+    if (p >= body->parameter_count || body->parameters[p] != XR_XIR_STRING ||
+        callee->consumed_parameter_count != 1 || callee->consumed_parameters[0] != p) return false;
+    *argument = p;
+    return true;
+}
+
 /* Puts each argument that needs one into an Array that leaves with the spawn
  * or with the new Iterator. A scoped spawn has its group as the FIRST argument. */
 static bool lower_task_arguments(LowerFunction *f, uint32_t b, const XrXirInstruction *op, XrLirValue *arguments) {

@@ -3593,10 +3593,6 @@ static bool collect_declarations(SourceContext *ctx) {
                     (uint32_t)declaration.method_count > ctx->compile.limits.functions - functions)
                     return source_fail(ctx,node,XR_XIR_BUDGET,"method function budget exhausted");
                 functions += (uint32_t)declaration.method_count;
-                if(source_item(ctx, node) == XR_HIR_DEF_CLASS && source_class_stage_eligible(ctx,node)) {
-                    if(functions>=ctx->compile.limits.functions)return source_fail(ctx,node,XR_XIR_BUDGET,"class field helper capacity exhausted");
-                    ++functions;
-                }
             }
             if (source_item(ctx, node) == XR_HIR_DEF_STRUCT || source_item(ctx, node) == XR_HIR_DEF_CLASS) {
                 SourceClassDeclForm decl = source_class_decl_form(ctx, node);
@@ -3648,6 +3644,8 @@ static bool collect_declarations(SourceContext *ctx) {
     ctx->function_count = functions; ctx->slot_count = slots; ctx->module_count = count;
     if (nominals > UINT32_MAX - functions)
         return source_fail(ctx, NULL, XR_XIR_BUDGET, "default constructor capacity exhausted");
+    /* A source nominal can add a default constructor or an explicit
+     * constructor's field helper. Only resolved fields decide the latter. */
     uint32_t capacity = functions + nominals;
     if (!source_comptime_inventory(ctx,closures.comptime,&capacity)) return false;
     if (closures.helpers > UINT32_MAX - capacity)

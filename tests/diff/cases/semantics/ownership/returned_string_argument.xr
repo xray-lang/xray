@@ -1,0 +1,34 @@
+class Echo {
+    init() {}
+
+    idText(text: string) -> string {
+        return text
+    }
+}
+
+fn wrap(e: Echo, text: string) -> string {
+    return e.idText(text)
+}
+
+fn second(a: string, b: string, c: string) -> string {
+    return b
+}
+
+fn note(value: string) -> string {
+    print(value)
+    return value + "!"
+}
+
+fn observe(value: string) -> string {
+    print("observed", value)
+    return value
+}
+
+fn check() {
+    const saved = note("saved")
+    const answer = second(note("first"), wrap(Echo(), saved), note("last"))
+    print(answer, saved)
+    print(observe(wrap(Echo(), note("fresh"))))
+}
+
+check()

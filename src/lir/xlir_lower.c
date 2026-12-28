@@ -4634,6 +4634,14 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         call.callee = (XrLirFunction){0};
     }
     if (direct && call.op == XR_LIR_CALL) call.source = lower_source_at(c,true);
+    uint32_t returned;
+    if (good && op->op == XR_XIR_CALL && !method && !hidden &&
+        call.op == XR_LIR_CALL && call.type == XR_LIR_STRING &&
+        lower_returned_string_argument(c, callee_index, &call, &returned)) {
+        f->values[f->source->parameter_count + i] = arguments[returned];
+        xr_free(arguments);
+        return true;
+    }
     if (good)
         good = lower_build(c, call.type == XR_LIR_UNIT
                                   ? xr_lir_emit_effect(c->module, f->blocks[b], &call)

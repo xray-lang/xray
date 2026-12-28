@@ -344,6 +344,23 @@ static void inlined_managed_calls(void) {
         "fn main() {\n    print(fib(10))\n}\nmain()\n", "f2_main") == 1);
 }
 
+/* A consumed formal returned unchanged needs no extra call even outside
+ * loops. A body with effects or recursion must still execute. */
+static void consumed_identity_calls(void) {
+    CHECK(calls_after_inlining(
+        "class Echo { init() {}\n idText(text: string) -> string { return text } }\n"
+        "fn wrap(e: Echo, text: string) -> string { return e.idText(text) }\n"
+        "print(wrap(Echo(), \"method\"))\n", "f1_wrap$consume") == 0);
+    CHECK(calls_after_inlining(
+        "fn observe(text: string) -> string { print(text)\n return text }\n"
+        "fn wrap(text: string) -> string { return observe(text) }\n"
+        "print(wrap(\"side effect\"))\n", "f2_wrap$consume") == 1);
+    CHECK(calls_after_inlining(
+        "fn repeat(n: i64, text: string) -> string { if (n == 0) { return text }\n"
+        "    return repeat(n - 1, text) }\n"
+        "print(repeat(3, \"recursive\"))\n", "f1_repeat$consume") == 1);
+}
+
 /* The one-based landing formal of the named consuming body, zero for none. */
 static uint32_t landing_of(const char *text, const char *name) {
     SourceFixture source = source_fixture(text);
@@ -785,6 +802,7 @@ int main(void) {
     forwarded_owners();
     landing_formals();
     inlined_managed_calls();
+    consumed_identity_calls();
     whole_function_chain();
     call_alias_in_loop();
     callback_loan_across_failure_edge();

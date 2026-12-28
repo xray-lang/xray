@@ -656,6 +656,8 @@ int main(void) {
     malformed_checked_inputs();
     check_projections("fn inc(n:i64)->i64{return n+1}\nprint(inc(41))\n", 0);
     check_projections("fn id(s:string)->string{return s}\nprint(id(\"ok\"))\n", 1);
+    all_workspace_failures("fn keep(a:i64,s:string)->string{return s}\n"
+        "fn wrap(s:string)->string{return keep(1,s)}\nprint(wrap(\"ok\"))\n");
     check_projections("fn at(a:Array<i64>)->i64{return a[0]}\nprint(at([42]))\n", 1);
     check_projections("fn id(m:Map<string,i64>)->Map<string,i64>{return copy m}\n"
                       "var m:Map<string,i64>={}\nprint(len(id(m)))\n", 1);

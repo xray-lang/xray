@@ -34,15 +34,43 @@ static const char *source_class_stage_refusal(SourceContext *ctx,SourceNode **no
     }
     return NULL;
 }
-static bool source_class_stage_eligible(SourceContext *ctx,SourceNode *node) {
+/* Leave simple field stores in the leaf constructor. A tuple round trip
+ * can cost more than a literal, a projection or a zero-argument call.
+ * Opaque storage must go directly into the object, never a field tuple. */
+static bool source_class_computed_fields(SourceContext *ctx, uint32_t owner, SourceNode *constructor) {
+    const XrXirNominalDeclaration *decl = &ctx->nominals.declarations[owner];
+    if (!decl->field_count) return false;
+    for (uint32_t f = 0; f < decl->field_count; ++f) {
+        if (!(f % 64) && !source_request_poll(ctx, constructor)) return false;
+        XrXirType field = decl->fields[f].type;
+        const XrXirNominalNativeRecord *native = xr_xir_nominal_native_record(&ctx->types, field);
+        if (field == XR_XIR_BUFFER_STORAGE || (native && xir_native_opaque_storage(native->native_id)))
+            return false;
+    }
+    SourceNode *body = source_method_decl_form(ctx, constructor).body;
+    if (!body) return false;
+    SourceBlockForm block = source_block_form(ctx, body);
+    for (int i = 0; i < block.count; ++i) {
+        SourceNode *statement = block.statements[i];
+        if (!(i % 64) && !source_request_poll(ctx, statement)) return false;
+        if (!source_is_member_assignment(ctx, statement)) return true;
+        SourceNode *value = source_child(ctx, statement, 1);
+        if (!value || !value->row.count) continue;
+        if (value->row.count == 1 && (source_is_member(ctx, value) || source_is(value, XR_HIR_NODE_CALL)))
+            continue;
+        return true;
+    }
+    return false;
+}
+static bool source_class_stage_eligible(SourceContext *ctx, SourceNode *node, uint32_t owner) {
     if(!node || source_item(ctx, node) != XR_HIR_DEF_CLASS)return false;
     SourceClassDeclForm type = source_class_decl_form(ctx, node);
-    /* A standalone leaf initializes directly. Staging its fields would add
-     * an unnecessary call and require a tuple for otherwise opaque storage. */
+    SourceNode *constructor = source_class_constructor(ctx, &type);
+    if (!constructor || source_class_stage_refusal(ctx, &node)) return false;
     const XrHirDefinition *decl = source_definition(ctx, node);
-    bool needs_stage = type.super_name || (decl->flags & XR_HIR_DEF_HAS_CHILD) ||
-        (ctx->linkage_kind == XR_XIR_LIBRARY && type.is_open);
-    return needs_stage && source_class_constructor(ctx,&type) && !source_class_stage_refusal(ctx,&node);
+    return type.super_name || (decl->flags & XR_HIR_DEF_HAS_CHILD) ||
+        (ctx->linkage_kind == XR_XIR_LIBRARY && type.is_open) ||
+        source_class_computed_fields(ctx, owner, constructor);
 }
 static bool source_class_stage_declare(SourceContext *ctx,SourceName *owner,
     uint32_t constructor,uint32_t index,bool implicit) {
@@ -82,8 +110,13 @@ static bool source_class_stage_declarations(SourceContext *ctx,uint32_t *next) {
             ctx->module=owner->module;
             if(refusal)return source_fail(ctx,node,XR_XIR_UNSUPPORTED,refusal);
         }
-        if(!source_class_stage_eligible(ctx,owner->node))continue;
+        if (!source_class_stage_eligible(ctx, owner->node, d)) continue;
         if(!source_request_poll(ctx,owner->node))return false;
+        if (ctx->function_count >= ctx->function_capacity)
+            return source_fail(ctx, owner->node, XR_XIR_BUDGET, "class field helper capacity exhausted");
+        ++ctx->function_count;
+        ++ctx->first_closure;
+        ++ctx->next_closure;
         uint32_t constructor=source_hir_nominal_defaults(ctx,d).constructor;
         if(!constructor || *next>=ctx->first_closure)return source_fail(ctx,owner->node,XR_XIR_BAD_STRUCTURE,"class field helper has no constructor owner");
         if(!source_class_stage_declare(ctx,owner,constructor,(*next)++,false))return false;
