@@ -985,6 +985,29 @@ static void module_container_inputs(const XrXirSourceRequest *request, XrModuleO
         "export fn probe(arg:Thread<string>)->bool{return true}",
         "export fn probe(arg:Iterator<i64>)->bool{return true}",
         "export fn probe(arg:Iterator<string>)->bool{return true}",
+        "export fn probe(arg:ref i64)->bool{return true}",
+        "export fn probe(arg:move i64)->bool{return true}",
+        "export fn probe(arg:ref string)->bool{return true}",
+        "export fn probe(arg:move string)->bool{return true}",
+        "export fn probe(arg:ref Array<i64>)->bool{return true}",
+        "export fn probe(arg:move Array<i64>)->bool{return true}",
+        "export fn probe(arg:ref Array<string>)->bool{return true}",
+        "export fn probe(arg:move Array<string>)->bool{return true}",
+        "export fn probe(arg:ref Array<i64>, b:Array<i64>)->bool{return true}",
+        "export fn probe(arg:Array<i64>, b:ref Array<i64>)->bool{return true}",
+        "export fn probe(arg:move Array<i64>, b:Array<i64>)->bool{return true}",
+        "export fn probe(arg:Array<i64>, b:move Array<i64>)->bool{return true}",
+        "export fn probe(arg:Slice<i64>)->bool{return true}",
+        "export fn probe(arg:Slice<u8>)->bool{return true}",
+        "export fn probe(arg:Slice<i64>, b:Slice<u8>)->bool{return true}",
+        "export fn probe(arg:Slice<u8>, b:Slice<i64>)->bool{return true}",
+        "export fn probe(arg:fn(Slice<i64>)->bool)->bool{return true}",
+        "export fn probe(arg:fn(Slice<u8>)->bool)->bool{return true}",
+        "export fn probe(arg:fn(Slice<u8>)->(bool,i64))->bool{return true}",
+        "export fn probe(arg:fn(ref i64)->bool)->bool{return true}",
+        "export fn probe(arg:fn(move i64)->bool)->bool{return true}",
+        "export fn probe(arg:fn(ref Array<string>)->bool)->bool{return true}",
+        "export fn probe(arg:fn(move Array<string>)->bool)->bool{return true}",
         "export fn probe(arg:(Array<i64>,Array<i64>))->bool{return true}",
         ("fn extra(arg:Map<string,bool>)->bool{return false}\n"
          "export fn probe(arg:(Array<i64>,Array<i64>))->bool{return false}"),
@@ -1146,6 +1169,9 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
     CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
 
     const char *supported_exports[] = {"export fn value() -> string { return \"text\" }\n",
+        "export fn value(input:ref Array<string>)->bool{return true}\n",
+        "export fn value(input:ref Array<i64>)->bool{return true}\n",
+        "export fn value(input:move Array<i64>)->bool{return true}\n",
         "export fn value(input:Array<string>)->bool{return true}\n",
         "export fn value()->Array<string>{return [\"x\"]}\n",
         "export fn value(input:Array<Array<i64>>)->bool{return true}\n",
@@ -1163,23 +1189,36 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
     }
     const char *unsupported_exports[] = {
         "export fn tail(part:Slice<i64>)->Slice<i64>{return part[1:]}\n",
+        "export fn tail(part:Slice<u8>)->Slice<u8>{return part}\n",
+        "export fn consume(input:move fn()->i64)->i64{return input()}\n",
+        "export fn consume(input:ref fn()->i64)->i64{return input()}\n",
+        "export fn apply(input:fn(ref fn()->i64)->bool)->bool{return true}\n",
+        "export fn apply(input:fn(Slice<i64>)->Slice<i64>)->bool{return true}\n",
+        "export fn apply(input:fn(Slice<i64>)->Slice<i64>?)->bool{return true}\n",
+        "export fn apply(input:fn(Slice<i64>)->(Slice<i64>,i64))->bool{return true}\n",
         "export fn invoke(part:Slice<i64>,callback:fn()->i64)->i64{return callback()+part[0]}\n",
-        "export fn value(input:ref Array<string>)->bool{return true}\n",
+        "struct Box { n: i64 }\nexport fn value(input:ref Array<Box>)->bool{return true}\n",
         "struct Box { n: i64 }\nexport fn value(input:Array<Array<Box>>)->bool{return true}\n",
         "struct Cell { n: i64 }\nexport fn value(input:(string,Cell))->bool{return true}\n",
         "enum Failure { Bad }\nexport fn value(input:Task<i64, Failure>)->bool{return true}\n",
         "struct Box { n: i64 }\nexport fn value(input:fn(Box)->bool)->bool{return true}\n",
         "struct Box { n: i64 }\nexport fn value(input:Iterator<Box>)->bool{return true}\n",
-        "export fn value(input:ref Array<i64>)->bool{return true}\n",
-        "export fn value(input:move Array<i64>)->bool{return true}\n",
+        "struct Box { n: i64 }\nexport fn value(input:move Array<Box>)->bool{return true}\n",
         "export const value: i64 = 42\n", "export fn value(input: i64=42) -> i64 { return input }\n"};
     for (size_t i = 0; i < sizeof(unsupported_exports) / sizeof(*unsupported_exports); ++i) {
         const char *text = unsupported_exports[i];
         XrModuleOverlayInput edit = {authority, "unsupported.xr", unsupported, text, strlen(text)};
         XIR_OK(xr_xir_compile_source_check_overlay(&request, &edit, 1, &accepted, NULL, NULL));
         xr_xir_compile_source_result_free(&accepted);
-        CHECK(xir_source_module_interface(&request, &edit, 1, unsupported_id, &preserved, NULL) == XR_XIR_UNSUPPORTED);
+        XrXirStatus status = xir_source_module_interface(&request, &edit, 1, unsupported_id, &preserved, NULL);
+        if (status != XR_XIR_UNSUPPORTED) fprintf(stderr, "unsupported interface %zu: %u\n%s", i, status, text);
+        CHECK(status == XR_XIR_UNSUPPORTED);
         CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
+        XirModuleInputs sentinel;
+        memset(&sentinel, 0xa5, sizeof(sentinel));
+        changed = sentinel;
+        CHECK(one_module_input(&request, &edit, 1, unsupported_id, &changed, NULL) == XR_XIR_UNSUPPORTED);
+        CHECK(!memcmp(&changed, &sentinel, sizeof(sentinel)));
     }
     const struct {
         const char *text;
@@ -1277,6 +1316,31 @@ static void module_callback_inputs(const XrXirSourceRequest *request, XrModuleOv
     }
 }
 
+/* A private callback can introduce a borrowed result into the type pool
+ * without changing what the module's clients see. */
+static void module_parameter_revisions(XrXirSourceRequest request, XrModuleOverlayInput leaf,
+    const char *const *order) {
+    const char aggregate[] = "export fn combine(left:i64,right:i64)->i64{return left+right}\n"
+        "export fn inspect(input:(Map<string,Array<i64>>,Map<string,Array<i64>>))->bool{return true}\n"
+        "export fn count(part:Slice<u8>,next:move string,out:ref i64)->bool{return true}\n";
+    const char private_edit[] =
+        "fn helper(input:fn(Slice<i64>)->Slice<i64>)->bool{return true}\n"
+        "export fn combine(left:i64,right:i64)->i64{return left+right}\n"
+        "export fn inspect(input:(Map<string,Array<i64>>,Map<string,Array<i64>>))->bool{return true}\n"
+        "export fn count(part:Slice<u8>,next:move string,out:ref i64)->bool{return false}\n";
+    XirModuleInputs original[3], revised[3];
+    leaf.text = aggregate;
+    leaf.length = sizeof(aggregate) - 1;
+    XIR_OK(xir_source_module_inputs(&request, &leaf, 1, order, 3, original, NULL));
+    module_input_cancellation(request, order, original, &leaf);
+    leaf.text = private_edit;
+    leaf.length = sizeof(private_edit) - 1;
+    XIR_OK(xir_source_module_inputs(&request, &leaf, 1, order, 3, revised, NULL));
+    CHECK(memcmp(&original[1].input, &revised[1].input, sizeof(XrFingerprint)));
+    CHECK(!memcmp(&original[1].surface, &revised[1].surface, sizeof(XrFingerprint)));
+    CHECK(!memcmp(&original[2], &revised[2], sizeof(XirModuleInputs)));
+}
+
 static void module_interface_fingerprints(const char *stdlib_path) {
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
     XrXirCompileContext context = {.limits = xr_xir_compile_default_limits()};
@@ -1330,11 +1394,7 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     CHECK(!memcmp(group, sentinel, sizeof(group)));
     order[2] = adapter_id;
     module_input_cancellation(request, order, expected, NULL);
-    const char aggregate[] = "export fn combine(left:i64,right:i64)->i64{return left+right}\n"
-        "export fn inspect(input:(Map<string,Array<i64>>,Map<string,Array<i64>>))->bool{return true}\n";
-    XrModuleOverlayInput aggregate_edit = {authority, "leaf.xr", leaf, aggregate, sizeof(aggregate) - 1};
-    XIR_OK(xir_source_module_inputs(&request, &aggregate_edit, 1, order, 3, group, NULL));
-    module_input_cancellation(request, order, group, &aggregate_edit);
+    module_parameter_revisions(request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0}, order);
     module_scalar_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
         leaf_id, adapter_id, adapter_inputs);
     module_container_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},

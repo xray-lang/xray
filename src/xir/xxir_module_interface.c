@@ -15,8 +15,10 @@
 #include "xxir_internal.h"
 #include "../types/xty_receive_control.h"
 #include "../types/xty_pool.h"
+#include "../types/xty_view_internal.h"
 #include "xxir_value.h"
 #include "base/xsha256.h"
+#include "shared/xr_param_mode.h"
 #include "shared/xr_source_words.h"
 #include "hir/xhir_tree.h"
 #include "module/xmodule_graph.h"
@@ -35,6 +37,7 @@ typedef struct ModuleInterface {
     const XrXirDeclarations *declarations;
     XrCompileRequestControl *control;
     InterfaceType *types;
+    uint8_t *view_flags;
     uint32_t projected;
     uint32_t progress;
 } ModuleInterface;
@@ -77,6 +80,14 @@ static bool interface_builtin(XrXirType type) {
     return type == XR_XIR_STRING || type == XR_XIR_BOOL || type == XR_XIR_RUNE || xr_xir_type_is_number(type);
 }
 
+/* A ref parameter names the value in the caller's Cell. A callable in
+ * that Cell would also need a contract for its changing contents. */
+static bool interface_parameter_type(const XrXirTypes *types, uint32_t mode, XrXirType *type) {
+    if (mode != XR_PARAM_REF) return true;
+    *type = xr_xir_cell_element(types, *type);
+    return *type != XR_XIR_UNIT && !xr_xir_callable_signature(types, *type);
+}
+
 /* A pool index is private to this check. Structural children precede their
  * parent in a verified pool. Reuse their digests even when an exported
  * tuple mentions the same large component more than once. */
@@ -102,6 +113,7 @@ static XrXirStatus interface_project_type(ModuleInterface *context, const XrXirT
     interface_integer(&hash, node->kind);
     switch (node->kind) {
     case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_NULLABLE: case XR_XIR_TYPE_SET:
+    case XR_XIR_TYPE_SLICE:
     case XR_XIR_TYPE_SENDER: case XR_XIR_TYPE_RECEIVER: case XR_XIR_TYPE_ATOMIC:
     case XR_XIR_TYPE_FIXED_ARRAY: case XR_XIR_TYPE_MAP:
         if (node->kind == XR_XIR_TYPE_FIXED_ARRAY) interface_integer(&hash, node->parameter_count);
@@ -119,6 +131,9 @@ static XrXirStatus interface_project_type(ModuleInterface *context, const XrXirT
         if (node->kind == XR_XIR_TYPE_CALLABLE) {
             if (node->element != XR_XIR_NEVER || node->flags & ~(XR_XIR_CALLABLE_NO_SUSPEND |
                 XR_XIR_CALLABLE_SENDABLE | XR_XIR_CALLABLE_ROOT_MASK)) return XR_XIR_OK;
+            /* A returned view needs a lender contract, including when a
+             * callback returns it inside a tuple or optional. */
+            if (view_flags_at(context->checked->module.types, context->view_flags, node->result)) return XR_XIR_OK;
             interface_integer(&hash, node->flags & ~XR_XIR_CALLABLE_ROOT_MASK);
             if (!interface_component(context, &hash, node->result)) return XR_XIR_OK;
         }
@@ -126,11 +141,14 @@ static XrXirStatus interface_project_type(ModuleInterface *context, const XrXirT
         for (uint32_t p = 0; p < node->parameter_count; ++p) {
             XrXirStatus status = interface_step(context);
             if (status != XR_XIR_OK) return status;
+            const XrXirCallableParameter *parameter = &node->parameters[p];
+            XrXirType type = parameter->type;
             if (node->kind == XR_XIR_TYPE_CALLABLE) {
-                interface_integer(&hash, node->parameters[p].mode);
-                interface_integer(&hash, node->parameters[p].escaping);
+                if (!interface_parameter_type(context->checked->module.types, parameter->mode, &type)) return XR_XIR_OK;
+                interface_integer(&hash, parameter->mode);
+                interface_integer(&hash, parameter->escaping);
             }
-            if (!interface_component(context, &hash, node->parameters[p].type)) return XR_XIR_OK;
+            if (!interface_component(context, &hash, type)) return XR_XIR_OK;
         }
         break;
     default: return XR_XIR_OK;
@@ -151,7 +169,10 @@ static XrXirStatus interface_signature_type(ModuleInterface *context, XrSHA256Co
             XrXirStatus status = XR_XIR_OK;
             context->types = xir_compile_calloc(&context->checked->context, types->count, sizeof(*context->types), &status);
             if (!context->types) return status;
+            status = xir_compile_view_flags_new(&context->checked->context, types, &context->view_flags);
+            if (status != XR_XIR_OK) return status;
         }
+        if (result && view_flags_at(types, context->view_flags, type)) return XR_XIR_UNSUPPORTED;
         while (context->projected <= index) {
             XrXirStatus status = interface_step(context);
             if (status == XR_XIR_OK) status = interface_project_type(context, &types->nodes[context->projected]);
@@ -193,7 +214,8 @@ static XrXirStatus interface_declared_function(ModuleInterface *context, const X
         const XrHirNode *row = interface_child(tree, node, i);
         const XrHirDefinition *parameter = &tree->definitions[row->data - 1];
         if (!parameter->name || !parameter->type || parameter->flags & XR_HIR_DEF_REST ||
-            interface_child(tree, row, 0) || interface_child(tree, row, 1) || parameter->mode != XR_PARAM_READ)
+            interface_child(tree, row, 0) || interface_child(tree, row, 1) ||
+            !xr_param_mode_is_valid((XrParamMode)parameter->mode))
             return XR_XIR_UNSUPPORTED;
     }
     return XR_XIR_OK;
@@ -213,7 +235,6 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
     if (identity->method_kind != XR_XIR_NON_MEMBER || identity->native_callable || identity->capture_count ||
         identity->test_role || (identity->promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND |
             XR_XIR_FUNCTION_UNSAFE)) ||
-        function->consume_parameter_count ||
         function->error_type != XR_XIR_NEVER) return XR_XIR_UNSUPPORTED;
 
     const XrXirParameterNames *labels = xr_xir_parameter_names_find(interface->declarations,
@@ -231,11 +252,19 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
         XrXirStatus step = interface_step(interface);
         if (step != XR_XIR_OK) return step;
         if (!labels->names[p].length) return XR_XIR_UNSUPPORTED;
-        step = interface_signature_type(interface, &hash, function->parameters[p], false);
+        const XrXirTypes *types = interface->checked->module.types;
+        XrXirType type = function->parameters[p];
+        uint32_t mode = xr_xir_declared_parameter_mode(types, type, function->consume_parameters,
+            function->consume_parameter_count, p);
+        if (!interface_parameter_type(types, mode, &type)) return XR_XIR_UNSUPPORTED;
+        bool callable = xr_xir_callable_signature(types, type) != NULL;
+        if (mode == XR_PARAM_MOVE && callable) return XR_XIR_UNSUPPORTED;
+        interface_integer(&hash, mode);
+        step = interface_signature_type(interface, &hash, type, false);
         if (step != XR_XIR_OK) return step;
         bool escaping = xr_xir_function_parameter_escaping(function, p);
         interface_integer(&hash, escaping);
-        if (!escaping && xr_xir_callable_signature(interface->checked->module.types, function->parameters[p])) {
+        if (!escaping && callable) {
             bool depends;
             step = xir_effects_interface_callback(interface->checked, index, p, &depends);
             if (step != XR_XIR_OK) return step;
@@ -299,7 +328,7 @@ static XrXirStatus interface_surface(ModuleInterface *context, const InterfaceRo
     uint32_t ordinal, XrFingerprint *entries, XrFingerprint *output) {
     if (row->written != row->count) return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceModule *module = &context->declarations->modules[ordinal];
-    static const uint8_t domain[] = "xray-source-interface-v6";
+    static const uint8_t domain[] = "xray-source-interface-v7";
     XrSHA256Context hash;
     xr_sha256_init(&hash);
     xr_sha256_update(&hash, domain, sizeof(domain));
@@ -435,6 +464,7 @@ XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
         if (status == XR_XIR_OK) status = interface_inputs(&context, graph, rows, scratch);
     }
     xr_compile_resources_free(entries);
+    xr_compile_resources_free(context.view_flags);
     xr_compile_resources_free(context.types);
     xr_compile_resources_free(rows);
     if (status == XR_XIR_OK) status = xir_effects_source_body_match_input(&checked->context, input, checked->checked_effects);
