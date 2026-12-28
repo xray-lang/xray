@@ -185,10 +185,6 @@ typedef struct EffectCheckRestrictions {
     XrXirValueFlow *flows;
 } EffectCheckRestrictions;
 
-typedef struct EffectCheckFrame {
-    uint32_t node, dependency, parent;
-} EffectCheckFrame;
-
 typedef struct EffectCheckCause {
     uint32_t function;
     XrXirRootEffectWitness witness;
@@ -216,7 +212,7 @@ typedef struct EffectCheckedRoots {
     EffectCheckElement *element;
     EffectCheckCall *call;
     uint32_t *argument;
-    uint32_t *module_offsets, *module_functions;
+    uint32_t *module_offsets, *module_functions, *module_order;
     EffectCheckPending *pending;
     EffectCheckDispatch *dispatch;
     XirClassMethodTarget *dispatch_target;
@@ -314,6 +310,7 @@ static void effect_checked_roots_free(EffectCheckedRoots *roots) {
     xr_compile_resources_free(roots->argument);
     xr_compile_resources_free(roots->module_offsets);
     xr_compile_resources_free(roots->module_functions);
+    xr_compile_resources_free(roots->module_order);
     xr_compile_resources_free(roots->pending);
     xr_compile_resources_free(roots->dispatch);
     xr_compile_resources_free(roots->dispatch_target);
@@ -615,6 +612,8 @@ static bool effect_check_view_module_access(EffectCheckBuild *build, bool *neede
     xr_compile_resources_free(flags); *needed = found; return true;
 }
 
+static XrXirStatus effect_check_module_functions(EffectCheckBuild *build);
+
 static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = xir_compile_calloc(build->memory, 1, sizeof(*roots), &build->status);
     if (!roots) return build->status;
@@ -677,33 +676,25 @@ static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
     if (!roots->node || !roots->terminals) return build->status;
     roots->module_offsets = xir_compile_calloc(build->memory, (size_t)roots->modules + 1,
         sizeof(*roots->module_offsets), &build->status);
-    roots->module_functions = xir_compile_alloc(build->memory,
-        (size_t)roots->functions * sizeof(*roots->module_functions), &build->status);
-    if (!roots->module_offsets || !roots->module_functions) return build->status;
+    if (!roots->module_offsets) return build->status;
+    if (roots->modules > 1) {
+        roots->module_order = xir_compile_alloc(build->memory,
+            (size_t)roots->modules * sizeof(*roots->module_order), &build->status);
+        if (!roots->module_order) return build->status;
+        build->status = xr_xir_compile_declarations_order(build->memory, build->module->declarations,
+            roots->module_order);
+        if (build->status != XR_XIR_OK) return build->status;
+    }
+    build->status = effect_check_module_functions(build);
+    if (build->status != XR_XIR_OK) return build->status;
     for (uint32_t f = 0; f < roots->functions; ++f) {
         const EffectCheckFunction *function = &roots->function[f];
-        if (function->module >= roots->modules) return XR_XIR_BAD_STRUCTURE;
-        ++roots->module_offsets[function->module];
         const EffectCheckNode empty = effect_check_empty_node(f);
         for (uint32_t n = function->first; n <= function->last; ++n) {
             if (!effect_check_poll(build)) return build->status;
             roots->node[n] = empty;
         }
     }
-    uint32_t total = 0;
-    for (uint32_t m = 0; m < roots->modules; ++m) {
-        uint32_t count = roots->module_offsets[m];
-        roots->module_offsets[m] = total;
-        total += count;
-    }
-    roots->module_offsets[roots->modules] = total;
-    for (uint32_t f = 0; f < roots->functions; ++f) {
-        uint32_t module = roots->function[f].module;
-        roots->module_functions[roots->module_offsets[module]++] = f;
-    }
-    for (uint32_t m = roots->modules; m > 0; --m)
-        roots->module_offsets[m] = roots->module_offsets[m - 1];
-    roots->module_offsets[0] = 0;
     for (uint32_t d = 0; build->module->defaults && d < build->module->defaults->count; ++d) {
         const XrXirDefaultBinding *binding = &build->module->defaults->records[d];
         if (binding->owner_kind != XR_XIR_DEFAULT_PARAMETER || binding->function >= roots->functions ||
@@ -2975,104 +2966,7 @@ static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
     return changed;
 }
 
-static XrXirStatus effect_check_component(EffectCheckBuild *build, const uint32_t *members,
-    uint32_t count, uint32_t component, uint32_t *queue) {
-    EffectCheckedRoots *roots = build->roots;
-    uint32_t front = 0, back = 0, pending = count;
-    for (uint32_t m = 0; m < count; ++m) {
-        uint32_t node = members[m];
-        roots->node[node].component = component;
-        roots->node[node].queued = true;
-        queue[m] = node;
-    }
-    while (pending) {
-        if (!effect_check_poll(build)) return build->status;
-        uint32_t node = queue[front];
-        front = front + 1 == count ? 0 : front + 1;
-        --pending;
-        roots->node[node].queued = false;
-        bool changed = effect_check_evaluate(roots, node);
-        changed |= effect_module_evaluate(build, node);
-        if (build->status != XR_XIR_OK) return build->status;
-        changed |= effect_callback_loans_evaluate(build,node);
-        if (build->status != XR_XIR_OK) return build->status;
-        if (!changed) continue;
-        for (uint32_t e = roots->node[node].consumers; e != UINT32_MAX; e = roots->dependency[e].next_source) {
-            uint32_t target = roots->dependency[e].target;
-            if (roots->node[target].component != component || roots->node[target].queued) continue;
-            XR_DCHECK(pending < count, "Each member has at most one pending equation");
-            queue[back] = target;
-            back = back + 1 == count ? 0 : back + 1;
-            ++pending;
-            roots->node[target].queued = true;
-        }
-    }
-    return XR_XIR_OK;
-}
-
-static XrXirStatus effect_check_close(EffectCheckBuild *build) {
-    EffectCheckedRoots *roots = build->roots;
-    if (!effect_callback_loans_schedule(build)) return build->status;
-    uint32_t count = roots->nodes;
-    uint64_t frames_bytes = (uint64_t)count * sizeof(EffectCheckFrame);
-    if (frames_bytes > SIZE_MAX) return XR_XIR_OVERFLOW;
-    uint32_t *index = xir_compile_calloc(build->memory, count, sizeof(*index), &build->status);
-    uint32_t *low = xir_compile_calloc(build->memory, count, sizeof(*low), &build->status);
-    uint32_t *stack = xir_compile_alloc(build->memory, (size_t)count * sizeof(*stack), &build->status);
-    uint32_t *queue = xir_compile_alloc(build->memory, (size_t)count * sizeof(*queue), &build->status);
-    EffectCheckFrame *frames = xir_compile_alloc(build->memory, (size_t)frames_bytes, &build->status);
-    if (!index || !low || !stack || !queue || !frames) goto done;
-    effect_module_reset(roots);
-    /* Every close schedules the current dependency graph, including edges
-     * appended by argument refinement. Previous SCC membership is retired. */
-    for (uint32_t n = 0; n < count; ++n) {
-        roots->node[n].component = UINT32_MAX;
-        roots->node[n].package_dispatch = roots->node[n].package_dispatch_seed;
-    }
-    uint32_t next = 0, components = 0, stacked = 0;
-    for (uint32_t start = 0; start < count && build->status == XR_XIR_OK; ++start) {
-        if (index[start]) continue;
-        uint32_t depth = 1;
-        frames[0] = (EffectCheckFrame){start, roots->node[start].dependencies, UINT32_MAX};
-        index[start] = low[start] = ++next;
-        stack[stacked++] = start;
-        while (depth && effect_check_poll(build)) {
-            EffectCheckFrame *frame = &frames[depth - 1];
-            uint32_t node = frame->node;
-            if (frame->dependency != UINT32_MAX) {
-                const EffectCheckDependency *edge = &roots->dependency[frame->dependency];
-                frame->dependency = edge->next_target;
-                uint32_t target = edge->source;
-                if (!index[target]) {
-                    index[target] = low[target] = ++next;
-                    stack[stacked++] = target;
-                    frames[depth++] = (EffectCheckFrame){target, roots->node[target].dependencies, node};
-                } else if (roots->node[target].component == UINT32_MAX && index[target] < low[node]) {
-                    low[node] = index[target];
-                }
-                continue;
-            }
-            uint32_t parent = frame->parent;
-            --depth;
-            if (index[node] == low[node]) {
-                uint32_t end = stacked;
-                do {
-                    XR_DCHECK(stacked, "A live component contains its root");
-                    --stacked;
-                } while (stack[stacked] != node);
-                build->status = effect_check_component(build, stack + stacked, end - stacked, components++, queue);
-            }
-            if (parent != UINT32_MAX && low[node] < low[parent]) low[parent] = low[node];
-        }
-    }
-done:
-    xr_compile_resources_free(index);
-    xr_compile_resources_free(low);
-    xr_compile_resources_free(stack);
-    xr_compile_resources_free(queue);
-    xr_compile_resources_free(frames);
-    return build->status;
-}
+#include "xxir_effect_components.inc.c"
 
 /* Scanning exports numeric module equations. Typed dispatch applications own
  * their pool so an imported interface never borrows the scanning arena. */

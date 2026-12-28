@@ -969,6 +969,34 @@ static void module_array_inputs(const XrXirSourceRequest *request, XrModuleOverl
     }
 }
 
+/* The adapter calls combine. Moving its wait into a private helper changes
+ * the witness path, whereas removing the wait changes both interfaces. */
+static void module_suspend_inputs(const XrXirSourceRequest *request, XrModuleOverlayInput leaf,
+    const char *adapter_id, const char *main_id) {
+    const char *bodies[] = {
+        "import time\nexport fn combine(left:i64,right:i64)->i64 { time.sleep(1)\nreturn left+right }\n",
+        "import time\nfn pause(){ time.sleep(2) }\n"
+        "export fn combine(left:i64,right:i64)->i64 { pause()\nreturn left+right }\n",
+        "import time\nfn pause(){ time.sleep(2) }\n"
+        "export fn combine(left:i64,right:i64)->i64 { return left+right }\n",
+    };
+    const char *names[] = {adapter_id, main_id};
+    XirModuleInputs seen[3][2] = {0};
+    for (size_t i = 0; i < 3; ++i) {
+        leaf.text = bodies[i];
+        leaf.length = strlen(leaf.text);
+        XrXirSourceDiagnostic diagnostic = {0};
+        XrXirStatus status = xir_source_module_inputs(request, &leaf, 1, names, 2, seen[i], &diagnostic);
+        if (status != XR_XIR_OK)
+            fprintf(stderr, "suspension interface %zu: %u: %s\n", i, status, diagnostic.message);
+        XIR_OK(status);
+    }
+    CHECK(!memcmp(&seen[0], &seen[1], sizeof(seen[0])));
+    CHECK(memcmp(&seen[0][0].input, &seen[2][0].input, sizeof(XrFingerprint)));
+    CHECK(memcmp(&seen[0][0].surface, &seen[2][0].surface, sizeof(XrFingerprint)));
+    CHECK(memcmp(&seen[0][1].input, &seen[2][1].input, sizeof(XrFingerprint)));
+}
+
 static void module_interface_fingerprints(const char *stdlib_path) {
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
     XrXirCompileContext context = {.limits = xr_xir_compile_default_limits()};
@@ -1026,6 +1054,8 @@ static void module_interface_fingerprints(const char *stdlib_path) {
         adapter_id, adapter_inputs);
     module_array_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
         leaf_id, adapter_id);
+    module_suspend_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
+        adapter_id, main_id);
     /* Introducing another direct edge changes graph ordinals, not the
      * selected adapter. Its newly adjacent dependency is measured separately. */
     const char diamond[] = "import {identity} from \"./leaf\"\nimport {apply} from \"./adapter\"\n"

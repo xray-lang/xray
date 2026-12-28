@@ -629,6 +629,7 @@ static void control_summary_detached(void) {
     puts("numeric control projections close without bodies and own detached values PASS");
 }
 #include "xir_module_borrow_cases.h"
+#include "xir_effect_module_order_cases.h"
 #include "xir_module_effect_export_cases.h"
 static void module_interface_lifetime(void) {
     module_borrow_owner_cases();
@@ -686,6 +687,8 @@ static void module_interface_lifetime(void) {
             CHECK(status == XR_XIR_OK && roots);
             sites = attempts;
             memset(functions, 0xCE, sizeof(functions));
+            CHECK(roots->functions > roots->templates);
+            module_components_precede(roots, 1, 0);
             uint32_t mask = 0;
             CHECK(effect_checked_root_mask(roots, roots->function[0].root, NULL, 0, &mask) == XR_XIR_OK &&
                 mask == XR_XIR_CALLABLE_ROOT_REQUIRED);
@@ -1823,6 +1826,7 @@ int main(int argc, char **argv) {
         {view_loan_transport_cases,false},
         {checkpoint_cases,true},
         {control_summary_detached,true},
+        {control_modules_close_in_dependency_order,true},
         {suspension_parameter_equations,true},
         {suspension_reason_order,true},
         {suspension_dependency_reclosure,true},
