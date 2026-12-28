@@ -113,7 +113,13 @@ TEST(a_method_goes_alone_unless_others_answer_for_it) {
     ASSERT(left_is("struct S {\n    x: i64\n    bad() -> i64 { return 1 }\n    good() -> i64 { return 2 }\n}\n"
         "const s = S{x: 1}\nprint(s.bad())\nprint(s.good())", 3, false, "p.x.-.x."));
     ASSERT(left_is("class S {\n    x: i64 = 1\n    bad() -> i64 { return 1 }\n    good() -> i64 { return 2 }\n}\n"
+        "const s = S()\nprint(s.bad())\nprint(s.good())", 3, false, "p.x.-.x."));
+    ASSERT(left_is("export class S {\n    x: i64 = 1\n    bad() -> i64 { return 1 }\n    good() -> i64 { return 2 }\n}\n"
+        "const s = S()\nprint(s.bad())\nprint(s.good())", 3, false, "p.x.-.x."));
+    ASSERT(left_is("export open class S {\n    x: i64 = 1\n    bad() -> i64 { return 1 }\n    good() -> i64 { return 2 }\n}\n"
         "const s = S()\nprint(s.good())\nprint(1)", 3, false, "xxxx-xx."));
+    ASSERT(left_is("class S {\n    x: i64 = 1\n    bad() -> i64 { return 1 }\n    good() -> i64 { return 2 }\n}\n"
+        "class Child extends S {}\nconst s = S()\nprint(s.good())\nprint(1)", 3, false, "xxxx-xxx."));
     ASSERT(left_is("interface I {\n    f() -> i64\n}\nclass S implements I {\n    f() -> i64 { return 1 }\n}\n"
         "print(S().f())\nprint(1)", 5, false, "..-xx-x."));
 }
