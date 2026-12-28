@@ -2332,6 +2332,8 @@ static void frame_string_cells(void) {
 #include "lir_string_cases.h"
 #include "lir_range_cases.h"
 #include "lir_task_spawn_cases.h"
+#include "lir_channel_suspension_cases.h"
+#include "lir_task_wait_suspension_cases.h"
 
 /* Waits for TASK, whose owner goes with the result into the next block. */
 static XrLirBlock task_await(XrLirModule *m, XrLirFunction f, XrLirBlock block, XrLirType handle, XrLirValue task,
@@ -2358,7 +2360,7 @@ static void task_owner_protocol(void) {
         XrLirBlock body = test_block(m, worker, NULL, 0);
         OK(xr_lir_set_entry(m, worker, body));
         test_return(m, body, test_constant(m, body, element, 1));
-        XrLirFunction root = test_function(m, "root", NULL, 0, XR_LIR_UNIT);
+        XrLirFunction root = task_test_function(m, "root", XR_LIR_TYPE_INVALID, XR_LIR_UNIT, true);
         XrLirBlock entry = test_block(m, root, NULL, 0), next;
         OK(xr_lir_set_entry(m, root, entry));
         XrLirValue task = {0}, owner = {0};
@@ -2456,7 +2458,7 @@ static void task_owner_formal(void) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
         XrLirType handle = test_task_type(m, XR_LIR_I64, 0), received = XR_LIR_I64;
-        XrLirFunction reader = test_function(m, "reader", &handle, 1, XR_LIR_I64);
+        XrLirFunction reader = task_test_function(m, "reader", handle, XR_LIR_I64, variant != PASS);
         XrLirBlock entry = test_block(m, reader, NULL, 0);
         OK(xr_lir_set_entry(m, reader, entry));
         XrLirValue task, result;
@@ -3392,6 +3394,8 @@ int main(void) {
     callable_failure_bit();
     task_worker_suspension();
     sleep_checks_body_suspension();
+    channel_checks_body_suspension();
+    task_observation_checks_suspension();
     task_owner_protocol();
     task_owner_branches();
     task_owner_formal();

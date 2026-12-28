@@ -279,20 +279,37 @@ XR_FUNC XrLirStatus xr_lir_internal_parts_verify(const XrLirModule *, const XrLi
 XrLirType xr_lir_internal_native_result_element(const XrLirInstructionView *);
 bool xr_lir_internal_native_call(const XrLirModule *, const XrLirFunctionData *, const XrLirInstructionView *);
 
-/* An operation that can park the current physical activation by itself. The
- * instruction decides, because a native operation declares it. */
-static inline bool xr_lir_internal_suspend_point(XrLirOp op) {
+/* An untimed blocking send or receive checks cancellation at its start. */
+static inline bool xr_lir_channel_blocking_status(XrLirOp op) {
+    return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR;
+}
+static inline bool xr_lir_channel_wait(XrLirOp op) {
+    return xr_lir_channel_blocking_status(op) ||
+        op == XR_LIR_CHANNEL_SEND_TIMEOUT || op == XR_LIR_CHANNEL_RECV_TIMEOUT;
+}
+/* Select has its own wait protocol. An immediately ready arm still goes
+ * through the same suspension and cancellation contract. */
+static inline bool xr_lir_channel_may_suspend(XrLirOp op) {
+    return xr_lir_channel_wait(op) || op == XR_LIR_CHANNEL_SELECT;
+}
+
+/* A task wait needs a resumable caller even when its result is already
+ * available. Native entries carry this property in their declaration. */
+static inline bool xr_lir_internal_task_wait(const XrLirInstructionView *v) {
+    const XrLirOp op = v->op;
+    if (op == XR_LIR_CALL_NATIVE) {
+        const XrNativeEntry *native = xr_native_entry((uint32_t)v->bits);
+        return native && (native->flags & XR_NATIVE_ENTRY_SUSPENDS);
+    }
     return op == XR_LIR_SCOPE_WAIT || op == XR_LIR_SCOPE_JOIN ||
-        op == XR_LIR_GENERATOR_YIELD || op == XR_LIR_CHANNEL_SEND ||
-        op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR || op == XR_LIR_CHANNEL_SEND_TIMEOUT ||
-        op == XR_LIR_CHANNEL_RECV_TIMEOUT || op == XR_LIR_SLEEP ||
-        op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
+        xr_lir_channel_may_suspend(op) || op == XR_LIR_SLEEP ||
+        op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
         op == XR_LIR_TASK_TIMEOUT;
 }
+/* An iterator can park its producer separately from the consuming task. */
 static inline bool xr_lir_internal_suspends(const XrLirInstructionView *v) {
     if (v->op == XR_LIR_ITERATOR_ADVANCE) return (v->bits & XR_LIR_PULL_WAITS) != 0;
-    const XrNativeEntry *native = v->op == XR_LIR_CALL_NATIVE ? xr_native_entry((uint32_t)v->bits) : NULL;
-    return native ? (native->flags & XR_NATIVE_ENTRY_SUSPENDS) != 0 : xr_lir_internal_suspend_point(v->op);
+    return v->op == XR_LIR_GENERATOR_YIELD || xr_lir_internal_task_wait(v);
 }
 
 static inline const XrLirInstructionView *xr_lir_internal_value_definition(
@@ -553,13 +570,6 @@ XR_FUNC bool xr_lir_internal_state_layout_valid(const XrLirModule *, const XrLir
 XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *, XrLirType, uint32_t *, uint32_t *);
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op);
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *, XrLirType);
-/* Whether a failure of OP reaches its caller as the execution context's
- * status, so lowering may end its block with a failure edge. The result is
- * undefined on that edge. */
-/* A blocking channel send or receive with a status form. */
-static inline bool xr_lir_channel_blocking_status(XrLirOp op) {
-    return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR;
-}
 XR_FUNC uint32_t xr_lir_internal_map_role(const XrLirModule *, const XrLirInstructionView *);
 
 /* Whether one-based BLOCK only reads the status an INVOKE's error edge

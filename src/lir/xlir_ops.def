@@ -207,7 +207,8 @@ XR_LIR_OP(CHANNEL_RECV, "channel_recv", 1)
 /* Ordered, typed arms. AFTER appends milliseconds. The result's first field
  * selects the source arm, and subsequent nullable fields carry received data. */
 XR_LIR_OP(CHANNEL_SELECT, "channel_select", -1)
-/* No duration is the cooperative scheduler wait. A duration arms a timer. */
+/* A zero bit yields cooperatively, a one bit requests a checkpoint.
+ * Timed sleep uses the native wait declared by the runtime. */
 XR_LIR_OP(SLEEP, "sleep", -1)
 XR_LIR_OP(CHANNEL_RECV_OR, "channel_recv_or", 2)
 XR_LIR_OP(CHANNEL_SEND_TIMEOUT, "channel_send_timeout", 3)

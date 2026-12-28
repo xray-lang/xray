@@ -80,36 +80,23 @@ static void c_step_ended(LirC *c, const char *indent) {
 #include "xlir_c_task_leaf.inc.c"
 #include "xlir_c_recursive_range.inc.c"
 
-static bool c_channel_wait(XrLirOp op) {
-    return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR ||
-        op == XR_LIR_CHANNEL_SEND_TIMEOUT || op == XR_LIR_CHANNEL_RECV_TIMEOUT;
-}
-/* An untimed begin is its own cancellation checkpoint and records the mask. */
-static bool c_channel_checked(XrLirOp op) {
-    return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR;
-}
-
 /* An untimed operation on words tells a failure apart in its answer. */
 static bool c_channel_i64_answer(LirC *c, const XrLirInstructionView *v) {
-    if (v->op != XR_LIR_CHANNEL_SEND && v->op != XR_LIR_CHANNEL_RECV && v->op != XR_LIR_CHANNEL_RECV_OR) return false;
+    if (!xr_lir_channel_blocking_status(v->op)) return false;
     return !xr_lir_channel_owner_message(c->request->module, c_value_type(c, v->operands[0]), v->op == XR_LIR_CHANNEL_SEND);
 }
 
 static bool c_task_points(const XrLirInstructionView *v) {
     const XrLirOp op = v->op;
-    return (op == XR_LIR_CALL_NATIVE && xr_lir_internal_suspends(v)) ||
+    return xr_lir_internal_task_wait(v) ||
         op == XR_LIR_TASK_LOCAL_LOOKUP || op == XR_LIR_TASK_LOCAL_PUSH || op == XR_LIR_TASK_LOCAL_POP ||
         op == XR_LIR_CONTEXT_CAPTURE || op == XR_LIR_CONTEXT_SPREAD ||
         op == XR_LIR_ERROR_IS || op == XR_LIR_ERROR_NARROW ||
         op == XR_LIR_ERROR_SNAPSHOT || op == XR_LIR_TASK_ERROR_EXACT || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO ||
-        op == XR_LIR_SCOPE_WAIT || op == XR_LIR_SCOPE_JOIN ||
-        c_channel_wait(op) || op == XR_LIR_SLEEP ||
-        op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
+        op == XR_LIR_GO ||
         op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_QUERY ||
         op == XR_LIR_THREAD_JOIN || op == XR_LIR_THREAD_DONE ||
-        op == XR_LIR_TEST_DEADLINE ||
-        op == XR_LIR_TASK_GATHER ||
-        op == XR_LIR_TASK_TIMEOUT;
+        op == XR_LIR_TEST_DEADLINE || op == XR_LIR_TASK_GATHER;
 }
 
 
@@ -339,7 +326,7 @@ static void c_channel_state(LirC *c) {
     for (uint32_t b = 0; b < f->block_count; ++b) {
         for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
             const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
-            if (!c_channel_wait(v->op))
+            if (!xr_lir_channel_wait(v->op))
                 continue;
             if (xr_lir_channel_owner_message(c->request->module, c_value_type(c, v->operands[0]), xr_lir_channel_send(v->op)))
                 owner = true;
@@ -2124,7 +2111,7 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     c_format(c, ", &xrl_channel_pending, %" PRIu32 ");\n", site);
     if (!failure) c_channel_leave_failed(c, scalar);
     c_text(c, "      if (xrl_channel_pending.ready) {\n");
-    bool checked = c_channel_checked(v->op);
+    bool checked = xr_lir_channel_blocking_status(v->op);
     c_task_park_leaf(c, site, "xrl_channel_pending", "wait", "xrt_native_channel_i64_spill",
         checked ? "frame->wait.masked" : "xrt_native_task_cancel_masked()", C_WAIT_ORIGIN, true);
     c_format(c, "      }\n      goto xrl_channel_ready%" PRIu32 ";\n", c->task_pc);
@@ -2511,7 +2498,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         if (v->op == XR_LIR_TASK_WAIT_RESULT) c_await_failure(c, v, site, NULL);
     } else if (v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_WAIT_RESULT ||
         v->op == XR_LIR_SLEEP || v->op == XR_LIR_SCOPE_WAIT || v->op == XR_LIR_CHANNEL_SELECT ||
-        (c_channel_wait(v->op) && !c_channel_checked(v->op))) {
+        (xr_lir_channel_wait(v->op) && !xr_lir_channel_blocking_status(v->op))) {
         c_checkpoint(c, "    ", site);
     }
     if (v->op == XR_LIR_SCOPE_BEGIN || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_SCOPE_WAIT ||
@@ -2522,7 +2509,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_CALL_NATIVE) { c_native_wait_instruction(c, v, site); return; }
     if (v->op == XR_LIR_SLEEP) { c_sleep_instruction(c, v, site); return; }
     if (v->op == XR_LIR_CHANNEL_SELECT) { c_channel_select_instruction(c, v, site); return; }
-    if (c_channel_wait(v->op)) { c_channel_wait_instruction(c, v, site); return; }
+    if (xr_lir_channel_wait(v->op)) { c_channel_wait_instruction(c, v, site); return; }
     if (v->op == XR_LIR_GO) {
         bool main = (v->bits & XR_LIR_GO_MAIN) != 0;
         const char *affinity = main ? "_main" : "";

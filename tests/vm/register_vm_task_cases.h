@@ -53,18 +53,24 @@ static XrLirFunction task_echo(XrLirModule *m, const char *name, XrLirType type)
     test_return(m, task_entry(m, worker), argument);
     return worker;
 }
-static XrLirValue task_go(XrLirModule *m, XrLirBlock block, XrLirFunction worker, XrLirType handle,
+/* A constructed module has no readable function views yet. Each program
+ * supplies the entry kind it declared for the selected worker. */
+typedef struct TaskWorker {
+    XrLirFunction function;
+    uint32_t kind;
+} TaskWorker;
+static XrLirValue task_go(XrLirModule *m, XrLirBlock block, TaskWorker worker, XrLirType handle,
     const XrLirValue *arguments, uint32_t count) {
     XrLirValue task = {0};
-    OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_GO, .type=handle, .callee=worker,
-        .operands=arguments, .operand_count=count}, &task));
+    OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_GO, .type=handle, .callee=worker.function,
+        .bits=worker.kind, .operands=arguments, .operand_count=count}, &task));
     return task;
 }
-static XrLirValue task_member(XrLirModule *m, XrLirBlock block, XrLirValue group, XrLirFunction worker,
+static XrLirValue task_member(XrLirModule *m, XrLirBlock block, XrLirValue group, TaskWorker worker,
     XrLirType handle, XrLirValue argument) {
     XrLirValue operands[] = {group, argument}, task = {0};
-    OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_SCOPED_GO, .type=handle, .callee=worker,
-        .operands=operands, .operand_count=2}, &task));
+    OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_SCOPED_GO, .type=handle, .callee=worker.function,
+        .bits=worker.kind, .operands=operands, .operand_count=2}, &task));
     return task;
 }
 static void task_effect(XrLirModule *m, XrLirBlock block, XrLirOp op, const XrLirValue *operand) {
@@ -251,10 +257,12 @@ static void test_task_row_words(void) {
     XrLirBlock last = test_block(m, root, (XrLirType[]){XR_LIR_I1, handles[FLAG]}, 2);
     XrLirBlock yes = test_block(m, root, NULL, 0), no = test_block(m, root, NULL, 0);
     XrLirValue seven = test_constant(m, entry, XR_LIR_I64, 7), one = test_constant(m, entry, XR_LIR_I1, 1);
-    task_wait(m, entry, XR_LIR_I64, task_go(m, entry, workers[NUMBER], handles[NUMBER], &seven, 1), next, NULL);
+    task_wait(m, entry, XR_LIR_I64, task_go(m, entry, (TaskWorker){workers[NUMBER], XR_LIR_GO_SYNC},
+        handles[NUMBER], &seven, 1), next, NULL);
     XrLirValue number = task_block_value(m, next, 1);
     task_effect(m, next, XR_LIR_VALUE_DROP, &number);
-    task_wait(m, next, XR_LIR_I1, task_go(m, next, workers[FLAG], handles[FLAG], &one, 1), last, NULL);
+    task_wait(m, next, XR_LIR_I1, task_go(m, next, (TaskWorker){workers[FLAG], XR_LIR_GO_SYNC},
+        handles[FLAG], &one, 1), last, NULL);
     XrLirValue flag = task_block_value(m, last, 1), said = task_block_value(m, last, 0);
     task_effect(m, last, XR_LIR_VALUE_DROP, &flag);
     OK(xr_lir_set_terminator(m, last, &(XrLirInstruction){.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT, .operands=&said,
@@ -291,7 +299,7 @@ static void test_unit_task_words(void) {
     test_return(m, task_entry(m, worker), (XrLirValue){0});
     XrLirFunction root = task_function(m, "root", NULL, 0, XR_LIR_I64);
     XrLirBlock entry = task_entry(m, root), again = test_block(m, root, &handle, 1), last = test_block(m, root, &handle, 1);
-    task_wait(m, entry, XR_LIR_UNIT, task_go(m, entry, worker, handle, NULL, 0), again, NULL);
+    task_wait(m, entry, XR_LIR_UNIT, task_go(m, entry, (TaskWorker){worker, XR_LIR_GO_SYNC}, handle, NULL, 0), again, NULL);
     task_wait(m, again, XR_LIR_UNIT, task_block_value(m, again, 0), last, NULL);
     XrLirValue task = task_block_value(m, last, 0);
     task_effect(m, last, XR_LIR_VALUE_DROP, &task);
@@ -311,7 +319,7 @@ static void test_task_member_words(void) {
     XrLirBlock last = test_block(m, root, (XrLirType[]){XR_LIR_I64, handle}, 2);
     XrLirValue group = {0}, input = test_constant(m, entry, XR_LIR_I64, 42);
     OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_SCOPE_BEGIN, .type=XR_LIR_TASK_GROUP}, &group));
-    XrLirValue member = task_member(m, entry, group, worker, handle, input);
+    XrLirValue member = task_member(m, entry, group, (TaskWorker){worker, XR_LIR_GO_SYNC}, handle, input);
     task_effect(m, entry, XR_LIR_SCOPE_WAIT, &group);
     task_join(m, entry, group, 0, joined, &member);
     task_wait(m, joined, XR_LIR_I64, task_block_value(m, joined, 0), last, NULL);
@@ -483,7 +491,7 @@ static TaskProgram task_cancelled_wait(void) {
     XrLirValue input = {0};
     OK(xr_lir_function_parameter(m, worker, 0, &input));
     test_branch(m, entry, turn, NULL, 0);
-    task_wait(m, turn, XR_LIR_I64, task_go(m, turn, leaf, handle, &input, 1), next, &landing);
+    task_wait(m, turn, XR_LIR_I64, task_go(m, turn, (TaskWorker){leaf, XR_LIR_GO_SYNC}, handle, &input, 1), next, &landing);
     XrLirValue task = task_block_value(m, next, 1);
     task_effect(m, next, XR_LIR_VALUE_DROP, &task);
     test_branch(m, next, turn, NULL, 0);
@@ -502,10 +510,11 @@ static TaskProgram task_cancelled_wait(void) {
     XrLirBlock behind = test_block(m, root, &handle, 1);
     XrLirValue group = {0};
     input = test_constant(m, entry, XR_LIR_I64, 30000);
-    task = task_go(m, entry, worker, handle, &input, 1);
+    const TaskWorker waiting = {worker, XR_LIR_GO_MAY_SUSPEND};
+    task = task_go(m, entry, waiting, handle, &input, 1);
     task_effect(m, entry, XR_LIR_TASK_CANCEL, &task);
     OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_SCOPE_BEGIN, .type=XR_LIR_TASK_GROUP}, &group));
-    XrLirValue member = task_member(m, entry, group, worker, handle, input);
+    XrLirValue member = task_member(m, entry, group, waiting, handle, input);
     task_effect(m, entry, XR_LIR_VALUE_DROP, &member);
     task_wait(m, entry, XR_LIR_I64, task, next, &landing);
 
@@ -634,7 +643,7 @@ static void test_worker_wait_chain(void) {
     OK(xr_lir_module_create(NULL, &m));
     XrLirType handle = test_task_type(m, XR_LIR_I64, 0), number = XR_LIR_I64;
     const XrLirType received[] = {XR_LIR_I64, handle};
-    XrLirFunction next = task_echo(m, "leaf", XR_LIR_I64);
+    TaskWorker next = {task_echo(m, "leaf", XR_LIR_I64), XR_LIR_GO_SYNC};
     for (uint32_t n = 1; n < depth; ++n) {
         char name[16];
         snprintf(name, sizeof(name), "link%u", n);
@@ -648,11 +657,11 @@ static void test_worker_wait_chain(void) {
         XrLirValue task = task_block_value(m, last, 1);
         task_effect(m, last, XR_LIR_VALUE_DROP, &task);
         test_return(m, last, test_binary(m, last, XR_LIR_ADD, argument, task_block_value(m, last, 0), XR_LIR_PREDICATE_NONE));
-        next = link;
+        next = (TaskWorker){link, XR_LIR_GO_MAY_SUSPEND};
     }
     XrLirFunction root = task_function(m, "root", NULL, 0, XR_LIR_I64);
     XrLirBlock entry = task_entry(m, root);
-    test_return(m, entry, test_call(m, entry, next, test_constant(m, entry, XR_LIR_I64, 1)));
+    test_return(m, entry, test_call(m, entry, next.function, test_constant(m, entry, XR_LIR_I64, 1)));
     TaskProgram p = task_program(m, root);
     CHECK(task_program_run(&p) == depth);
     task_program_free(&p);

@@ -17,13 +17,17 @@ static void task_release(XrLirModule *m, XrLirBlock block, XrLirValue task) {
 /* The same constant body can have either declaration. Only a synchronous
  * entry can run as a Thread, even though an ordinary pinned task may wait. */
 static void task_worker_suspension(void) {
-    const struct { bool may_suspend; uint32_t bits; XrLirStatus expected; } cases[] = {
-        {false, XR_LIR_GO_PINNED | XR_LIR_GO_THREAD, XR_LIR_OK},
-        {true, XR_LIR_GO_PINNED | XR_LIR_GO_THREAD, XR_LIR_VERIFY_ERROR},
-        {true, XR_LIR_GO_PINNED | XR_LIR_GO_THREAD | XR_LIR_GO_MAY_SUSPEND, XR_LIR_VERIFY_ERROR},
-        {true, XR_LIR_GO_PINNED | XR_LIR_GO_MAY_SUSPEND, XR_LIR_OK},
-        {true, XR_LIR_GO_SYNC, XR_LIR_VERIFY_ERROR},
-        {false, XR_LIR_GO_MAY_SUSPEND, XR_LIR_VERIFY_ERROR},
+    const struct { XrLirOp op; bool may_suspend; uint32_t bits; XrLirStatus expected; } cases[] = {
+        {XR_LIR_GO, false, XR_LIR_GO_PINNED | XR_LIR_GO_THREAD, XR_LIR_OK},
+        {XR_LIR_GO, true, XR_LIR_GO_PINNED | XR_LIR_GO_THREAD, XR_LIR_VERIFY_ERROR},
+        {XR_LIR_GO, true, XR_LIR_GO_PINNED | XR_LIR_GO_THREAD | XR_LIR_GO_MAY_SUSPEND, XR_LIR_VERIFY_ERROR},
+        {XR_LIR_GO, true, XR_LIR_GO_PINNED | XR_LIR_GO_MAY_SUSPEND, XR_LIR_OK},
+        {XR_LIR_GO, true, XR_LIR_GO_SYNC, XR_LIR_VERIFY_ERROR},
+        {XR_LIR_GO, false, XR_LIR_GO_MAY_SUSPEND, XR_LIR_VERIFY_ERROR},
+        {XR_LIR_SCOPED_GO, false, XR_LIR_GO_SYNC, XR_LIR_OK},
+        {XR_LIR_SCOPED_GO, true, XR_LIR_GO_MAY_SUSPEND, XR_LIR_OK},
+        {XR_LIR_SCOPED_GO, true, XR_LIR_GO_SYNC, XR_LIR_VERIFY_ERROR},
+        {XR_LIR_SCOPED_GO, false, XR_LIR_GO_MAY_SUSPEND, XR_LIR_VERIFY_ERROR},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
         XrLirModule *m = NULL;
@@ -35,11 +39,18 @@ static void task_worker_suspension(void) {
         XrLirBlock body = test_block(m, worker, NULL, 0);
         OK(xr_lir_set_entry(m, worker, body));
         test_return(m, body, test_constant(m, body, XR_LIR_I64, 1));
-        XrLirFunction root = test_function(m, "root", NULL, 0, XR_LIR_UNIT);
+        const bool scoped = cases[i].op == XR_LIR_SCOPED_GO;
+        XrLirFunction root = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="root", .name_length=4,
+            .result=XR_LIR_UNIT, .may_suspend=scoped}, &root));
+        OK(xr_lir_define_function(m, root));
         XrLirBlock entry = test_block(m, root, NULL, 0);
         OK(xr_lir_set_entry(m, root, entry));
-        XrLirInstruction spawn = {.op=XR_LIR_GO, .type=test_task_type(m, XR_LIR_I64, 0),
-            .callee=worker, .bits=cases[i].bits};
+        XrLirValue group = {0};
+        if (scoped) OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_SCOPE_BEGIN,
+            .type=XR_LIR_TASK_GROUP}, &group));
+        XrLirInstruction spawn = {.op=cases[i].op, .type=test_task_type(m, XR_LIR_I64, 0),
+            .callee=worker, .bits=cases[i].bits, .operands=scoped ? &group : NULL, .operand_count=scoped};
         XrLirValue task = {0};
         XrLirStatus status = xr_lir_emit_value(m, entry, &spawn, &task);
         if (status != cases[i].expected)
@@ -48,7 +59,13 @@ static void task_worker_suspension(void) {
         CHECK(status == cases[i].expected);
         if (status == XR_LIR_OK) {
             task_release(m, entry, task);
-            test_return(m, entry, (XrLirValue){0});
+            XrLirBlock last = entry;
+            if (scoped) {
+                last = test_block(m, root, NULL, 0);
+                OK(xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_SCOPE_JOIN, .type=XR_LIR_UNIT,
+                    .operands=&group, .operand_count=1, .edges={{.target=last}}, .edge_count=1}));
+            }
+            test_return(m, last, (XrLirValue){0});
             OK(xr_lir_module_finish(m, NULL));
         }
         xr_lir_module_destroy(m);

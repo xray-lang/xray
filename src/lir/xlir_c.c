@@ -908,7 +908,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (xr_lir_range_point(c->request->module, v)) return;
     if (c_record_point(v)) {
-        if (xr_lir_internal_suspends(v)) {
+        if (c->view.may_suspend && xr_lir_internal_task_wait(v)) {
             c->tasks = true;
             c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
         }
@@ -1138,13 +1138,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             if ((v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) && xr_lir_spawn_name(v))
                 c->used_literals[xr_lir_spawn_name(v) - 1] |= C_LITERAL_BYTES;
             if (v->op == XR_LIR_TASK_TIMEOUT) c->task_timeouts = true;
-            if (v->op == XR_LIR_CHANNEL_SELECT) {
+            if (xr_lir_channel_may_suspend(v->op)) {
                 c->channels = true;
-                c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
-            }
-            if (c_channel_wait(v->op)) {
-                c->channels = true;
-                c->seen[c->function.id - 1] |= LIR_C_CHANNEL_WAIT | LIR_C_TASK_BODY;
+                if (xr_lir_channel_wait(v->op)) c->seen[c->function.id - 1] |= LIR_C_CHANNEL_WAIT;
             }
             c->runtime = true;
             c->tasks |= !xr_lir_test_deadline_guard(v->op);
@@ -1152,7 +1148,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_visit(c, v->callee);
                 c->seen[v->callee - 1] |= (v->bits & XR_LIR_GO_MAY_SUSPEND) ? LIR_C_STEP_WORKER : LIR_C_TASK_WORKER;
             }
-            if (v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_TIMEOUT || v->op == XR_LIR_SCOPE_WAIT || v->op == XR_LIR_SCOPE_JOIN || v->op == XR_LIR_SLEEP)
+            if (c->view.may_suspend && xr_lir_internal_task_wait(v))
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_UNSUPPORTED, "task source map overflow");
