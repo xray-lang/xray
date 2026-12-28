@@ -71,6 +71,12 @@ static void task_wait_body(XrLirModule *m, XrLirFunction f, XrLirBlock entry, Ta
         if (op.op == XR_LIR_TASK_TIMEOUT) {
             args[1] = test_constant(m, entry, XR_LIR_I64, test.argument);
             op.operand_count = 2;
+        } else if (op.op == XR_LIR_ITERATOR_ADVANCE) {
+            op.bits = test.argument;
+            if ((test.argument & ~(uint32_t)XR_LIR_PULL_WAITS) == XR_LIR_PULL_NTH) {
+                args[1] = test_constant(m, entry, XR_LIR_I64, 2);
+                op.operand_count = 2;
+            }
         } else {
             CHECK(op.op == XR_LIR_TASK_QUERY);
             op.operands = NULL;
@@ -94,6 +100,12 @@ static void task_observation_checks_suspension(void) {
         {XR_LIR_SCOPE_JOIN, 0, true},
         {XR_LIR_CALL_NATIVE, native_entry_find("xrt_time_sleep"), true},
         {XR_LIR_CALL_NATIVE, native_entry_find("xrt_unicode_property_id"), false},
+        {XR_LIR_ITERATOR_ADVANCE, XR_LIR_PULL_HAS_NEXT, false},
+        {XR_LIR_ITERATOR_ADVANCE, XR_LIR_PULL_NEXT, false},
+        {XR_LIR_ITERATOR_ADVANCE, XR_LIR_PULL_NTH, false},
+        {XR_LIR_ITERATOR_ADVANCE, XR_LIR_PULL_HAS_NEXT | XR_LIR_PULL_WAITS, true},
+        {XR_LIR_ITERATOR_ADVANCE, XR_LIR_PULL_NEXT | XR_LIR_PULL_WAITS, true},
+        {XR_LIR_ITERATOR_ADVANCE, XR_LIR_PULL_NTH | XR_LIR_PULL_WAITS, true},
         {XR_LIR_TASK_POLL, 0, false},
         {XR_LIR_TASK_CANCEL, 0, false},
         {XR_LIR_TASK_QUERY, 0, false},
@@ -106,9 +118,11 @@ static void task_observation_checks_suspension(void) {
             OK(xr_lir_module_create(NULL, &m));
             const XrLirOp op = cases[k].op;
             const bool scope = op == XR_LIR_SCOPE_WAIT || op == XR_LIR_SCOPE_JOIN;
-            const XrLirType parameter = scope || op == XR_LIR_TASK_QUERY ? XR_LIR_TYPE_INVALID :
-                op == XR_LIR_CALL_NATIVE ? (cases[k].waits ? XR_LIR_I64 : XR_LIR_STRING) :
-                test_task_type(m, XR_LIR_I64, 0);
+            XrLirType parameter = XR_LIR_TYPE_INVALID;
+            if (op == XR_LIR_ITERATOR_ADVANCE)
+                OK(xr_lir_iterator_type(m, XR_LIR_RUNE, XR_LIR_TYPE_INVALID, XR_LIR_TYPE_INVALID, &parameter));
+            else if (op == XR_LIR_CALL_NATIVE) parameter = cases[k].waits ? XR_LIR_I64 : XR_LIR_STRING;
+            else if (!scope && op != XR_LIR_TASK_QUERY) parameter = test_task_type(m, XR_LIR_I64, 0);
             XrLirFunction f = task_test_function(m, "observe", parameter, XR_LIR_UNIT, declared != 0);
             XrLirBlock entry = test_block(m, f, NULL, 0);
             OK(xr_lir_set_entry(m, f, entry));
@@ -122,7 +136,9 @@ static void task_observation_checks_suspension(void) {
                 ++mismatches;
             } else if (status == XR_LIR_VERIFY_ERROR) {
                 CHECK(diagnostic.function == f.id && diagnostic.block == entry.id);
-                CHECK(diagnostic.instruction == (op == XR_LIR_TASK_TIMEOUT || scope ? 2u : 1u));
+                const bool nth = op == XR_LIR_ITERATOR_ADVANCE &&
+                    cases[k].argument == (XR_LIR_PULL_NTH | XR_LIR_PULL_WAITS);
+                CHECK(diagnostic.instruction == (op == XR_LIR_TASK_TIMEOUT || scope || nth ? 2u : 1u));
                 CHECK(diagnostic.source.line == 11 && diagnostic.source.column == 7);
                 CHECK(!strcmp(diagnostic.message, "synchronous function contains a suspending task instruction"));
             }

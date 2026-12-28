@@ -63,8 +63,9 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, XrLirDiagnostic *d) {
                 if (op->op == XR_LIR_FAIL_STATUS && !expires && (!f->may_suspend ||
                     (i && !lir_suspend_point(m, f, &block->instructions[i - 1].view))))
                     message = "failure edge requires a suspending operation";
-                /* A wait can park the task even without a cancellation edge. */
-                else if (!f->may_suspend && xr_lir_internal_task_wait(op))
+                /* A waiting pull parks the caller even without a failure
+                 * edge. Yield suspends only the iterator's producer. */
+                else if (!f->may_suspend && op->op != XR_LIR_GENERATOR_YIELD && xr_lir_internal_suspends(op))
                     message = "synchronous function contains a suspending task instruction";
                 else if (op->op == XR_LIR_FUNCTION_REF && op->callee && op->callee <= m->function_count &&
                     m->functions[op->callee - 1].may_suspend &&
