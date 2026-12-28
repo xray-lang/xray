@@ -440,6 +440,24 @@ static bool c_test_session_waits(const LirC *c) {
  * counted reference that it retains, or a small value of these. */
 static bool c_step_formal(const LirC *, XrLirType);
 
+static void c_admit_step_successor(LirC *c, const XrLirInstructionView *v, const XrLirFunctionData *target) {
+    // A worker waits in its own task. Starting it cannot prove that the caller waits.
+    if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) return;
+    if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE) || v->callee == c->request->entry.id) {
+        c->direct_step_calls = false;
+        return;
+    }
+    if (!target->may_suspend) return;
+    /* A word result and a fieldless error need no caller-owned destination.
+     * Other outcomes can depend on the callee's selected entry. */
+    if (target->suspend_conditional || !target->block_count || target->initializer_module ||
+        (target->result != XR_LIR_UNIT && !xr_lir_word_scalar(target->result)) ||
+        (target->error && !xr_lir_fieldless_error(c->request->module, target->error, NULL)))
+        c->direct_step_calls = false;
+    else if (!(c->seen[v->callee - 1] & LIR_C_SCANNED) || (c->seen[v->callee - 1] & LIR_C_TASK_BODY))
+        c->step_successor = true;
+}
+
 /* Root adapters may drive an unfinished step. A synchronous helper with a
  * terminal call can pass that step back unchanged. Other call sites of a
  * caller that may wait need a separate continuation of their own. */

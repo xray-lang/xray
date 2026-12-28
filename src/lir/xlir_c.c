@@ -822,15 +822,8 @@ static void c_task_nullable_receive(LirC *c, const char *result, bool borrowed, 
 
 #include "xlir_c_tasks.inc.c"
 static void c_admit_call_role(LirC *c, const XrLirInstructionView *v) {
-    /* An ordinary scalar call has no result placement to settle before
-     * its caller chooses between a tail transfer and a continuation. */
     const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
-    if (v->op != XR_LIR_CALL || v->callee == c->request->entry.id ||
-        (target->may_suspend && (target->suspend_conditional || !target->block_count ||
-            target->error || target->result > XR_LIR_F64)))
-        c->direct_step_calls = false;
-    else if (target->may_suspend && (!(c->seen[v->callee - 1] & LIR_C_SCANNED) ||
-        (c->seen[v->callee - 1] & LIR_C_TASK_BODY))) c->step_successor = true;
+    if (c->direct_step_calls) c_admit_step_successor(c, v, target);
     bool root_call = c->function.id == c->request->entry.id && (v->op == XR_LIR_CALL ||
         (v->op == XR_LIR_INVOKE && target->initializer_module));
     c->seen[v->callee - 1] |= root_call ? LIR_C_CALLED_FROM_ROOT : LIR_C_NONROOT_USE;

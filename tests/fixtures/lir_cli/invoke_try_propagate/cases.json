@@ -1,4 +1,6 @@
 {
+  "suspending_word_error": {"exit": 0, "stdout": "灯\ncaught\n", "stderr": ""},
+  "worker_word_error": {"exit": 0, "stdout": "11\n-1\n21\n", "stderr": ""},
   "late_string_cell": {
     "exit": 0,
     "stdout": "before cell\nearly\nstart\nstart!\nlate\nstart\nstart!\n",

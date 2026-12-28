@@ -1,0 +1,19 @@
+enum Failure { Refused }
+
+fn leaf(x: i64) throws(Failure) -> rune {
+    Task.yieldNow()
+    if (x < 0) { throw Failure.Refused }
+    return '灯'
+}
+
+fn relay(x: i64) throws(Failure) -> rune {
+    return leaf(x)
+}
+
+fn report(x: i64) {
+    try { print(relay(x)) }
+    catch (error: Failure) { print("caught") }
+}
+
+report(4)
+report(-1)
