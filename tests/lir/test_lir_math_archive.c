@@ -96,6 +96,9 @@ static void check_contract(const XrLirSourceRequest *request, uint32_t row) {
     entry->control.suspend = original.control.suspend == XR_XIR_EFFECT_NONE ? XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_NONE;
     check_selection(request, &archive, 0);
     *entry = original;
+    entry->control.suspend_conditional = !original.control.suspend_conditional;
+    check_selection(request, &archive, 0);
+    *entry = original;
     entry->control.throws = original.control.throws == XR_XIR_EFFECT_NONE ? XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_NONE;
     check_selection(request, &archive, 0);
     *entry = original;

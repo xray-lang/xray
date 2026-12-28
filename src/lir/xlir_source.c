@@ -223,6 +223,7 @@ static bool source_math_interface_matches(const XrXirArtifact *checked, uint32_t
     }
     const XrXirEffectFacts facts = xr_xir_checked_effects_read(checked, index);
     return facts.status == XR_XIR_OK && facts.control.suspend == exported->control.suspend &&
+        facts.control.suspend_conditional == exported->control.suspend_conditional &&
         facts.control.throws == exported->control.throws && facts.root.requires_root == exported->root.requires_root &&
         facts.root.unresolved == exported->root.unresolved && facts.root.requires_pinned == exported->root.requires_pinned;
 }
