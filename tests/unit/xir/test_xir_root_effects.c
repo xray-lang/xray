@@ -1835,6 +1835,8 @@ int main(int argc, char **argv) {
         {module_search_workspace,true},
         {module_search_siblings,true},
         {module_interleaved_call_sites,true},
+        {module_argument_call_sites,true},
+        {module_resume_arguments,true},
         {suspension_parameter_equations,true},
         {suspension_reason_order,true},
         {suspension_dependency_reclosure,true},

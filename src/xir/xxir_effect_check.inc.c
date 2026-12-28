@@ -875,16 +875,7 @@ static bool effect_check_call_record(EffectCheckBuild *build, uint32_t output, E
             use == 2 && p < callee.capture_count ? 1u : use;
     if (call.protocol == 1) for (uint32_t p = call.count; p < callee.parameters; ++p)
         roots->node[callee.first + p].cell_use |= 2;
-    /* The target can still change during specialization. Only the final
-     * binding contributes a target dependency when the equations close. */
-    if (call.protected_callback &&
-        !effect_check_dependency(build, roots->function[call.protected_callback - 1].root, output))
-        return false;
-    for (uint32_t p = 0; p < call.count; ++p) {
-        uint32_t actual = roots->argument[call.first + p];
-        if (!effect_check_dependency(build, actual, output) ||
-            !effect_check_dependency(build, effect_check_actual_contents(roots, actual), output)) return false;
-    }
+    /* Schedule the inputs together once specialization has bound the target. */
     return true;
 }
 

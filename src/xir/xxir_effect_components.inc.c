@@ -41,10 +41,22 @@ static XrXirStatus effect_check_module_functions(EffectCheckBuild *build) {
     return XR_XIR_OK;
 }
 
-/* Linking fixes the call lists before the first close. Visit one output at
- * a time so each provider's newest consumer remembers every repeated use
- * in that list. Keep all sites in source order for arguments and witnesses.
- * If interrupted, resuming the same output also finds its partial edges. */
+/* Process a whole output at once. The newest consumer of each input then
+ * covers all repeated uses, even on retry after a partial schedule. */
+static bool effect_check_schedule_input(EffectCheckBuild *build, uint32_t source, uint32_t output) {
+    EffectCheckedRoots *roots = build->roots;
+    if (source >= roots->nodes) {
+        build->status = XR_XIR_BAD_STRUCTURE;
+        return false;
+    }
+    uint32_t last = roots->node[source].consumers;
+    return (last != UINT32_MAX && roots->dependency[last].target == output) ||
+        effect_check_dependency(build, source, output);
+}
+
+/* Linking fixes the call lists before the first close. Calls of the same
+ * target can supply different arguments. Keep every site in source order
+ * for substitution and witnesses, sharing only its scheduling edges. */
 static XrXirStatus effect_check_schedule_calls(EffectCheckBuild *build, uint32_t output) {
     EffectCheckedRoots *roots = build->roots;
     uint32_t count = 0;
@@ -52,11 +64,27 @@ static XrXirStatus effect_check_schedule_calls(EffectCheckBuild *build, uint32_t
         if (!effect_check_poll(build)) return build->status;
         if (c >= roots->calls) return XR_XIR_BAD_STRUCTURE;
         const EffectCheckCall *call = &roots->call[c];
-        if (call->target >= roots->nodes || call->output != output || call->next <= c) return XR_XIR_BAD_STRUCTURE;
+        if (call->target >= roots->nodes || call->output != output || call->next <= c ||
+            call->protected_callback > roots->functions || call->first > roots->arguments ||
+            call->count > roots->arguments - call->first) return XR_XIR_BAD_STRUCTURE;
+        if (call->protected_callback &&
+            !effect_check_schedule_input(build, roots->function[call->protected_callback - 1].root, output))
+            return build->status;
+        for (uint32_t p = 0; p < call->count; ++p) {
+            if (!effect_check_poll(build)) return build->status;
+            uint32_t actual = roots->argument[call->first + p];
+            if (actual >= roots->nodes || roots->node[actual].function >= roots->functions)
+                return XR_XIR_BAD_STRUCTURE;
+            const EffectCheckFunction *row = &roots->function[roots->node[actual].function];
+            if (actual < row->first || actual - row->first >= row->values ||
+                row->contents >= roots->nodes || actual - row->first >= roots->nodes - row->contents)
+                return XR_XIR_BAD_STRUCTURE;
+            if (!effect_check_schedule_input(build, actual, output) ||
+                !effect_check_schedule_input(build, effect_check_actual_contents(roots, actual), output))
+                return build->status;
+        }
+        if (!effect_check_schedule_input(build, call->target, output)) return build->status;
         ++count;
-        uint32_t last = roots->node[call->target].consumers;
-        if (last != UINT32_MAX && roots->dependency[last].target == output) continue;
-        if (!effect_check_dependency(build, call->target, output)) return build->status;
     }
     XR_DCHECK(count <= roots->calls - roots->scheduled_calls, "A call belongs to exactly one output");
     roots->scheduled_outputs = output + 1;
