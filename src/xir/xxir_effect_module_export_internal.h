@@ -34,23 +34,17 @@ typedef struct XirModuleEffectTerm {
     uint32_t identity, witness_function, witness_instruction;
 } XirModuleEffectTerm;
 typedef struct XirModuleEffectFunction {
-    uint32_t module, parameter_count, capture_count;
-    size_t first_value, value_count;
+    uint32_t module, parameter_count, capture_count, value_count;
     XirModuleEffectSpan access, write, result_origin, callback_loans;
 } XirModuleEffectFunction;
-typedef struct XirModuleEffectValue { XirModuleEffectSpan origin; } XirModuleEffectValue;
-typedef struct XirModuleEffectDependency { size_t first, count; } XirModuleEffectDependency;
 typedef struct XirModuleEffectSlot { uint32_t module; } XirModuleEffectSlot;
 typedef struct XirModuleEffectExportView {
     const XirModuleEffectFunction *functions;
-    const XirModuleEffectValue *values;
     const XirModuleEffectTerm *terms;
-    const XirModuleEffectDependency *modules;
-    const uint32_t *dependencies;
     const XirModuleEffectSlot *slots;
     const XirModuleCallbackLoan *callback_loans;
-    uint32_t function_count, module_count, slot_count;
-    size_t value_count, term_count, dependency_count, callback_loan_count;
+    uint32_t function_count, slot_count;
+    size_t term_count, callback_loan_count;
     /* False means this input did not request module equations. Empty spans in
      * that case are unavailable facts, never proof of an empty WRITE set. */
     bool module_access_complete;
@@ -61,6 +55,9 @@ typedef struct XirModuleEffectExport XirModuleEffectExport;
 /* Copy only completed equations from this exact immutable input. Terms stay
  * symbolic, including unknowns; absence is never a substitute for an unknown
  * write. This projection grants no call, origin, loan or mutation permission.
+ * Individual value origins stay with their producer. The detached terms
+ * cover each function's accesses, writes and result origins.
+ * Lower reads dependencies from the same verified module declarations.
  * Function rows use the actual Artifact directory, including specialized
  * instances relocated from their retained Source derivation. Parameter and
  * State identities keep that producer's physical ordinals. Diagnostic witnesses

@@ -8,6 +8,20 @@
  */
 #ifndef XIR_MODULE_EFFECT_EXPORT_CASES_H
 #define XIR_MODULE_EFFECT_EXPORT_CASES_H
+/* Every detached term must be reachable from a receiving function summary.
+ * The producer still checks the individual value origins during export. */
+static void module_export_summary_terms(XirModuleEffectExportView view) {
+    for (size_t t=0;t<view.term_count;++t) {
+        bool found=false;
+        for (uint32_t f=0;f<view.function_count&&!found;++f) {
+            const XirModuleEffectFunction *row=&view.functions[f];
+            const XirModuleEffectSpan spans[]={row->access,row->write,row->result_origin};
+            for (size_t i=0;i<sizeof(spans)/sizeof(*spans);++i)
+                if (t>=spans[i].first && t-spans[i].first<spans[i].count) found=true;
+        }
+        CHECK(found);
+    }
+}
 static bool module_export_contains(XirModuleEffectExportView view, XirModuleEffectSpan span,
     XirModuleEffectTermKind kind, uint32_t identity) {
     CHECK(span.first <= view.term_count && span.count <= view.term_count - span.first);
@@ -17,6 +31,7 @@ static bool module_export_contains(XirModuleEffectExportView view, XirModuleEffe
 }
 static void compare_interface_effects(const XrXirArtifact *artifact, XirModuleEffectExportView full) {
     EffectMark before = effect_mark();
+    module_export_summary_terms(full);
     CHECK(artifact->module.function_count == full.function_count);
     attempts = 0;
     bool preserved = true;
@@ -147,6 +162,7 @@ static void module_export_unused_slice(void) {
 }
 static void module_export_instance_rows(const XrXirArtifact *closed, uint32_t source_function,
     XirModuleEffectExportView view) {
+    module_export_summary_terms(view);
     const XrXirProvenance *provenance=closed->module.provenance;
     CHECK(provenance && provenance->kind==XR_XIR_EVIDENCE_INSTANCE && provenance->count==view.function_count &&
         view.module_access_complete && view.slot_count==1 && view.function_count==closed->module.function_count);
@@ -170,7 +186,32 @@ static void module_export_instance_rows(const XrXirArtifact *closed, uint32_t so
     }
     CHECK(families==3 && instances==2);
 }
+static void module_export_value_origin_failures(XrXirArtifact *closed) {
+    const XrXirProvenance *provenance=closed->module.provenance;
+    const XrXirArtifact *source=provenance->source;
+    EffectCheckedRoots *roots=source->checked_effects->checked_roots;
+    EffectMark baseline=effect_mark();
+    for (uint32_t f=0;f<provenance->count;++f) {
+        EffectCheckFunction row=roots->function[provenance->origins[f].function];
+        for (uint32_t v=0;v<row.values;++v) {
+            uint32_t m=roots->node[row.first+v].module_sets[EFFECT_MODULE_ORIGIN];
+            if (m==UINT32_MAX) continue;
+            CHECK(m<roots->module_members);
+            EffectModuleMember *member=&roots->module_member[m], original=*member;
+            XirModuleEffectExport *owned=NULL;
+            member->function=source->module.function_count;
+            CHECK(xir_effects_module_export_copy(closed,&owned)==XR_XIR_BAD_STRUCTURE && !owned);
+            *member=original; effect_mark_check(baseline);
+            member->next=m;
+            CHECK(xir_effects_module_export_copy(closed,&owned)==XR_XIR_BAD_STRUCTURE && !owned);
+            *member=original; effect_mark_check(baseline);
+            return;
+        }
+    }
+    CHECK(false);
+}
 static void module_export_instance_failures(XrXirArtifact *closed) {
+    module_export_value_origin_failures(closed);
     XirModuleEffectExport *owned=NULL; attempts=0;
     CHECK(xir_effects_module_export_copy(closed,&owned)==XR_XIR_OK && owned);
     size_t sites=attempts; CHECK(sites); xir_effects_module_export_free(owned); owned=NULL;
@@ -320,6 +361,7 @@ static void module_export_callback_loans(void) {
     CHECK(xir_effects_module_export_copy(closed,&owned)==XR_XIR_OK && owned);
     CHECK(xir_effects_module_export_view(owned,&view)==XR_XIR_OK);
     CHECK(closed->module.provenance && closed->module.provenance->kind==XR_XIR_EVIDENCE_INSTANCE);
+    module_export_summary_terms(view);
     bool unchanged = true;
     CHECK(xir_effects_interface_suspension(closed, 0, &unchanged) != XR_XIR_OK && unchanged);
     unsigned families=0,instances=0;
@@ -339,8 +381,44 @@ static void module_export_callback_loans(void) {
         view.callback_loan_count==count && !memcmp(&first,view.callback_loans,sizeof(first)));
     xir_effects_module_export_free(owned);effect_mark_check(baseline);
 }
+static void module_export_dependencies(void) {
+    EffectMark baseline=effect_mark();
+    XrXirArtifact *source=root_source("callable_compose_weaken.xr",XR_XIR_OK), *closed=NULL;
+    CHECK(xr_xir_compile_specialize(source,&closed,NULL,NULL)==XR_XIR_OK && closed);
+    XrXirArtifact instance=*closed;
+    XrXirDeclarations declarations=*instance.module.declarations;
+    CHECK(declarations.module_count==2);
+    XrXirSourceModule modules[]={declarations.modules[0],declarations.modules[1]};
+    declarations.modules=modules;
+    instance.module.declarations=&declarations;
+    uint32_t owner=modules[0].dependency_count ? 0 : 1;
+    CHECK(modules[owner].dependency_count==1 && modules[owner].dependencies[0]!=owner);
+    XirModuleEffectExport *owned=NULL;
+    EffectMark before=effect_mark();
+    const uint32_t *targets=modules[owner].dependencies;
+    modules[owner].dependencies=&owner;
+    CHECK(xir_effects_module_export_copy(&instance,&owned)==XR_XIR_BAD_STRUCTURE && !owned);
+    effect_mark_check(before);
+    modules[owner].dependencies=NULL;
+    CHECK(xir_effects_module_export_copy(&instance,&owned)==XR_XIR_BAD_STRUCTURE && !owned);
+    effect_mark_check(before);
+    modules[owner].dependencies=targets;
+    modules[owner].dependency_count=0;
+    CHECK(xir_effects_module_export_copy(&instance,&owned)==XR_XIR_BAD_STRUCTURE && !owned);
+    effect_mark_check(before);
+    modules[owner].dependency_count=1;
+    CHECK(xir_effects_module_export_copy(&instance,&owned)==XR_XIR_OK && owned);
+    XirModuleEffectExportView view;
+    CHECK(xir_effects_module_export_view(owned,&view)==XR_XIR_OK);
+    /* One owner and at most one allocation per receiving directory. */
+    size_t limit=1u+(view.function_count!=0)+(view.term_count!=0)+(view.slot_count!=0)+(view.callback_loan_count!=0);
+    CHECK(effect_mark().blocks<=before.blocks+limit);
+    xir_effects_module_export_free(owned); effect_mark_check(before);
+    xr_xir_compile_artifact_free(closed); xr_xir_compile_artifact_free(source);
+    effect_mark_check(baseline);
+}
 static void module_effect_export_cases(void) {
     module_export_retirement(); module_export_slice_sources(); module_export_unused_slice(); module_export_instances();
-    module_export_callback_loans();
+    module_export_callback_loans(); module_export_dependencies();
 }
 #endif
