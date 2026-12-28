@@ -433,17 +433,6 @@ const XrFunctionModifiers *xr_parser_keep_modifiers(Parser *parser, const XrFunc
     return kept;
 }
 
-static void report_numeric_suffix(Parser *parser) {
-    const Token *suffix = &parser->current;
-    char message[128];
-    if (suffix->length > 96) {
-        xr_parser_error_at_current(parser, "unknown numeric suffix");
-    } else if (xr_parser_format(parser, message, sizeof(message), "unknown numeric suffix `%.*s`",
-                                suffix->length, suffix->start)) {
-        xr_parser_error_at_current(parser, message);
-    }
-}
-
 // Advance to next token
 void xr_parser_advance(Parser *parser) {
     if (!xr_parser_healthy(parser)) return;
@@ -468,10 +457,10 @@ void xr_parser_advance(Parser *parser) {
             if (!xr_parser_healthy(parser)) return;
         } while (0);
     }
-    if (parser->current.type == TK_NAME &&
-        (parser->previous.type == TK_LITERAL_INT || parser->previous.type == TK_LITERAL_FLOAT) &&
+    if ((parser->previous.type == TK_LITERAL_INT || parser->previous.type == TK_LITERAL_FLOAT) &&
+        xr_parser_check_name(parser, "n") &&
         parser->previous.start + parser->previous.length == parser->current.start) {
-        report_numeric_suffix(parser);
+        xr_parser_error_at_current(parser, "unknown numeric suffix `n`");
     }
 }
 

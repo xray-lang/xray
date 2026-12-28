@@ -8,6 +8,7 @@ struct Amount {
     toBigInt() -> BigInt { return BigInt(this.value) }
 }
 
-const amount = Amount{ value: 42 }
+const n = 42
+const amount = Amount{ value: n }
 const result: BigInt = amount.toBigInt()
 print(result.value)
