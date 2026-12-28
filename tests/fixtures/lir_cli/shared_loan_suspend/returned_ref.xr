@@ -1,0 +1,13 @@
+class Box { data:i64 = 1 }
+fn make(x:i64) -> fn(value:ref i64) -> i64 {
+    return fn(value:ref i64) -> i64 {
+        Task.yieldNow()
+        return x + value
+    }
+}
+fn probe() {
+    const box = Box()
+    const run = make(7)
+    run(ref box.data)
+}
+probe()

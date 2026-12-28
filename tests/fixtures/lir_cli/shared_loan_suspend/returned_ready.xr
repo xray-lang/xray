@@ -1,0 +1,14 @@
+class Box { data:Array<i64> = [1] }
+fn make(x:i64) -> fn() -> i64 {
+    return fn() -> i64 {
+        return x
+    }
+}
+fn probe() {
+    const box = Box()
+    const run = make(7)
+    const view:Slice<i64> = box.data[:]
+    run()
+    print(view[0])
+}
+probe()

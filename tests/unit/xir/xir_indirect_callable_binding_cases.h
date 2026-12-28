@@ -324,8 +324,44 @@ static void indirect_binding_cfg_order(const XrXirArtifact *source,IndirectBindi
     CHECK(xir_fixture_check(&effect_context,&built,&checked,&diagnostic)==XR_XIR_BAD_DOMINANCE && !checked);
     xr_free(terms);
 }
+/* The returned signature promises a synchronous call. Checking that promise
+ * is independent of lowering a live Slice across an indirect call. */
+static void indirect_returned_nosuspend(void) {
+    static const char text[] =
+        "class Box { data:Array<i64> = [1] }\n"
+        "fn make(x:i64) -> nosuspend fn() -> i64 {\n"
+        "    return fn() -> i64 {\n"
+        "        return x\n"
+        "    }\n"
+        "}\n"
+        "fn probe() {\n"
+        "    const box = Box()\n"
+        "    const run = make(7)\n"
+        "    const view:Slice<i64> = box.data[:]\n"
+        "    print(run())\n"
+        "    print(view[0])\n"
+        "}\n"
+        "probe()\n";
+    XrCompilerSession *session = NULL;
+    CHECK(xr_compile_session_new(effect_context.resources, &session) == XR_COMPILE_RESOURCE_OK);
+    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_MEMORY, "returned-nosuspend", NULL};
+    XrXirSourceRequest request = {session, NULL, &authority, &effect_context, NULL, NULL,
+        XR_XIR_PROGRAM, NULL, XR_XIR_HOST_TARGET};
+    XrXirSourceText input = {NULL, text, sizeof(text) - 1};
+    XrXirSourceResult result = {0};
+    XrXirSourceDiagnostic diagnostic = {0};
+    XrXirStatus status = xr_xir_compile_source_check_text(&request, &input, &result, &diagnostic, NULL);
+    if (status != XR_XIR_OK)
+        fprintf(stderr, "returned callable %d:%d %s\n", diagnostic.line, diagnostic.column, diagnostic.message);
+    CHECK(status == XR_XIR_OK && result.checked);
+    CHECK(xr_xir_compile_artifact_verify(result.checked, NULL) == XR_XIR_OK);
+    xr_xir_compile_source_result_free(&result);
+    xr_compile_session_free(session);
+}
+
 static void indirect_callable_binding_cases(void) {
     EffectMark baseline=effect_mark();
+    indirect_returned_nosuspend();
     XrXirArtifact *opaque=root_source("indirect_binding_opaque.xr",XR_XIR_OK);
     IndirectBindingSite opaque_site=indirect_binding_site(opaque,XR_XIR_CALL_INDIRECT);
     indirect_binding_cfg_order(opaque,opaque_site);xr_xir_compile_artifact_free(opaque);

@@ -7,5 +7,8 @@
   "module_view": {"source_error": ":6:9: error: borrow of shared storage may not cross a call or await that can suspend"},
   "module_view_from_call": {"source_error": ":7:9: error: borrow of shared storage may not cross a call or await that can suspend"},
   "module_constant_view": {"exit": 0, "stdout": "4\n4\n", "stderr": ""},
+  "returned_wait": {"source_error": ":12:5: error: borrow of shared storage may not cross a call or await that can suspend"},
+  "returned_ready": {"source_error": ":11:5: error: borrow of shared storage may not cross a call or await that can suspend"},
+  "returned_ref": {"source_error": ":11:5: error: borrow of shared storage may not cross a call or await that can suspend"},
   "suspending_callback_storage": {"source_error": ":11:11: error: borrow of shared storage may not cross a call or await that can suspend"}
 }

@@ -82,8 +82,12 @@ static uint8_t effect_pending_facts(const EffectCheckBuild *build, const EffectC
             !xr_xir_type_is_c_callable(types, parameter->type))
             value |= effect_value_facts(roots, roots->argument[pending->argument_first + a]);
     }
-    if ((opaque && !(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND)) || (value & XIR_INSTRUCTION_SUSPENDS))
-        value |= XIR_INSTRUCTION_OPEN;
+    /* A callback parameter can still be bound at its caller. An opaque
+     * target, including a returned callable, keeps its signature's bound
+     * at this instruction even if the current implementation never waits. */
+    if (opaque && !(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND))
+        return (uint8_t)(value | XIR_INSTRUCTION_OPEN | XIR_INSTRUCTION_SUSPENDS);
+    if (value & XIR_INSTRUCTION_SUSPENDS) value |= XIR_INSTRUCTION_OPEN;
     return (uint8_t)(value & (XIR_INSTRUCTION_OPEN | XIR_INSTRUCTION_SPAWNS));
 }
 
