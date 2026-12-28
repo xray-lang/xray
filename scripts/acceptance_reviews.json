@@ -1753,6 +1753,7 @@
   "tests/fixtures/lir_cli/generators/refuse_module_state.xr": {"removed": "ceb04db65e895b1a4055e5204e0cfe31b2f4ad70d9eb262d3c9a87f81afac65e"},
   "tests/fixtures/lir_cli/generators/refuse_nested_pull.xr": {"removed": "904dcfe26c5ee3c40aff7e1a80e4d7448c27cd5ed8724eaa5da006a2477148cf"},
   "tests/fixtures/lir_cli/generators/refuse_wait.xr": {"removed": "aadcfb2e38d31e66c635f331e2aeb345a16389400b0827ec654f64a4d446c46f"},
+  "tests/fixtures/lir_cli/generators/rune_pull_wait.xr": {"input": "62e51a401412c12c1d86d65000f373751419086087e1f499c037380b71b112ec"},
   "tests/fixtures/lir_cli/guarded_unit_call/bool_read_callback.xr": {"input": "6e8d835383cf897d2cb174486369b032e76bb7f62903f1a3980ff130495a8ae5"},
   "tests/fixtures/lir_cli/guarded_unit_call/class_field_unwind.xr": {"input": "1fd496bb7678f079aa0f765b0e56436c1e1c3f843ce0c7872acd66a700f32f71"},
   "tests/fixtures/lir_cli/guarded_unit_call/counted_sleep.xr": {"input": "be8c2f535d40cc8401878936cdbc3b8bb47c549050739c0f26614ad876399d16"},
