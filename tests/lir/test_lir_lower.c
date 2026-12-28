@@ -1748,7 +1748,7 @@ static bool class_method_lir_name(const XrLirFunctionView *view, const char *suf
 }
 
 static void class_method_local_control(void) {
-    SourceFixture f = source_fixture("class Probe{n:i64;init(n:i64){this.n=n} method()->i64{return this.n}}\n"
+    SourceFixture f = source_fixture("export open class Probe{n:i64;init(n:i64){this.n=n} method()->i64{return this.n}}\n"
         "fn read(v:Probe)->i64{return v.method()}\nprint(read(Probe(42)))\n");
     XrLirLowerRequest request = {f.closed, f.source.snapshot, false, false};
     XrLirLowered output = {0};
@@ -1767,7 +1767,7 @@ static void class_method_local_control(void) {
 
 static void class_method_evaluation_control(void) {
     SourceFixture f = source_fixture(
-        "class Probe{n:i64;init(n:i64){this.n=n} method()->i64{return this.n}}\n"
+        "export open class Probe{n:i64;init(n:i64){this.n=n} method()->i64{return this.n}}\n"
         "fn read(v:Probe)->i64{return v.method()}\n"
         "fn make<T:Copyable>()->i64{return comptime {const v:Array<T>=[];len(v)+42}}\n"
         "export fn run()->i64{return make<i8>()+make<string>()-42+read(Probe(40))}\n"
@@ -1812,6 +1812,8 @@ static void class_method_state_control(void) {
         "class Counter{raw:i64;init(raw:i64){this.raw=raw} total()->i64{return this.raw+offset}}\n"
         "fn project(value:Counter)->i64{return value.total()}\n"
         "export const sum=project(Counter(40))\n");
+    /* Counter has no subclasses, so the state-bearing call is direct even before lowering. */
+    CHECK(class_method_site_count(xr_xir_compile_artifact_module(f.closed)) == 0);
     XrLirLowerRequest request = {f.closed,f.source.snapshot,false, false};
     XrLirLowered output = {0};
     OK(xr_lir_lower_program_checked(&request,&output,NULL));

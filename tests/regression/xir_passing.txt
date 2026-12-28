@@ -656,6 +656,12 @@
 08_oop/0871_polymorphic_dispatch.xr::test_monomorphic_dispatch
 08_oop/0871_polymorphic_dispatch.xr::test_polymorphic_dispatch
 08_oop/0871_polymorphic_dispatch.xr::test_virtual_dispatch_with_state
+08_oop/0890_final.xr::test_combined_modifiers
+08_oop/0890_final.xr::test_final_class_basic
+08_oop/0890_final.xr::test_final_class_with_parent
+08_oop/0890_final.xr::test_final_field
+08_oop/0890_final.xr::test_final_method_normal_override
+08_oop/0890_final.xr::test_final_static_method
 08_oop/0895_struct_basic.xr::test_struct_basic
 08_oop/0896_struct_literal.xr::test_struct_literal
 08_oop/0897_struct_value_semantics.xr::test_struct_value_semantics
