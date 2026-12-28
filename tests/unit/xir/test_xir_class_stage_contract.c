@@ -258,6 +258,20 @@ static void stage_empty_and_root(void) {
     f.instructions[CHILD_CTOR][4]=f.instructions[CHILD_CTOR][2];
     f.instructions[CHILD_CTOR][5]=(XrXirInstruction){.op=XR_XIR_RETURN,.args={5}};
     stage_expect(&f,XR_XIR_OK);
+    /* An open leaf in a program may build its own object directly. A library
+     * must also supply the verified field transaction for future children. */
+    f.identities[1].flags = XR_XIR_NOMINAL_OPEN;
+    stage_expect(&f, XR_XIR_OK);
+    f.module.linkage_kind = XR_XIR_LIBRARY;
+    f.scope.entry_function = f.scope.root_module = UINT32_MAX;
+    stage_expect(&f, XR_XIR_BAD_TYPE);
+    f.identities[1].flags = 0;
+    stage_expect(&f, XR_XIR_OK);
+    f.declarations[CHILD_CTOR].member_access = XR_XIR_MEMBER_PRIVATE;
+    f.declarations[CHILD_CTOR].exported = 0;
+    stage_expect(&f, XR_XIR_OK);
+    f.identities[1].flags = XR_XIR_NOMINAL_OPEN;
+    stage_expect(&f, XR_XIR_BAD_TYPE);
 }
 static void stage_transition(StageFixture *f) {
     XrXirCompileContext context=stage_context();

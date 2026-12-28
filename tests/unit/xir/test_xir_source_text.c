@@ -1262,6 +1262,35 @@ static XrXirStatus record_method_visit(void *owner,const XirClassMethodTarget *t
     return visits->stop ? XR_XIR_BUDGET : XR_XIR_OK;
 }
 
+/* A library has to prepare for children it cannot see yet. A complete
+ * program with the same leaves need not materialize these transactions. */
+static void class_leaf_stages(XrXirSourceRequest request) {
+    static const char text[] =
+        "export open class Automatic { value: i64 = 7 }\n"
+        "export open class Manual { value: i64; init(n: i64) { this.value = n } }\n"
+        "export class Local { private init() {} }\n";
+    for (unsigned library = 0; library < 2; ++library) {
+        request.linkage_kind = library ? XR_XIR_LIBRARY : XR_XIR_PROGRAM;
+        XrXirSourceResult source = {0};
+        CHECK(text_check(&request, NULL, text, sizeof(text) - 1, text_limits(), &source) == XR_XIR_OK);
+        XirClassMethodIndex index = {0};
+        CHECK(prepare_methods(source.checked, &index) == XR_XIR_OK);
+        const XrXirNominalTable *table = xr_xir_compile_artifact_module(source.checked)->types->nominals;
+        CHECK(table && table->declarations && table->count == 3);
+        unsigned open_count = 0;
+        for (uint32_t n = 0; n < table->count; ++n) {
+            bool is_open = (table->declarations[n].flags & XR_XIR_NOMINAL_OPEN) != 0;
+            if (is_open) ++open_count;
+            CHECK(index.constructors[n] && !index.has_child[n]);
+            CHECK((index.field_helpers[n] != 0) == (library && is_open));
+        }
+        CHECK(open_count == 2);
+        xir_compile_class_method_index_free(&index);
+        xr_xir_compile_source_result_free(&source);
+        text_physical_zero();
+    }
+}
+
 static void class_method_index_program(const XrXirSourceRequest *request, uint32_t child) {
     static const char definitions[] =
         "export open class Box { value:i64; init(value:i64){this.value=value}\n"
@@ -1798,6 +1827,7 @@ int main(int argc,char **argv) {
             "print(sample())\n");
         text_static_string_conversions(memory_request);
         inherited_member_references(&memory_request);
+        class_leaf_stages(memory_request);
         for(uint32_t child=0;child<3;++child) class_method_index_program(&memory_request,child);
         class_method_index_evaluation(&memory_request);
         method_root_replay(&memory_request);

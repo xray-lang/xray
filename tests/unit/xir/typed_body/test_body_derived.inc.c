@@ -72,8 +72,8 @@ static DerivedProbe derived_attempt(const XrXirCompileContext *compile,size_t po
     return probe;
 }
 /* The producer is retired before two consumers share its relocated helper.
- * A library that never emitted a stage cannot acquire one by re-import. */
-static void derived_library(const XrXirCompileContext *compile,const char *owner,bool staged) {
+ * An imported class without an openness promise remains file-local. */
+static void derived_library(const XrXirCompileContext *compile,const char *owner,bool open_parent) {
     static const char consumer[]="import { Base } from \"./derived-base\"\n"
         "class Left extends Base{a:i64=1}\nclass Right extends Base{b:i64=2}\n"
         "print(Left().n,Right().n)\n";
@@ -90,17 +90,17 @@ static void derived_library(const XrXirCompileContext *compile,const char *owner
     xr_xir_compile_checked_packet_free(&packet);
     XrXirStatus status=map_library_check(compile,"derived-consumer.xr",consumer,XR_XIR_PROGRAM,catalog,&source,&diagnostic);
     xr_xir_compile_library_catalog_free(catalog);
-    if(status!=(staged?XR_XIR_OK:XR_XIR_UNSUPPORTED))
-        fprintf(stderr,"derived library (%u): %u %s\n",(unsigned)staged,(unsigned)status,diagnostic.message);
-    if(staged) {
+    if(status!=(open_parent?XR_XIR_OK:XR_XIR_BAD_TYPE))
+        fprintf(stderr,"derived library (%u): %u %s\n",(unsigned)open_parent,(unsigned)status,diagnostic.message);
+    if(open_parent) {
         CHECK(status==XR_XIR_OK && source.checked);
         CHECK(xr_xir_compile_checked_write(source.checked,&packet,NULL)==XR_XIR_OK);
     } else {
-        CHECK(status==XR_XIR_UNSUPPORTED && !source.checked && !source.snapshot);
-        CHECK(strstr(diagnostic.message,"a class of a compiled library needs an explicit constructor to be extended"));
+        CHECK(status==XR_XIR_BAD_TYPE && !source.checked && !source.snapshot);
+        CHECK(strstr(diagnostic.message,"E0350: the library does not open class 'Base' for inheritance"));
     }
     xr_xir_compile_source_result_free(&source);
-    if(staged)derived_receipt(compile,&packet);
+    if(open_parent)derived_receipt(compile,&packet);
 }
 static void derived_failures(void) {
     XrCompileResources *resources=NULL;
@@ -112,12 +112,14 @@ static void derived_failures(void) {
     for(size_t point=0;point<probe.allocations;++point)(void)derived_attempt(&compile,point,0,false);
     for(size_t n=1;n<=32;++n)(void)derived_attempt(&compile,SIZE_MAX,n*probe.polls/32,false);
     (void)derived_attempt(&compile,SIZE_MAX,0,true);
-    derived_library(&compile,"export class Base{n:i64\ninit(){this.n=41}}\n",true);
+    derived_library(&compile,"export open class Base{n:i64\ninit(){this.n=41}}\n",true);
     derived_library(&compile,"fn keep<T>(value:move T)->T{return value}\n"
-        "export class Base{n:i64\ninit(){this.n=keep<i64>(41)}}\n",true);
+        "export open class Base{n:i64\ninit(){this.n=keep<i64>(41)}}\n",true);
     derived_library(&compile,"fn note(value:i64)->i64{return value}\n"
-        "export class Base{n:i64\ninit(){const step=fn()->i64{return 40}\ndefer{note(1)}\nthis.n=step()\nthis.n+=1}}\n",true);
+        "export open class Base{n:i64\ninit(){const step=fn()->i64{return 40}\ndefer{note(1)}\nthis.n=step()\nthis.n+=1}}\n",true);
+    derived_library(&compile,"export open class Base{n:i64=41}\n",true);
     derived_library(&compile,"export class Base{n:i64=41}\n",false);
+    derived_library(&compile,"export class Base{n:i64\ninit(){this.n=41}}\n",false);
     xr_compile_resources_release(resources);
     CHECK(!physical_live&&!physical_bytes);
     printf("Implicit derived constructors: %zu allocation failures, 32 cancellations, retry PASS\n",probe.allocations);

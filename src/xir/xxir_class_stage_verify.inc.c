@@ -334,6 +334,13 @@ XR_FUNC XrXirStatus xir_compile_class_stage_verify(const XrXirCompileContext *co
         status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
         if(class_stage_parent(table,n)) {
             status=class_stage_derived(context,module,index,n,control);if(status!=XR_XIR_OK)return status;
+        } else if (module->linkage_kind == XR_XIR_LIBRARY && class_declared_open(table, n)) {
+            /* No child needs to be present yet. Require the helper here,
+             * then verify its constructor pair with all other helpers below. */
+            if (!index->field_helpers) return XR_XIR_BAD_STRUCTURE;
+            uint32_t helper = 0;
+            status = class_stage_find(module, index->field_helpers, n, &helper);
+            if (status != XR_XIR_OK) return status;
         }
     }
     const XrXirDeclarations *d=module->declarations;

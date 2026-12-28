@@ -185,12 +185,13 @@ static bool source_class_parent_stage(SourceContext *ctx,SourceNode *node,uint32
     if(!stage || stage>ctx->function_count || ctx->bodies[stage-1].checked_library!=body->checked_library ||
         ctx->identities[stage-1].nominal_owner!=parent ||
         ctx->identities[stage-1].module!=ctx->identities[*constructor].module ||
-        ctx->identities[stage-1].method_kind!=XR_XIR_CONSTRUCTOR_FIELDS)
-        /* Errors are the only thing that keeps a source constructor from having
-         * a stage here. A library emits none for an implicit constructor. */
-        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,ctx->functions[*constructor].error_type!=XR_XIR_NEVER?
-            "a constructor that declares errors cannot be inherited yet":
-            "a class of a compiled library needs an explicit constructor to be extended");
+        ctx->identities[stage-1].method_kind!=XR_XIR_CONSTRUCTOR_FIELDS) {
+        if (ctx->functions[*constructor].error_type != XR_XIR_NEVER)
+            return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "a constructor that declares errors cannot be inherited yet");
+        /* Every admitted open library class supplies a stage, including
+         * classes that rely on an implicit initializer. */
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "the base class has no matching field initializer");
+    }
     *helper=stage-1;
     return true;
 }
