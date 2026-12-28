@@ -3460,6 +3460,7 @@ int main(void) {
     error_union_widening();
     synchronous_calls_are_proved_transitively();
     invoke_checks_declared_suspension();
+    indirect_checks_declared_suspension();
     cleanup_copies_use_live_owners();
     cancelled_wait_runs_its_cleanup(false);
     cancelled_wait_runs_its_cleanup(true);

@@ -24,6 +24,19 @@ static bool lir_suspend_point(const XrLirModule *m, const XrLirFunctionData *f,
     return xr_lir_internal_suspends(op);
 }
 
+/* A function reference, even after weakening, still names its target.
+ * Unknown values and conditional calls keep the proof from Closed. */
+static bool lir_calls_suspending_target(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirInstructionView *op) {
+    uint32_t target;
+    if (op->op == XR_LIR_CALL || op->op == XR_LIR_INVOKE) target = op->callee;
+    else if ((op->op == XR_LIR_CALL_INDIRECT || op->op == XR_LIR_INVOKE_INDIRECT) && op->operand_count)
+        target = lir_scoped_target(f, op);
+    else return false;
+    return target && target <= m->function_count && m->functions[target - 1].may_suspend &&
+        !m->functions[target - 1].suspend_conditional;
+}
+
 static XrLirStatus lir_fail_facts(const XrLirModule *m, XrLirDiagnostic *d) {
     for (uint32_t id = 1; id <= m->function_count; ++id) {
         const XrLirFunctionData *f = &m->functions[id - 1];
@@ -58,13 +71,7 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, XrLirDiagnostic *d) {
                     xr_lir_callable_type_view(m, op->type, &signature) == XR_LIR_OK &&
                     (signature.flags & XR_LIR_CALLABLE_NO_SUSPEND))
                     message = "suspending target has a synchronous function type";
-                /* A synchronous caller can specialize a conditional suspension
-                 * away by passing a synchronous callback. Closed already proved
-                 * this for the caller, even if the callee's ABI is more general. */
-                else if ((op->op == XR_LIR_CALL || op->op == XR_LIR_INVOKE) &&
-                    op->callee && op->callee <= m->function_count &&
-                    m->functions[op->callee - 1].may_suspend && !m->functions[op->callee - 1].suspend_conditional &&
-                    !f->may_suspend)
+                else if (!f->may_suspend && lir_calls_suspending_target(m, f, op))
                     message = "synchronous function calls a suspending target";
                 if (message) return xr_lir_internal_error(d, message, id, b + 1, i + 1, &op->source);
             }
