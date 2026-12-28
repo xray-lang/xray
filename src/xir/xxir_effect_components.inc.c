@@ -41,18 +41,26 @@ static XrXirStatus effect_check_module_functions(EffectCheckBuild *build) {
     return XR_XIR_OK;
 }
 
-/* Schedule the final target of each linked call once. Repeated calls
- * retain distinct argument lists, locations and diagnostic witnesses. */
-static XrXirStatus effect_check_schedule_calls(EffectCheckBuild *build) {
+/* Linking fixes the call lists before the first close. Visit one output at
+ * a time so each provider's newest consumer remembers every repeated use
+ * in that list. Keep all sites in source order for arguments and witnesses.
+ * If interrupted, resuming the same output also finds its partial edges. */
+static XrXirStatus effect_check_schedule_calls(EffectCheckBuild *build, uint32_t output) {
     EffectCheckedRoots *roots = build->roots;
-    for (; roots->scheduled_calls < roots->calls; ++roots->scheduled_calls) {
+    uint32_t count = 0;
+    for (uint32_t c = roots->node[output].calls; c != UINT32_MAX; c = roots->call[c].next) {
         if (!effect_check_poll(build)) return build->status;
-        const EffectCheckCall *call = &roots->call[roots->scheduled_calls];
-        if (call->target >= roots->nodes || call->output >= roots->nodes) return XR_XIR_BAD_STRUCTURE;
+        if (c >= roots->calls) return XR_XIR_BAD_STRUCTURE;
+        const EffectCheckCall *call = &roots->call[c];
+        if (call->target >= roots->nodes || call->output != output || call->next <= c) return XR_XIR_BAD_STRUCTURE;
+        ++count;
         uint32_t last = roots->node[call->target].consumers;
-        if (last != UINT32_MAX && roots->dependency[last].target == call->output) continue;
-        if (!effect_check_dependency(build, call->target, call->output)) return build->status;
+        if (last != UINT32_MAX && roots->dependency[last].target == output) continue;
+        if (!effect_check_dependency(build, call->target, output)) return build->status;
     }
+    XR_DCHECK(count <= roots->calls - roots->scheduled_calls, "A call belongs to exactly one output");
+    roots->scheduled_outputs = output + 1;
+    roots->scheduled_calls += count;
     return XR_XIR_OK;
 }
 
@@ -191,9 +199,9 @@ static XrXirStatus effect_check_module_close(EffectCheckBuild *build, EffectChec
     return XR_XIR_OK;
 }
 
-/* Relocation can replace all node ranges. Every equation must still have
- * exactly one owner before a module can publish its result. */
-static XrXirStatus effect_check_reset_components(EffectCheckBuild *build) {
+/* Relocation can replace all node ranges. It remaps existing edges too,
+ * so the output cursor is relevant only while first scheduling calls. */
+static XrXirStatus effect_check_prepare_components(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
     uint32_t next = 0;
     for (uint32_t f = 0; f < roots->functions; ++f) {
@@ -204,20 +212,22 @@ static XrXirStatus effect_check_reset_components(EffectCheckBuild *build) {
             if (!effect_check_poll(build)) return build->status;
             EffectCheckNode *node = &roots->node[next];
             if (node->function != f) return XR_XIR_BAD_STRUCTURE;
+            if (roots->scheduled_calls < roots->calls && next >= roots->scheduled_outputs && node->calls != UINT32_MAX) {
+                XrXirStatus status = effect_check_schedule_calls(build, next);
+                if (status != XR_XIR_OK) return status;
+            }
             node->component = UINT32_MAX;
             node->queued = false;
             node->package_dispatch = node->package_dispatch_seed;
         }
     }
-    return next == roots->nodes ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
+    return next == roots->nodes && roots->scheduled_calls == roots->calls ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
 }
 
 static XrXirStatus effect_check_close(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
-    build->status = effect_check_reset_components(build);
-    if (build->status != XR_XIR_OK) return build->status;
     if (!effect_callback_loans_schedule(build)) return build->status;
-    build->status = effect_check_schedule_calls(build);
+    build->status = effect_check_prepare_components(build);
     if (build->status != XR_XIR_OK) return build->status;
     build->status = effect_check_module_functions(build);
     if (build->status != XR_XIR_OK) return build->status;

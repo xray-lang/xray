@@ -120,6 +120,115 @@ static XrXirStatus module_search_close(const XrXirCompileContext *memory, Effect
     return status;
 }
 
+static bool module_cancel_on_call(const void *opaque) {
+    const EffectCheckedRoots *roots = opaque;
+    return module_dependency_count(roots, roots->function[1].root, roots->function[0].root) != 0;
+}
+
+/* Cancel after one complete output and part of a second one. Retrying
+ * must reuse both dependencies and reach the final provider. */
+static void module_resume_call_sites(XrXirModule module) {
+    enum { SITES = 160 };
+    XrXirInstruction entry[SITES] = {0};
+    for (unsigned i = 0; i < SITES - 2; ++i)
+        entry[i] = (XrXirInstruction){.op=XR_XIR_CALL, .immediate=1};
+    entry[1] = (XrXirInstruction){.op=XR_XIR_FUNCTION_REF, .type=XR_XIR_CONSTRUCTED_TYPE_BASE, .immediate=1};
+    entry[SITES - 2] = (XrXirInstruction){.op=XR_XIR_CALL, .immediate=2};
+    entry[SITES - 1].op = XR_XIR_RETURN;
+    XrXirFunction functions[] = {module.functions[0], module.functions[1], module.functions[2]};
+    functions[0].instructions = entry;
+    functions[0].instruction_count = SITES;
+    XrXirBlock blocks[3] = {0};
+    for (unsigned f = 0; f < 3; ++f) {
+        blocks[f].count = functions[f].instruction_count;
+        functions[f].blocks = &blocks[f];
+        functions[f].block_count = 1;
+    }
+    module.functions = functions;
+    EffectCheckedRoots *roots = NULL;
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL},
+        NULL, NULL, &roots, false, NULL) == XR_XIR_OK);
+    uint32_t caller = roots->function[0].root, value = roots->function[0].first + 1;
+    uint32_t provider = roots->function[1].root, other = roots->function[2].root;
+    XrCompileRequestControl control = {0};
+    XrCompileRequestOptions options = {module_cancel_on_call, roots, XR_COMPILE_DEADLINE_NONE, 0};
+    CHECK(xr_compile_request_control_init(&options, &control) == XR_COMPILE_RESOURCE_OK);
+    EffectCheckBuild build = {.memory=&effect_context, .roots=roots, .control=&control};
+    CHECK(effect_check_close(&build) == XR_XIR_CANCELLED);
+    CHECK(module_dependency_count(roots, provider, value) == 1);
+    CHECK(module_dependency_count(roots, provider, caller) == 1);
+    CHECK(module_dependency_count(roots, other, caller) == 0);
+    build = (EffectCheckBuild){.memory=&effect_context, .roots=roots};
+    CHECK(effect_check_close(&build) == XR_XIR_OK);
+    CHECK(module_dependency_count(roots, provider, value) == 1);
+    CHECK(module_dependency_count(roots, provider, caller) == 1);
+    CHECK(module_dependency_count(roots, other, caller) == 1);
+    effect_checked_roots_free(roots);
+}
+
+/* Taking a function value creates a second consumer of the same summary.
+ * A call to another function also separates the two uses in the entry row. */
+static void module_interleaved_call_sites(void) {
+    EffectMark baseline = effect_mark();
+    uint32_t dependency = 1;
+    XrXirSourceModule modules[] = {
+        {.name="entry", .name_length=5, .dependencies=&dependency, .dependency_count=1, .initializer=0},
+        {.name="leaf", .name_length=4, .initializer=2},
+    };
+    XrXirFunctionIdentity owners[] = {{.module=0}, {.module=1}, {.module=1}};
+    XrXirDeclarations declarations = {.modules=modules, .module_count=2, .functions=owners};
+    XrXirTypeNode callable = {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_UNIT, .element=XR_XIR_NEVER,
+        .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED};
+    XrXirTypes types = {.nodes=&callable, .count=1};
+    XrXirInstruction entry[] = {
+        {.op=XR_XIR_CALL, .immediate=1},
+        {.op=XR_XIR_FUNCTION_REF, .type=XR_XIR_CONSTRUCTED_TYPE_BASE, .immediate=1},
+        {.op=XR_XIR_CALL, .immediate=2},
+        {.op=XR_XIR_CALL, .immediate=1},
+        {.op=XR_XIR_RETURN},
+    };
+    XrXirInstruction leaf[] = {{.op=XR_XIR_TASK_YIELD}, {.op=XR_XIR_RETURN}};
+    XrXirFunction functions[] = {
+        {.name="f", .name_length=1, .instructions=entry, .instruction_count=5, .error_type=XR_XIR_NEVER},
+        {.name="g", .name_length=1, .instructions=leaf, .instruction_count=2, .error_type=XR_XIR_NEVER},
+        {.name="h", .name_length=1, .instructions=&leaf[1], .instruction_count=1, .error_type=XR_XIR_NEVER},
+    };
+    XrXirModule module = {.stage=XR_XIR_CHECKED, .functions=functions, .function_count=3, .types=&types,
+        .declarations=&declarations, .linkage_kind=XR_XIR_PROGRAM};
+    EffectCheckedRoots *roots = NULL;
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL},
+        NULL, NULL, &roots, true, NULL) == XR_XIR_OK);
+    uint32_t caller = roots->function[0].root, value = roots->function[0].first + 1;
+    uint32_t provider = roots->function[1].root, other = roots->function[2].root;
+    uint32_t site = roots->node[value].calls;
+    CHECK(site < roots->calls && roots->call[site].instruction == 1 && roots->call[site].target == provider);
+    uint32_t positions[] = {0, 2, 3};
+    site = roots->node[caller].calls;
+    for (size_t i = 0; i < sizeof(positions) / sizeof(*positions); ++i) {
+        CHECK(site < roots->calls && roots->call[site].instruction == positions[i]);
+        CHECK(roots->call[site].target == (i == 1 ? other : provider));
+        site = roots->call[site].next;
+    }
+    CHECK(site == UINT32_MAX);
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        if (pass) {
+            effect_refinement_reset(roots);
+            CHECK(module_search_close(&effect_context, roots, NULL) == XR_XIR_OK);
+        }
+        CHECK(module_dependency_count(roots, provider, value) == 1);
+        CHECK(module_dependency_count(roots, other, caller) == 1);
+        CHECK(module_dependency_count(roots, provider, caller) == 1);
+        EffectControlSummary *summary = NULL;
+        CHECK(effect_checked_control_project(&effect_context, roots, &summary) == XR_XIR_OK);
+        CHECK(summary->facts[0].suspend == XR_XIR_EFFECT_MAY && summary->causes[0].instruction == 0);
+        CHECK(summary->causes[0].distance == 1 && summary->causes[0].callee == 1);
+        xir_effect_control_free(summary);
+    }
+    effect_checked_roots_free(roots);
+    module_resume_call_sites(module);
+    effect_mark_check(baseline);
+}
+
 /* The last module is the first one solved. A reverse argument added later
  * can put the whole chain on the live stack at once. */
 static void module_search_growth(const XrXirCompileContext *memory, EffectCheckedRoots *roots) {

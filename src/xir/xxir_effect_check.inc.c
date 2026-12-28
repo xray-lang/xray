@@ -192,7 +192,8 @@ typedef struct EffectCheckCause {
 
 typedef struct EffectCheckedRoots {
     XrCompileResources *resources;
-    uint32_t functions, nodes, dependencies, aliases, calls, scheduled_calls, arguments;
+    uint32_t functions, nodes, dependencies, aliases, calls, arguments;
+    uint32_t scheduled_outputs, scheduled_calls;
     uint32_t dependency_capacity, alias_capacity, call_capacity, argument_capacity;
     uint32_t modules, pending_count, pending_capacity;
     uint32_t type_arguments, type_argument_capacity;
