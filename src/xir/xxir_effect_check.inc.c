@@ -1055,31 +1055,7 @@ static bool effect_check_call(EffectCheckBuild *build, uint32_t output,
     return effect_check_call_record(build, output, call);
 }
 
-static XrXirStatus effect_check_local(EffectCheckBuild *build, uint32_t function,
-    uint32_t instruction, const XrXirInstruction *operation) {
-    if (operation->op == XR_XIR_CALL_INDIRECT || operation->op == XR_XIR_INVOKE_INDIRECT ||
-        xr_xir_op_is_requirement(operation->op)) return XR_XIR_OK;
-    XirMetadataDomain domain = xir_metadata_domain_from_module(build->module);
-    EffectRootSeedRecord input = {&domain, operation, function, instruction, XR_XIR_UNIT};
-    XrXirRootEffects facts = {0};
-    XrXirRootEffectWitness root = {0}, unknown = {0}, pinned = {0};
-    XrXirStatus status;
-    for (;;) {
-        status = effect_root_seed_output(&input, &facts, &root, &unknown, &pinned, build->memory, &build->scratch);
-        if (status != XR_XIR_BUDGET || !build->scratch.required) break;
-        status = xir_read_scratch_grow(build->memory, &build->scratch);
-        if (status != XR_XIR_OK) break;
-        status = xir_read_scratch_begin(build->memory, &build->scratch);
-        if (status != XR_XIR_OK) break;
-    }
-    if (status == XR_XIR_OK) {
-        uint32_t node = build->roots->function[function].root;
-        if (facts.requires_root) effect_check_seed(build->roots, node, EFFECT_ROOT_REQUIRED, root);
-        if (facts.unresolved) effect_check_seed(build->roots, node, EFFECT_ROOT_UNRESOLVED, unknown);
-        if (facts.requires_pinned) effect_check_seed(build->roots, node, EFFECT_ROOT_PINNED, pinned);
-    }
-    return status;
-}
+#include "xxir_effects_root.inc.c"
 
 static bool effect_check_copy(EffectCheckBuild *build, uint32_t function,
     uint32_t target, uint32_t source) {

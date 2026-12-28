@@ -604,6 +604,10 @@ static void record_lower_failures(void) {
 }
 int main(void) {
     module_order_failures();
+    all_workspace_failures("fn one(a:string,b:string,n:i64)->string{\n"
+        "    if(n==0){return a}\n    return two(b,a,n-1)\n}\n"
+        "fn two(a:string,b:string,n:i64)->string{return one(b,a,n)}\n"
+        "print(one(\"left\",\"right\",2))\n");
     malformed_checked_inputs();
     check_projections("fn inc(n:i64)->i64{return n+1}\nprint(inc(41))\n", 0);
     check_projections("fn id(s:string)->string{return s}\nprint(id(\"ok\"))\n", 1);

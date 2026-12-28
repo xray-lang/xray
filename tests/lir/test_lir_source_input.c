@@ -1217,6 +1217,13 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "enum Failure { Bad }\nexport fn tail(part:Slice<i64>) throws(Failure)->Slice<i64>{return part}\n",
         "export fn consume(input:move fn()->i64)->i64{return input()}\n",
         "export fn consume(input:ref fn()->i64)->i64{return input()}\n",
+        "export fn probe(input:move Ptr<u8>)->bool{return true}\n",
+        "export fn probe(input:ref Ptr<u8>)->bool{return true}\n",
+        "export fn probe(input:Ptr<u8>?)->bool{return true}\n",
+        "export fn probe(input:fn(Ptr<u8>)->bool)->bool{return true}\n",
+        "export fn probe(input:fn()->Ptr<u8>)->bool{return true}\n",
+        "export fn probe(input:Ptr<u8>)->Ptr<u8>{return input}\n",
+        "export fn probe(input:MutPtr<u8>)->MutPtr<u8>{return input}\n",
         "export fn apply(input:fn(ref fn()->i64)->bool)->bool{return true}\n",
         "export fn apply(input:fn(Slice<i64>)->Slice<i64>)->bool{return true}\n",
         "export fn apply(input:fn(Slice<i64>)->Slice<i64>?)->bool{return true}\n",
@@ -1389,6 +1396,7 @@ static void module_callback_inputs(const XrXirSourceRequest *request, XrModuleOv
 static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleOverlayInput leaf,
     const char *const *order) {
     enum { PROBE_NEVER, PROBE_FUNCTION, PROBE_CALLBACK, PROBE_ITERATOR, PROBE_REST, PROBE_LABEL, PROBE_ARRAY,
+        POINTER_READ, POINTER_WRITE, POINTER_UNSAFE, POINTER_WRITE_FIRST, POINTER_WRITE_SECOND,
         SLICE_ONLY, SLICE_FIRST, SLICE_SECOND, SLICE_BYTES, SLICE_THROWING };
     const struct { int signature; const char *source; } probes[] = {
         /* Moving the error to a callback or iterator changes the interface even if the body never throws. */
@@ -1408,6 +1416,15 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
         {PROBE_REST, "export fn probe(head:i64,...items:i64)->i64{return head}"},
         {PROBE_LABEL, "export fn probe(first:i64,...tail:i64)->i64{return first}"},
         {PROBE_ARRAY, "export fn probe(head:i64,tail:Array<i64>)->i64{return head}"},
+        /* The byte pointer's access and the exported function's unsafe promise are independent. */
+        {POINTER_READ, "export fn probe(input:Ptr<u8>)->bool{return true}"},
+        {POINTER_READ, "fn local(input:MutPtr<u8>)->bool{return true}\n"
+            "export fn probe(input:Ptr<u8>)->bool{return false}"},
+        {POINTER_WRITE, "export fn probe(input:MutPtr<u8>)->bool{return true}"},
+        {POINTER_WRITE, "export fn probe(input:MutPtr<u8>)->bool{unsafe{input[0]=1}\nreturn true}"},
+        {POINTER_UNSAFE, "export unsafe fn probe(input:Ptr<u8>)->bool{return true}"},
+        {POINTER_WRITE_FIRST, "export unsafe fn probe(a:MutPtr<u8>,b:Ptr<u8>){unsafe{a[0]=b[0]}}"},
+        {POINTER_WRITE_SECOND, "export unsafe fn probe(a:Ptr<u8>,b:MutPtr<u8>){unsafe{b[0]=a[0]}}"},
         /* Bounds and private helpers can vary with the same lending parameter. */
         {SLICE_ONLY, "export fn tail(part:Slice<i64>)->Slice<i64>{return part}"},
         {SLICE_ONLY, "export fn tail(part:Slice<i64>)->Slice<i64>{return part[1:]}"},
@@ -1448,6 +1465,38 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
             CHECK(!memcmp(&seen[i][2].surface, &seen[j][2].surface, sizeof(XrFingerprint)));
             CHECK(!memcmp(&seen[i][0], &seen[j][0], sizeof(XirModuleInputs)));
         }
+    }
+}
+
+/* A checked importer must still respect pointer access and unsafe calls.
+ * A rejected edit preserves the last published inputs. */
+static void module_pointer_inputs(const XrXirSourceRequest *request, const char *leaf, const char *main_id) {
+    const char client[] = "import {probe} from \"./leaf\"\nfn read(input:Ptr<u8>)->bool{return probe(input)}\n";
+    const char provider[] = "export fn probe(input:Ptr<u8>)->bool{return true}\n";
+    const struct { const char *source; int line; const char *message; } rejected[] = {
+        {"export fn probe(input:MutPtr<u8>)->bool{return true}\n", 2,
+            "E0352: this value has another type than this place needs: `Ptr<u8>` instead of `MutPtr<u8>`"},
+        {"export unsafe fn probe(input:Ptr<u8>)->bool{return true}\n", 2,
+            "call to unsafe function 'probe' requires an unsafe block"},
+        {"export fn probe(input:Ptr<u8>)->bool{unsafe{input[0]=1}\nreturn true}\n", 1,
+            "readonly pointer cannot write memory"},
+        {"export fn probe(input:Ptr<u8>)->bool{return input[0]==1}\n", 1,
+            "raw pointer access requires unsafe"},
+    };
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, provider, sizeof(provider) - 1},
+        {*request->authority, "main.xr", request->entry_path, client, sizeof(client) - 1},
+    };
+    XirModuleInputs original;
+    XIR_OK(one_module_input(request, edits, 2, main_id, &original, NULL));
+    for (size_t i = 0; i < sizeof(rejected) / sizeof(*rejected); ++i) {
+        edits[0].text = rejected[i].source;
+        edits[0].length = strlen(rejected[i].source);
+        XirModuleInputs unchanged = original;
+        XrXirSourceDiagnostic diagnostic = {0};
+        CHECK(one_module_input(request, edits, 2, main_id, &unchanged, &diagnostic) == XR_XIR_BAD_TYPE);
+        CHECK(diagnostic.line == rejected[i].line && !strcmp(diagnostic.message, rejected[i].message));
+        CHECK(!memcmp(&original, &unchanged, sizeof(original)));
     }
 }
 
@@ -1609,6 +1658,7 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     module_input_cancellation(request, order, expected, NULL);
     module_parameter_revisions(request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0}, order);
     module_signature_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0}, order);
+    module_pointer_inputs(&request, leaf, main_id);
     module_rest_labels(&request, leaf, main_id);
     char *adapter_path = NULL;
     CHECK(xr_path_join_owned(&policy, root, "adapter.xr", &adapter_path) == XR_OS_IO_OK);

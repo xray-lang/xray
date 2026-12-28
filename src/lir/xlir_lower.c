@@ -189,6 +189,7 @@ typedef struct Lower {
     uint8_t *iterator_waits; /* By constructed type: whether a generator behind it can wait. */
     bool generator_cleanups; /* The end of some generator runs code of the program. */
     uint8_t **consumed;
+    uint8_t *formal_states; /* Packed rows for the direct entries that can have a twin. */
     XrLirFunction *nullable_equal; /* Indexed by the checked nullable type's constructed ordinal. */
     XrLirFunction library_call;
     XrLirFunction overflow_check;
@@ -1235,7 +1236,30 @@ static bool lower_known(const XrXirInstruction *instruction) {
 
 #include "xlir_lower_class_calls.inc.c"
 
-typedef struct LowerStorageCall { uint32_t caller; size_t next; } LowerStorageCall;
+typedef struct LowerCallUse { size_t caller, next; } LowerCallUse;
+
+/* Follow a physical calling convention back to each caller that needs it.
+ * A node stands for a function (module state) or a formal (owner transfer).
+ * Both decisions are local to this lowering of the closed program. */
+static bool lower_require_callers(Lower *c, size_t count, const size_t *heads, const LowerCallUse *calls,
+    uint8_t *states, uint8_t required) {
+    if (!calls) return true;
+    size_t *queue = lower_alloc(c, count, sizeof(*queue));
+    if (!queue) return false;
+    size_t queued = 0;
+    for (size_t i = 0; i < count; ++i)
+        if (states[i] == required) queue[queued++] = i;
+    for (size_t cursor = 0; cursor < queued; ++cursor)
+        for (size_t edge = heads[queue[cursor]]; edge != SIZE_MAX; edge = calls[edge].next) {
+            size_t caller = calls[edge].caller;
+            if (states[caller] == required) continue;
+            XR_DCHECK(queued < count, "each caller receives its convention once");
+            states[caller] = required;
+            queue[queued++] = caller;
+        }
+    xr_free(queue);
+    return true;
+}
 
 /* The leading formals that a function value supplies: the captures of a
  * closure, or the receiver of a method. */
@@ -1283,11 +1307,10 @@ static bool lower_storage_target(const Lower *c, uint32_t caller, uint32_t instr
 static bool lower_storage_closures(Lower *c) {
     uint32_t count = c->source->function_count;
     size_t *heads = lower_alloc(c, count, sizeof(*heads));
-    uint32_t *queue = lower_alloc(c, count, sizeof(*queue));
-    LowerStorageCall *calls = NULL;
-    size_t edges = 0, queued = 0;
+    LowerCallUse *calls = NULL;
+    size_t edges = 0;
     c->state_required = lower_alloc(c, count, 1);
-    bool good = heads && queue && c->state_required;
+    bool good = heads && c->state_required;
     if (!good) goto done;
     for (uint32_t f = 0; f < count; ++f) {
         heads[f] = SIZE_MAX;
@@ -1317,33 +1340,24 @@ static bool lower_storage_closures(Lower *c) {
     size_t at = 0;
     for (uint32_t f = 0; f < count; ++f) {
         const XrXirFunction *body = &c->source->functions[f];
-        if (c->state_required[f]) queue[queued++] = f;
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
             uint32_t target;
             if (!lower_storage_target(c,f,i,&target)) continue;
             XR_DCHECK(at < edges, "the immutable call graph retains its counted edges");
-            calls[at] = (LowerStorageCall){f, heads[target]};
+            calls[at] = (LowerCallUse){f, heads[target]};
             heads[target] = at++;
             const LowerClassCall *method = lower_class_call(c, f, i);
             for (uint32_t j = 0; method && j < method->override_count; ++j) {
                 target = method->overrides[j];
-                calls[at] = (LowerStorageCall){f, heads[target]};
+                calls[at] = (LowerCallUse){f, heads[target]};
                 heads[target] = at++;
             }
         }
     }
-    XR_DCHECK(at == edges && queued <= count, "each initial state user is queued once");
-    for (size_t cursor = 0; cursor < queued; ++cursor)
-        for (size_t edge = heads[queue[cursor]]; edge != SIZE_MAX; edge = calls[edge].next) {
-            uint32_t caller = calls[edge].caller;
-            if (c->state_required[caller]) continue;
-            XR_DCHECK(queued < count, "each function receives its capability once");
-            c->state_required[caller] = 1;
-            queue[queued++] = caller;
-        }
+    XR_DCHECK(at == edges, "the call graph includes every reference and override");
+    good = lower_require_callers(c, count, heads, calls, c->state_required, 1);
 done:
     xr_free(calls);
-    xr_free(queue);
     xr_free(heads);
     return good;
 }
@@ -6506,10 +6520,8 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     xr_free(c.functions);
     xr_free(c.bodies);
     xr_free(c.nullable_equal);
-    if (c.consumed) {
-        for (uint32_t f = 0; f < source->function_count; ++f) xr_free(c.consumed[f]);
-        xr_free(c.consumed);
-    }
+    xr_free(c.formal_states);
+    xr_free(c.consumed);
     xr_free(c.consuming);
     xr_free(c.adopting);
     xr_free(c.closure_types);

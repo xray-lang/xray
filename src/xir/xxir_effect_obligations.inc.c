@@ -43,8 +43,7 @@ static XrXirStatus declaration_function_suspend_verify(XirEffectInput input,
     const XrXirModule *module = input.module;
     const XrXirFunctionIdentity *functions = module->declarations->functions;
     if (!(functions[f].promises & XR_XIR_FUNCTION_NO_SUSPEND)) return XR_XIR_OK;
-    XrXirEffect task=XR_XIR_EFFECT_UNKNOWN;
-    XrXirEffectFacts fact_read=xir_effects_declaration_read(remaining,facts,f,&task);
+    XrXirEffectFacts fact_read=xir_effects_declaration_read(remaining,facts,f,NULL);
     if (fact_read.status!=XR_XIR_OK) return fact_read.status;
     XrXirStatus status = XR_XIR_OK;
     if (fact_read.control.suspend != XR_XIR_EFFECT_NONE) {

@@ -68,8 +68,9 @@ static void ee_golden(const XrXirEffects *effects,EdgeCase mode) {
     CHECK(facts && effects->count==3);
     CHECK(facts->functions[0].throws==XR_XIR_EFFECT_NONE && facts->functions[1].throws==XR_XIR_EFFECT_MAY);
     CHECK(facts->functions[2].throws==(mode==EE_TEMPORARY?XR_XIR_EFFECT_NONE:XR_XIR_EFFECT_MAY));
-    CHECK(facts->functions[1].suspend==XR_XIR_EFFECT_NONE && facts->root[0].requires_root &&
-        !facts->root[0].unresolved && effect_outcomes_empty(&effects->outcomes_work));
+    XrXirEffectFacts entry=xr_xir_effects_read(effects,0);
+    CHECK(facts->functions[1].suspend==XR_XIR_EFFECT_NONE && entry.status==XR_XIR_OK &&
+        entry.root.requires_root && !entry.root.unresolved && effect_outcomes_empty(&effects->outcomes_work));
 }
 static XrXirStatus ee_whole(const XrXirCompileContext *c, EdgeCase mode, bool snapshot) {
     EdgeFixture f;ee_fixture(&f,mode,snapshot);XrXirDiagnostic d={0};XrXirEffects *e=NULL;

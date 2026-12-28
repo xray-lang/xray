@@ -4,43 +4,13 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_effects_root.inc.c - Independent root facts on the shared execution graph
+ * xxir_effects_root.inc.c - Local root authority and detached cause traces
  *
  * KEY CONCEPT:
- *   State authority and missing execution proof never erase one another.
- *   Shortest owned causes do not borrow artifacts or depend on edge insertion.
+ *   An instruction may require root authority by itself. A call inherits
+ *   the authority of its selected targets through the shared equations.
  */
 #include "xxir_metadata_domain_internal.h"
-
-static bool effect_root_cause_before(const XrXirRootEffectWitness *a, const XrXirRootEffectWitness *b) {
-    if (a->instruction != b->instruction) return a->instruction < b->instruction;
-    if (a->callee != b->callee) return a->callee < b->callee;
-    if (a->cause != b->cause) return a->cause < b->cause;
-    return a->slot < b->slot;
-}
-static void effect_root_terminal(XrXirRootEffectWitness *witness,
-    XrXirRootEffectCause cause, uint32_t instruction, uint32_t slot) {
-    XrXirRootEffectWitness candidate = {cause,instruction,UINT32_MAX,slot,0};
-    if (!witness->cause || effect_root_cause_before(&candidate,witness)) *witness = candidate;
-}
-static XrXirStatus effect_root_slot(const EffectRootSeedRecord *request,XrXirRootEffects *facts,
-    XrXirRootEffectWitness *required,
-    const XrXirCompileContext *work,XirReadScratch *memory) {
-    const XrXirInstruction *op=request->instruction;
-    const XrXirSlot *slot=&request->domain->declarations->slots[op->immediate];
-    XrXirRootEffectCause cause=XR_XIR_ROOT_CAUSE_MUTABLE_SLOT;
-    if (!slot->mutable) {
-        XirMetadataProofContext proof={request->domain,{XR_XIR_CONTEXT_FUNCTION,request->function,0}};
-        if(!memory) return XR_XIR_BAD_STRUCTURE;
-        XrXirStatus status=xir_metadata_type_markers_read(work,&proof,slot->type,XR_XIR_CONSTRAINT_SENDABLE,memory);
-        if (status==XR_XIR_OK) return XR_XIR_OK;
-        if (status!=XR_XIR_BAD_TYPE) return status;
-        cause=XR_XIR_ROOT_CAUSE_NON_SENDABLE_CONST;
-    }
-    (*facts).requires_root=true;
-    effect_root_terminal(required,cause,request->ordinal,(uint32_t)op->immediate);
-    return XR_XIR_OK;
-}
 
 struct XrXirRootCauseTrace {
     XrXirRootEffects facts;
@@ -69,43 +39,24 @@ XR_FUNC XrXirStatus xr_xir_compile_root_cause_trace_copy(const XrXirCompileConte
     const XrXirEffects *effects,uint32_t function,XrXirRootCauseTrace **output) {
     return effect_checked_trace_copy(context,effects,function,output);
 }
-static XrXirStatus effect_root_callable(const EffectRootSeedRecord *request,XrXirRootEffects *facts,
-    XrXirRootEffectWitness *required,XrXirRootEffectWitness *unresolved,XrXirRootEffectWitness *pinned) {
 
-    const XirMetadataDomain *module=request->domain;
-    uint32_t i=request->ordinal;
-    const XrXirInstruction *op=request->instruction;
-    const XrXirTypeNode *signature = NULL;
-    XrXirRootEffectCause cause = XR_XIR_ROOT_CAUSE_INDIRECT;
-    if (xr_xir_op_is_requirement(op->op)) {
-        const XrXirInterfaceTable *table = module->types ? module->types->interfaces : NULL;
-        if (!table || xr_xir_required_interface(op) >= table->count ||
-            xr_xir_required_member(op) >= table->declarations[xr_xir_required_interface(op)].method_count) return XR_XIR_BAD_STRUCTURE;
-        signature = xr_xir_callable_signature(module->types,
-            table->declarations[xr_xir_required_interface(op)].methods[xr_xir_required_member(op)].signature);
-        cause = XR_XIR_ROOT_CAUSE_REQUIREMENT;
-    } else {
-        signature = xr_xir_callable_signature(module->types,
-            request->callable_type);
+/* A sendable constant can be read outside the root execution. Grow the
+ * proof workspace only when the type requires a larger traversal. */
+static XrXirStatus effect_slot_sendable(EffectCheckBuild *build, uint32_t function, XrXirType type) {
+    XirMetadataDomain domain = xir_metadata_domain_from_module(build->module);
+    XirMetadataProofContext proof = {&domain, {XR_XIR_CONTEXT_FUNCTION, function, 0}};
+    for (;;) {
+        XrXirStatus status = xir_metadata_type_markers_read(build->memory, &proof, type,
+            XR_XIR_CONSTRAINT_SENDABLE, &build->scratch);
+        if (status != XR_XIR_BUDGET || !build->scratch.required) return status;
+        status = xir_read_scratch_grow(build->memory, &build->scratch);
+        if (status != XR_XIR_OK) return status;
+        status = xir_read_scratch_begin(build->memory, &build->scratch);
+        if (status != XR_XIR_OK) return status;
     }
-    if (!signature || !xr_xir_callable_flags_valid(signature->flags)) return XR_XIR_BAD_TYPE;
-    if (signature->flags & XR_XIR_CALLABLE_ROOT_REQUIRED) {
-        (*facts).requires_root = true;
-        effect_root_terminal(required, cause, i, UINT32_MAX);
-    }
-    if (signature->flags & XR_XIR_CALLABLE_ROOT_UNRESOLVED) {
-        (*facts).unresolved = true;
-        effect_root_terminal(unresolved, cause, i, UINT32_MAX);
-    }
-    if (signature->flags & XR_XIR_CALLABLE_ROOT_PINNED) {
-        (*facts).requires_pinned = true;
-        effect_root_terminal(pinned, cause, i, UINT32_MAX);
-    }
-    return XR_XIR_OK;
 }
-/* Only these exhaustive opcode rules have no field-dependent intrinsic
- * ROOT contribution. Unclassified opcodes retain the rejecting seed kernel;
- * a local result never stands in for complete invocation propagation. */
+
+/* Only explicitly classified instructions have no intrinsic root effect. */
 static bool effect_root_seed_local(XrXirOp opcode) {
     switch (opcode) {
     /* Admitted Cell/place and borrowed inputs retain their root authority. */
@@ -186,35 +137,41 @@ static bool effect_root_seed_local(XrXirOp opcode) {
     }
 }
 
-/* Explicit classification makes a newly executing opcode fail closed until its
- * authority rule is recorded, even when control effects already know it. */
-static XrXirStatus effect_root_seed_output(const EffectRootSeedRecord *request,XrXirRootEffects *facts,
-    XrXirRootEffectWitness *required,XrXirRootEffectWitness *unresolved,XrXirRootEffectWitness *pinned,
-    const XrXirCompileContext *work,XirReadScratch *memory) {
-    if (!request || !request->domain || !request->instruction || !facts || !required || !unresolved || !pinned ||
-        request->function>=request->domain->function_count)
+static XrXirStatus effect_check_local(EffectCheckBuild *build, uint32_t function,
+    uint32_t instruction, const XrXirInstruction *op) {
+    if (!op || !build->module->functions || function >= build->module->function_count)
         return XR_XIR_BAD_STRUCTURE;
-    uint32_t i=request->ordinal;
-    const XrXirInstruction *op=request->instruction;
     if (effect_root_seed_local(op->op)) return XR_XIR_OK;
+    XrXirRootEffectCause cause;
+    uint32_t slot = UINT32_MAX;
     switch (op->op) {
+    case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT:
+    case XR_XIR_CALL_REQUIREMENT: case XR_XIR_INVOKE_REQUIREMENT:
+        /* Pending calls bind the actual receiver, arguments and signature. */
+        return XR_XIR_OK;
     case XR_XIR_GO_MAIN: case XR_XIR_SCOPED_GO_MAIN: case XR_XIR_GO_MAIN_BACKGROUND:
-        facts->requires_root = true;
-        effect_root_terminal(required,XR_XIR_ROOT_CAUSE_MAIN_SPAWN,i,UINT32_MAX);
-        return XR_XIR_OK;
-    case XR_XIR_SLOT_PLACE:
-        return effect_root_slot(request,facts,required,work,memory);
+        cause = XR_XIR_ROOT_CAUSE_MAIN_SPAWN;
+        break;
     case XR_XIR_PLACE_INIT:
-        facts->requires_root = true;
-        effect_root_terminal(required,XR_XIR_ROOT_CAUSE_INITIALIZER,i,UINT32_MAX);
-        return XR_XIR_OK;
-    case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT: case XR_XIR_CALL_REQUIREMENT: case XR_XIR_INVOKE_REQUIREMENT:
-        return effect_root_callable(request,facts,required,unresolved,pinned);
+        cause = XR_XIR_ROOT_CAUSE_INITIALIZER;
+        break;
+    case XR_XIR_SLOT_PLACE: {
+        const XrXirDeclarations *declarations = build->module->declarations;
+        if (!declarations || !declarations->slots || op->immediate < 0 ||
+            (uint64_t)op->immediate >= declarations->slot_count) return XR_XIR_BAD_STRUCTURE;
+        slot = (uint32_t)op->immediate;
+        const XrXirSlot *binding = &declarations->slots[slot];
+        cause = XR_XIR_ROOT_CAUSE_MUTABLE_SLOT;
+        if (!binding->mutable) {
+            XrXirStatus status = effect_slot_sendable(build, function, binding->type);
+            if (status != XR_XIR_BAD_TYPE) return status;
+            cause = XR_XIR_ROOT_CAUSE_NON_SENDABLE_CONST;
+        }
+        break;
+    }
     default: return XR_XIR_BAD_STRUCTURE;
     }
+    effect_check_seed(build->roots, build->roots->function[function].root, EFFECT_ROOT_REQUIRED,
+        (XrXirRootEffectWitness){cause, instruction, UINT32_MAX, slot, 0});
+    return XR_XIR_OK;
 }
-/* Each node is queued once. Equal-distance parent choices can improve without
- * requeueing because descendants refer to the same node and fixed distance. */
-
-/* Constant propagation follows only its authenticated constant forest. The
- * public choice still uses the original ordering across both domains. */

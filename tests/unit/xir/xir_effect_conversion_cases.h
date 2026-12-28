@@ -30,16 +30,42 @@ static XrXirStatus conversion_prepare(void *context,const XirExecutionOwner *exe
     ConversionPreparation *preparation = context;
     return effect_lifetime_finish(&preparation->lifetime,execution,storage,receiver);
 }
+/* Keep the target pure while varying only the fact at its reference. */
+static void conversion_reference_read(const XrXirEffects *effects) {
+    XirEffectReference read = xir_effects_construction_reference(&effect_context, effects, 2, 1, 0, 0);
+    CHECK(read.status == XR_XIR_OK && read.target == 0 && !read.mask);
+    const EffectCheckedRoots *roots = effects->checked_roots;
+    EffectCheckFunction *row = &roots->function[1];
+    EffectCheckNode *site = &roots->node[row->first + row->parameters];
+    EffectCheckNode saved = *site;
+    site->closed = EFFECT_ROOT_REQUIRED | EFFECT_ROOT_PINNED;
+    read = xir_effects_construction_reference(&effect_context, effects, 2, 1, 0, 0);
+    CHECK(read.status == XR_XIR_OK && read.target == 0 &&
+        read.mask == (XR_XIR_CALLABLE_ROOT_REQUIRED | XR_XIR_CALLABLE_ROOT_PINNED));
+    site->deferred = true;
+    read = xir_effects_construction_reference(&effect_context, effects, 2, 1, 0, 0);
+    CHECK(read.status == XR_XIR_OK && read.target == 0 && read.mask == XR_XIR_CALLABLE_ROOT_UNRESOLVED);
+    site->function = 0;
+    read = xir_effects_construction_reference(&effect_context, effects, 2, 1, 0, 0);
+    CHECK(read.status == XR_XIR_BAD_STRUCTURE && read.target == 0 && !read.mask);
+    *site = saved;
+    uint32_t parameters = row->parameters;
+    row->parameters = row->values + 1;
+    read = xir_effects_construction_reference(&effect_context, effects, 2, 1, 0, 0);
+    CHECK(read.status == XR_XIR_BAD_STRUCTURE && read.target == 0 && !read.mask);
+    row->parameters = parameters;
+}
 static XrXirStatus conversion_refine(void *context,const XrXirEffects *effects,bool *changed) {
     ConversionPreparation *preparation = context;
     XrXirInstruction *copy = preparation->copy;
     *changed = !preparation->refined;
     if (!*changed) return XR_XIR_OK;
+    conversion_reference_read(effects);
+    const EffectCheckedRoots *roots = effects->checked_roots;
     XrXirRootEffects before = {0};
-    XrXirStatus status = xir_effects_construction_root(&effect_context,effects,1,&before);
+    XrXirStatus status = effect_checked_function_root(roots, 1, &before);
     if (status != XR_XIR_OK) return status;
     CHECK(!before.requires_root && !before.unresolved);
-    const EffectCheckedRoots *roots = effects->checked_roots;
     uint32_t caller = roots->function[1].root;
     CHECK(!(effect_check_suspend_bits(roots,caller)[0] & 1u));
     copy->op = XR_XIR_FUNCTION_WEAKEN;
@@ -47,7 +73,7 @@ static XrXirStatus conversion_refine(void *context,const XrXirEffects *effects,b
     status = xir_effects_construction_conversion(&effect_context,effects,1,1,&conversion);
     if (status == XR_XIR_OK) status = xir_effects_construction_close(&effect_context,effects,NULL);
     XrXirRootEffects after = {0};
-    if (status == XR_XIR_OK) status = xir_effects_construction_root(&effect_context,effects,1,&after);
+    if (status == XR_XIR_OK) status = effect_checked_function_root(roots, 1, &after);
     if (status == XR_XIR_OK) {
         CHECK(!after.requires_root && after.unresolved);
         CHECK(effect_check_suspend_bits(roots,caller)[0] & 1u);
@@ -64,7 +90,7 @@ static XrXirStatus conversion_refine(void *context,const XrXirEffects *effects,b
         status = xir_effects_construction_conversion(&effect_context,effects,1,1,&conversion);
         if (status == XR_XIR_OK) status = xir_effects_construction_close(&effect_context,effects,NULL);
         XrXirRootEffects restored = {0};
-        if (status == XR_XIR_OK) status = xir_effects_construction_root(&effect_context,effects,1,&restored);
+        if (status == XR_XIR_OK) status = effect_checked_function_root(roots, 1, &restored);
         if (status == XR_XIR_OK) {
             CHECK(!restored.requires_root && !restored.unresolved);
             CHECK(!(effect_check_suspend_bits(roots,caller)[0] & 1u));

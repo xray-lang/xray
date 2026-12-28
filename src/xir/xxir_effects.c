@@ -47,10 +47,10 @@ static XrXirStatus effect_source_input_terminal(const XrXirCompileContext *conte
 
 typedef struct EffectCheckedRoots EffectCheckedRoots;
 static void effect_checked_roots_free(EffectCheckedRoots *roots);
-static XrXirStatus effect_checked_reference_read(const XrXirCompileContext *context,
-    const XrXirEffects *effects,uint32_t function,uint32_t instruction,uint32_t *output);
 static XrXirStatus effect_checked_trace_copy(const XrXirCompileContext *context,
     const XrXirEffects *effects,uint32_t function,XrXirRootCauseTrace **output);
+static XrXirStatus effect_checked_function_root(const EffectCheckedRoots *roots,
+    uint32_t function, XrXirRootEffects *output);
 typedef struct EffectFinalOutcomes {
     XrCompileResources *resources;
     bool owns_formulas;
@@ -58,9 +58,7 @@ typedef struct EffectFinalOutcomes {
     XrXirFunctionEffects *functions;
     XrXirEffectWitness *witnesses;
     EffectControlSummary *control_summary;
-    XrXirEffect *task_creation;
-    XrXirRootEffects *root;
-    XrXirRootEffectWitness *root_witnesses, *unresolved_witnesses, *pinned_witnesses;
+    XrXirRootEffectWitness (*root_witnesses)[XR_XIR_ROOT_CHAIN_PINNED + 1];
     XrXirFunctionEffectContract *contracts;
 } EffectFinalOutcomes;
 
@@ -80,9 +78,7 @@ static void effect_contracts_clear(XrXirFunctionEffectContract *contracts,uint32
 static void effect_outcomes_clear(EffectFinalOutcomes *outcomes,uint32_t count) {
     xir_effect_control_free(outcomes->control_summary);
     effect_contracts_clear(outcomes->contracts,count,outcomes->owns_formulas);
-    xr_compile_resources_free(outcomes->root);xr_compile_resources_free(outcomes->root_witnesses);
-    xr_compile_resources_free(outcomes->unresolved_witnesses);
-    xr_compile_resources_free(outcomes->pinned_witnesses);
+    xr_compile_resources_free(outcomes->root_witnesses);
     *outcomes=(EffectFinalOutcomes){0};
 }
 
@@ -132,12 +128,6 @@ XR_FUNC bool xir_effects_context_matches(const XrXirCompileContext *context,
 
 #include "xxir_effect_terms.inc.c"
 #include "xxir_effect_context_types.inc.c"
-typedef struct EffectRootSeedRecord {
-    const XirMetadataDomain *domain;
-    const XrXirInstruction *instruction;
-    uint32_t function,ordinal;
-    XrXirType callable_type;
-} EffectRootSeedRecord;
 #include "xxir_local_errors.inc.c"
 #include "xxir_effect_parameters.inc.c"
 
@@ -173,14 +163,23 @@ XR_FUNC XrXirStatus xir_effects_retain(const XrXirCompileContext *context,
     *output=effects;
     return XR_XIR_OK;
 }
+static XrXirEffectFacts effect_outcome_row(const XrXirEffects *effects,
+    const EffectFinalOutcomes *records, uint32_t function) {
+    XrXirEffectFacts read = {0};
+    read.status = effect_checked_function_root(effects->checked_roots, function, &read.root);
+    if (read.status != XR_XIR_OK) return read;
+    const XrXirRootEffectWitness *causes = records->root_witnesses[function];
+    read.control = records->functions[function];
+    read.suspend_witness = records->witnesses[function];
+    read.root_witness = causes[XR_XIR_ROOT_CHAIN_ROOT];
+    read.unresolved_witness = causes[XR_XIR_ROOT_CHAIN_UNRESOLVED];
+    read.pinned_witness = causes[XR_XIR_ROOT_CHAIN_PINNED];
+    return read;
+}
 XR_FUNC XrXirEffectFacts xr_xir_effects_read(const XrXirEffects *effects,uint32_t function) {
-    XrXirEffectFacts read={.status=XR_XIR_BAD_STRUCTURE};
     const EffectFinalOutcomes *final=effect_final_outcomes(effects);
-    if (!final || function>=final->count) return read;
-    read.status=XR_XIR_OK;read.control=final->functions[function];read.root=final->root[function];
-    read.suspend_witness=final->witnesses[function];read.root_witness=final->root_witnesses[function];
-    read.unresolved_witness=final->unresolved_witnesses[function];
-    read.pinned_witness=final->pinned_witnesses[function];return read;
+    if (!final || function>=final->count) return (XrXirEffectFacts){.status=XR_XIR_BAD_STRUCTURE};
+    return effect_outcome_row(effects,final,function);
 }
 XR_FUNC XrXirEffectFacts xr_xir_checked_effects_read(const XrXirArtifact *artifact, uint32_t function) {
     if (!artifact) return (XrXirEffectFacts){.status = XR_XIR_BAD_STRUCTURE};
@@ -191,19 +190,6 @@ XR_FUNC XrXirEffectFacts xr_xir_checked_effects_read(const XrXirArtifact *artifa
     if (!xir_effects_context_matches(&artifact->context, artifact->checked_effects, module->function_count))
         return (XrXirEffectFacts){.status = XR_XIR_BAD_STRUCTURE};
     return xr_xir_effects_read(artifact->checked_effects, function);
-}
-/* Source refinement reads only its genuine unpublished constructor. This
- * capability cannot recover provisional values through a public query. */
-XR_FUNC XrXirStatus xir_effects_construction_root(const XrXirCompileContext *context,
-    const XrXirEffects *effects,uint32_t function,XrXirRootEffects *output) {
-    if (!output || !xir_effects_context_matches(context,effects,effects?effects->count:0) ||
-        !effects->outcomes_owner || !effects->outcomes_work.root || function>=effects->count)
-        return XR_XIR_BAD_STRUCTURE;
-    *output=effects->outcomes_work.root[function];return XR_XIR_OK;
-}
-XR_FUNC XrXirEffect xr_xir_effects_task_creation(const XrXirEffects *effects, uint32_t function) {
-    const EffectFinalOutcomes *final=effect_final_outcomes(effects);
-    return final && function<final->count?final->task_creation[function]:XR_XIR_EFFECT_UNKNOWN;
 }
 /* An unclassified opcode must not acquire an accidental no-effect proof. */
 typedef enum EffectSeedProjection {
@@ -299,7 +285,6 @@ static EffectSeedProjection effect_seed_opcode(XrXirOp op,XrXirFunctionEffects *
 }
 
 #include "xxir_effect_summary.inc.c"
-#include "xxir_effects_root.inc.c"
 
 #include "xxir_effect_outcomes.inc.c"
 #include "xxir_effect_source_terminal.inc.c"

@@ -469,6 +469,90 @@ static void consumed_string_map_formals(void) {
     free(tag); free(put); free(both); free(main_body); free(printed.bytes);
 }
 
+/* Only direct, owning argument positions can carry a request for a twin.
+ * The borrowed positions stay borrowed even when they lead to a return. */
+static void forwarded_owners(void) {
+    Text printed = held_program(
+        "fn relay(a:string,b:string)->string{return leaf(b,a)}\n"
+        "fn leaf(x:string,y:string)->string{return x}\n"
+        "print(relay(\"left\",\"right\"))\n");
+    CHECK(strstr(printed.bytes, "relay$consume\"(%0: string, %1: string consumed)") &&
+        strstr(printed.bytes, "leaf$consume\"(%0: string consumed, %1: string)"));
+    free(printed.bytes);
+    /* A second caller reaches a previously discovered function whose own
+     * argument transfer has not been decided yet. */
+    printed = held_program(
+        "fn leaf(s:string)->string{return s}\n"
+        "fn shared(s:string)->string{return leaf(s)}\n"
+        "fn through(s:string)->string{return shared(s)}\n"
+        "print(shared(\"first\"))\nprint(through(\"second\"))\n");
+    CHECK(strstr(printed.bytes, "through$consume\"(%0: string consumed)") &&
+        strstr(printed.bytes, "shared$consume\"(%0: string consumed)"));
+    free(printed.bytes);
+    /* In the self call, b needs a before the last argument makes a
+     * consuming. The return of c seeds the entire rotation. */
+    printed = held_program(
+        "fn rotate(a:string,b:string,c:string,n:i64)->string{\n"
+        "    if (n == 0) {return c}\n"
+        "    return rotate(b,c,a,n-1)\n"
+        "}\nprint(rotate(\"left\",\"middle\",\"right\",2))\n");
+    CHECK(strstr(printed.bytes, "rotate$consume\"(%0: string consumed, %1: string consumed, "
+        "%2: string consumed, %3: i64)"));
+    free(printed.bytes);
+    printed = held_program(
+        "fn one(a:string,b:string,n:i64)->string{\n"
+        "    if (n == 0) {return a}\n"
+        "    return two(b,a,n-1)\n"
+        "}\n"
+        "fn two(a:string,b:string,n:i64)->string{return one(b,a,n)}\n"
+        "print(one(\"one\",\"two\",2))\n");
+    CHECK(strstr(printed.bytes, "one$consume\"(%0: string consumed, %1: string, %2: i64)") &&
+        strstr(printed.bytes, "two$consume\"(%0: string, %1: string consumed, %2: i64)"));
+    free(printed.bytes);
+    printed = held_program(
+        "fn one(a:string,n:i64)->i64{\n"
+        "    if (n == 0) {return len(a)}\n"
+        "    return two(a,n-1)\n"
+        "}\n"
+        "fn two(a:string,n:i64)->i64{return one(a,n)}\n"
+        "print(one(\"one\",2))\n");
+    CHECK(!strstr(printed.bytes, "$consume"));
+    free(printed.bytes);
+    printed = held_program(
+        "enum ReadError { Invalid { count: i64 } }\n"
+        "fn check(value: string, ok: bool) throws(ReadError) -> i64 {\n"
+        "    if (!ok) { throw ReadError.Invalid { count: len(value) } }\n"
+        "    return len(value)\n"
+        "}\n"
+        "fn middle(s:string,early:bool)->string{\n"
+        "    if (early) {return s}\n"
+        "    const n = (try? check(s,false)) ?? -1\n"
+        "    print(n)\n"
+        "    return leaf(s)\n"
+        "}\n"
+        "fn leaf(s:string)->string{return s}\n"
+        "fn outer(s:string)->string{return middle(s,false)}\n"
+        "print(outer(\"live\"))\n");
+    CHECK(strstr(printed.bytes, "leaf$consume") && !strstr(printed.bytes, "middle$consume") &&
+        !strstr(printed.bytes, "outer$consume"));
+    free(printed.bytes);
+    printed = held_program(
+        "fn held(s:string)->string{\n"
+        "    const read=fn()->string{return s}\n"
+        "    print(read())\n"
+        "    return s\n"
+        "}\n"
+        "print(held(\"capture\"))\n");
+    CHECK(!strstr(printed.bytes, "held$consume"));
+    free(printed.bytes);
+    printed = held_program(
+        "fn echo(s:string)->string{return s}\n"
+        "const job = go echo(\"job\")\n"
+        "print(await job)\n");
+    CHECK(!strstr(printed.bytes, "echo$consume"));
+    free(printed.bytes);
+}
+
 /* An edit of an Array field takes the record apart and retires it before the
  * hold tests the Array for sharing, whatever the other fields are and whatever
  * stands behind the edit. Otherwise every push would copy the Array. */
@@ -675,6 +759,7 @@ int main(void) {
     loop_invariant_values();
     record_push_cases();
     consumed_string_map_formals();
+    forwarded_owners();
     landing_formals();
     inlined_managed_calls();
     whole_function_chain();

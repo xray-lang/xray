@@ -20,7 +20,7 @@ static bool lower_reads_binding(const LowerFunction *, uint32_t, uint32_t);
 static bool lower_ends_behind(const LowerFunction *, uint32_t, uint32_t, uint32_t);
 static bool lower_released_type(const Lower *, XrXirType);
 
-enum { LOWER_FORMAL_BORROWED, LOWER_FORMAL_CONSUMABLE, LOWER_FORMAL_CONSUMED };
+enum { LOWER_FORMAL_BORROWED, LOWER_FORMAL_CONSUMABLE, LOWER_FORMAL_PENDING, LOWER_FORMAL_CONSUMED };
 
 /* Whether the entry of this body, or of its twin, takes the owner of formal P. */
 static bool lower_formal_adopted(const Lower *c, uint32_t index, bool twin, uint32_t p) {
@@ -54,19 +54,13 @@ static bool lower_consuming_candidate(Lower *c, uint32_t index) {
         return false;
     return true;
 }
-static bool lower_consumable_formal(Lower *c, uint32_t index, uint32_t p) {
-    const XrXirFunction *f = &c->source->functions[index];
-    /* An environment in the frame borrows what it captures from a caller. */
-    for (uint32_t i = 0; i < f->instruction_count; ++i)
-        for (uint32_t a = 0; f->instructions[i].op == XR_XIR_FUNCTION_REF && a < f->instructions[i].args[1]; ++a)
-            if (f->operands[f->instructions[i].args[0] + a] == p) return false;
-    return xr_lir_identity_free_owner(lower_type(c, f->parameters[p]), lower_array_element(c, f->parameters[p]));
+static bool lower_consumable_formal(const Lower *c, XrXirType type) {
+    return xr_lir_identity_free_owner(lower_type(c, type), lower_array_element(c, type));
 }
 static bool lower_direct_call(const Lower *c, uint32_t function, uint32_t instruction) {
     const XrXirInstruction *op = &c->source->functions[function].instructions[instruction];
     return op->op == XR_XIR_CALL && op->immediate >= 0 && (uint64_t)op->immediate < c->source->function_count &&
-        !lower_class_call(c, function, instruction) && !lower_core_builtin(c, (uint32_t)op->immediate) &&
-        !lower_core_assertion(c, (uint32_t)op->immediate);
+        !lower_class_call(c, function, instruction) && !lower_core_builtin(c, (uint32_t)op->immediate);
 }
 
 /* Whether OP gives the containers in its value storage of their own. */
@@ -88,25 +82,117 @@ static bool lower_stores_copy(const Lower *c, const XrXirFunction *f, uint32_t i
     return lower_copies_into_binding(c, f, i) && !xr_lir_identity_free_owner(lower_type(c, type), lower_array_element(c, type));
 }
 
-/* A formal is consumed when some use takes an owner from it: a binding
- * initializer, an assignment, a return, a merge, or a consumed argument of
- * another twin. The last rule is closed by fixpoint over the call graph. */
-static bool lower_consumed_use(const Lower *c, uint32_t function, uint32_t instruction, uint32_t a) {
-    const XrXirFunction *body = &c->source->functions[function];
-    const XrXirInstruction *op = &body->instructions[instruction];
+/* A copy into a local, an assignment, a return or a merge takes an owner
+ * locally. A direct argument can also pass its owner to a consuming twin. */
+static bool lower_takes_formal(const Lower *c, const XrXirFunction *body, uint32_t i, uint32_t a) {
+    const XrXirInstruction *op = &body->instructions[i];
     switch (op->op) {
-    case XR_XIR_COPY: return lower_copies_into_binding(c, body, instruction);
+    case XR_XIR_COPY: return lower_copies_into_binding(c, body, i);
     case XR_XIR_PLACE_WRITE:
-        return a == 1 && lower_binding_contents(c, &c->source->functions[function], op->args[0]) != XR_XIR_NEVER;
+        return a == 1 && lower_binding_contents(c, body, op->args[0]) != XR_XIR_NEVER;
     case XR_XIR_RETURN: case XR_XIR_PHI: return true;
-    case XR_XIR_CALL: {
-        if (!lower_direct_call(c, function, instruction)) return false;
-        const uint8_t *callee = c->consumed[op->immediate];
-        return callee && a < c->source->functions[op->immediate].parameter_count &&
-            callee[a] == LOWER_FORMAL_CONSUMED;
-    }
     default: return false;
     }
+}
+
+/* A frame can lend a capture, and a checked call can borrow a formal on
+ * both outcomes. Either use overrides every local request for an owner. */
+static bool lower_formal_uses(Lower *c, uint32_t f, size_t *links) {
+    const XrXirFunction *body = &c->source->functions[f];
+    uint8_t *row = c->consumed[f];
+    for (uint32_t i = 0; i < body->instruction_count; ++i) {
+        const XrXirInstruction *op = &body->instructions[i];
+        if (op->op == XR_XIR_FUNCTION_REF) {
+            for (uint32_t a = 0; a < op->args[1]; ++a) {
+                uint32_t value = body->operands[op->args[0] + a];
+                if (value < body->parameter_count) row[value] = LOWER_FORMAL_BORROWED;
+            }
+            continue;
+        }
+        if (op->op == XR_XIR_INVOKE || op->op == XR_XIR_INVOKE_INDIRECT) {
+            const LowerClassCall *method = lower_invoke_method(c, body, op);
+            uint32_t arguments = op->args[1] + (method != NULL);
+            for (uint32_t a = 0; a < arguments; ++a) {
+                uint32_t value = lower_invoke_argument(body, op, method, a);
+                if (lower_invoke_borrows_formal(c, body, value, xr_xir_operand_type(body, value)))
+                    row[value] = LOWER_FORMAL_BORROWED;
+            }
+            continue;
+        }
+        if (op->op != XR_XIR_CALL && op->op != XR_XIR_COPY && op->op != XR_XIR_PLACE_WRITE &&
+            op->op != XR_XIR_RETURN && op->op != XR_XIR_PHI) continue;
+        if (op->op == XR_XIR_CALL && (!lower_direct_call(c, f, i) || !c->consumed[op->immediate])) continue;
+        uint32_t operands = lower_operand_count(c, body, op);
+        for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < operands; a += op->op == XR_XIR_PHI ? 2u : 1u) {
+            uint32_t value = lower_operand_at(body, op, a);
+            if (value >= body->parameter_count || row[value] != LOWER_FORMAL_CONSUMABLE) continue;
+            if (lower_takes_formal(c, body, i, a)) row[value] = LOWER_FORMAL_CONSUMED;
+            else if (op->op == XR_XIR_CALL) {
+                if (*links == SIZE_MAX) {
+                    lower_error(c, XR_LIR_OUT_OF_MEMORY, "formal use count overflow");
+                    return false;
+                }
+                ++*links;
+            }
+        }
+    }
+    return true;
+}
+
+/* Link only direct arguments of eligible entries, in the caller direction.
+ * A borrowed position breaks a chain. A cycle needs a local owner request. */
+static bool lower_consumption_edges(Lower *c, size_t count) {
+    size_t bound = 0;
+    for (uint32_t f = 0; f < c->source->function_count; ++f)
+        if (c->consumed[f] && !lower_formal_uses(c, f, &bound)) return false;
+    if (!bound) return true;
+    size_t *heads = NULL;
+    LowerCallUse *uses = NULL;
+    bool good = false;
+    size_t used = 0;
+    /* Admission records callers before newly discovered callees. Visit
+     * them backwards so a chain needs no temporary edges. Only unresolved
+     * positions in cycles or shared calls need the reverse work list. */
+    for (uint32_t n = c->queued; n; --n) {
+        uint32_t f = c->queue[n - 1];
+        uint8_t *row = c->consumed[f];
+        if (!row) continue;
+        const XrXirFunction *body = &c->source->functions[f];
+        for (uint32_t i = 0; i < body->instruction_count; ++i) {
+            if (!lower_direct_call(c, f, i)) continue;
+            const XrXirInstruction *op = &body->instructions[i];
+            const uint8_t *target = c->consumed[op->immediate];
+            if (!target) continue;
+            uint32_t operands = lower_operand_count(c, body, op);
+            for (uint32_t a = 0; a < operands && a < c->source->functions[op->immediate].parameter_count; ++a) {
+                uint32_t value = lower_operand_at(body, op, a);
+                if (value >= body->parameter_count || row[value] == LOWER_FORMAL_BORROWED ||
+                    row[value] == LOWER_FORMAL_CONSUMED || target[a] == LOWER_FORMAL_BORROWED) continue;
+                if (target[a] == LOWER_FORMAL_CONSUMED) {
+                    row[value] = LOWER_FORMAL_CONSUMED;
+                    continue;
+                }
+                row[value] = LOWER_FORMAL_PENDING;
+                if (!heads) {
+                    heads = lower_alloc(c, count, sizeof(*heads));
+                    uses = lower_alloc(c, bound, sizeof(*uses));
+                    if (!heads || !uses) goto done;
+                    for (size_t k = 0; k < count; ++k) heads[k] = SIZE_MAX;
+                }
+                size_t to = (size_t)(target + a - c->formal_states);
+                XR_DCHECK(used < bound, "later borrows can only remove direct argument uses");
+                uses[used] = (LowerCallUse){(size_t)(row + value - c->formal_states), heads[to]};
+                heads[to] = used++;
+            }
+        }
+        for (uint32_t p = 0; p < body->parameter_count; ++p)
+            if (row[p] == LOWER_FORMAL_CONSUMABLE) row[p] = LOWER_FORMAL_BORROWED;
+    }
+    good = lower_require_callers(c, count, heads, uses, c->formal_states, LOWER_FORMAL_CONSUMED);
+done:
+    xr_free(uses);
+    xr_free(heads);
+    return good;
 }
 
 static bool lower_consumed_inventory(Lower *c) {
@@ -115,76 +201,57 @@ static bool lower_consumed_inventory(Lower *c) {
     c->consuming = lower_alloc(c, count, sizeof(*c->consuming));
     c->adopting = lower_alloc(c, count, 1);
     if (count && (!c->consumed || !c->consuming || !c->adopting)) return false;
+    /* A caller without a twin can still call one. */
+    uint8_t *candidate = lower_alloc(c, count, 1);
+    if (count && !candidate) return false;
     for (uint32_t f = 0; f < count; ++f) {
-        if (!lower_consuming_candidate(c, f)) continue;
+        if (!c->active[f]) continue;
         const XrXirFunction *body = &c->source->functions[f];
+        for (uint32_t i = 0; i < body->instruction_count; ++i)
+            if (lower_direct_call(c, f, i)) candidate[body->instructions[i].immediate] = 1;
+    }
+    size_t total = 0;
+    for (uint32_t f = 0; f < count; ++f) {
+        const XrXirFunction *body = &c->source->functions[f];
+        bool called = candidate[f] != 0;
+        candidate[f] = 0;
+        if (!lower_consuming_candidate(c, f)) continue;
         if (body->consume_parameter_count) {
             c->adopting[f] = true;
             continue;
         }
+        if (!called) continue;
         XrXirFunctionEffects control = {0};
         if (xr_xir_compile_specialization_control(c->request->closed, f, &control) != XR_XIR_OK ||
             control.suspend != XR_XIR_EFFECT_NONE || lower_function_error(c, f) || lower_captures_refs(c, f)) continue;
-        for (uint32_t p = 0; p < body->parameter_count; ++p) {
-            if (!lower_consumable_formal(c, f, p)) continue;
-            if (!c->consumed[f]) {
-                c->consumed[f] = lower_alloc(c, body->parameter_count, 1);
-                if (!c->consumed[f]) return false;
-            }
-            c->consumed[f][p] = LOWER_FORMAL_CONSUMABLE;
+        for (uint32_t p = 0; p < body->parameter_count; ++p)
+            if (lower_consumable_formal(c, body->parameters[p])) { candidate[f] = 1; break; }
+        if (!candidate[f]) continue;
+        if (body->parameter_count > (size_t)PTRDIFF_MAX - total) {
+            lower_error(c, XR_LIR_OUT_OF_MEMORY, "formal count overflow");
+            xr_free(candidate);
+            return false;
         }
-        if (!c->consumed[f]) continue;
-        /* A checked call must be able to borrow the original formal on both
-         * outcomes. A consuming twin would adopt that reference at entry. */
-        for (uint32_t i = 0; i < body->instruction_count; ++i) {
-            const XrXirInstruction *call = &body->instructions[i];
-            if (call->op != XR_XIR_INVOKE && call->op != XR_XIR_INVOKE_INDIRECT) continue;
-            const LowerClassCall *method = lower_invoke_method(c, body, call);
-            uint32_t argument_count = call->args[1] + (method != NULL);
-            for (uint32_t a = 0; a < argument_count; ++a) {
-                uint32_t argument = lower_invoke_argument(body, call, method, a);
-                if (lower_invoke_borrows_formal(c, body, argument, xr_xir_operand_type(body, argument)))
-                    c->consumed[f][argument] = LOWER_FORMAL_BORROWED;
-            }
-        }
+        total += body->parameter_count;
     }
-    for (bool changed = true; changed;) {
-        changed = false;
-        for (uint32_t f = 0; f < count; ++f) {
-            if (!c->consumed[f]) continue;
-            const XrXirFunction *body = &c->source->functions[f];
-            for (uint32_t i = 0; i < body->instruction_count; ++i) {
-                const XrXirInstruction *op = &body->instructions[i];
-                uint32_t operands = lower_operand_count(c, body, op);
-                for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < operands; a += op->op == XR_XIR_PHI ? 2u : 1u) {
-                    uint32_t value = lower_operand_at(body, op, a);
-                    if (value >= body->parameter_count || c->consumed[f][value] != LOWER_FORMAL_CONSUMABLE ||
-                        !lower_consumed_use(c, f, i, a)) continue;
-                    c->consumed[f][value] = LOWER_FORMAL_CONSUMED;
-                    changed = true;
-                }
-            }
-        }
-    }
-    /* Only functions some direct call reaches need a twin. */
-    uint8_t *called = lower_alloc(c, count, 1);
-    if (count && !called) return false;
-    for (uint32_t g = 0; g < count; ++g) {
-        if (!c->active[g]) continue;
-        const XrXirFunction *body = &c->source->functions[g];
-        for (uint32_t i = 0; i < body->instruction_count; ++i)
-            if (lower_direct_call(c, g, i)) called[body->instructions[i].immediate] = 1;
-    }
+    c->formal_states = lower_alloc(c, total, 1);
+    if (total && !c->formal_states) { xr_free(candidate); return false; }
+    size_t first = 0;
     for (uint32_t f = 0; f < count; ++f) {
-        bool any = false;
-        for (uint32_t p = 0; c->consumed[f] && p < c->source->functions[f].parameter_count; ++p)
-            any |= c->consumed[f][p] == LOWER_FORMAL_CONSUMED;
-        if (!any || !called[f]) {
-            xr_free(c->consumed[f]);
-            c->consumed[f] = NULL;
-        }
+        if (!candidate[f]) continue;
+        const XrXirFunction *body = &c->source->functions[f];
+        c->consumed[f] = c->formal_states + first;
+        first += body->parameter_count;
+        for (uint32_t p = 0; p < body->parameter_count; ++p)
+            if (lower_consumable_formal(c, body->parameters[p])) c->consumed[f][p] = LOWER_FORMAL_CONSUMABLE;
     }
-    xr_free(called);
+    xr_free(candidate);
+    if (!total) return true;
+    if (!lower_consumption_edges(c, total)) return false;
+    for (uint32_t f = 0; f < count; ++f) {
+        if (c->consumed[f] && !memchr(c->consumed[f], LOWER_FORMAL_CONSUMED, c->source->functions[f].parameter_count))
+            c->consumed[f] = NULL;
+    }
     return true;
 }
 

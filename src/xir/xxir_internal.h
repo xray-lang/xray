@@ -120,13 +120,15 @@ XR_FUNC XrXirStatus xir_effect_callable_bound_matches_definition(const XrXirComp
 /* These values borrow only the current verified effects owner. */
 XR_FUNC const XrXirFunctionEffectContract *xir_effects_contract(
     const XrXirEffects *effects, uint32_t function);
-/* Provisional ROOT copies belong only to genuine unpublished construction. */
-XR_FUNC XrXirStatus xir_effects_construction_root(const XrXirCompileContext *context,
-    const XrXirEffects *effects,uint32_t function,XrXirRootEffects *output);
 /* A genuine Source constructor reads the previous completed derivation.
- * The read neither accepts mutable Source nor invokes its producer. */
-XR_FUNC XrXirStatus xir_effects_construction_reference(const XrXirCompileContext *context,
-    const XrXirEffects *effects,uint32_t function,uint32_t instruction,uint32_t *output);
+ * UINT32_MAX identifies a failure before the target was validated. Only a
+ * successful read supplies the reference's contextual permissions. */
+typedef struct XirEffectReference {
+    XrXirStatus status;
+    uint32_t target, mask;
+} XirEffectReference;
+XR_FUNC XirEffectReference xir_effects_construction_reference(const XrXirCompileContext *context,
+    const XrXirEffects *effects, uint32_t functions, uint32_t function, uint32_t instruction, int64_t immediate);
 /* Source emits only changed conversion metadata to its unpublished equations.
  * Closing consumes those changes on the same dependency owner. */
 typedef struct XirEffectConversion {

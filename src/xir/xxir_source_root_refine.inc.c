@@ -41,32 +41,23 @@ static bool source_root_reference(SourceContext *ctx, uint32_t f, uint32_t i,
     const XrXirEffects *effects, bool *changed) {
     if (!ctx->root_flow->solved) return true;
     const XrXirInstruction *op = &ctx->functions[f].instructions[i];
-    uint32_t target = (uint32_t)op->immediate;
-    XrXirRootEffects copied={0};const XrXirRootEffects *facts=&copied;
-    XrXirRootEffects contextual={0};
-    XrXirStatus status=xir_effects_construction_root(&ctx->compile,effects,target,&copied);
-    if (status!=XR_XIR_OK) return source_fail(ctx,NULL,status,"reference summary is unavailable");
-    {
-        uint32_t mask=0;
-        status=xir_effects_construction_reference(&ctx->compile,effects,f,i,&mask);
-        if (status==XR_XIR_OK) {
-            contextual=(XrXirRootEffects){!!(mask&XR_XIR_CALLABLE_ROOT_REQUIRED),
-                !!(mask&XR_XIR_CALLABLE_ROOT_UNRESOLVED),!!(mask&XR_XIR_CALLABLE_ROOT_PINNED)};facts=&contextual;
-        } else return source_fail(ctx,NULL,status,"authentic reference context is unavailable");
-    }
+    XirEffectReference read = xir_effects_construction_reference(&ctx->compile, effects,
+        ctx->function_count, f, i, op->immediate);
+    if (read.status != XR_XIR_OK) return source_fail(ctx, NULL, read.status, read.target == UINT32_MAX ?
+        "reference summary is unavailable" : "authentic reference context is unavailable");
+    uint32_t target = read.target;
     /* Not the refined type: the result of a target that keeps its own is there again. */
     const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types,ctx->bodies[f].root_values[i].declared);
     const XrXirTypeNode *current = xr_xir_callable_signature(&ctx->types,op->type);
-    if (!facts || !signature || !current) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"inferred reference lost its authentic target");
+    if (!signature || !current) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"inferred reference lost its authentic target");
     XrXirTypeNode refined = *signature;
     refined.flags &= ~XR_XIR_CALLABLE_ROOT_MASK;
     /* A declared transferable environment keeps its worker bound; verification
      * compares the actual target against it after the root equations settle. */
-    const uint32_t found = current->flags;
+    const uint32_t found = current->flags | read.mask;
     refined.flags |= (signature->flags & XR_XIR_CALLABLE_SENDABLE) ? XR_XIR_CALLABLE_ROOT_NONE :
-        xr_xir_callable_root_flags(facts->requires_root || (found & XR_XIR_CALLABLE_ROOT_REQUIRED) != 0,
-            facts->unresolved || (found & XR_XIR_CALLABLE_ROOT_UNRESOLVED) != 0,
-            facts->requires_pinned || (found & XR_XIR_CALLABLE_ROOT_PINNED) != 0);
+        xr_xir_callable_root_flags((found & XR_XIR_CALLABLE_ROOT_REQUIRED) != 0,
+            (found & XR_XIR_CALLABLE_ROOT_UNRESOLVED) != 0, (found & XR_XIR_CALLABLE_ROOT_PINNED) != 0);
     if (ctx->bodies[target].refines_result && (!ctx->has_generics || !ctx->generics[target].parameter_count))
         refined.result = ctx->functions[target].result;
     XrXirType type;

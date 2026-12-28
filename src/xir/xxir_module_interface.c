@@ -99,18 +99,24 @@ static bool interface_parameter_type(const XrXirTypes *types, uint32_t mode, XrX
 /* A pool index is private to this check. Structural children precede their
  * parent in a verified pool. Reuse their digests even when an exported
  * tuple mentions the same large component more than once. */
-static bool interface_component(const ModuleInterface *context, XrSHA256Context *hash, XrXirType type) {
+static bool interface_type(const ModuleInterface *context, XrSHA256Context *hash, XrXirType type,
+    bool direct_input) {
     if (interface_builtin(type) || type == XR_XIR_UNIT) {
         interface_integer(hash, 0);
         interface_integer(hash, type);
         return true;
     }
     uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
-    if (index >= context->projected || !context->types[index].supported) return false;
+    if (index >= context->projected || !context->types[index].supported ||
+        (!direct_input && view_pointer(context->checked->module.types, type))) return false;
     const XrFingerprint *digest = &context->types[index].digest;
     interface_integer(hash, 1);
     xr_sha256_update(hash, digest->bytes, sizeof(digest->bytes));
     return true;
+}
+
+static bool interface_component(const ModuleInterface *context, XrSHA256Context *hash, XrXirType type) {
+    return interface_type(context, hash, type, false);
 }
 
 /* Unsupported private declarations do not prevent unrelated exports from
@@ -127,6 +133,9 @@ static XrXirStatus interface_project_type(ModuleInterface *context, const XrXirT
         if (node->kind == XR_XIR_TYPE_FIXED_ARRAY) interface_integer(&hash, node->parameter_count);
         if (!interface_component(context, &hash, node->element)) return XR_XIR_OK;
         if (node->kind == XR_XIR_TYPE_MAP && !interface_component(context, &hash, node->result)) return XR_XIR_OK;
+        break;
+    case XR_XIR_TYPE_PTR: case XR_XIR_TYPE_MUT_PTR:
+        if (node->element != XR_XIR_U8 || !interface_component(context, &hash, node->element)) return XR_XIR_OK;
         break;
     case XR_XIR_TYPE_ITERATOR:
         if (!interface_error(&hash, node->result) || !interface_component(context, &hash, node->element))
@@ -203,7 +212,7 @@ static XrXirStatus interface_signature_type(ModuleInterface *context, XrSHA256Co
             ++context->projected;
         }
     }
-    return interface_component(context, hash, type) ? XR_XIR_OK : XR_XIR_UNSUPPORTED;
+    return interface_type(context, hash, type, !result) ? XR_XIR_OK : XR_XIR_UNSUPPORTED;
 }
 
 static const XrHirNode *interface_child(const XrHirTreeView *tree, const XrHirNode *node, uint32_t index) {
@@ -285,6 +294,9 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
         uint32_t mode = xr_xir_declared_parameter_mode(types, type, function->consume_parameters,
             function->consume_parameter_count, p);
         if (!interface_parameter_type(types, mode, &type)) return XR_XIR_UNSUPPORTED;
+        /* The checked byte pointer states its access by kind. Only a direct
+         * input can cross here without a result origin or a separate loan. */
+        if ((mode != XR_PARAM_READ || returns_slice) && view_pointer(types, type)) return XR_XIR_UNSUPPORTED;
         bool callable = xr_xir_callable_signature(types, type) != NULL;
         if (mode == XR_PARAM_MOVE && callable) return XR_XIR_UNSUPPORTED;
         interface_integer(&hash, mode);
