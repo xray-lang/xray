@@ -1342,6 +1342,10 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             (prefix || (xr_lir_spawn_facts(v) & ~(uint32_t)XR_LIR_GO_THREAD) != XR_LIR_GO_PINNED)) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
         if (worker->generator) goto invalid;
+        if (((v->bits & XR_LIR_GO_MAY_SUSPEND) != 0) != worker->may_suspend) {
+            message = "spawn entry disagrees with worker suspension";
+            goto invalid;
+        }
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
         bool mixed_parameters = xr_lir_task_mixed_parameters(m, arguments, worker->parameter_types);
         if (worker->error && !xr_lir_fieldless_error(m,worker->error,NULL) && !worker->task_error_literal) goto invalid;

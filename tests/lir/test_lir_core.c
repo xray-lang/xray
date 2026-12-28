@@ -2329,11 +2329,8 @@ static void frame_string_cells(void) {
 #include "lir_owned_cell_type_cases.h"
 #include "lir_string_cases.h"
 #include "lir_range_cases.h"
+#include "lir_task_spawn_cases.h"
 
-static void task_release(XrLirModule *m, XrLirBlock block, XrLirValue task) {
-    OK(xr_lir_emit_effect(m, block, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT,
-        .operands=&task, .operand_count=1}));
-}
 /* Waits for TASK, whose owner goes with the result into the next block. */
 static XrLirBlock task_await(XrLirModule *m, XrLirFunction f, XrLirBlock block, XrLirType handle, XrLirValue task,
     XrLirValue *owner) {
@@ -3388,6 +3385,7 @@ int main(void) {
     managed_cell_failure_edges(true);
     identity_cell_failure_edges();
     callable_failure_bit();
+    task_worker_suspension();
     task_owner_protocol();
     task_owner_branches();
     task_owner_formal();

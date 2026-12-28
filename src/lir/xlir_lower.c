@@ -136,6 +136,7 @@ typedef struct LowerSettled LowerSettled;
 /* What stands for a Checked function: what callers name, the consuming twin,
  * or the body of a function whose closures capture what a caller lent. */
 typedef enum LowerForm { LOWER_ENTRY, LOWER_CONSUMING, LOWER_BODY } LowerForm;
+enum { LOWER_ACTIVE = 1, LOWER_LOCAL_VISIT = 2, LOWER_TASK_WORKER = 4 };
 typedef struct Lower {
     const XrLirLowerRequest *request;
     XirViewRootResolver *pointer_roots;
@@ -205,7 +206,7 @@ typedef struct Lower {
     uint32_t initialization_count;
     XrLirStateLayout state_layout;
     uint32_t *state_slots, *slot_places;
-    uint8_t *state_required, *worker_modes;
+    uint8_t *state_required;
     bool arrays, views, displays, string_appends, ranges, scalar_bindings, maps;
     bool lossy_utf8;
 } Lower;
@@ -1387,7 +1388,6 @@ static void lower_modules_free(Lower *c) {
     xr_free((void *)c->state_layout.dependencies);
     xr_free((void *)c->state_layout.slots);
     xr_free(c->state_required);
-    xr_free(c->worker_modes);
     xr_free(c->module_order);
     xr_free(c->active_modules);
     xr_free(c->initializer_owner);
@@ -1530,7 +1530,7 @@ static bool lower_local_pure(Lower *c, uint32_t selected) {
         return lower_unsupported(c, "local function outside the retained program closure");
     c->queued = 1;
     c->queue[0] = selected;
-    c->active[selected] |= 2;
+    c->active[selected] |= LOWER_LOCAL_VISIT;
     for (uint32_t at = 0; at < c->queued; ++at) {
         c->function = c->queue[at];
         const XrXirFunction *f = &c->source->functions[c->function];
@@ -1550,11 +1550,11 @@ static bool lower_local_pure(Lower *c, uint32_t selected) {
                 if (op->op != XR_XIR_CALL)
                     continue;
                 if (op->immediate < 0 || (uint64_t) op->immediate >= c->source->function_count ||
-                    !(c->active[(uint32_t) op->immediate] & 1))
+                    !(c->active[(uint32_t) op->immediate] & LOWER_ACTIVE))
                     return lower_unsupported(c, "local call outside the retained program closure");
                 uint32_t callee = (uint32_t) op->immediate;
-                if (!(c->active[callee] & 2)) {
-                    c->active[callee] |= 2;
+                if (!(c->active[callee] & LOWER_LOCAL_VISIT)) {
+                    c->active[callee] |= LOWER_LOCAL_VISIT;
                     c->queue[c->queued++] = callee;
                 }
             }
@@ -1744,7 +1744,7 @@ static bool lower_mark(Lower *c, uint32_t function) {
     }
     if (!c->active[function]) {
         XR_DCHECK(c->queued < c->source->function_count, "each function is queued once");
-        c->active[function] = 1;
+        c->active[function] = LOWER_ACTIVE;
         c->queue[c->queued++] = function;
     }
     return true;
@@ -2362,18 +2362,6 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             worker->result != xr_xir_task_element(c->source->types, op->type) ||
             worker->parameter_count != count || (!typed && !lower_empty_error(worker->error_type)))
             return lower_unsupported(c, "go requires a verified worker signature");
-        if (!c->worker_modes) c->worker_modes = lower_alloc(c, c->source->function_count, 1);
-        if (!c->worker_modes) return false;
-        if (!c->worker_modes[target]) {
-            XrXirFunctionEffects control;
-            if (xr_xir_compile_specialization_control(c->request->closed, target, &control) != XR_XIR_OK)
-                return lower_unsupported(c, "unresolved go worker suspension effect");
-            /* An unconstrained Xray callback may park. Only a proved
-             * no-suspend body uses the synchronous worker entry. */
-            c->worker_modes[target] = 1 + (control.suspend == XR_XIR_EFFECT_NONE ? XR_LIR_GO_SYNC : XR_LIR_GO_MAY_SUSPEND);
-        }
-        if (xr_xir_type_is_thread(c->source->types, op->type) && c->worker_modes[target] != 1 + XR_LIR_GO_SYNC)
-            return lower_unsupported(c, "sys.Thread.spawn body that may suspend");
         for (uint32_t a = 0; a < worker->parameter_count; ++a) {
             if (worker->parameters[a] == XR_XIR_I64) continue;
             uint32_t value = f->operands[first + a];
@@ -2396,7 +2384,9 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                 return lower_unsupported(c, "go worker argument type");
             c->arrays |= !owner;
         }
-        return lower_direct_call_valid(c, target, typed) && lower_mark(c, target);
+        if (!lower_direct_call_valid(c, target, typed) || !lower_mark(c, target)) return false;
+        c->active[target] |= LOWER_TASK_WORKER;
+        return true;
     }
     if (op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT)
         return lower_receive_type(c, xr_xir_operand_type(f, op->args[0]));
@@ -2832,6 +2822,10 @@ static bool lower_declare_function(Lower *c, uint32_t index, LowerForm form, XrL
     const bool twin = form == LOWER_CONSUMING;
     c->function = index;
     c->instruction = UINT32_MAX;
+    const bool worker = (c->active[index] & LOWER_TASK_WORKER) != 0;
+    XrXirFunctionEffects declared = {0};
+    const bool has_control = xr_xir_compile_specialization_control(c->request->closed, index, &declared) == XR_XIR_OK;
+    if (worker && !has_control) return lower_unsupported(c, "unresolved go worker suspension effect");
     const XrXirFunction *f = &c->source->functions[index];
     const XrXirFunctionIdentity *identity = &c->source->declarations->functions[index];
     XrLirType result = lower_generator_body(c, index) ? XR_LIR_UNIT : lower_type(c, f->result);
@@ -2917,15 +2911,11 @@ static bool lower_declare_function(Lower *c, uint32_t index, LowerForm form, XrL
                               .result = result,
                               .generator = lower_generator_body(c, index) ? lower_type(c, f->result) : XR_LIR_TYPE_INVALID,
                               .callable_parameters=contracts,
-                              .callable_parameter_count=contract_count};
-    XrXirFunctionEffects declared = {0};
-    spec.may_suspend = xr_xir_compile_specialization_control(c->request->closed, index, &declared) != XR_XIR_OK ||
-        declared.suspend != XR_XIR_EFFECT_NONE;
-    spec.suspend_conditional = declared.suspend_conditional;
-    if (c->worker_modes && c->worker_modes[index]) {
-        spec.task_name_offset = (uint32_t)prefix;
-        spec.task_name_length = f->name_length;
-    }
+                              .callable_parameter_count=contract_count,
+                              .may_suspend = !has_control || declared.suspend != XR_XIR_EFFECT_NONE,
+                              .suspend_conditional = declared.suspend_conditional,
+                              .task_name_offset = worker ? (uint32_t)prefix : 0,
+                              .task_name_length = worker ? f->name_length : 0};
     if (lower_function_error(c,index)) {
         spec.error = lower_function_error_type(c, index);
         if (spec.task_name_length && !xr_lir_fieldless_error(c->module, spec.error, NULL)) {
@@ -2967,10 +2957,8 @@ static bool lower_declare_function(Lower *c, uint32_t index, LowerForm form, XrL
                     !lower_formal_adopted(c, index, false, closure.capture_count + p))
                     good = lower_unsupported(c, "function value that owns an argument across a wait");
         if (good && f->parameter_count && xr_lir_class_ref_payload(c->module, parameters[f->parameter_count - 1])) {
-            XrXirFunctionEffects control = {0};
-            if (xr_xir_compile_specialization_control(c->request->closed, index, &control) != XR_XIR_OK)
-                good = lower_unsupported(c, "unresolved class ref callback suspension effect");
-            else closure.scoped_class_ref = control.suspend != XR_XIR_EFFECT_NONE;
+            if (!has_control) good = lower_unsupported(c, "unresolved class ref callback suspension effect");
+            else closure.scoped_class_ref = spec.may_suspend;
         }
         if (good) good = lower_build(c, xr_lir_set_closure_target(c->module, *output, closure));
     }
@@ -4459,6 +4447,28 @@ static bool lower_native_call(LowerFunction *f, uint32_t b, uint32_t i) {
         xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[f->source->parameter_count + i]));
 }
 
+/* The selected entry can be an adapter. Its declaration supplies the same
+ * suspension contract to a spawn as to an ordinary call. */
+static bool lower_spawn_bits(Lower *c, const XrXirInstruction *op, XrLirInstruction *call) {
+    const XrLirFunction worker = call->callee;
+    if (worker.module != c->module || !worker.id || worker.id > c->module->function_count) {
+        lower_error(c, XR_LIR_VERIFY_ERROR, "invalid task worker");
+        return false;
+    }
+    XrLirLiteral name = {0};
+    if (xr_xir_spawn_name(op)) {
+        const XrXirLiteral *text = &c->source->declarations->literals[xr_xir_spawn_name(op) - 1];
+        if (!lower_build(c, xr_lir_add_literal(c->module, text->bytes, text->length, &name))) return false;
+    }
+    call->bits = (uint64_t)name.id << XR_LIR_GO_NAME_SHIFT |
+        (c->module->functions[worker.id - 1].may_suspend ? XR_LIR_GO_MAY_SUSPEND : XR_LIR_GO_SYNC) |
+        (xr_xir_op_is_main_spawn(op->op) ? XR_LIR_GO_MAIN : 0) |
+        (xr_xir_op_is_background_spawn(op->op) ? XR_LIR_GO_BACKGROUND : 0) |
+        (xr_xir_op_is_pinned_spawn(op->op) ? XR_LIR_GO_PINNED : 0) |
+        (xr_xir_type_is_thread(c->source->types, op->type) ? XR_LIR_GO_THREAD : 0);
+    return true;
+}
+
 static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
@@ -4552,23 +4562,14 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         good = lower_task_arguments(f, b, op, arguments);
         selected = c->task_workers[callee_index];
     }
-    XrLirLiteral name = {0};
-    if (good && xr_xir_spawn_name(op)) {
-        const XrXirLiteral *text = &c->source->declarations->literals[xr_xir_spawn_name(op) - 1];
-        good = lower_build(c, xr_lir_add_literal(c->module, text->bytes, text->length, &name));
-    }
     XrLirInstruction call = {
         .op = scoped ? XR_LIR_SCOPED_GO : spawn ? XR_LIR_GO : indirect ? XR_LIR_CALL_INDIRECT : XR_LIR_CALL,
-        .bits = spawn ? (uint64_t)name.id << XR_LIR_GO_NAME_SHIFT | (uint64_t)(c->worker_modes[callee_index] - 1) |
-            (xr_xir_op_is_main_spawn(op->op) ? XR_LIR_GO_MAIN : 0) |
-            (xr_xir_op_is_background_spawn(op->op) ? XR_LIR_GO_BACKGROUND : 0) |
-            (xr_xir_op_is_pinned_spawn(op->op) ? XR_LIR_GO_PINNED : 0) |
-            (xr_xir_type_is_thread(c->source->types, op->type) ? XR_LIR_GO_THREAD : 0) : 0,
         .type = lower_type(c, op->type),
         .operands = arguments,
         .operand_count = count,
         .source = lower_source(c),
         .callee = indirect ? (XrLirFunction){0} : selected};
+    if (good && spawn) good = lower_spawn_bits(c, op, &call);
     if (op->op == XR_XIR_CALL && c->library_call.id && !hidden && callee_index == c->library.function)
         call.callee = c->library_call;
     if (op->op == XR_XIR_CALL && lower_core_assertion(c, (uint32_t)op->immediate)) {
