@@ -10,5 +10,6 @@
   "returned_wait": {"source_error": ":12:5: error: borrow of shared storage may not cross a call or await that can suspend"},
   "returned_ready": {"source_error": ":11:5: error: borrow of shared storage may not cross a call or await that can suspend"},
   "returned_ref": {"source_error": ":11:5: error: borrow of shared storage may not cross a call or await that can suspend"},
+  "returned_local_array": {"exit": 0, "stdout": "7\n1\n3\n", "stderr": ""},
   "suspending_callback_storage": {"source_error": ":11:11: error: borrow of shared storage may not cross a call or await that can suspend"}
 }

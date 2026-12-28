@@ -117,6 +117,30 @@ static LirSliceCallableCheck lir_slice_unknown_arguments(const LirSliceCallable 
     }
     return LIR_SLICE_CALLABLE_SAFE;
 }
+/* A fresh Array value has no mutable binding a closure can reach. LOCAL
+ * alone would also admit a Cell, a field read or an exclusive window. */
+static bool lir_slice_private_arrays(const LirSliceCallable *c, uint32_t receiver) {
+    XrLirCallableType signature;
+    if (!c->flow->checked_inputs ||
+        xr_lir_callable_type_view(c->module, c->function->values[receiver - 1].type, &signature) != XR_LIR_OK ||
+        !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND) || (signature.flags & XR_LIR_CALLABLE_C_ABI))
+        return false;
+    for (size_t n = 0; n < c->flow->count; ++n) {
+        if (!(c->flow->scratch[n] & 2u)) continue;
+        if (c->flow->exclusive && c->flow->exclusive[n]) return false;
+        const LirSliceRoot root = c->flow->roots[n];
+        if (root.kind != LIR_SLICE_ROOT_LOCAL || !root.identity || root.identity > c->function->value_count)
+            return false;
+        uint32_t origin = c->flow->origins[root.identity];
+        if (!origin) return false;
+        const XrLirInstructionView *op = xr_lir_internal_value_definition(c->function, origin);
+        if (!op || op->op != XR_LIR_CALL_INTRINSIC || op->type != XR_LIR_ARRAY) return false;
+        const XrLirArrayIntrinsic *array = xr_lir_internal_array_intrinsic(c->module, op->intrinsic);
+        if (!array || (array->operation != XR_LIR_ARRAY_OP_NEW && array->operation != XR_LIR_ARRAY_OP_REPEAT &&
+            array->operation != XR_LIR_ARRAY_OP_WITH_CAPACITY)) return false;
+    }
+    return true;
+}
 static LirSliceCallableCheck lir_slice_apply_callable(LirSliceCallable *c,uint32_t function,
     LirSliceActuals actuals,uint32_t constructor) {
     XrLirSliceFunctionFact summary;
@@ -172,7 +196,8 @@ static LirSliceCallableCheck lir_slice_callable_check(const XrLirModule *m,const
         const XrLirInstructionView *row=lir_slice_constructor(&c,v->operands[0],0,&actuals);
         if (!row) {
             status=lir_slice_unknown_arguments(&c,v);
-            if (status==LIR_SLICE_CALLABLE_SAFE && !lir_slice_conditional_formal(&c,v->operands[0],0))
+            if (status==LIR_SLICE_CALLABLE_SAFE && !lir_slice_conditional_formal(&c,v->operands[0],0) &&
+                !lir_slice_private_arrays(&c, v->operands[0]))
                 status=LIR_SLICE_CALLABLE_UNKNOWN;
         } else {
             actuals.arguments=v->operands+1; actuals.argument_count=v->operand_count-1;

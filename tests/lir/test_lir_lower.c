@@ -324,6 +324,31 @@ static void floating_conversion_source(void) {
 }
 
 static void unsupported(void) {
+    /* A fresh local Array next to a shared loan cannot prove that a
+     * synchronous callback leaves both alone. Check both loan orders. */
+    rejected("class Box { data:Array<i64> = [1] }\n"
+             "fn make(x:Box) -> nosuspend fn() { return fn() { x.data[0] = 42 } }\n"
+             "fn probe() { const box = Box()\nconst run = make(box)\nconst a = [3]\n"
+             "const local:Slice<i64> = a[:]\nconst shared:Slice<i64> = box.data[:]\n"
+             "run()\nprint(local[0] + shared[0]) }\nprobe()\n",
+             "indirect call with a live Slice requires captured binding effect facts");
+    rejected("var data:Array<i64> = [1]\n"
+             "fn make() -> nosuspend fn() { return fn() { data[0] = 42 } }\n"
+             "fn probe() { const run = make()\nconst a = [3]\n"
+             "const shared:Slice<i64> = data[:]\nconst local:Slice<i64> = a[:]\n"
+             "run()\nprint(local[0] + shared[0]) }\nprobe()\n",
+             "indirect call with a live Slice requires captured binding effect facts");
+    /* A join cannot make the field arm count as a local constructor. */
+    rejected("class Box { data:Array<i64> = [1] }\n"
+             "fn make(x:Box) -> nosuspend fn() { return fn() { x.data[0] = 42 } }\n"
+             "fn probe(flag:bool) { const box = Box()\nconst run = make(box)\nconst a = [3]\n"
+             "const selected = flag ? a : box.data\nconst view:Slice<i64> = selected[:]\n"
+             "run()\nprint(view[0]) }\nprobe(false)\n",
+             "indirect call with a live Slice requires captured binding effect facts");
+    rejected("fn make(x:i64) -> fn() -> i64 { return fn() -> i64 { return x } }\n"
+             "fn probe() { const a = [3]\nconst run = make(7)\n"
+             "const view:Slice<i64> = a[:]\nprint(run())\nprint(view[0]) }\nprobe()\n",
+             "indirect call with a live Slice requires captured binding effect facts");
     rejected("class Own{n:i64; run:fn()->i64; init(run: escaping fn()->i64){this.n=1\nthis.run=run}}\n"
              "fn tie(){const own=Own(fn()->i64{return 0})\nown.run=fn()->i64{return own.n}}\ntie()\n",
              "proven acyclic allocation layout");

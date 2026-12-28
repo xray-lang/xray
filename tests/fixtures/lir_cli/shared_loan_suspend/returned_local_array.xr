@@ -1,0 +1,17 @@
+fn make(x:i64) -> nosuspend fn() -> i64 {
+    return fn() -> i64 { return x }
+}
+fn probe() {
+    var data = Array<i64>.withCapacity(2)
+    data.push(1)
+    const run = make(7)
+    const bytes:Array<u8> = [2, 3]
+    const zeros = Array<i64>(2)
+    const view:Slice<i64> = data[:]
+    const tail:Slice<u8> = bytes[1:]
+    const extra:Slice<i64> = zeros[:]
+    print(run())
+    print(view[0] + extra[1])
+    print(tail[0])
+}
+probe()

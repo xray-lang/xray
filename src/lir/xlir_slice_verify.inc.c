@@ -13,7 +13,7 @@ typedef struct LirSliceFlow {
     uint32_t *values, *queue;
     uint8_t *inputs, *scratch, *edge, *queued, *exclusive;
     LirSliceRoot *bindings, *input_roots, *roots, *edge_roots;
-    uint32_t *origins; /* The definition that a function value stands for. */
+    uint32_t *origins; /* The definition that a function or Array value stands for. */
     uint32_t *callable_queue;
     uint8_t *callable_seen;
     size_t count, head, tail, pending;
@@ -26,13 +26,18 @@ static void lir_slice_flow_drop(LirSliceFlow *flow) {
     xr_free(flow->bindings); xr_free(flow->input_roots); xr_free(flow->roots); xr_free(flow->edge_roots);
     xr_free(flow->callable_queue); xr_free(flow->callable_seen); xr_free(flow->origins);
 }
+static bool lir_slice_value_alias(XrLirOp op) {
+    return lir_callable_alias(op) || op == XR_LIR_ARRAY_RETAIN ||
+        op == XR_LIR_ARRAY_HOLD || op == XR_LIR_ARRAY_UNHOLD;
+}
 /* An alias has the origin of its operand, and a block parameter the one that
  * all of its arguments share. Anything else stands for itself. */
-static void lir_slice_callable_origins(const XrLirModule *m, const XrLirFunctionData *f, uint32_t *origins) {
+static void lir_slice_value_origins(const XrLirModule *m, const XrLirFunctionData *f, uint32_t *origins) {
     for (uint32_t v = 1; v <= f->value_count; ++v) {
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v);
-        if (!xr_lir_function_owner_type(m, f->values[v - 1].type)) continue;
-        if (definition ? !lir_callable_alias(definition->op) : !f->values[v - 1].block) origins[v] = v;
+        XrLirType type = f->values[v - 1].type;
+        if (type != XR_LIR_ARRAY && !xr_lir_function_owner_type(m, type)) continue;
+        if (definition ? !lir_slice_value_alias(definition->op) : !f->values[v - 1].block) origins[v] = v;
     }
     for (bool changed = true; changed;) {
         changed = false;
@@ -40,7 +45,7 @@ static void lir_slice_callable_origins(const XrLirModule *m, const XrLirFunction
             const XrLirBlockData *block = &f->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
-                if (!v->result || !lir_callable_alias(v->op) || origins[v->result] == origins[v->operands[0]]) continue;
+                if (!v->result || !lir_slice_value_alias(v->op) || origins[v->result] == origins[v->operands[0]]) continue;
                 origins[v->result] = origins[v->operands[0]];
                 changed = true;
             }
@@ -48,6 +53,12 @@ static void lir_slice_callable_origins(const XrLirModule *m, const XrLirFunction
             for (uint32_t e = 0; e < term->edge_count; ++e) {
                 const uint32_t *formals = f->blocks[term->edges[e].target - 1].parameters;
                 uint32_t first = xr_lir_edge_parameter_offset(term, e);
+                /* The result supplied by an invoke or await has no explicit
+                 * operand. A second edge cannot give it a local constructor. */
+                if (first && f->values[formals[0] - 1].type == XR_LIR_ARRAY && origins[formals[0]] != formals[0]) {
+                    origins[formals[0]] = formals[0];
+                    changed = true;
+                }
                 for (uint32_t a = 0; a < term->edges[e].argument_count; ++a) {
                     uint32_t formal = formals[first + a], origin = origins[term->edges[e].arguments[a]];
                     if (!origin || origins[formal] == origin || origins[formal] == formal) continue;
@@ -242,7 +253,7 @@ static bool lir_slice_flow_create(const XrLirModule *m, const XrLirFunctionData 
     flow->callable_queue = xr_malloc(values * sizeof(*flow->callable_queue));
     flow->callable_seen = xr_calloc(values, 1);
     if (!flow->origins || !flow->callable_queue || !flow->callable_seen) return false;
-    lir_slice_callable_origins(m, f, flow->origins);
+    lir_slice_value_origins(m, f, flow->origins);
     if (!lir_slice_extent(f->block_count, flow->count) ||
         !lir_slice_extent(f->block_count, sizeof(*flow->queue))) return false;
     flow->inputs = xr_calloc(f->block_count, flow->count);
