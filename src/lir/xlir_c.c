@@ -53,7 +53,6 @@ enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TA
     LIR_C_CALLED_FROM_ROOT = 256u, LIR_C_NONROOT_USE = 512u, LIR_C_REPORT_NAME = 1024u, LIR_C_CALLED_BY_NAME = 2048u,
     LIR_C_COMPACT_STEP = 4096u, LIR_C_COMPACT_READY_LEAF = 8192u,
     LIR_C_TASK_SPLIT = 65536u,
-    LIR_C_DIRECT_RESULT_TARGET = 131072u,
     LIR_C_LOCAL_OWNER_SLOTS = 16777216u, LIR_C_LANDING_REQUIRED = 33554432u,
     LIR_C_OWNER_RETURN = 67108864u };
 
@@ -97,7 +96,7 @@ typedef struct LirC {
     uint32_t *literal_locals; /* literal ordinal - 1 -> function whose local for it is declared */
     LirCConstructedType *constructed_types;
     bool step_callables, compact_steps, task_splits, direct_step_results, step_staged_results;
-    bool unit_step_callers;
+    bool unit_step_callers, direct_call_order;
     uint32_t constructed_count, pod_count;
     XrLirFunction function;
     XrLirFunctionView view;
@@ -830,6 +829,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
     if (v->callee && v->callee <= c->request->module->function_count) {
+        /* A new callee joins the queue after this caller. A repeated
+         * target may already precede the caller, even without recursion. */
+        if (v->op != XR_LIR_CALL || (c->seen[v->callee - 1] & LIR_C_FUNCTION_VISITED))
+            c->direct_call_order = false;
         bool root_call = c->function.id == c->request->entry.id && (v->op == XR_LIR_CALL ||
             (v->op == XR_LIR_INVOKE && c->request->module->functions[v->callee - 1].initializer_module));
         c->seen[v->callee - 1] |= root_call ? LIR_C_CALLED_FROM_ROOT : LIR_C_NONROOT_USE;
@@ -1214,6 +1217,7 @@ static void c_admit(LirC *c) {
     if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, count, sizeof(*c->seen), &seen)))
         return;
     c->seen = seen;
+    c->direct_call_order = true;
     c_visit(c, c->request->entry.id);
     if (c->json_host_reader) c_visit(c, c->json_host_reader->id);
     for (uint32_t i = 0; i < c->test_action_count; ++i)

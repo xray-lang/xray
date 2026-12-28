@@ -358,8 +358,16 @@ static bool c_step_invoke_callee(const LirC *c, uint32_t callee) {
     return c_word_error_step(c, callee) || c_direct_payload_error_step(c, callee);
 }
 
-static bool c_step_invoke(const LirC *c, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_INVOKE && c_task_step(c, v->callee);
+static bool c_step_call_in(const LirC *c, uint32_t caller, const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
+        const XrLirFunctionData *f = &c->request->module->functions[caller - 1];
+        return c_callable_can_step(c, f->values[v->operands[0] - 1].type);
+    }
+    return (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) && c_task_step(c, v->callee);
+}
+
+static bool c_step_ref_placed(const LirC *c, const XrLirFunctionData *target) {
+    return c_callable_step_transfer(c, target->error != XR_LIR_TYPE_INVALID, target->result) == LIR_C_STEP_PLACED;
 }
 
 static bool c_step_class_receiver(const LirC *, uint32_t function);
@@ -442,11 +450,15 @@ static void c_task_calls(LirC *c) {
         return;
     }
     c_task_transfer_types(c);
-    bool changed;
+    /* When every direct target follows its caller, visiting the queue
+     * backwards settles each callee's convention before its first use.
+     * Keep admission order for callable and typed error diagnostics. */
+    const bool ordered = c->direct_call_order && !c->callables;
+    bool revisit;
     do {
-        changed = false;
+        revisit = false;
         for (uint32_t n = 0; n < c->closure_count && c_request_poll(c); ++n) {
-            uint32_t id = c->closure[n];
+            uint32_t id = c->closure[ordered ? c->closure_count - 1 - n : n];
             const XrLirFunctionData *f = &c->request->module->functions[id - 1];
             bool root_driver = c_task_root_adapter(c,id) || c_test_timer_root(c,id);
             bool root_initializer = f->initializer_module && c_synchronous_root_caller(c,id);
@@ -461,14 +473,9 @@ static void c_task_calls(LirC *c) {
                         const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
                         /* A refusal names the callable. */
                         c->source = v->source;
-                        if (c_callable_step_transfer(c, target->error != XR_LIR_TYPE_INVALID, target->result) == LIR_C_STEP_PLACED) {
-                            if (!c_step_implicit_result_arg(c, v->callee)) {
-                                c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires a resumable owned result");
-                                return;
-                            }
-                            c->seen[v->callee - 1] |= LIR_C_DIRECT_RESULT_TARGET;
-                            c->direct_step_results = true;
-                            c->step_staged_results |= target->error || c_step_stages_result(c, v->callee);
+                        if (c_step_ref_placed(c, target) && !c_step_implicit_result_arg(c, v->callee)) {
+                            c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires a resumable owned result");
+                            return;
                         }
                         const bool class_ref = xr_lir_scoped_class_ref_target(c->request->module, target);
                         const uint32_t argument_count = target->parameter_count - target->closure.state_capture;
@@ -482,7 +489,7 @@ static void c_task_calls(LirC *c) {
                                 xr_lir_callable_accepts(c->request->module, XR_LIR_TYPE_COUNT + t, target->closure.callable)) {
                                 c->constructed_types[t].step_callable = true;
                                 c->step_callables = true;
-                                changed = true;
+                                revisit = true;
                             }
                         continue;
                     }
@@ -501,11 +508,6 @@ static void c_task_calls(LirC *c) {
                         c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires ordinary direct step transport");
                         return;
                     }
-                    if (c_direct_step_result_call(c, v) || c_indirect_placed_step(c, f, v)) {
-                        if (v->callee) c->seen[v->callee - 1] |= LIR_C_DIRECT_RESULT_TARGET;
-                        c->step_staged_results |= c_step_staged_call(c, f, v);
-                        c->direct_step_results = true;
-                    }
                     /* The initializer stays on the synchronous startup stack.
                      * A direct invoke with its own result slot can drive the
                      * child here and return through the normal typed error ABI. */
@@ -519,19 +521,25 @@ static void c_task_calls(LirC *c) {
                             !f->parameter_count && f->block_count == 1 &&
                             block->instruction_count == 2 && c_task_tail_call(block, i);
                         c->seen[id - 1] |= forward ? LIR_C_TASK_FORWARD : LIR_C_TASK_BODY;
-                        changed = true;
+                        /* A direct CALL from the entry cannot turn it into a
+                         * step. An INVOKE still needs its payload checked.
+                         * Call storage for both is planned below. */
+                        revisit |= (c->seen[id - 1] & (LIR_C_NONROOT_USE | LIR_C_LANDING_REQUIRED)) != 0;
                     }
-                    if (c->seen[id - 1] & LIR_C_TASK_BODY) c->seen[id - 1] |= LIR_C_TASK_CALLER;
                 }
             }
         }
-    } while (changed && c->status == XR_LIR_C_OK);
+    } while (!ordered && revisit && c->status == XR_LIR_C_OK);
     if (c->status != XR_LIR_C_OK) return;
-    /* Call locations depend on the transitive step convention, which is
-     * known only after visiting the entire selected call graph. */
+    /* The selected entries determine call storage and source locations.
+     * Account for both once, after the calling conventions are known. */
     for (uint32_t n = 0; n < c->closure_count && c_request_poll(c); ++n) {
         uint32_t id = c->closure[n];
         const XrLirFunctionData *f = &c->request->module->functions[id - 1];
+        /* Root adapters and synchronous initializers have no step body.
+         * A timer root drives its children without a caller frame. */
+        const bool body = (c->seen[id - 1] & LIR_C_TASK_BODY) != 0;
+        const bool keeps_caller = body && f->may_suspend && !c_test_timer_root(c, id);
         /* The start of a body that never waits names its error even if the
          * body throws none. */
         if (f->task_error_literal && c_started_step(c, id) && !c_task_step(c, id))
@@ -546,9 +554,23 @@ static void c_task_calls(LirC *c) {
             const XrLirBlockData *block = &f->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
-                if ((c->seen[id - 1] & LIR_C_TASK_BODY) && c_unit_step_site(c, f, v)) c->unit_step_callers = true;
-                if ((v->op != XR_LIR_CALL && !c_step_invoke(c, v)) || !c_task_step(c, v->callee) ||
-                    !c_located(&v->source)) continue;
+                if (v->op == XR_LIR_FUNCTION_REF && c_task_step(c, v->callee)) {
+                    /* The thunk needs its result type even if no call uses it. */
+                    const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
+                    if (c_step_ref_placed(c, target)) {
+                        c->direct_step_results = true;
+                        c->step_staged_results |= target->error || c_step_stages_result(c, v->callee);
+                    }
+                    continue;
+                }
+                if (!c_step_call_in(c, id, v)) continue;
+                if (keeps_caller) c->seen[id - 1] |= LIR_C_TASK_CALLER;
+                if (body && c_unit_step_site(c, f, v)) c->unit_step_callers = true;
+                if (c_direct_step_result_call(c, v) || c_indirect_placed_step(c, f, v)) {
+                    c->step_staged_results |= c_step_staged_call(c, f, v);
+                    c->direct_step_results = true;
+                }
+                if (!v->callee || !c_located(&v->source)) continue;
                 /* An owned Invoke already reserves its location at admission. */
                 if (v->op == XR_LIR_INVOKE && c_status_result_point(c, v->type)) continue;
                 if (c->location_count == UINT32_MAX) {
@@ -562,11 +584,7 @@ static void c_task_calls(LirC *c) {
 }
 
 static bool c_task_call_site(const LirC *c, const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
-        const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
-        return c_callable_can_step(c, f->values[v->operands[0] - 1].type);
-    }
-    return (v->op == XR_LIR_CALL && c_task_step(c, v->callee)) || c_step_invoke(c, v);
+    return c_step_call_in(c, c->function.id, v);
 }
 
 static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v) {
