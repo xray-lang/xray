@@ -2560,7 +2560,10 @@ static void task_groups_are_joined_once(void) {
         OK(xr_lir_module_create(NULL, &m));
         XrLirFunction member = group_member(m);
         XrLirType flag = XR_LIR_I1, integer = XR_LIR_I64;
-        XrLirFunction root = test_function(m, "root", &flag, 1, XR_LIR_UNIT);
+        XrLirFunction root = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="root", .name_length=4, .parameters=&flag,
+            .parameter_count=1, .result=XR_LIR_UNIT, .may_suspend=true}, &root));
+        OK(xr_lir_define_function(m, root));
         XrLirBlock entry = test_block(m, root, NULL, 0), scope = test_block(m, root, NULL, 0);
         XrLirBlock done = test_block(m, root, NULL, 0), next;
         OK(xr_lir_set_entry(m, root, entry));
@@ -3388,6 +3391,7 @@ int main(void) {
     identity_cell_failure_edges();
     callable_failure_bit();
     task_worker_suspension();
+    sleep_checks_body_suspension();
     task_owner_protocol();
     task_owner_branches();
     task_owner_formal();
