@@ -450,15 +450,15 @@ static void c_task_calls(LirC *c) {
         return;
     }
     c_task_transfer_types(c);
-    /* When every direct target follows its caller, visiting the queue
-     * backwards settles each callee's convention before its first use.
-     * Keep admission order for callable and typed error diagnostics. */
-    const bool ordered = c->direct_call_order && !c->callables;
+    /* Direct scalar calls read the verified declaration irrespective of
+     * sharing, recursion or admission order. Callable and iterator
+     * transport can depend on the selected physical implementation. */
+    const bool declared = c->direct_step_calls && !c->callables && !c->iterators && !c->test_action_count;
     bool revisit;
     do {
         revisit = false;
         for (uint32_t n = 0; n < c->closure_count && c_request_poll(c); ++n) {
-            uint32_t id = c->closure[ordered ? c->closure_count - 1 - n : n];
+            uint32_t id = c->closure[n];
             const XrLirFunctionData *f = &c->request->module->functions[id - 1];
             bool root_driver = c_task_root_adapter(c,id) || c_test_timer_root(c,id);
             bool root_initializer = f->initializer_module && c_synchronous_root_caller(c,id);
@@ -468,7 +468,8 @@ static void c_task_calls(LirC *c) {
                     const XrLirInstructionView *v = &block->instructions[i].view;
                     if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
                         if (!c_callable_can_step(c, f->values[v->operands[0] - 1].type)) continue;
-                    } else if (!v->callee || !c_task_step(c, v->callee)) continue;
+                    } else if (!v->callee || !(declared ? c->request->module->functions[v->callee - 1].may_suspend :
+                            c_task_step(c, v->callee))) continue;
                     if (v->op == XR_LIR_FUNCTION_REF) {
                         const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
                         /* A refusal names the callable. */
@@ -529,7 +530,7 @@ static void c_task_calls(LirC *c) {
                 }
             }
         }
-    } while (!ordered && revisit && c->status == XR_LIR_C_OK);
+    } while (!declared && revisit && c->status == XR_LIR_C_OK);
     if (c->status != XR_LIR_C_OK) return;
     /* The selected entries determine call storage and source locations.
      * Account for both once, after the calling conventions are known. */

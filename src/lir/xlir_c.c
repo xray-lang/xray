@@ -51,7 +51,7 @@ typedef struct LirCConstructedType {
 enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TASK_WORKER = 4u,
     LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u, LIR_C_TASK_CALLER = 64u, LIR_C_CHANNEL_WAIT = 128u,
     LIR_C_CALLED_FROM_ROOT = 256u, LIR_C_NONROOT_USE = 512u, LIR_C_REPORT_NAME = 1024u, LIR_C_CALLED_BY_NAME = 2048u,
-    LIR_C_COMPACT_STEP = 4096u, LIR_C_COMPACT_READY_LEAF = 8192u,
+    LIR_C_COMPACT_STEP = 4096u, LIR_C_COMPACT_READY_LEAF = 8192u, LIR_C_SCANNED = 16384u,
     LIR_C_TASK_SPLIT = 65536u,
     LIR_C_LOCAL_OWNER_SLOTS = 16777216u, LIR_C_LANDING_REQUIRED = 33554432u,
     LIR_C_OWNER_RETURN = 67108864u };
@@ -96,7 +96,7 @@ typedef struct LirC {
     uint32_t *literal_locals; /* literal ordinal - 1 -> function whose local for it is declared */
     LirCConstructedType *constructed_types;
     bool step_callables, compact_steps, task_splits, direct_step_results, step_staged_results;
-    bool unit_step_callers, direct_call_order;
+    bool unit_step_callers, direct_step_calls, step_successor;
     uint32_t constructed_count, pod_count;
     XrLirFunction function;
     XrLirFunctionView view;
@@ -821,6 +821,22 @@ static void c_task_nullable_receive(LirC *c, const char *result, bool borrowed, 
 }
 
 #include "xlir_c_tasks.inc.c"
+static void c_admit_call_role(LirC *c, const XrLirInstructionView *v) {
+    /* An ordinary scalar call has no result placement to settle before
+     * its caller chooses between a tail transfer and a continuation. */
+    const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
+    if (v->op != XR_LIR_CALL || v->callee == c->request->entry.id ||
+        (target->may_suspend && (target->suspend_conditional || !target->block_count ||
+            target->error || target->result > XR_LIR_F64)))
+        c->direct_step_calls = false;
+    else if (target->may_suspend && (!(c->seen[v->callee - 1] & LIR_C_SCANNED) ||
+        (c->seen[v->callee - 1] & LIR_C_TASK_BODY))) c->step_successor = true;
+    bool root_call = c->function.id == c->request->entry.id && (v->op == XR_LIR_CALL ||
+        (v->op == XR_LIR_INVOKE && target->initializer_module));
+    c->seen[v->callee - 1] |= root_call ? LIR_C_CALLED_FROM_ROOT : LIR_C_NONROOT_USE;
+    if (v->op != XR_LIR_CALL) c->seen[v->callee - 1] |= LIR_C_LANDING_REQUIRED;
+}
+
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_test_deadline_guard(v->op) && !xr_lir_test_deadlines_include(c->test_deadlines, c->function.id)) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "automatic deadline guard requires its selected test action");
@@ -828,16 +844,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (!c_request_poll(c))
         return;
-    if (v->callee && v->callee <= c->request->module->function_count) {
-        /* A new callee joins the queue after this caller. A repeated
-         * target may already precede the caller, even without recursion. */
-        if (v->op != XR_LIR_CALL || (c->seen[v->callee - 1] & LIR_C_FUNCTION_VISITED))
-            c->direct_call_order = false;
-        bool root_call = c->function.id == c->request->entry.id && (v->op == XR_LIR_CALL ||
-            (v->op == XR_LIR_INVOKE && c->request->module->functions[v->callee - 1].initializer_module));
-        c->seen[v->callee - 1] |= root_call ? LIR_C_CALLED_FROM_ROOT : LIR_C_NONROOT_USE;
-        if (v->op != XR_LIR_CALL) c->seen[v->callee - 1] |= LIR_C_LANDING_REQUIRED;
-    }
+    if (v->callee && v->callee <= c->request->module->function_count) c_admit_call_role(c, v);
     if (xr_lir_instruction_needs_main(c->request->module, v)) c->root_pinned = true;
     if (c->export_symbol && !c_export_instruction(v->op)) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
@@ -1217,7 +1224,7 @@ static void c_admit(LirC *c) {
     if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, count, sizeof(*c->seen), &seen)))
         return;
     c->seen = seen;
-    c->direct_call_order = true;
+    c->direct_step_calls = true;
     c_visit(c, c->request->entry.id);
     if (c->json_host_reader) c_visit(c, c->json_host_reader->id);
     for (uint32_t i = 0; i < c->test_action_count; ++i)
@@ -1226,6 +1233,8 @@ static void c_admit(LirC *c) {
         c->block = c->instruction = 0;
         c->source = (XrLirSource) {0};
         c->function = (XrLirFunction) {c->request->module, c->closure[cursor]};
+        c->seen[c->function.id - 1] |= LIR_C_SCANNED;
+        c->step_successor = false;
         xr_lir_function_view(c->request->module, c->function, &c->view);
         if (c->export_symbol && (c->view.kind != XR_LIR_FUNCTION_DEFINITION ||
                 c->view.error)) {
@@ -1284,6 +1293,11 @@ static void c_admit(LirC *c) {
                 c_admit_instruction(c, &v);
             }
         }
+        /* A declaration is an upper bound. Each non-root waiting function
+         * needs a local wait or an edge to a later such function or a
+         * known wait. A cycle of declarations alone cannot certify itself. */
+        if (c->view.may_suspend && c->function.id != c->request->entry.id && !c->step_successor &&
+            !(c->seen[c->function.id - 1] & LIR_C_TASK_BODY)) c->direct_step_calls = false;
     }
 
 }

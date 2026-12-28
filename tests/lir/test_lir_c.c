@@ -339,6 +339,51 @@ static XrCompileResources *resources(void) {
     CHECK(xr_compile_resources_new(&limits, &r) == XR_COMPILE_RESOURCE_OK);
     return r;
 }
+/* A wait in the caller does not require continuations for a separate
+ * group of calls whose declarations only give an upper bound. */
+static void ready_call_conventions(bool recursive, bool waits) {
+    OK(xr_lir_module_create(NULL, &module));
+    XrLirFunction functions[4];
+    const char *names[] = {"leaf", "relay", "wait", "root"};
+    XrLirBlock body[4];
+    for (unsigned i = 0; i < 4; ++i) {
+        XrLirFunctionSpec spec = {.name=names[i], .name_length=strlen(names[i]), .result=XR_LIR_I64,
+            .may_suspend=true};
+        OK(xr_lir_declare_function(module, &spec, &functions[i]));
+        OK(xr_lir_define_function(module, functions[i]));
+        body[i] = block(functions[i], NULL, 0);
+        OK(xr_lir_set_entry(module, functions[i], body[i]));
+    }
+    if (waits)
+        OK(xr_lir_emit_effect(module, body[0], &(XrLirInstruction){.op=XR_LIR_SLEEP, .bits=1, .type=XR_LIR_UNIT}));
+    if (recursive) {
+        XrLirBlock exit = block(functions[0], NULL, 0), again = block(functions[0], NULL, 0);
+        conditional(body[0], constant(body[0], XR_LIR_I1, 1),
+            (XrLirEdge){.target=exit}, (XrLirEdge){.target=again});
+        ret(again, call(again, functions[1], NULL, 0));
+        ret(exit, constant(exit, XR_LIR_I64, 7));
+    } else ret(body[0], constant(body[0], XR_LIR_I64, 7));
+    ret(body[1], call(body[1], functions[0], NULL, 0));
+    OK(xr_lir_emit_effect(module, body[2], &(XrLirInstruction){.op=XR_LIR_SLEEP, .bits=1, .type=XR_LIR_UNIT}));
+    ret(body[2], call(body[2], functions[1], NULL, 0));
+    ret(body[3], call(body[3], functions[2], NULL, 0));
+    OK(xr_lir_module_finish(module, NULL));
+    XrCompileResources *r = resources();
+    XrLirCOutput output = {0};
+    XrLirCRequest request = {.module=module, .entry=functions[3], .resources=r, .translation_unit="ready.c"};
+    XrLirCDiagnostic diagnostic = {0};
+    XrLirCStatus status = xr_lir_emit_c(&request, &output, &diagnostic);
+    if (status != XR_LIR_C_OK) fprintf(stderr, "ready calls: %s\n", diagnostic.message);
+    CHECK(status == XR_LIR_C_OK && output.bytes && output.length);
+    /* The cancellation checks of an upper bound are independent of its ABI. */
+    CHECK(strstr(output.bytes, "XrtTaskStep xrl_f3("));
+    CHECK(strstr(output.bytes, waits ? "XrtTaskStep xrl_f2(" : "int64_t xrl_f2(void)"));
+    CHECK(strstr(output.bytes, waits ? "XrtTaskStep xrl_f1(" : "int64_t xrl_f1(void)"));
+    xr_lir_c_output_free(&output);
+    xr_lir_module_destroy(module);
+    module = NULL;
+    xr_compile_resources_release(r);
+}
 static void nullable_float_scalar_transport(void) {
     OK(xr_lir_module_create(NULL, &module));
     XrLirType nullable;
@@ -592,6 +637,8 @@ int main(int argc, char **argv) {
     }
     CHECK(argc == 1);
     string_map_lookup_result();
+    for (unsigned variant = 0; variant < 4; ++variant)
+        ready_call_conventions((variant & 1) != 0, (variant & 2) != 0);
     nullable_float_scalar_transport();
     scalar_export_publication();
     const char *cases[] = {"divrem", "arithmetic", "extremes", "overflow", "fib", "swap", "self",
