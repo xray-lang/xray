@@ -749,6 +749,8 @@ static void invoke_error_landing_is_ordinary_code(void) {
     }
 }
 
+#include "lir_invoke_suspension_cases.h"
+
 /* The declared suspension of a callee reaches every synchronous caller. */
 static void synchronous_calls_are_proved_transitively(void) {
     enum { STRAIGHT_LINE, RECURSIVE, SUSPENDING, CASE_COUNT };
@@ -3449,6 +3451,7 @@ int main(void) {
     discarded_managed_error_is_released_once();
     error_union_widening();
     synchronous_calls_are_proved_transitively();
+    invoke_checks_declared_suspension();
     cleanup_copies_use_live_owners();
     cancelled_wait_runs_its_cleanup(false);
     cancelled_wait_runs_its_cleanup(true);

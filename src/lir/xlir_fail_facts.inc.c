@@ -58,7 +58,8 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, XrLirDiagnostic *d) {
                 /* A synchronous caller can specialize a conditional suspension
                  * away by passing a synchronous callback. Closed already proved
                  * this for the caller, even if the callee's ABI is more general. */
-                else if (op->op == XR_LIR_CALL && op->callee && op->callee <= m->function_count &&
+                else if ((op->op == XR_LIR_CALL || op->op == XR_LIR_INVOKE) &&
+                    op->callee && op->callee <= m->function_count &&
                     m->functions[op->callee - 1].may_suspend && !m->functions[op->callee - 1].suspend_conditional &&
                     !f->may_suspend)
                     message = "synchronous function calls a suspending target";
