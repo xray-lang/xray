@@ -260,11 +260,14 @@ def main():
         assert result.returncode == 0 and result.stdout == '19\n', result.stdout + result.stderr
 
         write_package(root, NATIVE_C, vm='verified-dynamic')
-        entry.write_text(MAIN_TASK, encoding='utf-8')
-        result = subprocess.run([checked_driver, str(entry)], capture_output=True,
-                                encoding='utf-8', timeout=30, errors="strict")
-        assert result.returncode == 0 and result.stdout == '-42\n' and not result.stderr, (
-            result.stdout + result.stderr)
+        # The direct call alone must keep the root on the main thread.
+        direct = declaration('main ', FUNCTION + ' blocks') + 'unsafe { print(fixture_double(-21)) }\n'
+        for source in (direct, MAIN_TASK):
+            entry.write_text(source, encoding='utf-8')
+            result = subprocess.run([checked_driver, str(entry)], capture_output=True,
+                                    encoding='utf-8', timeout=30, errors="strict")
+            assert result.returncode == 0 and result.stdout == '-42\n' and not result.stderr, (
+                result.stdout + result.stderr)
         if host == 'aarch64-apple-darwin':
             check_image_admission(xray, root, entry)
 

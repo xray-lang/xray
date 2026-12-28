@@ -119,6 +119,14 @@ resume("root")
             result = subprocess.run([args.driver, str(affinity / (fixture + '.xr')), '--stdlib', str(stdlib),
                                      '--root-roams', str(roams)], capture_output=True, timeout=15)
             assert result.returncode == 0 and not result.stdout and not result.stderr, (fixture, result)
+        # The second spawn can require the main thread even if the first
+        # already put the same function in the bytecode directory.
+        repeated = root / 'repeated-target.xr'
+        for second, roams in (('go work()', 1), ('go(main) work()', 0), ('scope { go(main) work() }', 0)):
+            repeated.write_text('fn work() { print(1) }\ngo work()\n' + second + '\n', encoding='utf-8')
+            result = subprocess.run([args.driver, str(repeated), '--root-roams', str(roams)],
+                                    capture_output=True, timeout=15)
+            assert (result.returncode, result.stdout, result.stderr) == (0, b'', b''), (second, result)
         (root / 'base.xr').write_text('const value=10\n'
             'export fn read()->i64{return value}\n', encoding='utf-8')
         (root / 'left.xr').write_text('import "./base" as base\nconst own=1\n'

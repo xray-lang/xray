@@ -363,28 +363,6 @@ static XrRbcPrintKind rbc_lir_print_kind(XrLirType type) {
     }
 }
 
-/* A program's root may continue on any worker unless a function it reaches
- * needs the main thread. */
-static bool rbc_lir_root_roams(const XrLirModule *input, const uint32_t *ids, uint32_t count) {
-    for (uint32_t f = 0; f < count; ++f) {
-        XrLirFunction function = {input, ids[f]};
-        XrLirFunctionView view;
-        if (xr_lir_function_view(input, function, &view) != XR_LIR_OK) return false;
-        for (uint32_t b = 0; b < view.block_count; ++b) {
-            XrLirBlock block;
-            XrLirBlockView bv;
-            xr_lir_block_at(input, function, b, &block);
-            xr_lir_block_view(input, block, &bv);
-            for (uint32_t n = 0; n < bv.instruction_count; ++n) {
-                XrLirInstructionView i;
-                xr_lir_instruction_view(input, block, n, &i);
-                if (xr_lir_instruction_needs_main(input, &i)) return false;
-            }
-        }
-    }
-    return true;
-}
-
 static void rbc_lir_output_free(RbcLirOutputValues *output) {
     xr_free(output->uses);
     *output=(RbcLirOutputValues){0};
@@ -826,7 +804,8 @@ static XrRbcCompileStatus rbc_lir_bind_package(const XrLirModule *input,
 }
 
 static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *mapping,
-    uint32_t *count, XrRbcCompileDiagnostic *d) {
+    uint32_t *count, bool *root_roams, XrRbcCompileDiagnostic *d) {
+    bool roams = true;
     for (uint32_t index = 0; index < *count; ++index) {
         XrLirFunction f = {input, ids[index]};
         XrLirFunctionView v;
@@ -854,6 +833,9 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                     rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, message, i.source);
                     goto rejected;
                 }
+                /* An earlier spawn may have mapped the same target with a different
+                 * affinity. Package callees are mapped before this walk. */
+                if (roams && xr_lir_instruction_needs_main(input, &i)) roams = false;
                 if (i.op == XR_LIR_GO || i.op == XR_LIR_SCOPED_GO || i.op == XR_LIR_CALL ||
                     i.op == XR_LIR_INVOKE || i.op == XR_LIR_FUNCTION_REF || i.op == XR_LIR_GENERATOR_NEW) {
                     uint32_t mapped = mapping[i.callee - 1];
@@ -899,6 +881,7 @@ rejected:
         rbc_lir_output_free(&output);
         return false;
     }
+    *root_roams = roams;
     return true;
 }
 
@@ -3064,11 +3047,10 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
     }
     status = rbc_lir_bind_package(input, selection.provider, mapping, p, d);
     if (status != XR_RBC_COMPILE_OK) goto done;
-    if (!rbc_lir_closure(input, ids, mapping, &count, d)) {
+    if (!rbc_lir_closure(input, ids, mapping, &count, &p->module.root_roams, d)) {
         status = d->status;
         goto done;
     }
-    p->module.root_roams = rbc_lir_root_roams(input, ids, count);
     bool boxed = false;
     for (uint32_t f = 0; f < count; ++f) {
         XrLirFunction function = {input,ids[f]}; XrLirFunctionView view;

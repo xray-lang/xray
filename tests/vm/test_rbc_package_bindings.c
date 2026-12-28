@@ -204,7 +204,7 @@ static void check_checked_package(const char *path) {
     XrRbcProgram *program = NULL, *alternate = NULL;
     XrRbcCompileDiagnostic diagnostic = {0};
     CHECK(xr_rbc_compile(lowered.module, lowered.entry, &program, &diagnostic) == XR_RBC_COMPILE_UNSUPPORTED);
-    CHECK(!program && strstr(diagnostic.message, "no verified VM binding"));
+    CHECK(!program && !strcmp(diagnostic.message, "package C call has no verified VM binding"));
     PackageProvider provider = {.references = 1}, substitute = {.references = 1};
     XrRbcLirPackageI64Symbol actual = checked_symbol(lowered.module), offered = checked_symbol(other.module);
     XrRbcLirPackageI64Provider bindings = {&offered, 1, {&provider, provider_retain, provider_release}};
@@ -228,6 +228,7 @@ static void check_checked_package(const char *path) {
     CHECK(provider.references == 2 && substitute.references == 2);
 
     const XrRbcModule *module = xr_rbc_program_view(program);
+    CHECK(!module->root_roams);
     XrtLocationOwner *locations = xr_rbc_program_locations(program);
     XrRbcModule forged = *module;
     forged.code_lease = xr_rbc_program_view(alternate)->code_lease;
