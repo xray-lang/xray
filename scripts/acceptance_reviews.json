@@ -1188,6 +1188,7 @@
   "tests/diff/cases/semantics/ownership/parts_outlive_no_release.xr": {"input": "a356f6686948fe63d5357f1cd1071f780e956339e749aec97a442830d6357568"},
   "tests/diff/cases/semantics/ownership/recursive_enum_element_write.xr": {"input": "11d7eb8e139b77b93f9bfe4e34f9c41c747de6e00813adef6b9cfd3965517139"},
   "tests/diff/cases/semantics/ownership/ref_params_wait_and_throw.xr": {"input": "0d8d885f9e35890ccbb16f2149660245e94c1591550d1b3f049972e67fdde82f"},
+  "tests/diff/cases/semantics/ownership/returned_string_argument.xr": {"input": "e0609d1c6fe93ba02a7653f1885540e1b7eac51efaa5cc07b115cfece97f7f19"},
   "tests/diff/cases/semantics/ownership/text_grows_in_place.xr": {"input": "95376a9b9092e8e63309e97cf5d706a91505d35464143aa28bdf1ab1260de577"},
   "tests/diff/cases/semantics/ownership/values_held_over_loops.xr": {"input": "ed62d7c8534f626ad831cf3122a5a35cb986bc5c1901a93837d5e266ba2924a4"},
   "tests/diff/cases/semantics/ownership/values_that_exist_once.xr": {"input": "801d52acb38bcae6d2088c4d85794ecb58bdd303152035f8e5965a7f270b6d2b"},
