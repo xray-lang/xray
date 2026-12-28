@@ -34,11 +34,12 @@ NAME = re.compile(rb'\s*\{\s*\(void \(\*\)\(void\)\)(\w+),\s*((?:' + STRING + rb
 NUMBER = re.compile("[0-9]+")
 # The name of an instance ends with its declaration and its types, as in
 # wrap$286:3. A helper that the compiler makes for a type can hold the type's
-# number between underscores. A closure has nothing but its number.
+# number between underscores. A closure has only its number and, when
+# specialized, the same declaration and type suffix inside the brackets.
 INSTANCE = re.compile(r"\$[0-9]+(?::[0-9]+)*")
 HELPER = re.compile(r"(?:xrt|class_dispatch)_\w*")
 HELPER_NUMBER = re.compile(r"(?<=_)[0-9]+(?=_|$)")
-CLOSURE = re.compile(r"<closure[0-9]+>")
+CLOSURE = re.compile(r"<closure[0-9]+(?:\$[0-9]+(?::[0-9]+)+)?>")
 UNNAMED = "<closure#>"
 DIGEST = re.compile("[0-9a-f]{64}")
 # An exact alignment looks at every pair of equal functions. One input has 80,000

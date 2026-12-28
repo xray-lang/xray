@@ -299,6 +299,31 @@ class Comparison(unittest.TestCase):
                 self.assertEqual(len(errors), 1)
                 self.assertIn("case: xrl_f1 -> xrl_f1: ", errors[0])
 
+    def test_specialized_closures_move_with_their_bodies(self):
+        # Two wrappers have the same text shape. After renumbering, the large
+        # closure inherits the first wrapper's entire former display name.
+        rows = [(31, 81, b":2:2", b"return f(1);"), (35, 80, b":2:2", b"return f(2);"),
+                (36, 79, b":2", b"return g(3);"), (37, 82, b":2:2", b"while (h()) {} " * 9)]
+
+        def emitted(shift):
+            return [(b"xrl_f%d" % (symbol - shift), b"<closure%d$%d%s>" % (decl - shift, decl - shift, args), body)
+                    for symbol, decl, args, body in rows]
+
+        before, after = emitted(0), emitted(1)
+        expected = {"matched": 4, "removed": 0, "added": 0}
+        self.assertEqual(self.functions(before, after), (expected, []))
+        symbol, name, body = after[2]
+        after[2] = symbol, name, body * 9
+        counts, errors = self.functions(before, after)
+        self.assertEqual(counts, expected)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("case: xrl_f36 -> xrl_f35: ", errors[0])
+
+    def test_only_complete_internal_closure_names_are_anonymous(self):
+        for name in ("closure7$7:2", "<closure7$7>", "<closure7$7:>", "<closure7$7:2>tail", "<other7$7:2>"):
+            with self.subTest(name=name):
+                self.assertNotEqual(size.stable_name(name), size.UNNAMED)
+
     def test_different_names_never_match(self):
         counts, errors = self.functions([(b"xrl_f1", b"open", b"return 1;")], [(b"xrl_f1", b"close", b"return 1;")])
         self.assertEqual(counts, {"matched": 0, "removed": 1, "added": 1})
