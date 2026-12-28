@@ -448,10 +448,11 @@ static void c_admit_step_successor(LirC *c, const XrLirInstructionView *v, const
         return;
     }
     if (!target->may_suspend) return;
-    /* A word result and a fieldless error need no caller-owned destination.
-     * Other outcomes can depend on the callee's selected entry. */
-    if (target->suspend_conditional || !target->block_count || target->initializer_module ||
-        (target->result != XR_LIR_UNIT && !xr_lir_word_scalar(target->result)) ||
+    /* A word result or a fieldless error fits in a step. A nonthrowing
+     * call can also return a String or Array in the step's managed slot. */
+    const bool fixed_result = target->result == XR_LIR_UNIT || xr_lir_word_scalar(target->result) ||
+        (!target->error && c_task_owner_kind(target->result));
+    if (!fixed_result || target->suspend_conditional || !target->block_count || target->initializer_module ||
         (target->error && !xr_lir_fieldless_error(c->request->module, target->error, NULL)))
         c->direct_step_calls = false;
     else if (!(c->seen[v->callee - 1] & LIR_C_SCANNED) || (c->seen[v->callee - 1] & LIR_C_TASK_BODY))
@@ -468,9 +469,9 @@ static void c_task_calls(LirC *c) {
         return;
     }
     c_task_transfer_types(c);
-    /* Direct scalar calls read the verified declaration irrespective of
-     * sharing, recursion or admission order. Callable and iterator
-     * transport can depend on the selected physical implementation. */
+    /* A fixed result transfer lets direct calls read the verified
+     * declaration regardless of sharing, recursion or admission order.
+     * Callables and iterators can depend on the selected implementation. */
     const bool declared = c->direct_step_calls && !c->callables && !c->iterators && !c->test_action_count;
     bool revisit;
     do {

@@ -1,6 +1,9 @@
 {
   "suspending_word_error": {"exit": 0, "stdout": "灯\ncaught\n", "stderr": ""},
   "worker_word_error": {"exit": 0, "stdout": "11\n-1\n21\n", "stderr": ""},
+  "suspending_owner_result": {"exit": 0, "stdout": "row 4\n9\nrow -1\ncaught\nrow 4\n9\nrow -1\ncaught\ntrue\n", "stderr": ""},
+  "suspending_owner_error": {"exit": 0, "stdout": "item-3\n3\ncaught\n", "stderr": ""},
+  "suspending_owner_cancel": {"exit": 0, "stdout": "42\nrow 41\ncancelled\ntrue\ntrue\n", "stderr": ""},
   "late_string_cell": {
     "exit": 0,
     "stdout": "before cell\nearly\nstart\nstart!\nlate\nstart\nstart!\n",

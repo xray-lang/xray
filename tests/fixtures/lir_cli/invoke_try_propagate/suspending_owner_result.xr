@@ -1,0 +1,38 @@
+import runtime
+
+enum Failure { Refused }
+
+fn label(n: i64) -> string {
+    Task.yieldNow()
+    return "row ${n}"
+}
+
+fn name(n: i64) -> string { return label(n) }
+
+fn values(n: i64) -> Array<i64> {
+    const result = [n, n + 1]
+    Task.yieldNow()
+    return result
+}
+
+fn row(n: i64) -> Array<i64> { return values(n) }
+
+fn sum(n: i64) throws(Failure) -> i64 {
+    const title = name(n)
+    const items = row(n)
+    print(title)
+    if (items[0] < 0) { throw Failure.Refused }
+    return items[0] + items[1]
+}
+
+fn exercise() {
+    try {
+        print(sum(4))
+        print(sum(-1))
+    } catch (error: Failure) { print("caught") }
+}
+
+exercise()
+const before = runtime.liveBytes()
+exercise()
+print(runtime.liveBytes() == before)

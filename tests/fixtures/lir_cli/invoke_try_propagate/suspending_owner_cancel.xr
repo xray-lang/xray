@@ -1,0 +1,47 @@
+import runtime
+
+fn label(n: i64) -> string {
+    Task.yieldNow()
+    return "row ${n}"
+}
+
+fn values(n: i64, ready: Sender<i64>, gate: Receiver<i64>) -> Array<i64> {
+    const items = [n, n + 1]
+    defer { print(items[1]) }
+    // Both owners cross the suspension before the parent can cancel.
+    Task.yieldNow()
+    _ = ready.send(1)
+    gate.recv()
+    return items
+}
+
+fn row(n: i64, ready: Sender<i64>, gate: Receiver<i64>) -> Array<i64> {
+    return values(n, ready, gate)
+}
+
+fn worker(n: i64, ready: Sender<i64>, gate: Receiver<i64>) -> i64 {
+    const title = label(n)
+    defer { print(title) }
+    const items = row(n, ready, gate)
+    return items[0]
+}
+
+fn exercise() {
+    const (ready, started) = Channel<i64>(1)
+    // Keep the gate open and empty until cancellation has finished.
+    const (release, gate) = Channel<i64>(0)
+    var task = go worker(41, ready, gate)
+    started.recv()
+    task.cancel()
+    match (task.awaitResult()) {
+        TaskResult.Cancelled => print("cancelled"),
+        _ => print("unexpected"),
+    }
+    release.close()
+}
+
+const beforeBytes = runtime.liveBytes()
+const beforeObjects = runtime.liveObjects()
+exercise()
+print(runtime.liveBytes() == beforeBytes)
+print(runtime.liveObjects() == beforeObjects)

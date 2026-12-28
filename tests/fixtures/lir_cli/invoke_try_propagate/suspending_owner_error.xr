@@ -1,0 +1,26 @@
+enum Failure { Refused }
+
+fn item(n: i64) throws(Failure) -> string {
+    Task.yieldNow()
+    if (n < 0) { throw Failure.Refused }
+    return "item-${n}"
+}
+
+fn relay(n: i64) throws(Failure) -> string { return item(n) }
+
+fn values(n: i64) throws(Failure) -> Array<i64> {
+    const title = relay(n)
+    Task.yieldNow()
+    print(title)
+    return [n]
+}
+
+fn show(n: i64) {
+    try {
+        const row = values(n)
+        print(row[0])
+    } catch (error: Failure) { print("caught") }
+}
+
+show(3)
+show(-1)
