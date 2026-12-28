@@ -880,7 +880,7 @@ static void module_input_cancellation(XrXirSourceRequest request, const char *co
 }
 
 static void module_scalar_inputs(const XrXirSourceRequest *request, XrModuleOverlayInput leaf,
-    const char *adapter_id, XirModuleInputs original) {
+    const char *leaf_id, const char *adapter_id, XirModuleInputs original) {
     static const struct { const char *type, *literal; } scalars[] = {
         {"i8", "1"}, {"i16", "1"}, {"i32", "1"}, {"i64", "1"},
         {"u8", "1"}, {"u16", "1"}, {"u32", "1"}, {"u64", "1"},
@@ -888,10 +888,11 @@ static void module_scalar_inputs(const XrXirSourceRequest *request, XrModuleOver
         {"string", "\"text\""}
     };
     enum { SCALARS = sizeof(scalars) / sizeof(scalars[0]) };
-    /* Only one type varies in each family. The adapter does not use probe.
-     * Its own exports stay fixed, but every direct input must be distinct. */
+    /* The adapter does not use probe. Its input observes parameter and
+     * result types, while a private slot type changes only the leaf input. */
+    const char *names[] = {leaf_id, adapter_id};
     for (unsigned family = 0; family < 3; ++family) {
-        XrFingerprint seen[SCALARS];
+        XirModuleInputs seen[SCALARS][2];
         for (size_t i = 0; i < SCALARS; ++i) {
             char source[512];
             const char *type = scalars[i].type, *value = scalars[i].literal;
@@ -905,16 +906,18 @@ static void module_scalar_inputs(const XrXirSourceRequest *request, XrModuleOver
             CHECK(n > 0 && (size_t)n < sizeof(source));
             leaf.text = source;
             leaf.length = (size_t)n;
-            XirModuleInputs changed;
             XrXirSourceDiagnostic diagnostic = {0};
-            XrXirStatus status = one_module_input(request, &leaf, 1, adapter_id, &changed, &diagnostic);
+            XrXirStatus status = xir_source_module_inputs(request, &leaf, 1, names, 2, seen[i], &diagnostic);
             if (status != XR_XIR_OK)
                 fprintf(stderr, "scalar interface %u/%s: %u: %s\n", family, type, status, diagnostic.message);
             XIR_OK(status);
-            CHECK(!memcmp(&original.surface, &changed.surface, sizeof(changed.surface)));
-            for (size_t j = 0; j < i; ++j)
-                CHECK(memcmp(&seen[j], &changed.input, sizeof(changed.input)));
-            seen[i] = changed.input;
+            CHECK(!memcmp(&original.surface, &seen[i][1].surface, sizeof(XrFingerprint)));
+            for (size_t j = 0; j < i; ++j) {
+                bool private_edit = family == 2;
+                CHECK(memcmp(&seen[j][0].input, &seen[i][0].input, sizeof(XrFingerprint)));
+                CHECK((!memcmp(&seen[j][0].surface, &seen[i][0].surface, sizeof(XrFingerprint))) == private_edit);
+                CHECK((!memcmp(&seen[j][1].input, &seen[i][1].input, sizeof(XrFingerprint))) == private_edit);
+            }
         }
     }
 }
@@ -967,6 +970,201 @@ static void module_array_inputs(const XrXirSourceRequest *request, XrModuleOverl
             CHECK(!memcmp(&seen[i][1].surface, &seen[j][1].surface, sizeof(XrFingerprint)));
         }
     }
+}
+
+static void module_interface_revisions(XrXirSourceRequest request, const char *leaf,
+    const char *const *order, const XirModuleInputs *expected) {
+    const char *main_id = order[0], *leaf_id = order[1], *adapter_id = order[2];
+    const XirModuleInputs main_inputs = expected[0], leaf_inputs = expected[1], adapter_inputs = expected[2];
+    const XrFingerprint original = leaf_inputs.surface, adapter = adapter_inputs.surface;
+    const XrModuleIdentityAuthority authority = *request.authority;
+    const char *entry = request.entry_path;
+    XirModuleInputs group[3];
+    /* Introducing another direct edge changes graph ordinals, not the
+     * selected adapter. Its newly adjacent dependency is measured separately. */
+    const char diamond[] = "import {identity} from \"./leaf\"\nimport {apply} from \"./adapter\"\n"
+        "print(identity(apply(40)==42))\n";
+    XrModuleOverlayInput fork[] = {
+        {authority, "main.xr", entry, diamond, sizeof(diamond) - 1},
+        {authority, "leaf.xr", leaf, NULL, 0}
+    };
+    XirModuleInputs same, both;
+    XIR_OK(one_module_input(&request, fork, 1, adapter_id, &same, NULL));
+    CHECK(!memcmp(&same, &adapter_inputs, sizeof(same)));
+    XIR_OK(one_module_input(&request, fork, 1, main_id, &both, NULL));
+    CHECK(memcmp(&both.input, &main_inputs.input, sizeof(both.input)));
+    const char *reverse[] = {adapter_id, leaf_id, main_id};
+    const XirModuleInputs shared[] = {adapter_inputs, leaf_inputs, both};
+    XIR_OK(xir_source_module_inputs(&request, fork, 1, reverse, 3, group, NULL));
+    CHECK(!memcmp(group, shared, sizeof(group)));
+    request.entry_path = leaf;
+    XrFingerprint direct = {0};
+    XIR_OK(xir_source_module_interface(&request, NULL, 0, leaf_id, &direct, NULL));
+    CHECK(!memcmp(original.bytes, direct.bytes, sizeof(original.bytes)));
+    XirModuleInputs changed;
+    XIR_OK(one_module_input(&request, NULL, 0, leaf_id, &changed, NULL));
+    CHECK(!memcmp(&leaf_inputs, &changed, sizeof(changed)));
+    request.entry_path = entry;
+
+    enum { BODY_EDIT, EXPORT_ORDER, LABEL_ORDER, RESULT_TYPE, UNSAFE_MARK, PRIVATE_CFN, SLOT_READ, OTHER_SLOT_READ,
+        TEXT_SLOT, OTHER_TEXT_SLOT, SLOT_WRITE, ARRAY_SLOT, SPAWN_ONLY, DIRECT_WAIT, SYNC_MARK };
+    const struct { const char *source; bool same; } revisions[] = {
+        [BODY_EDIT] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+         "export fn combine(left: i64, right: i64) -> i64 { return left + right + 1 }\n"
+         "export fn identity(value: bool) -> bool { return value }\n", true},
+        [EXPORT_ORDER] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+         "export fn identity(value: bool) -> bool { return value }\n"
+         "export fn combine(left: i64, right: i64) -> i64 { return left + right }\n", true},
+        [LABEL_ORDER] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+         "export fn combine(right: i64, left: i64) -> i64 { return left + right }\n"
+         "export fn identity(value: bool) -> bool { return value }\n", false},
+        [RESULT_TYPE] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+         "export fn combine(left: i64, right: i64) -> i64 { return left + right }\n"
+         "export fn identity(value: bool) -> i64 { if (value) { return 1 }; return 0 }\n", false},
+        [UNSAFE_MARK] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+         "export fn combine(left: i64, right: i64) -> i64 { return left + right }\n"
+         "export unsafe fn identity(value: bool) -> bool { return value }\n", false},
+        [PRIVATE_CFN] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+         "export fn combine(left: i64, right: i64) -> i64 { return left + right }\n"
+         "export fn identity(value: bool) -> bool { return value }\n"
+         "fn helper() { const ptr: CFn<fn(i64, i64) -> i64> = combine }\n", true},
+        [SLOT_READ] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+         "export fn combine(left: i64, right: i64) -> i64 { return left + bias }\n"
+         "export fn identity(value: bool) -> bool { return value }\n", true},
+        [OTHER_SLOT_READ] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+         "export fn combine(left: i64, right: i64) -> i64 { return left + offset }\n"
+         "export fn identity(value: bool) -> bool { return value }\n", true},
+        [TEXT_SLOT] = {"var bias: string = \"ab\"\nvar offset: string = \"ab\"\n"
+         "export fn combine(left: i64, right: i64) -> i64 { return left + len(bias) }\n"
+         "export fn identity(value: bool) -> bool { return value }\n", true},
+        [OTHER_TEXT_SLOT] = {"var bias: string = \"ab\"\nvar offset: string = \"ab\"\n"
+         "export fn combine(left: i64, right: i64) -> i64 { return left + len(offset) }\n"
+         "export fn identity(value: bool) -> bool { return value }\n", true},
+        [SLOT_WRITE] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+         "export fn combine(left: i64, right: i64) -> i64 { bias = left\nreturn left + right }\n"
+         "export fn identity(value: bool) -> bool { return value }\n", true},
+        [ARRAY_SLOT] = {"var data: Array<i64> = [2]\n"
+         "export fn combine(left: i64, right: i64) -> i64 { return left + data[0] }\n"
+         "export fn identity(value: bool) -> bool { return value }\n", true},
+        /* The same private wait runs in the child or on the caller's path. */
+        [SPAWN_ONLY] = {"fn pause() { Task.yieldNow() }\n"
+         "export fn combine(left: i64, right: i64) -> i64 { go pause()\nreturn left + right }\n"
+         "export fn identity(value: bool) -> bool { return value }\n", true},
+        [DIRECT_WAIT] = {"fn pause() { Task.yieldNow() }\n"
+         "export fn combine(left: i64, right: i64) -> i64 { pause()\nreturn left + right }\n"
+         "export fn identity(value: bool) -> bool { return value }\n", false},
+        [SYNC_MARK] = {"export fn combine(left: i64, right: i64) -> i64 { return left + right }\n"
+         "export nosuspend fn identity(value: bool) -> bool { return value }\n", false},
+    };
+    for (size_t i = 0; i < sizeof(revisions) / sizeof(*revisions); ++i) {
+        XrModuleOverlayInput edit = {authority, "leaf.xr", leaf, revisions[i].source, strlen(revisions[i].source)};
+        XrFingerprint digest = {0};
+        XrXirSourceDiagnostic diagnostic = {0};
+        XrXirStatus status = xir_source_module_interface(&request, &edit, 1, leaf_id, &digest, &diagnostic);
+        if (status != XR_XIR_OK)
+            fprintf(stderr, "module revision %zu: %u:%d:%d: %s\n", i, status,
+                diagnostic.line, diagnostic.column, diagnostic.message);
+        XIR_OK(status);
+        bool same_leaf = !memcmp(original.bytes, digest.bytes, sizeof(original.bytes));
+        if (same_leaf != revisions[i].same) fprintf(stderr, "Unexpected interface for revision %zu\n", i);
+        CHECK(same_leaf == revisions[i].same);
+        XIR_OK(one_module_input(&request, &edit, 1, leaf_id, &changed, NULL));
+        CHECK(!memcmp(&digest, &changed.surface, sizeof(digest)));
+        CHECK(memcmp(&leaf_inputs.input, &changed.input, sizeof(digest)));
+        XIR_OK(one_module_input(&request, &edit, 1, adapter_id, &changed, NULL));
+        CHECK((memcmp(&adapter_inputs.input, &changed.input, sizeof(digest)) == 0) == revisions[i].same);
+        /* A grandchild's body or signature cannot invalidate the entry
+         * unless the intermediary's checked interface actually changes. */
+        bool same_adapter = !memcmp(&adapter_inputs.surface, &changed.surface, sizeof(digest));
+        CHECK(same_adapter == (i != DIRECT_WAIT));
+        XIR_OK(one_module_input(&request, &edit, 1, main_id, &changed, NULL));
+        CHECK((memcmp(&main_inputs.input, &changed.input, sizeof(digest)) == 0) == same_adapter);
+        if (i == BODY_EDIT || i == LABEL_ORDER) {
+            fork[1] = edit;
+            XIR_OK(one_module_input(&request, fork, 2, main_id, &changed, NULL));
+            CHECK((memcmp(&both.input, &changed.input, sizeof(digest)) == 0) == (i == BODY_EDIT));
+        }
+        if (i == BODY_EDIT) {
+            XIR_OK(xir_source_module_interface(&request, &edit, 1, adapter_id, &digest, NULL));
+            CHECK(!memcmp(adapter.bytes, digest.bytes, sizeof(adapter.bytes)));
+        }
+    }
+}
+
+static void module_interface_unsupported(XrXirSourceRequest request, const char *unsupported,
+    const char *unsupported_id, const char *leaf, XrFingerprint original) {
+    const XrModuleIdentityAuthority authority = *request.authority;
+    XrFingerprint direct = {0}, preserved = original;
+    XirModuleInputs changed;
+    request.entry_path = unsupported;
+    XrXirSourceResult accepted = {0};
+    XIR_OK(xr_xir_compile_source_check(&request, &accepted, NULL, NULL));
+    xr_xir_compile_source_result_free(&accepted);
+    CHECK(xir_source_module_interface(&request, NULL, 0, unsupported_id, &preserved, NULL) == XR_XIR_UNSUPPORTED);
+    CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
+
+    const char *supported_exports[] = {"export fn value() -> string { return \"text\" }\n",
+        "export fn value(input:Array<string>)->bool{return true}\n",
+        "export fn value()->Array<string>{return [\"x\"]}\n",
+        "var data:Array<i64>=[1]\nexport fn value(input:Array<i64>)->i64{return data[0]}\n"};
+    for (size_t i = 0; i < sizeof(supported_exports) / sizeof(*supported_exports); ++i) {
+        const char *text = supported_exports[i];
+        XrModuleOverlayInput edit = {authority, "unsupported.xr", unsupported, text, strlen(text)};
+        XIR_OK(xr_xir_compile_source_check_overlay(&request, &edit, 1, &accepted, NULL, NULL));
+        xr_xir_compile_source_result_free(&accepted);
+        XIR_OK(xir_source_module_interface(&request, &edit, 1, unsupported_id, &direct, NULL));
+        XIR_OK(one_module_input(&request, &edit, 1, unsupported_id, &changed, NULL));
+        CHECK(!memcmp(&direct, &changed.surface, sizeof(direct)));
+    }
+    const char *unsupported_exports[] = {
+        "export fn tail(part:Slice<i64>)->Slice<i64>{return part[1:]}\n",
+        "export fn invoke(part:Slice<i64>,callback:fn()->i64)->i64{return callback()+part[0]}\n",
+        "export fn value(input:Array<Array<i64>>)->bool{return true}\n",
+        "export fn value(input:Array<Array<string>>)->bool{return true}\n",
+        "export fn value(input:ref Array<string>)->bool{return true}\n",
+        "export fn value()->Array<Array<string>>{return [[\"x\"]]}\n",
+        "export fn value(input:ref Array<i64>)->bool{return true}\n",
+        "export fn value(input:move Array<i64>)->bool{return true}\n",
+        "export const value: i64 = 42\n", "export fn value(input: i64=42) -> i64 { return input }\n"};
+    for (size_t i = 0; i < sizeof(unsupported_exports) / sizeof(*unsupported_exports); ++i) {
+        const char *text = unsupported_exports[i];
+        XrModuleOverlayInput edit = {authority, "unsupported.xr", unsupported, text, strlen(text)};
+        XIR_OK(xr_xir_compile_source_check_overlay(&request, &edit, 1, &accepted, NULL, NULL));
+        xr_xir_compile_source_result_free(&accepted);
+        CHECK(xir_source_module_interface(&request, &edit, 1, unsupported_id, &preserved, NULL) == XR_XIR_UNSUPPORTED);
+        CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
+    }
+    const struct {
+        const char *text;
+        XrXirStatus status;
+        const char *message;
+    } reexports[] = {
+        {"export { combine as add } from \"./leaf\"\n", XR_XIR_BAD_STRUCTURE,
+            "E0503: only a type that the other module exports can be exported again, and `combine` is not one"},
+        {"export * from \"./leaf\"\n", XR_XIR_UNSUPPORTED,
+            "only `export { name } from` can export the names of another module"},
+    };
+    for (size_t i = 0; i < sizeof(reexports) / sizeof(*reexports); ++i) {
+        const char *text = reexports[i].text;
+        const XrModuleOverlayInput edit = {authority, "unsupported.xr", unsupported, text, strlen(text)};
+        XrXirSourceDiagnostic diagnostic = {0};
+        CHECK(xir_source_module_interface(&request, &edit, 1, unsupported_id, &preserved, &diagnostic) ==
+            reexports[i].status);
+        CHECK(diagnostic.status == reexports[i].status && diagnostic.line == 1 &&
+            !strcmp(diagnostic.message, reexports[i].message));
+        CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
+    }
+    /* A valid type re-export passes Source but cannot publish a scalar digest. */
+    const char owner[] = "export struct Box { value:i64 }\n";
+    const char facade[] = "export { Box as Public } from \"./leaf\"\n";
+    const XrModuleOverlayInput edits[] = {
+        {authority, "leaf.xr", leaf, owner, sizeof(owner) - 1},
+        {authority, "unsupported.xr", unsupported, facade, sizeof(facade) - 1},
+    };
+    XIR_OK(xr_xir_compile_source_check_overlay(&request, edits, 2, &accepted, NULL, NULL));
+    xr_xir_compile_source_result_free(&accepted);
+    CHECK(xir_source_module_interface(&request, edits, 2, unsupported_id, &preserved, NULL) == XR_XIR_UNSUPPORTED);
+    CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
 }
 
 /* The adapter calls combine. Moving its wait into a private helper changes
@@ -1051,105 +1249,14 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     order[2] = adapter_id;
     module_input_cancellation(request, order, expected);
     module_scalar_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
-        adapter_id, adapter_inputs);
+        leaf_id, adapter_id, adapter_inputs);
     module_array_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
         leaf_id, adapter_id);
     module_suspend_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
         adapter_id, main_id);
-    /* Introducing another direct edge changes graph ordinals, not the
-     * selected adapter. Its newly adjacent dependency is measured separately. */
-    const char diamond[] = "import {identity} from \"./leaf\"\nimport {apply} from \"./adapter\"\n"
-        "print(identity(apply(40)==42))\n";
-    XrModuleOverlayInput fork[] = {
-        {authority, "main.xr", entry, diamond, sizeof(diamond) - 1},
-        {authority, "leaf.xr", leaf, NULL, 0}
-    };
-    XirModuleInputs same, both;
-    XIR_OK(one_module_input(&request, fork, 1, adapter_id, &same, NULL));
-    CHECK(!memcmp(&same, &adapter_inputs, sizeof(same)));
-    XIR_OK(one_module_input(&request, fork, 1, main_id, &both, NULL));
-    CHECK(memcmp(&both.input, &main_inputs.input, sizeof(both.input)));
-    const char *reverse[] = {adapter_id, leaf_id, main_id};
-    const XirModuleInputs shared[] = {adapter_inputs, leaf_inputs, both};
-    XIR_OK(xir_source_module_inputs(&request, fork, 1, reverse, 3, group, NULL));
-    CHECK(!memcmp(group, shared, sizeof(group)));
-    request.entry_path = leaf;
-    XrFingerprint direct = {0};
-    XIR_OK(xir_source_module_interface(&request, NULL, 0, leaf_id, &direct, NULL));
-    CHECK(!memcmp(original.bytes, direct.bytes, sizeof(original.bytes)));
+    module_interface_revisions(request, leaf, order, expected);
     XirModuleInputs changed;
-    XIR_OK(one_module_input(&request, NULL, 0, leaf_id, &changed, NULL));
-    CHECK(!memcmp(&leaf_inputs, &changed, sizeof(changed)));
-    request.entry_path = entry;
-
-    enum { BODY_EDIT, EXPORT_ORDER, LABEL_ORDER, RESULT_TYPE, UNSAFE_MARK, SLOT_READ, OTHER_SLOT_READ,
-        TEXT_SLOT, OTHER_TEXT_SLOT };
-    const struct { const char *source; bool same; } revisions[] = {
-        [BODY_EDIT] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
-         "export fn combine(left: i64, right: i64) -> i64 { return left + right + 1 }\n"
-         "export fn identity(value: bool) -> bool { return value }\n", true},
-        [EXPORT_ORDER] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
-         "export fn identity(value: bool) -> bool { return value }\n"
-         "export fn combine(left: i64, right: i64) -> i64 { return left + right }\n", true},
-        [LABEL_ORDER] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
-         "export fn combine(right: i64, left: i64) -> i64 { return left + right }\n"
-         "export fn identity(value: bool) -> bool { return value }\n", false},
-        [RESULT_TYPE] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
-         "export fn combine(left: i64, right: i64) -> i64 { return left + right }\n"
-         "export fn identity(value: bool) -> i64 { if (value) { return 1 }; return 0 }\n", false},
-        [UNSAFE_MARK] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
-         "export fn combine(left: i64, right: i64) -> i64 { return left + right }\n"
-         "export unsafe fn identity(value: bool) -> bool { return value }\n", false},
-        [SLOT_READ] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
-         "export fn combine(left: i64, right: i64) -> i64 { return left + bias }\n"
-         "export fn identity(value: bool) -> bool { return value }\n", false},
-        [OTHER_SLOT_READ] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
-         "export fn combine(left: i64, right: i64) -> i64 { return left + offset }\n"
-         "export fn identity(value: bool) -> bool { return value }\n", false},
-        [TEXT_SLOT] = {"var bias: string = \"ab\"\nvar offset: string = \"ab\"\n"
-         "export fn combine(left: i64, right: i64) -> i64 { return left + len(bias) }\n"
-         "export fn identity(value: bool) -> bool { return value }\n", false},
-        [OTHER_TEXT_SLOT] = {"var bias: string = \"ab\"\nvar offset: string = \"ab\"\n"
-         "export fn combine(left: i64, right: i64) -> i64 { return left + len(offset) }\n"
-         "export fn identity(value: bool) -> bool { return value }\n", false},
-    };
-    XrFingerprint read_effect = {0};
-    for (size_t i = 0; i < sizeof(revisions) / sizeof(*revisions); ++i) {
-        XrModuleOverlayInput edit = {authority, "leaf.xr", leaf, revisions[i].source, strlen(revisions[i].source)};
-        XrFingerprint digest = {0};
-        XrXirSourceDiagnostic diagnostic = {0};
-        XrXirStatus status = xir_source_module_interface(&request, &edit, 1, leaf_id, &digest, &diagnostic);
-        if (status != XR_XIR_OK)
-            fprintf(stderr, "module revision %zu: %u:%d:%d: %s\n", i, status,
-                diagnostic.line, diagnostic.column, diagnostic.message);
-        XIR_OK(status);
-        CHECK((memcmp(original.bytes, digest.bytes, sizeof(original.bytes)) == 0) == revisions[i].same);
-        XIR_OK(one_module_input(&request, &edit, 1, leaf_id, &changed, NULL));
-        CHECK(!memcmp(&digest, &changed.surface, sizeof(digest)));
-        CHECK(memcmp(&leaf_inputs.input, &changed.input, sizeof(digest)));
-        XIR_OK(one_module_input(&request, &edit, 1, adapter_id, &changed, NULL));
-        CHECK((memcmp(&adapter_inputs.input, &changed.input, sizeof(digest)) == 0) == revisions[i].same);
-        /* A grandchild's body or signature cannot invalidate the entry
-         * unless the intermediary's checked interface actually changes. */
-        bool same_adapter = !memcmp(&adapter_inputs.surface, &changed.surface, sizeof(digest));
-        if (i == BODY_EDIT || i == LABEL_ORDER || i == RESULT_TYPE) CHECK(same_adapter);
-        if (i == SLOT_READ || i == OTHER_SLOT_READ || i == TEXT_SLOT || i == OTHER_TEXT_SLOT) CHECK(!same_adapter);
-        XIR_OK(one_module_input(&request, &edit, 1, main_id, &changed, NULL));
-        CHECK((memcmp(&main_inputs.input, &changed.input, sizeof(digest)) == 0) == same_adapter);
-        if (i == BODY_EDIT || i == LABEL_ORDER) {
-            fork[1] = edit;
-            XIR_OK(one_module_input(&request, fork, 2, main_id, &changed, NULL));
-            CHECK((memcmp(&both.input, &changed.input, sizeof(digest)) == 0) == (i == BODY_EDIT));
-        }
-        if (i == BODY_EDIT) {
-            XIR_OK(xir_source_module_interface(&request, &edit, 1, adapter_id, &digest, NULL));
-            CHECK(!memcmp(adapter.bytes, digest.bytes, sizeof(adapter.bytes)));
-        }
-        if (i == SLOT_READ || i == TEXT_SLOT) read_effect = digest;
-        if (i == OTHER_SLOT_READ || i == OTHER_TEXT_SLOT)
-            CHECK(memcmp(read_effect.bytes, digest.bytes, sizeof(digest.bytes)) != 0);
-    }
-
+    XrFingerprint direct = {0};
     XrFingerprint preserved = original;
     changed = main_inputs;
     CHECK(one_module_input(&request, NULL, 0, missing_id, &changed, NULL) == XR_XIR_UNRESOLVED);
@@ -1200,73 +1307,7 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     CHECK(xir_source_module_interface(&request, NULL, 0, leaf_id, &preserved, NULL) == XR_XIR_UNSUPPORTED);
     CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
     request.target = host;
-    request.entry_path = unsupported;
-    XrXirSourceResult accepted = {0};
-    XIR_OK(xr_xir_compile_source_check(&request, &accepted, NULL, NULL));
-    xr_xir_compile_source_result_free(&accepted);
-    CHECK(xir_source_module_interface(&request, NULL, 0, unsupported_id, &preserved, NULL) == XR_XIR_UNSUPPORTED);
-    CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
-
-    const char *string_exports[] = {"export fn value() -> string { return \"text\" }\n",
-        "export fn value(input:Array<string>)->bool{return true}\n",
-        "export fn value()->Array<string>{return [\"x\"]}\n"};
-    for (size_t i = 0; i < sizeof(string_exports) / sizeof(*string_exports); ++i) {
-        const char *text = string_exports[i];
-        XrModuleOverlayInput edit = {authority, "unsupported.xr", unsupported, text, strlen(text)};
-        XIR_OK(xr_xir_compile_source_check_overlay(&request, &edit, 1, &accepted, NULL, NULL));
-        xr_xir_compile_source_result_free(&accepted);
-        XIR_OK(xir_source_module_interface(&request, &edit, 1, unsupported_id, &direct, NULL));
-        XIR_OK(one_module_input(&request, &edit, 1, unsupported_id, &changed, NULL));
-        CHECK(!memcmp(&direct, &changed.surface, sizeof(direct)));
-    }
-    const char *unsupported_exports[] = {
-        "export fn value(input:Array<Array<i64>>)->bool{return true}\n",
-        "export fn value(input:Array<Array<string>>)->bool{return true}\n",
-        "export fn value(input:ref Array<string>)->bool{return true}\n",
-        "export fn value()->Array<Array<string>>{return [[\"x\"]]}\n",
-        "export fn value(input:ref Array<i64>)->bool{return true}\n",
-        "export fn value(input:move Array<i64>)->bool{return true}\n",
-        "var data:Array<i64>=[1]\nexport fn value(input:Array<i64>)->i64{return data[0]}\n",
-        "export const value: i64 = 42\n", "export fn value(input: i64=42) -> i64 { return input }\n"};
-    for (size_t i = 0; i < sizeof(unsupported_exports) / sizeof(*unsupported_exports); ++i) {
-        const char *text = unsupported_exports[i];
-        XrModuleOverlayInput edit = {authority, "unsupported.xr", unsupported, text, strlen(text)};
-        XIR_OK(xr_xir_compile_source_check_overlay(&request, &edit, 1, &accepted, NULL, NULL));
-        xr_xir_compile_source_result_free(&accepted);
-        CHECK(xir_source_module_interface(&request, &edit, 1, unsupported_id, &preserved, NULL) == XR_XIR_UNSUPPORTED);
-        CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
-    }
-    const struct {
-        const char *text;
-        XrXirStatus status;
-        const char *message;
-    } reexports[] = {
-        {"export { combine as add } from \"./leaf\"\n", XR_XIR_BAD_STRUCTURE,
-            "E0503: only a type that the other module exports can be exported again, and `combine` is not one"},
-        {"export * from \"./leaf\"\n", XR_XIR_UNSUPPORTED,
-            "only `export { name } from` can export the names of another module"},
-    };
-    for (size_t i = 0; i < sizeof(reexports) / sizeof(*reexports); ++i) {
-        const char *text = reexports[i].text;
-        const XrModuleOverlayInput edit = {authority, "unsupported.xr", unsupported, text, strlen(text)};
-        XrXirSourceDiagnostic diagnostic = {0};
-        CHECK(xir_source_module_interface(&request, &edit, 1, unsupported_id, &preserved, &diagnostic) ==
-            reexports[i].status);
-        CHECK(diagnostic.status == reexports[i].status && diagnostic.line == 1 &&
-            !strcmp(diagnostic.message, reexports[i].message));
-        CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
-    }
-    /* A valid type re-export passes Source but cannot publish a scalar digest. */
-    const char owner[] = "export struct Box { value:i64 }\n";
-    const char facade[] = "export { Box as Public } from \"./leaf\"\n";
-    const XrModuleOverlayInput edits[] = {
-        {authority, "leaf.xr", leaf, owner, sizeof(owner) - 1},
-        {authority, "unsupported.xr", unsupported, facade, sizeof(facade) - 1},
-    };
-    XIR_OK(xr_xir_compile_source_check_overlay(&request, edits, 2, &accepted, NULL, NULL));
-    xr_xir_compile_source_result_free(&accepted);
-    CHECK(xir_source_module_interface(&request, edits, 2, unsupported_id, &preserved, NULL) == XR_XIR_UNSUPPORTED);
-    CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
+    module_interface_unsupported(request, unsupported, unsupported_id, leaf, original);
     xr_compile_session_free(session);
     xr_compile_resources_free(missing_id);
     xr_compile_resources_free(main_id);

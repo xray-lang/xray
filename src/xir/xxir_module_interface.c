@@ -28,8 +28,6 @@ typedef struct ModuleInterface {
     const XrHirTreeView *tree;
     const XrXirArtifact *checked;
     const XrXirDeclarations *declarations;
-    const XrXirSlotFacts *slots;
-    XirInterfaceEffects effects;
     XrCompileRequestControl *control;
     uint32_t progress;
 } ModuleInterface;
@@ -122,65 +120,11 @@ static XrXirStatus interface_declared_function(ModuleInterface *context, const X
     return XR_XIR_OK;
 }
 
-/* Slot effects use names from this exact construction owner. Witness locations
- * and physical slot numbers can change with an implementation-only edit. */
-static XrXirStatus interface_state_set(ModuleInterface *interface, XirModuleEffectSpan span,
-    XrSHA256Context *hash) {
-    const XrXirDeclarations *declarations = interface->declarations;
-    const XirInterfaceEffects *effects = &interface->effects;
-    if (span.first > effects->term_count || span.count > effects->term_count - span.first ||
-        span.count > UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
-    XrXirStatus status = XR_XIR_OK;
-    XrFingerprint *entries = span.count ? xir_compile_calloc(&interface->checked->context,
-        span.count, sizeof(*entries), &status) : NULL;
-    if (span.count && !entries) return status;
-
-    for (size_t i = 0; i < span.count; ++i) {
-        status = interface_step(interface);
-        if (status != XR_XIR_OK) break;
-        const XirModuleEffectTerm *term = &effects->terms[span.first + i];
-        if (term->kind != XIR_MODULE_EFFECT_SLOT) { status = XR_XIR_UNSUPPORTED; break; }
-        if (term->identity >= declarations->slot_count) { status = XR_XIR_BAD_STRUCTURE; break; }
-        const XrXirSlot *slot = &declarations->slots[term->identity];
-        const XrXirSlotFact *name = &interface->slots->rows[term->identity];
-        if (slot->module >= declarations->module_count || !name->name_length ||
-            !name->name || name->slot != term->identity) { status = XR_XIR_BAD_STRUCTURE; break; }
-        if (!interface_builtin(slot->type)) { status = XR_XIR_UNSUPPORTED; break; }
-        const XrXirSourceModule *owner = &declarations->modules[slot->module];
-        XrSHA256Context entry;
-        xr_sha256_init(&entry);
-        interface_text(&entry, owner->name, owner->name_length);
-        interface_text(&entry, name->name, name->name_length);
-        interface_integer(&entry, slot->type);
-        interface_integer(&entry, slot->mutable);
-        xr_sha256_final(&entry, entries[i].bytes);
-    }
-    if (status == XR_XIR_OK) status = interface_set(interface, hash, entries, (uint32_t)span.count);
-    xr_compile_resources_free(entries);
+static XrXirStatus interface_effects(const ModuleInterface *context, uint32_t function, XrSHA256Context *hash) {
+    bool suspends = false;
+    XrXirStatus status = xir_effects_interface_suspension(context->checked, function, &suspends);
+    if (status == XR_XIR_OK) interface_integer(hash, suspends);
     return status;
-}
-
-static XrXirStatus interface_effects(ModuleInterface *interface, uint32_t function,
-    XrSHA256Context *hash) {
-    const XrXirEffects *owner = interface->checked->checked_effects;
-    const XrXirEffectFacts facts = xr_xir_effects_read(owner, function);
-    if (facts.status != XR_XIR_OK || function >= interface->effects.function_count)
-        return XR_XIR_BAD_STRUCTURE;
-    const XirModuleEffectFunction *effects = &interface->effects.functions[function];
-    if (effects->result_origin.count || effects->callback_loans.count) return XR_XIR_UNSUPPORTED;
-    /* There can be no slot terms when the program has no module storage and
-     * this projection admits neither reference parameters nor captured values. */
-    if (!interface->effects.module_access_complete && interface->effects.slot_count)
-        return XR_XIR_UNSUPPORTED;
-    interface_integer(hash, facts.control.suspend);
-    interface_integer(hash, facts.control.throws);
-    interface_integer(hash, facts.root.requires_root);
-    interface_integer(hash, facts.root.unresolved);
-    interface_integer(hash, facts.root.requires_pinned);
-    interface_integer(hash, xr_xir_effects_task_creation(owner, function));
-    interface_integer(hash, xr_xir_effects_go_safe(owner, function) == XR_XIR_OK);
-    XrXirStatus status = interface_state_set(interface, effects->access, hash);
-    return status != XR_XIR_OK ? status : interface_state_set(interface, effects->write, hash);
 }
 
 static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index,
@@ -201,7 +145,9 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
     XrSHA256Context hash;
     xr_sha256_init(&hash);
     interface_text(&hash, function->name, function->name_length);
-    interface_integer(&hash, identity->promises);
+    /* A private CFn conversion requires a synchronous body without changing
+     * the exported declaration. Only written promises belong to the signature. */
+    interface_integer(&hash, identity->promises & (XR_XIR_FUNCTION_DECLARED_NO_SUSPEND | XR_XIR_FUNCTION_UNSAFE));
     interface_integer(&hash, labels->count);
     for (uint32_t p = 0; p < labels->count; ++p) {
         XrXirStatus step = interface_step(interface);
@@ -219,7 +165,7 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
 
 /* Index only requested modules and their direct dependencies. Each row owns
  * a disjoint span of the export digests. All rows share the same checked
- * effect export and the same single walk over function identities. */
+ * artifact and a single walk over function identities. */
 typedef struct InterfaceRow {
     uint32_t begin, count, written;
     bool selected;
@@ -267,7 +213,7 @@ static XrXirStatus interface_surface(ModuleInterface *context, const InterfaceRo
     uint32_t ordinal, XrFingerprint *entries, XrFingerprint *output) {
     if (row->written != row->count) return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceModule *module = &context->declarations->modules[ordinal];
-    static const uint8_t domain[] = "xray-source-interface-v3";
+    static const uint8_t domain[] = "xray-source-interface-v4";
     XrSHA256Context hash;
     xr_sha256_init(&hash);
     xr_sha256_update(&hash, domain, sizeof(domain));
@@ -357,9 +303,9 @@ XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
     XrCompileRequestControl *control = xr_compile_session_request(graph->compiler_session);
     XrXirStatus status = xir_receive_poll(control);
     if (status != XR_XIR_OK) return status;
-    ModuleInterface context = {.tree = tree, .checked = checked, .declarations = declarations, .control = control,
-        .slots = xr_xir_compile_construction_slots(checked->construction)};
-    if (!context.slots || context.slots->count != declarations->slot_count) return XR_XIR_BAD_STRUCTURE;
+    ModuleInterface context = {.tree = tree, .checked = checked, .declarations = declarations, .control = control};
+    const XirEffectInput input = {.module = &checked->module, .construction = checked->construction,
+        .control = control};
     InterfaceRow single = {0};
     InterfaceRow *rows = NULL;
     int ordinal = -1;
@@ -376,7 +322,7 @@ XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
         status = interface_inventory(&context, &graph->specs[ordinal], (uint32_t)ordinal, &single, &total);
     }
 
-    if (status == XR_XIR_OK) status = xir_effects_interface_copy(checked, &context.effects);
+    if (status == XR_XIR_OK) status = xir_effects_source_body_match_input(&checked->context, input, checked->checked_effects);
     XrFingerprint *entries = NULL;
     if (status == XR_XIR_OK && total)
         entries = xir_compile_calloc(&checked->context, total, sizeof(*entries), &status);
@@ -403,8 +349,8 @@ XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
         if (status == XR_XIR_OK) status = interface_inputs(&context, graph, rows, scratch);
     }
     xr_compile_resources_free(entries);
-    xir_effects_interface_free(&context.effects);
     xr_compile_resources_free(rows);
+    if (status == XR_XIR_OK) status = xir_effects_source_body_match_input(&checked->context, input, checked->checked_effects);
     if (status == XR_XIR_OK) status = xir_receive_poll(control);
     return status;
 }
