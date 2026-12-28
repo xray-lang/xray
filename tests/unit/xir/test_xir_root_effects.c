@@ -731,6 +731,96 @@ static XrXirStatus execution_formal_oracle(void *context, const XirExecutionSite
     return XR_XIR_OK;
 }
 
+/* An indirect call needs one edge from its receiver. A callback passed on to
+ * that receiver or to an abstract requirement needs its own suspension edge. */
+static void suspension_call_edges(void) {
+    enum { SIMPLE, NESTED, REQUIREMENT };
+    static const struct {
+        unsigned kind, flags;
+        bool waits;
+    } cases[] = {
+        {SIMPLE, XR_XIR_CALLABLE_ROOT_UNRESOLVED, false},
+        {NESTED, XR_XIR_CALLABLE_ROOT_UNRESOLVED, true},
+        {REQUIREMENT, XR_XIR_CALLABLE_ROOT_NONE, true},
+        {REQUIREMENT, XR_XIR_CALLABLE_ROOT_NONE | XR_XIR_CALLABLE_NO_SUSPEND, false},
+        {REQUIREMENT, XR_XIR_CALLABLE_ROOT_UNRESOLVED, false},
+        {REQUIREMENT, XR_XIR_CALLABLE_ROOT_UNRESOLVED | XR_XIR_CALLABLE_NO_SUSPEND, true}
+    };
+    EffectMark baseline = effect_mark();
+    bool unique = true;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+        bool requirement = cases[i].kind == REQUIREMENT, nested = cases[i].kind == NESTED;
+        XrXirType fn = XR_XIR_CONSTRUCTED_TYPE_BASE, higher = XR_XIR_CONSTRUCTED_TYPE_BASE + 1;
+        XrXirCallableParameter callback = {.type = fn};
+        XrXirTypeNode nodes[] = {
+            {.kind = XR_XIR_TYPE_CALLABLE, .result = XR_XIR_UNIT, .element = XR_XIR_NEVER,
+                .flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED},
+            {.kind = XR_XIR_TYPE_CALLABLE, .result = XR_XIR_UNIT, .element = XR_XIR_NEVER,
+                .flags = cases[i].flags, .parameters = &callback, .parameter_count = 1}
+        };
+        XrXirInterfaceMethod method = {{"apply", 5}, higher, 0, 0, NULL};
+        XrXirInterfaceDeclaration interface = {{"a", 1}, {"Apply", 5}, 1, NULL, 0, NULL, 0, &method, 1};
+        XrXirInterfaceTable table = {&interface, 1};
+        XrXirTypes types = {.nodes = nodes, .count = 2, .interfaces = requirement ? &table : NULL};
+        XrXirInterfaceApplication application = {0, NULL, 0};
+        XrXirConstraint constraint = {0, &application, 1};
+        XrXirGeneric generics[2] = {{.constraints = &constraint, .parameter_count = 1}};
+        XrXirType receiver = requirement ? (XrXirType)XR_XIR_TYPE_PARAMETER_BASE : nested ? higher : fn;
+        uint32_t operands[] = {0, 1, 1};
+        XrXirInstruction caller[] = {
+            {.op = XR_XIR_FUNCTION_REF, .type = fn, .immediate = 1},
+            {.op = requirement ? XR_XIR_CALL_REQUIREMENT : XR_XIR_CALL_INDIRECT,
+                .args = {requirement ? 0u : 1u, requirement ? 2u : nested ? 1u : 0u}},
+            {.op = XR_XIR_RETURN}
+        };
+        XrXirInstruction body[] = {{.op = XR_XIR_TASK_YIELD}, {.op = XR_XIR_RETURN}};
+        XrXirBlock block = {.count = 3};
+        XrXirFunction functions[] = {
+            {.parameters = &receiver, .parameter_count = 1, .error_type = XR_XIR_NEVER,
+                .instructions = caller, .instruction_count = 3, .operands = operands, .operand_count = 3,
+                .blocks = &block, .block_count = 1},
+            {.error_type = XR_XIR_NEVER, .instructions = cases[i].waits ? body : body + 1,
+                .instruction_count = cases[i].waits ? 2u : 1u}
+        };
+        XrXirModule module = {.stage = XR_XIR_CHECKED, .types = &types, .functions = functions,
+            .function_count = 2, .generics = requirement ? generics : NULL};
+        EffectCheckedRoots *roots = NULL;
+        XirEffectInput input = {&module, NULL, NULL};
+        CHECK(effect_checked_roots_build(&effect_context, input, NULL, NULL, &roots, true, NULL) == XR_XIR_OK);
+        CHECK(roots->pending_count == 1 && !roots->pending[0].linked);
+        uint32_t root = roots->function[0].root, first = roots->function[0].first;
+        uint32_t receivers = 0, callbacks = 0, combined = 0;
+        for (uint32_t a = roots->node[root].aliases; a != UINT32_MAX; a = roots->alias[a].next) {
+            EffectCheckAlias edge = roots->alias[a];
+            if (edge.instruction != 1 || !edge.suspension) continue;
+            receivers += edge.source == first;
+            callbacks += edge.source == first + 1;
+            combined += edge.source == first && edge.root && (edge.module_transfer & EFFECT_MODULE_TRANSFER_EXECUTE);
+        }
+        CHECK(combined == (cases[i].kind == SIMPLE ? 1u : 0u));
+        uint8_t seed = requirement && !(cases[i].flags & XR_XIR_CALLABLE_NO_SUSPEND);
+        CHECK(roots->node[root].suspend_seed == seed);
+        CHECK(effect_check_suspend_bits(roots, root)[0] == (uint64_t)(seed | (requirement ? 0 : 4) |
+            (cases[i].waits ? 2 : 0)));
+        if (receivers != (requirement ? 0u : 1u) || callbacks != (nested || requirement ? 1u : 0u)) {
+            fprintf(stderr, "suspension case %zu receiver %u callback %u aliases %u dependencies %u\n",
+                i, receivers, callbacks, roots->aliases, roots->dependencies);
+            unique = false;
+        }
+        effect_checked_roots_free(roots);
+        roots = NULL;
+        /* Even an already linked receiver must reject an extra argument. */
+        caller[1].args[1] = requirement ? 1u : nested ? 2u : 1u;
+        XrXirDiagnostic location = {0};
+        CHECK(effect_checked_roots_build(&effect_context, input, NULL, NULL, &roots, true, &location) == XR_XIR_BAD_TYPE);
+        CHECK(!roots);
+        if (requirement && !(cases[i].flags & XR_XIR_CALLABLE_ROOT_UNRESOLVED))
+            CHECK(location.status == XR_XIR_BAD_TYPE && !location.function && !location.block && location.instruction == 1);
+        effect_mark_check(baseline);
+    }
+    CHECK(unique);
+}
+
 static void suspension_parameter_equations(void) {
     EffectMark baseline = effect_mark();
     XrXirType fn = XR_XIR_CONSTRUCTED_TYPE_BASE, cell = XR_XIR_CONSTRUCTED_TYPE_BASE + 1;
@@ -1837,6 +1927,7 @@ int main(int argc, char **argv) {
         {module_interleaved_call_sites,true},
         {module_argument_call_sites,true},
         {module_resume_arguments,true},
+        {suspension_call_edges,true},
         {suspension_parameter_equations,true},
         {suspension_reason_order,true},
         {suspension_dependency_reclosure,true},

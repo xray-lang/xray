@@ -2622,26 +2622,25 @@ static XrXirStatus effect_check_link(EffectCheckBuild *build) {
     for (uint32_t p = 0; p < roots->pending_count; ++p) {
         EffectCheckPending *pending = &roots->pending[p];
         if (pending->linked) continue;
-        if (pending->kind == EFFECT_CHECK_HIGHER_ORDER && !pending->root_linked) {
-            const XrXirTypeNode *type = xr_xir_callable_signature(effect_check_types_read(build), pending->receiver_type);
-            bool higher = false;
-            for (uint32_t parameter = 0; type && parameter < type->parameter_count; ++parameter)
-                higher |= xr_xir_type_is_callable(effect_check_types_read(build), type->parameters[parameter].type);
-            if (type && !higher) {
-                if (!effect_check_alias(build, pending->node, pending->receiver)) goto done;
-                roots->alias[roots->node[pending->node].aliases].instruction = pending->instruction;
-                roots->alias[roots->node[pending->node].aliases].suspension = true;
-                roots->alias[roots->node[pending->node].aliases].module_transfer = EFFECT_MODULE_TRANSFER_EXECUTE;
-                pending->root_linked = true;
-            }
-        }
         const XrXirTypeNode *signature = NULL;
         if (pending->kind == EFFECT_CHECK_HIGHER_ORDER) {
             signature = xr_xir_callable_signature(effect_check_types_read(build), pending->receiver_type);
-            if (!effect_check_suspend_alias(build, pending->node, pending->receiver, pending->instruction) ||
-                !effect_check_suspend_arguments(build, pending->node, signature,
-                    pending->argument_first, pending->argument_count, pending->instruction)) goto done;
+            if (!effect_check_suspend_alias(build, pending->node, pending->receiver, pending->instruction)) goto done;
+            bool higher = false;
+            for (uint32_t parameter = 0; signature && parameter < signature->parameter_count; ++parameter)
+                higher |= xr_xir_type_is_callable(effect_check_types_read(build), signature->parameters[parameter].type);
+            if (!pending->root_linked && signature && !higher) {
+                /* Without nested callbacks the same receiver edge carries root authority. */
+                EffectCheckAlias *edge = &roots->alias[roots->node[pending->node].aliases];
+                edge->root = true;
+                edge->module_transfer = EFFECT_MODULE_TRANSFER_EXECUTE;
+                pending->root_linked = true;
+            }
+            if (!effect_check_suspend_arguments(build, pending->node, signature,
+                pending->argument_first, pending->argument_count, pending->instruction)) goto done;
         } else if (pending->kind == EFFECT_CHECK_REQUIREMENT) {
+            /* An open receiver can lack a witness even after its signature was linked. */
+            if (pending->root_linked) continue;
             const XrXirInterfaceTable *table = effect_check_types_read(build)->interfaces;
             signature = xr_xir_callable_signature(effect_check_types_read(build),
                 table->declarations[pending->selector].methods[pending->member].signature);
