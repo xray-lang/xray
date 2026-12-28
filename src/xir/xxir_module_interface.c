@@ -146,7 +146,16 @@ static XrXirStatus interface_project_type(ModuleInterface *context, const XrXirT
             /* A returned view needs a lender contract, including when a
              * callback returns it inside a tuple or optional. */
             if (view_flags_at(context->checked->module.types, context->view_flags, node->result)) return XR_XIR_OK;
-            interface_integer(&hash, node->flags & ~XR_XIR_CALLABLE_ROOT_MASK);
+            /* Named exports keep their written parameter and result types.
+             * Only main and pinned state a thread requirement. The implicit
+             * bound for a sendable or unqualified callback adds no flag. */
+            const uint32_t bound = node->flags & XR_XIR_CALLABLE_ROOT_MASK;
+            uint32_t declared = node->flags & ~XR_XIR_CALLABLE_ROOT_MASK;
+            if (bound == XR_XIR_CALLABLE_ROOT_REQUIRED || bound == XR_XIR_CALLABLE_ROOT_PINNED)
+                declared |= bound;
+            else if (bound != (declared & XR_XIR_CALLABLE_SENDABLE ?
+                XR_XIR_CALLABLE_ROOT_NONE : XR_XIR_CALLABLE_ROOT_UNRESOLVED)) return XR_XIR_OK;
+            interface_integer(&hash, declared);
             if (!interface_component(context, &hash, node->result)) return XR_XIR_OK;
         }
         interface_integer(&hash, node->parameter_count);
@@ -175,7 +184,8 @@ static XrXirStatus interface_signature_type(ModuleInterface *context, XrSHA256Co
     XrXirType type, bool result) {
     if (!result && type == XR_XIR_UNIT) return XR_XIR_UNSUPPORTED;
     const XrXirTypes *types = context->checked->module.types;
-    if (xr_xir_type_node(types, type)) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    if (node) {
         uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
         if (!context->types) {
             XrXirStatus status = XR_XIR_OK;
@@ -184,7 +194,8 @@ static XrXirStatus interface_signature_type(ModuleInterface *context, XrSHA256Co
             status = xir_compile_view_flags_new(&context->checked->context, types, &context->view_flags);
             if (status != XR_XIR_OK) return status;
         }
-        if (result && view_flags_at(types, context->view_flags, type)) return XR_XIR_UNSUPPORTED;
+        if (result && node->kind != XR_XIR_TYPE_SLICE && view_flags_at(types, context->view_flags, type))
+            return XR_XIR_UNSUPPORTED;
         while (context->projected <= index) {
             XrXirStatus status = interface_step(context);
             if (status == XR_XIR_OK) status = interface_project_type(context, &types->nodes[context->projected]);
@@ -232,11 +243,14 @@ static XrXirStatus interface_declared_function(ModuleInterface *context, const X
     return XR_XIR_OK;
 }
 
-static XrXirStatus interface_effects(const ModuleInterface *context, uint32_t function, XrSHA256Context *hash) {
+static XrXirStatus interface_effects(const ModuleInterface *context, uint32_t function,
+    uint32_t slice_lender, XrSHA256Context *hash) {
     XirInterfaceSuspension suspends;
-    XrXirStatus status = xir_effects_interface_suspension(context->checked, function, &suspends);
-    if (status == XR_XIR_OK) interface_integer(hash, suspends);
-    return status;
+    XrXirStatus status = xir_effects_interface_suspension(context->checked, function, slice_lender, &suspends);
+    if (status != XR_XIR_OK) return status;
+    if (slice_lender != UINT32_MAX) interface_integer(hash, slice_lender);
+    interface_integer(hash, suspends);
+    return XR_XIR_OK;
 }
 
 static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index,
@@ -259,11 +273,14 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
      * the exported declaration. Only written promises belong to the signature. */
     interface_integer(&hash, identity->promises & declared);
     interface_integer(&hash, labels->count);
+    const XrXirTypes *types = interface->checked->module.types;
+    const XrXirTypeNode *result = xr_xir_type_node(types, function->result);
+    bool returns_slice = result && result->kind == XR_XIR_TYPE_SLICE;
+    uint32_t lender = UINT32_MAX;
     for (uint32_t p = 0; p < labels->count; ++p) {
         XrXirStatus step = interface_step(interface);
         if (step != XR_XIR_OK) return step;
         if (!labels->names[p].length) return XR_XIR_UNSUPPORTED;
-        const XrXirTypes *types = interface->checked->module.types;
         XrXirType type = function->parameters[p];
         uint32_t mode = xr_xir_declared_parameter_mode(types, type, function->consume_parameters,
             function->consume_parameter_count, p);
@@ -273,6 +290,12 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
         interface_integer(&hash, mode);
         step = interface_signature_type(interface, &hash, type, false);
         if (step != XR_XIR_OK) return step;
+        /* Only a direct read-only Slice can lend the result here. Choose
+         * it from the checked signature before consulting the effect row. */
+        if (returns_slice && (mode == XR_PARAM_REF || view_flags_at(types, interface->view_flags, type))) {
+            if (lender != UINT32_MAX || mode != XR_PARAM_READ || type != function->result) return XR_XIR_UNSUPPORTED;
+            lender = p;
+        }
         bool escaping = xr_xir_function_parameter_escaping(function, p);
         interface_integer(&hash, escaping);
         if (!escaping && callable) {
@@ -286,8 +309,9 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
         if (!(identity->promises & XR_XIR_FUNCTION_REST) || p + 1 < labels->count)
             interface_text(&hash, labels->names[p].bytes, labels->names[p].length);
     }
+    if (returns_slice && lender == UINT32_MAX) return XR_XIR_UNSUPPORTED;
     XrXirStatus status = interface_signature_type(interface, &hash, function->result, true);
-    if (status == XR_XIR_OK) status = interface_effects(interface, index, &hash);
+    if (status == XR_XIR_OK) status = interface_effects(interface, index, lender, &hash);
     if (status == XR_XIR_OK) xr_sha256_final(&hash, output->bytes);
     return status;
 }
@@ -342,12 +366,12 @@ static XrXirStatus interface_surface(ModuleInterface *context, const InterfaceRo
     uint32_t ordinal, XrFingerprint *entries, XrFingerprint *output) {
     if (row->written != row->count) return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceModule *module = &context->declarations->modules[ordinal];
-    static const uint8_t domain[] = "xray-source-interface-v8";
+    static const uint8_t domain[] = "xray-source-interface-v9";
     XrSHA256Context hash;
     xr_sha256_init(&hash);
     xr_sha256_update(&hash, domain, sizeof(domain));
     interface_identity(&hash, module, xr_xir_compile_artifact_target(context->checked));
-    XrXirStatus status = interface_effects(context, module->initializer, &hash);
+    XrXirStatus status = interface_effects(context, module->initializer, UINT32_MAX, &hash);
     if (status != XR_XIR_OK) return status;
     status = interface_set(context, &hash, row->count ? entries + row->begin : NULL, row->count);
     if (status != XR_XIR_OK) return status;

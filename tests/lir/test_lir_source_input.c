@@ -966,6 +966,12 @@ static void module_container_inputs(const XrXirSourceRequest *request, XrModuleO
         "export fn probe(arg:fn()->i64)->bool{return arg()>0}",
         "export fn probe(arg:nosuspend fn()->i64)->bool{return arg()>0}",
         "export fn probe(arg:fn()->bool)->bool{return arg()}",
+        /* A callback's thread requirement is public even when no call runs. */
+        "export fn probe(arg:fn()->string)->bool{return true}",
+        "export fn probe(arg:main fn()->string)->bool{return true}",
+        "export fn probe(arg:pinned fn()->string)->bool{return true}",
+        "export fn probe(arg:escaping fn()->string)->bool{return true}",
+        "export fn probe(arg:escaping sendable fn()->string)->bool{return true}",
         "export fn probe(arg:fn(i64)->bool)->bool{return arg(1)}",
         "export fn probe(arg:fn(string)->bool)->bool{return arg(\"x\")}",
         "export fn probe(arg:fn(Array<string>)->bool)->bool{return arg([\"x\"])}",
@@ -979,6 +985,11 @@ static void module_container_inputs(const XrXirSourceRequest *request, XrModuleO
         "export fn probe(arg:escaping fn()->bool)->bool{return arg()}",
         "export fn probe(arg:escaping nosuspend fn()->i64)->bool{return arg()>0}",
         "export fn probe(arg:fn(fn()->bool)->bool)->bool{return true}",
+        "export fn probe(arg:fn(main fn()->bool)->bool)->bool{return true}",
+        "export fn probe(arg:fn(pinned fn()->bool)->bool)->bool{return true}",
+        "export fn probe(arg:fn()->fn()->bool)->bool{return true}",
+        "export fn probe(arg:fn()->main fn()->bool)->bool{return true}",
+        "export fn probe(arg:fn()->pinned fn()->bool)->bool{return true}",
         "export fn probe(arg:fn(fn() throws(Error)->bool)->bool)->bool{return true}",
         "export fn probe(arg:fn(fn()->bool) throws(Error)->bool)->bool{return true}",
         "export fn probe(arg:Sender<i64>)->bool{return true}",
@@ -1038,7 +1049,9 @@ static void module_container_inputs(const XrXirSourceRequest *request, XrModuleO
         for (size_t j = 0; j < i; ++j) {
             bool same = (i == 1 && j == 0) || (i + 1 == COUNT && j + 1 == i);
             CHECK(memcmp(&seen[i][0].input, &seen[j][0].input, sizeof(XrFingerprint)));
-            CHECK((!memcmp(&seen[i][0].surface, &seen[j][0].surface, sizeof(XrFingerprint))) == same);
+            bool equal = !memcmp(&seen[i][0].surface, &seen[j][0].surface, sizeof(XrFingerprint));
+            if (equal != same) fprintf(stderr, "unexpected interface comparison\n%s\n%s\n", probes[j], probes[i]);
+            CHECK(equal == same);
             CHECK((!memcmp(&seen[i][1].input, &seen[j][1].input, sizeof(XrFingerprint))) == same);
             CHECK(!memcmp(&seen[i][1].surface, &seen[j][1].surface, sizeof(XrFingerprint)));
         }
@@ -1198,8 +1211,10 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         CHECK(!memcmp(&direct, &changed.surface, sizeof(direct)));
     }
     const char *unsupported_exports[] = {
-        "export fn tail(part:Slice<i64>)->Slice<i64>{return part[1:]}\n",
-        "export fn tail(part:Slice<u8>)->Slice<u8>{return part}\n",
+        /* The first body has no returning path and thus no proven lender. */
+        "enum Failure { Empty }\nexport fn tail(part:Slice<i64>) throws(Error)->Slice<i64>{throw Failure.Empty}\n",
+        "export fn tail(part:Slice<i64>,cb:fn()->i64)->Slice<i64>{print(cb());return part}\n",
+        "enum Failure { Bad }\nexport fn tail(part:Slice<i64>) throws(Failure)->Slice<i64>{return part}\n",
         "export fn consume(input:move fn()->i64)->i64{return input()}\n",
         "export fn consume(input:ref fn()->i64)->i64{return input()}\n",
         "export fn apply(input:fn(ref fn()->i64)->bool)->bool{return true}\n",
@@ -1276,6 +1291,36 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
     CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
 }
 
+/* A returned view keeps the caller's storage borrowed through its last use. */
+static void module_returned_slice_inputs(const XrXirSourceRequest *request, const char *leaf,
+    const char *leaf_id, const char *main_id) {
+    const char source[] = "export fn tail(part:Slice<i64>)->Slice<i64>{return part[1:]}\n";
+    const char valid[] = "import {tail} from \"./leaf\"\nfn test(){\nvar data=[1,2]\n"
+        "const part:Slice<i64>=tail(data[:])\nprint(part[0])\ndata[0]=0\n}\ntest()\n";
+    const char conflict[] = "import {tail} from \"./leaf\"\nfn test(){\nvar data=[1,2]\n"
+        "const part:Slice<i64>=tail(data[:])\ndata[0]=0\nprint(part[0])\n}\ntest()\n";
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, source, sizeof(source) - 1},
+        {*request->authority, "main.xr", request->entry_path, valid, sizeof(valid) - 1},
+    };
+    const char *names[] = {leaf_id, main_id};
+    XirModuleInputs before[2], after[2];
+    XrXirSourceDiagnostic diagnostic = {0};
+    XrXirStatus status = xir_source_module_inputs(request, edits, 2, names, 2, before, &diagnostic);
+    if (status != XR_XIR_OK) fprintf(stderr, "returned Slice: %u: %s\n", status, diagnostic.message);
+    XIR_OK(status);
+    memcpy(after, before, sizeof(before));
+    edits[1].text = conflict;
+    edits[1].length = sizeof(conflict) - 1;
+    CHECK(xir_source_module_inputs(request, edits, 2, names, 2, after, &diagnostic) == XR_XIR_BAD_VALUE);
+    CHECK(diagnostic.line == 5 && !strncmp(diagnostic.message, "E0382:", 6));
+    CHECK(!memcmp(before, after, sizeof(before)));
+    edits[1].text = valid;
+    edits[1].length = sizeof(valid) - 1;
+    XIR_OK(xir_source_module_inputs(request, edits, 2, names, 2, after, NULL));
+    CHECK(!memcmp(before, after, sizeof(before)));
+}
+
 /* The adapter calls combine. Moving its wait into a private helper changes
  * the witness path, whereas removing the wait changes both interfaces. */
 static void module_suspend_inputs(const XrXirSourceRequest *request, XrModuleOverlayInput leaf,
@@ -1343,7 +1388,8 @@ static void module_callback_inputs(const XrXirSourceRequest *request, XrModuleOv
  * the representation of every value passed to the function. */
 static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleOverlayInput leaf,
     const char *const *order) {
-    enum { PROBE_NEVER, PROBE_FUNCTION, PROBE_CALLBACK, PROBE_ITERATOR, PROBE_REST, PROBE_LABEL, PROBE_ARRAY };
+    enum { PROBE_NEVER, PROBE_FUNCTION, PROBE_CALLBACK, PROBE_ITERATOR, PROBE_REST, PROBE_LABEL, PROBE_ARRAY,
+        SLICE_ONLY, SLICE_FIRST, SLICE_SECOND, SLICE_BYTES, SLICE_THROWING };
     const struct { int signature; const char *source; } probes[] = {
         /* Moving the error to a callback or iterator changes the interface even if the body never throws. */
         {PROBE_NEVER, "export fn probe(cb:fn()->i64,it:Iterator<i64>)->i64{return 1}"},
@@ -1352,6 +1398,9 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
         {PROBE_FUNCTION, "enum Failure { Bad }\n"
             "export fn probe(cb:fn()->i64,it:Iterator<i64>) throws(Error)->i64{throw Failure.Bad}"},
         {PROBE_FUNCTION, "export fn probe(cb:fn()->i64,it:Iterator<i64>) throws(Never | Error)->i64{return 1}"},
+        /* The private function value needs the root. The declared callback does not change. */
+        {PROBE_NEVER, "var bias:i64=1\nfn read()->i64{return bias}\n"
+            "export fn probe(cb:fn()->i64,it:Iterator<i64>)->i64{const local=read\nreturn bias}"},
         {PROBE_CALLBACK, "export fn probe(cb:fn() throws(Error)->i64,it:Iterator<i64>)->i64{return 1}"},
         {PROBE_ITERATOR, "export fn probe(cb:fn()->i64,it:Iterator<i64,Error>)->i64{return 1}"},
         /* Only the fixed prefix accepts argument labels. */
@@ -1359,6 +1408,20 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
         {PROBE_REST, "export fn probe(head:i64,...items:i64)->i64{return head}"},
         {PROBE_LABEL, "export fn probe(first:i64,...tail:i64)->i64{return first}"},
         {PROBE_ARRAY, "export fn probe(head:i64,tail:Array<i64>)->i64{return head}"},
+        /* Bounds and private helpers can vary with the same lending parameter. */
+        {SLICE_ONLY, "export fn tail(part:Slice<i64>)->Slice<i64>{return part}"},
+        {SLICE_ONLY, "export fn tail(part:Slice<i64>)->Slice<i64>{return part[1:]}"},
+        {SLICE_ONLY, "fn helper(part:Slice<i64>)->Slice<i64>{return part[2:]}\n"
+            "export fn tail(part:Slice<i64>)->Slice<i64>{return helper(part)}"},
+        {SLICE_ONLY, "fn privateValue()->i64{return 1}\nexport fn tail(part:Slice<i64>)->Slice<i64>{return part}"},
+        {SLICE_ONLY, "fn privateValue()->i64{return 2}\nexport fn tail(part:Slice<i64>)->Slice<i64>{return part}"},
+        {SLICE_FIRST, "export fn tail(part:Slice<i64>,n:i64)->Slice<i64>{return part[n:]}"},
+        {SLICE_SECOND, "export fn tail(n:i64,part:Slice<i64>)->Slice<i64>{return part[n:]}"},
+        {SLICE_BYTES, "export fn tail(part:Slice<u8>)->Slice<u8>{return part}"},
+        {SLICE_THROWING, "export fn tail(part:Slice<i64>) throws(Error)->Slice<i64>{return part}"},
+        {SLICE_THROWING, "enum Failure { Empty }\n"
+            "export fn tail(part:Slice<i64>) throws(Error)->Slice<i64>{"
+            "if(len(part)==0){throw Failure.Empty}\nreturn part[1:]}"},
     };
     enum { COUNT = sizeof(probes) / sizeof(*probes) };
     XirModuleInputs seen[COUNT][3];
@@ -1559,6 +1622,7 @@ static void module_interface_fingerprints(const char *stdlib_path) {
         adapter_id, main_id);
     module_callback_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
         leaf_id, adapter_id);
+    module_returned_slice_inputs(&request, leaf, leaf_id, main_id);
     module_interface_revisions(request, leaf, order, expected);
     XirModuleInputs changed;
     XrFingerprint direct = {0};

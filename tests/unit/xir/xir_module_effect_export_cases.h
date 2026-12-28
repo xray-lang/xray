@@ -39,10 +39,10 @@ static void compare_interface_effects(const XrXirArtifact *artifact, XirModuleEf
     CHECK(xir_effects_interface_callback(NULL, 0, 0, &term) == XR_XIR_BAD_STRUCTURE && term);
     CHECK(xir_effects_interface_callback(artifact, 0, 0, NULL) == XR_XIR_BAD_STRUCTURE);
     CHECK(xir_effects_interface_callback(artifact, full.function_count, 0, &term) == XR_XIR_BAD_VALUE && term);
-    CHECK(xir_effects_interface_suspension(NULL, 0, &preserved) == XR_XIR_BAD_STRUCTURE &&
+    CHECK(xir_effects_interface_suspension(NULL, 0, UINT32_MAX, &preserved) == XR_XIR_BAD_STRUCTURE &&
         preserved == XIR_INTERFACE_BY_CALLBACK);
-    CHECK(xir_effects_interface_suspension(artifact, 0, NULL) == XR_XIR_BAD_STRUCTURE);
-    CHECK(xir_effects_interface_suspension(artifact, full.function_count, &preserved) == XR_XIR_BAD_VALUE &&
+    CHECK(xir_effects_interface_suspension(artifact, 0, UINT32_MAX, NULL) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_effects_interface_suspension(artifact, full.function_count, UINT32_MAX, &preserved) == XR_XIR_BAD_VALUE &&
         preserved == XIR_INTERFACE_BY_CALLBACK);
     for (uint32_t f = 0; f < full.function_count; ++f) {
         const XirModuleEffectFunction *row = &full.functions[f];
@@ -52,7 +52,7 @@ static void compare_interface_effects(const XrXirArtifact *artifact, XirModuleEf
             facts.control.suspend == XR_XIR_EFFECT_NONE ? XIR_INTERFACE_SYNC : XIR_INTERFACE_MAY_SUSPEND;
         XirInterfaceSuspension initial = expected == XIR_INTERFACE_SYNC ? XIR_INTERFACE_MAY_SUSPEND : XIR_INTERFACE_SYNC;
         XirInterfaceSuspension suspends = initial;
-        XrXirStatus status = xir_effects_interface_suspension(artifact, f, &suspends);
+        XrXirStatus status = xir_effects_interface_suspension(artifact, f, UINT32_MAX, &suspends);
         if (row->result_origin.count || row->callback_loans.count)
             CHECK(status == XR_XIR_UNSUPPORTED && suspends == initial);
         else CHECK(status == XR_XIR_OK && suspends == expected);
@@ -96,12 +96,12 @@ static void module_export_retirement(void) {
     uint32_t result = roots->function[1].result;
     roots->function[1].result = roots->nodes;
     XirInterfaceSuspension preserved_bit = XIR_INTERFACE_BY_CALLBACK;
-    CHECK(xir_effects_interface_suspension(artifact, 1, &preserved_bit) == XR_XIR_BAD_STRUCTURE &&
+    CHECK(xir_effects_interface_suspension(artifact, 1, UINT32_MAX, &preserved_bit) == XR_XIR_BAD_STRUCTURE &&
         preserved_bit == XIR_INTERFACE_BY_CALLBACK);
     roots->function[1].result = result;
     CHECK(roots->module_access);
     roots->module_access = false;
-    CHECK(xir_effects_interface_suspension(artifact, 1, &preserved_bit) == XR_XIR_UNSUPPORTED &&
+    CHECK(xir_effects_interface_suspension(artifact, 1, UINT32_MAX, &preserved_bit) == XR_XIR_UNSUPPORTED &&
         preserved_bit == XIR_INTERFACE_BY_CALLBACK);
     roots->module_access = true;
     effect_mark_check(source);
@@ -119,6 +119,45 @@ static void module_export_retirement(void) {
     CHECK(module_export_contains(view, view.functions[1].access, XIR_MODULE_EFFECT_SLOT, 1));
     xir_effects_module_export_free(owned); effect_mark_check(baseline);
 }
+static void module_export_slice_lender(XrXirArtifact *artifact, uint32_t function) {
+    EffectCheckedRoots *roots = artifact->checked_effects->checked_roots;
+    uint32_t result = roots->function[function].result;
+    uint32_t *origin = &roots->node[result].module_sets[EFFECT_MODULE_ORIGIN];
+    uint32_t link = *origin;
+    CHECK(roots->module_access && roots->callback_loans_closed && link < roots->module_members);
+    EffectModuleMember *member = &roots->module_member[link];
+    CHECK(member->kind == EFFECT_MODULE_PARAMETER && !member->identity && member->next == UINT32_MAX);
+    XirInterfaceSuspension value = XIR_INTERFACE_BY_CALLBACK;
+    attempts = 0;
+    CHECK(xir_effects_interface_suspension(artifact, function, 1, &value) == XR_XIR_UNSUPPORTED &&
+        value == XIR_INTERFACE_BY_CALLBACK);
+    member->identity = 1;
+    CHECK(xir_effects_interface_suspension(artifact, function, 0, &value) == XR_XIR_UNSUPPORTED &&
+        value == XIR_INTERFACE_BY_CALLBACK);
+    member->identity = 0;
+    member->kind = EFFECT_MODULE_UNKNOWN;
+    CHECK(xir_effects_interface_suspension(artifact, function, 0, &value) == XR_XIR_UNSUPPORTED &&
+        value == XIR_INTERFACE_BY_CALLBACK);
+    member->kind = EFFECT_MODULE_PARAMETER;
+    *origin = UINT32_MAX;
+    CHECK(xir_effects_interface_suspension(artifact, function, 0, &value) == XR_XIR_UNSUPPORTED &&
+        value == XIR_INTERFACE_BY_CALLBACK);
+    *origin = link;
+    roots->function[function].result = roots->function[function].first;
+    CHECK(xir_effects_interface_suspension(artifact, function, 0, &value) == XR_XIR_BAD_STRUCTURE &&
+        value == XIR_INTERFACE_BY_CALLBACK);
+    roots->function[function].result = result;
+    roots->module_access = false;
+    CHECK(xir_effects_interface_suspension(artifact, function, 0, &value) == XR_XIR_UNSUPPORTED &&
+        value == XIR_INTERFACE_BY_CALLBACK);
+    roots->module_access = true;
+    roots->callback_loans_closed = false;
+    CHECK(xir_effects_interface_suspension(artifact, function, 0, &value) == XR_XIR_UNSUPPORTED &&
+        value == XIR_INTERFACE_BY_CALLBACK);
+    roots->callback_loans_closed = true;
+    CHECK(xir_effects_interface_suspension(artifact, function, 0, &value) == XR_XIR_OK &&
+        value == XIR_INTERFACE_SYNC && !attempts);
+}
 static void module_export_slice_sources(void) {
     EffectMark baseline = effect_mark();
     XrXirArtifact *artifact = root_source("slice_module_export.xr", XR_XIR_OK);
@@ -130,6 +169,7 @@ static void module_export_slice_sources(void) {
     for (size_t n = 0; n < sizeof(names)/sizeof(*names); ++n) {
         uint32_t f = root_find(&artifact->module, names[n]);
         CHECK(f < view.function_count && module_export_contains(view, view.functions[f].result_origin, XIR_MODULE_EFFECT_PARAMETER, 0));
+        module_export_slice_lender(artifact, f);
     }
     uint32_t invoke = root_find(&artifact->module, "invoke");
     CHECK(module_export_contains(view, view.functions[invoke].write, XIR_MODULE_EFFECT_CALLBACK, 1) ||
@@ -383,7 +423,7 @@ static void module_export_callback_loans(void) {
     CHECK(closed->module.provenance && closed->module.provenance->kind==XR_XIR_EVIDENCE_INSTANCE);
     module_export_summary_terms(view);
     XirInterfaceSuspension unchanged = XIR_INTERFACE_BY_CALLBACK;
-    CHECK(xir_effects_interface_suspension(closed, 0, &unchanged) != XR_XIR_OK &&
+    CHECK(xir_effects_interface_suspension(closed, 0, UINT32_MAX, &unchanged) != XR_XIR_OK &&
         unchanged == XIR_INTERFACE_BY_CALLBACK);
     unsigned families=0,instances=0;
     for(uint32_t f=0;f<closed->module.function_count;++f) {

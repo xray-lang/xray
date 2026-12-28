@@ -15,9 +15,10 @@ struct XrHirTreeView;
 
 /* Uses the normal Source operation, including optional editor overlays. The
  * canonical name must select a file parsed by that operation. On success the
- * fingerprint covers the exported functions' structural signatures and
- * checked suspension contracts. An unsupported declaration or obligation
- * leaves output untouched. The fingerprint alone grants no reuse or execution. */
+ * fingerprint covers the exported functions' structural signatures,
+ * direct Slice lenders and checked suspension contracts. An unsupported
+ * declaration or obligation leaves output untouched. The fingerprint alone
+ * grants no reuse or execution. */
 XR_FUNC XrXirStatus xir_source_module_interface(const XrXirSourceRequest *,
     const XrModuleOverlayInput *, size_t, const char *canonical, XrFingerprint *output,
     XrXirSourceDiagnostic *);

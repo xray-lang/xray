@@ -309,7 +309,7 @@ XR_FUNC XrXirStatus xir_effects_module_export_copy(const XrXirArtifact *artifact
 }
 
 XR_FUNC XrXirStatus xir_effects_interface_suspension(const XrXirArtifact *artifact, uint32_t function,
-    XirInterfaceSuspension *output) {
+    uint32_t slice_lender, XirInterfaceSuspension *output) {
     if (!output) return XR_XIR_BAD_STRUCTURE;
     const XrXirEffectFacts facts = xr_xir_checked_effects_read(artifact, function);
     if (facts.status != XR_XIR_OK) return facts.status;
@@ -321,13 +321,29 @@ XR_FUNC XrXirStatus xir_effects_interface_suspension(const XrXirArtifact *artifa
     /* Count obligations on the original row. No access sets, values or
      * witnesses have to cross an owner boundary to answer this question. */
     const EffectModuleProjection projection = {.roots = roots};
+    const EffectCheckFunction *row = &roots->function[function];
     size_t origins = 0, loans = 0;
     XirModuleEffectSpan span;
-    XrXirStatus status = effect_module_export_set(&projection, roots->function[function].result,
+    XrXirStatus status = effect_module_export_set(&projection, row->result,
         EFFECT_MODULE_ORIGIN, &span, &origins, NULL);
     if (status == XR_XIR_OK) status = effect_module_export_loans(&projection, function, &loans, NULL);
     if (status != XR_XIR_OK) return status;
-    if (origins || loans) return XR_XIR_UNSUPPORTED;
+    if (loans || origins != (slice_lender == UINT32_MAX ? 0u : 1u)) return XR_XIR_UNSUPPORTED;
+    if (slice_lender != UINT32_MAX) {
+        const XrXirFunction *body = &artifact->module.functions[function];
+        const XrXirTypeNode *result = xr_xir_type_node(artifact->module.types, body->result);
+        if (row->parameters != body->parameter_count || row->result != row->last ||
+            roots->node[row->result].function != function)
+            return XR_XIR_BAD_STRUCTURE;
+        if (row->capture_count || !roots->callback_loans_closed || !result || result->kind != XR_XIR_TYPE_SLICE ||
+            slice_lender >= body->parameter_count || body->parameters[slice_lender] != body->result)
+            return XR_XIR_UNSUPPORTED;
+        /* export_set validated the sole link. Only the declared parameter
+         * may supply this loan, regardless of its path through the body. */
+        uint32_t link = roots->node[row->result].module_sets[EFFECT_MODULE_ORIGIN];
+        const EffectModuleMember *origin = &roots->module_member[link];
+        if (origin->kind != EFFECT_MODULE_PARAMETER || origin->identity != slice_lender) return XR_XIR_UNSUPPORTED;
+    }
     *output = facts.control.suspend_conditional ? XIR_INTERFACE_BY_CALLBACK :
         facts.control.suspend != XR_XIR_EFFECT_NONE ? XIR_INTERFACE_MAY_SUSPEND : XIR_INTERFACE_SYNC;
     return XR_XIR_OK;
