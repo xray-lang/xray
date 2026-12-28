@@ -331,8 +331,7 @@ XR_FUNC XrXirStatus xr_xir_compile_check_refined_v2(const XrXirCompileContext *c
  * Checked import and specialization rebuild it from authentic declarations. */
 XR_FUNC XrXirStatus xir_compile_worker_error_verify(const XrXirCompileContext *context,
     const XrXirModule *module,uint32_t function);
-/* Derived from the verified direct graph; neither fact is wire authority. */
-XR_FUNC XrXirStatus xr_xir_effects_go_safe(const XrXirEffects *effects, uint32_t function);
+/* Read the checked spawn site with its own thread requirement. */
 XR_FUNC XrXirStatus xir_effects_spawn_read(const XrXirCompileContext *context,
     const XrXirEffects *effects, uint32_t function, uint32_t instruction, bool pinned, XrXirRootEffects *output);
 /* The module checker admitted these scalar adapters before retiring bodies. */

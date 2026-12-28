@@ -55,14 +55,12 @@ static XrXirStatus effect_checked_project(const XrXirCompileContext *memory, XrX
         sizeof(*records->unresolved_witnesses), &status);
     if (!records->pinned_witnesses) records->pinned_witnesses = xir_compile_calloc(memory, effects->count,
         sizeof(*records->pinned_witnesses), &status);
-    if (!records->go_safe) records->go_safe = xir_compile_calloc(memory, effects->count, sizeof(*records->go_safe), &status);
-    if (!records->root || !records->root_witnesses || !records->unresolved_witnesses || !records->pinned_witnesses ||
-        !records->go_safe) return status;
+    if (!records->root || !records->root_witnesses || !records->unresolved_witnesses || !records->pinned_witnesses)
+        return status;
     for (uint32_t f = 0; f < effects->count; ++f) {
         uint32_t node = roots->function[f].root;
         uint8_t mask = roots->node[node].closed;
         records->root[f] = effect_root_facts(mask);
-        records->go_safe[f] = mask ? XR_XIR_BAD_TYPE : XR_XIR_OK;
         records->root_witnesses[f] = records->unresolved_witnesses[f] = records->pinned_witnesses[f] =
             (XrXirRootEffectWitness){0};
         XrXirRootFormula *formula = &records->contracts[f].formula;

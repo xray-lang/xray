@@ -58,7 +58,6 @@ typedef struct EffectFinalOutcomes {
     XrXirFunctionEffects *functions;
     XrXirEffectWitness *witnesses;
     EffectControlSummary *control_summary;
-    XrXirStatus *go_safe;
     XrXirEffect *task_creation;
     XrXirRootEffects *root;
     XrXirRootEffectWitness *root_witnesses, *unresolved_witnesses, *pinned_witnesses;
@@ -81,7 +80,6 @@ static void effect_contracts_clear(XrXirFunctionEffectContract *contracts,uint32
 static void effect_outcomes_clear(EffectFinalOutcomes *outcomes,uint32_t count) {
     xir_effect_control_free(outcomes->control_summary);
     effect_contracts_clear(outcomes->contracts,count,outcomes->owns_formulas);
-    xr_compile_resources_free(outcomes->go_safe);
     xr_compile_resources_free(outcomes->root);xr_compile_resources_free(outcomes->root_witnesses);
     xr_compile_resources_free(outcomes->unresolved_witnesses);
     xr_compile_resources_free(outcomes->pinned_witnesses);
@@ -202,10 +200,6 @@ XR_FUNC XrXirStatus xir_effects_construction_root(const XrXirCompileContext *con
         !effects->outcomes_owner || !effects->outcomes_work.root || function>=effects->count)
         return XR_XIR_BAD_STRUCTURE;
     *output=effects->outcomes_work.root[function];return XR_XIR_OK;
-}
-XR_FUNC XrXirStatus xr_xir_effects_go_safe(const XrXirEffects *effects, uint32_t function) {
-    const EffectFinalOutcomes *final=effect_final_outcomes(effects);
-    return final && function<final->count?final->go_safe[function]:XR_XIR_BAD_STRUCTURE;
 }
 XR_FUNC XrXirEffect xr_xir_effects_task_creation(const XrXirEffects *effects, uint32_t function) {
     const EffectFinalOutcomes *final=effect_final_outcomes(effects);

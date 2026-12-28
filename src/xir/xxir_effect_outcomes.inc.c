@@ -13,7 +13,7 @@
 static bool effect_outcomes_empty(const EffectFinalOutcomes *outcomes) {
     return !outcomes->resources && !outcomes->count && !outcomes->functions && !outcomes->witnesses &&
         !outcomes->control_summary &&
-        !outcomes->go_safe && !outcomes->task_creation && !outcomes->root &&
+        !outcomes->task_creation && !outcomes->root &&
         !outcomes->root_witnesses && !outcomes->unresolved_witnesses && !outcomes->pinned_witnesses &&
         !outcomes->contracts;
 }
@@ -26,7 +26,7 @@ static const EffectFinalOutcomes *effect_final_outcomes(const XrXirEffects *effe
     const EffectFinalOutcomes *final=effects->final_outcomes;
     if (!final || final->resources!=effects->resources || final->count!=effects->count ||
         !final->count || !final->functions || !final->witnesses ||
-        !final->go_safe || !final->task_creation ||
+        !final->task_creation ||
         !final->root || !final->root_witnesses || !final->unresolved_witnesses || !final->pinned_witnesses ||
         !final->contracts || !final->control_summary)
         return NULL;
@@ -42,7 +42,7 @@ static XrXirStatus effect_outcomes_publish(const XrXirCompileContext *work,
         !effects->outcomes_owner) return XR_XIR_BAD_STRUCTURE;
     EffectFinalOutcomes *records=&effects->outcomes_work;
     if (records->resources || records->count || !records->functions || !records->witnesses ||
-        !records->go_safe || !records->task_creation ||
+        !records->task_creation ||
         !records->root || !records->root_witnesses || !records->unresolved_witnesses || !records->pinned_witnesses ||
         !records->contracts || !records->control_summary)
         return XR_XIR_BAD_STRUCTURE;
