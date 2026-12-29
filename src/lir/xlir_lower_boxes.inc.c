@@ -52,7 +52,7 @@ static bool lower_receive_box(Lower *c, XrXirType cell) {
         .array_element=type == XR_LIR_ARRAY ? lower_array_element(c, contents) : XR_LIR_TYPE_INVALID};
     const XrLirRecordField value = {.name=field, .name_length=sizeof(field) - 1, .type=type,
         .flags=XR_LIR_RECORD_MUTABLE, .array_element=argument.array_element};
-    if (!type || !xr_lir_record_field_type(c->module, &value))
+    if (!type || !xr_lir_record_field_type(c->module, &value, true))
         return lower_unsupported(c, "captured variable of this type");
     if (!c->box_types) c->box_types = lower_alloc(c, lower_box_count(c) * 2, sizeof(*c->box_types));
     if (!c->box_types) return false;

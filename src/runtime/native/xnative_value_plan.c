@@ -165,10 +165,11 @@ static bool record_checked_array_owner(const XrtValuePlanSpec *spec) {
         (xrt_value_kind_is_scalar_array(spec->kind) && spec->kind != XRT_VALUE_ARRAY_I64);
 }
 
-static bool managed_nullable(const XrtValuePlan *plan) {
+static bool managed_nullable(const XrtValuePlan *plan, bool mutable_field) {
     plan = nullable_leaf(plan);
     XrtValueKind kind = plan->view.kind;
-    return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_handle(kind) ||
+    return (mutable_field && kind == XRT_VALUE_ERASED_ERROR) ||
+        kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_handle(kind) ||
         xrt_value_kind_has_fields(kind) || xrt_value_spec_function(&plan->view) || nullable_array_kind(kind) ||
         xrt_value_kind_is_map_or_set(kind) || plan->view.json_scalar;
 }
@@ -223,17 +224,18 @@ static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
 }
 /* What a struct, a class or a tuple keeps: every value with a layout of its
  * own. Only a named field keeps host storage. */
-static bool record_field(const XrtValuePlan *plan, XrtValueKind container) {
+static bool record_field(const XrtValuePlan *plan, XrtValueKind container, uint32_t flags) {
     if (plan->class_payload_only) return false;
     const XrtValuePlanSpec *spec = &plan->view;
     const XrtValueKind kind = spec->kind;
     size_t width, alignment;
-    if (kind == XRT_VALUE_NULLABLE) return scalar_optional(plan) || enum_field(spec) || managed_nullable(plan);
+    const bool mutable_field = container == XRT_VALUE_RECORD && (flags & XRT_VALUE_FIELD_MUTABLE);
+    if (kind == XRT_VALUE_NULLABLE) return scalar_optional(plan) || enum_field(spec) || managed_nullable(plan, mutable_field);
     return (kind != XRT_VALUE_UNIT && scalar_layout(kind, &width, &alignment)) || kind == XRT_VALUE_FIXED_INT ||
         kind == XRT_VALUE_SUM || kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_INLINE ||
         xrt_value_kind_is_scalar_array(kind) || xrt_value_kind_is_map_or_set(kind) || xrt_value_spec_function(spec) ||
         xrt_value_kind_is_handle(kind) || xrt_value_kind_has_fields(kind) ||
-        (kind == XRT_VALUE_ERASED_ERROR && container == XRT_VALUE_TUPLE) ||
+        (kind == XRT_VALUE_ERASED_ERROR && (container == XRT_VALUE_TUPLE || mutable_field)) ||
         (kind == XRT_VALUE_CLASS && (container == XRT_VALUE_RECORD || !spec->class_storage));
 }
 /* A key is a String, a number, a bool, a rune or an enum without payloads. */
@@ -245,7 +247,7 @@ static bool hash_key_valid(const XrtValuePlan *plan) {
 static bool hash_type_valid(const XrtValuePlanSpec *spec) {
     if (spec->kind == XRT_VALUE_SET) return !spec->key && hash_key_valid(spec->element);
     const XrtValuePlan *value = spec->element;
-    return hash_key_valid(spec->key) && value && record_field(value, spec->kind) &&
+    return hash_key_valid(spec->key) && value && record_field(value, spec->kind, 0) &&
         value->view.alignment <= _Alignof(XrtHashRow) && value->view.size <= SIZE_MAX / 2;
 }
 static void hash_layout_fill(XrtValuePlan *plan) {
@@ -278,7 +280,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
     size_t end = 0, alignment = 1, owned = 0;
     for (size_t i = 0; i < count; ++i) {
         XrtValueSlotSpec field = slots[i];
-        if (!field.type || (record ? !record_field(field.type, spec->kind) || named != (field.name_length != 0) :
+        if (!field.type || (record ? !record_field(field.type, spec->kind, field.flags) || named != (field.name_length != 0) :
             !xrt_value_plan_capture(&field.type->view))) return false;
         const XrtValuePlanSpec *type = &field.type->view;
         if (extended_record_fields) {

@@ -425,15 +425,16 @@ static XrXirType lower_task_error(const Lower *c, XrXirType type) {
     return task && task->kind == XR_XIR_TYPE_TASK ? task->result : XR_XIR_NEVER;
 }
 static XrXirType lower_origin_error(const Lower *, const XrXirFunction *, const XrXirInstruction *);
-/* An Atomic, an end of a channel, a task or an Iterator. */
-static bool lower_runtime_handle(const Lower *c, XrXirType type) {
+/* A runtime handle or an erased error snapshot needs a distinct Array row. */
+static bool lower_array_handle(const Lower *c, XrXirType type) {
+    if (type == XR_XIR_ERROR) return true;
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
     return node && (node->kind == XR_XIR_TYPE_ATOMIC || node->kind == XR_XIR_TYPE_TASK ||
         node->kind == XR_XIR_TYPE_ITERATOR || xr_xir_type_kind_is_channel_endpoint(node->kind));
 }
 /* The row of an Array<ELEMENT>. */
 static XrLirType lower_array_row(const Lower *c, XrXirType element) {
-    if (lower_runtime_handle(c, element)) return xr_lir_internal_array_row(c->module, lower_type(c, element));
+    if (lower_array_handle(c, element)) return xr_lir_internal_array_row(c->module, lower_type(c, element));
     XrLirType inline_element = element == XR_XIR_JSON_VALUE ? c->json_scalar : lower_constructed_type(c, element);
     if (xr_lir_inline_array_ordinal(c->module, inline_element)) return inline_element;
     switch (element) {
@@ -987,7 +988,7 @@ static bool lower_receive_cell(Lower *c, XrXirType contents) {
 static bool lower_receive_array_row(Lower *c, XrXirType element) {
     if (xr_xir_type_is_array(c->source->types, element) || lower_map_type(c, element))
         return lower_receive_array_collection(c, element);
-    if (lower_runtime_handle(c, element)) return lower_receive_handle_array(c, element);
+    if (lower_array_handle(c, element)) return lower_receive_handle_array(c, element);
     if (lower_inline_row(c, element)) {
         c->arrays = true;
         return lower_receive_type(c, element) &&

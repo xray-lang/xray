@@ -692,6 +692,35 @@ static void slice_layouts(void) {
     CHECK(view(plan).size == sizeof(XrtReadonlyArraySlice) && !view(plan).owned_count);
     xrt_value_plan_drop((XrtValuePlan *)plan); CHECK(atomic_load(&owner.audit.final) == 1);
 }
+static void error_cell_layout(void) {
+    const XrLirRecordArgument argument = {.type=XR_LIR_ERASED_ERROR};
+    const XrLirRecordIdentity identity = {.module="closures", .module_length=8, .name="Variable", .name_length=8,
+        .arguments=&argument, .argument_count=1};
+    const struct { bool object; uint32_t flags; XrLirType element; XrLirStatus expected; } cases[] = {
+        {true, 0, 0, XR_LIR_INVALID_ARGUMENT},
+        {false, XR_LIR_RECORD_MUTABLE, 0, XR_LIR_INVALID_ARGUMENT},
+        {true, XR_LIR_RECORD_MUTABLE, XR_LIR_I64, XR_LIR_INVALID_ARGUMENT},
+        {true, XR_LIR_RECORD_MUTABLE, 0, XR_LIR_OK}
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+        XrLirModule *module = NULL;
+        LIR(xr_lir_module_create(NULL, &module));
+        XrLirType type = 0;
+        const XrLirRecordField field = {.name="value", .name_length=5, .type=XR_LIR_ERASED_ERROR,
+            .flags=cases[i].flags, .array_element=cases[i].element};
+        XrLirStatus status = cases[i].object ?
+            xr_lir_internal_named_class_type(module, &identity, &field, 1, 0, &type) :
+            xr_lir_record_type(module, &identity, &field, 1, &type);
+        CHECK(status == cases[i].expected);
+        if (status == XR_LIR_OK) {
+            LIR(xr_lir_module_finish(module, NULL));
+            XrLirType payload = 0;
+            CHECK(xr_lir_class_payload(module, type, &payload) && !xr_lir_inline_aggregate_type(module, payload));
+        }
+        xr_lir_module_destroy(module);
+    }
+}
+
 static void error_tuple_layout(void) {
     typedef struct Row { XrtManagedHeader *first; int64_t code; XrtManagedHeader *last; } Row;
     XrLirModule *module = NULL;
@@ -1382,7 +1411,8 @@ int main(int argc, char **argv) {
     fixed_record_layouts();
     fixed_record_boundaries();
     natural_layouts(); creator_retirement(); failures_and_boundaries(); inline_overflow(); callable_layouts();
-    slice_layouts(); cell_layouts(); inline_array_layouts(); error_tuple_layout(); error_metadata_rewrite(); throwing_callable_layouts();
+    slice_layouts(); cell_layouts(); inline_array_layouts(); error_cell_layout(); error_tuple_layout();
+    error_metadata_rewrite(); throwing_callable_layouts();
     puts("Admitted LIR value layouts: natural offsets, independent plans, billed rollback and real inline owners passed");
     return 0;
 }

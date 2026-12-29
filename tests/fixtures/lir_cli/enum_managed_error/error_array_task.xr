@@ -1,0 +1,11 @@
+enum Fault { Bad }
+
+fn read(values: Array<Error>) -> i64 { return len(values) }
+
+fn check() {
+    const values: Array<Error> = [Fault.Bad]
+    const task = go read(values)
+    print(await task)
+}
+
+check()

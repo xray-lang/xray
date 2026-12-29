@@ -21,6 +21,7 @@
 #include "runtime/native/xnative_map_backing.h"
 #include "runtime/native/xnative_value_format.h"
 #include "runtime/native/xnative_string_backing.h"
+#include "runtime/native/xnative_task.h"
 #include "xray_native_function.h"
 #include "base/xmalloc.h"
 #include "base/xmax_align.h"
@@ -1459,6 +1460,61 @@ static void replace_string_map_class_field(void) {
     fixture_done(&fixture);
 }
 
+static void error_array_replacement(void) {
+    Fixture f;
+    fixture_init(&f, SIZE_MAX, true);
+    XrtValueRoot root = {0};
+    OK(xrt_native_values_prepare_shared_billing(&root, f.billing));
+    const size_t owner_at = 0;
+    XrtValuePlan *error = reference(&f, XRT_VALUE_ERASED_ERROR);
+    XrtValuePlan *array = new_plan(&f, (XrtValuePlanSpec){
+        .kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),.alignment=alignof(void *),
+        .owned_offsets=&owner_at,.owned_count=1,.element=error});
+    XrtManagedOps *ops = NULL;
+    OK(xrt_array_backing_inline_bind(f.billing, error, &ops));
+    XrtManagedHeader *first = NULL, *second = NULL, *original = NULL, *saved = NULL;
+    OK(SLOT_INTO(f.frame, 0, xrt_failure_snapshot(&root, (XrtTaskResult){.kind=XRT_TASK_ERROR,.value=1}, &slot_out)));
+    OK(SLOT_INTO(f.frame, 1, xrt_failure_snapshot(&root, (XrtTaskResult){.kind=XRT_TASK_ERROR,.value=2}, &slot_out)));
+    OK(xrt_managed_slot_borrow(f.frame, 0, &first));
+    OK(xrt_managed_slot_borrow(f.frame, 1, &second));
+    OK(SLOT_INTO(f.frame, 2, xrt_array_backing_inline_create(ops, &first, 1, 1, &slot_out)));
+    OK(xrt_managed_slot_borrow(f.frame, 2, &original));
+    OK(xrt_value_copy_empty(array, &original, &saved));
+    CHECK(original == saved && xr_signed_rc_read(&first->references) == 2);
+
+    const XrtPlace binding = {.frame=f.frame,.slot=2,.nulls=XRT_PLACE_NONNULL};
+    XrtBillingStats before = xrt_billing_owner_stats(f.billing);
+    STATUS(xrt_array_backing_inline_nested_set(binding, ops, 0, original), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_array_backing_inline_nested_set(binding, ops, 1, second), XRT_MANAGED_BOUNDS);
+    atomic_store(&second->references, INT32_MAX);
+    STATUS(xrt_array_backing_inline_aggregate_append(binding, ops, error, &second), XRT_MANAGED_REFCOUNT);
+    CHECK(xr_signed_rc_read(&second->references) == INT32_MAX);
+    atomic_store(&second->references, 1);
+    atomic_store(&f.audit.remaining, 0);
+    STATUS(xrt_array_backing_inline_nested_set(binding, ops, 0, second), XRT_MANAGED_OOM);
+    atomic_store(&f.audit.remaining, SIZE_MAX);
+    XrtManagedHeader *current = NULL;
+    OK(xrt_managed_slot_borrow(f.frame, 2, &current));
+    CHECK(current == saved && xr_signed_rc_read(&first->references) == 2 && xr_signed_rc_read(&second->references) == 1);
+    same_bill(&f, before);
+
+    OK(xrt_array_backing_inline_nested_set(binding, ops, 0, second));
+    current = NULL;
+    OK(xrt_managed_slot_borrow(f.frame, 2, &current));
+    CHECK(current != saved && xr_signed_rc_read(&second->references) == 2);
+    const void *old = NULL, *updated = NULL;
+    OK(xrt_array_backing_inline_at((XrtArrayBacking *)saved, error, 0, &old));
+    OK(xrt_array_backing_inline_at((XrtArrayBacking *)current, error, 0, &updated));
+    CHECK(*(XrtManagedHeader *const *)old == first && *(XrtManagedHeader *const *)updated == second);
+    xrt_value_drop(array, &saved);
+    CHECK(xr_signed_rc_read(&first->references) == 1);
+    xrt_managed_ops_drop(ops);
+    xrt_value_plan_drop(array);
+    xrt_value_plan_drop(error);
+    CHECK(xrt_value_root_drain(&root) == XR_OS_IO_OK);
+    fixture_done(&f);
+}
+
 static void nested_array_aggregate_fields(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX, true);
@@ -1805,6 +1861,7 @@ int main(int argc, char **argv) {
     record_with_callback_enum();
     tls_context_image();
     json_scalar_image(); map_image_display(); enum_array_image(); nested_array_aggregate_fields();
+    error_array_replacement();
     record_array_replacement_preserves_owners();
     payloadless_array_replacement();
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_U8);

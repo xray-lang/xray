@@ -1,0 +1,54 @@
+import runtime
+
+enum Fault { Bad { text: string } }
+enum Other { Bad }
+
+fn read(error: Error) -> string {
+    try {
+        throw error
+    } catch (e: Fault) {
+        return match (e) { Fault.Bad { text } => text, }
+    } catch (e: Other) {
+        return "other"
+    } catch (e) {
+        return "unknown"
+    }
+}
+
+fn check(text: string) {
+    var value: Error = Fault.Bad { text: text + "!" }
+    const get: fn() -> Error = () => value
+    const set = fn(next: Error) { value = next }
+    const saved = get()
+    value = Other.Bad
+    Task.yieldNow()
+    print(read(get()), read(saved))
+    set(Fault.Bad { text: text + "?" })
+    print(read(value))
+    Task.yieldNow()
+    print(read(get()))
+
+    var maybe: Error? = saved
+    const peek: fn() -> Error? = () => maybe
+    maybe = null
+    print(peek() == null)
+    maybe = get()
+    print(read(peek()!))
+
+    const fail = fn(next: Error) throws(Error) {
+        value = next
+        Task.yieldNow()
+        throw value
+    }
+    try {
+        fail(Other.Bad)
+    } catch (e) {
+        print(read(e), read(get()))
+    }
+}
+
+const bytes = runtime.liveBytes()
+const objects = runtime.liveObjects()
+check("kept")
+print(runtime.liveObjects() == objects)
+print(runtime.liveBytes() == bytes)

@@ -194,8 +194,9 @@ XR_FUNC bool xr_lir_member_type(const XrLirModule *m, XrLirType type, XrLirType 
         xr_lir_inline_aggregate_type(m, type) || xr_lir_internal_fixed_array_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)));
 }
-XR_FUNC bool xr_lir_record_field_type(const XrLirModule *m, const XrLirRecordField *field) {
+XR_FUNC bool xr_lir_record_field_type(const XrLirModule *m, const XrLirRecordField *field, bool class_row) {
     const XrLirType type = field->type, element = field->array_element;
+    if (xr_lir_failure_snapshot(type)) return class_row && !element && (field->flags & XR_LIR_RECORD_MUTABLE);
     if (xr_lir_member_type(m, type, element)) return true;
     /* The runtime's own classes keep host storage in a field. */
     return !element && xr_lir_class_payload(m, type, NULL);
@@ -437,7 +438,7 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
              row->record.native_id == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR ||
              row->record.native_id == XR_NATIVE_DECLARATION_BUFFER_PTR) && row->shape.count) return false;
         for (uint32_t f = 0; f < row->shape.count && lir_fields_defined(row); ++f)
-            if (!xr_lir_record_field_type(m, &row->fields[f])) return false;
+            if (!xr_lir_record_field_type(m, &row->fields[f], true)) return false;
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
         return true;
     }
@@ -554,9 +555,9 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
             xr_lir_enum_field(m, field.type) || xr_lir_hash_type(m, field.type) ||
             (field.type == XR_LIR_ARRAY && xr_lir_array_of_rows(m, field.array_element)) ||
             ((field.flags & XR_LIR_RECORD_MUTABLE) && (xr_lir_class_reference_field_type(m, field.type) ||
-                xr_lir_optional_class_reference(m, field.type))));
+                xr_lir_optional_class_reference(m, field.type) || xr_lir_failure_snapshot(field.type))));
         if (field.type >= XR_LIR_TYPE_COUNT + earlier || field.array_element >= XR_LIR_TYPE_COUNT + earlier ||
-            !xr_lir_record_field_type(m, &field)) return false;
+            !xr_lir_record_field_type(m, &field, allow_class_fields)) return false;
         *class_payload_only |= class_field;
     }
     return true;

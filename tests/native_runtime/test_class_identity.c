@@ -176,6 +176,61 @@ static void string_field_refusals(const ClassField *field, XrtManagedHeader *fir
     CHECK(field_optional_is(field, second));
 }
 
+/* A captured Error is the mutable field of one shared object. */
+static void error_field_transactions(void) {
+    XrtBillingOwner *billing = NULL;
+    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
+    XrtBillingStats baseline = xrt_billing_owner_stats(billing);
+    const size_t pointer = 0;
+    XrtValuePlanSpec spec = {.kind=XRT_VALUE_ERASED_ERROR, .size=sizeof(void *),
+        .alignment=alignof(void *), .owned_offsets=&pointer, .owned_count=1};
+    XrtValuePlan *error = string_field_plan(billing, spec);
+    XrtValueSlotSpec value = {error, 0, "value", 5, XRT_VALUE_FIELD_MUTABLE};
+    XrtValuePlan *record = string_field_plan(billing, (XrtValuePlanSpec){.kind=XRT_VALUE_RECORD,
+        .size=sizeof(void *), .alignment=alignof(void *), .owned_offsets=&pointer, .owned_count=1,
+        .fields=&value, .field_count=1});
+    spec.kind = XRT_VALUE_CLASS;
+    spec.element = record;
+    XrtValuePlan *type = string_field_plan(billing, spec);
+    XrtManagedOps *ops = NULL;
+    OK(xrt_class_backing_bind(billing, type, &ops));
+    XrtValueRoot root = {0};
+    OK(xrt_native_values_prepare_shared_billing(&root, billing));
+    XrtManagedHeader *first = NULL, *second = NULL, *instance = NULL;
+    OK(xrt_failure_snapshot(&root, (XrtTaskResult){.kind=XRT_TASK_ERROR,.value=1}, &first));
+    OK(xrt_failure_snapshot(&root, (XrtTaskResult){.kind=XRT_TASK_ERROR,.value=2}, &second));
+    XrtBillingStats before = xrt_billing_owner_stats(billing);
+    xrt_billing_owner_fail_after(billing, 0);
+    CHECK(xrt_class_create(ops, &first, &instance) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    CHECK(!instance && owner_count(first) == 1 && xrt_billing_owner_stats(billing).bytes == before.bytes &&
+        xrt_billing_owner_stats(billing).blocks == before.blocks);
+
+    OK(xrt_class_create(ops, &first, &instance));
+    const ClassField field = {instance, type, 0};
+    CHECK(field_owner(&field) == first && owner_count(first) == 2);
+    const int32_t count = xr_signed_rc_read(&second->references);
+    atomic_store(&second->references, INT32_MAX);
+    CHECK(field_write(&field, &second) == XRT_MANAGED_REFCOUNT);
+    CHECK(xr_signed_rc_read(&second->references) == INT32_MAX && field_owner(&field) == first && owner_count(first) == 2);
+    atomic_store(&second->references, count);
+    OK(field_write(&field, &second));
+    OK(field_write(&field, &second));
+    CHECK(field_owner(&field) == second && owner_count(first) == 1 && owner_count(second) == 2);
+    xrt_managed_drop(instance);
+    CHECK(owner_count(second) == 1);
+    xrt_managed_drop(first);
+    xrt_managed_drop(second);
+    CHECK(xrt_value_root_drain(&root) == XR_OS_IO_OK);
+    xrt_managed_ops_drop(ops);
+    xrt_value_plan_drop(type);
+    xrt_value_plan_drop(record);
+    xrt_value_plan_drop(error);
+    XrtBillingStats after = xrt_billing_owner_stats(billing);
+    CHECK(after.bytes == baseline.bytes && after.blocks == baseline.blocks);
+    xrt_billing_owner_drop(billing);
+}
+
 static void string_field_transactions(void) {
     StringRetirement audit = {0};
     XrtManagedAllocator allocator = {&audit, string_allocator_alloc, string_allocator_free,
@@ -1382,6 +1437,7 @@ int main(int argc, char **argv) {
     class_string_matrix_edits(true);
     inline_class_append();
     string_field_transactions();
+    error_field_transactions();
     optional_class_field_clear();
     XrtValueRoot owner = {0};
     XrtValueBinding previous = xrt_value_root_bind((XrtValueBinding){.root=&owner, .sources=1});

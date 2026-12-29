@@ -14,10 +14,29 @@
   "stdout": "active\nclosed\n",
   "stderr": ""
  },
+ "error_array": {
+  "exit": 0,
+  "stdout": "kept! other kept!\nother\nkept! true\ntrue\ntrue\n",
+  "stderr": ""
+ },
+ "error_array_task": {
+  "source_error": ":7:11: error: E0358: the Task argument `values` must be Sendable: `Error` is not Sendable"
+ },
  "error_capture": {
   "exit": 0,
   "stdout": "captured!\ncaptured!\ncaptured!\ntrue\ntrue\n",
   "stderr": ""
+ },
+ "error_cell": {
+  "exit": 0,
+  "stdout": "other kept!\nkept?\nkept?\ntrue\nkept?\nother other\ntrue\ntrue\n",
+  "stderr": ""
+ },
+ "error_cell_sendable": {
+  "source_error": ":5:11: error: E0358: sendable function captures must be immutable and Sendable"
+ },
+ "error_cell_task": {
+  "source_error": ":5:11: error: E0363: a task cannot capture a `var`; pass its value as an argument"
  },
  "error_join": {
   "exit": 0,

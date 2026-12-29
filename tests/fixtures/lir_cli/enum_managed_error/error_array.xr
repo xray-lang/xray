@@ -1,0 +1,40 @@
+import runtime
+
+enum Fault { Bad { text: string } }
+enum Other { Bad }
+
+fn seen(value: Error) -> string {
+    try {
+        throw value
+    } catch (e: Other) {
+        return "other"
+    } catch (e: Fault) {
+        return match (e) { Fault.Bad { text } => text, }
+    } catch (e) {
+        return "unknown"
+    }
+}
+
+fn pick<T>(values: Array<T>) -> T { return copy values[0] }
+
+fn errors(text: string) -> Array<Error> {
+    return [Fault.Bad { text: text + "!" }]
+}
+
+fn check() {
+    var values = errors("kept")
+    const initial = copy values
+    values[0] = Other.Bad
+    values.push(pick(initial))
+    print(seen(initial[0]), seen(values[0]), seen(values[1]))
+    const optional: Array<Error>? = values
+    print(seen(pick(optional!)))
+    const elements: Array<Error?> = [pick(initial), null]
+    print(seen(elements[0]!), elements[1] == null)
+}
+
+const bytes = runtime.liveBytes()
+const objects = runtime.liveObjects()
+check()
+print(runtime.liveObjects() == objects)
+print(runtime.liveBytes() == bytes)

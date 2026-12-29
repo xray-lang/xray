@@ -17,6 +17,7 @@
 #include "xnative_place.h"
 #include "xnative_managed_plan.h"
 #include "xnative_status.h"
+#include "xnative_task.h"
 #include "xnative_values.h"
 #include "base/xchecks.h"
 #include "shared/xr_text_kernel.h"
@@ -334,6 +335,7 @@ static bool array_inline_owner_row_valid(const XrtValuePlan *type, const XrtValu
     if (shape->kind == XRT_VALUE_ARRAY_INLINE)
         return xrt_array_backing_inline_matches(owner, shape->element);
     if (xrt_value_kind_is_handle(shape->kind)) return xrt_value_handle_matches(owner, shape->kind);
+    if (shape->kind == XRT_VALUE_ERASED_ERROR) return xrt_task_failure_snapshot_borrow(owner) != NULL;
     return xrt_value_kind_is_hash(shape->kind) ? xrt_hash_matches(owner, type) :
         shape->kind == XRT_VALUE_MAP_STRING_I64 ? xrt_map_backing_matches(owner) :
         xrt_backing_array_matches(owner, xrt_backing_array_kind_from_value(shape->kind));

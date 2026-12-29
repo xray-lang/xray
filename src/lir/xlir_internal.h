@@ -471,7 +471,7 @@ XR_FUNC XrLirStatus xr_lir_intern_array_element(XrLirModule *, XrLirType inner, 
 /* A type whose Array element is a row type around it, as for an Array of
  * Arrays, while the rows themselves hold the type as it is. */
 static inline bool xr_lir_array_wrapped_item(const XrLirModule *m, XrLirType type) {
-    return type == XR_LIR_MAP_STRING_I64 || xr_lir_runtime_handle(m, type);
+    return type == XR_LIR_MAP_STRING_I64 || xr_lir_runtime_handle(m, type) || xr_lir_failure_snapshot(type);
 }
 /* An inline collection row keeps the exact shape of its single backing. */
 static inline XrLirType xr_lir_array_collection_element(const XrLirModule *m, XrLirType type) {
@@ -526,7 +526,7 @@ static inline bool xr_lir_array_of_rows(const XrLirModule *m, XrLirType element)
 }
 /* The one answer to what a payload of an enum, a field of a struct or a
  * field of a class keeps. */
-XR_FUNC bool xr_lir_record_field_type(const XrLirModule *, const XrLirRecordField *);
+XR_FUNC bool xr_lir_record_field_type(const XrLirModule *, const XrLirRecordField *, bool class_row);
 /* The caller consumes Checked's allocation-cycle result before admitting this shape. */
 XR_FUNC bool xr_lir_scoped_class_ref_target(const XrLirModule *, const XrLirFunctionData *);
 XR_FUNC XrLirStatus xr_lir_internal_class_type(XrLirModule *, XrLirType payload, XrLirType parent, XrLirType *);

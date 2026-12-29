@@ -28,7 +28,7 @@ static bool lir_record_argument_valid(const XrLirModule *m, XrLirRecordArgument 
     if (argument.array_element) return false;
     if (type < XR_LIR_TYPE_COUNT)
         return lir_pod_scalar(type) < XR_POD_SCALAR_COUNT || type == XR_LIR_STRING || type == XR_LIR_MAP_STRING_I64 ||
-            xr_lir_runtime_handle(m, type);
+            xr_lir_runtime_handle(m, type) || xr_lir_failure_snapshot(type);
     return m->types[type - XR_LIR_TYPE_COUNT].shape.kind != XR_LIR_TYPE_CELL;
 }
 

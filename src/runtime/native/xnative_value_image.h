@@ -266,13 +266,14 @@ static inline bool xrt_value_image_function(const XrtValueImageType *row) {
     return row->kind == XRT_VALUE_FUNCTION && !(row->flags & XRT_VALUE_C_ABI);
 }
 
-/* A row that an assignment replaces by its bytes. */
+/* Rows with a checked replacement operation, including single-owner rows. */
 static inline bool xrt_value_image_array_row_set(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
     if (row->kind == XRT_VALUE_CLASS) return xrt_value_image_ordinary_class(image, index + 1);
-    if (row->kind == XRT_VALUE_SUM) return !row->flags;
-    return xrt_value_kind_has_fields(row->kind) || row->kind == XRT_VALUE_NULLABLE ||
+    if (row->kind == XRT_VALUE_SUM) return !row->flags || xrt_value_image_json_scalar_shape(image, index);
+    return xrt_value_image_nested_array_element(image, index) || xrt_value_kind_is_map_or_set(row->kind) ||
+        xrt_value_kind_is_array_handle(row->kind) || xrt_value_kind_has_fields(row->kind) || row->kind == XRT_VALUE_NULLABLE ||
         row->kind == XRT_VALUE_FIXED_INT || xrt_value_image_function(row);
 }
 

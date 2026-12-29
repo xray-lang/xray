@@ -169,7 +169,7 @@ static bool lower_define_recursive(Lower *c, XrXirType type) {
         fields[f] = (XrLirRecordField){.type=lower_type(c, member.type), .flags=enumeration ? 0 : member.flags};
         if (fields[f].type == XR_LIR_ARRAY) fields[f].array_element = lower_array_element(c, member.type);
         if (enumeration ? !xr_lir_member_type(c->module, fields[f].type, fields[f].array_element) :
-                !xr_lir_record_field_type(c->module, &fields[f]))
+                !xr_lir_record_field_type(c->module, &fields[f], xr_xir_type_is_class(c->source->types, type)))
             good = lower_unsupported(c, enumeration ? "enum payload field type" :
                 "record field has no canonical physical carrier");
     }

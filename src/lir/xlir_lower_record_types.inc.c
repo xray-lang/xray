@@ -122,7 +122,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
         XrLirType field = good ? lower_type(c, member.type) : XR_LIR_TYPE_INVALID;
         XrLirType element = good && field == XR_LIR_ARRAY ? lower_array_element(c, member.type) : XR_LIR_TYPE_INVALID;
         fields[n] = (XrLirRecordField){member.name.bytes, member.name.length, field, member.flags, element};
-        if (good && !xr_lir_record_field_type(c->module, &fields[n]))
+        if (good && !xr_lir_record_field_type(c->module, &fields[n], class_type))
             good = lower_unsupported(c, "record field has no canonical physical carrier");
     }
     XrLirRecordArgument *arguments = NULL;
@@ -355,7 +355,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             }
             const XrXirType item = xr_xir_array_element(c->source->types, dependency);
             const XrXirTypeNode *item_node = xr_xir_type_node(c->source->types, item);
-            if (lower_map_type(c, item) || lower_runtime_handle(c, item) ||
+            if (lower_map_type(c, item) || lower_array_handle(c, item) ||
                 (item_node && (item_node->kind == XR_XIR_TYPE_FIXED_ARRAY || item_node->kind == XR_XIR_TYPE_DATA_UNION))) {
                 c->arrays = true;
                 good = lower_receive_type(c, dependency);

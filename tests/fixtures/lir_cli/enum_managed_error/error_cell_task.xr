@@ -1,0 +1,9 @@
+enum Fault { Bad }
+
+fn check() {
+    var error: Error = Fault.Bad
+    const task = go fn() -> i64 { error = Fault.Bad; return 1 }()
+    print(await task)
+}
+
+check()
