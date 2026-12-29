@@ -2074,6 +2074,7 @@
   "tests/fixtures/lir_cli/main_host_loop/timer.xr": {"input": "e0a320e4ef62024d6059493a529db36bf99957d2c6430dd9c834ddcf803d9490"},
   "tests/fixtures/lir_cli/main_host_loop/timer_rearm.xr": {"input": "a44e4c6572b6d0f32c2da718f8dd378ec2461d79777378bbaf053768f3f97d51"},
   "tests/fixtures/lir_cli/map_value_growth.xr": {"input": "3a919855630e37bff3a4dfd270931cc3ee1c27c392aa08737f27e92e3b29e0a6"},
+  "tests/fixtures/lir_cli/math_archive_binding/canonical.xr": {"input": "bc325267abd896c8c886bacb6ee48ace331d03c83bae1d0d142a5ae5bb243f3f"},
   "tests/fixtures/lir_cli/math_rounding/array_f64.xr": {"input": "4f9ee37e699c4db6650a227ef297cd7f287ab2b9a92df3470c9f35d22e35dd10"},
   "tests/fixtures/lir_cli/math_rounding/interpolation.xr": {"input": "5aa220c3109d79617e8d387d9645660125194b97a76f8ca9775359ab46b58676"},
   "tests/fixtures/lir_cli/module_owner_lifetimes/const_file.xr": {"input": "eebbd379e62de4ff18e16d75c338ae4017827aec3664587f345aac916ef48dae"},
