@@ -17,13 +17,14 @@
 static XrXirStatus nested_storage_layout(const XrXirCompileContext *compile_context,
     const XrXirTypes *types, XrXirType type, XrXirLayout *layout);
 /* What has fields or a tag of its own. The walk finds its layout from theirs. */
-static bool nominal_storage_walked(XrXirTypeKind kind) {
-    return kind == XR_XIR_TYPE_NOMINAL || kind == XR_XIR_TYPE_NULLABLE || kind == XR_XIR_TYPE_DATA_UNION;
+static bool nominal_storage_walked(const XrXirTypeNode *node) {
+    return node->kind == XR_XIR_TYPE_NOMINAL || node->kind == XR_XIR_TYPE_DATA_UNION ||
+        xr_xir_inline_element_node(node);
 }
 /* The same, when it stands in a field as itself and not as a reference. */
 static bool nominal_storage_nested(const XrXirTypes *types, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
-    return node && nominal_storage_walked(node->kind) && !xr_xir_type_is_class(types, type);
+    return node && nominal_storage_walked(node) && !xr_xir_type_is_class(types, type);
 }
 
 XR_FUNC XrXirStatus xir_builtin_value_layout(XrXirType type,
@@ -60,6 +61,8 @@ static XrXirStatus value_layout(const XrXirCompileContext *compile_context,
     if (node->kind == XR_XIR_TYPE_UNION || (node->kind == XR_XIR_TYPE_DATA_UNION && context != XR_XIR_LAYOUT_STORAGE))
         return XR_XIR_BAD_LAYOUT;
     if(node->kind==XR_XIR_TYPE_FIXED_ARRAY && context==XR_XIR_LAYOUT_STORAGE) {
+        if (nominal_storage_walked(node))
+            return nested_storage_layout(compile_context, types, type, layout);
         uint32_t width=xr_xir_fixed_array_element_size(node->element);
         if(!width || !node->parameter_count || node->parameter_count>UINT32_MAX/width ||
             node->parameters || node->result!=XR_XIR_UNIT || node->flags || node->parameter_span)
@@ -138,7 +141,7 @@ static XrXirStatus storage_layouts_into(const XrXirCompileContext *compile_conte
         if (node->kind == XR_XIR_TYPE_UNION) {
             layouts[i].value = (XrXirLayout){0,0}; continue;
         }
-        if (nominal_storage_walked(node->kind)) nominal = true;
+        if (nominal_storage_walked(node)) nominal = true;
         else {
             XrXirStatus status = value_layout(compile_context, types, (XrXirType) (XR_XIR_CONSTRUCTED_TYPE_BASE + i),
                  XR_XIR_LAYOUT_STORAGE, &layouts[i].value);
@@ -154,7 +157,7 @@ static XrXirStatus storage_layouts_into(const XrXirCompileContext *compile_conte
     for (uint32_t i = 0; i < count; ++i) nodes[i].offsets = (uint32_t *) layouts[i].field_offsets;
     XrXirStatus status = XR_XIR_OK;
     for (uint32_t i = 0; i < count && status == XR_XIR_OK; ++i) {
-        if (!nominal_storage_walked(types->nodes[i].kind)) continue;
+        if (!nominal_storage_walked(&types->nodes[i])) continue;
         if (!nodes[i].state) status = nominal_storage_walk(types, &budget, nodes, stack, i, NULL);
         if (status == XR_XIR_OK) {
             layouts[i].value = nodes[i].layout;

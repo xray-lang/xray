@@ -26,7 +26,7 @@ static bool source_fixed_type_ref(SourceContext *ctx,SourceTypeRef *ref,XrXirTyp
     XrXirType element=XR_XIR_UNIT;++ctx->depth;
     bool valid=source_type(ctx,source_type_ref_form(ctx, ref).children[0],&element);--ctx->depth;
     if(!valid)return false;
-    if(!xr_xir_fixed_array_element_admitted(element))
+    if(!xr_xir_fixed_array_value_element(&ctx->types,element))
         return source_fail_feature(ctx,NULL,XR_XIR_BAD_TYPE,"this fixed array element");
     return source_fixed_type(ctx,NULL,element,count,output);
 }

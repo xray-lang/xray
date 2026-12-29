@@ -90,6 +90,13 @@ static bool lower_reads_binding(const LowerFunction *f, uint32_t value, uint32_t
  * follows its last use, and a later write fills it again. */
 static bool lower_physical_release(LowerFunction *f, uint32_t b, uint32_t value, XrXirType element, bool perhaps) {
     XrLirValue cell = {0}, held = {0};
+    if (f->frame_bindings && f->frame_bindings[value] &&
+        xr_xir_type_is_fixed_array(f->owner->source->types, element)) {
+        if (!lower_value(f, value, &cell)) return false;
+        const XrLirInstruction drop = {.op=XR_LIR_VALUE_CELL_DROP, .type=XR_LIR_UNIT,
+            .operands=&cell, .operand_count=1, .source=lower_source(f->owner)};
+        return lower_build(f->owner, xr_lir_emit_effect(f->owner->module, f->blocks[b], &drop));
+    }
     if (!lower_released_type(f->owner, element)) return true;
     if (!lower_value(f, value, &cell)) return false;
     XrLirInstruction take = {.op=XR_LIR_CELL_TAKE, .type=lower_type(f->owner, element), .bits=perhaps,
@@ -108,6 +115,7 @@ static XrLirType lower_storage_type(const LowerFunction *f, const XrXirInstructi
     XrLirType type = lower_cell_type(c, contents);
     if (lower_managed_storage(f, op)) return lower_array_element(c, contents) ? XR_LIR_ARRAY_CELL : type;
     if (!lower_binding_storage(f, op)) return XR_LIR_TYPE_INVALID;
+    if (xr_xir_type_is_fixed_array(c->source->types, contents)) return type;
     return xr_lir_class_ref_payload(c->module, type) ? type :
         lower_owned_cell(c, c->function, value) ? lower_owned_cell_type(c, op->type) : XR_LIR_I64_CELL;
 }
@@ -273,7 +281,8 @@ static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {
         while (before > first && f->source->instructions[before - 1].op == XR_XIR_RELEASE) --before;
         const XrXirInstruction *read = &f->source->instructions[before - (before > first)];
         /* That read took the owner already. */
-        if (read->op == XR_XIR_PLACE_READ && read->args[0] == value) return true;
+        if (read->op == XR_XIR_PLACE_READ && read->args[0] == value &&
+            lower_released_type(f->owner, element)) return true;
         return lower_physical_release(f, b, value, element, f->source->instructions[i].immediate != 0);
     }
     /* A Cell that closures share gives up the name of this scope. */

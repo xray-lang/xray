@@ -107,12 +107,12 @@ static LirSliceCallableCheck lir_slice_unknown_arguments(const LirSliceCallable 
     for (uint32_t p=1;p<v->operand_count;++p) {
         uint32_t value=v->operands[p];XrLirType type=c->function->values[value-1].type;XrLirCellType cell;
         if (type!=XR_LIR_I64_CELL && type!=XR_LIR_ARRAY_CELL && type!=XR_LIR_ARRAY_REF &&
-            type!=XR_LIR_STATE && type!=XR_LIR_STATE_REF &&
+            type!=XR_LIR_STATE && type!=XR_LIR_STATE_REF && !lir_slice_fixed_ref(c->module,type) &&
             !xr_lir_cell_value_type(c->module,type,&cell)) continue;
         LirSliceRoot root=type==XR_LIR_STATE ? (LirSliceRoot){LIR_SLICE_ROOT_STATE_ANY,0} : lir_slice_actual_root(c,value);
         if (!root.kind) return LIR_SLICE_CALLABLE_UNKNOWN;
         for (size_t n=0;n<c->flow->count;++n)
-            if ((c->flow->scratch[n]&2u) && lir_slice_root_alias(c->flow->roots[n],root,false))
+            if ((c->flow->scratch[n]&2u) && lir_slice_root_alias(c->flow,c->flow->roots[n],root,false))
                 return LIR_SLICE_CALLABLE_CONFLICT;
     }
     return LIR_SLICE_CALLABLE_SAFE;
@@ -151,7 +151,8 @@ static LirSliceCallableCheck lir_slice_apply_callable(LirSliceCallable *c,uint32
      * intentionally does not describe that loan, so it cannot erase it. */
     for (uint32_t p=0;p<target->parameter_count;++p) {
         XrLirType type=target->parameter_types[p];
-        if (type != XR_LIR_I64_CELL && type != XR_LIR_ARRAY_CELL && type != XR_LIR_ARRAY_REF) continue;
+        if (type != XR_LIR_I64_CELL && type != XR_LIR_ARRAY_CELL && type != XR_LIR_ARRAY_REF &&
+            !lir_slice_fixed_ref(c->module,type)) continue;
         LirSliceRoot root=lir_slice_actual_root(c,lir_slice_actual(actuals,p));
         if (!root.kind) return LIR_SLICE_CALLABLE_UNKNOWN;
         if (lir_slice_write_conflict(c->flow,root)) return LIR_SLICE_CALLABLE_CONFLICT;

@@ -1,0 +1,9 @@
+var other: [i64; 2] = [7, 8]
+fn probe(flag: bool) -> i64 {
+    var first = [3, 4]
+    var second = [5, 6]
+    const s: Slice<i64> = flag ? second[:] : first[:]
+    other[0] = 7
+    return other[0] + s[0]
+}
+print(probe(true), probe(false))

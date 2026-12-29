@@ -1,4 +1,4 @@
-"""Exercise physical byte structs with the production execution boundary."""
+"""Exercise fixed byte and record values with the production execution boundary."""
 from pathlib import Path
 import hashlib
 import json
@@ -31,7 +31,11 @@ def fixed_c_cases(args, root):
     cases = {'fixed-1': 12, 'fixed-11': 32, 'fixed-16': 42, 'fixed-17': 44,
              'fixed-256': 10, 'fixed-state': 12, 'fixed-return': 'aggregate',
              'fixed-state-return': 'aggregate', 'fixed-negative': 'bounds',
-             'fixed-bounds': 'bounds', 'fixed-unpublished': 'unpublished'}
+             'fixed-bounds': 'bounds', 'fixed-unpublished': 'unpublished',
+             'fixed-window-state': 5, 'fixed-window-unpublished': 'unpublished',
+             'fixed-window-record': 2 + 13, 'fixed-window-record-bounds': 'bounds',
+             'fixed-record-values': (2 + 13) * 100 + (3 + 17),
+             'fixed-record-negative': 'bounds', 'fixed-record-bounds': 'bounds'}
     results = {}
 
     def execute(name, command, expected=0):
@@ -62,13 +66,17 @@ def fixed_c_cases(args, root):
         binary = root / (name + ('.exe' if os.name == 'nt' else ''))
         execute(name + '-emit', [args.fixture_driver, name, generated])
         text = generated.read_text(encoding='ascii')
-        count = (int(name.removeprefix('fixed-')) if name.removeprefix('fixed-').isdigit() else
-                 11 if name in ('fixed-negative', 'fixed-bounds') else 17)
-        value_type = fixed_value_type(text, count, answer == 'aggregate')
-        layout = (f'_Static_assert(sizeof({value_type}) == {count}, "fixed value size");\n'
-                  f'_Static_assert(_Alignof({value_type}) == _Alignof(uint8_t), "byte alignment");\n'
-                  f'_Static_assert(offsetof({value_type}, bytes) == 0, "byte storage offset");\n'
-                  f'_Static_assert(sizeof((({value_type} *)0)->bytes) == {count}, "byte storage extent");\n')
+        if name.startswith(('fixed-record-', 'fixed-window-record')):
+            assert '({' not in text and 'XrtArray' not in text and '.bytes[xrl_index]' not in text
+            layout = ''
+        else:
+            count = (int(name.removeprefix('fixed-')) if name.removeprefix('fixed-').isdigit() else
+                     11 if name in ('fixed-negative', 'fixed-bounds') else 17)
+            value_type = fixed_value_type(text, count, answer == 'aggregate')
+            layout = (f'_Static_assert(sizeof({value_type}) == {count}, "fixed value size");\n'
+                      f'_Static_assert(_Alignof({value_type}) == _Alignof(uint8_t), "byte alignment");\n'
+                      f'_Static_assert(offsetof({value_type}, bytes) == 0, "byte storage offset");\n'
+                      f'_Static_assert(sizeof((({value_type} *)0)->bytes) == {count}, "byte storage extent");\n')
         if answer == 'aggregate':
             body = (f'    {value_type} value = xray_lir_entry();\n'
                     '    _Static_assert(sizeof(value) == 17, "aggregate return size");\n'
@@ -88,14 +96,23 @@ def fixed_c_cases(args, root):
         if failed:
             # The default diagnostic omits the source span.
             expected = {'fixed-unpublished': b'E0505: module value read before its initializer ran',
+                        'fixed-window-unpublished': b'E0505: module value read before its initializer ran',
+                        'fixed-window-record-bounds': b'E0430: array index out of range: 1 (length 1)',
                         'fixed-negative': b'E0430: array index out of range: -1 (length 11)',
+                        'fixed-record-negative': b'E0430: array index out of range: -1 (length 2)',
+                        'fixed-record-bounds': b'E0430: array index out of range: 2 (length 2)',
                         'fixed-bounds': b'E0430: array index out of range: 11 (length 11)'}[name]
             assert result.stderr == b'[Uncaught Panic] ' + expected + b'\n', results[name + '-run']
             state = answer == 'unpublished'
             code = 505 if state else 430
             span = (45, 6, 45, 12, 'fixed-state.xr') if state else (37, 4, 37, 12, 'fixed-get.xr')
+            if name == 'fixed-record-bounds':
+                span = (53, 8, 53, 15, 'fixed-set.xr')
             fault = 'xrt_fatal_typed' if state else 'xrt_fatal_index'
-            assert len(re.findall(r'(?m)^\s*' + fault + r'\(', text)) == 1, name
+            if name == 'fixed-window-record-bounds':
+                assert text.count('if (status == XRT_MANAGED_BOUNDS) xrt_fatal_index(') == 1
+            else:
+                assert len(re.findall(r'(?m)^\s*' + fault + r'\(', text)) == 1, name
             probe = root / (name + '-observer.c')
             observed = binary.with_name(name + '-observer' + binary.suffix)
             probe.write_text(fatal_client(generated, 0, code, span), encoding='ascii')

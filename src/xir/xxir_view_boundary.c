@@ -7,8 +7,8 @@
  * xxir_view_boundary.c - Views that cross a function boundary
  *
  * KEY CONCEPT:
- *   Every returned view must come from one input, and only a view of plain
- *   elements may enter or leave a function.
+ *   Every returned view must come from one input. Read-only windows keep
+ *   the identity of their element type across function boundaries.
  */
 #include "../types/xty_data_union.h"
 #include "xxir_view_types_internal.h"
@@ -30,7 +30,7 @@ static bool view_boundary_supported(const XrXirTypes *types,const uint8_t *flags
     if (node && node->kind==XR_XIR_TYPE_NULLABLE && view_pointer(types,node->element))
         node=xr_xir_type_node(types,node->element);
     if (node && node->kind==XR_XIR_TYPE_SLICE)
-        return xr_xir_array_window_element(node->element);
+        return xr_xir_fixed_array_value_element(types, node->element);
     return node && (node->kind==XR_XIR_TYPE_PTR || node->kind==XR_XIR_TYPE_MUT_PTR) && node->element==XR_XIR_U8;
 }
 XR_FUNC XrXirStatus xir_compile_view_module_boundary_input(const XrXirCompileContext *context,
@@ -71,6 +71,17 @@ XR_FUNC XrXirStatus xir_compile_view_module_boundary_input(const XrXirCompileCon
         }
         for (uint32_t i=0;i<body->instruction_count && status==XR_XIR_OK;++i) {
             const XrXirInstruction *op=body->instructions+i;
+            if (op->op == XR_XIR_RANGE_BORROW && !xr_xir_range_of_view(module->types, body, op)) {
+                uint32_t root = body->operands[op->args[0]];
+                XrXirType owner = xr_xir_place_type(module->types, body, root);
+                if (xr_xir_type_is_array(module->types, owner) &&
+                    !xr_xir_array_window_element(xr_xir_array_element(module->types, owner))) {
+                    status = XR_XIR_BAD_TYPE;
+                    if (diagnostic) *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i,
+                        XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY, 0};
+                    break;
+                }
+            }
             if(xr_xir_op_references_function(op->op) &&
                 xir_native_opens_window(xir_native_callee(module,op->immediate))) {
                 bool scoped=false;

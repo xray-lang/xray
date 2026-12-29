@@ -79,7 +79,7 @@ typedef struct SourceReleases {
     uint32_t *run;   /* The first later recipe of another full expression, or the end of the block. */
     uint32_t *leave; /* The first later recipe outside of the scope, or the end of the block. */
     uint32_t *wait;  /* The first recipe from here on that a cancellation can end, or the end of the block. */
-    uint32_t *captured; /* By value: whether a closure captures it. */
+    uint32_t *addressed; /* A closure or a fixed window needs this binding's own storage. */
     uint32_t *lent;  /* By value: one plus its first loan, or none. */
     SourceLoan *loans;
     uint32_t loan_count, loan_capacity;
@@ -347,11 +347,18 @@ static void source_release_bindings(SourceReleases *r) {
         if (nesting->kind == SOURCE_NESTING_BINDING) source_release_name(r, nesting->name, nesting->within);
 }
 
-static void source_release_captures(SourceReleases *r) {
+static void source_release_addresses(SourceReleases *r) {
     for (uint32_t i = 0; i < r->body->count; ++i) {
         const XrXirInstruction *op = &r->body->recipes[i].instruction;
         for (uint32_t a = 0; op->op == XR_XIR_FUNCTION_REF && a < op->args[1]; ++a)
-            r->captured[source_recipe_borrowed(r->ctx, r->body->operands[op->args[0] + a])] = 1;
+            r->addressed[source_recipe_borrowed(r->ctx, r->body->operands[op->args[0] + a])] = 1;
+        /* Even a fixed array of bytes has a storage lifetime when a view
+         * reads its address. The loan keeps it until the last user ends. */
+        if (op->op == XR_XIR_RANGE_BORROW && op->args[1] == 3) {
+            uint32_t root = r->body->operands[op->args[0]];
+            if (xr_xir_type_is_fixed_array(&r->ctx->types, source_recipe_type(r->ctx, root)))
+                r->addressed[root] = 1;
+        }
     }
 }
 
@@ -360,7 +367,7 @@ static bool source_release_inventory(SourceReleases *r) {
     const XrXirFunction *function = &r->ctx->functions[r->ctx->function];
     uint32_t root = body->typed_scope.owner ? body->typed_scope.index : SOURCE_RELEASE_NONE;
     source_release_bindings(r);
-    source_release_captures(r);
+    source_release_addresses(r);
     for (uint32_t p = 0; p < r->parameters; ++p) {
         XrXirType type = function->parameters[p];
         XrXirOwnerKind kind = source_release_moved(r, p) ? source_release_kind(r, type) : XR_XIR_OWNER_NONE;
@@ -376,7 +383,7 @@ static bool source_release_inventory(SourceReleases *r) {
             bool cell = op->op == XR_XIR_LOCAL_NEW, empty = op->op == XR_XIR_LOCAL_UNINIT;
             uint32_t id = r->parameters + i;
             if (!source_release_defines(r, i)) continue;
-            XrXirOwnerKind kind = cell && r->captured[id] ? XR_XIR_OWNER_IDENTITY :
+            XrXirOwnerKind kind = cell && r->addressed[id] ? XR_XIR_OWNER_IDENTITY :
                 source_release_kind(r, op->type);
             if (kind == XR_XIR_OWNER_NONE) continue;
             /* A handler gives the error up as soon as it is done with it. */
@@ -934,8 +941,8 @@ static bool source_release_plan(SourceContext *ctx, bool seal, SourceReleasePlan
         r.run = r.write + values;
         r.leave = r.run + values;
         r.wait = r.leave + values;
-        r.captured = r.wait + values;
-        r.lent = r.captured + values;
+        r.addressed = r.wait + values;
+        r.lent = r.addressed + values;
         memset(r.rows_at, 0xff, body->count * sizeof(*r.rows_at));
         memset(r.scope, 0xff, values * sizeof(*r.scope));
         while (seal && (!source_release_live_block(&r, r.entry) || body->blocks[r.entry].runtime)) ++r.entry;

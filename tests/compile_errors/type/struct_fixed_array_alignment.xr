@@ -1,0 +1,3 @@
+struct Row { id: i64; title: string }
+struct Table align(4) { rows: [Row; 2] }
+print(1)

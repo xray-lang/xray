@@ -65,6 +65,14 @@ static bool source_slice_root(SourceContext *ctx,SourceNode *node,uint32_t view_
     if (!source_path_type(ctx,node,&read_type)) return false;
     *reborrow=source_view_shape(ctx,read_type,&kind,&element);
     if (*reborrow) return expression(ctx,node,root);
+    if (xr_xir_type_is_fixed_array(&ctx->types, read_type) && view_kind == XR_XIR_TYPE_SLICE) {
+        /* The range refers to the binding itself. Loading the owner to ask
+         * for its length would copy every field before the loan begins. */
+        if (!source_is_name(node) || binding->type != read_type ||
+            (binding->kind == SOURCE_SLOT && ctx->history && binding->module != ctx->bodies[ctx->function].module))
+            return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "a fixed array view needs an addressable binding");
+        return source_array_read_place(ctx, node, binding, root);
+    }
     if (!xr_xir_type_is_array(&ctx->types,read_type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,xr_xir_type_is_nullable(&ctx->types,read_type) ? XR_XIR_MAY_BE_NULL :
             read_type==XR_XIR_STRING ? SOURCE_STRING_INDEX : "E0322: a range can be taken only of an Array or a view");
@@ -138,14 +146,16 @@ static bool source_slice(SourceContext *ctx,SourceNode *node,SourceExpectedType 
             "E0365: a range of an Array needs a place whose type is written as Slice or MutSlice");
     }
     if (!source_slice_root(ctx,syntax,kind,args,&reborrow)) return false;
-    XrXirType source_element=XR_XIR_UNIT;uint32_t parent_kind=0;
+    XrXirType source_element=XR_XIR_UNIT;uint32_t parent_kind=0, fixed_count=0;
     if (reborrow) {
         if (!source_view_shape(ctx,args[0].type,&parent_kind,&source_element) ||
             (kind==XR_XIR_TYPE_MUT_SLICE && parent_kind!=XR_XIR_TYPE_MUT_SLICE))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a shared view cannot grant a mutable subrange");
     } else {
         XrXirType array=xr_xir_contents(&ctx->types,args[0].type);
-        source_element=xr_xir_array_element(&ctx->types,array);
+        fixed_count = xr_xir_fixed_array_length(&ctx->types, array);
+        source_element = fixed_count ? xr_xir_fixed_array_element(&ctx->types, array) :
+            xr_xir_array_element(&ctx->types, array);
     }
     if (source_element!=element)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"the view has another element type than the value it borrows from");
@@ -158,7 +168,10 @@ static bool source_slice(SourceContext *ctx,SourceNode *node,SourceExpectedType 
         return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_RANGE_BORROW,target,{0},{0},
             source_slice_expr_form(ctx, node).end?0:1,{0}},args,3,value);
     }
-    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,
+    if (fixed_count) {
+        if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT, .type=XR_XIR_I64,
+            .immediate=fixed_count}, &length)) return false;
+    } else if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,
         xr_xir_contents(&ctx->types,args[0].type),{args[0].id},{0},0,{0}},&current) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,{current.id},{0},0,{0}},&length)) return false;
     return source_slice_bounds(ctx,node,length,raw,args+1) &&

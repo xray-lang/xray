@@ -11,7 +11,7 @@
 #include "xray_native_array_slice.h"
 #include "xray_native_place.h"
 
-/* The compiler and runtime agree on one natural window for both producers.
+/* The compiler and runtime agree on one natural window for all producers.
  * It never grants loan permission. Only the separate Frame hold owns a ref.
  * The installed Array API retains its actual Array pointer and its own type. */
 typedef struct XrtReadonlyWindow {
@@ -68,6 +68,11 @@ extern "C" {
 #endif
 XRAY_API XrtManagedStatus xrt_window_range_bind(const XrtInlineValueHome *,
     XrtBackingArrayKind, const XrtManagedHeader *, int64_t start, int64_t limit);
+/* The caller keeps the whole fixed array alive, immobile and read-only until
+ * the last borrow ends. The keeper owns only a loan and its element plan.
+ * Rebind and reborrow use XRT_BACKING_ARRAY_COUNT for records. */
+XRAY_API XrtManagedStatus xrt_fixed_window_bind(const XrtInlineValueHome *,
+    const struct XrtValuePlan *fixed, const void *data, int64_t start, int64_t limit);
 XRAY_API XrtManagedStatus xrt_string_bytes_bind(const XrtInlineValueHome *,
     const XrtManagedHeader *);
 XRAY_API XrtManagedStatus xrt_window_rebind(const XrtInlineValueHome *,
@@ -77,6 +82,10 @@ XRAY_API XrtManagedStatus xrt_window_range_reborrow(const XrtInlineValueHome *,
 XRAY_API XrtManagedStatus xrt_window_length(const XrtReadonlyWindow *, int64_t *);
 XRAY_API XrtManagedStatus xrt_window_read_bits(const XrtReadonlyWindow *,
     XrtBackingArrayKind, int64_t index, uint64_t *);
+/* Success lends one row until the borrow ends. The caller copies with its
+ * exact plan before releasing the window. Failure leaves the output intact. */
+XRAY_API XrtManagedStatus xrt_window_read_record(const XrtReadonlyWindow *,
+    const struct XrtValuePlan *element, int64_t index, const void **out);
 XRAY_API XrtManagedStatus xrt_mutable_window_transfer(const XrtInlineValueHome *, XrtBackingArrayKind,
     const XrtMutableWindow *);
 XRAY_API XrtManagedStatus xrt_mutable_window_bind(const XrtInlineValueHome *, XrtBackingArrayKind, XrtPlace,

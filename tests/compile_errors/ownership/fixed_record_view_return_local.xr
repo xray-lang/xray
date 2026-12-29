@@ -1,0 +1,9 @@
+struct Row { id: i64; title: string; views: i64 }
+fn tail(s: Slice<Row>) -> Slice<Row> { return s[1:] }
+fn forward(s: Slice<Row>) -> Slice<Row> { return tail(s) }
+fn leak(source: Slice<Row>) -> Slice<Row> {
+    var rows: [Row; 2] = [Row{id:1,title:"first",views:3}, Row{id:2,title:"last",views:5}]
+    return forward(rows[:])
+}
+var values: [Row; 1] = [Row{id:42,title:"input",views:1}]
+print(leak(values[:])[0].title)

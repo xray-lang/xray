@@ -130,7 +130,9 @@ static void lir_print_type(LirPrinter *p, const XrLirModule *m, XrLirType type) 
         ++depth;
         type = view.element;
     }
-    if (view.kind == XR_LIR_TYPE_FIXED_ARRAY) lir_print_format(p, "[%s;%" PRIu32 "]",
+    if (xr_lir_fixed_record_array(m, type)) lir_print_format(p, "[record#%" PRIu32 ";%" PRIu32 "]",
+        view.element, view.count);
+    else if (view.kind == XR_LIR_TYPE_FIXED_ARRAY) lir_print_format(p, "[%s;%" PRIu32 "]",
         xr_lir_type_name(view.element), view.count);
     else if (view.kind == XR_LIR_TYPE_CALLABLE) lir_print_format(p, "fn#%" PRIu32, type);
     else if (view.kind == XR_LIR_TYPE_CELL) lir_print_format(p, "cell#%" PRIu32, type);

@@ -450,50 +450,51 @@ XR_FUNC XrtManagedStatus xrt_buffer_pointer_range(const XrtManagedHeader *value,
     return status;
 }
 
-typedef struct XrtBufferLoan {
-    XrtManagedHeader header;
-    XrtManagedHeader *storage;
-    size_t start, count;
-    uint64_t generation;
-    bool writable;
-} XrtBufferLoan;
-
-static void buffer_loan_drop(XrtManagedHeader *header, void *context) {
+static void window_loan_drop(XrtManagedHeader *header, void *context) {
     (void)context;
-    XrtBufferLoan *loan = (XrtBufferLoan *)header;
-    if (!loan->storage) return;
-    XrtBufferStorage *storage = (XrtBufferStorage *)loan->storage;
-    buffer_access_end(storage, loan->writable);
-    xrt_managed_drop(loan->storage);
+    XrtWindowLoan *loan = (XrtWindowLoan *)header;
+    if (loan->kind == XRT_LOAN_EMPTY) return;
+    if (loan->kind == XRT_LOAN_FIXED) {
+        xrt_value_plan_drop(loan->source.fixed.element);
+        return;
+    }
+    XrtManagedHeader *storage = loan->source.buffer.storage;
+    buffer_access_end((XrtBufferStorage *)storage, loan->kind == XRT_LOAN_BUFFER_WRITE);
+    xrt_managed_drop(storage);
 }
 
-static XrtManagedStatus buffer_loan_owners(XrtManagedHeader *header, void *context,
+static XrtManagedStatus window_loan_owners(XrtManagedHeader *header, void *context,
     XrtManagedOwnerVisitor visit, void *visitor) {
     (void)context;
-    return visit(visitor, &((XrtBufferLoan *)header)->storage);
+    XrtWindowLoan *loan = (XrtWindowLoan *)header;
+    return loan->kind == XRT_LOAN_BUFFER_READ || loan->kind == XRT_LOAN_BUFFER_WRITE ?
+        visit(visitor, &loan->source.buffer.storage) : XRT_MANAGED_OK;
 }
 
-static const XrtRuntimeTypeSpec buffer_loan_spec = {.fixed_size=sizeof(XrtBufferLoan),
-    .alignment=_Alignof(XrtBufferLoan),.capacity_offset=SIZE_MAX,.drop_payload=buffer_loan_drop};
+XR_FUNCDEF XrtManagedStatus xrt_window_loan_prepare(XrtBillingOwner *billing, XrtManagedPending *pending) {
+    static const XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(XrtWindowLoan),
+        .alignment=_Alignof(XrtWindowLoan),.capacity_offset=SIZE_MAX,.drop_payload=window_loan_drop};
+    XrtManagedOps *ops = xrt_billing_kind_ops_dynamic(billing, XRT_OWNER_KIND_WINDOW_LOAN, &spec, window_loan_owners);
+    return xrt_managed_prepare(ops, sizeof(XrtWindowLoan), pending);
+}
 
 static XrtManagedStatus buffer_window_bind(const XrtInlineValueHome *home, XrtBufferStorage *storage, bool writable,
     const XrtManagedHeader *pointer, int64_t count) {
     XrtBillingOwner *billing = storage->header.ops->billing;
     XRT_PROVEN(home && xrt_managed_frame_uses_billing(home->frame, billing), "a Buffer window binds into a frame of its billing");
-    XrtManagedOps *ops = xrt_billing_kind_ops_dynamic(billing, XRT_OWNER_KIND_BUFFER_LOAN, &buffer_loan_spec,
-        buffer_loan_owners);
     XrtManagedHeader *loan = NULL;
     XrtManagedPending pending = {0};
-    XrtManagedStatus status = xrt_managed_prepare(ops, sizeof(XrtBufferLoan), &pending);
+    XrtManagedStatus status = xrt_window_loan_prepare(billing, &pending);
     if (status != XRT_MANAGED_OK) return status;
-    XrtBufferLoan *record = (XrtBufferLoan *)pending.value;
+    XrtWindowLoan *window = (XrtWindowLoan *)pending.value;
+    XrtBufferLoan *record = &window->source.buffer;
     if (!xrt_managed_retain(&storage->header)) status = XRT_MANAGED_REFCOUNT;
     else if (!buffer_access_begin(storage, writable)) {
         xrt_managed_drop(&storage->header);
         status = XRT_MANAGED_ARGUMENT;
     } else {
         record->storage = &storage->header;
-        record->writable = writable;
+        window->kind = writable ? XRT_LOAN_BUFFER_WRITE : XRT_LOAN_BUFFER_READ;
         record->generation = storage->generation;
         if (writable)
             status = buffer_pointer_range(pointer, storage, count, &record->start);
@@ -532,12 +533,14 @@ XR_UNUSED static bool buffer_access_claimed(const XrtBufferStorage *storage, boo
 
 static XrtManagedStatus buffer_loan_bounds(const XrtManagedHeader *owner, bool writable,
     size_t start, size_t count, unsigned char **data) {
-    XRT_PROVEN(xrt_managed_owner_kind(owner, XRT_OWNER_KIND_BUFFER_LOAN), "a loan window views a Buffer loan");
-    const XrtBufferLoan *loan = (const XrtBufferLoan *)owner;
+    const XrtWindowLoan *window = xrt_window_loan(owner);
+    if (!window || window->kind != (writable ? XRT_LOAN_BUFFER_WRITE : XRT_LOAN_BUFFER_READ))
+        return XRT_MANAGED_ARGUMENT;
+    const XrtBufferLoan *loan = &window->source.buffer;
     const XrtBufferStorage *storage = (const XrtBufferStorage *)loan->storage;
     /* The loan holds its access claim until it drops, so no resize can
      * advance the generation underneath it. */
-    XRT_PROVEN(storage && loan->writable == writable && loan->generation == storage->generation &&
+    XRT_PROVEN(storage && loan->generation == storage->generation &&
         start >= loan->start && start - loan->start <= loan->count && count <= loan->count - (start - loan->start),
         "a loan window stays inside its live loan");
     XRT_PROVEN(buffer_access_claimed(storage, writable), "a live loan holds its access claim");

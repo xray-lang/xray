@@ -5,7 +5,7 @@ import copy
 import hashlib
 import io
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import subprocess
 import sys
 import tempfile
@@ -95,6 +95,20 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(runner.summarize([row])["equal"], 0)
         self.results["build"] = (1, b"", b"host compiler discovery failed (status=3)")
         self.assertEqual(self.measure()[0]["build"]["status"], "host_error")
+
+    def test_imported_diagnostic_keeps_the_same_location_on_both_hosts(self):
+        detail = r":6:9: error: E0353: do not replace a\b in this message"
+        key = "tests/entry.xr"
+        for root in (PureWindowsPath("D:/work tree"), PurePosixPath("/work tree")):
+            source = root / key
+            dependency = root / "tests" / "lib" / "name.xr"
+            self.assertEqual(runner._first(f"{dependency}{detail}\nother", source, root, key),
+                             "tests/lib/name.xr" + detail)
+            self.assertEqual(runner._first(f"{source}{detail}", source, root, "sample.xr"),
+                             "sample.xr" + detail)
+        outside = r"D:\other\tests\lib\name.xr"
+        root = PureWindowsPath("D:/work tree")
+        self.assertEqual(runner._first(outside + detail, root / key, root, key), outside + detail)
 
     def test_shared_refusal_checks_complete_diagnostic(self):
         message = f"{self.source}:1:8: error: E0331: invalid value\nmore\n".encode()

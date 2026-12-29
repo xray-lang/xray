@@ -93,6 +93,12 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
     XrLirType type = value->type;
     if (type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF)
         return lir_cfg_string_use(m, v, argument, type);
+    if (argument == 0 && v->op == XR_LIR_CALL_INTRINSIC &&
+        xr_lir_internal_fixed_array_type(m, xr_lir_inline_ref_payload(m, type))) {
+        XrLirSliceIntrinsic slice;
+        return xr_lir_slice_intrinsic_view(m, v->intrinsic, &slice) == XR_LIR_OK &&
+            slice.operation == XR_LIR_SLICE_OP_NEW && slice.binding_type == type;
+    }
     if (xr_lir_value_ref_payload(m, type))
         return v->op == XR_LIR_CALL || (v->op == XR_LIR_CALL_INDIRECT && argument > 0) ||
             (v->op == XR_LIR_INVOKE && !xr_lir_class_ref_payload(m, type)) || (argument == 0 &&

@@ -22,7 +22,7 @@ static XrXirStatus body_place_root(XrXirTypedBody *body,const XrXirTypedPlaceInp
     }
     bool stored=decl.storage==XR_XIR_TYPED_BODY_LOCAL||decl.storage==XR_XIR_TYPED_BODY_SLOT;
     if(input->kind==XR_XIR_TYPED_PLACE_BORROW_ROOT) {
-        if(!stored||(decl.storage==XR_XIR_TYPED_BODY_LOCAL&&!decl.rebindable&&!decl.lent))
+        if(!stored||(decl.storage==XR_XIR_TYPED_BODY_LOCAL&&!decl.rebindable&&!decl.lent&&!decl.fixed_storage))
             return body_place_failure(input,reason,"Array read requires a stored root");
         row->root=input->root;row->type=decl.logical;row->writable=decl.rebindable;
         action->type=decl.logical;action->location=body->bindings[input->root.index].location;

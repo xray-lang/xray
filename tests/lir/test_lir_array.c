@@ -51,6 +51,7 @@
 #include "lir_map_borrow_fixture.h"
 #include "lir_slice_boundary_root_fixture.h"
 #include "lir_slice_state_read_fixture.h"
+#include "lir_fixed_view_cases.h"
 #include "lir_slice_cleanup_fixture.h"
 #include "lir_slice_callback_loan_fixture.h"
 #include "lir_string_fixture.h"
@@ -1470,6 +1471,7 @@ int main(int argc, char **argv) {
         callable_c_supported(cell_module,cell_root,true); xr_lir_module_destroy(cell_module);
     }
     view_receiving_owners();
+    fixed_view_cases();
     view_reject_exclusive_owner_access();
     callable_backend_frontier();
     callable_vm_execution();

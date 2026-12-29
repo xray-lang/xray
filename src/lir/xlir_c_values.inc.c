@@ -94,7 +94,7 @@ static void c_values_prepare(LirC *c) {
     }
     if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, type_count + arrays + function_count, 1, &flags))) return;
     uint8_t *needed = flags; bool projected = c->atomics || c->state || c->arrays || c->maps, separates = false;
-    bool array_equality = false;
+    bool array_equality = false, fixed_windows = false;
     uint8_t *environments = needed + type_count + arrays;
     for (uint32_t slot = 0; slot < c->state_layout.slot_count && c_request_poll(c); ++slot) {
         XrLirType payload = c->state_layout.slots[slot].payload;
@@ -115,6 +115,13 @@ static void c_values_prepare(LirC *c) {
                     environments[made->callee - 1] = 1;
                 separates |= made->op == XR_LIR_VALUE_RETAIN && xr_lir_internal_separates(made);
                 array_equality |= made->op == XR_LIR_ARRAY_EQUAL;
+                if (c->views && !fixed_windows && made->op == XR_LIR_CALL_INTRINSIC) {
+                    XrLirSliceIntrinsic shape = {0};
+                    if (c_view_intrinsic(c, made, &shape))
+                        fixed_windows = (shape.operation == XR_LIR_SLICE_OP_NEW &&
+                            (shape.state_fixed || xr_lir_inline_ref_payload(module, shape.binding_type))) ||
+                            (shape.operation == XR_LIR_SLICE_OP_GET && shape.element >= XR_LIR_TYPE_COUNT);
+                }
             }
         if (c->callable_used && c->callable_used[function.id - 1]) {
             XrLirClosureTarget target = {0};
@@ -201,7 +208,8 @@ static void c_values_prepare(LirC *c) {
         channels |= spec.kind == XRT_VALUE_SENDER || spec.kind == XRT_VALUE_RECEIVER;
     }
     if ((c->state || environment_values || module->inline_array_count || c->format_displays || c->json_displays || class_values ||
-        c->error_metadata || dynamic_values || typed_maps || channels || separates || array_equality) && c_request_poll(c)) {
+        c->error_metadata || dynamic_values || typed_maps || channels || separates || array_equality || fixed_windows) &&
+        c_request_poll(c)) {
         c_value_layout_status(c, xr_lir_value_image_create(c->value_layouts, c->value_billing, &c->value_image));
         const XrtValueImage *image = c->value_image ? xr_lir_value_image_view(c->value_image) : NULL;
         for (uint32_t id = 1; image && id <= image->type_count; ++id) {
@@ -543,7 +551,8 @@ static void c_values_landing_types(LirC *c) {
         }
         if (homes && homes->result_type && (!xrt_value_spec_owner_free(&c->value_types->rows[homes->result_type - 1].spec) ||
             c->value_types->rows[homes->result_type - 1].spec.kind == XRT_VALUE_SLICE_I64 ||
-            c->value_types->rows[homes->result_type - 1].spec.kind == XRT_VALUE_SLICE_U8))
+            c->value_types->rows[homes->result_type - 1].spec.kind == XRT_VALUE_SLICE_U8 ||
+            c->value_types->rows[homes->result_type - 1].spec.kind == XRT_VALUE_SLICE_RECORD))
             c_value_landing_type(c,c->value_types,homes->result_type);
     }
     for (size_t i = 0; i < c->value_types->count && c_request_poll(c); ++i) {

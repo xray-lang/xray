@@ -217,6 +217,128 @@ static void natural_layouts(void) {
     xr_lir_module_destroy(t.module); xr_lir_value_layouts_destroy(set); owner_drop(&owner);
     CHECK(atomic_load(&owner.audit.final) == 1);
 }
+typedef struct FixedRow { int64_t id; XrtManagedHeader *title; int64_t views; } FixedRow;
+static void fixed_row_owners(Owner *owner, const XrtValuePlan *plan) {
+    XrtBackingTypes types = {0}; XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL;
+    MANAGED(xrt_backing_types_init(owner->billing, &types));
+    MANAGED(xrt_managed_root_new(owner->billing, &root));
+    MANAGED(xrt_managed_frame_enter(root, 1, &frame));
+    MANAGED(SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "held", 4, 0, &slot_out)));
+    XrtManagedHeader *title = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 0, &title));
+    const FixedRow borrowed[2] = {{1, title, 7}, {2, title, 13}};
+    FixedRow copy[2] = {0}, moved[2] = {0};
+    MANAGED(xrt_value_copy_empty(plan, borrowed, copy));
+    CHECK(xr_signed_rc_read(&title->references) == 3);
+    MANAGED(xrt_value_move_empty(plan, copy, moved));
+    CHECK(!copy[0].title && !copy[1].title && xr_signed_rc_read(&title->references) == 3);
+    MANAGED(xrt_managed_root_destroy(&root));
+    CHECK(xr_signed_rc_read(&title->references) == 2 && moved[0].title == title && moved[1].title == title);
+    CHECK(moved[0].views == 7 && moved[1].id == 2 && !memcmp(((const XrtStringBacking *)title)->bytes, "held", 4));
+    xrt_value_drop(plan, moved);
+    CHECK(!moved[0].title && !moved[1].title);
+    xrt_backing_types_drop(&types);
+}
+static void fixed_record_layouts(void) {
+    XrLirModule *module = NULL;
+    LIR(xr_lir_module_create(NULL, &module));
+    XrLirType row = 0, fixed = 0, again = 0, longer = 0, integers = 0;
+    const XrLirRecordField fields[] = {{"id", 2, XR_LIR_I64, 0, 0}, {"title", 5, XR_LIR_STRING, 0, 0},
+        {"views", 5, XR_LIR_I64, 0, 0}};
+    LIR(xr_lir_record_type(module, &(XrLirRecordIdentity){.module="rows", .module_length=4,
+        .name="Row", .name_length=3}, fields, 3, &row));
+    LIR(xr_lir_fixed_array_type(module, row, 2, &fixed));
+    LIR(xr_lir_fixed_array_type(module, row, 2, &again));
+    LIR(xr_lir_fixed_array_type(module, row, 3, &longer));
+    LIR(xr_lir_fixed_array_type(module, XR_LIR_I64, 2, &integers));
+    XrLirType slice = 0;
+    LIR(xr_lir_slice_type(module, row, &slice));
+    LIR(xr_lir_module_finish(module, NULL));
+    XrLirTypeView shape;
+    LIR(xr_lir_type_view(module, fixed, &shape));
+    CHECK(shape.kind == XR_LIR_TYPE_FIXED_ARRAY && shape.count == 2 && shape.element == row);
+    CHECK(again == fixed && longer != fixed && xr_lir_inline_aggregate_type(module, fixed));
+    CHECK(xr_lir_block_owner_type(module, fixed) && !xr_lir_block_owner_type(module, integers));
+    CHECK(!xr_lir_inline_aggregate_type(module, integers));
+    XrLirScalarPart part;
+    CHECK(xr_lir_type_scalar(module, fixed, 0, &part) == XR_LIR_INVALID_ARGUMENT);
+    LIR(xr_lir_type_scalar(module, integers, 1, &part));
+    CHECK(part.type == XR_LIR_I64 && part.offset == sizeof(int64_t));
+    Owner owner; owner_new(&owner, SIZE_MAX);
+    const XrLirValueLayoutKey roots[] = {{fixed,0,0}, {integers,0,0}, {longer,0,0}, {slice,0,0}};
+    XrLirValueLayouts *set = NULL;
+    LAYOUT(xr_lir_value_layouts_create(module, roots, 4, owner.billing, &set));
+    const XrtValuePlanSpec window = view(get(set, slice));
+    CHECK(window.kind == XRT_VALUE_SLICE_RECORD && window.element == get(set, row));
+    CHECK(!window.dynamic_owners && !window.owned_count);
+    const XrtValuePlan *plan = NULL;
+    uint32_t id = 0;
+    LAYOUT(xr_lir_value_layouts_lookup(set, roots[0], &plan, &id));
+    const XrtValuePlanSpec value = view(plan), lanes = view(get(set, integers));
+    CHECK(lanes.kind == XRT_VALUE_FIXED_INT && lanes.count == 2 && lanes.element == get(set, XR_LIR_I64));
+    CHECK(value.kind == XRT_VALUE_TUPLE && !value.count && !value.element && value.field_count == 2);
+    CHECK(value.size == sizeof(FixedRow[2]) && value.alignment == alignof(FixedRow));
+    CHECK(!value.dynamic_owners && value.owned_count == 2 && view(get(set, longer)).owned_count == 3);
+    for (size_t i = 0; i < 2; ++i) {
+        CHECK(value.fields[i].type == get(set, row) && value.fields[i].offset == i * sizeof(FixedRow));
+        CHECK(!value.fields[i].name_length && value.owned_offsets[i] == i * sizeof(FixedRow) + offsetof(FixedRow, title));
+    }
+    const XrLirOwnershipTypeFact *facts = NULL; uint32_t count = 0;
+    LAYOUT(xr_lir_value_layouts_ownership(set, &facts, &count));
+    bool owned = false;
+    for (uint32_t i = 0; i < count; ++i) if (facts[i].type == fixed) owned = facts[i].has_owned;
+    CHECK(owned);
+    XrLirOwnershipPlan *ownership = NULL;
+    const XrLirOwnershipTypeFact invalid = {.type=integers, .has_owned=true};
+    CHECK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){module, &invalid, 1}, &ownership, NULL) ==
+        XR_LIR_INVALID_ARGUMENT && !ownership);
+    LIR(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){module, facts, count}, &ownership, NULL));
+    xr_lir_ownership_plan_destroy(ownership);
+    XrLirValueImage *image = NULL;
+    LAYOUT(xr_lir_value_image_create(set, owner.billing, &image));
+    xr_lir_value_layouts_destroy(set);
+    xr_lir_module_destroy(module);
+    XrtValueImagePlans *bound = NULL;
+    MANAGED(xrt_value_image_bind(owner.billing, xr_lir_value_image_view(image), (XrtManagedLease){0}, &bound));
+    xr_lir_value_image_destroy(image);
+    plan = NULL;
+    MANAGED(xrt_value_image_get(bound, id, &plan));
+    fixed_row_owners(&owner, plan);
+    xrt_value_image_drop(&bound);
+    owner_drop(&owner);
+    CHECK(atomic_load(&owner.audit.final) == 1);
+}
+static void fixed_record_boundaries(void) {
+    const XrLirRecordField field = {"n", 1, XR_LIR_I64, 0, 0};
+    const XrLirRecordArgument argument = {.type=XR_LIR_I64};
+    const XrLirRecordIdentity plain = {.module="rows", .module_length=4, .name="Plain", .name_length=5};
+    const XrLirRecordIdentity generic = {.module="rows", .module_length=4, .name="Generic", .name_length=7,
+        .arguments=&argument, .argument_count=1};
+    for (unsigned i = 0; i < 5; ++i) {
+        XrLirModule *module = NULL;
+        LIR(xr_lir_module_create(NULL, &module));
+        XrLirType element = 0, result = XR_LIR_UNIT;
+        if (i == 0) LIR(xr_lir_record_type(module, &generic, &field, 1, &element));
+        else if (i == 1) LIR(xr_lir_tuple_i64_type(module, 2, &element));
+        else if (i == 2) {
+            XrLirType object = 0;
+            LIR(xr_lir_internal_named_class_type(module, &plain, &field, 1, 0, &object));
+            CHECK(xr_lir_class_payload(module, object, &element));
+        } else LIR(xr_lir_record_type(module, &plain, &field, 1, &element));
+        uint32_t length = i == 3 ? 0 : i == 4 ? 65536 : 2;
+        CHECK(xr_lir_fixed_array_type(module, element, length, &result) == XR_LIR_INVALID_ARGUMENT);
+        CHECK(result == XR_LIR_UNIT);
+        xr_lir_module_destroy(module);
+    }
+    XrLirModule *module = NULL;
+    LIR(xr_lir_module_create(NULL, &module));
+    XrLirType element = 0, fixed = 0;
+    LIR(xr_lir_record_type(module, &plain, &field, 1, &element));
+    LIR(xr_lir_fixed_array_type(module, element, 65535, &fixed));
+    LIR(xr_lir_module_finish(module, NULL));
+    CHECK(xr_lir_inline_aggregate_type(module, fixed) && !xr_lir_block_owner_type(module, fixed));
+    xr_lir_module_destroy(module);
+}
 static void creator_retirement(void) {
     Types t = types_new(); Owner owner; owner_new(&owner, SIZE_MAX);
     XrLirValueLayoutKey key = {t.outer, 0,0}; XrLirValueLayouts *set = NULL;
@@ -1203,6 +1325,8 @@ int main(int argc, char **argv) {
     opaque_storage_layout(XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE,
         XR_NATIVE_PROTECTED_SLOT_MODULE, XR_NATIVE_PROTECTED_SLOT_NAME);
     record_map_layouts();
+    fixed_record_layouts();
+    fixed_record_boundaries();
     natural_layouts(); creator_retirement(); failures_and_boundaries(); inline_overflow(); callable_layouts();
     slice_layouts(); cell_layouts(); inline_array_layouts(); error_metadata_rewrite(); throwing_callable_layouts();
     puts("Admitted LIR value layouts: natural offsets, independent plans, billed rollback and real inline owners passed");

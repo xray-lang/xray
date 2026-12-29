@@ -1,0 +1,14 @@
+struct Leaf align(32) { name: string }
+struct Row align(32) { pair: (i64, [Leaf; 2]) }
+
+fn name(row: Row) -> string {
+    const (index, items) = row.pair
+    return items[index].name
+}
+
+fn demo(index: i64) {
+    const leaves: [Leaf; 2] = [Leaf{name: "first"}, Leaf{name: "second"}]
+    const row = Row{pair: (index, leaves)}
+    print(name(row))
+}
+demo(1)

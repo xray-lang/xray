@@ -178,9 +178,82 @@ static void c_view_index_require(LirC *c, const XrLirInstructionView *v, uint32_
     c_text(c, ").count);\n");
     c_view_require(c, source);
 }
+static uint32_t c_view_image_row(LirC *c, XrLirType type) {
+    const XrtValuePlan *plan = NULL;
+    uint32_t row = 0;
+    if (!c->value_image || xr_lir_value_layouts_lookup(c->value_layouts, (XrLirValueLayoutKey){type, 0, 0},
+            &plan, &row) != XR_LIR_VALUE_LAYOUT_OK)
+        c_error(c, XR_LIR_C_INVALID_LIR, "a fixed window lost its physical type in the value image");
+    return row;
+}
+/* A local or formal reference is already an address. State lends its actual
+ * payload only after the slot becomes readable. A value snapshot cannot
+ * supply the storage of a window. */
+static void c_view_fixed_bind(LirC *c, const XrLirInstructionView *v,
+    const XrLirSliceIntrinsic *shape, const XrLirHomeWorkspace *workspace, uint32_t source) {
+    const XrLirModule *module = c->request->module;
+    const uint32_t binding = v->operands[0];
+    XrLirType fixed = xr_lir_inline_ref_payload(module, shape->binding_type);
+    if (shape->state_fixed) {
+        XrLirStateReference reference = {0};
+        if (shape->binding_type != XR_LIR_STATE_REF ||
+            xr_lir_state_reference_view(module, (XrLirValue){module, c->function.id, binding}, &reference) != XR_LIR_OK ||
+            reference.array_element) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "a fixed window requires its exact State slot"); return;
+        }
+        fixed = reference.payload;
+    }
+    XrLirTypeView array;
+    if (v->operand_count != 3 || xr_lir_type_view(module, fixed, &array) != XR_LIR_OK ||
+        array.kind != XR_LIR_TYPE_FIXED_ARRAY || array.element != shape->element) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "a fixed window requires an array of its own element type"); return;
+    }
+    const uint32_t row = c_view_image_row(c, fixed);
+    if (!row) return;
+    if (!shape->state_fixed) {
+        const XrLirHomeBinding *place = c_inline_binding(c, binding);
+        if (!place || place->type != row || (place->kind != XR_LIR_HOME_BINDING_LOCAL &&
+            place->kind != XR_LIR_HOME_BINDING_PARAMETER)) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "a fixed window lost its stable inline binding"); return;
+        }
+    }
+    c_values_ensure(c, source);
+    c_format(c, "    { const struct XrtValuePlan *xrl_fixed = xrt_native_bound_plan(&xrl_value_image, "
+        "UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n", row, source);
+    if (shape->state_fixed) {
+        c_state_check_value(c, binding, source);
+        c_text(c, "    const void *borrowed = NULL;\n");
+        c_state_require(c);
+        c_text(c, "xrt_module_borrow("); c_value(c, binding); c_text(c, ", &borrowed)");
+        c_state_require_end(c, source);
+    }
+    c_text(c, "    XrtManagedStatus status = xrt_fixed_window_bind("); c_view_home(c, workspace);
+    c_text(c, ", xrl_fixed, ");
+    if (shape->state_fixed) c_text(c, "borrowed");
+    else c_value(c, binding);
+    c_text(c, ", "); c_value(c, v->operands[1]); c_text(c, ", "); c_value(c, v->operands[2]);
+    c_text(c, ");\n"); c_view_require(c, source); c_text(c, "    }\n");
+}
+static void c_view_record_get(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    const uint32_t row = c_view_image_row(c, v->type);
+    if (!row) return;
+    c_text(c, "    { const void *borrowed = NULL;\n    { XrtManagedStatus status = xrt_window_read_record(&");
+    c_value(c, v->operands[0]);
+    c_format(c, ", xrt_native_bound_plan(&xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")), ",
+        row, source);
+    c_value(c, v->operands[1]); c_text(c, ", &borrowed);\n");
+    c_view_index_require(c, v, source);
+    c_format(c, "    }\n    %s input;\n    memcpy(&input, borrowed, sizeof(input));\n", c_type(c, v->type));
+    c_record_publish(c, v->result, source);
+    c_text(c, "    }\n");
+}
 static void c_view_bind(LirC *c, const XrLirInstructionView *v,
     const XrLirSliceIntrinsic *shape, const XrLirHomeWorkspace *workspace, uint32_t source) {
-    const char *kind = c_array_kind(shape->element);
+    if (shape->operation == XR_LIR_SLICE_OP_NEW &&
+        (shape->state_fixed || xr_lir_inline_ref_payload(c->request->module, shape->binding_type))) {
+        c_view_fixed_bind(c, v, shape, workspace, source); return;
+    }
+    const char *kind = shape->element >= XR_LIR_TYPE_COUNT ? "XRT_BACKING_ARRAY_COUNT" : c_array_kind(shape->element);
     bool state = shape->operation == XR_LIR_SLICE_OP_NEW && shape->binding_type == XR_LIR_STATE_REF;
     if (state) {
         XrLirStateReference reference = {0};
@@ -308,6 +381,9 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         c_value(c, value);
         if (mutable) c_format(c, ", %s", c_array_kind(shape.element));
         c_format(c, ", &v%" PRIu32 ");\n", v->result); c_view_require(c, source); c_text(c, "    }\n"); return;
+    }
+    if (shape.operation == XR_LIR_SLICE_OP_GET && shape.element >= XR_LIR_TYPE_COUNT) {
+        c_view_record_get(c, v, source); return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_GET || shape.operation == XR_LIR_SLICE_OP_MUT_GET) {
         const char *prefix = shape.operation == XR_LIR_SLICE_OP_MUT_GET ? "mutable_" : "";

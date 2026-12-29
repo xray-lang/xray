@@ -67,6 +67,8 @@ typedef struct XrRbcValueAccess {
      * A keyed edit of a local integer Map projects source to the one-based
      * Frame slot of its writable binding. */
     /* SLICE index is its closed role, first/count its full SSA operand span.
+     * For a fixed NEW, other is the exact image type of the borrowed array.
+     * The place is a lent inline home or a State reference, never a lane register.
      * Only NEW over a real State reference uses source=XR_LIR_STATE_REF as the
      * received closed READ binding role, not another SSA operand or write cap.
      * window is a one-based common loan event for construction/END, zero for

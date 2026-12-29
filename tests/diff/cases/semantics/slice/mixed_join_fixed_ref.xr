@@ -1,0 +1,10 @@
+fn peek(a: ref [i64; 2]) -> i64 { return a[0] }
+fn probe(flag: bool) -> i64 {
+    var first:Array<u8> = [3, 4]
+    var text = "ab"
+    const s: Slice<u8> = flag ? text.bytes() : first[:]
+    var other: [i64; 2] = [7, 8]
+    const n = peek(ref other)
+    return n + (s[0] as i64)
+}
+print(probe(true), probe(false))

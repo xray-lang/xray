@@ -74,6 +74,7 @@ typedef struct XrXirTypedBindingInput {
     XrParamMode mode;
     uint32_t parameter,location,reader,writer;
     bool rebindable,construction,direct_borrowed,has_annotation,is_parameter,history;
+    bool fixed_storage; /* An immutable fixed value lives in one local place for read borrows. */
     bool borrowed; /* given `ref place`, so there is nothing to move */
     bool lent;     /* the location is the loan of a place, a view of one logical value */
 } XrXirTypedBindingInput;

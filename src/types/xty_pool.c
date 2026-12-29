@@ -253,6 +253,16 @@ XR_FUNC XrXirType xr_xir_fixed_array_element(const XrXirTypes *types,XrXirType t
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     return node && node->kind==XR_XIR_TYPE_FIXED_ARRAY ? node->element : XR_XIR_UNIT;
 }
+XR_FUNC bool xr_xir_fixed_array_value_element(const XrXirTypes *types, XrXirType element) {
+    if (xr_xir_fixed_array_element_admitted(element)) return true;
+    if (!xr_xir_type_is_struct(types, element)) return false;
+    const XrXirTypeNode *node = xr_xir_type_node(types, element);
+    const XrXirNominalTable *table = types->nominals;
+    uint32_t index = node->nominal.declaration;
+    uint32_t flags = table->declarations ? table->declarations[index].flags : table->identities[index].flags;
+    const XrXirNominalNativeRecord *native = xr_xir_nominal_native_record(types, element);
+    return native && !native->native_id && !node->parameter_span && !node->nominal.argument_count && !(flags & XR_XIR_NOMINAL_MOVE_ONLY);
+}
 XR_FUNC uint64_t xr_xir_fixed_array_bytes(const XrXirTypes *types,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     if (!node || node->kind != XR_XIR_TYPE_FIXED_ARRAY || !node->parameter_count) return 0;
@@ -382,7 +392,8 @@ static XrXirStatus type_payload(const XrXirTypes *types, uint32_t index, XrXirCo
             if (component > span) span = component;
         }
     } else if (node->kind == XR_XIR_TYPE_FIXED_ARRAY) {
-        if(!xr_xir_fixed_array_element_admitted(node->element) || !node->parameter_count ||
+        if(!callable_component(types,node->element,index) ||
+            !xr_xir_fixed_array_value_element(types,node->element) || !node->parameter_count ||
             node->parameter_count>65535 || node->parameters || node->result!=XR_XIR_UNIT || node->flags)
             return XR_XIR_BAD_TYPE;
     } else if (node->kind == XR_XIR_TYPE_TUPLE) {

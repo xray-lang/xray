@@ -135,11 +135,13 @@ typedef struct XrLirRecordIdentity {
 XR_FUNC uint32_t xr_lir_constructed_type_count(const XrLirModule *);
 
 /* Interning copies the complete shape and preserves output on failure.
- * The admitted fixed-byte shape is U8 with the Checked count 1..65535.
+ * Fixed arrays keep their exact element type and Checked count 1..65535.
  * Builtin ordinals remain global. Other IDs are local to the given module.
  * No descriptor borrows a frontend type pool or allocates an execution value. */
 XR_FUNC XrLirStatus xr_lir_fixed_array_type(XrLirModule *, XrLirType element,
     uint32_t count, XrLirType *output);
+/* A fixed array of records has an inline plan with one slot per element. */
+XR_FUNC bool xr_lir_fixed_record_array(const XrLirModule *, XrLirType type);
 /* Nullable keeps an inline tag for a physical payload. The common value
  * plan describes constructed payloads and any owner leaves. Authority
  * capabilities have no nullable physical projection here. */
@@ -239,7 +241,7 @@ XR_FUNC bool xr_lir_environment_type(const XrLirModule *, XrLirType);
 /* Selects the common inline plan for named and positional aggregate values,
  * including Nullable over an inline aggregate. It does not imply ownership. */
 XR_FUNC bool xr_lir_inline_aggregate_type(const XrLirModule *, XrLirType);
-/* An optional scalar or fixed array uses the canonical inline POD field layout
+/* An optional scalar or fixed integer array uses the canonical inline POD field layout
  * in value records. */
 XR_FUNC bool xr_lir_record_scalar_optional(const XrLirModule *, XrLirType);
 /* Natural Array windows have no owned leaves. Loan validity and private

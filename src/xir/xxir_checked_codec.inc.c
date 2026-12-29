@@ -559,8 +559,12 @@ static void checked_types(CheckedCursor *c, XrXirModule *m) {
         } else if (s.kind==XR_XIR_TYPE_FIXED_ARRAY) {
             s.element=(XrXirType)checked_u32(c,(uint32_t)s.element);
             s.parameter_count=checked_u32(c,s.parameter_count);
-            if(!xr_xir_fixed_array_element_admitted(s.element) ||
-                !s.parameter_count || s.parameter_count>65535)
+            /* Nominal declarations follow the shape table. Check the edge
+             * here and its value semantics once the declarations exist. */
+            uint32_t element = (uint32_t)s.element - XR_XIR_CONSTRUCTED_TYPE_BASE;
+            if ((!xr_xir_fixed_array_element_admitted(s.element) &&
+                 (element >= i || signatures[element].kind != XR_XIR_TYPE_NOMINAL)) ||
+                !s.parameter_count || s.parameter_count > 65535)
                 c->status=XR_XIR_BAD_TYPE;
         } else if ((s.kind == XR_XIR_TYPE_TUPLE || s.kind == XR_XIR_TYPE_UNION || s.kind==XR_XIR_TYPE_DATA_UNION)) {
             s.parameter_count = checked_count(c, s.parameter_count, &c->structural.parameters, 4);
@@ -600,6 +604,11 @@ static void checked_types(CheckedCursor *c, XrXirModule *m) {
         if (c->reading) signatures[i] = s;
     }
     checked_nominals(c, types, nominals);
+    for (uint32_t i = 0; i < count && c->status == XR_XIR_OK; ++i) {
+        if (signatures[i].kind == XR_XIR_TYPE_FIXED_ARRAY &&
+            !xr_xir_fixed_array_value_element(types, signatures[i].element))
+            c->status = XR_XIR_BAD_TYPE;
+    }
     checked_interfaces(c, types, interfaces);
 }
 static void checked_defaults(CheckedCursor *c, XrXirModule *module) {

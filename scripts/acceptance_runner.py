@@ -7,7 +7,7 @@ from functools import partial
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import subprocess
 import sys
@@ -49,6 +49,14 @@ def _first(raw: str, source: Path, root: Path, key: str) -> str:
     first = next((line for line in raw.splitlines() if line.strip()), "")
     for spelling in (str(source), source.as_posix()):
         first = first.replace(spelling, key)
+    # A diagnostic can point into an imported file instead of the input.
+    # Keep its repository path in the same form as the input key. Restrict
+    # separator conversion to that location, never the diagnostic text.
+    if isinstance(root, PureWindowsPath) and first.startswith(str(root) + "\\"):
+        relative = first[len(str(root)) + 1:]
+        location = re.match(r"[^:]+\.xr(?=:\d+:\d+:)", relative)
+        if location:
+            first = location[0].replace("\\", "/") + relative[location.end():]
     return first.replace(str(root) + os.sep, "").replace(root.as_posix() + "/", "")
 
 

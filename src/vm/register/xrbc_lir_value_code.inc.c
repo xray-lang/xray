@@ -428,6 +428,24 @@ static bool rbc_lir_slice_access(RbcLirCompiler *c, const XrLirInstructionView *
             (shape.binding_type==XR_LIR_STATE_REF || shape.binding_type==XR_LIR_STRING_CELL ||
              shape.binding_type==XR_LIR_STRING || shape.binding_type==XR_LIR_ARRAY) ? shape.binding_type : 0,
         .index=(uint32_t)shape.operation,.count=instruction->operand_count};
+    if (shape.operation == XR_LIR_SLICE_OP_NEW) {
+        XrLirType fixed = xr_lir_inline_ref_payload(c->input, shape.binding_type);
+        if (shape.state_fixed) {
+            XrLirStateReference reference = {0};
+            if (shape.binding_type != XR_LIR_STATE_REF || instruction->operand_count != 3 ||
+                xr_lir_state_reference_view(c->input, (XrLirValue){c->input, c->function.id, instruction->operands[0]},
+                    &reference) != XR_LIR_OK)
+                return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "fixed Slice lost its module reference");
+            fixed = reference.payload;
+        }
+        if (fixed || shape.state_fixed) {
+            XrLirTypeView array;
+            if (instruction->operand_count != 3 || xr_lir_type_view(c->input, fixed, &array) != XR_LIR_OK ||
+                array.kind != XR_LIR_TYPE_FIXED_ARRAY || array.element != shape.element)
+                return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "fixed Slice lost its element type");
+            if (!rbc_lir_image_row(c, fixed, &access->other)) return false;
+        }
+    }
     if (!rbc_lir_value_arguments(c,instruction->operands,instruction->operand_count,&access->first)) return false;
     if (xr_lir_slice_role_creates(shape.operation)) {
         access->window=rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_VIEW_VALUE,instruction->result);
@@ -941,6 +959,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     }
     case XR_LIR_FIXED_ARRAY_GET: case XR_LIR_FIXED_ARRAY_UPDATE:
         if (!xr_lir_inline_ref_payload(c->input,rbc_lir_value_type(c,access.source)) &&
+            !xr_lir_fixed_record_array(c->input,rbc_lir_value_type(c,access.source)) &&
             !rbc_lir_borrowed_field(c,access.source)) return true;
         access.operation=i->op==XR_LIR_FIXED_ARRAY_GET ? XR_RBC_VALUE_FIXED_GET : XR_RBC_VALUE_FIXED_SET;
         if (i->op==XR_LIR_FIXED_ARRAY_UPDATE) access.window=i->operands[2];
@@ -993,7 +1012,8 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_PROTECTED_SLOT_READ: case XR_LIR_PROTECTED_SLOT_NEW:
         access.operation = i->op == XR_LIR_PROTECTED_SLOT_READ ? XR_RBC_VALUE_PROTECTED_SLOT_READ : XR_RBC_VALUE_PROTECTED_SLOT_NEW;
         break;
-    case XR_LIR_RECORD_NEW: case XR_LIR_CLASS_NEW:
+    case XR_LIR_FIXED_ARRAY_NEW: case XR_LIR_RECORD_NEW: case XR_LIR_CLASS_NEW:
+        if (i->op==XR_LIR_FIXED_ARRAY_NEW && !xr_lir_fixed_record_array(c->input,i->type)) return true;
         access.operation=i->op==XR_LIR_CLASS_NEW ? XR_RBC_VALUE_CLASS_NEW : XR_RBC_VALUE_RECORD_NEW;
         access.source=access.other=0; access.count=i->operand_count;
         if (!rbc_lir_value_arguments(c,i->operands,i->operand_count,&access.first)) return false;

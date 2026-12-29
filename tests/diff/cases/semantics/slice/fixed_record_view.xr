@@ -1,0 +1,10 @@
+struct Row {
+    id: i64
+    title: string
+    views: i64
+}
+fn sum(data: Slice<Row>) -> i64 {
+    return data[0].views + data[1].views
+}
+var rows: [Row; 2] = [Row{id: 1, title: "first", views: 7}, Row{id: 2, title: "second", views: 13}]
+print(sum(rows[:]))

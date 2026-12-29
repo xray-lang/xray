@@ -338,7 +338,11 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         } else if (access.index==XR_LIR_SLICE_OP_NEW || access.index==XR_LIR_SLICE_OP_MUT_NEW) {
             bool string=rbc_value_slice_string(access);
             bool binding;
-            if (access.source==XR_LIR_STATE_REF) {
+            if (access.source == XR_LIR_STATE_REF && access.other) {
+                // A readonly window needs the exact fixed slot type, with either read or write permission.
+                binding = rbc_value_flow_read(state, code, args[0], &incoming) &&
+                    incoming.value.state == RBC_STATE_REFERENCE && (incoming.value.origin >> 1) == access.other;
+            } else if (access.source==XR_LIR_STATE_REF) {
                 XrtValueKind kind=rbc_value_kind(state->module,code,access.result);
                 binding=rbc_value_flow_reference(state,code,args[0],
                     string ? XRT_VALUE_STRING : kind==XRT_VALUE_SLICE_I64 ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_U8,false);
@@ -352,6 +356,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             for (uint32_t p=1;p<access.count;++p) if (!rbc_value_flow_bits(state,code,args[p])) return false;
         }
         if (access.index==XR_LIR_SLICE_OP_MUT_SET) return true;
+        if (access.index == XR_LIR_SLICE_OP_GET && rbc_value_kind(state->module, code, args[0]) == XRT_VALUE_SLICE_RECORD)
+            return rbc_value_flow_taken(state, code, access.result);
         bool construct=xr_lir_slice_role_creates(access.index);
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){
             .value={0,construct ? RBC_SLICE_BORROWED : RBC_BITS}});
@@ -584,10 +590,11 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_RECORD_FIELD: case XR_RBC_VALUE_CLASS_FIELD: case XR_RBC_VALUE_CLASS_TAKE:
         return rbc_value_flow_host(state,code,access.source) && rbc_value_flow_taken(state,code,access.result);
     case XR_RBC_VALUE_FIXED_GET: case XR_RBC_VALUE_FIXED_SET:
-        return rbc_value_flow_host(state,code,access.source) && rbc_value_flow_bits(state,code,access.other) &&
-            (access.operation == XR_RBC_VALUE_FIXED_GET ?
-                rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}}) :
-                rbc_value_flow_bits(state,code,access.window));
+        if (!rbc_value_flow_host(state,code,access.source) || !rbc_value_flow_bits(state,code,access.other)) return false;
+        if (access.operation == XR_RBC_VALUE_FIXED_GET) return rbc_value_flow_taken(state,code,access.result);
+        if (rbc_value_kind(state->module,code,access.window) != XRT_VALUE_RECORD)
+            return rbc_value_flow_bits(state,code,access.window);
+        return rbc_value_flow_kept(state,code,access.window) && (!access.result || rbc_value_flow_taken(state,code,access.result));
     case XR_RBC_VALUE_PART_FIELD: case XR_RBC_VALUE_PART_ITEM: case XR_RBC_VALUE_PART_WHOLE: {
         const XrLirValueHome *whole=rbc_value_home(code,access.source);
         const bool stored=(!whole || !whole->type) && !rbc_value_binding(code,access.source);

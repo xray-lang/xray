@@ -17,6 +17,7 @@
 #include "xir/xxir_intrinsic.h"
 #include "xir/xxir_cell_provenance_internal.h"
 #include "xir/xxir_escape.h"
+#include "types/xty_pool.h"
 #include "base/xsha256.h"
 #include "base/xmalloc.h"
 #include <stdio.h>
@@ -1129,6 +1130,41 @@ static void nominal_storage_layout(void) {
     CHECK(xr_xir_compile_nominal_layout(&budget, &types, (XrXirType)256, &target, &layout, NULL, 0) == XR_XIR_OK);
     CHECK(!layout.size && layout.alignment == 1);
 }
+static void fixed_record_field_graph(void) {
+    const XrXirType row = (XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
+    const XrXirType rows = (XrXirType)(row + 1), optional = (XrXirType)(row + 2), table = (XrXirType)(row + 3);
+    XrXirNominalField leaf = {{"value", 5}, XR_XIR_I64, 0};
+    XrXirNominalField fields[] = {{{"first", 5}, optional, 0}, {{"second", 6}, rows, 0}};
+    XrXirNominalDeclaration declarations[] = {
+        {.module={"alpha", 5}, .name={"Row", 3}, .fields=&leaf, .field_count=1, .kind=XR_XIR_NOMINAL_STRUCT},
+        {.module={"alpha", 5}, .name={"Table", 5}, .fields=fields, .field_count=2, .kind=XR_XIR_NOMINAL_STRUCT}};
+    XrXirNominalTable nominals = {declarations, 2, NULL};
+    XrXirTypeNode nodes[] = {
+        {.kind=XR_XIR_TYPE_NOMINAL, .nominal={.declaration=0}},
+        {.kind=XR_XIR_TYPE_FIXED_ARRAY, .element=row, .parameter_count=65535},
+        {.kind=XR_XIR_TYPE_NULLABLE, .element=rows},
+        {.kind=XR_XIR_TYPE_NOMINAL, .nominal={.declaration=1}}};
+    XrXirTypes types = {nodes, 4, &nominals, NULL};
+    XrXirCompileContext budget = consumer_context_default();
+    XrXirFieldCycle cycle;
+    CHECK(xr_xir_compile_nominal_field_graph_verify(&budget, &types) == XR_XIR_OK);
+    // The outer wrappers do not expose a private element from another module.
+    declarations[1].module = (XrXirLiteral){"beta", 4};
+    declarations[1].field_count = 1;
+    CHECK(xr_xir_compile_nominal_field_graph_verify(&budget, &types) == XR_XIR_BAD_TYPE);
+    declarations[0].exported = 1;
+    CHECK(xr_xir_compile_nominal_field_graph_verify(&budget, &types) == XR_XIR_OK);
+    declarations[1].module = declarations[0].module;
+    leaf.type = rows;
+    CHECK(xr_xir_compile_nominal_field_cycle(&budget, &types, &cycle) == XR_XIR_BAD_TYPE);
+    CHECK(cycle.declaration == 0 && cycle.field == 0);
+    leaf.type = table;
+    CHECK(xr_xir_compile_nominal_field_cycle(&budget, &types, &cycle) == XR_XIR_BAD_TYPE);
+    CHECK(cycle.declaration == 1 && cycle.field == 0);
+    // Closing the same path through a class handle gives the value a finite size.
+    declarations[1].kind = XR_XIR_NOMINAL_CLASS;
+    CHECK(xr_xir_compile_nominal_field_graph_verify(&budget, &types) == XR_XIR_OK);
+}
 static void nominal_field_graph(void) {
     XrXirArtifact *checked = nominal_chain_fixture(suite_context, 160, 2), *closed = NULL, *lowered = NULL;
     XrXirNominalDeclaration *declarations = (XrXirNominalDeclaration *) xr_xir_compile_artifact_module(checked)->types->nominals->declarations;
@@ -1587,6 +1623,8 @@ int main(int argc,char **argv) {
     nominal_storage_layout();
     consumer_context=consumer_context_default();
     nominal_field_graph();
+    consumer_context=consumer_context_default();
+    fixed_record_field_graph();
     consumer_context=consumer_context_default();
     nominal_projection_cases();
     consumer_context=consumer_context_default();

@@ -53,6 +53,8 @@ typedef enum XrtValueKind {
      * when there is none, and the key names the error, zero when it has none.
      * Whoever waits for the task reads both here. */
     XRT_VALUE_TASK,
+    /* A borrowed window whose element names its exact record plan. */
+    XRT_VALUE_SLICE_RECORD,
     XRT_VALUE_KIND_COUNT
 } XrtValueKind;
 static inline int xrt_value_kind_is_mutable_window(XrtValueKind kind) {
@@ -61,7 +63,7 @@ static inline int xrt_value_kind_is_mutable_window(XrtValueKind kind) {
 }
 static inline int xrt_value_kind_is_window(XrtValueKind kind) {
     return kind == XRT_VALUE_SLICE_I64 || kind == XRT_VALUE_SLICE_U8 || kind == XRT_VALUE_SLICE_U32 ||
-        kind == XRT_VALUE_SLICE_U64 || xrt_value_kind_is_mutable_window(kind);
+        kind == XRT_VALUE_SLICE_U64 || kind == XRT_VALUE_SLICE_RECORD || xrt_value_kind_is_mutable_window(kind);
 }
 static inline int xrt_value_task_key_leaf(XrtValueKind kind) {
     return kind>=XRT_VALUE_BOOL && kind<=XRT_VALUE_STRING;

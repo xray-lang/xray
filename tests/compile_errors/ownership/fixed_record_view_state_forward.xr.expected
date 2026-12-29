@@ -1,0 +1,2 @@
+--> 8:5 E0382
+the Slice of the module variable `rows` conflicts with the call of `replace`, which changes it

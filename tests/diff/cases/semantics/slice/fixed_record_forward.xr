@@ -1,0 +1,11 @@
+struct Row { id: i64; title: string; views: i64 }
+fn tail(s: Slice<Row>) -> Slice<Row> { return s[1:] }
+fn forward(s: Slice<Row>) -> Slice<Row> { return tail(s) }
+fn probe(i: i64) -> string {
+    var rows: [Row; 2] = [Row{id:1,title:"first ${i}",views:3}, Row{id:2,title:"last ${i}",views:5}]
+    const part = forward(rows[:])
+    const held = part[0]
+    rows[1] = rows[0]
+    return held.title + "," + rows[1].title
+}
+print(probe(42))

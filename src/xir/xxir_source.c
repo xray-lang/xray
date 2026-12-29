@@ -4232,7 +4232,9 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     if (!ok) return false;
     for (SourceCapture *p = scan.captures; p; p = p->next) {
         if (p->source->kind == SOURCE_UNIT_LOCAL) continue;
-        if (!p->source->mutable || p->source->direct_borrowed)
+        if (!p->source->mutable && xr_xir_type_is_fixed_array(&ctx->types, p->source->type)) {
+            if (!source_binding_read(ctx, p->source, &captures[p->index])) return false;
+        } else if (!p->source->mutable || p->source->direct_borrowed)
             captures[p->index] = (SourceValue) {.id=p->source->index, .type=p->source->type,.place={0}};
         else if (!source_binding_reference(ctx, p->source, &captures[p->index])) return false;
     }

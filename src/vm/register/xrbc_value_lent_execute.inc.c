@@ -108,19 +108,41 @@ static XrtManagedStatus rbc_value_lent_field(const XrRbcModule *module, XrRbcSta
         rbc_value_lent_load(module, stack, activation, access.result, access.operation == XR_RBC_VALUE_CLASS_TAKE,
             field.type, address + field.offset);
 }
-static XrtManagedStatus rbc_value_lent_item(XrRbcStack *stack, RbcValueActivation *activation,
-    XrRbcValueAccess access, uint32_t source) {
+static XrtManagedStatus rbc_value_lent_item(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
     const XrLirHomeBinding *lent = rbc_value_binding(activation->code, access.source);
     const uint32_t type = lent ? lent->type : rbc_value_home(activation->code, access.source)->type;
     const XrtValueImageType *row = &activation->image->types[type - 1];
-    const XrtValueImageType *element = &activation->image->types[row->element - 1];
+    const bool records = row->kind == XRT_VALUE_TUPLE;
+    const size_t count = records ? row->field_count : row->count;
     uint8_t *address = NULL;
     XrtManagedStatus status = XRT_MANAGED_OK;
-    if (lent) status = rbc_value_lent_place(stack, activation, access.source, &address);
-    else address = (uint8_t *)(uintptr_t)rbc_value_register(stack, activation, access.source)->bits;
+    if (lent) {
+        status = rbc_value_lent_place(stack, activation, access.source, &address);
+    } else if (records) {
+        RbcValuePayload input;
+        status = rbc_value_payload(module, stack, rbc_value_origin(activation, access.source), &input);
+        if (status == XRT_MANAGED_OK) address = input.address;
+    } else address = (uint8_t *)(uintptr_t)rbc_value_register(stack, activation, access.source)->bits;
     if (status != XRT_MANAGED_OK) return status;
     uint64_t index = rbc_value_register(stack, activation, access.other)->bits;
-    if (index >= row->count) xrt_fatal_index(xrt_exec_current(), source, xr_rbc_signed(index), row->count);
+    if (index >= count) xrt_fatal_index(xrt_exec_current(), source, xr_rbc_signed(index), count);
+    if (records) {
+        const XrtValueImageSlot field = activation->image->slots[row->first_field + (size_t)index];
+        if (access.operation == XR_RBC_VALUE_FIXED_GET)
+            return rbc_value_inline_extract(module, stack, activation, access.result, field.type, address + field.offset);
+        if (lent)
+            return rbc_value_lent_store(module, stack, activation, access.window, false, field.type, address + field.offset);
+        /* The snapshot borrows from both live inputs. Only the completed
+         * replacement acquires owners, including those of unchanged rows. */
+        if (row->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
+        uint8_t *snapshot = activation->snapshots;
+        memcpy(snapshot, address, row->size);
+        status = rbc_value_inline_pack(module, stack, activation, access.window, field.type, snapshot + field.offset);
+        if (status != XRT_MANAGED_OK) return status;
+        return rbc_value_inline_replace(module, stack, (RbcValueOrigin){activation, access.result}, snapshot);
+    }
+    const XrtValueImageType *element = &activation->image->types[row->element - 1];
     address += (size_t)index * element->size;
     if (access.operation == XR_RBC_VALUE_FIXED_GET) {
         uint64_t bits = 0;

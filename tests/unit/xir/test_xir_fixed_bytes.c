@@ -68,6 +68,42 @@ static void fixed_shapes(const XrXirCompileContext *context) {
     nodes[0]=original;nodes[1]=original;
     CHECK(xr_xir_compile_types_structure_verify(context,&types)==XR_XIR_BAD_STRUCTURE);
 }
+static void fixed_record_width(const XrXirCompileContext *context) {
+    const XrXirType row = (XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
+    const XrXirType fixed = (XrXirType)(row + 1);
+    const XrXirNominalFieldIdentity field = {{"id", 2}, 0};
+    const XrXirNominalIdentity identity = {.module={"alpha", 5}, .name={"Row", 3},
+        .fields=&field, .field_count=1, .kind=XR_XIR_NOMINAL_STRUCT};
+    const XrXirNominalTable table = {NULL, 1, &identity};
+    const XrXirType id = XR_XIR_I64;
+    XrXirTypeNode nodes[] = {
+        {.kind=XR_XIR_TYPE_NOMINAL, .nominal={.fields=&id, .field_count=1}},
+        {.kind=XR_XIR_TYPE_FIXED_ARRAY, .element=row, .parameter_count=2}};
+    const XrXirTypes types = {nodes, 2, &table, NULL};
+    CHECK(xr_xir_compile_types_structure_verify(context, &types) == XR_XIR_OK);
+    CHECK(xr_xir_fixed_array_element(&types, fixed) == row && !xr_xir_fixed_array_bytes(&types, fixed));
+    nodes[1].element = XR_XIR_I64;
+    XrXirTypeArena *arena = NULL;
+    XrXirDomain *domain = NULL;
+    CHECK(xr_xir_compile_type_arena_new(context, &types, &arena) == XR_XIR_VALUE_OK);
+    CHECK(xr_xir_domain_new(1048576, &domain) == XR_XIR_VALUE_OK);
+    XrXirValueAdmission admission = {arena, domain, NULL, NULL, 1000000, 1048576};
+    const uint8_t bytes[16] = {0};
+    XrXirValue value = {0}, output = {0};
+    CHECK(xr_xir_fixed_array_from_bytes(fixed, bytes, 2, &admission, &value) == XR_XIR_VALUE_OK);
+    CHECK(xr_xir_value_valid(&value));
+    // Even a record with the same width and count cannot authenticate integer storage.
+    XrXirTypeNode *shape = (XrXirTypeNode *)&xr_xir_compile_type_arena_types(arena)->nodes[1];
+    shape->element = row;
+    CHECK(!xr_xir_value_valid(&value));
+    CHECK(xr_xir_fixed_array_get(&value, 0, &output, NULL) == XR_XIR_VALUE_BAD_ARGUMENT && !output.type);
+    CHECK(xr_xir_fixed_array_from_bytes(fixed, bytes, 2, &admission, &output) == XR_XIR_VALUE_BAD_ARGUMENT);
+    shape->element = XR_XIR_I64;
+    CHECK(xr_xir_value_valid(&value));
+    xr_xir_value_drop(&value);
+    xr_xir_domain_drop(domain);
+    xr_xir_compile_type_arena_drop(arena);
+}
 static void fixed_values(const XrXirCompileContext *context) {
     const XrXirType fixed=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
     const XrXirType array=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+1);
@@ -239,6 +275,7 @@ static void fixed_element_widths(const XrXirCompileContext *context, XrXirType e
 int main(void) {
     SourceFixtureOwner owner={0};source_fixture_owner_new(&owner);
     fixed_shapes(&owner.context);fixed_values(&owner.context);fixed_instructions(&owner.context);
+    fixed_record_width(&owner.context);
     fixed_element_widths(&owner.context,XR_XIR_U64);
     fixed_element_widths(&owner.context,XR_XIR_I64);
     source_fixture_owner_free(&owner);

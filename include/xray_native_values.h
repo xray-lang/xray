@@ -84,6 +84,8 @@ XRAY_API void xrt_native_parallel_fill(const struct XrtPlace *output, XrtBacking
     uint32_t source_id);
 /* The class with this type ID, bound for the current execution. */
 XRAY_API XrtBoundClass xrt_native_bound_class(const XrtValueImage *, uint32_t type, uint32_t source_id);
+/* The sealed plan of this type, borrowed from the current execution. */
+XRAY_API const struct XrtValuePlan *xrt_native_bound_plan(const XrtValueImage *, uint32_t type, uint32_t source_id);
 /* Records what main received. A program that calls host functions
  * does this before its entry. */
 XRAY_API void xrt_native_program_arguments(int count, char **values);

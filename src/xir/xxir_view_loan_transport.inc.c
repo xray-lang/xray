@@ -375,6 +375,8 @@ static bool view_loan_scalar_cell(XirViewLoanTransport *a,XirStorageReference re
     if (!xr_xir_is_root(a->module->types,function,reference.value)) return false;
     XrXirType element=xr_xir_contents(a->module->types,type);
     if (xr_xir_type_is_array(a->module->types,element)) element=xr_xir_array_element(a->module->types,element);
+    else if (xr_xir_type_is_fixed_array(a->module->types, element))
+        element = xr_xir_fixed_array_element(a->module->types, element);
     else if (element==XR_XIR_STRING) return false;
     if (!view_loan_scalar(element)) return false;
     uint32_t value=xr_xir_borrowed_binding(function,reference.value);

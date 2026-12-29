@@ -1,0 +1,20 @@
+struct Row {
+    label: string
+    data: i64 | string
+}
+fn pick(rows: Slice<Row>) -> Row { return rows[0] }
+fn describe(value: i64 | string) -> string {
+    return match (value) { is i64 => "number ${value}", is string => "text ${value}" }
+}
+fn change(rows: ref [Row; 2]) {
+    rows[1] = rows[1]
+    rows[1] = rows[0]
+}
+fn run(n: i64) {
+    var rows: [Row; 2] = [Row{label:"zero", data:n}, Row{label:"one-${n}", data:"v${n}"}]
+    const old = pick(rows[1:2])
+    change(ref rows)
+    print(old.label, describe(old.data))
+    print(rows[1].label, describe(rows[1].data))
+}
+run(7)

@@ -122,6 +122,8 @@ static bool source_hir_binding_register(SourceContext *ctx,SourceName *symbol,Xr
         .origin=definition,.name=symbol->name,.name_length=length,
         .logical=symbol->type,.physical=physical,.annotation=symbol->annotation,.has_annotation=symbol->has_annotation,
         .storage=source_hir_storage(symbol),.mode=symbol->declared_mode,
+        .fixed_storage=symbol->kind==SOURCE_LOCAL && symbol->declared_const && !symbol->captured &&
+            !symbol->lent && !symbol->borrowed && !symbol->is_parameter && xr_xir_type_is_fixed_array(&ctx->types, symbol->type),
         .rebindable=symbol->mutable,.construction=symbol->construction,.direct_borrowed=symbol->direct_borrowed,
         .borrowed=symbol->borrowed,.lent=symbol->lent,.is_parameter=symbol->is_parameter,.parameter=symbol->index,.location=symbol->index};
     input.history=ctx->history!=NULL;

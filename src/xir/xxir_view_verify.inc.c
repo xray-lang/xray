@@ -35,6 +35,9 @@ static bool range_lends(const XrXirTypes *types,const XrXirFunction *function,ui
     XrXirType owner=xr_xir_place_type(types,function,source);
     if (owner==XR_XIR_STRING) return output->kind==XR_XIR_TYPE_SLICE && output->element==XR_XIR_U8;
     const XrXirTypeNode *array=xr_xir_type_node(types,owner);
+    if (array && array->kind == XR_XIR_TYPE_FIXED_ARRAY)
+        return xr_xir_is_root(types, function, source) && output->kind == XR_XIR_TYPE_SLICE &&
+            output->element == array->element && xr_xir_fixed_array_value_element(types, array->element);
     return array && array->kind==XR_XIR_TYPE_ARRAY && array->element==output->element;
 }
 static XrXirStatus range_uses(const Graph *graph,const XrXirFunction *function,
@@ -60,6 +63,7 @@ static XrXirStatus range_uses(const Graph *graph,const XrXirFunction *function,
     } else {
         if (!range_lends(types,function,source,output)) return XR_XIR_BAD_TYPE;
         type=xr_xir_place_type(types,function,source);
+        if (op->immediate && xr_xir_type_is_fixed_array(types, type)) return XR_XIR_BAD_STRUCTURE;
     }
     XrXirStatus status=role_operand(function,graph,context,instruction,0,type);
     for (uint32_t i=1;i<3 && status==XR_XIR_OK;++i) status=role_operand(function,graph,context,instruction,i,XR_XIR_I64);

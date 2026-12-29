@@ -1,0 +1,8 @@
+fn probe(flag:bool) -> i64 {
+    var first:[i64;2] = [1,2]
+    var second:[i64;2] = [3,4]
+    const data:Slice<i64> = flag ? first[:] : second[:]
+    first[0] = 8
+    return data[0]
+}
+print(probe(false),probe(true))

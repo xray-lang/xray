@@ -1,0 +1,7 @@
+struct Row { id: i64; title: string }
+fn sample(i: i64) -> string {
+    const rows: [Row; 2] = [Row{id: 1, title: "first"}, Row{id: 2, title: "last ${i}"}]
+    const view: Slice<Row> = rows[1:]
+    return view[0].title + "," + rows[0].title
+}
+print(sample(17))

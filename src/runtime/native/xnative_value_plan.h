@@ -91,7 +91,7 @@ typedef struct XrtValuePlanSpec {
     size_t capture_count;
     XrtValueSignatureSpec signature;
     XrtValueEntrySpec entry;
-    /* Cell/class payload, inline Array row, Map value, Set or Iterator element, Function error or Task result. */
+    /* Cell/class payload, inline Array or Slice row, Map value, Set or Iterator element, Function error or Task result. */
     const XrtValuePlan *element;
     const XrtValuePlan *key; /* Map key, Task error, or the Array that brings the error of an Iterator. */
     const XrtValuePlan *class_parent;
@@ -196,6 +196,8 @@ XR_FUNC XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *, XrtValuePlanS
 XR_FUNC const XrtHashLayout *xrt_value_plan_hash_layout(const XrtValuePlan *);
 /* Ordinary record plans with fixed ownership may back an immutable row box. */
 XR_FUNC bool xrt_value_plan_fixed_record(const XrtValuePlan *, XrtValuePlanSpec *);
+/* A fixed integer array or a tuple of identical contiguous records. */
+XR_FUNC const XrtValuePlan *xrt_value_plan_fixed_element(const XrtValuePlan *, size_t *count);
 
 /* These payloads use fixed scalar homes or a single String owner. */
 static inline unsigned xrt_value_scalar_union_member(XrtValueKind kind) {

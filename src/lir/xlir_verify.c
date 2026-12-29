@@ -202,6 +202,32 @@ static bool lir_signature_matches(const XrLirModule *m, const XrLirFunctionData 
     return true;
 }
 
+static bool lir_slice_source(const XrLirModule *m, const XrLirFunctionData *f, uint32_t id,
+    XrLirSliceIntrinsic slice) {
+    const XrLirValueData *binding = &f->values[id - 1];
+    if (binding->type != slice.binding_type) return false;
+    if (slice.binding_type == XR_LIR_STATE_REF) {
+        const XrLirType payload = binding->state_reference.payload;
+        const XrLirType element = binding->state_reference.array_element;
+        if (slice.state_fixed) return !element && xr_lir_internal_fixed_array_type(m, payload) &&
+            m->types[payload - XR_LIR_TYPE_COUNT].shape.element == slice.element;
+        return slice.state_string ? payload == XR_LIR_STRING && !element :
+            payload == XR_LIR_ARRAY && element == slice.element;
+    }
+    if (xr_lir_inline_ref_payload(m, slice.binding_type)) {
+        /* The managed Cell flow checks availability at this exact use.
+         * State must use its read capability, not a write-borrow adapter. */
+        const XrLirInstructionView *root = xr_lir_internal_value_definition(f, id);
+        return !binding->array_element && (xr_lir_internal_formal_value(f, id) ||
+            (root && root->op == XR_LIR_CELL_NEW));
+    }
+    if (slice.binding_type == XR_LIR_STRING_CELL) {
+        const XrLirInstructionView *root = xr_lir_internal_value_definition(f, id);
+        return slice.element == XR_LIR_U8 && !binding->array_element && root && root->op == XR_LIR_CELL_NEW;
+    }
+    if (slice.binding_type == XR_LIR_STRING) return slice.element == XR_LIR_U8 && !binding->array_element;
+    return binding->array_element == slice.element;
+}
 static bool lir_protected_i64_callback(const XrLirModule *m, XrLirType type, XrLirType result) {
     XrLirCallableType signature;
     return xr_lir_callable_type_view(m, type, &signature) == XR_LIR_OK &&
@@ -1445,21 +1471,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                 XrLirSliceIntrinsic slice;
                 if (!lir_signature_matches(m, f, v, entry->parameters, entry->parameter_count, entry->result) ||
                     xr_lir_slice_intrinsic_view(m, entry->id, &slice) != XR_LIR_OK) goto invalid;
-                if (slice.operation == XR_LIR_SLICE_OP_NEW) {
-                    const XrLirValueData *binding = &f->values[v->operands[0] - 1];
-                    if (slice.binding_type == XR_LIR_STATE_REF) {
-                        XrLirType payload = slice.state_string ? XR_LIR_STRING : XR_LIR_ARRAY;
-                        XrLirType element = slice.state_string ? XR_LIR_TYPE_INVALID : slice.element;
-                        if (binding->state_reference.payload != payload ||
-                            binding->state_reference.array_element != element) goto invalid;
-                    } else if (slice.binding_type == XR_LIR_STRING_CELL) {
-                        const XrLirInstructionView *root = xr_lir_internal_value_definition(f, v->operands[0]);
-                        if (slice.element != XR_LIR_U8 || binding->array_element || v->operand_count != 1 ||
-                            !root || root->op != XR_LIR_CELL_NEW) goto invalid;
-                    } else if (slice.binding_type == XR_LIR_STRING) {
-                        if (slice.element != XR_LIR_U8 || binding->array_element || v->operand_count != 1) goto invalid;
-                    } else if (binding->array_element != slice.element) goto invalid;
-                }
+                if (slice.operation == XR_LIR_SLICE_OP_NEW && !lir_slice_source(m, f, v->operands[0], slice))
+                    goto invalid;
                 return XR_LIR_OK;
             }
             if (entry->operation) {

@@ -46,11 +46,12 @@ static XrXirStatus nominal_storage_walk(const XrXirTypes *types,
         if (types->nodes[index].parameter_span) return XR_XIR_BAD_LAYOUT;
         const XrXirTypeNode *type_node = &types->nodes[index];
         bool nullable = type_node->kind == XR_XIR_TYPE_NULLABLE;
+        bool fixed = type_node->kind == XR_XIR_TYPE_FIXED_ARRAY;
         /* A union is laid out as an enum with one variant for each member. */
         bool united = type_node->kind == XR_XIR_TYPE_DATA_UNION;
         const XrXirNominalType *nominal = &type_node->nominal;
-        uint32_t field_count = nullable ? 1 : united ? type_node->parameter_count : nominal->field_count;
-        uint32_t declared = nullable || united ? 0 : types->nominals->declarations ?
+        uint32_t field_count = xr_xir_inline_component_count(type_node);
+        uint32_t declared = type_node->kind != XR_XIR_TYPE_NOMINAL ? 0 : types->nominals->declarations ?
             types->nominals->declarations[nominal->declaration].field_count :
             types->nominals->identities[nominal->declaration].field_count;
         if (nominal->field_count != declared) { status = XR_XIR_BAD_LAYOUT; break; }
@@ -85,7 +86,12 @@ static XrXirStatus nominal_storage_walk(const XrXirTypes *types,
             if (!nominal_storage_align(current->layout.size, current->layout.alignment, &current->layout.size)) {
                 status = XR_XIR_BAD_LAYOUT; break;
             }
-            if (!nullable && !united) {
+            /* Walk one record once, then repeat its complete, padded layout. */
+            if (fixed) {
+                if (!type_node->parameter_count || current->layout.size > UINT32_MAX / type_node->parameter_count)
+                    return XR_XIR_BAD_LAYOUT;
+                current->layout.size *= type_node->parameter_count;
+            } else if (type_node->kind == XR_XIR_TYPE_NOMINAL) {
                 uint32_t explicit_alignment = nominal_storage_declared_alignment(types, nominal->declaration);
                 if (explicit_alignment && explicit_alignment < current->layout.alignment) {
                     if (too_small) *too_small = nominal->declaration;
@@ -110,16 +116,24 @@ static XrXirStatus nominal_storage_walk(const XrXirTypes *types,
             if (current->variant >= variant_count) { status = XR_XIR_BAD_LAYOUT; break; }
             if (current->next == variants[current->variant].field_begin) current->layout.size = 0;
         } else if (united) current->layout.size = 0;
-        XrXirType field = nullable ? type_node->element : united ? type_node->parameters[current->next].type :
-            nominal->fields[current->next];
+        XrXirType field = xr_xir_inline_component(type_node, current->next);
         const XrXirTypeNode *child = xr_xir_type_node(types, field);
         XrXirLayout physical = {0};
-        if (child && nominal_storage_nested(types, field)) {
+        /* Compact storage holds a tuple by its handle. A declaration must
+         * also accommodate the inline tuple used by both execution engines.
+         * Only the alignment check needs to follow the tuple's fields. */
+        bool check_tuple = too_small && child && child->kind == XR_XIR_TYPE_TUPLE;
+        if (child && (check_tuple || nominal_storage_nested(types, field))) {
             uint32_t child_index = (uint32_t) field - XR_XIR_CONSTRUCTED_TYPE_BASE;
             if (nodes[child_index].state == 1) { status = XR_XIR_BAD_LAYOUT; break; }
             if (!nodes[child_index].state) {
                 if (depth >= types->count) { status = XR_XIR_BAD_LAYOUT; break; }
-                nodes[child_index].state = 1; nodes[child_index].layout.alignment = 1;
+                XrXirLayout carrier = {0, 1};
+                if (check_tuple) {
+                    status = value_layout(budget, types, field, XR_XIR_LAYOUT_STORAGE, &carrier);
+                    if (status != XR_XIR_OK) break;
+                }
+                nodes[child_index].state = 1; nodes[child_index].layout.alignment = carrier.alignment;
                 nodes[child_index].layout.size = child->kind == XR_XIR_TYPE_NULLABLE ? 1 : 0;
                 nodes[child_index].depth = 1;
                 stack[depth++] = child_index; continue;

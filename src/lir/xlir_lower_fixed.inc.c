@@ -94,9 +94,9 @@ static bool lower_fixed_instruction(LowerFunction *f, uint32_t b, uint32_t i) {
     if (op->op == XR_XIR_FIXED_ARRAY_GET) {
         if (!lower_value(f, op->args[0], &operands[0]) ||
             !lower_value(f, op->args[1], &operands[1])) return false;
-        XrXirType element = xr_xir_fixed_array_element(c->source->types,
-            xr_xir_operand_type(f->source, op->args[0]));
-        if (!xr_xir_fixed_array_element_admitted(element)) {
+        XrXirType array = xr_xir_operand_type(f->source, op->args[0]);
+        XrXirType element = xr_xir_fixed_array_element(c->source->types, array);
+        if (!xr_xir_fixed_array_element_admitted(element) && !xr_lir_fixed_record_array(c->module, lower_type(c, array))) {
             lower_error(c, XR_LIR_VERIFY_ERROR, "fixed array read lost its admitted element");
             return false;
         }

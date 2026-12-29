@@ -136,7 +136,12 @@ static bool source_array_read_place(SourceContext *ctx, SourceNode *node, Source
     uint32_t before=ctx->bodies[ctx->function].count;bool ok;
     if(action.operation==XR_XIR_SLOT_PLACE)
         ok=source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{0},{0},action.immediate,{0}},place);
-    else {
+    else if (!root->mutable && !root->lent) {
+        /* The read-only place action already proved that this local has
+         * storage. It cannot provide a mutable binding reference. */
+        *place = (SourceValue){.id=action.location, .type=action.type};
+        ok = true;
+    } else {
         SourceValue storage={0};ok=source_binding_root(ctx,root,&storage);
         *place=(SourceValue){.id=storage.id,.type=action.type};
         before=ctx->bodies[ctx->function].count;
@@ -182,7 +187,7 @@ static bool source_fixed_array_literal(SourceContext *ctx, SourceNode *node,
     SourceArrayLiteralForm literal = source_array_literal_form(ctx, node);
     uint32_t length = xr_xir_fixed_array_length(&ctx->types, expected.type);
     XrXirType element = xr_xir_fixed_array_element(&ctx->types, expected.type);
-    if (expected.present && (!length || !xr_xir_fixed_array_element_admitted(element)))
+    if (expected.present && (!length || !xr_xir_fixed_array_value_element(&ctx->types,element)))
         return source_fail_feature(ctx, node, XR_XIR_BAD_TYPE, "this fixed array element");
     SourceExpectedType element_type = {expected.present, element, expected.inferred};
     if (literal.is_repeat) {
@@ -194,7 +199,7 @@ static bool source_fixed_array_literal(SourceContext *ctx, SourceNode *node,
         if (!source_collection_expression(ctx, literal.repeat_value, element_type,
             !expected.present || expected.inferred, &fill)) return false;
         if (!expected.present) {
-            if (!xr_xir_fixed_array_element_admitted(fill.type))
+            if (!xr_xir_fixed_array_value_element(&ctx->types,fill.type))
                 return source_fail_feature(ctx, node, XR_XIR_BAD_TYPE, "this fixed array element");
             if (!source_fixed_type(ctx, node, fill.type, count, &expected.type)) return false;
             length = count;

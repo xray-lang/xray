@@ -421,8 +421,9 @@ static bool value_object_valid(const XrXirValue *value) {
     }
     if(object->kind==XR_XIR_TYPE_FIXED_ARRAY) {
         const XirFixedArray *fixed=(const XirFixedArray *)object;
-        uint32_t length=xr_xir_fixed_array_length(xr_xir_compile_type_arena_types(object->arena),object->type);
-        return length && length==fixed->length && fixed->bytes==(const uint8_t *)(fixed+1);
+        const XrXirTypes *types=xr_xir_compile_type_arena_types(object->arena);
+        return xr_xir_fixed_array_bytes(types,object->type) &&
+            xr_xir_fixed_array_length(types,object->type)==fixed->length && fixed->bytes==(const uint8_t *)(fixed+1);
     }
     if (object->kind == XIR_OBJECT_BUFFER_STORAGE) {
         const XirBufferStorage *storage=(const XirBufferStorage *)object;

@@ -1,0 +1,11 @@
+fn middle(data: Slice<u8>) -> i64 {
+    return (data[0] as i64) * 100 + (data[1] as i64)
+}
+fn runCase() -> i64 {
+    var values: [u8; 4] = [11, 23, 41, 59]
+    var view: Slice<u8> = values[:]
+    const score = middle(view[1:3])
+    values[1] = 7
+    return score + (values[1] as i64)
+}
+print(runCase())

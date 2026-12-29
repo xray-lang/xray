@@ -222,6 +222,8 @@ static void c_values_replace_begin(LirC *, uint32_t, uint32_t);
 static void c_values_replace_end(LirC *, uint32_t);
 static void c_record_value_copy_begin(LirC *, const XrLirValueHome *);
 static void c_record_value_copy_end(LirC *, const XrLirValueHome *, uint32_t);
+static void c_record_publish(LirC *, uint32_t, uint32_t);
+static void c_record_store(LirC *, XrLirType, uint32_t, uint32_t);
 static bool c_values_owned_type(const LirC *, XrLirType);
 static void c_cell_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_collection_binding_copy(LirC *, uint32_t, uint32_t, uint32_t);
@@ -892,7 +894,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     /* Retiring a String uses the runtime, but neither a local drop nor
      * a frame clear consumes a location. A landing can share this release. */
     if (v->op == XR_LIR_STRING_DROP) c->runtime = true;
-    if (c_string_point(c, v) || c_state_point(v) || c_array_point(c, v) || c_map_point(c, v) || c_record_point(v) || c_view_point(c, v) ||
+    if (c_string_point(c, v) || c_state_point(v) || c_array_point(c, v) || c_map_point(c, v) || c_record_point(c, v) || c_view_point(c, v) ||
         c_nullable_managed_point(c, v) || c_value_ref_point(c, v) ||
         (v->op == XR_LIR_FIXED_ARRAY_GET || v->op == XR_LIR_FIXED_ARRAY_UPDATE || v->op == XR_LIR_NULLABLE_UNWRAP)) {
         c->runtime = true;
@@ -910,7 +912,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (xr_lir_range_point(c->request->module, v)) return;
-    if (c_record_point(v)) {
+    if (c_record_point(c, v)) {
         if (c->view.may_suspend && xr_lir_internal_task_wait(v)) {
             c->tasks = true;
             c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
@@ -1441,7 +1443,7 @@ static void c_locations(LirC *c) {
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
-                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_channel_stream(v.op) && !c_task_points(&v) && !xr_lir_generator_op(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_record_point(&v) && !c_view_point(c, &v) &&
+                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_channel_stream(v.op) && !c_task_points(&v) && !xr_lir_generator_op(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_record_point(c, &v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) && !c_value_ref_point(c, &v) &&
                      !c_arithmetic_point(c, &v) && !c_sum_location_point(c, &v) && !xr_lir_buffer_pointer_op(v.op) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_FIXED_ARRAY_UPDATE && v.op != XR_LIR_NULLABLE_UNWRAP &&
@@ -3281,7 +3283,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         c_nullable_instruction(c, v);
         return;
     }
-    if (c_record_point(v)) {
+    if (c_record_point(c, v)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
         c_record_instruction(c, v, source);
         if (xr_lir_internal_separates(v)) c_separate(c, v, source);

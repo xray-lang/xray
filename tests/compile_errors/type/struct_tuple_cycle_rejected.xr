@@ -1,0 +1,4 @@
+struct Node {
+    next: (i64, [Node; 2])
+}
+print(1)

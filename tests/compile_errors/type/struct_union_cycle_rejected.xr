@@ -1,0 +1,4 @@
+struct Node {
+    next: Node | string
+}
+print(1)

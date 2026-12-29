@@ -1277,7 +1277,9 @@ static void buffer_storage_ownership(void) {
     const XrtInlineValueHome left = {reading.frame,&views->first,0};
     const XrtInlineValueHome right = {reading.frame,&views->second,1};
     const XrtInlineValueHome sub = {reading.frame,&views->sub,2};
+    const size_t before_loan = xrt_billing_owner_stats(billing).bytes;
     OK(xrt_buffer_storage_readonly_window(&left, replacement));
+    const size_t loan_bytes = xrt_billing_owner_stats(billing).bytes - before_loan;
     OK(xrt_buffer_storage_readonly_window(&right, replacement));
     OK(xrt_window_range_reborrow(&sub, XRT_BACKING_ARRAY_U8, &views->first.value, 1, 3, false));
     const unsigned char *actual = NULL;
@@ -1285,6 +1287,26 @@ static void buffer_storage_ownership(void) {
     CHECK(actual == bytes + 1 && views->first.hold == views->sub.hold && views->second.hold != views->first.hold);
     OK(xrt_window_read_bits(&views->sub.value, XRT_BACKING_ARRAY_U8, 0, &bits));
     CHECK(bits == 9);
+    /* Two equally sized loans on one billing owner retain different things.
+     * Neither a readonly Buffer nor a fixed array is a writable Buffer. */
+    const XrtInlineValueHome temporary = {reading.frame,&views->temporary,3};
+    const uint8_t payload[] = {31, 37};
+    XrtValuePlan *octet = string_field_plan(billing, (XrtValuePlanSpec){.kind=XRT_VALUE_U8,.size=1,.alignment=1});
+    XrtValuePlan *fixed = string_field_plan(billing, (XrtValuePlanSpec){.kind=XRT_VALUE_FIXED_INT,
+        .size=sizeof(payload),.alignment=1,.count=sizeof(payload),.element=octet});
+    const size_t before_fixed = xrt_billing_owner_stats(billing).bytes;
+    OK(xrt_fixed_window_bind(&temporary, fixed, payload, 1, 2));
+    CHECK(xrt_billing_owner_stats(billing).bytes - before_fixed == loan_bytes);
+    CHECK(xrt_buffer_readonly_loan_bytes(&views->temporary.value, &actual) == XRT_MANAGED_ARGUMENT && actual == bytes + 1);
+    const XrtMutableWindow wrong_mode = {views->first.hold, 0, 1};
+    CHECK(xrt_mutable_window_write_bits(&wrong_mode, XRT_BACKING_ARRAY_U8, 0, 11) == XRT_MANAGED_ARGUMENT);
+    uint64_t fixed_bits = 0;
+    OK(xrt_window_read_bits(&views->temporary.value, XRT_BACKING_ARRAY_U8, 0, &fixed_bits));
+    CHECK(fixed_bits == 37 && bytes[0] == 7);
+    OK(xrt_array_slice_clear(reading.frame, temporary.value, 3));
+    CHECK(xrt_billing_owner_stats(billing).bytes == before_fixed);
+    xrt_value_plan_drop(fixed);
+    xrt_value_plan_drop(octet);
     OK(xrt_buffer_pointer_load(matching, 1, &byte));
     CHECK(byte == 9 && xrt_buffer_pointer_store(matching, 1, 22) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_window_read_bits(&views->sub.value, XRT_BACKING_ARRAY_U8, 2, &bits) == XRT_MANAGED_BOUNDS &&

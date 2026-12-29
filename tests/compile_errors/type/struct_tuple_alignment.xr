@@ -1,0 +1,3 @@
+struct Leaf align(32) { key: i64 }
+struct Row align(8) { pair: (i64, [Leaf; 2]) }
+print(1)

@@ -125,6 +125,9 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_declare(XrXirTypedBody *body,const
     bool refers=xr_xir_type_is_cell(body->types,input->physical)&&xr_xir_cell_element(body->types,input->physical)==input->logical;
     const XrXirTypeNode *loan=input->lent?xr_xir_type_node(body->types,input->physical):NULL;
     bool lends=loan&&(input->rebindable?loan->kind==XR_XIR_TYPE_MUT_SLICE:loan->kind==XR_XIR_TYPE_SLICE);
+    if (input->fixed_storage && (input->storage != XR_XIR_TYPED_BODY_LOCAL || input->rebindable ||
+        input->borrowed || input->lent || input->direct_borrowed || input->is_parameter || input->construction ||
+        !xr_xir_type_is_fixed_array(body->types, input->logical))) return XR_XIR_BAD_STRUCTURE;
     if(input->lent&&(!lends||loan->element!=input->logical||input->storage!=XR_XIR_TYPED_BODY_LOCAL||input->is_parameter||!input->borrowed))
         return XR_XIR_BAD_STRUCTURE;
     if(!input->lent&&input->physical!=input->logical&&!(refers&&input->rebindable&&!input->direct_borrowed&&!slot_input))return XR_XIR_BAD_STRUCTURE;
@@ -195,7 +198,8 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
     action.route=decl.storage==XR_XIR_TYPED_BODY_UNIT_LOCAL?XR_XIR_TYPED_BINDING_UNIT:
         !local?XR_XIR_TYPED_BINDING_SLOT_ROOT:
         decl.lent?XR_XIR_TYPED_BINDING_LOAN_ROOT:
-        decl.rebindable&&!decl.direct_borrowed?XR_XIR_TYPED_BINDING_LOCAL_ROOT:XR_XIR_TYPED_BINDING_DIRECT;
+        (decl.fixed_storage || (decl.rebindable && !decl.direct_borrowed)) ?
+            XR_XIR_TYPED_BINDING_LOCAL_ROOT : XR_XIR_TYPED_BINDING_DIRECT;
     switch(input->kind) {
     case XR_XIR_TYPED_BINDING_CAPTURE:
         if (input->value != decl.physical)

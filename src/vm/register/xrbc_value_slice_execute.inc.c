@@ -6,6 +6,51 @@
  *
  * xrbc_value_slice_execute.inc.c - Borrowed windows over common Frame keepers
  */
+/* Only a frame place or a published module slot outlives register relocation.
+ * Both carry the densely packed bytes described by the execution's fixed plan. */
+static XrtManagedStatus rbc_value_fixed_window(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, const XrtInlineValueHome *destination,
+    int64_t start, int64_t limit) {
+    const XrtValuePlan *fixed = NULL;
+    XrtManagedStatus status = rbc_value_image_plan(module, stack, access.other, &fixed);
+    if (status != XRT_MANAGED_OK) return status;
+    uint32_t from = rbc_value_arguments(activation->code, access)[0];
+    const void *data = NULL;
+    if (access.source == XR_LIR_STATE_REF) {
+        XrRbcRegister *reg = rbc_value_register(stack, activation, from);
+        const XrtModuleAccess *slot = reg ? reg->state_ref : NULL;
+        const XrtValueImageType *type = &activation->image->types[access.other - 1];
+        if (!slot || slot->type != access.other || slot->kind != type->kind || slot->size != type->size)
+            return XRT_MANAGED_ARGUMENT;
+        if (!xrt_module_reference_ready(slot->reference)) return XRT_MANAGED_UNINITIALIZED;
+        status = xrt_module_borrow(slot->reference, &data);
+    } else {
+        uint8_t *place = NULL;
+        status = rbc_value_lent_place(stack, activation, from, &place);
+        data = place;
+    }
+    return status == XRT_MANAGED_OK ? xrt_fixed_window_bind(destination, fixed, data, start, limit) : status;
+}
+
+/* The borrowed address is valid only for the read. Publish the copy with its
+ * own references before any subsequent instruction can end the loan. */
+static XrtManagedStatus rbc_value_window_record(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, const XrtReadonlyWindow *slice, uint32_t source) {
+    const uint32_t *args = rbc_value_arguments(activation->code, access);
+    XrRbcRegister *index = rbc_value_register(stack, activation, args[1]);
+    if (!index) return XRT_MANAGED_ARGUMENT;
+    int64_t at = xr_rbc_signed(index->bits);
+    uint32_t type = rbc_value_home(activation->code, access.result)->type;
+    const XrtValuePlan *element = NULL;
+    XrtManagedStatus status = rbc_value_image_plan(module, stack, type, &element);
+    if (status != XRT_MANAGED_OK) return status;
+    const void *record = NULL;
+    status = xrt_window_read_record(slice, element, at, &record);
+    if (status == XRT_MANAGED_BOUNDS) xrt_fatal_index(xrt_exec_current(), source, at, slice->count);
+    return status == XRT_MANAGED_OK ?
+        rbc_value_inline_extract(module, stack, activation, access.result, type, record) : status;
+}
+
 static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     if (access.index==XR_LIR_SLICE_OP_CLEANUP) {
@@ -55,6 +100,8 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
         return status==XRT_MANAGED_OK ? xrt_mutable_window_bind(&destination,kind,binding,start,limit,source) : status;
     }
     if (access.index==XR_LIR_SLICE_OP_NEW) {
+        if (access.other)
+            return rbc_value_fixed_window(module, stack, activation, access, &destination, start, limit);
         /* Entry has already allocated every Frame and setup. The checked source
          * borrow now reaches allocation-free temporary retention without a gap. */
         const XrtManagedHeader *backing=NULL;
@@ -131,6 +178,8 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
         status=xrt_native_window_copy(kind,&slice,source,&made);
         return rbc_value_store_owner(activation,home->first_owner,status,made);
     }
+    if (access.index == XR_LIR_SLICE_OP_GET && value_kind == XRT_VALUE_SLICE_RECORD)
+        return rbc_value_window_record(module, stack, activation, access, &slice, source);
     XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
     if (!output) return XRT_MANAGED_ARGUMENT;
     if (access.index==XR_LIR_SLICE_OP_LEN) {

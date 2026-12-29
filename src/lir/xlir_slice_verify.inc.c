@@ -6,13 +6,20 @@
  *
  * xlir_slice_verify.inc.c - Logical loans independent of private keeper slots
  */
+/* A known root names its value or State slot. STATE_ANY may carry the
+ * storage type of its grounded reference. JOIN indexes a list of roots. */
 typedef struct LirSliceRoot { uint32_t kind, identity; } LirSliceRoot;
 enum { LIR_SLICE_ROOT_LOCAL=1, LIR_SLICE_ROOT_FORMAL, LIR_SLICE_ROOT_STATE,
-    LIR_SLICE_ROOT_UNKNOWN, LIR_SLICE_ROOT_STATE_ANY, LIR_SLICE_ROOT_INPUT };
+    LIR_SLICE_ROOT_UNKNOWN, LIR_SLICE_ROOT_STATE_ANY, LIR_SLICE_ROOT_INPUT, LIR_SLICE_ROOT_JOIN };
+typedef struct LirSliceChoice { LirSliceRoot first, rest; } LirSliceChoice;
 typedef struct LirSliceFlow {
+    const XrLirModule *module;
+    const XrLirFunctionData *function;
     uint32_t *values, *queue;
     uint8_t *inputs, *scratch, *edge, *queued, *exclusive;
     LirSliceRoot *bindings, *input_roots, *roots, *edge_roots;
+    LirSliceChoice *choices;
+    uint32_t choice_count, choice_capacity;
     uint32_t *origins; /* The definition that a function or Array value stands for. */
     uint32_t *callable_queue;
     uint8_t *callable_seen;
@@ -24,6 +31,7 @@ static void lir_slice_flow_drop(LirSliceFlow *flow) {
     xr_free(flow->values); xr_free(flow->queue); xr_free(flow->inputs);
     xr_free(flow->scratch); xr_free(flow->edge); xr_free(flow->queued); xr_free(flow->exclusive);
     xr_free(flow->bindings); xr_free(flow->input_roots); xr_free(flow->roots); xr_free(flow->edge_roots);
+    xr_free(flow->choices);
     xr_free(flow->callable_queue); xr_free(flow->callable_seen); xr_free(flow->origins);
 }
 static bool lir_slice_value_alias(XrLirOp op) {
@@ -69,13 +77,78 @@ static void lir_slice_value_origins(const XrLirModule *m, const XrLirFunctionDat
         }
     }
 }
-static LirSliceRoot lir_slice_root_join(LirSliceRoot a, LirSliceRoot b) {
-    if (!a.kind) return b;
-    if (!b.kind || (a.kind == b.kind && a.identity == b.identity)) return a;
-    return (LirSliceRoot){LIR_SLICE_ROOT_UNKNOWN,0};
+/* Only distinct alternatives need a list. Each immutable node holds one
+ * concrete root and an older tail. Copies of a loan share the same tail
+ * and no loop can introduce a cycle or add an existing root twice. */
+static LirSliceRoot lir_slice_next_root(const LirSliceFlow *flow, LirSliceRoot *roots) {
+    LirSliceRoot first = *roots;
+    if (first.kind == LIR_SLICE_ROOT_JOIN) {
+        const LirSliceChoice pair = flow->choices[first.identity];
+        *roots = pair.rest;
+        return pair.first;
+    }
+    *roots = (LirSliceRoot){0};
+    return first;
 }
-static bool lir_slice_root_alias(LirSliceRoot a, LirSliceRoot b, bool checked_inputs) {
-    if (!a.kind || !b.kind) return false;
+static bool lir_slice_contains(const LirSliceFlow *flow, LirSliceRoot roots, LirSliceRoot candidate) {
+    while (roots.kind) {
+        const LirSliceRoot root = lir_slice_next_root(flow, &roots);
+        if (root.kind == candidate.kind && root.identity == candidate.identity) return true;
+    }
+    return false;
+}
+static bool lir_slice_root_join(LirSliceFlow *flow, LirSliceRoot *into, LirSliceRoot other) {
+    if (!other.kind || (into->kind == other.kind && into->identity == other.identity) ||
+        into->kind == LIR_SLICE_ROOT_UNKNOWN) return true;
+    if (!into->kind || other.kind == LIR_SLICE_ROOT_UNKNOWN) {
+        *into = other;
+        return true;
+    }
+    while (other.kind) {
+        const LirSliceRoot candidate = lir_slice_next_root(flow, &other);
+        if (lir_slice_contains(flow, *into, candidate)) continue;
+        if (flow->choice_count == flow->choice_capacity) {
+            uint64_t capacity = flow->choice_capacity ? (uint64_t)flow->choice_capacity * 2 : 8;
+            if (capacity > UINT32_MAX) capacity = UINT32_MAX;
+            if (capacity == flow->choice_count || !lir_slice_extent(capacity, sizeof(*flow->choices))) return false;
+            void *grown = xr_realloc(flow->choices, (size_t)capacity * sizeof(*flow->choices));
+            if (!grown) return false;
+            flow->choices = grown;
+            flow->choice_capacity = (uint32_t)capacity;
+        }
+        flow->choices[flow->choice_count] = (LirSliceChoice){candidate, *into};
+        *into = (LirSliceRoot){LIR_SLICE_ROOT_JOIN,flow->choice_count++};
+    }
+    return true;
+}
+static XrLirType lir_slice_storage(const LirSliceFlow *flow, LirSliceRoot root) {
+    const XrLirModule *m = flow->module;
+    switch (root.kind) {
+    case LIR_SLICE_ROOT_STATE_ANY:
+        return root.identity;
+    case LIR_SLICE_ROOT_STATE:
+        return root.identity < m->state_layout.slot_count ?
+            m->state_layout.slots[root.identity].payload : XR_LIR_TYPE_INVALID;
+    case LIR_SLICE_ROOT_FORMAL: {
+        const XrLirType type = flow->function->values[root.identity - 1].type;
+        if (type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF) return XR_LIR_ARRAY;
+        if (type == XR_LIR_STRING || type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF) return XR_LIR_STRING;
+        return xr_lir_inline_ref_payload(m, type);
+    }
+    default:
+        /* A Slice parameter alone does not tell which storage it borrows. */
+        return XR_LIR_TYPE_INVALID;
+    }
+}
+/* A fixed array reference identifies the whole array, including its
+ * length. Distinct proven storage types cannot name that same array. */
+static bool lir_slice_storage_alias(const LirSliceFlow *flow, LirSliceRoot a, LirSliceRoot b) {
+    const XrLirType left = lir_slice_storage(flow, a), right = lir_slice_storage(flow, b);
+    if (!left || !right || left == right) return true;
+    return !xr_lir_internal_fixed_array_type(flow->module, left) &&
+        !xr_lir_internal_fixed_array_type(flow->module, right);
+}
+static bool lir_slice_single_alias(const LirSliceFlow *flow, LirSliceRoot a, LirSliceRoot b, bool checked_inputs) {
     if (a.kind == LIR_SLICE_ROOT_UNKNOWN || b.kind == LIR_SLICE_ROOT_UNKNOWN) return true;
     if (a.kind == LIR_SLICE_ROOT_LOCAL || b.kind == LIR_SLICE_ROOT_LOCAL)
         return a.kind == b.kind && a.identity == b.identity;
@@ -85,24 +158,41 @@ static bool lir_slice_root_alias(LirSliceRoot a, LirSliceRoot b, bool checked_in
      * other input roots. Actual arguments are substituted at every call. */
     if (checked_inputs && (a.kind == LIR_SLICE_ROOT_INPUT || b.kind == LIR_SLICE_ROOT_INPUT))
         return a.kind == b.kind && a.identity == b.identity;
-    return a.kind != LIR_SLICE_ROOT_STATE || b.kind != LIR_SLICE_ROOT_STATE || a.identity == b.identity;
+    if (a.kind == LIR_SLICE_ROOT_STATE && b.kind == LIR_SLICE_ROOT_STATE) return a.identity == b.identity;
+    return lir_slice_storage_alias(flow, a, b);
+}
+static bool lir_slice_root_alias(const LirSliceFlow *flow, LirSliceRoot a, LirSliceRoot b, bool checked_inputs) {
+    while (a.kind) {
+        const LirSliceRoot left = lir_slice_next_root(flow, &a);
+        for (LirSliceRoot rest = b; rest.kind;)
+            if (lir_slice_single_alias(flow, left, lir_slice_next_root(flow, &rest), checked_inputs)) return true;
+    }
+    return false;
+}
+static bool lir_slice_fixed_ref(const XrLirModule *m, XrLirType type) {
+    return type >= XR_LIR_TYPE_COUNT && xr_lir_internal_fixed_array_type(m, xr_lir_inline_ref_payload(m, type));
+}
+static bool lir_slice_slot_payload(const XrLirModule *m, XrLirType payload) {
+    return payload == XR_LIR_ARRAY || payload == XR_LIR_STRING || xr_lir_internal_fixed_array_type(m, payload);
 }
 static void lir_slice_binding_roots(const XrLirModule *m, const XrLirFunctionData *f, LirSliceRoot *roots) {
     for (uint32_t n = 0; n < f->value_count; ++n) {
         XrLirType type = f->values[n].type;
         if (type != XR_LIR_ARRAY_CELL && type != XR_LIR_ARRAY_REF && type != XR_LIR_STATE_REF &&
-            type != XR_LIR_STRING_CELL && type != XR_LIR_STRING_REF) continue;
-        if (type == XR_LIR_STATE_REF && f->values[n].state_reference.payload != XR_LIR_ARRAY &&
-            f->values[n].state_reference.payload != XR_LIR_STRING) continue;
+            type != XR_LIR_STRING_CELL && type != XR_LIR_STRING_REF && !lir_slice_fixed_ref(m, type)) continue;
+        if (type == XR_LIR_STATE_REF && !lir_slice_slot_payload(m, f->values[n].state_reference.payload)) continue;
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, n + 1);
-        LirSliceRoot root = {type == XR_LIR_STATE_REF ? LIR_SLICE_ROOT_STATE_ANY : LIR_SLICE_ROOT_UNKNOWN,0};
+        LirSliceRoot root = type == XR_LIR_STATE_REF ?
+            (LirSliceRoot){LIR_SLICE_ROOT_STATE_ANY,f->values[n].state_reference.payload} :
+            (LirSliceRoot){LIR_SLICE_ROOT_UNKNOWN,0};
         if (f->values[n].parameter && !f->values[n].block) root = (LirSliceRoot){LIR_SLICE_ROOT_FORMAL,n + 1};
         else if (definition && definition->op == XR_LIR_CELL_NEW) root = (LirSliceRoot){LIR_SLICE_ROOT_LOCAL,n + 1};
         else if (definition && (definition->op == XR_LIR_STATE_REFERENCE || definition->op == XR_LIR_STATE_CONSTRUCT))
             root = (LirSliceRoot){LIR_SLICE_ROOT_STATE,(uint32_t)definition->bits};
         else if (definition) {
             uint32_t role = xr_lir_string_role(m, definition);
-            if ((definition->op == XR_LIR_ARRAY_BORROW || role == XR_LIR_STRING_OP_BORROW_CELL ||
+            if ((definition->op == XR_LIR_ARRAY_BORROW || definition->op == XR_LIR_VALUE_REF_STATE ||
+                 role == XR_LIR_STRING_OP_BORROW_CELL ||
                  role == XR_LIR_STRING_OP_BORROW_STATE) && roots[definition->operands[0]].kind)
                 root = roots[definition->operands[0]];
         }
@@ -270,7 +360,7 @@ static void lir_slice_enqueue(LirSliceFlow *flow, uint32_t block, uint32_t block
 }
 static bool lir_slice_write_conflict(const LirSliceFlow *flow, LirSliceRoot root) {
     for (size_t n = 0; n < flow->count; ++n)
-        if ((flow->scratch[n] & 2u) && lir_slice_root_alias(flow->roots[n], root, flow->checked_inputs)) return true;
+        if ((flow->scratch[n] & 2u) && lir_slice_root_alias(flow, flow->roots[n], root, flow->checked_inputs)) return true;
     return false;
 }
 static bool lir_slice_callable_frontier(const XrLirModule *m, const XrLirFunctionData *f,
@@ -287,6 +377,12 @@ static bool lir_slice_callable_frontier(const XrLirModule *m, const XrLirFunctio
     return false;
 }
 static bool lir_slice_call_conflict(const XrLirModule *m, const XrLirInstructionView *v, const LirSliceFlow *flow) {
+    /* A ref formal receives exclusive access even if the module WRITE set
+     * is empty. Check the actual root before consulting that summary. */
+    const XrLirFunctionData *target = &m->functions[v->callee - 1];
+    for (uint32_t p = 0; p < target->parameter_count; ++p)
+        if (lir_slice_fixed_ref(m, target->parameter_types[p]) &&
+            (p >= v->operand_count || lir_slice_write_conflict(flow, flow->bindings[v->operands[p]]))) return true;
     if (m->functions[v->callee - 1].kind == XR_LIR_FUNCTION_EXTERNAL) {
         XrLirExternKind kind = m->functions[v->callee - 1].extern_kind;
         if (kind == XR_LIR_EXTERN_NATIVE || kind == XR_LIR_EXTERN_OVERFLOW_CHECK) return false;
@@ -330,10 +426,13 @@ static bool lir_slice_instruction_conflict(const XrLirModule *m, const XrLirFunc
     if (v->op == XR_LIR_STATE_CONSTRUCT || v->op == XR_LIR_STATE_INITIALIZE) {
         LirSliceRoot root = {LIR_SLICE_ROOT_STATE,(uint32_t)v->bits};
         XrLirType payload = m->state_layout.slots[v->bits].payload;
-        return (payload == XR_LIR_ARRAY || payload == XR_LIR_STRING) && lir_slice_write_conflict(flow, root);
+        return lir_slice_slot_payload(m, payload) && lir_slice_write_conflict(flow, root);
     }
+    if (v->op == XR_LIR_CELL_NEW && lir_slice_fixed_ref(m, v->type))
+        return lir_slice_write_conflict(flow, flow->bindings[v->result]);
     bool write = v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CELL_TAKE || v->op == XR_LIR_ARRAY_REF_WRITE ||
-        v->op == XR_LIR_ARRAY_CUT ||
+        v->op == XR_LIR_ARRAY_CUT || v->op == XR_LIR_VALUE_CELL_DROP ||
+        (v->op == XR_LIR_FIXED_ARRAY_UPDATE && v->type == XR_LIR_UNIT) ||
         v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_STRING_CELL_DROP ||
         v->op == XR_LIR_STATE_WRITE || v->op == XR_LIR_STATE_PUBLISH;
     const XrLirArrayIntrinsic *array = v->op == XR_LIR_CALL_INTRINSIC ? xr_lir_internal_array_intrinsic(m, v->intrinsic) : NULL;
@@ -373,7 +472,7 @@ static XrLirStatus lir_slice_block(const XrLirModule *m, const XrLirFunctionData
                 if (!binding.kind) continue;
                 for (size_t row = 0; row < flow->count; ++row)
                     if (flow->exclusive[row] && (flow->scratch[row] & 2) &&
-                        lir_slice_root_alias(binding, flow->roots[row], flow->checked_inputs))
+                        lir_slice_root_alias(flow, binding, flow->roots[row], flow->checked_inputs))
                         return xr_lir_internal_error(d, "owner access conflicts with a live exclusive view",
                             function, b + 1, i + 1, &v->source);
             }
@@ -384,7 +483,7 @@ static XrLirStatus lir_slice_block(const XrLirModule *m, const XrLirFunctionData
                 for (uint32_t q = a + 1; q < v->operand_count; ++q) {
                     uint32_t right = flow->values[v->operands[q]];
                     if (right && (flow->exclusive[left - 1] || flow->exclusive[right - 1]) &&
-                        lir_slice_root_alias(flow->roots[left - 1], flow->roots[right - 1], flow->checked_inputs))
+                        lir_slice_root_alias(flow, flow->roots[left - 1], flow->roots[right - 1], flow->checked_inputs))
                         return xr_lir_internal_error(d, "exclusive view arguments overlap",
                             function, b + 1, i + 1, &v->source);
                 }
@@ -447,7 +546,7 @@ static XrLirStatus lir_slice_block(const XrLirModule *m, const XrLirFunctionData
         }
     return XR_LIR_OK;
 }
-static void lir_slice_successors(const XrLirFunctionData *f, uint32_t b, LirSliceFlow *flow) {
+static bool lir_slice_successors(const XrLirFunctionData *f, uint32_t b, LirSliceFlow *flow) {
     const XrLirInstructionView *term = lir_terminator(f, b);
     for (uint32_t e = 0; e < term->edge_count; ++e) {
         const XrLirEdgeView *edge = &term->edges[e];
@@ -468,11 +567,13 @@ static void lir_slice_successors(const XrLirFunctionData *f, uint32_t b, LirSlic
         for (size_t n = 0; n < flow->count; ++n) {
             uint8_t joined = input[n] | flow->edge[n];
             changed |= joined != input[n]; input[n] = joined;
-            LirSliceRoot root = lir_slice_root_join(roots[n], flow->edge_roots[n]);
-            changed |= root.kind != roots[n].kind || root.identity != roots[n].identity; roots[n] = root;
+            const LirSliceRoot before = roots[n];
+            if (!lir_slice_root_join(flow, &roots[n], flow->edge_roots[n])) return false;
+            changed |= before.kind != roots[n].kind || before.identity != roots[n].identity;
         }
         if (changed) lir_slice_enqueue(flow, edge->target - 1, f->block_count);
     }
+    return true;
 }
 static XrLirStatus lir_slice_function(const XrLirModule *m, const XrLirFunctionData *f,
     uint32_t function, XrLirDiagnostic *d) {
@@ -481,7 +582,7 @@ static XrLirStatus lir_slice_function(const XrLirModule *m, const XrLirFunctionD
     bool needed = false;
     for (uint32_t n = 0; n < f->value_count; ++n) needed |= xr_lir_internal_slice_type(m, f->values[n].type);
     if (!needed) return XR_LIR_OK;
-    LirSliceFlow flow = {0};
+    LirSliceFlow flow = {.module=m, .function=f};
     if (!lir_slice_flow_create(m, f, &flow)) { lir_slice_flow_drop(&flow); return XR_LIR_OUT_OF_MEMORY; }
     XrLirSliceFunctionFact contract;
     flow.checked_inputs = xr_lir_internal_slice_function_fact(m, function, &contract) == XR_LIR_OK && contract.available;
@@ -497,7 +598,10 @@ static XrLirStatus lir_slice_function(const XrLirModule *m, const XrLirFunctionD
         uint32_t b = flow.queue[flow.head]; flow.head = (flow.head + 1) % f->block_count;
         --flow.pending; flow.queued[b] = 0;
         (void)lir_slice_block(m, f, function, b, &flow, false, NULL);
-        lir_slice_successors(f, b, &flow);
+        if (!lir_slice_successors(f, b, &flow)) {
+            status = XR_LIR_OUT_OF_MEMORY;
+            break;
+        }
     }
     for (uint32_t b = 0; b < f->block_count && status == XR_LIR_OK; ++b)
         status = lir_slice_block(m, f, function, b, &flow, true, d);

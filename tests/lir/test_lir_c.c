@@ -473,10 +473,18 @@ static void emit(const char *name, const char *path) {
     CHECK(strstr(output.bytes, "xray_lir_entry(void)") && !strstr(output.bytes, "({"));
     const char *bounds = strstr(output.bytes, "xrt_fatal_index(");
     CHECK(!strstr(output.bytes, ".bytes[xrl_index]") || bounds);
-    if (bounds) {
+    bool records = !strncmp(name, "fixed-record-", 13);
+    if (records) CHECK(bounds && !strstr(output.bytes, ".bytes[xrl_index]"));
+    if (!strncmp(name, "fixed-window-", 13)) {
+        CHECK(bounds && strstr(output.bytes, "xrt_fixed_window_bind(") && strstr(output.bytes, "xrt_native_bound_plan("));
+        if (!strncmp(name, "fixed-window-record", 19)) {
+            const char *read = strstr(output.bytes, "xrt_window_read_record(");
+            CHECK(read && read < bounds && strstr(output.bytes, "xrt_window_range_reborrow("));
+        } else CHECK(strstr(output.bytes, "xrt_module_borrow(") && strstr(output.bytes, "xrt_window_read_bits("));
+    } else if (bounds) {
         const char *branch = strstr(output.bytes, "if ((uint64_t)xrl_index >= UINT64_C(");
         const char *capture = strstr(output.bytes, "volatile int64_t xrl_guard = xrl_index;");
-        const char *load = strstr(output.bytes, ".bytes[xrl_index]");
+        const char *load = strstr(output.bytes, records ? "(size_t)xrl_index * sizeof(" : ".bytes[xrl_index]");
         CHECK(branch && capture && load && branch < capture && capture < bounds && bounds < load);
     }
     if (!strcmp(name, "extremes")) {
@@ -689,6 +697,8 @@ int main(int argc, char **argv) {
         "same-true", "same-false", "unused", "unit", "bool",
         "nullable-f32-none", "fixed-1", "fixed-11", "fixed-16", "fixed-17", "fixed-256", "fixed-return",
         "fixed-state", "fixed-state-return", "fixed-unpublished", "fixed-negative", "fixed-bounds",
+        "fixed-record-values", "fixed-record-negative", "fixed-record-bounds",
+        "fixed-window-state", "fixed-window-unpublished", "fixed-window-record", "fixed-window-record-bounds",
         "output-unknown", "output-point", "output-range", "typed-i64-min", "typed-u64",
         "clock-output",
         "typed-bool", "typed-unit", "typed-root-call", "state-ref-even", "state-ref-odd"};

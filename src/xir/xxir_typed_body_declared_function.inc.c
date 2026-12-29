@@ -103,12 +103,19 @@ XR_FUNC bool xr_xir_typed_body_binding_function_info(const XrXirTypedBody *body,
 
 /* A closure takes a const binding by value and a mutable one by a reference to all of it. */
 static bool body_capture_names(const XrXirTypedBody *body,const XrXirTypedBodyProjection *projection,
-    uint32_t argument,uint32_t binding) {
-    if(argument==binding)return true;
+    uint32_t argument,uint32_t binding,bool read_local) {
+    if(argument==binding)return !read_local;
     if(!projection->source_value_map||argument>=projection->source_value_count||binding>=projection->source_value_count||
         !body->declarations.functions||!*body->declarations.functions||
         projection->function>=*body->declarations.function_count)return false;
     const XrXirFunction *function=&(*body->declarations.functions)[projection->function];
+    if (read_local) {
+        uint32_t value = projection->source_value_map[argument];
+        if (!function->instructions || value < function->parameter_count ||
+            value - function->parameter_count >= function->instruction_count) return false;
+        const XrXirInstruction *read = &function->instructions[value - function->parameter_count];
+        return xr_xir_op_reads_local(function, read) && read->args[0] == projection->source_value_map[binding];
+    }
     return function->instructions&&xr_xir_borrowed_binding(function,projection->source_value_map[argument])==
         projection->source_value_map[binding];
 }
@@ -141,7 +148,8 @@ static XrXirStatus body_declared_capture_projection(const XrXirTypedBody *body,c
         uint32_t expected=UINT32_MAX;
         if(projection->function==receiver)expected=parameter.location;
         else if(projection->function==source.declaration.origin.function)expected=source.location;
-        if(expected==UINT32_MAX||!body_capture_names(body,projection,projection->source_arguments[parameter.location],expected))
+        bool read_local = source.declaration.fixed_storage && projection->function != receiver;
+        if(expected==UINT32_MAX||!body_capture_names(body,projection,projection->source_arguments[parameter.location],expected,read_local))
             return XR_XIR_BAD_STRUCTURE;
     }
     return body_poll(control);

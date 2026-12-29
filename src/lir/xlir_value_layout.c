@@ -157,7 +157,9 @@ static XrLirValueLayoutStatus row_dependency(const XrLirModule *module, const Xr
     uint32_t count = 0, variant_count = 0;
     XrLirCellType cell;
     switch (shape.kind) {
-    case XR_LIR_TYPE_SLICE: return XR_LIR_VALUE_LAYOUT_OK;
+    case XR_LIR_TYPE_SLICE:
+        return n || shape.element < XR_LIR_TYPE_COUNT ? XR_LIR_VALUE_LAYOUT_OK :
+            shaped_row(set, shape.element, 0, index);
     case XR_LIR_TYPE_CALLABLE: return callable_dependency(module, set, type, n, index);
     case XR_LIR_TYPE_ARRAY_ELEMENT:
         return n ? XR_LIR_VALUE_LAYOUT_OK : array_dependency(module, set, type, index);
@@ -189,8 +191,7 @@ static XrLirValueLayoutStatus row_dependency(const XrLirModule *module, const Xr
         if (!xr_lir_cell_value_type(module, type, &cell)) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
         return n ? XR_LIR_VALUE_LAYOUT_OK : shaped_row(set, cell.payload, 0, index);
     case XR_LIR_TYPE_FIXED_ARRAY:
-        /* The element is a plain scalar row, so the fixed plan's size and
-         * alignment are read from it instead of being restated here. */
+        /* Every position has the same element plan. */
         return n ? XR_LIR_VALUE_LAYOUT_OK : shaped_row(set, shape.element, 0, index);
     case XR_LIR_TYPE_RECORD: case XR_LIR_TYPE_TUPLE:
         if (xr_lir_aggregate_fields(module, type, &fields, &count) != XR_LIR_OK || count != shape.count ||
@@ -336,6 +337,31 @@ static void fill_environment(const XrLirModule *module, const XrLirValueLayouts 
     }
     XR_CHECK(leaves == spec->owned_count,"every environment owning leaf has one physical offset");
 }
+/* A record array repeats its element's complete inline layout, including any
+ * trailing alignment padding. Only the physical plan uses tuple slots. */
+static XrLirValueLayoutStatus fixed_spec(const XrLirValueLayouts *set, XrLirTypeView shape,
+    XrtValuePlanSpec *spec, size_t *scratch_bytes) {
+    const XrtValuePlan *plan = dependency(set, shape.element);
+    XrtValuePlanSpec element;
+    if (!shape.count || xrt_value_plan_view(plan, &element) != XRT_MANAGED_OK || !element.size)
+        return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    spec->alignment = element.alignment;
+    if (!extent_add(&spec->size, shape.count, element.size)) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
+    if (xr_lir_fixed_element_size(shape.element)) {
+        spec->kind = XRT_VALUE_FIXED_INT;
+        spec->count = shape.count;
+        spec->element = plan;
+        return XR_LIR_VALUE_LAYOUT_OK;
+    }
+    if (element.kind != XRT_VALUE_RECORD) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    spec->kind = XRT_VALUE_TUPLE;
+    spec->field_count = shape.count;
+    spec->dynamic_owners = element.dynamic_owners;
+    if (!extent_add(&spec->owned_count, shape.count, element.owned_count) ||
+        !extent_add(scratch_bytes, shape.count, sizeof(XrtValueSlotSpec)) ||
+        !extent_add(scratch_bytes, spec->owned_count, sizeof(size_t))) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
+    return XR_LIR_VALUE_LAYOUT_OK;
+}
 static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, const XrLirValueLayouts *set,
     XrLirType type, XrtValuePlanSpec *spec, size_t *scratch_bytes) {
     XrLirTypeView shape;
@@ -397,7 +423,15 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, const Xr
         case XR_LIR_U8: spec->kind = shape.count ? XRT_VALUE_MUTABLE_WINDOW_U8 : XRT_VALUE_SLICE_U8; break;
         case XR_LIR_U32: spec->kind = shape.count ? XRT_VALUE_MUTABLE_WINDOW_U32 : XRT_VALUE_SLICE_U32; break;
         case XR_LIR_U64: spec->kind = shape.count ? XRT_VALUE_MUTABLE_WINDOW_U64 : XRT_VALUE_SLICE_U64; break;
-        default: return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+        default: {
+            if (shape.count || shape.element < XR_LIR_TYPE_COUNT) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+            XrtValuePlanSpec element;
+            spec->element = dependency(set, shape.element);
+            if (xrt_value_plan_view(spec->element, &element) != XRT_MANAGED_OK || element.kind != XRT_VALUE_RECORD)
+                return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+            spec->kind = XRT_VALUE_SLICE_RECORD;
+            break;
+        }
         }
         spec->size = sizeof(XrtReadonlyArraySlice); spec->alignment = alignof(XrtReadonlyArraySlice);
         return XR_LIR_VALUE_LAYOUT_OK;
@@ -417,18 +451,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, const Xr
             !extent_add(scratch_bytes, 1, sizeof(size_t))) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
         return XR_LIR_VALUE_LAYOUT_OK;
     }
-    if (shape.kind == XR_LIR_TYPE_FIXED_ARRAY) {
-        if (!shape.count || !xr_lir_fixed_element_size(shape.element)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
-        XrtValuePlanSpec element;
-        const XrtValuePlan *plan = dependency(set, shape.element);
-        if (xrt_value_plan_view(plan, &element) != XRT_MANAGED_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
-        spec->kind = XRT_VALUE_FIXED_INT;
-        spec->count = shape.count;
-        spec->element = plan;
-        spec->alignment = element.alignment;
-        spec->size = (size_t)shape.count * element.size;
-        return XR_LIR_VALUE_LAYOUT_OK;
-    }
+    if (shape.kind == XR_LIR_TYPE_FIXED_ARRAY) return fixed_spec(set, shape, spec, scratch_bytes);
     if (shape.kind == XR_LIR_TYPE_NULLABLE) {
         XrtValuePlanSpec child;
         const XrtValuePlan *plan = shaped_dependency(set, shape.element, xr_lir_nullable_array_element(module, type));
@@ -593,21 +616,25 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
         return;
     }
     if (!xrt_value_kind_has_fields(spec->kind)) return;
-    const XrLirRecordField *fields = NULL; uint32_t count = 0;
-    XR_CHECK(xr_lir_aggregate_fields(module, type, &fields, &count) == XR_LIR_OK, "finished record fields stay borrowed during projection");
-    if (!count) return;
     const XrLirTypeData *row = xr_lir_internal_constructed_data(module, type);
+    XR_CHECK(row && row->shape.count == spec->field_count, "each position has one physical field");
+    const uint32_t count = row->shape.count;
+    if (!count) return;
+    const XrLirRecordField repeated = {.type=row->shape.element};
+    const bool fixed = xr_lir_fixed_record_array(module, type);
+    XR_CHECK(fixed || row->fields, "non-repeated fields belong to the finished module");
     XrtValueSlotSpec *slots = scratch;
     owned = (size_t *)(slots + count);
     spec->fields = slots; spec->owned_offsets = spec->owned_count ? owned : NULL;
     size_t offset = 0, leaves = 0;
     for (uint32_t f = 0; f < count; ++f) {
-        const XrtValuePlan *plan = shaped_dependency(set, fields[f].type, fields[f].array_element);
+        const XrLirRecordField *field = fixed ? &repeated : &row->fields[f];
+        const XrtValuePlan *plan = shaped_dependency(set, field->type, field->array_element);
         XrtValuePlanSpec child;
         XR_CHECK(xrt_value_plan_view(plan, &child) == XRT_MANAGED_OK && align_size(&offset, child.alignment),
             "record offsets were checked before scratch allocation");
-        uint32_t flags = row->class_row && (fields[f].flags & XR_LIR_RECORD_MUTABLE) ? XRT_VALUE_FIELD_MUTABLE : 0;
-        slots[f] = (XrtValueSlotSpec){plan, offset, fields[f].name, fields[f].name_length, flags};
+        uint32_t flags = row->class_row && (field->flags & XR_LIR_RECORD_MUTABLE) ? XRT_VALUE_FIELD_MUTABLE : 0;
+        slots[f] = (XrtValueSlotSpec){plan, offset, field->name, field->name_length, flags};
         for (size_t i = 0; i < child.owned_count; ++i) owned[leaves++] = offset + child.owned_offsets[i];
         offset += child.size;
     }

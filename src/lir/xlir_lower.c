@@ -379,6 +379,12 @@ static XrXirType lower_binding_contents(const Lower *c, const XrXirFunction *f, 
     const XrXirInstruction *made = lower_place_definition(f, value);
     return made && (made->op == XR_XIR_LOCAL_NEW || made->op == XR_XIR_SLOT_PLACE) ? type : XR_XIR_NEVER;
 }
+/* Only the original loan addresses the array. A subrange names a window. */
+static XrXirType lower_fixed_loan(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    if (op->op != XR_XIR_RANGE_BORROW || op->immediate || op->args[1] != 3) return XR_XIR_NEVER;
+    XrXirType type = lower_binding_contents(c, f, f->operands[op->args[0]]);
+    return xr_xir_type_is_fixed_array(c->source->types, type) ? type : XR_XIR_NEVER;
+}
 static bool lower_is_fieldless_nominal_enum(const Lower *, XrXirType);
 static bool lower_receive_error_union(Lower *, XrXirType, const XrXirTypeNode *);
 static bool lower_receive_array_row(Lower *, XrXirType);
@@ -1030,9 +1036,12 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     if (node && node->kind == XR_XIR_TYPE_NOMINAL && xr_xir_type_is_enum(c->source->types, type))
         return lower_receive_enum_sum(c, type);
     if (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) {
-        XrLirType element = lower_type(c, node->element);
         bool exclusive = node->kind == XR_XIR_TYPE_MUT_SLICE;
-        if (!xr_lir_array_window_element(element))
+        bool record = !exclusive && xr_xir_type_is_struct(c->source->types, node->element) &&
+            xr_xir_fixed_array_value_element(c->source->types, node->element);
+        if (record && !lower_receive_type(c, node->element)) return false;
+        XrLirType element = lower_type(c, node->element);
+        if (!record && !xr_lir_array_window_element(element))
             return lower_unsupported(c, "Array view element type");
         if (!c->constructed_types)
             c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
@@ -1052,7 +1061,7 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     }
     XrXirTypeDescription description = {0};
     if (node && (node->kind == XR_XIR_TYPE_NULLABLE || node->kind == XR_XIR_TYPE_TUPLE ||
-        node->kind == XR_XIR_TYPE_ITERATOR ||
+        node->kind == XR_XIR_TYPE_ITERATOR || lower_fixed_records(node) ||
         (xr_xir_type_kind_is_channel_endpoint(node->kind) && !lower_type(c, type)) ||
         (node->kind == XR_XIR_TYPE_NOMINAL && (xr_xir_type_is_class(c->source->types, type) ||
             lower_record_description(c, type, &description)))))
@@ -2444,6 +2453,11 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     const XrXirTypeNode *view = xr_xir_type_node(c->source->types, op->type);
     if (view && (view->kind == XR_XIR_TYPE_SLICE || view->kind == XR_XIR_TYPE_MUT_SLICE))
         c->views = c->arrays = true;
+    XrXirType fixed = lower_fixed_loan(c, f, op);
+    if (fixed != XR_XIR_NEVER) {
+        if (!lower_receive_cell(c, fixed)) return false;
+        c->scalar_bindings = true;
+    }
     if (op->op == XR_XIR_BORROW_END)
         for (uint32_t p = 0; p < op->args[1]; ++p)
             if (!lower_byte_length_elided_view(byte_lengths, f, f->operands[op->args[0] + p]))
@@ -3147,6 +3161,14 @@ static bool lower_frame_bindings(LowerFunction *f) {
             lower_owned_cell(c, c->function, p));
     for (uint32_t i = 0; i < source->instruction_count; ++i) {
         const XrXirInstruction *op = &source->instructions[i];
+        if (lower_fixed_loan(c, source, op) != XR_XIR_NEVER) {
+            uint32_t root = source->operands[op->args[0]];
+            const XrXirInstruction *made = lower_place_definition(source, root);
+            /* A parameter is already a reference. State keeps the actual
+             * module slot. Only a local needs storage in this Frame. */
+            if (made && made->op == XR_XIR_LOCAL_NEW) f->frame_bindings[root] = 1;
+            continue;
+        }
         bool call = op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE;
         bool indirect = op->op == XR_XIR_CALL_INDIRECT;
         if (!call && !indirect && op->op != XR_XIR_FUNCTION_REF) continue;

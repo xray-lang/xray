@@ -1150,6 +1150,13 @@ static XrtManagedStatus native_image_type_plan(const XrtValueImage *image, uint3
     status = native_image_plans(values, image, (XrtManagedLease){0}, &plans);
     return status == XRT_MANAGED_OK ? xrt_value_image_get(plans, type, plan) : status;
 }
+XRAY_API const XrtValuePlan *xrt_native_bound_plan(const XrtValueImage *image, uint32_t type, uint32_t source) {
+    const XrtValuePlan *plan = NULL;
+    XrtManagedStatus status = image && type && type <= image->type_count ?
+        native_image_type_plan(image, type, &plan) : XRT_MANAGED_ARGUMENT;
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
+    return plan;
+}
 static XrtManagedStatus native_value_plan(const XrtValueImage *image, uint32_t type, const XrtValuePlan **plan) {
     XRT_PROVEN(image && type && type <= image->type_count && image->types[type - 1].dynamic_owners,
         "a value home names a dynamic-owner type of its image");

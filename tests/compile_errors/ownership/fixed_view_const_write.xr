@@ -1,0 +1,7 @@
+fn probe() {
+    const data: [u8; 2] = [1, 2]
+    const view: Slice<u8> = data[:]
+    print(view[1])
+    data[0] = 7
+}
+probe()

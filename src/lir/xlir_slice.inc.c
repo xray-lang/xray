@@ -30,7 +30,13 @@ enum { LIR_SLICE_OPERATION_BASE = 65536, LIR_SLICE_ID_BASE = 1024,
     LIR_BUFFER_SLICE = LIR_BUFFER_MUT_SLICE + 1,
     LIR_PART_SLICE_BASE = LIR_BUFFER_SLICE + 1,
     LIR_LENT_SLICE_BASE = LIR_PART_SLICE_BASE + LIR_MUTABLE_WINDOW_COUNT,
-    LIR_SLICE_ENCODING_END = LIR_LENT_SLICE_BASE + LIR_MUTABLE_WINDOW_COUNT };
+    LIR_SLICE_ENCODING_END = LIR_LENT_SLICE_BASE + LIR_MUTABLE_WINDOW_COUNT,
+    /* The operation identifies a recipe. Its concrete nominal types come
+     * from the receiving module's signature, never the intrinsic id. */
+    LIR_SLICE_FIXED_REF = LIR_SLICE_OPERATION_BASE + LIR_SLICE_ENCODING_END,
+    LIR_SLICE_FIXED_STATE = LIR_SLICE_FIXED_REF + 1,
+    LIR_SLICE_RECORD_FIRST = LIR_SLICE_FIXED_STATE + 1,
+    LIR_SLICE_RECORD_LAST = LIR_SLICE_RECORD_FIRST + XR_LIR_SLICE_OP_GET - XR_LIR_SLICE_OP_REBORROW };
 XR_FUNC bool xr_lir_internal_slice_type(const XrLirModule *m, XrLirType type) {
     return m && type >= XR_LIR_TYPE_COUNT && type - XR_LIR_TYPE_COUNT < m->type_count &&
         m->types[type - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_SLICE;
@@ -91,6 +97,33 @@ static XrLirType lir_slice_find_type(const XrLirModule *m, XrLirType element, bo
             return XR_LIR_TYPE_COUNT + n;
     return XR_LIR_TYPE_INVALID;
 }
+static bool lir_slice_entry(const XrLirModule *m, const XrLirIntrinsic *entry, XrLirSliceIntrinsic *output) {
+    if (entry->operation < LIR_SLICE_FIXED_REF) return lir_slice_decode(entry->operation, output);
+    if (entry->operation > LIR_SLICE_RECORD_LAST || !entry->parameters || !entry->parameter_count) return false;
+    const bool create = entry->operation <= LIR_SLICE_FIXED_STATE;
+    const XrLirType type = create ? entry->result : entry->parameters[0];
+    if (!xr_lir_internal_slice_type(m, type)) return false;
+    const XrLirTypeView slice = m->types[type - XR_LIR_TYPE_COUNT].shape;
+    if (slice.count) return false;
+    if (!create) {
+        if (slice.element < XR_LIR_TYPE_COUNT) return false;
+        *output = (XrLirSliceIntrinsic){.element=slice.element,
+            .operation=XR_LIR_SLICE_OP_REBORROW + (entry->operation - LIR_SLICE_RECORD_FIRST)};
+        return true;
+    }
+    const bool state = entry->operation == LIR_SLICE_FIXED_STATE;
+    const XrLirType binding = entry->parameters[0];
+    if (state) {
+        if (binding != XR_LIR_STATE_REF) return false;
+    } else {
+        const XrLirType payload = xr_lir_inline_ref_payload(m, binding);
+        if (!xr_lir_internal_fixed_array_type(m, payload) ||
+            m->types[payload - XR_LIR_TYPE_COUNT].shape.element != slice.element) return false;
+    }
+    *output = (XrLirSliceIntrinsic){.operation=XR_LIR_SLICE_OP_NEW, .element=slice.element,
+        .binding_type=binding, .state_fixed=state};
+    return true;
+}
 static uint32_t lir_slice_signature(XrLirSliceIntrinsic shape, XrLirType slice,
     XrLirType parameters[4], XrLirType *result) {
     parameters[0] = slice; *result = slice;
@@ -115,7 +148,7 @@ static uint32_t lir_slice_signature(XrLirSliceIntrinsic shape, XrLirType slice,
 }
 XR_FUNC bool xr_lir_internal_slice_intrinsic_valid(const XrLirModule *m, const XrLirIntrinsic *entry) {
     XrLirSliceIntrinsic shape; XrLirType parameters[4] = {0}, result;
-    if (!entry || !entry->scalar_sync || !lir_slice_decode(entry->operation, &shape)) return false;
+    if (!entry || !entry->scalar_sync || !lir_slice_entry(m, entry, &shape)) return false;
     XrLirType type = lir_slice_find_type(m, shape.element, xr_lir_slice_role_exclusive(shape.operation));
     if (shape.operation == XR_LIR_SLICE_OP_BUFFER_NEW)
         return type && entry->parameters && entry->parameter_count == 1 && entry->result == type &&
@@ -140,7 +173,7 @@ XR_FUNC XrLirStatus xr_lir_slice_intrinsic_view(const XrLirModule *m, uint32_t i
     if (!m || !output || m->failure != XR_LIR_OK) return XR_LIR_INVALID_ARGUMENT;
     const XrLirIntrinsic *entry = xr_lir_internal_slice_intrinsic(m, id);
     XrLirSliceIntrinsic shape;
-    if (!entry || !lir_slice_decode(entry->operation, &shape)) return XR_LIR_UNSUPPORTED;
+    if (!entry || !lir_slice_entry(m, entry, &shape)) return XR_LIR_UNSUPPORTED;
     if (shape.operation == XR_LIR_SLICE_OP_BUFFER_MUT_NEW || shape.operation == XR_LIR_SLICE_OP_BUFFER_NEW)
         shape.binding_type = entry->parameters[0];
     shape.id = id; *output = shape; return XR_LIR_OK;
@@ -151,7 +184,8 @@ static XrLirStatus lir_slice_find(const XrLirModule *m, XrLirSliceIntrinsic want
         XrLirSliceIntrinsic shape;
         if (xr_lir_slice_intrinsic_view(m, m->intrinsics[n].id, &shape) == XR_LIR_OK &&
             shape.operation == wanted.operation && shape.element == wanted.element &&
-            shape.binding_type == wanted.binding_type && shape.part == wanted.part && !shape.state_string) {
+            shape.binding_type == wanted.binding_type && shape.part == wanted.part && !shape.state_string &&
+            shape.state_fixed == wanted.state_fixed) {
             *output = shape.id; return XR_LIR_OK;
         }
     }
@@ -160,6 +194,10 @@ static XrLirStatus lir_slice_find(const XrLirModule *m, XrLirSliceIntrinsic want
 XR_FUNC XrLirStatus xr_lir_slice_operation(const XrLirModule *m, XrLirSliceOperation operation,
     XrLirType element, XrLirType binding, uint32_t *output) {
     return lir_slice_find(m, (XrLirSliceIntrinsic){.operation=operation, .element=element, .binding_type=binding}, output);
+}
+XR_FUNC XrLirStatus xr_lir_slice_fixed_state(const XrLirModule *m, XrLirType element, uint32_t *output) {
+    return lir_slice_find(m, (XrLirSliceIntrinsic){.operation=XR_LIR_SLICE_OP_NEW, .element=element,
+        .binding_type=XR_LIR_STATE_REF, .state_fixed=true}, output);
 }
 /* The window over a part that its binding gives back after the view is made. */
 XR_FUNC XrLirStatus xr_lir_slice_part_window(const XrLirModule *m, XrLirType element, uint32_t *output) {

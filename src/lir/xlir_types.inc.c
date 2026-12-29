@@ -24,7 +24,7 @@ static const XrLirRecordIdentity lir_task_result_identity = {
     .module = "builtin:task", .module_length = sizeof("builtin:task") - 1,
     .name = "TaskResult", .name_length = sizeof("TaskResult") - 1, .flags = LIR_SUM_TASK_RESULT};
 
-static bool lir_fixed_shape(XrLirTypeView shape) {
+static bool lir_fixed_integer_shape(XrLirTypeView shape) {
     return shape.kind == XR_LIR_TYPE_FIXED_ARRAY && xr_lir_fixed_element_size(shape.element) &&
         shape.count && shape.count <= 65535;
 }
@@ -205,7 +205,7 @@ XR_FUNC bool xr_lir_record_field_type(const XrLirModule *m, const XrLirRecordFie
 static bool lir_plain_type(const XrLirModule *m, XrLirType type) {
     if (type < XR_LIR_TYPE_COUNT) return type == XR_LIR_UNIT || lir_pod_scalar(type) < XR_POD_SCALAR_COUNT;
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-    return row && (row->plain || lir_fixed_shape(row->shape));
+    return row && (row->plain || lir_fixed_integer_shape(row->shape));
 }
 
 static uint32_t lir_row_fields(const XrLirTypeData *row) {
@@ -216,6 +216,8 @@ static uint32_t lir_row_fields(const XrLirTypeData *row) {
 }
 
 static bool lir_plain_shape(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields, uint32_t count) {
+    if (shape.kind == XR_LIR_TYPE_FIXED_ARRAY && shape.element >= XR_LIR_TYPE_COUNT)
+        return lir_plain_type(m, shape.element);
     if (shape.kind == XR_LIR_TYPE_NULLABLE) return lir_plain_type(m, shape.element);
     if (shape.kind != XR_LIR_TYPE_RECORD && shape.kind != XR_LIR_TYPE_TUPLE && shape.kind != XR_LIR_TYPE_SUM) return false;
     for (uint32_t f = 0; f < count; ++f)
@@ -224,7 +226,8 @@ static bool lir_plain_shape(const XrLirModule *m, XrLirTypeView shape, const XrL
 }
 
 static bool lir_storage_shape(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields, uint32_t count) {
-    if (shape.kind == XR_LIR_TYPE_NULLABLE) return xr_lir_internal_storage_type(m, shape.element);
+    if (shape.kind == XR_LIR_TYPE_NULLABLE || shape.kind == XR_LIR_TYPE_FIXED_ARRAY)
+        return xr_lir_internal_storage_type(m, shape.element);
     if (shape.kind != XR_LIR_TYPE_RECORD && shape.kind != XR_LIR_TYPE_TUPLE && shape.kind != XR_LIR_TYPE_SUM) return false;
     for (uint32_t f = 0; f < count; ++f)
         if (xr_lir_internal_storage_type(m, fields[f].type)) return true;
@@ -379,6 +382,12 @@ XR_FUNC bool xr_lir_inline_payload(const XrLirModule *m, XrLirType type) {
 static bool lir_fields_defined(const XrLirTypeData *data) {
     return !data->recursive || data->fields[0].type != XR_LIR_TYPE_INVALID;
 }
+static bool lir_fixed_record_element(const XrLirModule *m, XrLirType type, uint32_t ordinal) {
+    if (type >= XR_LIR_TYPE_COUNT + ordinal) return false;
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    return row && row->shape.kind == XR_LIR_TYPE_RECORD && !row->class_payload_only && !row->class_row &&
+        !row->record.argument_count && !row->record.native_id;
+}
 static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields,
     const XrLirSumVariant *variants, uint32_t ordinal, XrLirTypeLayout *output) {
     if (shape.kind == XR_LIR_TYPE_ARRAY_ELEMENT) {
@@ -390,13 +399,21 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         return true;
     }
     if (shape.kind == XR_LIR_TYPE_SLICE) {
-        if (shape.count > 1 || !xr_lir_array_window_element(shape.element)) return false;
+        if (shape.count > 1 || (!xr_lir_array_window_element(shape.element) &&
+            (shape.count || !lir_fixed_record_element(m, shape.element, ordinal)))) return false;
         *output = (XrLirTypeLayout){sizeof(XrtReadonlyArraySlice), _Alignof(XrtReadonlyArraySlice), 0, false};
         return true;
     }
-    if (lir_fixed_shape(shape)) {
+    if (lir_fixed_integer_shape(shape)) {
         uint32_t width = xr_lir_fixed_element_size(shape.element);
         *output = (XrLirTypeLayout){shape.count * width, width, shape.count, false};
+        return true;
+    }
+    if (shape.kind == XR_LIR_TYPE_FIXED_ARRAY) {
+        if (!shape.count || shape.count > 65535 || !lir_fixed_record_element(m, shape.element, ordinal)) return false;
+        /* The record's physical stride comes from its inline plan. */
+        const XrLirTypeData *row = &m->types[shape.element - XR_LIR_TYPE_COUNT];
+        *output = (XrLirTypeLayout){0, 1, 0, !row->plain};
         return true;
     }
     if (shape.kind == XR_LIR_TYPE_SUM)
@@ -512,7 +529,8 @@ XR_FUNC bool xr_lir_record_scalar_optional(const XrLirModule *m, XrLirType type)
         type = shape.element;
     } while (type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE);
-    return type == XR_LIR_RUNE || lir_inline_scalar(type) || xr_lir_internal_fixed_array_type(m, type);
+    return type == XR_LIR_RUNE || lir_inline_scalar(type) ||
+        (xr_lir_internal_fixed_array_type(m, type) && !xr_lir_fixed_record_array(m, type));
 }
 
 static bool lir_record_names_valid(const XrLirRecordField *fields, uint32_t count) {
@@ -946,6 +964,10 @@ XR_FUNC XrLirStatus xr_lir_fixed_array_type(XrLirModule *m, XrLirType element,
     uint32_t count, XrLirType *output) {
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_FIXED_ARRAY, element, count}, NULL, 0, 0, NULL, (LirNominalType){0}, NULL, output);
 }
+XR_FUNC bool xr_lir_fixed_record_array(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    return row && row->shape.kind == XR_LIR_TYPE_FIXED_ARRAY && row->shape.element >= XR_LIR_TYPE_COUNT;
+}
 
 XR_FUNC XrLirStatus xr_lir_nullable_type(XrLirModule *m, XrLirType element, XrLirType *output) {
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_NULLABLE, element, 0}, NULL, 0, 0, NULL, (LirNominalType){0}, NULL, output);
@@ -1325,7 +1347,7 @@ XR_FUNC bool xr_lir_boxed_type(const XrLirModule *m, XrLirType type) {
     return data->shape.kind == XR_LIR_TYPE_RECORD || data->shape.kind == XR_LIR_TYPE_CLASS ||
         data->shape.kind == XR_LIR_TYPE_MAP || data->shape.kind == XR_LIR_TYPE_SET ||
         ((data->shape.kind == XR_LIR_TYPE_NULLABLE || data->shape.kind == XR_LIR_TYPE_TUPLE ||
-            data->shape.kind == XR_LIR_TYPE_SUM) && data->layout.managed);
+            data->shape.kind == XR_LIR_TYPE_SUM || data->shape.kind == XR_LIR_TYPE_FIXED_ARRAY) && data->layout.managed);
 }
 
 XR_FUNC bool xr_lir_hash_key_valid(const XrLirModule *m, XrLirType type) {
@@ -1472,6 +1494,7 @@ XR_FUNC bool xr_lir_inline_aggregate_type(const XrLirModule *m, XrLirType type) 
     while (m && type >= XR_LIR_TYPE_COUNT && type - XR_LIR_TYPE_COUNT < m->type_count) {
         XrLirTypeData data = m->types[type - XR_LIR_TYPE_COUNT];
         if (data.shape.kind == XR_LIR_TYPE_RECORD) return !data.class_payload_only;
+        if (data.shape.kind == XR_LIR_TYPE_FIXED_ARRAY) return xr_lir_fixed_record_array(m, type);
         if (data.shape.kind == XR_LIR_TYPE_TUPLE) return true;
         if (data.shape.kind != XR_LIR_TYPE_NULLABLE || data.shape.element >= type) return false;
         if (data.layout.managed) return true;

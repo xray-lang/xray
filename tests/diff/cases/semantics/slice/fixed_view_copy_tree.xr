@@ -1,0 +1,15 @@
+struct Tree {
+    name: string
+    kids: Array<Tree>
+}
+fn first(rows:Slice<Tree>) -> Tree { return copy rows[0] }
+fn demo(n:i64) {
+    var trees:[Tree;2] = [
+        Tree{name:"start", kids:[Tree{name:"leaf-${n}", kids:[]}]},
+        Tree{name:"end", kids:[]}
+    ]
+    const prior = first(trees[:])
+    trees[0] = trees[1]
+    print(prior.kids[0].name, trees[0].name)
+}
+demo(9)

@@ -142,17 +142,40 @@ static inline uint32_t xr_xir_type_parameter_slots(const XrXirTypeNode *node) {
 }
 XR_FUNC bool xr_xir_type_is_fixed_array(const XrXirTypes *types, XrXirType type);
 XR_FUNC uint32_t xr_xir_fixed_array_length(const XrXirTypes *types, XrXirType type);
-/* Fixed storage admits exactly the integer elements u8, u32, u64 and i64.
- * The type owns the element count; the byte extent follows the element width. */
+/* Raw byte packing is only defined for the four integer elements. Records
+ * need their own field layout and the lifetime of every nested owner. */
 static inline bool xr_xir_fixed_array_element_admitted(XrXirType element) {
     return element == XR_XIR_U8 || element == XR_XIR_U32 || element == XR_XIR_U64 || element == XR_XIR_I64;
+}
+/* A nullable payload and the repeated record of a fixed array each add one
+ * inline dependency. Packed integer lanes have their complete layout already. */
+static inline bool xr_xir_inline_element_node(const XrXirTypeNode *node) {
+    return node->kind == XR_XIR_TYPE_NULLABLE ||
+        (node->kind == XR_XIR_TYPE_FIXED_ARRAY && !xr_xir_fixed_array_element_admitted(node->element));
+}
+/* The parts needed to lay out a value. A class field is a handle, so a
+ * caller following a field must stop at a class reference. */
+static inline bool xr_xir_inline_value_node(const XrXirTypeNode *node) {
+    return node->kind == XR_XIR_TYPE_NOMINAL || node->kind == XR_XIR_TYPE_TUPLE ||
+        node->kind == XR_XIR_TYPE_DATA_UNION || xr_xir_inline_element_node(node);
+}
+static inline uint32_t xr_xir_inline_component_count(const XrXirTypeNode *node) {
+    if (node->kind == XR_XIR_TYPE_NOMINAL) return node->nominal.field_count;
+    if (node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_DATA_UNION) return node->parameter_count;
+    return xr_xir_inline_element_node(node) ? 1 : 0;
+}
+static inline XrXirType xr_xir_inline_component(const XrXirTypeNode *node, uint32_t index) {
+    if (node->kind == XR_XIR_TYPE_NOMINAL) return node->nominal.fields[index];
+    return xr_xir_inline_element_node(node) ? node->element : node->parameters[index].type;
 }
 static inline uint32_t xr_xir_fixed_array_element_size(XrXirType element) {
     return xr_xir_fixed_array_element_admitted(element) ? xr_xir_integer_bits(element) / 8 : 0;
 }
 /* The element type an admitted fixed array stores; Unit when it stores none. */
 XR_FUNC XrXirType xr_xir_fixed_array_element(const XrXirTypes *types, XrXirType type);
-/* Exact byte extent of the one owner; zero for a type without admitted storage. */
+/* Element eligibility for runtime values, including copyable records. */
+XR_FUNC bool xr_xir_fixed_array_value_element(const XrXirTypes *types, XrXirType element);
+/* Byte extent of packed integers, zero for any other storage. */
 XR_FUNC uint64_t xr_xir_fixed_array_bytes(const XrXirTypes *types, XrXirType type);
 /* What every use of a value that may still be null is told. */
 #define XR_XIR_MAY_BE_NULL "E0379: this value may be null: check it for null or unwrap it with ! first"

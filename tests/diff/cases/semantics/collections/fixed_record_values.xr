@@ -1,0 +1,29 @@
+struct Row {
+    id: i64
+    title: string
+    views: i64
+}
+
+fn entry(id: i64) -> Row {
+    print("fill", id)
+    return Row{id: id, title: "row-${id}", views: id + 10}
+}
+
+fn change(rows: ref [Row; 2], index: i64) {
+    rows[index] = entry(6)
+    rows[1] = rows[1]
+}
+
+fn checkRows(index: i64) {
+    var rows: [Row; 2] = [entry(3); 2]
+    const previous = rows
+    const kept = rows[index]
+    change(ref rows, index)
+    print(len(rows), rows[index].title, rows[1].views)
+    print(previous[index].title, kept.title)
+}
+
+var pair: [Row; 2] = [entry(1), entry(2)]
+pair[0] = pair[1]
+print(pair[0].title, pair[1].views)
+checkRows(0)

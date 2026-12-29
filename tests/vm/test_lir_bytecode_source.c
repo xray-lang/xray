@@ -16,6 +16,7 @@
 #include "lir/xlir_sccp.h"
 #include "vm/register/xrbc_lir.h"
 #include "vm/register/xrbc_code_owner.h"
+#include "vm/register/xrbc_value_code.h"
 #include "f64_family_vectors.h"
 #include "xray_native_string_value.h"
 #include "vm/register/xrbc_internal.h"
@@ -2466,9 +2467,13 @@ static void constant_string_branch(const char *directory) {
 }
 
 #include "f64_text_source_cases.h"
+#include "fixed_record_source_cases.h"
+#include "fixed_window_source_cases.h"
 #include "isolated_scalar_task_cases.h"
 int main(int argc, char **argv) {
     if (vm_death_child(argc, argv)) {
+        VM_REPLAY(fixed_record_items());
+        VM_REPLAY(fixed_window_rows());
         VM_REPLAY(numbered_values());
         VM_REPLAY(held_drop_description());
         if (!strcmp(vm_death_name, "scalar_lease_rollback")) { scalar_execution_lifetime(); return 2; }
@@ -2529,6 +2534,11 @@ int main(int argc, char **argv) {
     numbered_values();
     kept_map_reads();
     local_array_updates();
+    fixed_record_items();
+    fixed_record_bindings();
+    fixed_window_rows();
+    fixed_window_state();
+    fixed_window_integers();
     inline_array_push_generic();
     numerical_oracles();
     actual_entry_and_refusal();

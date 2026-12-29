@@ -1,0 +1,11 @@
+struct Row { id: i64; title: string; views: i64 }
+fn tail(s: Slice<Row>) -> Slice<Row> { return s[1:] }
+fn forward(s: Slice<Row>) -> Slice<Row> { return tail(s) }
+fn replace(rows: ref [Row; 2]) { rows[1] = rows[0] }
+fn probe() {
+    var rows: [Row; 2] = [Row{id:1,title:"first",views:3}, Row{id:2,title:"last",views:5}]
+    const retained = forward(rows[:])
+    replace(ref rows)
+    print(retained[0].title)
+}
+probe()

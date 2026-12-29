@@ -26,9 +26,14 @@ static bool lower_slice_call(LowerFunction *f, uint32_t block, XrLirSliceOperati
             return lower_unsupported(c, "readonly String byte view of a nonlocal binding");
     }
     /* Retain the State place on the borrow so WRITE facts can still name it. */
-    XrLirStatus status = count == 1 && binding == XR_LIR_STATE_REF ?
-        xr_lir_slice_state_string(c->module, &id) :
-        xr_lir_slice_operation(c->module, role, element, binding, &id);
+    XrLirStatus status;
+    if (binding == XR_LIR_STATE_REF && count == 1)
+        status = xr_lir_slice_state_string(c->module, &id);
+    else if (binding == XR_LIR_STATE_REF && count == 3 && role == XR_LIR_SLICE_OP_NEW &&
+        lower_fixed_loan(c, f->source, &f->source->instructions[c->instruction]) != XR_XIR_NEVER)
+        status = xr_lir_slice_fixed_state(c->module, element, &id);
+    else
+        status = xr_lir_slice_operation(c->module, role, element, binding, &id);
     if (!lower_build(c, status)) return false;
     const XrLirIntrinsic *entry = xr_lir_internal_slice_intrinsic(c->module, id);
     if (!entry) return lower_unsupported(c, "Slice role lost its receiving signature");

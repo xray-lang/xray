@@ -1,0 +1,2 @@
+--> 2:8
+explicit struct alignment is below the alignment its fields require

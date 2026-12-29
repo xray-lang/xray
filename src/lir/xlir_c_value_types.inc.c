@@ -86,7 +86,7 @@ static const char *c_value_scalar_type(XrtValueKind kind) {
     case XRT_VALUE_F64: return "double";
     case XRT_VALUE_FUNCTION: return "XrtFunction";
     case XRT_VALUE_SLICE_I64: case XRT_VALUE_SLICE_U8: case XRT_VALUE_SLICE_U32:
-    case XRT_VALUE_SLICE_U64: return "XrtReadonlyWindow";
+    case XRT_VALUE_SLICE_U64: case XRT_VALUE_SLICE_RECORD: return "XrtReadonlyWindow";
     case XRT_VALUE_MUTABLE_WINDOW_U8: case XRT_VALUE_MUTABLE_WINDOW_U32:
     case XRT_VALUE_MUTABLE_WINDOW_U64: case XRT_VALUE_MUTABLE_WINDOW_I64: return "XrtMutableWindow";
     case XRT_VALUE_ERASED_ERROR: case XRT_VALUE_ITERATOR:

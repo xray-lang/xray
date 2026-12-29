@@ -232,16 +232,15 @@ static bool source_struct_alignment(SourceContext *ctx,SourceNode *node,uint32_t
     return true;
 }
 static bool source_closed_nominal_fields(SourceContext *, SourceNode *, XrXirType);
-/* Layout follows inline fields through records and optionals. Closing one
- * generic field can intern more types, so keep indices across substitutions. */
+/* Follow every part of an inline value. Closing one generic field can
+ * intern more types, so keep indices across substitutions. */
 typedef struct SourceLayoutQueue {
     uint32_t *links;
     uint32_t capacity, head;
 } SourceLayoutQueue;
 static bool source_layout_enqueue(SourceContext *ctx, SourceLayoutQueue *queue, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, type);
-    if (!node || (node->kind != XR_XIR_TYPE_NULLABLE &&
-        (node->kind != XR_XIR_TYPE_NOMINAL || xr_xir_type_is_class(&ctx->types,type)))) return true;
+    if (!node || !xr_xir_inline_value_node(node) || xr_xir_type_is_class(&ctx->types, type)) return true;
     uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
     if (index >= queue->capacity) {
         uint32_t capacity = ctx->type_capacity;
@@ -292,16 +291,15 @@ static bool source_check_record_alignments(SourceContext *ctx) {
         queue.head = queue.links[i];
         XrXirType type = (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + i);
         const XrXirTypeNode *node = &ctx->types.nodes[i];
-        if (node->kind == XR_XIR_TYPE_NULLABLE) {
-            if (!source_layout_enqueue(ctx, &queue, node->element)) return false;
-            continue;
+        if (node->kind == XR_XIR_TYPE_NOMINAL) {
+            uint32_t d = node->nominal.declaration;
+            if (node->nominal.field_count != ctx->nominals.declarations[d].field_count &&
+                !source_closed_nominal_fields(ctx, ctx->nominal_sources[d]->node, type)) return false;
+            node = &ctx->types.nodes[i];
         }
-        uint32_t d = node->nominal.declaration;
-        if (node->nominal.field_count != ctx->nominals.declarations[d].field_count &&
-            !source_closed_nominal_fields(ctx, ctx->nominal_sources[d]->node, type)) return false;
-        XrXirNominalType nominal = ctx->types.nodes[i].nominal;
-        for (uint32_t f = 0; f < nominal.field_count; ++f)
-            if (!source_layout_enqueue(ctx, &queue, nominal.fields[f])) return false;
+        uint32_t count = xr_xir_inline_component_count(node);
+        for (uint32_t f = 0; f < count; ++f)
+            if (!source_layout_enqueue(ctx, &queue, xr_xir_inline_component(node, f))) return false;
     }
     source_retire_array(ctx, queue.links);
     uint32_t declaration;

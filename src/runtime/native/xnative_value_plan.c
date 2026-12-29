@@ -39,6 +39,7 @@
 
 struct XrtValuePlan {
     _Atomic(int32_t) references;
+    bool fixed_window;
     /* Established once by the native environment factory. The plan owns the
      * code lease and outlives every Env that can receive this entry. */
     _Atomic(const void *) native_entry;
@@ -485,6 +486,19 @@ static bool fixed_int_valid(const XrtValuePlanSpec *spec) {
         element.size && element.size <= 8 &&
         spec->size == spec->count * element.size && spec->alignment == element.alignment;
 }
+/* Check the whole tuple once when sealing the plan. A subrange can then
+ * borrow any number of rows without inspecting the other fields again. */
+static bool fixed_records_valid(const XrtValuePlanSpec *spec) {
+    if (!spec->field_count || spec->field_count > 65535) return false;
+    const XrtValuePlan *element = spec->fields[0].type;
+    if (!element || element->class_payload_only || element->view.kind != XRT_VALUE_RECORD ||
+        !element->view.size || element->view.size > SIZE_MAX / spec->field_count ||
+        spec->size != spec->field_count * element->view.size || spec->alignment != element->view.alignment)
+        return false;
+    for (size_t i = 0; i < spec->field_count; ++i)
+        if (spec->fields[i].type != element || spec->fields[i].offset != i * element->view.size) return false;
+    return true;
+}
 static bool net_wrapper_storage_valid(const XrtValuePlanSpec *spec) {
     if (spec->kind != XRT_VALUE_CLASS || spec->class_parent || spec->class_storage || !spec->element) return false;
     const XrtValuePlanSpec *row = &spec->element->view;
@@ -550,7 +564,7 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
         (spec->kind != XRT_VALUE_SUM && (spec->sum.variants || spec->sum.variant_count ||
             spec->sum.tag_offset || spec->sum.tag_size || spec->sum.payload_offset)) ||
         (spec->kind != XRT_VALUE_CELL && spec->kind != XRT_VALUE_ARRAY_INLINE &&
-            spec->kind != XRT_VALUE_CLASS && spec->kind != XRT_VALUE_FIXED_INT &&
+            spec->kind != XRT_VALUE_CLASS && spec->kind != XRT_VALUE_FIXED_INT && spec->kind != XRT_VALUE_SLICE_RECORD &&
             spec->kind != XRT_VALUE_FUNCTION && spec->kind != XRT_VALUE_SENDER &&
             spec->kind != XRT_VALUE_RECEIVER && spec->kind != XRT_VALUE_TASK && spec->kind != XRT_VALUE_ITERATOR &&
             !xrt_value_kind_is_hash(spec->kind) && spec->element) ||
@@ -588,6 +602,8 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
         (!(spec->entry.signature->view.signature.flags & XRT_VALUE_C_ABI) || !spec->capture_count) &&
         layout_slots(spec, spec->captures, spec->capture_count, false);
     if (spec->owned_count) return false;
+    if (spec->kind == XRT_VALUE_SLICE_RECORD && (!spec->element || spec->element->class_payload_only ||
+        !spec->element->view.size || spec->element->view.kind != XRT_VALUE_RECORD)) return false;
     if (xrt_value_kind_is_window(spec->kind))
         return spec->size == sizeof(XrtReadonlyArraySlice) && spec->alignment == alignof(XrtReadonlyArraySlice);
     if (spec->kind == XRT_VALUE_FIXED_INT) return fixed_int_valid(spec);
@@ -664,6 +680,7 @@ static XrtManagedStatus plan_allocate(XrtBillingOwner *billing, const XrtValuePl
     }
     XrtValuePlan *plan = memory;
     atomic_init(&plan->references, -1);
+    plan->fixed_window = false;
     atomic_init(&plan->native_entry, NULL);
     plan->checked_leaf_owners = false;
     plan->collection_union = false;
@@ -706,6 +723,8 @@ static XrtManagedStatus plan_allocate(XrtBillingOwner *billing, const XrtValuePl
 
 static void plan_facts(XrtValuePlan *plan) {
     const XrtValuePlanSpec *spec = &plan->view;
+    plan->fixed_window = (spec->kind == XRT_VALUE_FIXED_INT && fixed_int_valid(spec)) ||
+        (spec->kind == XRT_VALUE_TUPLE && fixed_records_valid(spec));
     plan->checked_leaf_owners = plan_has_checked_leaf_owners(spec);
     plan->collection_union = xrt_value_plan_collection_union(spec);
     plan->holds_storage = plan_storage(spec);
@@ -850,6 +869,16 @@ XR_FUNCDEF bool xrt_value_plan_matches_native_entry(const XrtValuePlan *plan, co
 }
 
 XR_FUNCDEF bool xrt_value_plan_holds_storage(const XrtValuePlan *plan) { return plan->holds_storage; }
+XR_FUNCDEF const XrtValuePlan *xrt_value_plan_fixed_element(const XrtValuePlan *plan, size_t *count) {
+    if (!plan || !plan->fixed_window) return NULL;
+    const XrtValuePlanSpec *spec = &plan->view;
+    if (spec->kind == XRT_VALUE_FIXED_INT) {
+        *count = spec->count;
+        return spec->element;
+    }
+    *count = spec->field_count;
+    return spec->fields[0].type;
+}
 XR_FUNCDEF XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *plan, XrtValuePlanSpec *view) {
     XRT_PROVEN(plan && view, "a plan view names its plan and output");
     *view = plan->view;

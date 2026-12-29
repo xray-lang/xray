@@ -245,6 +245,11 @@ static bool lower_hash_finish(Lower *c, XrXirType type, const XrXirTypeNode *nod
     c->arrays |= value == XR_LIR_ARRAY;
     return lower_build(c, xr_lir_map_type(c->module, key, value, element, output));
 }
+/* A fixed array with a constructed element waits for that record in the
+ * same bounded walk as a field that names the record directly. */
+static bool lower_fixed_records(const XrXirTypeNode *node) {
+    return node->kind == XR_XIR_TYPE_FIXED_ARRAY && (uint32_t)node->element >= XR_XIR_CONSTRUCTED_TYPE_BASE;
+}
 static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
     const uint32_t count_types = c->source->types->count;
     uint32_t capacity = 2 * count_types;
@@ -282,7 +287,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
         bool task = node && node->kind == XR_XIR_TYPE_TASK;
         bool iterator = node && node->kind == XR_XIR_TYPE_ITERATOR;
         /* A row with one payload of its own. */
-        bool holder = node && (node->kind == XR_XIR_TYPE_NULLABLE || channel || task || iterator);
+        bool holder = node && (node->kind == XR_XIR_TYPE_NULLABLE || lower_fixed_records(node) || channel || task || iterator);
         if (!node || (!record && !enumeration && !callable && !tuple && !hash && !holder)) {
             good = lower_unsupported(c, "Nullable payload has no inline POD layout"); break;
         }
@@ -369,7 +374,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             if (!good || received) continue;
             if (child->kind == XR_XIR_TYPE_NULLABLE || child->kind == XR_XIR_TYPE_NOMINAL ||
                 child->kind == XR_XIR_TYPE_CALLABLE || child->kind == XR_XIR_TYPE_TUPLE ||
-                child->kind == XR_XIR_TYPE_TASK || child->kind == XR_XIR_TYPE_ITERATOR ||
+                child->kind == XR_XIR_TYPE_TASK || child->kind == XR_XIR_TYPE_ITERATOR || lower_fixed_records(child) ||
                 xr_xir_type_kind_is_channel_endpoint(child->kind) || lower_hash_type(c, dependency)) {
                 if (depth == capacity) { good = lower_unsupported(c, "cyclic canonical record dependency"); break; }
                 frames[depth++] = (LowerRecordFrame){dependency, 0};
@@ -385,6 +390,9 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
         else if (task) good = lower_task_finish(c, frame->type, node);
         else if (iterator) good = lower_iterator_finish(c, frame->type, node);
         else if (hash) good = lower_hash_finish(c, frame->type, node);
+        else if (lower_fixed_records(node))
+            good = lower_build(c, xr_lir_fixed_array_type(c->module, lower_type(c, node->element), node->parameter_count,
+                &c->constructed_types[(uint32_t)frame->type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
         else {
             XrXirType inline_element = lower_inline_array_source_element(c, node->element);
             if (inline_element) {

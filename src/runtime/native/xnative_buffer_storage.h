@@ -33,6 +33,32 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_length(const XrtManagedHeader *, int
  * Slice bytes use an owning loan. */
 XR_FUNC XrtManagedStatus xrt_buffer_storage_bytes(const XrtManagedHeader *, const uint8_t **, size_t *);
 
+/* One metered loan descriptor serves both producers. Only a Buffer loan
+ * owns storage and an access claim. A fixed loan owns the element plan and
+ * borrows stable bytes. Fixed arrays have at most UINT16_MAX elements. */
+typedef struct XrtBufferLoan {
+    XrtManagedHeader *storage;
+    size_t start, count;
+    uint64_t generation;
+} XrtBufferLoan;
+typedef struct XrtFixedLoan {
+    XrtValuePlan *element;
+    const unsigned char *data;
+    size_t stride;
+    XrtValueKind kind;
+    uint16_t start, count;
+} XrtFixedLoan;
+typedef struct XrtWindowLoan {
+    XrtManagedHeader header;
+    union { XrtBufferLoan buffer; XrtFixedLoan fixed; } source;
+    enum { XRT_LOAN_EMPTY, XRT_LOAN_BUFFER_READ, XRT_LOAN_BUFFER_WRITE, XRT_LOAN_FIXED } kind;
+} XrtWindowLoan;
+_Static_assert(sizeof(XrtFixedLoan) <= sizeof(XrtBufferLoan), "a fixed loan fits the Buffer loan payload");
+static inline const XrtWindowLoan *xrt_window_loan(const XrtManagedHeader *owner) {
+    return xrt_managed_owner_kind(owner, XRT_OWNER_KIND_WINDOW_LOAN) ? (const XrtWindowLoan *)owner : NULL;
+}
+XR_FUNC XrtManagedStatus xrt_window_loan_prepare(XrtBillingOwner *, XrtManagedPending *);
+
 XR_FUNC XrtManagedStatus xrt_buffer_storage_mutable_window(const XrtInlineValueHome *,
     const XrtManagedHeader *owner, const XrtManagedHeader *pointer, int64_t count);
 XR_FUNC XrtManagedStatus xrt_buffer_loan_span(const XrtMutableWindow *, unsigned char **);

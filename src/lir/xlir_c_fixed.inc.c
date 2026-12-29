@@ -4,12 +4,12 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_c_fixed.inc.c - Exact byte aggregates with ordinary C value transport
+ * xlir_c_fixed.inc.c - Exact fixed aggregates with ordinary C value transport
  *
  * KEY CONCEPT:
  *   Each physical type has one struct definition. Calls, returns and selected
- *   edges copy that value. State storage has byte alignment and is read with
- *   memcpy, while extraction checks bounds before indexing the actual value.
+ *   edges copy that value. Reads and writes check bounds before computing
+ *   any offset, and owned records use the same copy rules as record fields.
  */
 static const char *c_type(const LirC *c, XrLirType type) {
     if (type < XR_LIR_TYPE_COUNT) return c_builtin_type(type);
@@ -54,6 +54,34 @@ static void c_constructed_types(LirC *c) {
     c_values_emit_types(c);
 }
 
+/* The sealed plan gives an array of rows one field per element. Address
+ * the bytes of the whole object, never index across distinct C members. */
+static void c_fixed_record_element(LirC *c, const XrLirInstructionView *v,
+    XrLirType element, bool lent, uint32_t source) {
+    if (v->op == XR_LIR_FIXED_ARRAY_GET) {
+        c_format(c, "    %s input;\n    memcpy(&input, (const unsigned char *)", c_type(c, element));
+        if (!lent) c_text(c, "&");
+        c_value(c, v->operands[0]);
+        c_text(c, " + (size_t)xrl_index * sizeof(input), sizeof(input));\n");
+    } else if (lent) {
+        c_text(c, "    unsigned char *xrl_field = (unsigned char *)");
+        c_value(c, v->operands[0]);
+        c_format(c, " + (size_t)xrl_index * sizeof(%s);\n", c_type(c, element));
+        c_record_store(c, element, v->operands[2], source);
+        return;
+    } else {
+        /* Both inputs are borrowed. The overwritten snapshot field has
+         * no owner to retire until the complete result is published. */
+        c_format(c, "    %s input = ", c_type(c, v->type));
+        c_value(c, v->operands[0]);
+        c_format(c, ";\n    const %s xrl_element = ", c_type(c, element));
+        c_value(c, v->operands[2]);
+        c_text(c, ";\n    memcpy((unsigned char *)&input + (size_t)xrl_index * sizeof(xrl_element), "
+            "&xrl_element, sizeof(xrl_element));\n");
+    }
+    c_record_publish(c, v->result, source);
+}
+
 static void c_fixed_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_FIXED_ARRAY_NEW) {
         c_format(c, "    v%" PRIu32 " = (%s){{", v->result, c_type(c, v->type));
@@ -79,6 +107,11 @@ static void c_fixed_instruction(LirC *c, const XrLirInstructionView *v) {
     c_format(c, "        xrt_fatal_index(%s, UINT32_C(%" PRIu32 "), xrl_index, UINT64_C(%" PRIu32 "));\n",
         c_exec(c), source, fixed->shape.count);
     c_text(c, "    }\n");
+    if (xr_lir_fixed_record_array(c->request->module, type)) {
+        c_fixed_record_element(c, v, fixed->shape.element, lent != 0, source);
+        c_text(c, "    }\n");
+        return;
+    }
     if (lent) {
         const char *element = c_type(c, fixed->shape.element);
         const bool update = v->op == XR_LIR_FIXED_ARRAY_UPDATE;

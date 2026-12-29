@@ -146,7 +146,6 @@ tests/diff/cases/semantics/ownership/in_ref_heap_borrows.xr  # error: a construc
 tests/diff/cases/semantics/ownership/shared_class_copy_go.xr  # error: E0358: the Task argument `c` must be Sendable: class `Config` does not implement Sendable
 tests/diff/cases/semantics/slice/array_expression_view.xr  # error: E0353: only a MutSlice can be written through an index
 tests/diff/cases/semantics/slice/ref_range_place.xr  # error: a ref parameter cannot be a Slice or a MutSlice
-tests/diff/cases/semantics/slice/slice_arg_to_tagged_factory.xr  # error: E0322: a range can be taken only of an Array or a view
 tests/diff/cases/semantics/slice/slice_borrow_return_contracts.xr  # error: this form of interface method is not supported
 tests/diff/cases/semantics/slice/slice_reinterpret_value_struct.xr  # error: E0380: a value of this type has no such member: `reinterpret`
 tests/diff/cases/semantics/slice/slice_single_source_return.xr  # error: E0384: the result is a view, and no parameter is a view or a ref that it can borrow from
