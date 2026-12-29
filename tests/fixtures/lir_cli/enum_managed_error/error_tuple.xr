@@ -1,0 +1,34 @@
+import runtime
+
+enum Fault { Bad { text: string } }
+enum Other { Bad }
+
+fn pair(text: string) -> (Error, i64) {
+    return (Fault.Bad { text: text + "!" }, 7)
+}
+
+fn seen(value: (Error, i64)) -> string {
+    try {
+        throw value[0]
+    } catch (e: Other) {
+        return "other"
+    } catch (e: Fault) {
+        return match (e) { Fault.Bad { text } => text, }
+    } catch (e) {
+        return "unknown"
+    }
+}
+
+fn check() {
+    const p = pair("kept")
+    const second = copy p
+    print(seen(p), p[1])
+    print(seen((Other.Bad, 0)))
+    print(seen(second))
+}
+
+const bytes = runtime.liveBytes()
+const objects = runtime.liveObjects()
+check()
+print(runtime.liveObjects() == objects)
+print(runtime.liveBytes() == bytes)

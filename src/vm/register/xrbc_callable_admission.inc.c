@@ -19,7 +19,8 @@ static bool rbc_callable_home_type(const XrtValueImage *image, uint32_t type) {
 static bool rbc_callable_inline_signature_home_type(const XrtValueImage *image, uint32_t type) {
     while (image && image->types && type && type <= image->type_count) {
         const XrtValueImageType *row = &image->types[type - 1];
-        if (row->kind == XRT_VALUE_TUPLE || row->kind == XRT_VALUE_RECORD || row->kind == XRT_VALUE_SUM ||
+        if (row->kind == XRT_VALUE_ERASED_ERROR || row->kind == XRT_VALUE_TUPLE ||
+            row->kind == XRT_VALUE_RECORD || row->kind == XRT_VALUE_SUM ||
             (row->kind == XRT_VALUE_CLASS && !row->class_storage)) return true;
         if (row->kind != XRT_VALUE_NULLABLE || !row->nullable_element || row->nullable_element >= type)
             return false;
@@ -312,7 +313,8 @@ static uint32_t rbc_environment_capture_type(const XrtValueImage *image, uint32_
 static bool rbc_captured_home_type(const XrtValueImage *image, uint32_t type) {
     if (!image || !image->types || !type || type > image->type_count) return false;
     XrtValueKind kind = image->types[type - 1].kind;
-    return kind == XRT_VALUE_CLASS || kind == XRT_VALUE_RECORD || kind == XRT_VALUE_NULLABLE ||
+    return kind == XRT_VALUE_ERASED_ERROR || kind == XRT_VALUE_CLASS || kind == XRT_VALUE_RECORD ||
+        kind == XRT_VALUE_NULLABLE ||
         kind == XRT_VALUE_TUPLE || kind == XRT_VALUE_SUM || xrt_value_kind_is_array(kind) || xrt_value_kind_is_handle(kind) ||
         xrt_value_kind_is_hash(kind);
 }

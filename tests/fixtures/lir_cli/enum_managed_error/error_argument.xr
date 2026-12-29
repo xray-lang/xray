@@ -1,0 +1,65 @@
+import runtime
+
+enum Fault { Bad { text: string } }
+enum Other { Bad }
+
+fn make(text: string) -> Error {
+    return Fault.Bad { text: text + "!" }
+}
+
+fn choose(first: bool, text: string) -> Error {
+    return first ? Fault.Bad { text: text + "?" } : Other.Bad
+}
+
+fn raise(value: Error) throws(Error) -> i64 {
+    throw value
+}
+
+fn read(value: Error) -> string {
+    try {
+        return string(raise(value))
+    } catch (e: Fault) {
+        return match (e) { Fault.Bad { text } => text, }
+    } catch (e: Other) {
+        return "other"
+    } catch (e) {
+        return "unknown"
+    }
+}
+
+fn local(error: Error) -> string {
+    try {
+        throw error
+    } catch (e: Fault) {
+        return match (e) { Fault.Bad { text } => text, }
+    } catch (e) {
+        return "other"
+    }
+}
+
+fn check(text: string) {
+    const makeValue: fn(string) -> Error = make
+    const inspect: fn(Error) -> string = read
+    const error = makeValue(text)
+    print(inspect(error))
+    print(read(Other.Bad))
+    print(read(error))
+    print(local(choose(true, text)))
+    print(local(choose(false, text)))
+
+    const shared: Error = Fault.Bad { text: text + "." }
+    print(read(shared))
+    try {
+        throw shared
+    } catch (e: Fault) {
+        print(match (e) { Fault.Bad { text } => text, })
+    } catch (e) {
+        print("unknown")
+    }
+}
+
+const bytes = runtime.liveBytes()
+const objects = runtime.liveObjects()
+check("kept")
+print(runtime.liveObjects() == objects)
+print(runtime.liveBytes() == bytes)

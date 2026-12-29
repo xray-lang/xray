@@ -11,12 +11,16 @@
  *   a callable executor, compiler pool or heap allocation for frame closures.
  */
 #include "xray_native_place.h"
+#include "xray_native_task.h"
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_capture_backing.h"
+#include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_values.h"
 #include "slot_support.h"
 #include "proven_rejection.h"
 #include "base/xmalloc.h"
 #include "shared/xnative_declaration.h"
+#include "shared/xr_value_format_core.h"
 #include "os/os_thread.h"
 #include <limits.h>
 #include <stdalign.h>
@@ -719,6 +723,100 @@ static void tagged_json_captures(void) {
     puts("sealed JSON captures select live arms and retire after creator release");
 }
 
+/* The nominal descriptor of m.E.V(a: String) in the error image. */
+static const uint8_t message_error[] = {
+    XR_ERROR_METADATA_VERSION,0,0,0, XR_ERROR_METADATA_IMAGE_IDS,0,0,0, XR_ERROR_METADATA_ENUM,0,0,0,
+    100,0,0,0, sizeof(void *),0,0,0, 2,0,0,0, 0,0,0,0, 1,0,0,0, 0,0,0,0,
+    1,0,0,0,'m', 1,0,0,0,'E', 1,0,0,0,'V', 1,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0,'a', 1,0,0,0
+};
+static void make_message_error(void *context) {
+    Fixture *f = context;
+    const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_STRING,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_SUM,.size=sizeof(void *),.alignment=alignof(void *),.dynamic_owners=1,
+            .field_count=1,.variant_count=1}
+    };
+    const XrtValueImageSlot slot = {.type=1};
+    const XrtValueImageVariant variant = {.field_count=1};
+    const size_t offset = 0;
+    const XrtValueImage image = {.types=types,.type_count=2,.slots=&slot,.slot_count=1,
+        .variants=&variant,.variant_count=1,.owned_offsets=&offset,.owned_count=1};
+    OK(SLOT_INTO(f->frame, 0, xrt_string_backing_create(&f->types, "kept", 4, 0, &slot_out)));
+    XrtManagedHeader *text = borrow(f, 0);
+    slot_keep(f->frame, 1, xrt_native_error_snapshot(&image, message_error, sizeof(message_error),
+        &text, sizeof(text), 1));
+    CHECK(xr_signed_rc_read(&text->references) == 2);
+    OK(xrt_managed_slot_drop(f->frame, 0));
+}
+
+static void captured_error_owners(void) {
+    Fixture f;
+    fixture_init(&f, SIZE_MAX, true);
+    XrtBillingStats initial = xrt_billing_owner_stats(f.billing);
+    XrtValueRoot root = {0};
+    OK(xrt_native_values_prepare_shared_billing(&root, f.billing));
+    const XrtSourceLocation source = {"error.xr", 8, 1, 1, 1, 2};
+    XrtLocationOwner *locations = NULL;
+    CHECK(xrt_locations_create(&source, 1, &locations) == XRT_LOCATION_OK);
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded_owned(locations, &failure, make_message_error, &f, &root) == XRT_EXECUTION_COMPLETED);
+    xrt_locations_release(locations);
+    CHECK(xrt_value_root_empty(&root));
+
+    XrtManagedHeader *saved = borrow(&f, 1);
+    CHECK(saved && xr_signed_rc_read(&saved->references) == 1);
+    XrtManagedHeader *pair[] = {saved, saved};
+    const size_t offsets[] = {0, sizeof(saved)};
+    XrtValuePlan *error = plan_new(&f, (XrtValuePlanSpec){.kind=XRT_VALUE_ERASED_ERROR,
+        .size=sizeof(saved),.alignment=alignof(XrtManagedHeader *),.owned_offsets=offsets,.owned_count=1});
+    XrtValuePlan *signature = signature_plan(&f, error);
+    const XrtValueSlotSpec captures[] = {{.type=error}, {.type=error,.offset=offsets[1]}};
+    XrtValuePlanSpec spec = {.kind=XRT_VALUE_ENVIRONMENT,
+        .size=sizeof(pair),.alignment=alignof(XrtManagedHeader *),.owned_offsets=offsets,.owned_count=2,
+        .captures=captures,.capture_count=2,.entry={1,signature}};
+    CHECK(xrt_value_plan_admits(&spec));
+    XrtValuePlan *plan = plan_new(&f, spec);
+    spec.owned_count = 1;
+    CHECK(!xrt_value_plan_admits(&spec));
+    XrtCaptureType *type = type_new(&f, plan);
+    OK(SLOT_INTO(f.frame, 2, xrt_environment_create(type, pair, &slot_out)));
+    XrtManagedHeader *environment = borrow(&f, 2);
+    CHECK(environment && xr_signed_rc_read(&saved->references) == 3);
+    XrtBillingStats before = xrt_billing_owner_stats(f.billing);
+    xrt_billing_owner_fail_after(f.billing, 0);
+    STATUS(SLOT_INTO(f.frame, 2, xrt_environment_create(type, pair, &slot_out)), XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(f.billing, SIZE_MAX);
+    CHECK(!slot_out && borrow(&f, 2) == environment && xr_signed_rc_read(&saved->references) == 3);
+    same_bill(&f, before);
+
+    /* Failure on the second alias must undo the first retain. */
+    atomic_store(&saved->references, INT32_MAX - 1);
+    STATUS(SLOT_INTO(f.frame, 2, xrt_environment_create(type, pair, &slot_out)), XRT_MANAGED_REFCOUNT);
+    CHECK(!slot_out && borrow(&f, 2) == environment && xr_signed_rc_read(&saved->references) == INT32_MAX - 1);
+    atomic_store(&saved->references, 3);
+    same_bill(&f, before);
+
+    xrt_capture_type_drop(&type);
+    xrt_value_plan_drop(plan);
+    xrt_value_plan_drop(signature);
+    xrt_value_plan_drop(error);
+    OK(xrt_managed_slot_drop(f.frame, 1));
+    XrtEnvironmentBorrow view = {0};
+    OK(xrt_environment_borrow_owned(environment, &view));
+    XrtManagedHeader *const *stored = view.payload;
+    CHECK(stored[0] == saved && stored[1] == saved && xr_signed_rc_read(&saved->references) == 2);
+    const void *payload = xrt_native_error_payload(stored[0], message_error, sizeof(message_error), 0, 0);
+    CHECK(payload);
+    const XrtStringBacking *text = NULL;
+    memcpy(&text, payload, sizeof(text));
+    CHECK(text && text->length == 4 && !memcmp(text->bytes, "kept", 4));
+    CHECK(xr_signed_rc_read(&text->managed.references) == 1);
+    OK(xrt_managed_slot_drop(f.frame, 2));
+    same_bill(&f, initial);
+    fixture_done(&f);
+    puts("aliased Error captures retain their payload and roll back failed environment construction");
+}
+
 int main(int argc, char **argv) {
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (argc == 2 && rejection_probe(argv[1])) {
@@ -731,5 +829,6 @@ int main(int argc, char **argv) {
     overlapping_cell_reads();
     identity_cells(); cross_root_cell_guard(); creator_retirement(); owned_environment_context(); failures_and_pending(); actual_payload_quota(); empty_and_deep_environments();
     tagged_json_captures();
+    captured_error_owners();
     puts("escaping environment and necessary Cell kernel passed"); return 0;
 }

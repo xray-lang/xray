@@ -74,6 +74,40 @@ static void debug_snapshot_variant(const XrXirSourceRequest *request,unsigned mo
     xr_xir_compile_source_snapshot_free(copy);
     text_physical_zero();
 }
+/* Error is built in. A rethrow needs no nominal table, but its operand
+ * still needs a proof even when the module has only primitive types. */
+static void debug_snapshot_rethrow(const XrXirSourceRequest *request) {
+    const char source[] = "fn relay(input:Error) throws(Error)->i64{throw input}\n";
+    XrXirSourceResult result = {0};
+    CHECK(text_check(request, NULL, source, sizeof(source) - 1, text_limits(), &result) == XR_XIR_OK);
+    const XrXirCompileContext *context = xr_xir_compile_artifact_context(result.checked);
+    const XrXirSourceDebugView *debug = xr_xir_compile_source_snapshot_debug(result.snapshot);
+    const XrXirModule *module = xr_xir_compile_artifact_module(result.checked);
+    XrXirFunction functions[8];
+    CHECK(module && !module->types && module->function_count <= sizeof(functions) / sizeof(*functions));
+    CHECK(debug && debug->function_count == module->function_count);
+    uint32_t f = 0;
+    while (f < debug->function_count && !debug->functions[f].throw_count) ++f;
+    CHECK(f < debug->function_count && debug->functions[f].throw_count == 1);
+    CHECK(module->functions[f].parameter_count == 1 && debug->functions[f].throw_sites[0].operand == 0);
+    XrXirSourceSnapshot *copy = NULL;
+    const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(result.snapshot);
+    CHECK(xr_xir_compile_source_snapshot_copy_v2(context, view, result.checked->construction, &copy) == XR_XIR_OK);
+    XrXirModule invalid = *module;
+    memcpy(functions, module->functions, module->function_count * sizeof(*functions));
+    invalid.functions = functions;
+    const XrXirType wrong = XR_XIR_I64;
+    functions[f].parameters = &wrong;
+    CHECK(xr_xir_compile_source_snapshot_debug_copy(copy, debug, &invalid) == XR_XIR_BAD_STRUCTURE);
+    CHECK(!xr_xir_compile_source_snapshot_debug(copy));
+    CHECK(xr_xir_compile_source_snapshot_debug_copy(copy, debug, module) == XR_XIR_OK);
+    xr_xir_compile_source_result_free(&result);
+    const XrXirSourceDebugView *owned = xr_xir_compile_source_snapshot_debug(copy);
+    CHECK(owned && owned->functions[f].throw_count == 1 && owned->functions[f].throw_sites[0].operand == 0);
+    xr_xir_compile_source_snapshot_free(copy);
+    text_physical_zero();
+}
 static void debug_snapshot_cases(const XrXirSourceRequest *request) {
+    debug_snapshot_rethrow(request);
     for (unsigned mode=0;mode<3;++mode) debug_snapshot_variant(request,mode);
 }

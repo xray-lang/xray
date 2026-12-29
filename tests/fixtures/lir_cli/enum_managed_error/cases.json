@@ -1,4 +1,43 @@
 {
+ "error_argument": {
+  "exit": 0,
+  "stdout": "kept!\nother\nkept!\nkept?\nother\nkept.\nkept.\ntrue\ntrue\n",
+  "stderr": ""
+ },
+ "error_assertion": {
+  "exit": 1,
+  "stdout": "before!\n",
+  "stderr": "[Uncaught Panic] E0446: try! failed: Timeout.Timeout\n"
+ },
+ "error_cleanup_arm": {
+  "exit": 0,
+  "stdout": "active\nclosed\n",
+  "stderr": ""
+ },
+ "error_capture": {
+  "exit": 0,
+  "stdout": "captured!\ncaptured!\ncaptured!\ntrue\ntrue\n",
+  "stderr": ""
+ },
+ "error_join": {
+  "exit": 0,
+  "stdout": "joined!\njoined!\nother\nother\nsingle?\nother\ntrue\ntrue\n",
+  "stderr": ""
+ },
+ "error_sendable": {
+  "source_error": ":5:11: error: E0358: sendable function captures must be immutable and Sendable"
+ },
+ "error_tuple": {
+  "exit": 0,
+  "stdout": "kept! 7\nother\nkept!\ntrue\ntrue\n",
+  "stderr": ""
+ },
+ "error_tuple_task": {
+  "source_error": ":7:11: error: E0358: the Task argument `pair` must be Sendable: `Error` is not Sendable"
+ },
+ "error_task": {
+  "source_error": ":7:11: error: E0358: a value the Task captures must be Sendable: `Error` is not Sendable"
+ },
  "catch_and_assert": {
   "exit": 1,
   "stdout": "3\n-1\nunexpected x@3\nempty\nok:2\n5\n",

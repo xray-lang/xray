@@ -89,7 +89,7 @@ static bool rbc_lir_value_string_slot(RbcLirCompiler *c, uint64_t slot) {
 }
 static bool rbc_lir_value_needed(RbcLirCompiler *c) {
     /* A generator body parks its frame at each yield through a value word. */
-    if (c->view.error || c->view.generator) return true;
+    if (c->view.error || c->view.generator || xr_lir_failure_snapshot(c->view.result)) return true;
     XrLirClosureTarget target={0};
     if (xr_lir_closure_target_view(c->input,c->function,&target)==XR_LIR_OK && target.callable) return true;
     /* A failure snapshot needs a typed home whether caught here or passed

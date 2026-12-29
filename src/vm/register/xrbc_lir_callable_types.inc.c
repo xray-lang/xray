@@ -17,7 +17,7 @@ static bool rbc_lir_inline_signature_home_type(const XrLirModule *input, XrLirTy
         if (type == XR_LIR_STRING || xr_lir_hash_type(input, type) || xr_lir_runtime_handle(input, type) ||
             rbc_lir_callable_type(input, type) || xr_lir_class_payload(input, type, NULL)) return true;
     }
-    return false;
+    return xr_lir_failure_snapshot(type);
 }
 
 static bool rbc_lir_callable_value(const XrLirModule *input, const XrRbcProgram *program,

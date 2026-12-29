@@ -1,0 +1,28 @@
+import time
+
+enum Fault { Note { text: string } }
+
+fn longWait() -> i64 {
+    time.sleep(86400000)
+    return 0
+}
+
+fn relay(error: Error) throws(Error) {
+    throw error
+}
+
+fn report(input: string) {
+    const held: Error = Fault.Note { text: input + "!" }
+    try {
+        relay(held)
+    } catch (e: Fault) {
+        print(match (e) { Fault.Note { text } => text, })
+    } catch (e) {
+        print("unexpected")
+    }
+    defer { print("released") }
+    print(try! Task.timeout(go longWait(), 0))
+    try! relay(held)
+}
+
+report("before")

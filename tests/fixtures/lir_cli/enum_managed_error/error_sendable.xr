@@ -1,0 +1,9 @@
+enum Fault { Bad }
+
+fn check() {
+    const error: Error = Fault.Bad
+    const get: sendable fn() -> Error = () => error
+    get()
+}
+
+check()

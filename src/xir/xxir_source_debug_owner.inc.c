@@ -14,7 +14,9 @@ static XrXirStatus source_debug_throw_validate(SourceQueryCopy *copy,
     if (function->throw_count>function->instruction_count || (!!function->throw_count!=!!function->throw_sites) ||
         (function->throw_count && !function->points)) return XR_XIR_BAD_STRUCTURE;
     const XrXirFunction *body=&module->functions[f];
-    if (function->throw_count && (!body->instructions || !module->types ||
+    /* A built-in Error parameter can be rethrown in a module with no
+     * constructed types. Prove each operand in its own function below. */
+    if (function->throw_count && (!body->instructions ||
         (body->parameter_count && !body->parameters))) return XR_XIR_BAD_STRUCTURE;
     for (uint32_t t=0;t<function->throw_count;++t) {
         if (!((copy)->status == XR_XIR_OK)) return copy->status;

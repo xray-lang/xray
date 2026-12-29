@@ -74,10 +74,11 @@ static XrXirStatus interface_set(ModuleInterface *context, XrSHA256Context *hash
     return XR_XIR_OK;
 }
 
-/* String has one stable built-in identity regardless of the backing storage
- * or literal pool. Passing modes, loans and state access are checked separately. */
+/* The payload of an erased Error and the backing storage of a string
+ * are private to the implementation. Each has one built-in type. */
 static bool interface_builtin(XrXirType type) {
-    return type == XR_XIR_STRING || type == XR_XIR_BOOL || type == XR_XIR_RUNE || xr_xir_type_is_number(type);
+    return type == XR_XIR_ERROR || type == XR_XIR_STRING || type == XR_XIR_BOOL || type == XR_XIR_RUNE ||
+        xr_xir_type_is_number(type);
 }
 
 /* Checked signatures already normalize omitted clauses and error unions.

@@ -27,10 +27,17 @@ static bool lower_is_error_union(const Lower *c,XrXirType type) {
 }
 
 static XrXirType lower_catch_type(const Lower *c, const XrXirFunction *f, uint32_t value) {
+    const XrXirInstruction *made = lower_place_definition(f, value);
+    if (!made) return XR_XIR_UNIT;
     const LowerCatchPlan *plan = lower_catch_plan(c, f);
-    if (!plan || value < f->parameter_count || value - f->parameter_count >= f->instruction_count)
-        return XR_XIR_UNIT;
-    return plan->types[value - f->parameter_count];
+    XrXirType exact = plan ? plan->types[value - f->parameter_count] : XR_XIR_UNIT;
+    if (exact || made->op != XR_XIR_ERROR_ERASE) return exact;
+    /* An assertion can report the concrete payload directly. If only
+     * releases precede the terminal panic, no other use can observe Error. */
+    const XrXirInstruction *next = made + 1, *end = f->instructions + f->instruction_count;
+    while (next < end && next->op == XR_XIR_RELEASE) ++next;
+    return next < end && next->op == XR_XIR_PANIC_ERROR && next->args[0] == value ?
+        xr_xir_operand_type(f, made->args[0]) : XR_XIR_UNIT;
 }
 
 static XrXirType lower_error_operand(const Lower *c, const XrXirFunction *f, uint32_t value) {
@@ -40,9 +47,8 @@ static XrXirType lower_error_operand(const Lower *c, const XrXirFunction *f, uin
     if (caught || value < f->parameter_count || value - f->parameter_count >= f->instruction_count)
         return caught ? caught : type;
     const XrXirInstruction *op = &f->instructions[value - f->parameter_count];
-    /* An erasure keeps its operand's own value, and a landing receives the
-     * exact error of the call before it. */
-    if (op->op == XR_XIR_ERROR_ERASE) return xr_xir_operand_type(f, op->args[0]);
+    /* A catch join records its exact inputs above. An ordinary Error value
+     * owns a snapshot, even when its source enum has no managed fields. */
     if (op->op == XR_XIR_INVOKE_ERROR && op->immediate >= 0 && (uint64_t)op->immediate < f->instruction_count)
         caught = lower_origin_error(c, f, &f->instructions[op->immediate]);
     else caught = lower_task_result_error(c, f, op);
@@ -81,7 +87,41 @@ static uint32_t lower_invoke_failure_predecessor(const Lower *c, const XrXirFunc
     return optional || !plan ? optional : plan->predecessors[block];
 }
 
-static bool lower_catch_reachable(Lower *c,const XrXirFunction *f,uint8_t *active) {
+/* Only an erasure and a join can choose between a concrete payload and a
+ * snapshot. A single ordinary use requires the snapshot on every path. */
+static void lower_catch_snapshot(const XrXirFunction *f, LowerCatchPlan *plan, uint32_t value) {
+    if (value < f->parameter_count) return;
+    uint32_t i = value - f->parameter_count;
+    if (i >= f->instruction_count || f->instructions[i].type != XR_XIR_ERROR) return;
+    XrXirOp producer = f->instructions[i].op;
+    if (producer == XR_XIR_PHI || producer == XR_XIR_ERROR_ERASE) plan->types[i] = XR_XIR_ERROR;
+}
+
+static void lower_catch_value_uses(const Lower *c, const XrXirFunction *f, LowerCatchPlan *plan,
+    const uint8_t *active, uint32_t use) {
+    const XrXirInstruction *op = &f->instructions[use];
+    if (op->op == XR_XIR_PHI) {
+        if (op->type != XR_XIR_ERROR) return;
+        for (uint32_t a = 0; a < op->args[1]; a += 2) {
+            const uint32_t *pair = &f->operands[op->args[0] + a];
+            if (!active[pair[0]] || pair[1] < f->parameter_count) continue;
+            uint32_t i = pair[1] - f->parameter_count;
+            /* A loop or a value already carried across blocks needs its own
+             * home even before the handler has a chance to narrow it. */
+            if (plan->types[use] == XR_XIR_ERROR || i >= use || i < f->blocks[pair[0]].first)
+                lower_catch_snapshot(f, plan, pair[1]);
+        }
+        return;
+    }
+    /* A cleanup only records the displaced error for a panic report. Like
+     * a throw or a tag test it accepts the handler's exact representation. */
+    if (op->op == XR_XIR_RELEASE || op->op == XR_XIR_ERROR_IS || op->op == XR_XIR_ERROR_NARROW ||
+        op->op == XR_XIR_CLEANUP_ENTER_ERROR || op->op == XR_XIR_THROW || op->op == XR_XIR_PANIC_ERROR) return;
+    uint32_t count = lower_operand_count(c, f, op);
+    for (uint32_t a = 0; a < count; ++a) lower_catch_snapshot(f, plan, lower_operand_at(f, op, a));
+}
+
+static bool lower_catch_reachable(Lower *c,const XrXirFunction *f,LowerCatchPlan *plan,uint8_t *active) {
     static const uint8_t edges[] = {0,
 #define XR_XIR_OP(name, stages, rule, operands, edges, terminal) edges,
 #include "../xir/xxir_ops.def"
@@ -112,6 +152,14 @@ static bool lower_catch_reachable(Lower *c,const XrXirFunction *f,uint8_t *activ
             queue[write++]=unwind-1;
         }
     }
+    /* Propagate the required representation through chains of joins before
+     * the forward pass resolves exact catch inputs. */
+    for (uint32_t b = f->block_count; good && b > 0; --b) {
+        if (!active[b - 1]) continue;
+        const XrXirBlock *block = &f->blocks[b - 1];
+        for (uint32_t n = block->count; n > 0; --n)
+            lower_catch_value_uses(c, f, plan, active, block->first + n - 1);
+    }
     xr_free(queue);
     return good;
 }
@@ -123,20 +171,13 @@ static XrXirType lower_catch_input(const Lower *c,const XrXirFunction *f,uint32_
     const XrXirBlock *pred=&f->blocks[input[0]];
     const XrXirInstruction *jump=&f->instructions[pred->first+pred->count-1];
     if (jump->op!=XR_XIR_JUMP || jump->targets[0]!=block) return XR_XIR_UNIT;
+    if (input[1] < f->parameter_count)
+        return f->parameters[input[1]] == XR_XIR_ERROR ? XR_XIR_ERROR : XR_XIR_UNIT;
     const XrXirInstruction *producer=lower_place_definition(f,input[1]);
     if (!producer || producer->type!=XR_XIR_ERROR) return XR_XIR_UNIT;
-    uint32_t index=(uint32_t)(producer-f->instructions);
-    if (producer->op==XR_XIR_ERROR_ERASE) return xr_xir_operand_type(f,producer->args[0]);
-    if (producer->op==XR_XIR_INVOKE_ERROR && producer->immediate>=0 &&
-        (uint64_t)producer->immediate<f->instruction_count)
-        return lower_origin_error(c,f,&f->instructions[producer->immediate]);
-    if (producer->op == XR_XIR_NULLABLE_UNWRAP &&
-        xr_xir_nullable_element(c->source->types, xr_xir_operand_type(f, producer->args[0])) == XR_XIR_ERROR)
-        return XR_XIR_ERROR;
-    if (producer->op==XR_XIR_PHI && index<f->blocks[block].first)
-        return lower_catch_type(c,f,input[1]);
-    /* A TaskResult.Error projection already recovers its declared E. */
-    return lower_task_result_error(c,f,producer);
+    if (producer->op == XR_XIR_ERROR_ERASE && lower_catch_type(c, f, input[1]) != XR_XIR_ERROR)
+        return xr_xir_operand_type(f, producer->args[0]);
+    return lower_error_operand(c, f, input[1]);
 }
 
 /* The physical union follows the same canonical ordering as a declared error
@@ -287,13 +328,14 @@ static void lower_catch_mark_join(LowerCatchPlan *plan,const XrXirFunction *f,ui
     const uint8_t *active,XrXirType exact) {
     const XrXirInstruction *phi=&f->instructions[first];
     plan->types[first]=exact;
+    if (exact == XR_XIR_ERROR) return;
     for (uint32_t a=0; a<phi->args[1]; a+=2) {
         const uint32_t *input=&f->operands[phi->args[0]+a];
         if (!active[input[0]]) continue;
         const XrXirInstruction *producer=lower_place_definition(f,input[1]);
         if (producer && producer->op==XR_XIR_ERROR_ERASE) {
             uint32_t erased=(uint32_t)(producer-f->instructions);
-            plan->types[erased]=xr_xir_operand_type(f, producer->args[0]);
+            if (!plan->types[erased]) plan->types[erased]=xr_xir_operand_type(f, producer->args[0]);
         }
     }
 }
@@ -440,7 +482,7 @@ static LowerCatchPlan *lower_catch_prepare(Lower *c,const XrXirFunction *f) {
 /* An inferred catch-all can have a guarded concrete binding after payload
  * patterns. Cut any proved-impossible forwarding edge before it can introduce
  * an extra input to an outer error PHI. */
-static bool lower_catch_fold_residual(Lower *c,const XrXirFunction *f,LowerCatchPlan **plan) {
+static bool lower_catch_fold_residual(Lower *c,const XrXirFunction *f,LowerCatchPlan *plan) {
     uint8_t *reachable=NULL;
     bool good=true;
     for (uint32_t b=0;good && b<f->block_count;++b) {
@@ -460,9 +502,7 @@ static bool lower_catch_fold_residual(Lower *c,const XrXirFunction *f,LowerCatch
             if (status!=XR_XIR_OK) break;
         }
         if (!reachable[b] || !reachable[term->targets[0]] || reachable[term->targets[1]]) continue;
-        if (!*plan) *plan=lower_catch_prepare(c,f);
-        if (!*plan) { good=false;break; }
-        (*plan)->branches[b]=(XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT,.targets={term->targets[0]}};
+        plan->branches[b]=(XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT,.targets={term->targets[0]}};
     }
     xr_free(reachable);
     return good;
@@ -480,15 +520,14 @@ static bool lower_catch_errors(Lower *c, const XrXirFunction *f) {
             continue;
         if (!active) {
             active=lower_alloc(c,f->block_count,1);
-            good=active && lower_catch_fold_residual(c,f,&plan) &&
-                lower_catch_reachable(c,f,active);
+            plan=lower_catch_prepare(c,f);
+            good=active && plan && lower_catch_fold_residual(c,f,plan) &&
+                lower_catch_reachable(c,f,plan,active);
             if (!good) break;
         }
-        if (!active[b]) continue;
+        if (!active[b] || plan->types[first] == XR_XIR_ERROR) continue;
         XrXirType exact=lower_catch_join_type(c,f,b,active);
         if (!exact) continue;
-        if (!plan) plan=lower_catch_prepare(c,f);
-        if (!plan) { good=false;break; }
         lower_catch_mark_join(plan,f,first,active,exact);
     }
     xr_free(active);
@@ -556,7 +595,16 @@ static bool lower_catch_value(LowerFunction *f, uint32_t block, const XrXirInstr
     XrLirValue *result) {
     Lower *c = f->owner;
     uint32_t variant = 0;
-    if (op->op != XR_XIR_ERROR_ERASE && lower_catch_type(c, f->source, op->args[0]) == XR_XIR_ERROR) {
+    if (op->op == XR_XIR_ERROR_ERASE) {
+        uint32_t index = (uint32_t)(op - f->source->instructions);
+        XrXirType exact = lower_catch_type(c, f->source, f->source->parameter_count + index);
+        if (exact && exact != XR_XIR_ERROR)
+            return lower_error_renamed(f, block, index, result);
+        /* The snapshot copies its payload. Checked releases the original. */
+        return lower_value(f, op->args[0], result) &&
+            lower_error_carried(c, f->blocks[block], XR_LIR_ERASED_ERROR, false, result);
+    }
+    if (lower_catch_type(c, f->source, op->args[0]) == XR_XIR_ERROR) {
         bool test = op->op == XR_XIR_ERROR_IS;
         XrLirType target = lower_type(c, test ? (XrXirType)op->immediate : op->type);
         XrLirLiteral metadata = {0};
@@ -568,7 +616,7 @@ static bool lower_catch_value(LowerFunction *f, uint32_t block, const XrXirInstr
             .operands=&input, .operand_count=1, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &read, result));
     }
-    bool member = op->op != XR_XIR_ERROR_ERASE && lower_error_union_member(c, lower_catch_type(c, f->source, op->args[0]),
+    bool member = lower_error_union_member(c, lower_catch_type(c, f->source, op->args[0]),
         op->op == XR_XIR_ERROR_IS ? (XrXirType)op->immediate : op->type, &variant);
     if (op->op == XR_XIR_ERROR_NARROW && member) return lower_catch_member(f, block, op->args[0], op->type, variant, result);
     if (op->op != XR_XIR_ERROR_IS)

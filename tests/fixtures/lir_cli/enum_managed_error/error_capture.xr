@@ -1,0 +1,48 @@
+import runtime
+
+enum Fault { Bad { text: string } }
+enum Other { Bad }
+
+fn save(error: Error) -> fn() -> Error {
+    return () => error
+}
+
+fn relay(error: Error, fail: bool) throws(Error) -> Error {
+    Task.yieldNow()
+    if (fail) { throw error }
+    return error
+}
+
+fn inspect(input: Error) -> string {
+    var value: Error = input
+    try {
+        throw value
+    } catch (e: Other) {
+        return "wrong type"
+    } catch (e: Fault) {
+        return match (e) { Fault.Bad { text } => text, }
+    } catch (e) {
+        return "unknown"
+    }
+}
+
+fn check(text: string) {
+    const value: Error = Fault.Bad { text: text + "!" }
+    const saved = save(value)
+    const optional: fn() -> Error? = () => value
+    const copy = saved
+    try {
+        print(inspect(relay(saved(), false)))
+        print(inspect(relay(copy(), true)))
+    } catch (e) {
+        print(inspect(e))
+    }
+    const restored = optional()
+    if (restored != null) { print(inspect(restored)) }
+}
+
+const bytes = runtime.liveBytes()
+const objects = runtime.liveObjects()
+check("captured")
+print(runtime.liveObjects() == objects)
+print(runtime.liveBytes() == bytes)

@@ -5414,7 +5414,8 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         bool owned = good && !lower_unowned_value(f, value);
         /* The caller receives an owner, and a parameter keeps its own. An
          * erased Error copies what it is made of. */
-        if (good && !owned && bound != XR_LIR_ERASED_ERROR && lower_managed_type(c, lower_value_type(f, value)))
+        if (good && !owned && (bound != XR_LIR_ERASED_ERROR || lower_value_type(f, value) == bound) &&
+            lower_managed_type(c, lower_value_type(f, value)))
             good = owned = lower_managed_copy(f, b, value, &value);
         if (good && bound) good = lower_error_carried(c, f->blocks[b], bound, owned, &value);
         instruction.operands = &value;
@@ -6169,32 +6170,17 @@ static bool lower_error_types(Lower *c) {
         const XrXirFunction *body = &c->source->functions[f];
         if (c->initializer_owner[f] == UINT32_MAX &&
             !lower_record_error_bound(c, body->error_type)) return false;
-        /* A dynamic catch can test a type that no callee declares. Record
-         * it before any other use interns the same enum as a structural sum. */
-        bool dynamic = lower_thrown_error(c, f) == XR_XIR_ERROR;
         for (uint32_t n = 0; n < body->instruction_count; ++n) {
             const XrXirInstruction *op = &body->instructions[n];
-            dynamic |= op->type == XR_XIR_ERROR && (op->op == XR_XIR_NULLABLE_UNWRAP ||
-                (op->op == XR_XIR_INVOKE_ERROR && op->immediate >= 0 && (uint64_t)op->immediate < body->instruction_count &&
-                    lower_origin_error(c, body, &body->instructions[op->immediate]) == XR_XIR_ERROR));
             XrXirTaskResultType outcome = {0};
             if (op->op == XR_XIR_ENUM_NEW && xr_xir_task_result_type_info(c->source->types, op->type, &outcome) &&
                 !lower_record_error_bound(c, outcome.error)) return false;
             if (op->op == XR_XIR_SCOPE_BEGIN && !lower_record_error_bound(c, lower_task_error(c, op->type))) return false;
-            /* A panic can report an error that this function makes itself and
-             * that no function throws. */
-            if (op->op == XR_XIR_PANIC_ERROR && op->args[0] >= body->parameter_count) {
-                const XrXirInstruction *made = &body->instructions[op->args[0] - body->parameter_count];
-                if (made->op == XR_XIR_ERROR_ERASE &&
-                    !lower_record_error_bound(c, xr_xir_operand_type(body, made->args[0]))) return false;
-            }
-        }
-        if (!dynamic) continue;
-        for (uint32_t n = 0; n < body->instruction_count; ++n) {
-            const XrXirInstruction *test = &body->instructions[n];
-            if (test->op == XR_XIR_ERROR_IS && !lower_record_error_bound(c, (XrXirType)test->immediate)) return false;
-            if ((test->op == XR_XIR_ERROR_ERASE || test->op == XR_XIR_THROW) &&
-                !lower_record_error_bound(c, xr_xir_operand_type(body, test->args[0]))) return false;
+            /* A snapshot or a catch can name an enum that no callee declares.
+             * Record both sides before interning any of them as structural sums. */
+            if (op->op == XR_XIR_ERROR_IS && !lower_record_error_bound(c, (XrXirType)op->immediate)) return false;
+            if ((op->op == XR_XIR_ERROR_ERASE || op->op == XR_XIR_THROW) &&
+                !lower_record_error_bound(c, xr_xir_operand_type(body, op->args[0]))) return false;
         }
     }
     return true;

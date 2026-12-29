@@ -269,8 +269,8 @@ static bool lir_tuple_shape(const XrLirModule *m, XrLirTypeView shape, const XrL
         if (field.name || field.name_length || field.flags || field.type >= XR_LIR_TYPE_COUNT + ordinal ||
             field.array_element >= XR_LIR_TYPE_COUNT + ordinal)
             return false;
-        if (!xr_lir_member_type(m, field.type, field.array_element)) return false;
-        managed |= xr_lir_runtime_handle(m, field.type) || field.type == XR_LIR_STRING ||
+        if (!xr_lir_tuple_field_type(m, field.type, field.array_element)) return false;
+        managed |= xr_lir_runtime_handle(m, field.type) || xr_lir_failure_snapshot(field.type) || field.type == XR_LIR_STRING ||
             field.type == XR_LIR_ARRAY || field.type == XR_LIR_MAP_STRING_I64 || xr_lir_boxed_type(m, field.type) ||
             xr_lir_function_owner_type(m, field.type);
     }
@@ -1427,7 +1427,7 @@ XR_FUNC bool xr_lir_environment_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     return (type != XR_LIR_UNIT && lir_pod_scalar(type) < XR_POD_SCALAR_COUNT) ||
         type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_hash_type(m, type) ||
-        xr_lir_runtime_handle(m, type) || xr_lir_function_owner_type(m, type) ||
+        xr_lir_runtime_handle(m, type) || xr_lir_failure_snapshot(type) || xr_lir_function_owner_type(m, type) ||
         xr_lir_cell_value_type(m, type, NULL) || xr_lir_json_scalar_type(m, type) ||
         xr_lir_internal_fixed_array_type(m, type) ||
         (data && (data->shape.kind == XR_LIR_TYPE_CLASS || data->shape.kind == XR_LIR_TYPE_RECORD ||

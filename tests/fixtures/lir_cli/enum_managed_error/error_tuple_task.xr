@@ -1,0 +1,11 @@
+enum Fault { Bad }
+
+fn read(pair: (Error, i64)) -> i64 { return pair[1] }
+
+fn check() {
+    const pair: (Error, i64) = (Fault.Bad, 42)
+    const task = go read(pair)
+    print(await task)
+}
+
+check()

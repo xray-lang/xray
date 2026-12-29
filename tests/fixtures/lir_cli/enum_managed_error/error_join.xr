@@ -1,0 +1,41 @@
+import runtime
+
+enum Fault { Bad { text: string } }
+enum Other { Bad }
+
+fn inspect(error: Error) {
+    try {
+        throw error
+    } catch (e: Fault) {
+        print(match (e) { Fault.Bad { text } => text, })
+    } catch (e) {
+        print("other")
+    }
+}
+
+fn check(text: string) {
+    const error: Error = len(text) > 0 ? Fault.Bad { text: text + "!" } : Other.Bad
+    try {
+        throw error
+    } catch (e: Fault) {
+        print(match (e) { Fault.Bad { text } => text, })
+    } catch (e) {
+        print("other")
+    }
+    Task.yieldNow()
+    try { throw error } catch (e) { inspect(e) }
+}
+
+fn once(text: string) {
+    const error: Error = len(text) > 0 ? Fault.Bad { text: text + "?" } : Other.Bad
+    try { throw error } catch (e) { inspect(e) }
+}
+
+const bytes = runtime.liveBytes()
+const objects = runtime.liveObjects()
+check("joined")
+check("")
+once("single")
+once("")
+print(runtime.liveObjects() == objects)
+print(runtime.liveBytes() == bytes)

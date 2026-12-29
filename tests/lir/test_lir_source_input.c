@@ -1469,6 +1469,7 @@ static void module_moved_callback_inputs(const XrXirSourceRequest *request, cons
 static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleOverlayInput leaf,
     const char *const *order) {
     enum { PROBE_NEVER, PROBE_FUNCTION, PROBE_CALLBACK, PROBE_ITERATOR, PROBE_REST, PROBE_LABEL, PROBE_ARRAY,
+        ERROR_VALUE, ERROR_OPTIONAL, ERROR_RESULT, ERROR_RAISED, ERROR_CALLBACK, ERROR_STRING,
         POINTER_READ, POINTER_WRITE, POINTER_UNSAFE, POINTER_WRITE_FIRST, POINTER_WRITE_SECOND,
         WINDOW_READ, WINDOW_WRITE, WINDOW_U32, WINDOW_U64, WINDOW_PTR_READ, WINDOW_PTR_WRITE,
         SLICE_ONLY, SLICE_FIRST, SLICE_SECOND, SLICE_BYTES, SLICE_THROWING,
@@ -1493,6 +1494,15 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
             "export fn probe(cb:fn()->i64,it:Iterator<i64>)->i64{const local=read\nreturn bias}"},
         {PROBE_CALLBACK, "export fn probe(cb:fn() throws(Error)->i64,it:Iterator<i64>)->i64{return 1}"},
         {PROBE_ITERATOR, "export fn probe(cb:fn()->i64,it:Iterator<i64,Error>)->i64{return 1}"},
+        /* Which payload an implementation erases is private. The value type,
+         * callback signature and thrown bound are independent declarations. */
+        {ERROR_VALUE, "export fn probe(input:Error)->Error{return input}"},
+        {ERROR_VALUE, "enum Local { Bad }\nexport fn probe(input:Error)->Error{return Local.Bad}"},
+        {ERROR_OPTIONAL, "export fn probe(input:Error?)->Error?{return input}"},
+        {ERROR_RESULT, "export fn probe(input:Error)->Error?{return input}"},
+        {ERROR_RAISED, "export fn probe(input:Error) throws(Error)->Error{throw input}"},
+        {ERROR_CALLBACK, "export fn probe(input:fn(Error)->Error)->bool{return true}"},
+        {ERROR_STRING, "export fn probe(input:string)->string{return input}"},
         /* Only the fixed prefix accepts argument labels. */
         {PROBE_REST, "export fn probe(head:i64,...tail:i64)->i64{return head}"},
         {PROBE_REST, "export fn probe(head:i64,...items:i64)->i64{return head}"},

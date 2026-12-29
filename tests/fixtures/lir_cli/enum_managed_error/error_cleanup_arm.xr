@@ -1,0 +1,21 @@
+enum Fault { Plain, Note { text: string } }
+
+fn raise(text: string) throws(Fault) -> i64 {
+    throw Fault.Note { text: text + "!" }
+}
+
+fn read() {
+    defer { print("closed") }
+    match (Fault.Note { text: "active" }) {
+        Fault.Note { text } => { print(text) },
+        Fault.Plain => {
+            try {
+                print(raise("caught"))
+            } catch (err) {
+                print(match (err) { Fault.Note { text } => text, Fault.Plain => "empty", })
+            }
+        },
+    }
+}
+
+read()

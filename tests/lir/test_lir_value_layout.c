@@ -692,6 +692,60 @@ static void slice_layouts(void) {
     CHECK(view(plan).size == sizeof(XrtReadonlyArraySlice) && !view(plan).owned_count);
     xrt_value_plan_drop((XrtValuePlan *)plan); CHECK(atomic_load(&owner.audit.final) == 1);
 }
+static void error_tuple_layout(void) {
+    typedef struct Row { XrtManagedHeader *first; int64_t code; XrtManagedHeader *last; } Row;
+    XrLirModule *module = NULL;
+    LIR(xr_lir_module_create(NULL, &module));
+    const XrLirRecordField fields[] = {
+        {.type=XR_LIR_ERASED_ERROR}, {.type=XR_LIR_I64}, {.type=XR_LIR_ERASED_ERROR}
+    };
+    XrLirType tuple = XR_LIR_TYPE_INVALID;
+    const XrLirRecordField malformed = {.type=XR_LIR_ERASED_ERROR, .array_element=XR_LIR_I64};
+    CHECK(xr_lir_tuple_type(module, &malformed, 1, &tuple) == XR_LIR_INVALID_ARGUMENT && !tuple);
+    xr_lir_module_destroy(module); module = NULL;
+    LIR(xr_lir_module_create(NULL, &module));
+    LIR(xr_lir_tuple_type(module, fields, 3, &tuple));
+    LIR(xr_lir_module_finish(module, NULL));
+    CHECK(xr_lir_boxed_type(module, tuple) && xr_lir_block_owner_type(module, tuple));
+
+    Owner owner; owner_new(&owner, SIZE_MAX);
+    const XrLirValueLayoutKey root = {tuple, 0, 0};
+    XrLirValueLayouts *set = NULL;
+    const size_t before = xrt_billing_owner_stats(owner.billing).allocations;
+    LAYOUT(xr_lir_value_layouts_create(module, &root, 1, owner.billing, &set));
+    const size_t allocations = xrt_billing_owner_stats(owner.billing).allocations - before;
+    const XrtValuePlanSpec row = view(get(set, tuple));
+    CHECK(row.kind == XRT_VALUE_TUPLE && row.field_count == 3 &&
+        row.size == sizeof(Row) && row.alignment == alignof(Row));
+    CHECK(row.fields[0].type == row.fields[2].type && view(row.fields[0].type).kind == XRT_VALUE_ERASED_ERROR);
+    CHECK(!row.dynamic_owners && row.owned_count == 2 && row.owned_offsets[0] == offsetof(Row, first) &&
+        row.owned_offsets[1] == offsetof(Row, last));
+
+    XrLirValueImage *image = NULL;
+    LAYOUT(xr_lir_value_image_create(set, owner.billing, &image));
+    XrtValueImage raw = *xr_lir_value_image_view(image);
+    MANAGED(xrt_value_image_admit(owner.billing, &raw));
+    size_t offsets[3];
+    CHECK(raw.owned_count == 3);
+    memcpy(offsets, raw.owned_offsets, sizeof(offsets));
+    for (uint32_t i = 0; i < raw.type_count; ++i)
+        if (raw.types[i].kind == XRT_VALUE_TUPLE)
+            offsets[raw.types[i].first_owned + 1] = offsetof(Row, code);
+    raw.owned_offsets = offsets;
+    CHECK(xrt_value_image_admit(owner.billing, &raw) == XRT_MANAGED_ARGUMENT);
+    xr_lir_value_image_destroy(image);
+    xr_lir_value_layouts_destroy(set); set = NULL;
+    const XrtBillingStats baseline = xrt_billing_owner_stats(owner.billing);
+    for (size_t allowed = 0; allowed < allocations; ++allowed) {
+        xrt_billing_owner_fail_after(owner.billing, allowed);
+        CHECK(xr_lir_value_layouts_create(module, &root, 1, owner.billing, &set) == XR_LIR_VALUE_LAYOUT_OOM && !set);
+        const XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
+        CHECK(after.bytes == baseline.bytes && after.blocks == baseline.blocks);
+    }
+    xr_lir_module_destroy(module);
+    owner_drop(&owner);
+    CHECK(atomic_load(&owner.audit.final) == 1);
+}
 static void inline_array_layouts(void) {
     XrLirModule *module = NULL;
     LIR(xr_lir_module_create(NULL,&module));
@@ -1328,7 +1382,7 @@ int main(int argc, char **argv) {
     fixed_record_layouts();
     fixed_record_boundaries();
     natural_layouts(); creator_retirement(); failures_and_boundaries(); inline_overflow(); callable_layouts();
-    slice_layouts(); cell_layouts(); inline_array_layouts(); error_metadata_rewrite(); throwing_callable_layouts();
+    slice_layouts(); cell_layouts(); inline_array_layouts(); error_tuple_layout(); error_metadata_rewrite(); throwing_callable_layouts();
     puts("Admitted LIR value layouts: natural offsets, independent plans, billed rollback and real inline owners passed");
     return 0;
 }
