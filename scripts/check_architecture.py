@@ -56,7 +56,6 @@ OVERSIZE = {
     "src/shared/xr_string_core.h",
     "src/vm/register/xrbc_lir.c",
     "src/vm/register/xrbc_value_execute.inc.c",
-    "src/xir/xxir_effect_check.inc.c",
     "src/xir/xxir_source.c",
 }
 LIMITS = {".c": 3000, ".h": 800}

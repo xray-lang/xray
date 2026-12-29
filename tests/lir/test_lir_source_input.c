@@ -1215,8 +1215,8 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "enum Failure { Empty }\nexport fn tail(part:Slice<i64>) throws(Error)->Slice<i64>{throw Failure.Empty}\n",
         "export fn tail(part:Slice<i64>,cb:fn()->i64)->Slice<i64>{print(cb());return part}\n",
         "enum Failure { Bad }\nexport fn tail(part:Slice<i64>) throws(Failure)->Slice<i64>{return part}\n",
-        "export fn consume(input:move fn()->i64)->i64{return input()}\n",
         "export fn consume(input:ref fn()->i64)->i64{return input()}\n",
+        "export fn consume(input:move fn(Slice<i64>)->Slice<i64>)->bool{return true}\n",
         "export fn probe(input:move Ptr<u8>)->bool{return true}\n",
         "export fn probe(input:ref Ptr<u8>)->bool{return true}\n",
         "export fn probe(input:Ptr<u8>?)->bool{return true}\n",
@@ -1393,6 +1393,75 @@ static void module_callback_inputs(const XrXirSourceRequest *request, XrModuleOv
     }
 }
 
+/* Moving a callback transfers its value. The caller still substitutes the
+ * callback's suspension term, including through another consuming call. */
+static void module_moved_callback_inputs(const XrXirSourceRequest *request, const char *const *order,
+    const char *leaf, const char *adapter) {
+    const char client[] = "import {consume} from \"./leaf\"\n"
+        "export fn apply(value:i64)->i64{const action=fn()->i64{return value+2}\n"
+        "return consume(move action)}\n";
+    const char *providers[] = {
+        "export fn consume(input:move fn()->i64)->i64{return input()}\n",
+        "fn relay(f:move fn()->i64)->i64{return f()}\n"
+        "export fn consume(input:move fn()->i64)->i64{return relay(move input)}\n",
+        "export fn consume(input:move fn()->i64)->i64{Task.yieldNow()\nreturn input()}\n",
+        "fn relay(f:move fn()->i64)->i64{Task.yieldNow()\nreturn f()}\n"
+        "export fn consume(input:move fn()->i64)->i64{return relay(move input)}\n",
+    };
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, NULL, 0},
+        {*request->authority, "adapter.xr", adapter, client, sizeof(client) - 1},
+    };
+    enum { COUNT = sizeof(providers) / sizeof(*providers) };
+    XirModuleInputs seen[COUNT][3];
+    for (size_t i = 0; i < COUNT; ++i) {
+        edits[0].text = providers[i];
+        edits[0].length = strlen(providers[i]);
+        XrXirSourceDiagnostic diagnostic = {0};
+        XrXirStatus status = xir_source_module_inputs(request, edits, 2, order, 3, seen[i], &diagnostic);
+        if (status != XR_XIR_OK)
+            fprintf(stderr, "moved callback interface %zu: %u: %s\n", i, status, diagnostic.message);
+        XIR_OK(status);
+        for (size_t j = 0; j < i; ++j) {
+            bool same = i / 2 == j / 2;
+            CHECK(memcmp(&seen[i][1].input, &seen[j][1].input, sizeof(XrFingerprint)));
+            CHECK((!memcmp(&seen[i][1].surface, &seen[j][1].surface, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][2].input, &seen[j][2].input, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][2].surface, &seen[j][2].surface, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][0].input, &seen[j][0].input, sizeof(XrFingerprint))) == same);
+        }
+    }
+    /* An explicit ordinary function type already allows a wait, so adding
+     * one to consume changes the adapter's inputs but not its own contract. */
+    const char stored[] = "import {consume} from \"./leaf\"\n"
+        "export fn apply(value:i64)->i64{const action:fn()->i64=fn()->i64{return value+2}\n"
+        "return consume(move action)}\n";
+    edits[1].text = stored;
+    edits[1].length = sizeof(stored) - 1;
+    XirModuleInputs before[3], after[3];
+    edits[0].text = providers[0];
+    edits[0].length = strlen(providers[0]);
+    XIR_OK(xir_source_module_inputs(request, edits, 2, order, 3, before, NULL));
+    edits[0].text = providers[2];
+    edits[0].length = strlen(providers[2]);
+    XIR_OK(xir_source_module_inputs(request, edits, 2, order, 3, after, NULL));
+    CHECK(memcmp(&before[2].input, &after[2].input, sizeof(XrFingerprint)));
+    CHECK(!memcmp(&before[2].surface, &after[2].surface, sizeof(XrFingerprint)));
+    CHECK(!memcmp(&before[0], &after[0], sizeof(XirModuleInputs)));
+
+    const char by_ref[] = "export fn consume(input:ref fn()->i64)->i64{return input()}\n";
+    const char borrowed[] = "import {consume} from \"./leaf\"\n"
+        "export fn apply(value:i64)->i64{var action:fn()->i64=fn()->i64{return value+2}\n"
+        "return consume(ref action)}\n";
+    edits[0].text = by_ref;
+    edits[0].length = sizeof(by_ref) - 1;
+    edits[1].text = borrowed;
+    edits[1].length = sizeof(borrowed) - 1;
+    memcpy(after, before, sizeof(before));
+    CHECK(xir_source_module_inputs(request, edits, 2, order, 3, after, NULL) == XR_XIR_UNSUPPORTED);
+    CHECK(!memcmp(after, before, sizeof(before)));
+}
+
 /* Compare caller-visible declarations, including changes that preserve
  * the representation of every value passed to the function. */
 static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleOverlayInput leaf,
@@ -1400,8 +1469,14 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
     enum { PROBE_NEVER, PROBE_FUNCTION, PROBE_CALLBACK, PROBE_ITERATOR, PROBE_REST, PROBE_LABEL, PROBE_ARRAY,
         POINTER_READ, POINTER_WRITE, POINTER_UNSAFE, POINTER_WRITE_FIRST, POINTER_WRITE_SECOND,
         WINDOW_READ, WINDOW_WRITE, WINDOW_U32, WINDOW_U64, WINDOW_PTR_READ, WINDOW_PTR_WRITE,
-        SLICE_ONLY, SLICE_FIRST, SLICE_SECOND, SLICE_BYTES, SLICE_THROWING };
+        SLICE_ONLY, SLICE_FIRST, SLICE_SECOND, SLICE_BYTES, SLICE_THROWING,
+        CALLBACK_READ, CALLBACK_MOVE, CALLBACK_MOVE_SYNC, CALLBACK_MOVE_ESCAPE, CALLBACK_MOVE_ESCAPE_SYNC };
     const struct { int signature; const char *source; } probes[] = {
+        {CALLBACK_READ, "export fn consume(input:fn()->i64)->i64{return input()}"},
+        {CALLBACK_MOVE, "export fn consume(input:move fn()->i64)->i64{return input()}"},
+        {CALLBACK_MOVE_SYNC, "export fn consume(input:move nosuspend fn()->i64)->i64{return input()}"},
+        {CALLBACK_MOVE_ESCAPE, "export fn consume(input:move escaping fn()->i64)->i64{return input()}"},
+        {CALLBACK_MOVE_ESCAPE_SYNC, "export fn consume(input:move escaping nosuspend fn()->i64)->i64{return input()}"},
         /* Moving the error to a callback or iterator changes the interface even if the body never throws. */
         {PROBE_NEVER, "export fn probe(cb:fn()->i64,it:Iterator<i64>)->i64{return 1}"},
         {PROBE_NEVER, "export fn probe(cb:fn() throws(Never)->i64,it:Iterator<i64,Never>) throws(Never)->i64{return 1}"},
@@ -1698,6 +1773,7 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     char *adapter_path = NULL;
     CHECK(xr_path_join_owned(&policy, root, "adapter.xr", &adapter_path) == XR_OS_IO_OK);
     module_comptime_inputs(&request, order, leaf, adapter_path);
+    module_moved_callback_inputs(&request, order, leaf, adapter_path);
     xr_compile_resources_free(adapter_path);
     module_scalar_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
         leaf_id, adapter_id, adapter_inputs);

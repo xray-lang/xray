@@ -37,22 +37,17 @@ static uint8_t effect_call_facts(const EffectCheckedRoots *roots, const EffectCh
         facts |= XIR_INSTRUCTION_SUSPENDS;
         *cause = (EffectCallCause){call->target, UINT32_MAX};
     }
-    for (uint64_t term = 0; term < (uint64_t)callee->parameters * 2; ++term) {
-        if (!(terms[(term + 2) / 64] & (UINT64_C(1) << ((term + 2) % 64)))) continue;
-        uint32_t parameter = (uint32_t)(term % callee->parameters);
-        bool contents = term >= callee->parameters;
-        uint32_t source = (contents ? callee->contents : callee->first) + parameter;
-        uint8_t value = call->protocol == 1 && roots->node[source].suspend_bound ? XIR_INSTRUCTION_SUSPENDS : 0;
-        if (parameter < call->count) {
-            source = roots->argument[call->first + parameter];
-            if (contents) {
-                const EffectCheckFunction *caller = &roots->function[roots->node[source].function];
-                source = caller->contents + source - caller->first;
-            }
-            value = effect_value_facts(roots, source);
+    for (uint32_t w = 0; w < effect_suspend_words(callee->parameters); ++w) {
+        uint64_t pending = effect_suspend_word(terms, callee->parameters, w);
+        while (pending) {
+            EffectSuspendInput input = effect_suspend_take(roots, callee, call, w, &pending);
+            uint8_t value = 0;
+            if (input.parameter < call->count) value = effect_value_facts(roots, input.source);
+            else if (call->protocol == 1 && roots->node[input.source].suspend_bound) value = XIR_INSTRUCTION_SUSPENDS;
+            if (value & ~facts & XIR_INSTRUCTION_SUSPENDS)
+                *cause = (EffectCallCause){input.source, input.parameter};
+            facts |= value;
         }
-        if (value & ~facts & XIR_INSTRUCTION_SUSPENDS) *cause = (EffectCallCause){source, parameter};
-        facts |= value;
     }
     return facts;
 }

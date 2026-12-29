@@ -175,9 +175,9 @@ static bool source_captures_share(SourceContext *ctx, SourceNode *site, uint32_t
         if (!source_request_poll(ctx, site)) return false;
         const XrHirDefinition *row = source_captured_binding(ctx, at);
         const char *name = source_tree_text(ctx, row->name);
-        char way[256], lead[320], message[sizeof(ctx->diagnostic.message)];
-        source_capture_way(ctx, body, at, way, sizeof(way));
         if (row->flags & XR_HIR_DEF_MUTABLE) {
+            char way[256], message[sizeof(ctx->diagnostic.message)];
+            source_capture_way(ctx, body, at, way, sizeof(way));
             snprintf(message, sizeof(message), "E0363: %s cannot capture the `var` `%.40s`%s; pass its value as an argument",
                 worker, name, way);
             return source_fail(ctx, site, XR_XIR_BAD_TYPE, message);
@@ -192,6 +192,8 @@ static bool source_captures_share(SourceContext *ctx, SourceNode *site, uint32_t
         const XrXirStatus status = xr_xir_compile_type_markers_prove(&ctx->compile, &proof, symbol->type,
             XR_XIR_CONSTRAINT_SENDABLE);
         if (status == XR_XIR_OK) continue;
+        char way[256], lead[320], message[sizeof(ctx->diagnostic.message)];
+        source_capture_way(ctx, body, at, way, sizeof(way));
         snprintf(lead, sizeof(lead), "E0358: %s cannot share `%.40s`%s", worker, name, way);
         return source_fail(ctx, site, status, status == XR_XIR_BAD_TYPE && source_obligation_message(ctx, &proof, symbol->type,
             XR_XIR_CONSTRAINT_SENDABLE, lead, message, sizeof(message)) ? message : lead);

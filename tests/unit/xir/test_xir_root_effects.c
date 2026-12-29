@@ -932,6 +932,125 @@ static void suspension_parameter_equations(void) {
     puts("suspension formulas preserve callback substitution, aliases, latent values, defaults and recursive bounds PASS");
 }
 
+/* Reverse the actuals so that confusing a formal, its contents, and its
+ * argument cannot give the same cause on either side of a word boundary. */
+static void suspension_wide_terms(void) {
+    EffectMark baseline = effect_mark();
+    enum { WIDTH = 129 };
+    XrXirType parameters[WIDTH];
+    for (uint32_t p = 0; p < WIDTH; ++p) parameters[p] = XR_XIR_I64;
+    XrXirTypes types = {0};
+    XrXirFunction functions[2] = {0};
+    for (uint32_t f = 0; f < 2; ++f) functions[f] = (XrXirFunction){
+        .parameters=parameters, .parameter_count=WIDTH, .error_type=XR_XIR_NEVER};
+    XrXirModule module = {.functions=functions, .function_count=2, .types=&types};
+    EffectCheckBuild build = {.memory=&effect_context, .module=&module};
+    CHECK(effect_check_allocate(&build) == XR_XIR_OK);
+    EffectCheckedRoots *roots = build.roots;
+    const EffectCheckFunction *caller = &roots->function[0], *callee = &roots->function[1];
+    for (uint32_t p = 0; p < WIDTH; ++p)
+        CHECK(effect_check_argument(&build, caller->first + (WIDTH - 1 - p)));
+    EffectCheckCall call = {.target=callee->root, .count=WIDTH};
+    uint64_t *bits = effect_check_suspend_bits(roots, call.target);
+    EffectCallCause cause = {0};
+    for (uint32_t t = 0; t < WIDTH * 2; ++t) {
+        uint32_t p = t % WIDTH;
+        uint32_t formal = (t < WIDTH ? callee->first : callee->contents) + p;
+        uint32_t actual = (t < WIDTH ? caller->first : caller->contents) + (WIDTH - 1 - p);
+        bits[(t + 2) / 64] |= UINT64_C(1) << ((t + 2) % 64);
+        roots->node[formal].suspend_bound = 1;
+        CHECK(effect_checked_suspend_mask(roots, call.target) == 1);
+        CHECK(!effect_call_facts(roots, &call, &cause));
+        effect_check_suspend_bits(roots, actual)[0] = 2;
+        CHECK(effect_call_facts(roots, &call, &cause) == XIR_INSTRUCTION_SUSPENDS);
+        CHECK(cause.node == actual && cause.parameter == p);
+        effect_check_suspend_bits(roots, actual)[0] = 0;
+        bits[(t + 2) / 64] = 0;
+    }
+    /* The first value supplies the cause, the last cell contributes spawn.
+     * An unconditional cause takes precedence over both. */
+    bits[1] = 1;
+    bits[4] = 8;
+    effect_check_suspend_bits(roots, caller->first + WIDTH - 1 - 62)[0] = 1;
+    effect_check_suspend_bits(roots, caller->contents)[0] = 2;
+    roots->node[caller->contents].task_creation = true;
+    CHECK(effect_call_facts(roots, &call, &cause) == (XIR_INSTRUCTION_SUSPENDS | XIR_INSTRUCTION_SPAWNS));
+    CHECK(cause.parameter == 62 && cause.node == caller->first + WIDTH - 1 - 62);
+    bits[0] = 2;
+    CHECK(effect_call_facts(roots, &call, &cause) == (XIR_INSTRUCTION_SUSPENDS | XIR_INSTRUCTION_SPAWNS));
+    CHECK(cause.parameter == UINT32_MAX && cause.node == call.target);
+    call.count = 0;
+    bits[0] = 0;
+    CHECK(!effect_call_facts(roots, &call, &cause));
+    call.protocol = 1;
+    CHECK(effect_call_facts(roots, &call, &cause) == XIR_INSTRUCTION_SUSPENDS);
+    CHECK(cause.parameter == 62 && cause.node == callee->first + 62);
+    effect_checked_roots_free(roots);
+    effect_mark_check(baseline);
+}
+
+typedef struct SuspensionTraceProbe {
+    uint32_t parameter, steps;
+} SuspensionTraceProbe;
+
+static XrXirStatus suspension_check_step(void *context, const XirSuspendCauseStep *step) {
+    SuspensionTraceProbe *probe = context;
+    CHECK(step->function == 0 && step->instruction == 0);
+    if (!probe->steps) {
+        CHECK(!step->terminal && step->parameter_dependency && step->callee == 1);
+        CHECK(step->parameter == probe->parameter);
+    } else {
+        CHECK(step->terminal && !step->parameter_dependency && step->callee == UINT32_MAX);
+    }
+    ++probe->steps;
+    return XR_XIR_OK;
+}
+
+/* The last cell can end exactly at bit 63 or start the next word.
+ * In either case the callee's last parameter receives the caller's first. */
+static void suspension_last_cell(void) {
+    EffectMark baseline = effect_mark();
+    XrXirTypes types = {0};
+    XrXirType parameters[32];
+    for (uint32_t p = 0; p < 32; ++p) parameters[p] = XR_XIR_I64;
+    for (uint32_t width = 31; width <= 32; ++width) {
+        XrXirInstruction op = {.op=XR_XIR_RETURN};
+        XrXirFunction functions[2] = {0};
+        for (uint32_t f = 0; f < 2; ++f) functions[f] = (XrXirFunction){
+            .parameters=parameters, .parameter_count=width, .error_type=XR_XIR_NEVER,
+            .instructions=&op, .instruction_count=1};
+        XrXirModule module = {.functions=functions, .function_count=2, .types=&types};
+        EffectCheckBuild build = {.memory=&effect_context, .module=&module};
+        CHECK(effect_check_allocate(&build) == XR_XIR_OK);
+        EffectCheckedRoots *roots = build.roots;
+        const EffectCheckFunction *caller = &roots->function[0], *callee = &roots->function[1];
+        for (uint32_t p = 0; p < width; ++p)
+            CHECK(effect_check_argument(&build, caller->first + (width - 1 - p)));
+        CHECK(effect_check_call_record(&build, caller->root, (EffectCheckCall){.target=callee->root, .count=width}));
+        uint32_t bit = 2 * width + 1;
+        effect_check_suspend_bits(roots, callee->root)[bit / 64] = UINT64_C(1) << (bit % 64);
+        effect_check_suspend_seed(roots, caller->contents, 2, 0);
+        CHECK(effect_check_suspend_apply(roots, caller->root, 0));
+        CHECK(!effect_check_suspend_apply(roots, caller->root, 0));
+        CHECK(effect_checked_suspend_mask(roots, caller->root) == 2);
+        EffectFinalOutcomes owner = {0};
+        XrXirEffects effects = {.resources=effect_context.resources, .count=2,
+            .outcomes_owner=&owner, .checked_roots=roots};
+        CHECK(effect_checked_parameters(&effect_context, (XirEffectInput){&module, NULL, NULL}, &effects) == XR_XIR_OK);
+        CHECK(effect_checked_project(&effect_context, &effects) == XR_XIR_OK);
+        CHECK(effect_checked_control_finish(&effect_context, &effects) == XR_XIR_OK);
+        SuspensionTraceProbe probe = {width - 1, 0};
+        CHECK(xir_effects_suspend_trace(&effects, 0, 0, suspension_check_step, &probe, NULL) == XR_XIR_OK);
+        CHECK(probe.steps == 2);
+        probe.steps = 0;
+        CHECK(xir_effects_suspend_trace(&effects, 0, UINT32_MAX, suspension_check_step, &probe, NULL) == XR_XIR_OK);
+        CHECK(probe.steps == 2);
+        effect_outcomes_clear(&effects.outcomes_work, 2);
+        effect_checked_roots_free(roots);
+        effect_mark_check(baseline);
+    }
+}
+
 static void suspension_reason_order(void) {
     EffectMark baseline = effect_mark();
     XrXirInstruction rows[5][3] = {
@@ -1932,6 +2051,8 @@ int main(int argc, char **argv) {
         {module_resume_arguments,true},
         {suspension_call_edges,true},
         {suspension_parameter_equations,true},
+        {suspension_wide_terms,true},
+        {suspension_last_cell,true},
         {suspension_reason_order,true},
         {suspension_dependency_reclosure,true},
         {execution_site_order,false},

@@ -16,7 +16,7 @@
 /* The Source entry follows its synchronous access callback. Raw and external
  * collectors complete the same access admission using their fresh owner. */
 typedef enum EffectDeclarationAdmission {
-    EFFECT_DECLARATION_OWNED, EFFECT_DECLARATION_OPTIONAL, EFFECT_DECLARATION_SOURCE
+    EFFECT_DECLARATION_RECEIVER, EFFECT_DECLARATION_SOURCE
 } EffectDeclarationAdmission;
 
 static bool declaration_view_access_needed(const XrXirModule *module) {
@@ -182,57 +182,34 @@ static XrXirStatus declaration_stream_verify(const XrXirCompileContext *remainin
     return *reason == XR_XIR_DIAGNOSTIC_NONE ? XR_XIR_OK : XR_XIR_BAD_TYPE;
 }
 
-static XrXirStatus declaration_effects_verify(XirEffectInput input,
-    XrXirCompileContext *remaining, XrXirDiagnostic *diagnostic, const XrXirEffects *prepared, XrXirEffects **output, EffectDeclarationAdmission admission) {
-    const XrXirModule *module=input.module;
-    bool require_owned=admission!=EFFECT_DECLARATION_OPTIONAL;
-    bool access=admission!=EFFECT_DECLARATION_SOURCE && declaration_view_access_needed(module);
-    XrXirStatus local=prepared?xir_effects_local_errors_verify_input(remaining,input,prepared,diagnostic):
-        xir_compile_local_errors_verify(remaining,module,diagnostic);
-    if (local!=XR_XIR_OK) return local;
-    bool templated = module->provenance && module->provenance->kind == XR_XIR_EVIDENCE_TEMPLATE;
-    if (output && (*output || prepared)) return XR_XIR_BAD_STRUCTURE;
-    if (!module->declarations) {
-        if (!access && !templated && (!output || !require_owned)) return XR_XIR_OK;
-        XrXirEffects *owned = NULL;
-        XrXirStatus status = prepared ? XR_XIR_OK :
-            xir_effects_infer_lifetimes_input(remaining,input,&owned,diagnostic);
-        if (status == XR_XIR_OK && templated) status = xir_effects_parameters_match_input(remaining,
-            input, prepared ? prepared : owned);
-        if (status==XR_XIR_OK && access)
-            status=xir_compile_view_cell_access_verified_input(remaining,input,prepared?prepared:owned,diagnostic);
-        if (status==XR_XIR_OK && output) { *output=owned;owned=NULL; }
-        xr_xir_compile_effects_free(owned);
-        return status;
-    }
-    bool present = access || templated || module->declarations->implementations != NULL;
+/* A single obligation requires the full check below, including later functions. */
+static bool declaration_effects_present(const XrXirModule *module) {
+    if (!module->declarations) return false;
+    if (module->declarations->implementations) return true;
     for (uint32_t f = 0; f < module->function_count; ++f) {
-        if (module->declarations->functions[f].promises & (XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_GENERATOR)) present = true;
+        if (module->declarations->functions[f].promises & (XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_GENERATOR))
+            return true;
         for (uint32_t i = 0; i < module->functions[f].instruction_count; ++i) {
-
             XrXirOp op = module->functions[f].instructions[i].op;
             if (xr_xir_op_is_spawn(op) || op == XR_XIR_CHANNEL_PRODUCE ||
-                xir_parallel_range_call(module, &module->functions[f].instructions[i]) ||
-                op == XR_XIR_TASK_AWAIT || op==XR_XIR_TASK_AWAIT_RESULT || op == XR_XIR_TASK_TIMEOUT ||
-                op == XR_XIR_FUNCTION_REF || op == XR_XIR_CLASS_METHOD_REF ||
-                op==XR_XIR_GENERATOR_NEW || op==XR_XIR_ITERATOR_HAS_NEXT || (op==XR_XIR_ITERATOR_NEXT || op==XR_XIR_ITERATOR_NTH || op==XR_XIR_ITERATOR_CLOSE) ||
-                (module->declarations->slot_count && (op==XR_XIR_CALL || op==XR_XIR_INVOKE ||
-                    op==XR_XIR_CALL_INDIRECT || op==XR_XIR_INVOKE_INDIRECT || xr_xir_op_is_requirement(op)))) present = true;
+                op == XR_XIR_TASK_AWAIT || op == XR_XIR_TASK_AWAIT_RESULT || op == XR_XIR_TASK_TIMEOUT ||
+                op == XR_XIR_FUNCTION_REF || op == XR_XIR_CLASS_METHOD_REF || op == XR_XIR_GENERATOR_NEW ||
+                xr_xir_op_advances_iterator(op) || op == XR_XIR_ITERATOR_CLOSE) return true;
+            if (module->declarations->slot_count && (op == XR_XIR_CALL || op == XR_XIR_INVOKE ||
+                op == XR_XIR_CALL_INDIRECT || op == XR_XIR_INVOKE_INDIRECT || xr_xir_op_is_requirement(op))) return true;
+            if (xir_parallel_range_call(module, &module->functions[f].instructions[i])) return true;
         }
     }
-    if (!present) return output && require_owned ? xir_effects_infer_lifetimes_input(remaining,input,output,diagnostic) : XR_XIR_OK;
-    XrXirEffects *effects = NULL;
-    XrXirStatus status = prepared ? XR_XIR_OK : xir_effects_infer_lifetimes_input(remaining,input,&effects,diagnostic);
-    const XrXirEffects *facts = prepared ? prepared : effects;
-    if (status == XR_XIR_OK) status = xir_effects_parameters_match_input(remaining, input, facts);
-    if (status == XR_XIR_OK) status = xir_effects_module_borrows_verify_input(remaining, input, facts, diagnostic);
-    if (status == XR_XIR_OK && access)
-        status=xir_compile_view_cell_access_verified_input(remaining,input,facts,diagnostic);
-    if (status == XR_XIR_OK) status = xir_effects_verify_callable_roots_input(input, facts, remaining, diagnostic);
+    return false;
+}
+
+static XrXirStatus declaration_calls_verify(XirEffectInput input, XrXirCompileContext *remaining,
+    XrXirDiagnostic *diagnostic, const XrXirEffects *facts) {
+    const XrXirModule *module = input.module;
+    XrXirStatus status = xir_effects_verify_callable_roots_input(input, facts, remaining, diagnostic);
     for (uint32_t f = 0; status == XR_XIR_OK && f < module->function_count; ++f) {
         const XrXirFunction *function = &module->functions[f];
         for (uint32_t i = 0; status == XR_XIR_OK && i < function->instruction_count; ++i) {
-
             const XrXirInstruction *op = &function->instructions[i];
             if (xir_parallel_range_call(module, op)) {
                 XrXirDiagnosticReason reason = XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK;
@@ -288,7 +265,31 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
             }
         }
     }
-    if (status==XR_XIR_OK && output) { *output=effects;effects=NULL; }
-    xr_xir_compile_effects_free(effects);
+    return status;
+}
+
+/* Borrow PREPARED throughout verification. Without it, keep the temporary
+ * derivation for all the checks that need it and release it here. */
+static XrXirStatus declaration_effects_verify(XirEffectInput input, XrXirCompileContext *remaining,
+    XrXirDiagnostic *diagnostic, const XrXirEffects *prepared, EffectDeclarationAdmission admission) {
+    const XrXirModule *module = input.module;
+    XrXirStatus status = prepared ? xir_effects_local_errors_verify_input(remaining, input, prepared, diagnostic) :
+        xir_compile_local_errors_verify(remaining, module, diagnostic);
+    if (status != XR_XIR_OK) return status;
+    bool access = admission == EFFECT_DECLARATION_RECEIVER && declaration_view_access_needed(module);
+    bool templated = module->provenance && module->provenance->kind == XR_XIR_EVIDENCE_TEMPLATE;
+    if (!access && !templated && !declaration_effects_present(module)) return XR_XIR_OK;
+    XrXirEffects *owned = NULL;
+    if (!prepared) status = xir_effects_infer_lifetimes_input(remaining, input, &owned, diagnostic);
+    const XrXirEffects *facts = prepared ? prepared : owned;
+    if (status == XR_XIR_OK && (templated || module->declarations))
+        status = xir_effects_parameters_match_input(remaining, input, facts);
+    if (status == XR_XIR_OK && module->declarations)
+        status = xir_effects_module_borrows_verify_input(remaining, input, facts, diagnostic);
+    if (status == XR_XIR_OK && access)
+        status = xir_compile_view_cell_access_verified_input(remaining, input, facts, diagnostic);
+    if (status == XR_XIR_OK && module->declarations)
+        status = declaration_calls_verify(input, remaining, diagnostic, facts);
+    xr_xir_compile_effects_free(owned);
     return status;
 }

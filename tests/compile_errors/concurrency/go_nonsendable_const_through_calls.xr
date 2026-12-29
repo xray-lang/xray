@@ -1,0 +1,10 @@
+// The earlier capture is shareable. Only the second one needs a path.
+class Item {
+    n: i64 = 7
+}
+const table = [1, 2]
+const items = [Item()]
+fn read() -> i64 { return items[0].n }
+fn work() -> i64 { return table[1] + read() }
+const job = go work()
+print(await job)

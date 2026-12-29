@@ -1864,7 +1864,7 @@ XR_FUNC XrXirStatus xir_compile_verify_source_effects_input(const XrXirCompileCo
     if (status==XR_XIR_OK) status=xir_effects_source_body_match_input(context,input,effects);
     if (status==XR_XIR_OK) {
         XrXirCompileContext remaining=*context;
-        status=declaration_effects_verify(input,&remaining,&location,effects,NULL,EFFECT_DECLARATION_OWNED);
+        status=declaration_effects_verify(input,&remaining,&location,effects,EFFECT_DECLARATION_RECEIVER);
     }
     location.status=status;if (diagnostic) *diagnostic=location;
     return status;
@@ -1886,7 +1886,7 @@ XR_FUNC XrXirStatus xir_compile_verify_raw_source_effects_input(const XrXirCompi
     if(status==XR_XIR_OK) status=xir_effects_source_body_match_input(context,input,effects);
     if(status==XR_XIR_OK) {
         XrXirCompileContext remaining=*context;
-        status=declaration_effects_verify(input,&remaining,&location,effects,NULL,EFFECT_DECLARATION_OWNED);
+        status=declaration_effects_verify(input,&remaining,&location,effects,EFFECT_DECLARATION_RECEIVER);
     }
     if(status==XR_XIR_OK) status=xir_effects_raw_source_terminal_input(context,input,effects);
     location.status=status;if(diagnostic) *diagnostic=location;
@@ -1914,7 +1914,7 @@ static XrXirStatus verify_provenance_effects_scope(const XrXirCompileContext *co
     XrXirStatus status=structure_verify_scope(context,input,source_effects,physical_scope,&location);
     if (status==XR_XIR_OK) {
         XrXirCompileContext remaining=*context;
-        status=declaration_effects_verify(input,&remaining,&location,NULL,NULL,EFFECT_DECLARATION_OWNED);
+        status=declaration_effects_verify(input,&remaining,&location,NULL,EFFECT_DECLARATION_RECEIVER);
     }
     location.status=status;if (diagnostic) *diagnostic=location;
     return status;
@@ -1950,9 +1950,9 @@ static XrXirStatus verify_effects_body(const XrXirCompileContext *context,
     if (status == XR_XIR_OK) status=xir_effects_infer_lifetimes_input(context,input,&current,&location);
     if (status == XR_XIR_OK) {
         XrXirCompileContext remaining = *context;
-        status = declaration_effects_verify(input,&remaining,&location,current,NULL,EFFECT_DECLARATION_OWNED);
+        status = declaration_effects_verify(input,&remaining,&location,current,EFFECT_DECLARATION_RECEIVER);
         if (status == XR_XIR_OK && effects)
-            status = declaration_effects_verify(input,&remaining,&location,effects,NULL,EFFECT_DECLARATION_OWNED);
+            status = declaration_effects_verify(input,&remaining,&location,effects,EFFECT_DECLARATION_RECEIVER);
     }
     xr_xir_compile_effects_free(current);
     location.status = status;
@@ -1973,7 +1973,7 @@ XR_FUNC XrXirStatus xir_compile_check_effect_declarations(const XrXirCompileCont
     if(!xir_compile_context_valid(context)||!input.module||!effects)return XR_XIR_BAD_STRUCTURE;
     XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     XrXirCompileContext remaining=*context;
-    XrXirStatus status=declaration_effects_verify(input,&remaining,&location,effects,NULL,EFFECT_DECLARATION_SOURCE);
+    XrXirStatus status=declaration_effects_verify(input,&remaining,&location,effects,EFFECT_DECLARATION_SOURCE);
     location.status=status;
     if(diagnostic)*diagnostic=location;
     return status;
@@ -1991,7 +1991,7 @@ static XrXirStatus verify_collected_effects(const XrXirCompileContext *context,
     if(status==XR_XIR_OK)status=xir_effects_infer_lifetimes_input(context,input,&owned,&location);
     if (status==XR_XIR_OK) {
         XrXirCompileContext remaining=*context;
-        status=declaration_effects_verify(input,&remaining,&location,owned,NULL,EFFECT_DECLARATION_OWNED);
+        status=declaration_effects_verify(input,&remaining,&location,owned,EFFECT_DECLARATION_RECEIVER);
     }
     if (status==XR_XIR_OK && !owned) status=XR_XIR_BAD_STRUCTURE;
     location.status=status;if (diagnostic) *diagnostic=location;
@@ -2032,38 +2032,20 @@ XrXirStatus xr_xir_compile_verify_v2(const XrXirCompileContext *context,
     return xr_xir_compile_verify_effects_v2(context,module,construction,NULL,diagnostic);
 }
 
-/* Receiving clones share the admitted lifetime and effect derivation. */
-static XrXirStatus verify_optional_effects(const XrXirCompileContext *context,
-    XirEffectInput input,
-    const XrXirEffects *source_effects,XrXirEffects **output,XrXirDiagnostic *diagnostic) {
-    if(!xir_compile_context_valid(context) || !output || *output || !input.module) return XR_XIR_BAD_STRUCTURE;
-    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
-    XrXirEffects *owned=NULL;
-    XrXirStatus status=structure_verify_source(context,input,source_effects,&location);
-    if(status==XR_XIR_OK)status=xir_effects_infer_lifetimes_input(context,input,&owned,&location);
-    if(status==XR_XIR_OK) {
-        XrXirCompileContext remaining=*context;
-        status=declaration_effects_verify(input,&remaining,&location,owned,NULL,EFFECT_DECLARATION_OPTIONAL);
-    }
-    location.status=status;if(diagnostic) *diagnostic=location;
-    if(status!=XR_XIR_OK) { xr_xir_compile_effects_free(owned);return status; }
-    *output=owned;return XR_XIR_OK;
-}
-
 XR_FUNC XrXirStatus xir_compile_verify_receiving_collect(const XrXirCompileContext *context,
     XirEffectInput input,
     const XrXirEffects *source_effects,XrXirEffects **output,XrXirDiagnostic *diagnostic) {
     const XrXirModule *module=input.module;
     if(!module || module->stage!=XR_XIR_CHECKED || !module->provenance ||
         !xir_effect_kind_is_closed(module->provenance->kind)) return XR_XIR_BAD_STRUCTURE;
-    return verify_optional_effects(context,input,source_effects,output,diagnostic);
+    return verify_collected_effects(context,input,source_effects,output,diagnostic);
 }
 XR_FUNC XrXirStatus xir_compile_verify_built_collect(const XrXirCompileContext *context,
     XirEffectInput input,
     XrXirEffects **output,XrXirDiagnostic *diagnostic) {
     const XrXirModule *module=input.module;
     if(!module || module->stage!=XR_XIR_BUILT || module->provenance) return XR_XIR_BAD_STRUCTURE;
-    return verify_optional_effects(context,input,NULL,output,diagnostic);
+    return verify_collected_effects(context,input,NULL,output,diagnostic);
 }
 
 /* The copy is a new current input. The owned relation supplies data only;
@@ -2080,7 +2062,7 @@ XR_FUNC XrXirStatus xir_compile_verify_receiving_replay(const XrXirCompileContex
     if(status==XR_XIR_OK) status=xir_effects_source_body_match_input(context,input,effects);
     if(status==XR_XIR_OK) {
         XrXirCompileContext remaining=*context;
-        status=declaration_effects_verify(input,&remaining,&location,effects,NULL,EFFECT_DECLARATION_OWNED);
+        status=declaration_effects_verify(input,&remaining,&location,effects,EFFECT_DECLARATION_RECEIVER);
     }
     if(status==XR_XIR_OK) status=xir_effects_receiving_terminal_input(context,input,effects);
     location.status=status;if(diagnostic) *diagnostic=location;
@@ -2098,7 +2080,7 @@ XR_FUNC XrXirStatus xir_compile_verify_built_replay(const XrXirCompileContext *c
     if(status==XR_XIR_OK) status=xir_effects_built_copy_match_input(context,input,effects);
     if(status==XR_XIR_OK) {
         XrXirCompileContext remaining=*context;
-        status=declaration_effects_verify(input,&remaining,&location,effects,NULL,EFFECT_DECLARATION_OWNED);
+        status=declaration_effects_verify(input,&remaining,&location,effects,EFFECT_DECLARATION_RECEIVER);
     }
     if(status==XR_XIR_OK) status=xir_effects_built_copy_terminal_input(context,input,effects);
     location.status=status;if(diagnostic) *diagnostic=location;

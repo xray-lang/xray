@@ -307,8 +307,6 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
             function->consume_parameter_count, p);
         if (!interface_parameter_type(types, mode, &type)) return XR_XIR_UNSUPPORTED;
         if ((mode != XR_PARAM_READ || returns_slice) && interface_input_only(types, type)) return XR_XIR_UNSUPPORTED;
-        bool callable = xr_xir_callable_signature(types, type) != NULL;
-        if (mode == XR_PARAM_MOVE && callable) return XR_XIR_UNSUPPORTED;
         interface_integer(&hash, mode);
         step = interface_signature_type(interface, &hash, type, false);
         if (step != XR_XIR_OK) return step;
@@ -320,7 +318,7 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
         }
         bool escaping = xr_xir_function_parameter_escaping(function, p);
         interface_integer(&hash, escaping);
-        if (!escaping && callable) {
+        if (!escaping && xr_xir_callable_signature(types, type)) {
             bool depends;
             step = xir_effects_interface_callback(interface->checked, index, p, &depends);
             if (step != XR_XIR_OK) return step;

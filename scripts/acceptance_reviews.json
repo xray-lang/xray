@@ -283,6 +283,7 @@
   "tests/compile_errors/concurrency/go_lent_function_tuple.xr": {"input": "9c57b71925a21256270df7684dd1c101946ae14c051daddda8af9a95c65c5146", "refusal": "tests/compile_errors/concurrency/go_lent_function_tuple.xr:16:1: error: E0363: a task cannot capture the `var` `counter` (work \u2192 replace \u2192 count \u2192 counter); pass its value as an argument"},
   "tests/compile_errors/concurrency/go_method_changes_object.xr": {"input": "d66fc26dfd586a3bce59ea055e5c348058c13407979aaa4075c72da75e7ef76e"},
   "tests/compile_errors/concurrency/go_method_object_not_sendable.xr": {"input": "75c8bfa2be15862c5e4de78d518f6670d37e3ac93629274b163368b5987b8f3d"},
+  "tests/compile_errors/concurrency/go_nonsendable_const_through_calls.xr": {"input": "2a7b20c921ac0926b31d8fa881c228a2bf4011ce69ee2b58b462dd48e490508a"},
   "tests/compile_errors/concurrency/go_reaches_script_var_through_calls.xr": {"input": "8d6878f7582bae52b44d66f1c3072fd293b3a1a8118e9755c467cd1e83c893cb"},
   "tests/compile_errors/concurrency/merge_mixed_elements.xr": {"input": "95ddbfac2cbed756ed71f4a06395487346ee1abbf43913bdc6e667f89ff781c9"},
   "tests/compile_errors/concurrency/merge_takes_receivers.xr": {"input": "f094d0ab897657bd2c09035b2194c145df9f614d5c37dc9d379359e8121c1716"},

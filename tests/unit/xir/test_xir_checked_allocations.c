@@ -681,11 +681,54 @@ static void specialization_correspondence_attacks(void) {
     }
     xr_xir_compile_artifact_free(closed);closed=NULL; xr_xir_compile_artifact_free(source);source=NULL; CHECK(live==consumer_context_owner_count && live_bytes==consumer_context_ledger_bytes());
 }
+/* Collection owns one result even without declarations. Replay borrows it,
+ * and a failed declaration must leave the receiving slot empty. */
+static void declaration_effect_owners(void) {
+    size_t blocks = live, bytes = live_bytes;
+    for (unsigned declared = 0; declared < 2; ++declared) {
+        XrXirArtifact *checked = declared ? program_fixture_checked(suite_context, 1) : local_fixture(suite_context);
+        XrXirModule built = checked->module;
+        CHECK(!built.provenance && (built.declarations != NULL) == (declared != 0));
+        built.stage = XR_XIR_BUILT;
+        XirEffectInput input = {&built, checked->construction, NULL};
+        XrXirDiagnostic diagnostic = {0};
+        XrXirEffects *owner = NULL;
+        CHECK(xir_compile_verify_built_collect(suite_context, input, &owner, &diagnostic) == XR_XIR_OK);
+        CHECK(owner);
+        XrXirEffects *occupied = owner;
+        CHECK(xir_compile_verify_built_collect(suite_context, input, &occupied, NULL) == XR_XIR_BAD_STRUCTURE);
+        CHECK(occupied == owner);
+        XirEffectInput copy = {&checked->module, checked->construction, NULL};
+        CHECK(xir_compile_verify_built_replay(suite_context, copy, owner, &diagnostic) == XR_XIR_OK);
+        CHECK(xr_xir_effects_read(owner, 0).status == XR_XIR_OK);
+        xr_xir_compile_effects_free(owner);
+        if (declared) {
+            XrXirDeclarations declarations = *built.declarations;
+            XrXirFunctionIdentity identities[8];
+            CHECK(built.function_count == 8 && built.functions[2].instructions[8].op == XR_XIR_TASK_YIELD);
+            memcpy(identities, declarations.functions, sizeof(identities));
+            declarations.functions = identities;
+            built.declarations = &declarations;
+            /* A promise on the first function suffices to enter verification.
+             * The violation is several functions later. */
+            identities[0].promises |= XR_XIR_FUNCTION_NO_SUSPEND;
+            identities[2].promises |= XR_XIR_FUNCTION_NO_SUSPEND;
+            owner = NULL;
+            CHECK(xir_compile_verify_built_collect(suite_context, input, &owner, &diagnostic) == XR_XIR_BAD_TYPE);
+            CHECK(!owner && diagnostic.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND &&
+                diagnostic.function == 2 && diagnostic.instruction == 8);
+        }
+        xr_xir_compile_artifact_free(checked);
+        CHECK(live == blocks && live_bytes == bytes);
+    }
+}
+
 #include "xir_instruction_type_use_cases.h"
 int main(void) {
     CHECK(setvbuf(stdout,NULL,_IONBF,0)==0);
     generic_argument_span_cases();
     consumer_context=consumer_context_default();
+    declaration_effect_owners();
     instruction_type_use_cases();
     packet_failures(20); packet_failures(21);
     specialization_failures(9);

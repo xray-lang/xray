@@ -415,11 +415,12 @@ static uint8_t effect_checked_suspend_mask(const EffectCheckedRoots *roots, uint
     const EffectCheckFunction *function = &roots->function[roots->node[node].function];
     const uint64_t *bits = effect_check_suspend_bits(roots, node);
     uint8_t mask = (uint8_t)(bits[0] & 3u);
-    for (uint64_t p = 0; p < (uint64_t)function->parameters * 2; ++p) {
-        if (!(bits[(p + 2) / 64] & (UINT64_C(1) << ((p + 2) % 64)))) continue;
-        uint32_t parameter = (uint32_t)(p % function->parameters);
-        uint32_t source = p < function->parameters ? function->first + parameter : function->contents + parameter;
-        mask |= roots->node[source].suspend_bound;
+    for (uint32_t w = 0; w < effect_suspend_words(function->parameters); ++w) {
+        uint64_t terms = effect_suspend_word(bits, function->parameters, w);
+        while (terms) {
+            EffectSuspendInput input = effect_suspend_take(roots, function, NULL, w, &terms);
+            mask |= roots->node[input.source].suspend_bound;
+        }
     }
     return mask;
 }
@@ -546,26 +547,24 @@ static XrXirStatus effect_checked_suspend_parameter_trace(const EffectCheckedRoo
                     call.protocol == EFFECT_CALL_MAIN_SPAWN ||
                     (call.target == callee.result && !call.default_result)) continue;
                 const uint64_t *bits = effect_check_suspend_bits(roots, call.target);
-                for (uint32_t p = 0; p < callee.parameters * 2u; ++p) {
+                for (uint32_t w = 0; w < effect_suspend_words(callee.parameters) && next_node == UINT32_MAX && status == XR_XIR_OK; ++w) {
                     status = xir_receive_step(control, &progress);
-                    if (status != XR_XIR_OK) break;
-                    if (!(bits[(p + 2) / 64] & (UINT64_C(1) << ((p + 2) % 64)))) continue;
-                    uint32_t ordinal = p % callee.parameters;
-                    if (ordinal >= call.count) continue;
-                    uint32_t actual = roots->argument[call.first + ordinal];
-                    if (p >= callee.parameters) {
-                        EffectCheckFunction caller = roots->function[roots->node[actual].function];
-                        actual = caller.contents + actual - caller.first;
+                    uint64_t terms = effect_suspend_word(bits, callee.parameters, w);
+                    while (terms && status == XR_XIR_OK) {
+                        status = xir_receive_step(control, &progress);
+                        if (status != XR_XIR_OK) break;
+                        EffectSuspendInput input = effect_suspend_take(roots, &callee, &call, w, &terms);
+                        if (input.parameter >= call.count) continue;
+                        const uint64_t *argument = effect_check_suspend_bits(roots, input.source);
+                        if (!(argument[(term + 2) / 64] & (UINT64_C(1) << ((term + 2) % 64)))) continue;
+                        XirSuspendCauseStep step = {walk->emitted ? function.declaration : walk->creator, call.instruction,
+                            callee.declaration, input.parameter, false, true, false};
+                        status = walk->visit(walk->context, &step);
+                        walk->emitted = true;
+                        next_node = call.target;
+                        next_term = input.term;
+                        break;
                     }
-                    const uint64_t *argument = effect_check_suspend_bits(roots, actual);
-                    if (!(argument[(term + 2) / 64] & (UINT64_C(1) << ((term + 2) % 64)))) continue;
-                    XirSuspendCauseStep step = {walk->emitted ? function.declaration : walk->creator, call.instruction,
-                        callee.declaration, ordinal, false, true, false};
-                    status = walk->visit(walk->context, &step);
-                    walk->emitted = true;
-                    next_node = call.target;
-                    next_term = p;
-                    break;
                 }
                 if (next_node != UINT32_MAX) break;
             }
@@ -618,15 +617,18 @@ XR_FUNC XrXirStatus xir_effects_suspend_trace(const XrXirEffects *effects,
     const uint64_t *bits = effect_check_suspend_bits(roots, cause.node);
     if (first == UINT32_MAX && !(bits[0] & (UINT64_C(1) << bit))) {
         const EffectCheckFunction *body = &roots->function[roots->node[node].function];
-        for (uint64_t p = 0; p < (uint64_t)body->parameters * 2; ++p) {
+        for (uint32_t w = 0; w < effect_suspend_words(body->parameters); ++w) {
             scan = xir_receive_step(control, &progress);
             if (scan != XR_XIR_OK) return scan;
-            if (!(bits[(p + 2) / 64] & (UINT64_C(1) << ((p + 2) % 64)))) continue;
-            uint32_t parameter = (uint32_t)(p % body->parameters);
-            uint32_t source = p < body->parameters ? body->first + parameter : body->contents + parameter;
-            if (!(roots->node[source].suspend_bound & (1u << bit))) continue;
-            XirSuspendCauseStep step = {function, UINT32_MAX, function, parameter, true, true, false};
-            return visit(context, &step);
+            uint64_t terms = effect_suspend_word(bits, body->parameters, w);
+            while (terms) {
+                scan = xir_receive_step(control, &progress);
+                if (scan != XR_XIR_OK) return scan;
+                EffectSuspendInput input = effect_suspend_take(roots, body, NULL, w, &terms);
+                if (!(roots->node[input.source].suspend_bound & (1u << bit))) continue;
+                XirSuspendCauseStep step = {function, UINT32_MAX, function, input.parameter, true, true, false};
+                return visit(context, &step);
+            }
         }
         return XR_XIR_BAD_STRUCTURE;
     }
