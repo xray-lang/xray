@@ -68,9 +68,9 @@ XR_FUNC XrXirStatus xir_effects_iterator_plan(const XrXirArtifact *artifact, con
     XirCallUse *uses = NULL;
     uint32_t edges = 0, capacity = 0;
     size_t *heads = NULL;
-    bool seeded = false;
-    /* Visit producers before their callers when possible. A pull with an
-     * unknown producer adds only a reverse use, never a new wait by itself. */
+    bool seeded = false, pulls = false;
+    /* A cycle of pulls cannot introduce a physical wait. Collect local
+     * waits and cleanup obligations before allocating any reverse edges. */
     for (uint32_t n = count; n; --n) {
         uint32_t f = selected[n - 1];
         if (f >= module->function_count) { status = XR_XIR_BAD_STRUCTURE; goto done; }
@@ -92,33 +92,50 @@ XR_FUNC XrXirStatus xir_effects_iterator_plan(const XrXirArtifact *artifact, con
             if (op->op == XR_XIR_GENERATOR_YIELD) continue;
             if (xr_xir_op_advances_iterator(op->op)) {
                 XrXirType type = xr_xir_operand_type(body, op->args[0]);
-                if (type == body->result || effect_iterator_pull_sync(artifact, f, i)) continue;
                 if (!effect_iterator_type(module->types, type)) { status = XR_XIR_BAD_TYPE; goto done; }
-                uint32_t input = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
-                if (!plan.waits[input]) {
-                    if (!heads) {
-                        heads = xir_compile_calloc(memory, types, sizeof(*heads), &status);
-                        if (!heads) goto done;
-                        for (size_t t = 0; t < types; ++t) heads[t] = SIZE_MAX;
-                    }
-                    /* Pulls from this body with the same input and result
-                     * type share a dependency, even at different sites. */
-                    if (heads[input] != SIZE_MAX && uses[heads[input]].caller == result) continue;
-                    if (edges == capacity) {
-                        XirCallUse *next = xir_compile_array_grow(memory, uses, edges, sizeof(*uses), &capacity, &status);
-                        if (!next) goto done;
-                        uses = next;
-                    }
-                    uses[edges] = (XirCallUse){result, heads[input]};
-                    heads[input] = edges++;
-                    continue;
-                }
-            } else if (!local(context, f, i)) continue;
+                if (type != body->result) pulls = true;
+                continue;
+            }
+            if (!local(context, f, i)) continue;
             plan.waits[result] = 1;
             seeded = true;
         }
     }
-    if (seeded && edges) {
+    /* Only bodies still waiting for a decision need dependencies. Their
+     * pull operands and result types were checked in the first traversal. */
+    for (uint32_t n = seeded && pulls ? count : 0; n; --n) {
+        uint32_t f = selected[n - 1];
+        if (!(module->declarations->functions[f].promises & XR_XIR_FUNCTION_GENERATOR)) continue;
+        const XrXirFunction *body = &module->functions[f];
+        uint32_t result = (uint32_t)body->result - XR_XIR_CONSTRUCTED_TYPE_BASE;
+        if (plan.waits[result]) continue;
+        for (uint32_t i = 0; i < body->instruction_count; ++i) {
+            const XrXirInstruction *op = &body->instructions[i];
+            if (!xr_xir_op_advances_iterator(op->op)) continue;
+            XrXirType type = xr_xir_operand_type(body, op->args[0]);
+            if (type == body->result || effect_iterator_pull_sync(artifact, f, i)) continue;
+            uint32_t input = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
+            if (plan.waits[input]) {
+                plan.waits[result] = 1;
+                break;
+            }
+            if (!heads) {
+                heads = xir_compile_calloc(memory, types, sizeof(*heads), &status);
+                if (!heads) goto done;
+                for (size_t t = 0; t < types; ++t) heads[t] = SIZE_MAX;
+            }
+            /* Repeated pulls of the same input in a body share one edge. */
+            if (heads[input] != SIZE_MAX && uses[heads[input]].caller == result) continue;
+            if (edges == capacity) {
+                XirCallUse *next = xir_compile_array_grow(memory, uses, edges, sizeof(*uses), &capacity, &status);
+                if (!next) goto done;
+                uses = next;
+            }
+            uses[edges] = (XirCallUse){result, heads[input]};
+            heads[input] = edges++;
+        }
+    }
+    if (edges) {
         size_t *queue = xir_compile_calloc(memory, types, sizeof(*queue), &status);
         if (!queue) goto done;
         xir_require_callers(types, heads, uses, plan.waits, 1, queue);

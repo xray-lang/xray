@@ -8,19 +8,20 @@
  */
 #ifndef XIR_MODULE_EFFECT_EXPORT_CASES_H
 #define XIR_MODULE_EFFECT_EXPORT_CASES_H
-/* Every detached term must be reachable from a receiving function summary.
- * The producer still checks the individual value origins during export. */
+/* Only writes and return origins cross the boundary. Each detached term
+ * belongs to exactly one span, in receiving function order. */
 static void module_export_summary_terms(XirModuleEffectExportView view) {
-    for (size_t t=0;t<view.term_count;++t) {
-        bool found=false;
-        for (uint32_t f=0;f<view.function_count&&!found;++f) {
-            const XirModuleEffectFunction *row=&view.functions[f];
-            const XirModuleEffectSpan spans[]={row->access,row->write,row->result_origin};
-            for (size_t i=0;i<sizeof(spans)/sizeof(*spans);++i)
-                if (t>=spans[i].first && t-spans[i].first<spans[i].count) found=true;
+    size_t used = 0;
+    for (uint32_t f = 0; f < view.function_count; ++f) {
+        const XirModuleEffectFunction *row = &view.functions[f];
+        const XirModuleEffectSpan spans[] = {row->write, row->result_origin};
+        for (size_t i = 0; i < sizeof(spans)/sizeof(*spans); ++i) {
+            CHECK(spans[i].first == (spans[i].count ? used : 0));
+            CHECK(spans[i].count <= view.term_count - used);
+            used += spans[i].count;
         }
-        CHECK(found);
     }
+    CHECK(used == view.term_count);
 }
 static bool module_export_contains(XirModuleEffectExportView view, XirModuleEffectSpan span,
     XirModuleEffectTermKind kind, uint32_t identity) {
@@ -80,19 +81,27 @@ static void module_export_retirement(void) {
     CHECK(xir_effects_module_export_copy(artifact, &owned) == XR_XIR_OK && owned); size_t sites = attempts;
     XirModuleEffectExportView view;
     CHECK(xir_effects_module_export_view(owned, &view) == XR_XIR_OK && view.module_access_complete && view.slot_count == 2);
+    CHECK(module_export_contains(view, view.functions[0].write, XIR_MODULE_EFFECT_SLOT, 1));
     compare_interface_effects(artifact, view);
-    CHECK(module_export_contains(view, view.functions[1].access, XIR_MODULE_EFFECT_SLOT, 1));
     XirModuleEffectExport *preserved = owned;
     CHECK(xir_effects_module_export_copy(artifact, &owned) == XR_XIR_BAD_STRUCTURE && owned == preserved);
     xir_effects_module_export_free(owned); owned = NULL; EffectMark source = effect_mark();
     XirModuleEffectExportView untouched = {.term_count=42};
     CHECK(xir_effects_module_export_view(NULL, &untouched) == XR_XIR_BAD_STRUCTURE && untouched.term_count == 42);
     EffectCheckedRoots *roots = artifact->checked_effects->checked_roots;
+    XirModuleBorrowConflict conflict = {0};
+    CHECK(effect_module_conflict_set(roots, roots->function[1].root, EFFECT_MODULE_ACCESS, 1,
+        (EffectModuleTarget){EFFECT_MODULE_SLOT,EFFECT_MODULE_ACCESS,1}, &conflict));
+    CHECK(conflict.slot == 1 && conflict.access_function == 1);
     uint32_t member = roots->node[roots->function[1].root].module_sets[EFFECT_MODULE_ACCESS];
     CHECK(member < roots->module_members); uint8_t kind = roots->module_member[member].kind;
     roots->module_member[member].kind = UINT8_MAX;
     CHECK(xir_effects_module_export_copy(artifact, &owned) == XR_XIR_BAD_STRUCTURE && !owned);
     roots->module_member[member].kind = kind; effect_mark_check(source);
+    uint32_t next = roots->module_member[member].next;
+    roots->module_member[member].next = member;
+    CHECK(xir_effects_module_export_copy(artifact, &owned) == XR_XIR_BAD_STRUCTURE && !owned);
+    roots->module_member[member].next = next; effect_mark_check(source);
     uint32_t result = roots->function[1].result;
     roots->function[1].result = roots->nodes;
     XirInterfaceSuspension preserved_bit = XIR_INTERFACE_BY_CALLBACK;
@@ -116,7 +125,7 @@ static void module_export_retirement(void) {
     memset(&fixture, 0xCE, sizeof(fixture));
     xr_compile_resources_release(context.resources); context = (XrXirCompileContext){0};
     CHECK(xir_effects_module_export_view(owned, &view) == XR_XIR_OK);
-    CHECK(module_export_contains(view, view.functions[1].access, XIR_MODULE_EFFECT_SLOT, 1));
+    CHECK(module_export_contains(view, view.functions[0].write, XIR_MODULE_EFFECT_SLOT, 1));
     xir_effects_module_export_free(owned); effect_mark_check(baseline);
 }
 static void module_export_slice_lender(XrXirArtifact *artifact, uint32_t function) {

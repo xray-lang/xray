@@ -3466,12 +3466,34 @@ int main(int argc, char **argv) {
         return 1;
     }
 #endif
+    XrProcId sweeper = XR_PROC_INVALID;
+    enum { SWEEPS_COMPLETE = 43 };
+#if defined(XR_NATIVE_VALUE_ALLOCATIONS) && defined(XR_OS_WINDOWS)
+    /* Windows process creation dominates the hundreds of isolated trials.
+     * Run independent string sweeps alongside the host and container cases.
+     * Only the parent touches the host environment and working directory. */
+    if (argc == 2 && !strcmp(argv[1], "--string-sweeps")) {
+        managed_scopes();
+        managed_literals();
+        managed_message_owner();
+        managed_assertion_owner();
+        return SWEEPS_COMPLETE;
+    }
+    char program[4096];
+    CHECK(!xr_proc_self_exe_path(program, sizeof(program)));
+    const char *args[] = {program, "--string-sweeps", NULL};
+    /* A failed parent check must also retire outstanding replay children. */
+    XrProcSpawnOptions spawn = {.memory=xr_proc_system_memory(), .new_process_group=true, .no_console_window=true};
+    CHECK(xr_proc_spawn(program, args, &spawn, &sweeper) == XR_PROC_OK);
+#endif
     frame_boundary_guard();
     class_storage();
     test_action_deadline();
     failure_classes();
-    managed_scopes();
-    managed_literals();
+    if (sweeper == XR_PROC_INVALID) {
+        managed_scopes();
+        managed_literals();
+    }
     managed_empty_arrays();
     managed_host_path_scratch();
     managed_metadata_retirement();
@@ -3499,8 +3521,10 @@ int main(int argc, char **argv) {
     managed_bound_pipe_write(false);
     managed_bound_pipe_stdio(argv[0]);
     managed_nullable_bytes_result();
-    managed_message_owner();
-    managed_assertion_owner();
+    if (sweeper == XR_PROC_INVALID) {
+        managed_message_owner();
+        managed_assertion_owner();
+    }
     managed_replaced_error();
     managed_map_literals();
     managed_environments();
@@ -3511,6 +3535,12 @@ int main(int argc, char **argv) {
     standalone_state_string();
     state_literals_across_native_roots();
     nested_failures();
+    if (sweeper != XR_PROC_INVALID) {
+        int status = -1;
+        int waited = xr_proc_wait(sweeper, &status);
+        CHECK(!xr_proc_close(sweeper));
+        CHECK(!waited && status == SWEEPS_COMPLETE);
+    }
     fputs("Synchronous runtime scope passed\n", stderr);
     return 0;
 }

@@ -940,8 +940,7 @@ static bool iterator_plan_local_wait(const void *context, uint32_t function, uin
 }
 
 /* Every producer takes each iterator twice. The final body shares a type
- * with the first and supplies the only real wait. Its cleanup follows it.
- * Visit the seed last so propagation has to cross the recorded uses. */
+ * with the first and supplies the only real wait. Its cleanup follows it. */
 static void iterator_plan_owners(void) {
     EffectMark baseline = effect_mark();
     const XrXirType elements[] = {XR_XIR_I8, XR_XIR_I16, XR_XIR_I32, XR_XIR_I64,
@@ -982,8 +981,10 @@ static void iterator_plan_owners(void) {
         &artifact.module, &plan) == XR_XIR_BAD_STRUCTURE);
     CHECK(!plan.waits && !plan.type_count && !plan.complete && !plan.cleanups);
     effect_mark_check(baseline);
+    attempts = 0;
     CHECK(xir_effects_iterator_plan(&artifact, selected + 1, WIDTH, iterator_plan_local_wait,
         &artifact.module, &plan) == XR_XIR_OK);
+    CHECK(attempts == 1); /* The result bitmap suffices without a physical wait. */
     CHECK(plan.complete && !plan.cleanups);
     CHECK(xir_effects_iterator_waits(&artifact, &plan, artifact.module.function_count, 0));
     CHECK(xir_effects_iterator_waits(&artifact, &plan, 0, functions[0].instruction_count));
@@ -995,11 +996,31 @@ static void iterator_plan_owners(void) {
     xr_compile_resources_free(plan.waits);
     effect_mark_check(baseline);
     plan = (XirIteratorPlan){0};
+    input[0] = XR_XIR_I64;
+    CHECK(xir_effects_iterator_plan(&artifact, selected + 1, WIDTH, iterator_plan_local_wait,
+        &artifact.module, &plan) == XR_XIR_BAD_TYPE);
+    CHECK(!plan.waits && !plan.type_count && !plan.complete && !plan.cleanups);
+    input[0] = functions[0].result;
+    effect_mark_check(baseline);
+    CHECK(xir_effects_iterator_plan(&artifact, selected, WIDTH + 1, iterator_plan_local_wait,
+        &artifact.module, &plan) == XR_XIR_OK);
+    CHECK(plan.complete && plan.cleanups);
+    for (uint32_t f = 0; f < WIDTH; ++f) CHECK(xir_effects_iterator_waits(&artifact, &plan, f, f + 1));
+    xr_compile_resources_free(plan.waits);
+    effect_mark_check(baseline);
+    plan = (XirIteratorPlan){0};
+    /* Keep the dense cycle but leave only one pull of the waiting type,
+     * at the end of the last unresolved body. Its callers need the queue. */
+    pulls[1].args[0] = pulls[WIDTH + 1].args[0] = 1;
+    XrXirInstruction last[2 * WIDTH + 1];
+    memcpy(last, pulls, sizeof(last));
+    last[2 * WIDTH].args[0] = 0;
+    functions[1].instructions = last;
     attempts = 0; injected = false;
     CHECK(xir_effects_iterator_plan(&artifact, selected, WIDTH + 1, iterator_plan_local_wait,
         &artifact.module, &plan) == XR_XIR_OK);
     size_t sites = attempts;
-    CHECK(sites && plan.complete && plan.cleanups);
+    CHECK(sites > 1 && plan.complete && plan.cleanups);
     for (uint32_t f = 0; f < WIDTH; ++f) CHECK(xir_effects_iterator_waits(&artifact, &plan, f, f + 1));
     xr_compile_resources_free(plan.waits);
     effect_mark_check(baseline);

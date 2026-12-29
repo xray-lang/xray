@@ -35,7 +35,7 @@ typedef struct XirModuleEffectTerm {
 } XirModuleEffectTerm;
 typedef struct XirModuleEffectFunction {
     uint32_t module, parameter_count, capture_count, value_count;
-    XirModuleEffectSpan access, write, result_origin, callback_loans;
+    XirModuleEffectSpan write, result_origin, callback_loans;
 } XirModuleEffectFunction;
 typedef struct XirModuleEffectSlot { uint32_t module; } XirModuleEffectSlot;
 typedef struct XirModuleEffectExportView {
@@ -55,8 +55,8 @@ typedef struct XirModuleEffectExport XirModuleEffectExport;
 /* Copy only completed equations from this exact immutable input. Terms stay
  * symbolic, including unknowns; absence is never a substitute for an unknown
  * write. This projection grants no call, origin, loan or mutation permission.
- * Individual value origins stay with their producer. The detached terms
- * cover each function's accesses, writes and result origins.
+ * Access sets and individual value origins stay with their producer. The
+ * detached terms cover each function's writes and result origins.
  * Lower reads dependencies from the same verified module declarations.
  * Function rows use the actual Artifact directory, including specialized
  * instances relocated from their retained Source derivation. Parameter and

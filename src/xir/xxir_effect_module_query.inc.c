@@ -49,7 +49,7 @@ typedef struct EffectModuleProjection {
     const XrXirProvenance *instance;
     const EffectCheckedRoots *roots;
     uint32_t *witnesses;
-    size_t term_limit, callback_loan_limit, value_limit, value_origin_limit;
+    size_t term_limit, callback_loan_limit, value_limit, value_origin_limit, access_limit;
     uint32_t module_count;
     size_t dependency_count;
 } EffectModuleProjection;
@@ -184,7 +184,7 @@ static XrXirStatus effect_module_export_loans(const EffectModuleProjection *proj
 
 static XrXirStatus effect_module_export_terms(const EffectCheckedRoots *roots, EffectModuleProjection *projection,
     XirModuleEffectExportView *view, bool copy) {
-    size_t used = 0, value = 0, origins = 0, loans = 0; XrXirStatus status = XR_XIR_OK;
+    size_t used = 0, value = 0, origins = 0, loans = 0, accesses = 0; XrXirStatus status = XR_XIR_OK;
     for (uint32_t f = 0; f < view->function_count && status == XR_XIR_OK; ++f) {
         uint32_t declaration=0; status=effect_module_export_function(projection,f,&declaration);
         if (status!=XR_XIR_OK || declaration>=roots->templates || declaration>=roots->functions) return XR_XIR_BAD_STRUCTURE;
@@ -193,7 +193,10 @@ static XrXirStatus effect_module_export_terms(const EffectCheckedRoots *roots, E
             .value_count=source.values};
         if (source.first > roots->nodes || source.values > roots->nodes - source.first ||
             (copy && (value>projection->value_limit || row.value_count>projection->value_limit-value))) return XR_XIR_BAD_STRUCTURE;
-        status = effect_module_export_set(projection, source.root, EFFECT_MODULE_ACCESS, &row.access, &used, copy ? (XirModuleEffectTerm *)view->terms : NULL);
+        /* Checked owns read conflicts. Validate the access chain on both
+         * passes without reserving space for it in the receiving module. */
+        XirModuleEffectSpan access;
+        status = effect_module_export_set(projection, source.root, EFFECT_MODULE_ACCESS, &access, &accesses, NULL);
         if (status == XR_XIR_OK) status = effect_module_export_set(projection, source.root, EFFECT_MODULE_WRITE, &row.write, &used, copy ? (XirModuleEffectTerm *)view->terms : NULL);
         if (status == XR_XIR_OK) status = effect_module_export_set(projection, source.result, EFFECT_MODULE_ORIGIN, &row.result_origin, &used, copy ? (XirModuleEffectTerm *)view->terms : NULL);
         size_t first_loan = loans;
@@ -210,12 +213,13 @@ static XrXirStatus effect_module_export_terms(const EffectCheckedRoots *roots, E
         }
         value += row.value_count;
     }
-    if (origins>SIZE_MAX-used || (copy && (used!=view->term_count || loans!=view->callback_loan_count ||
-        value!=projection->value_limit || origins!=projection->value_origin_limit)))
+    if (accesses > SIZE_MAX - used || origins > SIZE_MAX - used - accesses) return XR_XIR_BAD_STRUCTURE;
+    if (copy && (used!=view->term_count || loans!=view->callback_loan_count || accesses!=projection->access_limit ||
+        value!=projection->value_limit || origins!=projection->value_origin_limit))
         return XR_XIR_BAD_STRUCTURE;
     if (!copy) {
         view->term_count=used; view->callback_loan_count=loans;
-        projection->value_limit=value; projection->value_origin_limit=origins;
+        projection->value_limit=value; projection->value_origin_limit=origins; projection->access_limit=accesses;
     }
     return status;
 }
