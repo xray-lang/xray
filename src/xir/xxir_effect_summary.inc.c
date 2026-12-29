@@ -14,6 +14,7 @@
 typedef struct EffectControlRow {
     XrXirFunctionEffects facts;
     XrXirEffectWitness witness;
+    XrXirRootEffectWitness root_witnesses[XR_XIR_ROOT_CHAIN_PINNED + 1];
 } EffectControlRow;
 
 typedef struct EffectControlSummary {

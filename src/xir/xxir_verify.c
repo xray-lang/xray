@@ -582,7 +582,10 @@ static XrXirStatus function_shape(const XrXirFunction *function, XrXirStage stag
         XrXirStatus status=xr_xir_compile_view_type_flags(&context->remaining,context->module->types,
             function->parameters[ordinal],&borrowed);
         if(status!=XR_XIR_OK)return status;
-        if(borrowed)return XR_XIR_BAD_TYPE;
+        if (borrowed) {
+            context->location.reason = XR_XIR_DIAGNOSTIC_MOVE_VIEW_PARAMETER;
+            return XR_XIR_BAD_TYPE;
+        }
     }
     if(function->escaping_parameter_count>function->parameter_count ||
         (function->escaping_parameter_count==0)!=(function->escaping_parameters==NULL))return XR_XIR_BAD_STRUCTURE;

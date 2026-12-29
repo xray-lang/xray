@@ -1,0 +1,3 @@
+fn address(items: Slice<u8>) -> Ptr<u8> {
+    return Ptr<u8>.null()
+}

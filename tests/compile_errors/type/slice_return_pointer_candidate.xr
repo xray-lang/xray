@@ -1,0 +1,3 @@
+export fn tail(source: Ptr<u8>, items: Slice<i64>) -> Slice<i64> {
+    return items
+}

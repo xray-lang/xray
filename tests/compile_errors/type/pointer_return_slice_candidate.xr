@@ -1,0 +1,3 @@
+fn address(items: Slice<u8>, source: MutPtr<u8>) -> MutPtr<u8>? {
+    return source
+}

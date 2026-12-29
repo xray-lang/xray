@@ -65,8 +65,7 @@ static XrXirStatus module_suspend_step(void *context, const XirSuspendCauseStep 
 
 /* The module initializers already need root authority. Missing proof on one
  * and a pinned operation on another must survive alongside it. */
-static void module_root_projection(const XrXirModule *module, EffectCheckedRoots *roots,
-    EffectControlSummary *summary) {
+static void module_root_projection(const XrXirModule *module, EffectCheckedRoots *roots) {
     effect_check_seed(roots, roots->function[4].root, EFFECT_ROOT_UNRESOLVED,
         (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, 0, UINT32_MAX, UINT32_MAX, 0});
     effect_check_seed(roots, roots->function[5].root, EFFECT_ROOT_PINNED,
@@ -78,6 +77,13 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
         .outcomes_owner=&owner, .checked_roots=roots};
     CHECK(effect_checked_parameters(&effect_context, (XirEffectInput){module, NULL, NULL}, &effects) == XR_XIR_OK);
     XrXirRootEffects facts = {0};
+    module_reference_failure(&effects, effects.count, 4, UINT32_MAX);
+    EffectCheckFunction *row = &roots->function[4];
+    uint32_t saved = row->root;
+    row->root = row->result;
+    CHECK(effect_checked_project(&effect_context, &effects) == XR_XIR_BAD_STRUCTURE);
+    CHECK(!effects.outcomes_work.count);
+    row->root = saved;
     module_reference_failure(&effects, effects.count, 4, UINT32_MAX);
     size_t before = attempts;
     CHECK(effect_checked_project(&effect_context, &effects) == XR_XIR_OK);
@@ -93,15 +99,35 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
     module_reference_failure(&effects, effects.count, (INT64_C(1) << 32) + 4, UINT32_MAX);
     module_reference_failure(&effects, effects.count, 4 - (INT64_C(1) << 32), UINT32_MAX);
     module_reference_failure(&effects, effects.count - 1, 4, UINT32_MAX);
-    EffectCheckFunction *row = &roots->function[4];
-    uint32_t saved = row->root;
     row->root = row->result;
     module_reference_failure(&effects, effects.count, 4, UINT32_MAX);
     CHECK(effect_checked_function_root(roots, 4, &facts) == XR_XIR_BAD_STRUCTURE);
     CHECK(facts.requires_root && facts.unresolved && !facts.requires_pinned);
     row->root = saved;
     CHECK(xr_xir_effects_read(&effects, 4).status == XR_XIR_BAD_STRUCTURE);
-    effects.outcomes_work.control_summary = summary;
+    CHECK(attempts == before + allocations);
+    effects.outcomes_work.count--;
+    module_reference_failure(&effects, effects.count, 4, UINT32_MAX);
+    CHECK(effect_checked_control_finish(&effect_context, &effects) == XR_XIR_BAD_STRUCTURE);
+    CHECK(!effects.outcomes_work.control_summary);
+    effects.outcomes_work.count++;
+    /* The last permission chain fails after all suspension rows were filled.
+     * Neither the staged owner nor the ledger may keep the failed block. */
+    EffectMark pending = effect_mark();
+    uint32_t *reason = &roots->node[roots->function[5].root].reason[XR_XIR_ROOT_CHAIN_PINNED];
+    uint32_t terminal = *reason;
+    *reason = UINT32_MAX;
+    CHECK(effect_checked_control_finish(&effect_context, &effects) == XR_XIR_BAD_STRUCTURE);
+    CHECK(!effects.outcomes_work.control_summary);
+    effect_mark_check(pending);
+    *reason = terminal;
+    size_t before_finish = attempts;
+    CHECK(effect_checked_control_finish(&effect_context, &effects) == XR_XIR_OK);
+    CHECK(attempts == before_finish + 1);
+    EffectControlSummary *summary = effects.outcomes_work.control_summary;
+    CHECK(effect_checked_project(&effect_context, &effects) == XR_XIR_BAD_STRUCTURE);
+    CHECK(effect_checked_control_finish(&effect_context, &effects) == XR_XIR_BAD_STRUCTURE);
+    CHECK(effects.outcomes_work.control_summary == summary && effects.outcomes_work.count == effects.count);
     XrXirEffect task = XR_XIR_EFFECT_UNKNOWN;
     /* Neither the constructor nor publication can use rows from a shorter
      * projection. The receiver must still own every allocation on failure. */
@@ -163,7 +189,7 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
     }
     row->values = values;
     row->root = saved;
-    CHECK(attempts == before + allocations);
+    CHECK(attempts == before_finish + 1);
     /* A bad row late in projection must release the partially filled block. */
     EffectMark projection = effect_mark();
     EffectControlSummary *rejected = NULL;
@@ -173,9 +199,10 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
     row->root = saved;
     effect_mark_check(projection);
     effect_outcomes_clear(&owner, effects.count);
-    /* No parameter terms here. Only the causes require new storage. */
-    if (allocations != 1) fprintf(stderr, "module root projection allocations: %zu\n", allocations);
-    CHECK(allocations == 1);
+    /* No formula terms here. Refinement must not build a second table of
+     * causes for a result that can still change. */
+    if (allocations) fprintf(stderr, "module root projection allocations: %zu\n", allocations);
+    CHECK(!allocations);
 }
 
 static XrXirStatus module_local_seed(XrXirOp op, int64_t slot, XrXirRootEffectCause expected) {
@@ -282,7 +309,8 @@ static void control_modules_close_in_dependency_order(void) {
     const EffectControlRow *control_rows = effect_control_rows(summary);
     CHECK(control_rows[0].facts.suspend == XR_XIR_EFFECT_MAY && control_rows[0].witness.distance == 3);
     CHECK(control_rows[0].witness.callee == 1 && control_rows[1].witness.callee == 2 && control_rows[2].witness.callee == 3);
-    module_root_projection(&module, roots, summary);
+    xr_compile_resources_free(summary);
+    module_root_projection(&module, roots);
     /* A single allocation owns the header and every fact/cause pair. */
     CHECK(projection_sites == 1);
     module_components_precede(roots, leaf, bridge);

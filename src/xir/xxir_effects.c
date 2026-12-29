@@ -54,20 +54,18 @@ static XrXirStatus effect_checked_function_root(const EffectCheckedRoots *roots,
     uint32_t function, XrXirRootEffects *output);
 typedef struct EffectFinalOutcomes {
     XrCompileResources *resources;
-    bool owns_formulas;
+    /* Completed formulas, including those recomputed by refinement. */
     uint32_t count;
     EffectControlSummary *control_summary;
-    XrXirRootEffectWitness (*root_witnesses)[XR_XIR_ROOT_CHAIN_PINNED + 1];
     XrXirFunctionEffectContract *contracts;
 } EffectFinalOutcomes;
 
-/* Formula storage belongs to the canonical summary after ROOT publication.
- * Partial constructors alone own their provisional formula allocations. */
-static void effect_contracts_clear(XrXirFunctionEffectContract *contracts,uint32_t count,bool formulas) {
+/* Every constructed contract owns its current formula, even during refinement. */
+static void effect_contracts_clear(XrXirFunctionEffectContract *contracts,uint32_t count) {
     if (!contracts) return;
     for (uint32_t f=0;f<count;++f) {
         xr_compile_resources_free((void *)contracts[f].parameters);
-        if (formulas) xr_compile_resources_free((void *)contracts[f].formula.terms);
+        xr_compile_resources_free((void *)contracts[f].formula.terms);
         xr_compile_resources_free((void *)contracts[f].values);
         xr_compile_resources_free((void *)contracts[f].bindings);
     }
@@ -76,8 +74,7 @@ static void effect_contracts_clear(XrXirFunctionEffectContract *contracts,uint32
 
 static void effect_outcomes_clear(EffectFinalOutcomes *outcomes,uint32_t count) {
     xr_compile_resources_free(outcomes->control_summary);
-    effect_contracts_clear(outcomes->contracts,count,outcomes->owns_formulas);
-    xr_compile_resources_free(outcomes->root_witnesses);
+    effect_contracts_clear(outcomes->contracts,count);
     *outcomes=(EffectFinalOutcomes){0};
 }
 
@@ -159,7 +156,7 @@ static XrXirEffectFacts effect_outcome_row(const XrXirEffects *effects,
     read.status = effect_checked_function_root(effects->checked_roots, function, &read.root);
     if (read.status != XR_XIR_OK) return read;
     const EffectControlRow *row = &effect_control_rows(records->control_summary)[function];
-    const XrXirRootEffectWitness *causes = records->root_witnesses[function];
+    const XrXirRootEffectWitness *causes = row->root_witnesses;
     read.control = row->facts;
     read.suspend_witness = row->witness;
     read.root_witness = causes[XR_XIR_ROOT_CHAIN_ROOT];

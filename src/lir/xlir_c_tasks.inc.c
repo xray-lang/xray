@@ -480,7 +480,15 @@ static void c_task_calls(LirC *c) {
         for (uint32_t n = 0; n < c->closure_count && c_request_poll(c); ++n) {
             uint32_t id = c->closure[n];
             const XrLirFunctionData *f = &c->request->module->functions[id - 1];
-            bool root_driver = c_task_root_adapter(c,id) || c_test_timer_root(c,id);
+            bool needs_entry = f->may_suspend && id != c->request->entry.id && !c_task_step(c, id) &&
+                !c_task_root_adapter(c, id) && !c_test_timer_root(c, id);
+            if (declared) {
+                /* Admission proved every waiting declaration reaches a wait
+                 * and excluded forwarding calls that need a result slot. */
+                if (needs_entry)
+                    c->seen[id - 1] |= c_task_forward_candidate(f) ? LIR_C_TASK_FORWARD : LIR_C_TASK_BODY;
+                continue;
+            }
             bool root_initializer = f->initializer_module && c_synchronous_root_caller(c,id);
             for (uint32_t b = 0; b < f->block_count; ++b) {
                 const XrLirBlockData *block = &f->blocks[b];
@@ -488,8 +496,7 @@ static void c_task_calls(LirC *c) {
                     const XrLirInstructionView *v = &block->instructions[i].view;
                     if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
                         if (!c_callable_can_step(c, f->values[v->operands[0] - 1].type)) continue;
-                    } else if (!v->callee || !(declared ? c->request->module->functions[v->callee - 1].may_suspend :
-                            c_task_step(c, v->callee))) continue;
+                    } else if (!v->callee || !c_task_step(c, v->callee)) continue;
                     if (v->op == XR_LIR_FUNCTION_REF) {
                         const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
                         /* A refusal names the callable. */
@@ -534,12 +541,10 @@ static void c_task_calls(LirC *c) {
                      * child here and return through the normal typed error ABI. */
                     if (root_initializer && (v->op == XR_LIR_INVOKE_INDIRECT ||
                             (v->op == XR_LIR_INVOKE && c_direct_step_result_call(c,v)))) continue;
-                    /* A caller that never waits needs no continuation either. */
-                    if (root_driver || !f->may_suspend ||
-                        (id == c->request->entry.id && !(c->seen[id - 1] & LIR_C_TASK_BODY))) continue;
-                    if (!c_task_step(c, id)) {
+                    if (needs_entry) {
                         bool forward = c_task_forward_candidate(f) && !c_direct_step_result_call(c, v);
                         c->seen[id - 1] |= forward ? LIR_C_TASK_FORWARD : LIR_C_TASK_BODY;
+                        needs_entry = false;
                         /* A direct CALL from the entry cannot turn it into a
                          * step. An INVOKE still needs its payload checked.
                          * Call storage for both is planned below. */
@@ -548,7 +553,7 @@ static void c_task_calls(LirC *c) {
                 }
             }
         }
-    } while (!declared && revisit && c->status == XR_LIR_C_OK);
+    } while (revisit && c->status == XR_LIR_C_OK);
     if (c->status != XR_LIR_C_OK) return;
     /* The selected entries determine call storage and source locations.
      * Account for both once, after the calling conventions are known. */

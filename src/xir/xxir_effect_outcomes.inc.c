@@ -11,14 +11,13 @@
  *   recover provisional fields or borrow a constructor's mutable inventory.
  */
 static bool effect_outcomes_empty(const EffectFinalOutcomes *outcomes) {
-    return !outcomes->resources && !outcomes->count && !outcomes->owns_formulas &&
-        !outcomes->control_summary && !outcomes->root_witnesses && !outcomes->contracts;
+    return !outcomes->resources && !outcomes->count && !outcomes->control_summary && !outcomes->contracts;
 }
 
 static bool effect_outcomes_ready(const XrXirEffects *effects, const EffectFinalOutcomes *records) {
     const EffectControlSummary *summary = records->control_summary;
     return summary && summary->resources == effects->resources && summary->functions == effects->count &&
-        records->root_witnesses && records->contracts;
+        records->count == effects->count && records->contracts;
 }
 
 /* Shape rejects invalid requests. Fresh receiving verification separately
@@ -27,7 +26,7 @@ static const EffectFinalOutcomes *effect_final_outcomes(const XrXirEffects *effe
     if (!effects || !effects->checked_roots ||
         effects->outcomes_owner || !effect_outcomes_empty(&effects->outcomes_work)) return NULL;
     const EffectFinalOutcomes *final=effects->final_outcomes;
-    if (!final || final->resources!=effects->resources || final->count!=effects->count ||
+    if (!final || final->resources!=effects->resources ||
         !final->count || !effect_outcomes_ready(effects, final))
         return NULL;
     return final;
@@ -48,11 +47,11 @@ static XrXirStatus effect_outcomes_publish(const XrXirCompileContext *work,
         !effects->checked_roots || effects->final_outcomes ||
         !effects->outcomes_owner) return XR_XIR_BAD_STRUCTURE;
     EffectFinalOutcomes *records=&effects->outcomes_work;
-    if (records->resources || records->count || !effect_outcomes_ready(effects, records))
+    if (records->resources || !effect_outcomes_ready(effects, records))
         return XR_XIR_BAD_STRUCTURE;
 
     EffectFinalOutcomes *final=effects->outcomes_owner;
-    *final=*records;final->resources=effects->resources;final->count=effects->count;
+    *final=*records;final->resources=effects->resources;
     effects->final_outcomes=final;effects->outcomes_owner=NULL;
     *records=(EffectFinalOutcomes){0};
     return XR_XIR_OK;

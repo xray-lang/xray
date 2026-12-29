@@ -825,6 +825,14 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "borrow of shared storage may not cross a call or await that can suspend" :
         location.reason == XR_XIR_DIAGNOSTIC_VIEW_UNAVAILABLE ?
         "this mutable view may already have been given away on a path that leads here" :
+        location.reason == XR_XIR_DIAGNOSTIC_VIEW_MULTIPLE_SOURCES ?
+        "E0384: this result has more than one possible source, so keep only one view, pointer or ref parameter" :
+        location.reason == XR_XIR_DIAGNOSTIC_VIEW_NO_SOURCE ?
+        "E0384: this view has no input to borrow from, so pass the data as a view or a ref parameter" :
+        location.reason == XR_XIR_DIAGNOSTIC_POINTER_SOURCE ?
+        "E0384: a returned pointer cannot borrow from this parameter, so use a pointer parameter as its source" :
+        location.reason == XR_XIR_DIAGNOSTIC_MOVE_VIEW_PARAMETER ?
+        "E0397: a view only borrows its data, so remove `move` from the parameter" :
         location.reason == XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY ?
         "this view type is not supported here yet: parameters, results and local views accept only "
         "Slice<i64>, Slice<u8>, Ptr<u8> and MutPtr<u8>, and local views also MutSlice<i64> and MutSlice<u8>" :

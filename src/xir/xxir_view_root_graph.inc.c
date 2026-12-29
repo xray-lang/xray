@@ -149,7 +149,8 @@ static XrXirStatus view_root_graph(ViewRootCheck *c,XrCompileRequestControl *con
     }
     c->offsets[functions]=offset;
     for (uint32_t p=0;p<offset;++p) {c->heads[p]=UINT32_MAX;}
-    status=view_origin_candidates(c->context,c->module,c->construction,c->flags,c->captures,c->candidates,control);
+    status = view_origin_candidates(c->context, (XirEffectInput){c->module, c->construction, control},
+        c->flags, c->captures, c->candidates, &c->location);
     if (status==XR_XIR_OK) status=view_root_edges(c,false,control);
     uint64_t edge_bytes=(uint64_t)c->edge_count*sizeof(*c->edges);
     if (status!=XR_XIR_OK) return status;

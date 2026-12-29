@@ -92,9 +92,11 @@ static XrXirStatus view_origin_select(ViewOriginQuery *q,uint32_t value,uint32_t
 
 /* Captures are the actual bound physical prefix, not a return-body guess.
  * Every exposed callable signature must name the same physical candidate. */
-static XrXirStatus view_origin_candidates(
-    const XrXirCompileContext *context,const XrXirModule *module,const XrXirConstruction *construction,
-    const uint8_t *flags,uint32_t *captures,uint32_t *candidates,XrCompileRequestControl *control) {
+static XrXirStatus view_origin_candidates(const XrXirCompileContext *context, XirEffectInput input,
+    const uint8_t *flags, uint32_t *captures, uint32_t *candidates, XrXirDiagnostic *diagnostic) {
+    const XrXirModule *module = input.module;
+    const XrXirConstruction *construction = input.construction;
+    XrCompileRequestControl *control = input.control;
     if (construction) {
         XrXirStatus status=xir_borrow_returns_verify(context,module,construction,control);
         if (status!=XR_XIR_OK) return status;
@@ -138,14 +140,23 @@ static XrXirStatus view_origin_candidates(
             count=count>1 || leaves>1 ? 2u : count+leaves;candidates[f]=p;
             permission=reference ? XR_XIR_VIEW_MUTABLE : view_flags_at(module->types,flags,body->parameters[p]);
         }
-        if (view_pointer_result(module->types,body->result)) {
+        const bool pointer = view_pointer_result(module->types, body->result);
+        if (pointer) {
             if (native) {
                 XrXirStatus status=xir_native_callable_verify(module,f);if (status!=XR_XIR_OK) return status;
             }
             if (!count) {candidates[f]=UINT32_MAX-1u;continue;}
-            if (count!=1 || !view_pointer_result(module->types,body->parameters[candidates[f]]))return XR_XIR_BAD_TYPE;
         }
-        if (count!=1 || ((result&XR_XIR_VIEW_MUTABLE) && !(permission&XR_XIR_VIEW_MUTABLE)))
+        /* An invalid signature has no offending return instruction. Report
+         * its declaration even if the function is never called. */
+        if (count != 1 || (pointer && !view_pointer_result(module->types, body->parameters[candidates[f]]))) {
+            XrXirDiagnosticReason reason = !count ? XR_XIR_DIAGNOSTIC_VIEW_NO_SOURCE :
+                count > 1 ? XR_XIR_DIAGNOSTIC_VIEW_MULTIPLE_SOURCES : XR_XIR_DIAGNOSTIC_POINTER_SOURCE;
+            if (diagnostic)
+                *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, UINT32_MAX, reason, 0};
+            return XR_XIR_BAD_TYPE;
+        }
+        if ((result&XR_XIR_VIEW_MUTABLE) && !(permission&XR_XIR_VIEW_MUTABLE))
             return XR_XIR_BAD_TYPE;
     }
     for (uint32_t f=0;f<module->function_count;++f) {
@@ -283,7 +294,8 @@ static XrXirStatus view_origins_verify(const XrXirCompileContext *context,
     uint32_t *storage=xir_compile_calloc(context,module->function_count,2*sizeof(uint32_t),&status);
     if (!storage) return status;
     uint32_t *captures=storage,*candidates=storage+module->function_count;
-    status=view_origin_candidates(context,module,construction,flags,captures,candidates,control);
+    status = view_origin_candidates(context, (XirEffectInput){module, construction, control},
+        flags, captures, candidates, diagnostic);
     XirClassMethodIndex class_methods={0};
     for (uint32_t f=0;f<module->function_count && status==XR_XIR_OK;++f) {
         if (candidates[f]==UINT32_MAX) continue;

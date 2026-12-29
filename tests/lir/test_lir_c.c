@@ -339,9 +339,9 @@ static XrCompileResources *resources(void) {
     CHECK(xr_compile_resources_new(&limits, &r) == XR_COMPILE_RESOURCE_OK);
     return r;
 }
-/* A wait in the caller does not require continuations for a separate
- * group of calls whose declarations only give an upper bound. */
-static void ready_call_conventions(bool recursive, bool waits) {
+/* An upper bound alone cannot force a continuation, even in a cycle.
+ * A root-only adapter drives a waiting relay on the startup stack. */
+static void ready_call_conventions(bool recursive, bool waits, bool adapter) {
     OK(xr_lir_module_create(NULL, &module));
     XrLirFunction functions[4];
     const char *names[] = {"leaf", "relay", "wait", "root"};
@@ -364,7 +364,8 @@ static void ready_call_conventions(bool recursive, bool waits) {
         ret(exit, constant(exit, XR_LIR_I64, 7));
     } else ret(body[0], constant(body[0], XR_LIR_I64, 7));
     ret(body[1], call(body[1], functions[0], NULL, 0));
-    OK(xr_lir_emit_effect(module, body[2], &(XrLirInstruction){.op=XR_LIR_SLEEP, .bits=1, .type=XR_LIR_UNIT}));
+    if (!adapter)
+        OK(xr_lir_emit_effect(module, body[2], &(XrLirInstruction){.op=XR_LIR_SLEEP, .bits=1, .type=XR_LIR_UNIT}));
     ret(body[2], call(body[2], functions[1], NULL, 0));
     ret(body[3], call(body[3], functions[2], NULL, 0));
     OK(xr_lir_module_finish(module, NULL));
@@ -376,7 +377,7 @@ static void ready_call_conventions(bool recursive, bool waits) {
     if (status != XR_LIR_C_OK) fprintf(stderr, "ready calls: %s\n", diagnostic.message);
     CHECK(status == XR_LIR_C_OK && output.bytes && output.length);
     /* The cancellation checks of an upper bound are independent of its ABI. */
-    CHECK(strstr(output.bytes, "XrtTaskStep xrl_f3("));
+    CHECK(strstr(output.bytes, adapter ? "int64_t xrl_f3(void)" : "XrtTaskStep xrl_f3("));
     CHECK(strstr(output.bytes, waits ? "XrtTaskStep xrl_f2(" : "int64_t xrl_f2(void)"));
     CHECK(strstr(output.bytes, waits ? "XrtTaskStep xrl_f1(" : "int64_t xrl_f1(void)"));
     xr_lir_c_output_free(&output);
@@ -679,8 +680,8 @@ int main(int argc, char **argv) {
     }
     CHECK(argc == 1);
     string_map_lookup_result();
-    for (unsigned variant = 0; variant < 4; ++variant)
-        ready_call_conventions((variant & 1) != 0, (variant & 2) != 0);
+    for (unsigned variant = 0; variant < 8; ++variant)
+        ready_call_conventions((variant & 1) != 0, (variant & 2) != 0, (variant & 4) != 0);
     placed_tail_calls();
     nullable_float_scalar_transport();
     scalar_export_publication();

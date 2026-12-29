@@ -23,7 +23,6 @@ static XrXirStatus effect_checked_parameters(const XrXirCompileContext *memory,
         sizeof(*contracts), &status);
     if (!contracts) return status;
     effects->outcomes_work.contracts = contracts;
-    effects->outcomes_work.owns_formulas = true;
     bool variable = module->provenance != NULL;
     for (uint32_t f = 0; f < effects->count; ++f) {
         const XrXirFunction *function = &module->functions[f];
@@ -86,17 +85,20 @@ _Static_assert((1u << XR_XIR_ROOT_CHAIN_ROOT) == EFFECT_ROOT_REQUIRED &&
     (1u << XR_XIR_ROOT_CHAIN_PINNED) == EFFECT_ROOT_PINNED &&
     XR_XIR_ROOT_CHAIN_PINNED + 1 == EFFECT_ROOT_FACTS, "Each closed fact has one cause chain");
 
+static bool effect_projection_open(const XrXirCompileContext *memory, const XrXirEffects *effects) {
+    return effects->outcomes_owner && effects->outcomes_work.contracts &&
+        !effects->outcomes_work.control_summary && effects->checked_roots &&
+        xir_effects_context_matches(memory, effects, effects->checked_roots->templates);
+}
+
 static XrXirStatus effect_checked_project(const XrXirCompileContext *memory, XrXirEffects *effects) {
     EffectFinalOutcomes *records = &effects->outcomes_work;
     EffectCheckedRoots *roots = effects->checked_roots;
     XrXirStatus status = XR_XIR_OK;
-    if (!records->root_witnesses) records->root_witnesses = xir_compile_calloc(memory, effects->count,
-        sizeof(*records->root_witnesses), &status);
-    if (!records->root_witnesses) return status;
+    if (!effect_projection_open(memory, effects)) return XR_XIR_BAD_STRUCTURE;
+    records->count = 0;
     for (uint32_t f = 0; f < effects->count; ++f) {
-        uint32_t node = roots->function[f].root;
-        uint8_t mask = roots->node[node].closed;
-        memset(records->root_witnesses[f], 0, sizeof(*records->root_witnesses));
+        if (!effect_checked_root_row(roots, f)) return XR_XIR_BAD_STRUCTURE;
         XrXirRootFormula *formula = &records->contracts[f].formula;
         xr_compile_resources_free((void *)formula->terms);
         *formula = (XrXirRootFormula){0};
@@ -108,10 +110,23 @@ static XrXirStatus effect_checked_project(const XrXirCompileContext *memory, XrX
             status = XR_XIR_OK;
         }
         if (status != XR_XIR_OK) return status;
+    }
+    records->count = effects->count;
+    return XR_XIR_OK;
+}
+
+/* Refinement reads formulas, never witnesses. Resolve the three first causes
+ * only after the last closure, into the same row as the suspension cause. */
+static XrXirStatus effect_checked_root_causes(const XrXirCompileContext *memory,
+    const EffectCheckedRoots *roots, const XrXirFunctionEffectContract *contracts, EffectControlRow *rows) {
+    for (uint32_t f = 0; f < roots->templates; ++f) {
+        uint32_t node = roots->function[f].root;
+        uint8_t mask = roots->node[node].closed;
+        const XrXirRootFormula *formula = &contracts[f].formula;
         for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit) {
             if (!(mask & (1u << bit))) continue;
             EffectCheckCause cause = {0};
-            status = effect_checked_first_cause(roots, node, NULL, 0, bit, &cause);
+            XrXirStatus status = effect_checked_first_cause(roots, node, NULL, 0, bit, &cause);
             if (status == XR_XIR_UNRESOLVED && !roots->node[node].deferred)
                 status = effect_checked_bound_cause(memory, roots, node, bit, &cause);
             if (status == XR_XIR_UNRESOLVED) {
@@ -126,7 +141,7 @@ static XrXirStatus effect_checked_project(const XrXirCompileContext *memory, XrX
                 status = XR_XIR_OK;
             }
             if (status != XR_XIR_OK) return status;
-            records->root_witnesses[f][bit] = cause.witness;
+            rows[f].root_witnesses[bit] = cause.witness;
         }
     }
     return XR_XIR_OK;
@@ -179,7 +194,8 @@ XR_FUNC XirEffectReference xir_effects_construction_reference(const XrXirCompile
     const XrXirEffects *effects, uint32_t functions, uint32_t function, uint32_t instruction, int64_t immediate) {
     XirEffectReference read = {.status=XR_XIR_BAD_STRUCTURE, .target=UINT32_MAX};
     if (!xir_effects_context_matches(context, effects, functions) || !effects->outcomes_owner ||
-        !effects->outcomes_work.root_witnesses || (uint64_t)immediate >= functions ||
+        !effects->outcomes_work.contracts || effects->outcomes_work.count != functions ||
+        (uint64_t)immediate >= functions ||
         !effect_checked_root_row(effects->checked_roots, (uint32_t)immediate)) return read;
     read.target = (uint32_t)immediate;
     read.status = effect_checked_reference_read(effects, function, instruction, &read.mask);
@@ -468,6 +484,20 @@ static XrXirStatus effect_checked_control_project(const XrXirCompileContext *mem
     }
     if (status != XR_XIR_OK) { xr_compile_resources_free(summary); return status; }
     *output = summary;
+    return XR_XIR_OK;
+}
+
+static XrXirStatus effect_checked_control_finish(const XrXirCompileContext *memory, XrXirEffects *effects) {
+    EffectFinalOutcomes *records = &effects->outcomes_work;
+    const EffectCheckedRoots *roots = effects->checked_roots;
+    if (!effect_projection_open(memory, effects) || records->count != effects->count)
+        return XR_XIR_BAD_STRUCTURE;
+    EffectControlSummary *summary = NULL;
+    XrXirStatus status = effect_checked_control_project(memory, roots, &summary);
+    if (status != XR_XIR_OK) return status;
+    status = effect_checked_root_causes(memory, roots, records->contracts, (EffectControlRow *)(summary + 1));
+    if (status != XR_XIR_OK) { xr_compile_resources_free(summary); return status; }
+    records->control_summary = summary;
     return XR_XIR_OK;
 }
 
@@ -840,9 +870,7 @@ XR_FUNC XrXirStatus xir_effects_finish_prepared_input(const XrXirCompileContext 
             XR_CHECK(status != XR_XIR_OK || !changed, "Refinement of the closed SSA summary is idempotent");
         }
     }
-    EffectFinalOutcomes *records = &effects->outcomes_work;
-    if (status == XR_XIR_OK) status = effect_checked_control_project(memory,
-        effects->checked_roots, &records->control_summary);
+    if (status == XR_XIR_OK) status = effect_checked_control_finish(memory, effects);
     if (status == XR_XIR_OK) {
         status = xir_compile_local_errors_verify(memory, input.module, diagnostic);
         if (status==XR_XIR_OK) effects->local_errors_checked=true;

@@ -1,0 +1,4 @@
+fn invalid() -> Slice<i64> {
+    var data = [3, 5]
+    return data[:]
+}
