@@ -1,0 +1,13 @@
+var values: Array<u8> = [3, 7]
+fn write() -> u8 {
+    values[1] = 4
+    return 5
+}
+fn selected(first: u8 = write()) -> u8 { return first }
+
+fn exercise() {
+    var view: Slice<u8> = values[1:]
+    print(selected())
+    print(view[0])
+}
+exercise()

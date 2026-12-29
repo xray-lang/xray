@@ -1735,7 +1735,7 @@ static void execution_callable_result_upper(void) {
 #include "xir_view_loan_transport_cases.h"
 
 static void root_unbound_contents_causes(void) {
-    uint64_t callee_bits[7] = {0}, caller_bits[5] = {0}, other_bits[7] = {0};
+    uint64_t callee_bits[7 * 2] = {0}, caller_bits[5 * 2] = {0}, other_bits[7 * 2] = {0};
     EffectCheckFunction functions[] = {
         {.first=0, .values=2, .contents=2, .parameters=1, .words=1,
             .result_contents=4, .root=5, .result=6, .last=6, .declaration=0, .bits=callee_bits},

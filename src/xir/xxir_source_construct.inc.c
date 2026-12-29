@@ -616,6 +616,7 @@ static void source_effect_explain(void *context, const XrXirModule *module,
         uint32_t f = location->function;
         ctx->module = ctx->bodies[f].module;
         source_fail(ctx, ctx->bodies[f].node, status, status == XR_XIR_BAD_TYPE ? message : "module access diagnostic exhausted");
+        if (!conflict.view && status == XR_XIR_BAD_TYPE) source_mistake_ref_call(ctx, conflict.callee);
         if (location->instruction < ctx->functions[f].instruction_count && ctx->bodies[f].debug_points) {
             XrXirSourceRange range = ctx->bodies[f].debug_points[location->instruction].range;
             if (range.line > 0) {
@@ -844,7 +845,10 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "E0382: the view or ref of a class field conflicts with a call that may use the same field" :
         source_check_cause(ctx, location, status);
     source_fail(ctx, site, status, cause);
-    if (location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED) source_mistake_doubt(ctx);
+    if (location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ||
+        (status == XR_XIR_UNRESOLVED && location.reason == XR_XIR_DIAGNOSTIC_NONE &&
+            source_check_operation(ctx, location) == XR_XIR_RANGE_BORROW && source_mistake_lost_ref_call(ctx, site)))
+        source_mistake_doubt(ctx);
     if (location.function<ctx->function_count &&
         location.instruction<ctx->functions[location.function].instruction_count &&
         ctx->bodies[location.function].debug_points) {

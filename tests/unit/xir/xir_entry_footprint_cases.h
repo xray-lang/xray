@@ -22,10 +22,10 @@ static XrXirStatus entry_suspend_parameter_step(void *context, const XirSuspendC
 
 static void entry_suspend_parameter_ownership(void) {
     EffectMark baseline = effect_mark();
-    uint64_t source[] = {4, 4}, target[] = {4, 4};
+    uint64_t source[] = {0, 4, 0, 4}, target[] = {0, 4, 0, 4};
     EffectCheckFunction functions[] = {
-        {.first=0,.parameters=1,.words=1,.root=1,.declaration=0,.suspend_bits=source},
-        {.first=2,.parameters=1,.words=1,.root=3,.declaration=1,.suspend_bits=target}};
+        {.first=0,.parameters=1,.words=1,.root=1,.declaration=0,.bits=source},
+        {.first=2,.parameters=1,.words=1,.root=3,.declaration=1,.bits=target}};
     EffectCheckNode nodes[4] = {0};
     for (uint32_t n = 0; n < 4; ++n) {
         nodes[n].function = n / 2;

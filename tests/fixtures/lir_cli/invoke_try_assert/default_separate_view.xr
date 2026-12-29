@@ -1,0 +1,11 @@
+var values: Array<u8> = [3, 7]
+var other: Array<u8> = [5, 9]
+fn selected(first: u8 = other[1]) -> u8 { return first }
+
+fn exercise() {
+    var view: MutSlice<u8> = values[1:]
+    print(selected())
+    view[0] = 42
+    print(values[1])
+}
+exercise()

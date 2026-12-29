@@ -362,7 +362,7 @@ XR_FUNC XrXirStatus xir_effects_interface_callback(const XrXirArtifact *artifact
     const XrXirFunction *body = &artifact->module.functions[function];
     const uint64_t bit = (uint64_t)parameter + 2;
     if (row->parameters != body->parameter_count || row->root < row->first || row->root > row->last ||
-        row->last >= roots->nodes || roots->node[row->root].function != function || !row->suspend_bits)
+        row->last >= roots->nodes || roots->node[row->root].function != function || !row->bits)
         return XR_XIR_BAD_STRUCTURE;
     if (parameter >= row->parameters) return XR_XIR_BAD_VALUE;
     if (bit / 64 >= row->words) return XR_XIR_BAD_STRUCTURE;
@@ -534,10 +534,14 @@ XR_FUNC XrXirStatus xir_effects_view_call(const XrXirCompileContext *context,
     EffectCheckFunction row = roots->function[function];
     if (value >= row.values) return XR_XIR_BAD_STRUCTURE;
     uint8_t view = effect_module_view_mode(module->types, xr_xir_operand_type(body, value));
-    if (!view || !roots->module_access) return XR_XIR_OK;
+    XrXirOp op = body->instructions[instruction].op;
+    bool defaulted = op == XR_XIR_CALL_DEFAULT || op == XR_XIR_INVOKE_DEFAULT;
+    if (!view || !roots->module_access) return defaulted ? XR_XIR_UNRESOLVED : XR_XIR_OK;
     for (uint32_t m = roots->node[row.first + value].module_sets[EFFECT_MODULE_ORIGIN]; m != UINT32_MAX;
         m = roots->module_member[m].next) {
         EffectModuleMember origin = roots->module_member[m];
+        if (defaulted && origin.kind != EFFECT_MODULE_SLOT && origin.kind != EFFECT_MODULE_FIELD)
+            return XR_XIR_UNRESOLVED;
         if ((origin.kind == EFFECT_MODULE_SLOT || origin.kind == EFFECT_MODULE_FIELD) &&
             effect_module_borrow_conflict(roots, module->types, &body->instructions[instruction], function,
                 instruction, UINT32_MAX, effect_module_view_target(origin, view), output)) {

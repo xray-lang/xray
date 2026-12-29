@@ -512,10 +512,13 @@ static XrXirStatus view_access_object(ViewAccess *a,const XrXirViewOwnerSet *own
  * The views that the call receives are checked with its arguments. */
 static XrXirStatus view_access_call(ViewAccess *a,const XrXirViewOwnerSet *owners,const XrXirInstruction *op) {
     if (!a->cells || !a->cells->effects) return XR_XIR_OK;
+    /* INVOKE_DEFAULT stores a declaration and ordinal in args, never operands. */
+    bool defaulted = op->op == XR_XIR_CALL_DEFAULT || op->op == XR_XIR_INVOKE_DEFAULT;
+    uint32_t arguments = defaulted ? 0 : op->args[1];
     for (uint32_t p=0;p<owners->count;++p) {
         if (!view_access_live(a,owners,p)) continue;
         uint32_t view=owners->values[p];bool received=false;
-        for (uint32_t n=0;n<op->args[1];++n) received|=a->body->operands[op->args[0]+n]==view;
+        for (uint32_t n=0;n<arguments;++n) received|=a->body->operands[op->args[0]+n]==view;
         if (received) continue;
         XirModuleBorrowConflict conflict={0};
         XrXirStatus status=xir_effects_view_call(a->resolver->check.context,a->cells->effects,
@@ -523,6 +526,8 @@ static XrXirStatus view_access_call(ViewAccess *a,const XrXirViewOwnerSet *owner
         if (status!=XR_XIR_OK) return status;
         bool field=conflict.field!=XIR_CLASS_FIELD_NONE;
         if (!field && conflict.slot==UINT32_MAX) continue;
+        /* A default helper has no source-level name for a call diagnostic. */
+        if (defaulted) return XR_XIR_BAD_VALUE;
         a->resolver->check.location.reason=field ? XR_XIR_DIAGNOSTIC_FIELD_BORROW : conflict.unknown ?
             XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN : XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS;
         a->resolver->check.location.related=view+1u;
@@ -976,10 +981,14 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
     if (op->op==XR_XIR_CALL_DEFAULT || op->op==XR_XIR_INVOKE_DEFAULT) {
         if (!a->cells || !a->cells->effects || view_flags_at(types,flags,op->type))
             return XR_XIR_UNRESOLVED;
-        /* Current default identity selects the helper's numeric access fact
-         * without retiring any caller loan or epoch. */
-        return xir_effects_default_access_site(a->resolver->check.context,a->cells->effects,
-            (XirEffectInput){a->resolver->check.module,a->cells->construction,a->cells->control},a->function,event->instruction);
+        /* Only a scalar result cannot carry an alias back out of the helper.
+         * Other results still need the original storage proof. */
+        bool check_loans = false;
+        XrXirStatus status = xir_effects_default_access_site(a->resolver->check.context, a->cells->effects,
+            (XirEffectInput){a->resolver->check.module, a->cells->construction, a->cells->control},
+            a->function, event->instruction, view_access_scalar_storage(op->type) ? &check_loans : NULL);
+        if (status != XR_XIR_OK || !check_loans) return status;
+        return view_access_call(a, &event->before, op);
     }
     if (xr_xir_op_is_requirement(op->op)) return XR_XIR_UNRESOLVED;
     if (((op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT) || op->op==XR_XIR_INVOKE_RESULT) && view_flags_at(types,flags,op->type)) {

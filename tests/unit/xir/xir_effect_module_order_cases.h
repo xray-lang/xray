@@ -104,6 +104,15 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
     CHECK(effect_checked_function_root(roots, 4, &facts) == XR_XIR_BAD_STRUCTURE);
     CHECK(facts.requires_root && facts.unresolved && !facts.requires_pinned);
     row->root = saved;
+    /* A stale vector stride must not select bits from a different node. */
+    uint32_t words = row->words;
+    row->words++;
+    CHECK(!effect_checked_root_row(roots, 4));
+    row->words = words;
+    uint64_t *bits = row->bits;
+    row->bits = NULL;
+    CHECK(!effect_checked_root_row(roots, 4));
+    row->bits = bits;
     CHECK(xr_xir_effects_read(&effects, 4).status == XR_XIR_BAD_STRUCTURE);
     CHECK(attempts == before + allocations);
     effects.outcomes_work.count--;
@@ -219,9 +228,9 @@ static XrXirStatus module_local_seed(XrXirOp op, int64_t slot, XrXirRootEffectCa
     XrXirInstruction instruction = {.op=op, .immediate=slot};
     XrXirFunction function = {.instructions=&instruction, .instruction_count=1};
     XrXirModule module = {.types=&pool, .functions=&function, .function_count=1, .declarations=&declarations};
-    uint64_t bits = 0;
+    uint64_t bits[2] = {0};
     EffectCheckNode node = {.reason={UINT32_MAX, UINT32_MAX, UINT32_MAX}};
-    EffectCheckFunction row = {.bits=&bits, .words=1};
+    EffectCheckFunction row = {.bits=bits, .words=1};
     XrXirRootEffectWitness causes[EFFECT_ROOT_FACTS] = {0};
     EffectCheckedRoots roots = {.node=&node, .nodes=1, .function=&row, .functions=1, .terminals=causes};
     EffectCheckBuild build = {.memory=&effect_context, .module=&module, .roots=&roots,
@@ -229,11 +238,55 @@ static XrXirStatus module_local_seed(XrXirOp op, int64_t slot, XrXirRootEffectCa
     XrXirStatus status = effect_check_local(&build, 0, 0, &instruction);
     xir_read_scratch_free(&build.scratch);
     if (status != XR_XIR_OK) expected = XR_XIR_ROOT_CAUSE_NONE;
-    CHECK(bits == (expected ? EFFECT_ROOT_REQUIRED : 0u) && node.root_seed == bits);
+    CHECK(bits[0] == (expected ? EFFECT_ROOT_REQUIRED : 0u) && node.root_seed == bits[0]);
     CHECK(causes[0].cause == expected && !causes[1].cause && !causes[2].cause);
     if (expected) CHECK(!causes[0].instruction && causes[0].slot ==
         (op == XR_XIR_SLOT_PLACE ? (uint32_t)slot : UINT32_MAX));
     return status;
+}
+
+/* Adding a declaration needs at most one allocation for its two equation
+ * families, regardless of how many words span a parameter list. */
+static void module_equation_storage(void) {
+    EffectMark baseline = effect_mark();
+    XrXirType parameters[64];
+    for (uint32_t i = 0; i < 64; ++i) parameters[i] = XR_XIR_I64;
+    XrXirTypes types = {0};
+    XrXirFunction functions[9] = {0};
+    for (uint32_t f = 0; f < 9; ++f) functions[f] = (XrXirFunction){
+        .parameters=parameters, .parameter_count=f % 2 ? 64u : 1u, .error_type=XR_XIR_NEVER};
+    size_t first = 0;
+    for (uint32_t count = 1; count <= 9; count += 8) {
+        XrXirModule module = {.functions=functions, .function_count=count, .types=&types};
+        EffectCheckBuild build = {.memory=&effect_context, .module=&module};
+        attempts = 0;
+        CHECK(effect_check_allocate(&build) == XR_XIR_OK);
+        size_t sites = attempts;
+        EffectCheckedRoots *roots = build.roots;
+        for (uint32_t node = 0; node < roots->nodes; ++node) {
+            uint32_t words = roots->function[roots->node[node].function].words;
+            for (uint32_t w = 0; w < words; ++w) {
+                uint64_t pattern = ((uint64_t)node + 1) * 8 + w;
+                effect_check_bits(roots, node)[w] = pattern;
+                effect_check_suspend_bits(roots, node)[w] = ~pattern;
+            }
+        }
+        for (uint32_t node = 0; node < roots->nodes; ++node) {
+            uint32_t words = roots->function[roots->node[node].function].words;
+            for (uint32_t w = 0; w < words; ++w) {
+                uint64_t pattern = ((uint64_t)node + 1) * 8 + w;
+                CHECK(effect_check_bits(roots, node)[w] == pattern);
+                CHECK(effect_check_suspend_bits(roots, node)[w] == ~pattern);
+            }
+        }
+        effect_checked_roots_free(roots);
+        effect_mark_check(baseline);
+        if (count == 1) first = sites;
+        else {
+            printf("equation storage: %zu allocations for 8 more functions\n", sites - first);
+            CHECK(sites <= first + 8);
+        }
+    }
 }
 
 static void module_local_authority(void) {
@@ -269,6 +322,7 @@ static void module_local_authority(void) {
 
 static void control_modules_close_in_dependency_order(void) {
     module_local_authority();
+    module_equation_storage();
     EffectMark baseline = effect_mark();
     uint32_t bridge = 2, leaf = 1;
     XrXirSourceModule modules[] = {

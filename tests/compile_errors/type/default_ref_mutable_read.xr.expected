@@ -1,0 +1,2 @@
+--> 10:1 E0382
+the ref to the module variable `values` conflicts with the call of `exercise`, which uses it in `read`

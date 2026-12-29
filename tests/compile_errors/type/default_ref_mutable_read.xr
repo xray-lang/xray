@@ -1,0 +1,10 @@
+var values: Array<u8> = [3, 7]
+fn read() -> u8 { return values[1] }
+fn selected(x: u8 = read()) -> u8 { return x }
+
+fn exercise(owner: ref Array<u8>) {
+    var view: MutSlice<u8> = owner[1:]
+    print(selected())
+    print(view[0])
+}
+exercise(ref values)

@@ -232,9 +232,10 @@ static inline bool xir_effect_evidence_is_evaluation(const XrXirModule *module) 
 }
 
 /* Current call identity and types remain obligations of the admitted module.
- * The immutable semantic owner supplies only its numeric hidden-access fact. */
+ * A view caller can check slot accesses against each live loan. With a NULL
+ * output, the caller requires the stronger proof of no hidden access. */
 XR_FUNC XrXirStatus xir_effects_default_access_site(const XrXirCompileContext *context,
-    const struct XrXirEffects *effects,XirEffectInput input,uint32_t caller,uint32_t instruction);
+    const struct XrXirEffects *effects, XirEffectInput input, uint32_t caller, uint32_t instruction, bool *check_loans);
 XR_FUNC XrXirStatus xir_effects_class_call_access_site(const XrXirCompileContext *context,
     const struct XrXirEffects *effects,XirEffectInput input,uint32_t caller,uint32_t instruction,XrXirType result);
 #endif // XXIR_EFFECT_CONTRACT_INTERNAL_H

@@ -185,7 +185,7 @@ static XrXirStatus view_access_class_body(ViewAccess *a,uint32_t value,bool *bod
         if (!a->cells || !a->cells->effects) return XR_XIR_OK;
         XrXirStatus status=call->op==XR_XIR_INVOKE_DEFAULT ?
             xir_effects_default_access_site(a->resolver->check.context,a->cells->effects,
-                (XirEffectInput){a->resolver->check.module,a->cells->construction,a->cells->control},a->function,parent) :
+                (XirEffectInput){a->resolver->check.module,a->cells->construction,a->cells->control},a->function,parent,NULL) :
             xir_effects_class_call_access_site(a->resolver->check.context,a->cells->effects,
                 (XirEffectInput){a->resolver->check.module,a->cells->construction,a->cells->control},a->function,parent,producer->type);
         if (status == XR_XIR_OK)
@@ -197,7 +197,7 @@ static XrXirStatus view_access_class_body(ViewAccess *a,uint32_t value,bool *bod
         !a->cells || !a->cells->effects) return XR_XIR_OK;
     XrXirStatus status=producer->op==XR_XIR_CALL_DEFAULT ?
         xir_effects_default_access_site(a->resolver->check.context,a->cells->effects,
-                (XirEffectInput){a->resolver->check.module,a->cells->construction,a->cells->control},a->function,instruction) :
+            (XirEffectInput){a->resolver->check.module,a->cells->construction,a->cells->control},a->function,instruction,NULL) :
         xir_effects_class_call_access_site(a->resolver->check.context,a->cells->effects,
             (XirEffectInput){a->resolver->check.module,a->cells->construction,a->cells->control},a->function,instruction,producer->type);
     if (status == XR_XIR_OK)

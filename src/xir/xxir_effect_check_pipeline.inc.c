@@ -52,7 +52,8 @@ static const EffectCheckFunction *effect_checked_root_row(const EffectCheckedRoo
     const EffectCheckFunction *row = &roots->function[function];
     uint64_t contents = (uint64_t)row->first + row->values;
     uint64_t tail = contents + row->values;
-    if (row->values < row->parameters || row->contents != contents || row->result_contents != tail ||
+    if (!effect_equation_storage_valid(row) || row->values < row->parameters ||
+        row->contents != contents || row->result_contents != tail ||
         row->root != tail + 1 || row->result != tail + 2 || row->result > row->last ||
         row->last >= roots->nodes || roots->node[row->root].function != function) return NULL;
     return row;

@@ -1,0 +1,18 @@
+enum Failure { Bad }
+var values: Array<u8> = [3, 7]
+fn read() throws(Failure) -> u8 {
+    if (values[1] == 0) { throw Failure.Bad }
+    return values[1]
+}
+fn selected(first: u8, second: u8 = read()) -> u8 { return second }
+
+fn exercise() {
+    var view: Slice<u8> = values[1:]
+    try {
+        print(selected(3))
+    } catch (e: Failure) {
+        print("failed")
+    }
+    print(view[0])
+}
+exercise()

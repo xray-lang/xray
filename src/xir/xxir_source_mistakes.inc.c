@@ -24,6 +24,9 @@ struct SourceMistakes {
     XrHirMistake *sites;
     uint32_t site_count, site_capacity;
     XrXirSourceDiagnostic first;
+    /* At most one failed whole-program check ends each construction. */
+    XrHirId ref_callees[SOURCE_MISTAKE_CONSTRUCTIONS];
+    uint32_t ref_callee_count;
     bool again;    /* this construction took something out, so it has no result */
     bool complete; /* every body was read; the constructions from here on ask the checker */
 };
@@ -135,6 +138,26 @@ static bool source_mistake_follows(SourceContext *ctx, SourceNode *node) {
 /* A proof about the whole program fails when it meets a body that was taken out. */
 static void source_mistake_doubt(SourceContext *ctx) {
     ctx->follows_mistake = ctx->mistakes && ctx->mistakes->site_count;
+}
+
+/* Withdrawing a call that lent a module variable can leave its callee
+ * without any actual binding for a range loan. Function numbers can change
+ * on the next construction, so remember the declaration in the source tree. */
+static void source_mistake_ref_call(SourceContext *ctx, uint32_t callee) {
+    SourceMistakes *mistakes = ctx->mistakes;
+    if (!mistakes || callee >= ctx->function_count) return;
+    const SourceNode *node = ctx->bodies[callee].node;
+    if (!node || source_made(node)) return;
+    XR_CHECK(mistakes->ref_callee_count < SOURCE_MISTAKE_CONSTRUCTIONS, "one ref conflict per construction");
+    mistakes->ref_callees[mistakes->ref_callee_count++] = source_row_ordinal(ctx, node) + 1;
+}
+static bool source_mistake_lost_ref_call(SourceContext *ctx, const SourceNode *node) {
+    const SourceMistakes *mistakes = ctx->mistakes;
+    if (!mistakes || !node || source_made(node)) return false;
+    XrHirId callee = source_row_ordinal(ctx, node) + 1;
+    for (uint32_t i = 0; i < mistakes->ref_callee_count; ++i)
+        if (mistakes->ref_callees[i] == callee) return true;
+    return false;
 }
 
 /* Do without what earlier constructions took out. The last ones also do

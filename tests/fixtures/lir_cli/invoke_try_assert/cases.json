@@ -1,6 +1,10 @@
 {
   "array_equal": {"exit": 0, "stdout": "arrays equal\n", "stderr": ""},
   "array_not_equal": {"exit": 0, "stdout": "arrays unequal\n", "stderr": ""},
+  "default_shared_view": {"exit": 0, "stdout": "7\n7\n7\n", "stderr": ""},
+  "default_separate_view": {"exit": 0, "stdout": "9\n42\n", "stderr": ""},
+  "default_invoke_view": {"exit": 0, "stdout": "7\n7\n", "stderr": ""},
+  "default_ref_separate_read": {"exit": 0, "stdout": "7\n10\n", "stderr": ""},
   "expect_equal_callers": {"exit": 0, "stdout": "library: Color.Red != Color.Green\nlibrary: Mine.One != Mine.Two\nlibrary: null != Mine.Two\nuser: 1 != 2\nstruct: Fifth.V != Fifth.W\nstatic: Fourth.P != Fourth.Q\nmethod: Third.A != Third.B\nclosure: Side.Left != Side.Right\nTone.Low != null\nvalue: Sixth.M != Sixth.N\ntask: 4 != 3\ncleanup\n[\"x\", \"y\"] != [\"x\"]\n\"a\" != \"b\"\nread 3: 1 != 2\nequal\n3\n", "stderr": ""},
   "expect_equal_values": {"exit": 0, "stdout": "1 != 2\nsum: 1 != 2\nequal\n0.30000000000000004 != 0.3\nnan != nan\n1.5 != 2.0\n255 != 0\ntrue != false\n\"a\" != \"\"\nname: \"a\" != \"b\"\n\"null\" != \"a\nb\"\nColor.Red != Color.Green\n[1, 2] != [1]\n[\"a\"] != [\"a\", \"b\"]\n[[1], [2]] != [[1], []]\n4 != null\n[\"a\", null] != [\"a\", \"\"]\n1 != 2\n\"x\" != \"y\"\nTone.Low != Tone.High\n[1.0] != [2.0]\nbox: Side.Left != Side.Right\n", "stderr": ""},
   "expect_throws_owned_result": {

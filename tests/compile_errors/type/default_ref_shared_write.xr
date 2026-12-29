@@ -1,0 +1,13 @@
+var values: Array<u8> = [3, 7]
+fn write() -> u8 {
+    values[1] = 6
+    return 4
+}
+fn selected(x: u8 = write()) -> u8 { return x }
+
+fn exercise(owner: ref Array<u8>) {
+    var view: Slice<u8> = owner[1:]
+    print(selected())
+    print(view[0])
+}
+exercise(ref values)

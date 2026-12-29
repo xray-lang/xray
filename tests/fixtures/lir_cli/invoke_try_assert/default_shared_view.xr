@@ -1,0 +1,11 @@
+var values: Array<u8> = [3, 7]
+fn read() -> u8 { return values[1] }
+fn selected(first: u8 = read()) -> u8 { return first }
+
+fn exercise() {
+    var view: Slice<u8> = values[1:]
+    print(selected())
+    print(selected(read()))
+    print(view[0])
+}
+exercise()

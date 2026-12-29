@@ -56,7 +56,8 @@ typedef struct EffectCheckFunction {
     /* One-based links in the same ROOT owner; zero means no relation. */
     uint32_t callback_loans;
     uint32_t callback_loan_revision, callback_loan_seen;
-    uint64_t *bits, *suspend_bits;
+    /* Each node owns two adjacent vectors of words, ROOT followed by suspension. */
+    uint64_t *bits;
     uint8_t throws, protected_slot_formal, scalar_ref_body;
     bool default_callback;
 } EffectCheckFunction;
@@ -88,7 +89,8 @@ typedef struct EffectCheckNode {
     uint8_t type_mask;
     bool task_creation, restricted, conversion, type_bound, refined_type_mask;
     uint8_t refined_conversion;
-    bool queued, deferred, cell_parameter, spawn, tuple, capture_contents, access_denied, value_upper, contents_value;
+    bool queued, deferred, cell_parameter, spawn, tuple, capture_contents, value_upper, contents_value;
+    uint8_t access_denied;
     /* A call through a value stays open until every target is linked. */
     bool access_open;
     bool unwinding; /* The instruction runs only after a wait was cancelled. */
@@ -296,10 +298,7 @@ static void effect_checked_roots_free(EffectCheckedRoots *roots) {
     xr_compile_resources_free(roots->storage_origins.heads);
     xr_compile_resources_free(roots->storage_origins.edges);
     if (roots->function) for (uint32_t f = 0; f < roots->functions; ++f)
-        {
-            xr_compile_resources_free(roots->function[f].bits);
-            xr_compile_resources_free(roots->function[f].suspend_bits);
-        }
+        xr_compile_resources_free(roots->function[f].bits);
     xr_compile_resources_free(roots->function);
     xr_compile_resources_free(roots->node);
     xr_compile_resources_free(roots->dependency);
@@ -335,14 +334,27 @@ static bool effect_check_poll(EffectCheckBuild *build) {
     return build->status == XR_XIR_OK;
 }
 
+static uint32_t effect_equation_words(uint32_t parameters) {
+    /* Three terms per parameter plus the constant ROOT facts. Suspension
+     * uses a subset of this width. The quotient always fits in uint32_t. */
+    return (uint32_t)(((uint64_t)parameters * 3 + EFFECT_ROOT_FACTS + 63) / 64);
+}
+
+static bool effect_equation_storage_valid(const EffectCheckFunction *function) {
+    return function->bits && function->words == effect_equation_words(function->parameters);
+}
+
+static uint64_t *effect_equation_row(const EffectCheckFunction *function, uint32_t node) {
+    return function->bits + (size_t)(node - function->first) * 2 * function->words;
+}
+
 static uint64_t *effect_check_bits(const EffectCheckedRoots *roots, uint32_t node) {
-    const EffectCheckFunction *function = &roots->function[roots->node[node].function];
-    return function->bits + (size_t)(node - function->first) * function->words;
+    return effect_equation_row(&roots->function[roots->node[node].function], node);
 }
 
 static uint64_t *effect_check_suspend_bits(const EffectCheckedRoots *roots, uint32_t node) {
     const EffectCheckFunction *function = &roots->function[roots->node[node].function];
-    return function->suspend_bits + (size_t)(node - function->first) * function->words;
+    return effect_equation_row(function, node) + function->words;
 }
 
 /* The cleanups of a cancelled wait run in a function that has suspended
@@ -639,14 +651,14 @@ static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
         if (!effect_check_poll(build)) return build->status;
         const XrXirFunction *source = &build->module->functions[f];
         uint64_t values = (uint64_t)source->parameter_count + source->instruction_count;
-        uint64_t words = ((uint64_t)source->parameter_count * 3 + EFFECT_ROOT_FACTS + 63) / 64;
+        uint32_t words = effect_equation_words(source->parameter_count);
         uint64_t expressions = values * 2 + 3;
-        if (expressions > UINT32_MAX - nodes || words > UINT32_MAX ||
-            expressions > SIZE_MAX / sizeof(uint64_t) / words) return XR_XIR_OVERFLOW;
+        if (expressions > UINT32_MAX - nodes ||
+            expressions > SIZE_MAX / sizeof(uint64_t) / 2 / words) return XR_XIR_OVERFLOW;
         EffectCheckFunction *function = &roots->function[f];
         *function = (EffectCheckFunction){.first = (uint32_t)nodes, .values = (uint32_t)values,
             .contents = (uint32_t)(nodes + values),
-            .parameters = source->parameter_count, .words = (uint32_t)words,
+            .parameters = source->parameter_count, .words = words,
             .result_contents = (uint32_t)(nodes + values * 2),
             .root = (uint32_t)(nodes + values * 2 + 1), .result = (uint32_t)(nodes + values * 2 + 2),
             .last = (uint32_t)(nodes + expressions - 1),
@@ -659,11 +671,9 @@ static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
         }
         if (build->module->generics)
             function->generic_parameters = build->module->generics[f].parameter_count;
-        function->bits = xir_compile_calloc(build->memory, (size_t)expressions * (size_t)words,
+        function->bits = xir_compile_calloc(build->memory, (size_t)expressions * 2 * words,
             sizeof(*function->bits), &build->status);
-        function->suspend_bits = xir_compile_calloc(build->memory, (size_t)expressions * (size_t)words,
-            sizeof(*function->suspend_bits), &build->status);
-        if (!function->bits || !function->suspend_bits) return build->status;
+        if (!function->bits) return build->status;
         nodes += expressions;
     }
     roots->nodes = (uint32_t)nodes;
@@ -1158,9 +1168,8 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     if (xr_xir_op_creates_task(op->op)) build->roots->node[row.root].task_creation = true;
     if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT)
         build->roots->node[row.root].access_open=true;
-    else if (!effect_default_access_local(function,op) && !effect_default_access_value(build->module->types,function,op) &&
-        !effect_default_access_scalar_slot(build->module,f,op))
-        build->roots->node[row.root].access_denied=true;
+    else if (!effect_default_access_local(function, op) && !effect_default_access_value(build->module->types, function, op))
+        build->roots->node[row.root].access_denied |= effect_default_hidden_access(build->module, f, op);
     const XrXirTypeNode *suspend_signature = xr_xir_callable_signature(build->module->types,
         build->roots->node[value].type);
     bool callable = suspend_signature != NULL;
@@ -1863,13 +1872,10 @@ static uint32_t effect_check_instance(EffectCheckBuild *build,
     row.type_count = count;
     row.generic_parameters = 0;
     row.bits = NULL;
-    row.suspend_bits = NULL;
     roots->function[index] = row;
     roots->function[index].bits = xir_compile_copy(build->memory, source.bits,
-        (size_t)expressions * source.words * sizeof(*source.bits), &build->status);
-    roots->function[index].suspend_bits = xir_compile_copy(build->memory, source.suspend_bits,
-        (size_t)expressions * source.words * sizeof(*source.suspend_bits), &build->status);
-    if (!roots->function[index].bits || !roots->function[index].suspend_bits) return UINT32_MAX;
+        (size_t)expressions * 2 * source.words * sizeof(*source.bits), &build->status);
+    if (!roots->function[index].bits) return UINT32_MAX;
     for (uint32_t n = 0; n < expressions; ++n) {
         EffectCheckNode node = roots->node[source.first + n];
         bool callable = xr_xir_type_is_callable(effect_check_types_read(build), node.type);
@@ -2886,7 +2892,8 @@ static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
     for (uint32_t c = roots->node[node].calls; c != UINT32_MAX; c = roots->call[c].next)
         changed |= effect_check_apply(roots, node, &roots->call[c]);
     uint8_t mask = roots->node[node].closed | (uint8_t)(effect_check_bits(roots, node)[0] & EFFECT_ROOT_MASK);
-    bool access_denied = roots->node[node].access_denied || (node == root && roots->node[node].access_open);
+    uint8_t access_denied = roots->node[node].access_denied;
+    if (node == root && roots->node[node].access_open) access_denied |= EFFECT_ACCESS_UNKNOWN;
     if (roots->node[node].deferred) mask |= EFFECT_ROOT_UNRESOLVED;
     for (uint32_t a = roots->node[node].aliases; a != UINT32_MAX; a = roots->alias[a].next) {
         if (!roots->alias[a].root) continue;

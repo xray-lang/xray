@@ -86,17 +86,21 @@ static bool effect_default_access_value(const XrXirTypes *types, const XrXirFunc
     default: return false;
     }
 }
-static bool effect_default_access_scalar_slot(const XrXirModule *module,uint32_t function,
+/* Mutable slots have precise ACCESS and WRITE terms. Keep any other reason
+ * that a body cannot be treated as local, even when it also touches a slot. */
+enum { EFFECT_ACCESS_SLOT = 1u, EFFECT_ACCESS_UNKNOWN = 2u };
+static uint8_t effect_default_hidden_access(const XrXirModule *module, uint32_t function,
     const XrXirInstruction *op) {
-    const XrXirDeclarations *d=module->declarations;
-    if(op->op!=XR_XIR_SLOT_PLACE || !d || !d->functions || !d->slots ||
-        function>=module->function_count || op->immediate<0 || (uint64_t)op->immediate>=d->slot_count)
-        return false;
-    const XrXirSlot *slot=&d->slots[op->immediate];
-    bool scalar=slot->type==XR_XIR_BOOL || slot->type==XR_XIR_RUNE || slot->type==XR_XIR_STRING ||
+    const XrXirDeclarations *d = module->declarations;
+    if (op->op != XR_XIR_SLOT_PLACE || !d || !d->functions || !d->slots ||
+        function >= module->function_count || op->immediate < 0 || (uint64_t)op->immediate >= d->slot_count)
+        return EFFECT_ACCESS_UNKNOWN;
+    const XrXirSlot *slot = &d->slots[op->immediate];
+    uint32_t from = d->functions[function].module;
+    if (!d->modules || from >= d->module_count || slot->module >= d->module_count ||
+        !xr_xir_module_imports(d, from, slot->module)) return EFFECT_ACCESS_UNKNOWN;
+    if (slot->mutable) return EFFECT_ACCESS_SLOT;
+    bool scalar = slot->type == XR_XIR_BOOL || slot->type == XR_XIR_RUNE || slot->type == XR_XIR_STRING ||
         xr_xir_type_is_number(slot->type);
-    /* Loading an immutable scalar has no referent that can overlap a loan.
-     * Declaration, import, initialization and ordinary ROOT checks still apply. */
-    return scalar && !slot->mutable && op->type==slot->type &&
-        xr_xir_module_imports(d,d->functions[function].module,slot->module);
+    return scalar && op->type == slot->type ? 0 : EFFECT_ACCESS_UNKNOWN;
 }
