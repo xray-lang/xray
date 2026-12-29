@@ -160,6 +160,27 @@ static XrXirStatus interface_project_type(ModuleInterface *context, const XrXirT
             return XR_XIR_OK;
         interface_integer(&hash, node->flags);
         break;
+    case XR_XIR_TYPE_DATA_UNION: {
+        /* Checked removes duplicate members and orders them by pool identity.
+         * Across checks only the set of structural identities is stable. */
+        XrXirStatus status = XR_XIR_OK;
+        XrFingerprint *members = xir_compile_calloc(&context->checked->context,
+            node->parameter_count, sizeof(*members), &status);
+        if (!members) return status;
+        uint32_t count = 0;
+        for (; count < node->parameter_count; ++count) {
+            status = interface_step(context);
+            if (status != XR_XIR_OK) break;
+            XrSHA256Context member;
+            xr_sha256_init(&member);
+            if (!interface_component(context, &member, node->parameters[count].type)) break;
+            xr_sha256_final(&member, members[count].bytes);
+        }
+        if (count == node->parameter_count) status = interface_set(context, &hash, members, count);
+        xr_compile_resources_free(members);
+        if (status != XR_XIR_OK || count != node->parameter_count) return status;
+        break;
+    }
     case XR_XIR_TYPE_CALLABLE: case XR_XIR_TYPE_TUPLE:
         if (node->kind == XR_XIR_TYPE_CALLABLE) {
             if (!interface_error(&hash, node->element) || node->flags & ~(XR_XIR_CALLABLE_NO_SUSPEND |

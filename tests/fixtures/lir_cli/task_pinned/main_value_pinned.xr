@@ -1,0 +1,9 @@
+fn observe() -> bool { return Task.isMain() }
+
+fn start() {
+    const check: main fn() -> bool = observe
+    const task = go(pinned) check()
+    print(await task)
+}
+
+start()

@@ -1232,6 +1232,8 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "export fn apply(input:fn(Slice<i64>)->(Slice<i64>,i64))->bool{return true}\n",
         "export fn invoke(part:Slice<i64>,callback:fn()->i64)->i64{return callback()+part[0]}\n",
         "struct Box { n: i64 }\nexport fn value(input:ref Array<Box>)->bool{return true}\n",
+        "struct Box { n: i64 }\nexport fn value(input:i64 | Box)->bool{return true}\n",
+        "struct Box { n: i64 }\nexport fn value(input:Array<i64> | Array<Box>)->bool{return true}\n",
         "struct Box { n: i64 }\nexport fn value(input:Array<Array<Box>>)->bool{return true}\n",
         "struct Cell { n: i64 }\nexport fn value(input:(string,Cell))->bool{return true}\n",
         "enum Failure { Bad }\nexport fn value(input:Task<i64, Failure>)->bool{return true}\n",
@@ -1470,7 +1472,9 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
         POINTER_READ, POINTER_WRITE, POINTER_UNSAFE, POINTER_WRITE_FIRST, POINTER_WRITE_SECOND,
         WINDOW_READ, WINDOW_WRITE, WINDOW_U32, WINDOW_U64, WINDOW_PTR_READ, WINDOW_PTR_WRITE,
         SLICE_ONLY, SLICE_FIRST, SLICE_SECOND, SLICE_BYTES, SLICE_THROWING,
-        CALLBACK_READ, CALLBACK_MOVE, CALLBACK_MOVE_SYNC, CALLBACK_MOVE_ESCAPE, CALLBACK_MOVE_ESCAPE_SYNC };
+        CALLBACK_READ, CALLBACK_MOVE, CALLBACK_MOVE_SYNC, CALLBACK_MOVE_ESCAPE, CALLBACK_MOVE_ESCAPE_SYNC,
+        UNION_INPUT, UNION_NUMERIC, UNION_OPTIONAL_MEMBER, UNION_OPTIONAL, UNION_RESULT, UNION_RESULT_NUMERIC,
+        UNION_ARRAYS, UNION_ARRAYS_CHANGED, UNION_CALLBACK };
     const struct { int signature; const char *source; } probes[] = {
         {CALLBACK_READ, "export fn consume(input:fn()->i64)->i64{return input()}"},
         {CALLBACK_MOVE, "export fn consume(input:move fn()->i64)->i64{return input()}"},
@@ -1526,6 +1530,24 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
         {SLICE_THROWING, "enum Failure { Empty }\n"
             "export fn tail(part:Slice<i64>) throws(Error)->Slice<i64>{"
             "if(len(part)==0){throw Failure.Empty}\nreturn part[1:]}"},
+        {UNION_INPUT, "export fn probe(arg:i64 | string)->bool{return true}"},
+        {UNION_INPUT, "export fn probe(arg:string | i64)->bool{return true}"},
+        {UNION_INPUT, "export fn probe(arg:i64 | string | i64)->bool{return false}"},
+        {UNION_NUMERIC, "export fn probe(arg:i32 | string)->bool{return true}"},
+        {UNION_OPTIONAL_MEMBER, "export fn probe(arg:i64? | string)->bool{return true}"},
+        {UNION_OPTIONAL, "export fn probe(arg:(i64 | string)?)->bool{return true}"},
+        {UNION_RESULT, "export fn probe()->i64 | string{return 1}"},
+        {UNION_RESULT, "export fn probe()->string | i64{return \"ok\"}"},
+        {UNION_RESULT_NUMERIC, "export fn probe()->i32 | string{return 1}"},
+        {UNION_ARRAYS, "export fn probe(arg:Array<i64> | Array<string>)->bool{return true}"},
+        {UNION_ARRAYS, "export fn probe(arg:Array<string> | Array<i64>)->bool{return true}"},
+        {UNION_ARRAYS, "fn unused(arg:Array<string>)->bool{return false}\n"
+            "export fn probe(arg:Array<i64> | Array<string>)->bool{return true}"},
+        {UNION_ARRAYS, "struct Box { n: i64 }\nfn unused(arg:i64 | Box)->bool{return true}\n"
+            "export fn probe(arg:Array<i64> | Array<string>)->bool{return true}"},
+        {UNION_ARRAYS_CHANGED, "export fn probe(arg:Array<bool> | Array<string>)->bool{return true}"},
+        {UNION_CALLBACK, "export fn probe(arg:fn(i64 | string)->bool)->bool{return true}"},
+        {UNION_CALLBACK, "export fn probe(arg:fn(string | i64)->bool)->bool{return false}"},
     };
     enum { COUNT = sizeof(probes) / sizeof(*probes) };
     XirModuleInputs seen[COUNT][3];
@@ -1544,6 +1566,8 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
         XrFingerprint direct = {0};
         XIR_OK(xir_source_module_interface(request, &leaf, 1, order[1], &direct, NULL));
         CHECK(!memcmp(&seen[i][1].surface, &direct, sizeof(direct)));
+        if (probes[i].signature == UNION_ARRAYS_CHANGED)
+            module_input_cancellation(*request, order, seen[i], &leaf);
         for (size_t j = 0; j < i; ++j) {
             bool same = probes[i].signature == probes[j].signature;
             CHECK(memcmp(&seen[i][1].input, &seen[j][1].input, sizeof(XrFingerprint)));

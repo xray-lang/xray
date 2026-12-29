@@ -1,0 +1,12 @@
+type MainCheck = main fn() -> bool
+
+fn observe() -> bool { return Task.isMain() }
+
+fn start() {
+    const check: MainCheck = observe
+    const alias = check
+    const task = go alias()
+    print(await task)
+}
+
+start()

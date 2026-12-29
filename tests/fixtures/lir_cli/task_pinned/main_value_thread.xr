@@ -1,0 +1,11 @@
+import sys
+
+fn observe() -> bool { return Task.isMain() }
+
+fn start() {
+    const check: main fn() -> bool = observe
+    const thread = sys.Thread.spawn(check)
+    print(thread.join())
+}
+
+start()

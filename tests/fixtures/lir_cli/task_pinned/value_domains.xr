@@ -1,0 +1,17 @@
+import sys
+
+fn observe() -> bool { return Task.isMain() }
+
+fn start() {
+    const checkMain: main fn() -> bool = observe
+    const checkFixed: pinned fn() -> bool = observe
+    const checkAny: sendable fn() -> bool = observe
+    const mainTask = go(main) checkMain()
+    const fixedTask = go(pinned) checkFixed()
+    const alsoMain = go(main) checkFixed()
+    const worker = go checkAny()
+    const thread = sys.Thread.spawn(checkFixed())
+    print(await mainTask, await fixedTask, await alsoMain, await worker, thread.join())
+}
+
+start()

@@ -3,12 +3,14 @@
 #include "types/xcompile_memory.h"
 #include "types/xty_pool.h"
 #include "xir/xxir_source.h"
+#include "xir/xxir_module_interface.h"
 #include "xir/xxir_checked.h"
 #include "xir/xxir_value.h"
 #include "xir/xxir_typed_literal.h"
 #include "xir/xxir_typed_conversion.h"
 #include "toolchain/xcompiler_session.h"
 #include "base/xmalloc.h"
+#include "base/xfileio.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -129,6 +131,54 @@ static void failures(void) {
     }
     printf("Finite data union: FI=%zu cancel-prefixes=%zu physical=0/0\n",sites,polls);
 }
+/* Project the checked script through the public request, including its
+ * structural member ordering and the final publication to the caller. */
+static void interface_failures(void) {
+    const char text[] = "export fn inspect(arg:Array<i64> | Array<string>)->bool{return true}\n";
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, true};
+    XrXirCompileContext context = {.limits=xr_xir_compile_default_limits()};
+    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
+    XrOsIoPolicy policy = xr_compile_io_policy(context.resources);
+    char *root = NULL, *path = NULL, *identity = NULL;
+    CHECK(xr_realpath_owned(&policy, ".", &root) == XR_OS_IO_OK);
+    CHECK(xr_path_join_owned(&policy, root, "union.xr", &path) == XR_OS_IO_OK);
+    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_SCRIPT, NULL, root};
+    CHECK(xr_compile_module_identity_from_logical(context.resources, &authority, "union.xr", &identity) == XR_MODULE_OK);
+    const char *name = identity;
+    XrModuleOverlayInput overlay = {authority, "union.xr", path, text, sizeof(text)-1};
+    size_t live = source_fixture_compile_live, bytes = source_fixture_compile_bytes, sites = 0;
+    XirModuleInputs expected = {0}, sentinel;
+    memset(&sentinel, 0xa5, sizeof(sentinel));
+    for (size_t pass = 0; pass <= sites + 1; ++pass) {
+        XrXirSourceRequest request = {.entry_path=path, .authority=&authority, .context=&context,
+            .linkage_kind=XR_XIR_PROGRAM, .target=XR_XIR_HOST_TARGET};
+        CHECK(xr_compile_session_new(context.resources, &request.session) == XR_COMPILE_RESOURCE_OK);
+        source_fixture_compile_attempts = 0;
+        source_fixture_compile_fail_at = pass && pass <= sites ? pass-1 : SIZE_MAX;
+        source_fixture_compile_injected = false;
+        XirModuleInputs output = sentinel;
+        XrXirStatus status = xir_source_module_inputs(&request, &overlay, 1, &name, 1, &output, NULL);
+        source_fixture_compile_fail_at = SIZE_MAX;
+        if (!pass) {
+            CHECK(status == XR_XIR_OK && source_fixture_compile_attempts);
+            sites = source_fixture_compile_attempts;
+            expected = output;
+        } else if (pass <= sites) {
+            CHECK(source_fixture_compile_injected && status == XR_XIR_OUT_OF_MEMORY);
+            CHECK(!memcmp(&output, &sentinel, sizeof(output)));
+        } else {
+            CHECK(status == XR_XIR_OK && !memcmp(&output, &expected, sizeof(output)));
+        }
+        xr_compile_session_free(request.session);
+        CHECK(source_fixture_compile_live == live && source_fixture_compile_bytes == bytes);
+    }
+    xr_compile_resources_free(identity);
+    xr_compile_resources_free(path);
+    xr_compile_resources_free(root);
+    xr_compile_resources_release(context.resources);
+    zero();
+    printf("Data union interface: %zu allocation failures and retry PASS\n", sites);
+}
 static void canonical(void) {
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,true};XrXirCompileContext context={0};
     CHECK(xr_compile_resources_new(&limits,&context.resources)==XR_COMPILE_RESOURCE_OK);context.limits=xr_xir_compile_default_limits();
@@ -176,4 +226,11 @@ static void canonical(void) {
     xr_compile_resources_free(unchanged.members);
     xr_compile_resources_release(context.resources);zero();
 }
-int main(void) {canonical();owned_receiving();failures();puts("Finite data union static Source/HIR/Checked PASS; payload carriers beyond the admitted scalars remain refused");return 0;}
+int main(void) {
+    canonical();
+    owned_receiving();
+    failures();
+    interface_failures();
+    puts("Finite data union Source, HIR, Checked and interface ownership PASS");
+    return 0;
+}
