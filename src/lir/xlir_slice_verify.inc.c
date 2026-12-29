@@ -112,14 +112,6 @@ static void lir_slice_binding_roots(const XrLirModule *m, const XrLirFunctionDat
 static bool lir_exclusive_window(const XrLirModule *m, XrLirType type) {
     return xr_lir_internal_slice_type(m, type) && m->types[type - XR_LIR_TYPE_COUNT].shape.count == 1;
 }
-static uint32_t lir_scoped_target(const XrLirFunctionData *body, const XrLirInstructionView *call) {
-    const XrLirInstructionView *reference = xr_lir_internal_value_definition(body, call->operands[0]);
-    for (uint32_t n = 0; reference && reference->op == XR_LIR_FUNCTION_WEAKEN; ++n) {
-        if (n == body->value_count) return 0;
-        reference = xr_lir_internal_value_definition(body, reference->operands[0]);
-    }
-    return reference && reference->op == XR_LIR_FUNCTION_REF ? reference->callee : 0;
-}
 
 static bool lir_buffer_scoped_indirect(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *call) {
@@ -131,7 +123,7 @@ static bool lir_buffer_scoped_indirect(const XrLirModule *m, const XrLirFunction
     if (!begin || begin->op != XR_LIR_CALL_INTRINSIC ||
         xr_lir_slice_intrinsic_view(m, begin->intrinsic, &role) != XR_LIR_OK ||
         role.operation != XR_LIR_SLICE_OP_BUFFER_MUT_NEW) return false;
-    uint32_t callback = lir_scoped_target(f, call);
+    uint32_t callback = lir_known_call_target(f, call);
     XrLirSliceFunctionFact target;
     return callback && xr_lir_internal_slice_function_fact(m, callback, &target) == XR_LIR_OK && target.available;
 }

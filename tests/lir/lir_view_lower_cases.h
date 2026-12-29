@@ -9,7 +9,38 @@
 #include "xir/xxir_checked.h"
 #include "xir/xxir_effect_module_export_internal.h"
 #include "lir/xlir_view.h"
+#include "lir/xlir_slice_facts.h"
 #include "lir/xlir_string.h"
+
+/* After Checked retires, every term kept by Lower must describe a possible
+ * write or a result origin. A consuming twin may share its source's span. */
+static void view_received_terms(const XrLirModule *module, const char *name) {
+    XrLirSliceFacts *owner = NULL;
+    XrLirSliceFactsView view = {0};
+    OK(xr_lir_slice_facts_create(module, &owner));
+    OK(xr_lir_slice_facts_view(owner, &view));
+    size_t writes = 0, origins = 0, retained = 0;
+    for (uint32_t f = 1; f <= view.function_count; ++f) {
+        writes += view.functions[f].write.count;
+        origins += view.functions[f].result_origin.count;
+    }
+    for (size_t i = 0; i < view.term_count; ++i) {
+        for (uint32_t f = 1; f <= view.function_count; ++f) {
+            const XrLirSliceFunctionFact *row = &view.functions[f];
+            if ((i >= row->write.first && i - row->write.first < row->write.count) ||
+                (i >= row->result_origin.first && i - row->result_origin.first < row->result_origin.count)) {
+                ++retained;
+                break;
+            }
+        }
+    }
+    if (!strcmp(name, "view_return")) CHECK(origins >= 2);
+    if (!strcmp(name, "view_module_alias")) CHECK(writes);
+    if (view.term_count != retained)
+        fprintf(stderr, "%s: %zu of %zu loan terms used by the receiver\n", name, retained, view.term_count);
+    CHECK(retained == view.term_count);
+    xr_lir_slice_facts_destroy(owner);
+}
 
 static void view_cold_checked_sources(const char *programs) {
     char directory[2048];
@@ -75,6 +106,8 @@ static void view_cold_checked_sources(const char *programs) {
             xir_effects_module_export_free(summary);
         }
         OK(xr_lir_verify(output.module, NULL));
+        if (!strcmp(names[n], "view_return") || !strcmp(names[n], "view_module_alias") ||
+            !strcmp(names[n], "view_module_const")) view_received_terms(output.module, names[n]);
         if (!strcmp(names[n],"string_parameter_loop")) {
             CHECK(!xr_lir_intrinsic_count(output.module));
             xr_lir_lowered_free(&output);

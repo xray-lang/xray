@@ -64,9 +64,14 @@ static void invoke_checks_declared_suspension(void) {
     }
 }
 
-/* Calling an explicit reference preserves the target's contract. A wide
- * signature alone does not say that the chosen function has to wait. */
-static void indirect_checks_declared_suspension(void) {
+static void drop_retained_target(XrLirModule *m, XrLirBlock block, XrLirValue target) {
+    OK(xr_lir_emit_effect(m, block, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT,
+        .operands=&target, .operand_count=1}));
+}
+
+/* Neither widening the signature nor retaining the environment changes
+ * the target. A wide signature alone cannot prove that the call waits. */
+static unsigned indirect_suspension_cases(bool retained) {
     enum { SYNC, PARAMETER, CONDITIONAL, RESUMABLE, DECLARED, SLEEPING, WEAKENED, CASES };
     unsigned mismatches = 0;
     for (unsigned invoke = 0; invoke < 2; ++invoke) for (unsigned variant = SYNC; variant < CASES; ++variant) {
@@ -124,37 +129,60 @@ static void indirect_checks_declared_suspension(void) {
             OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_FUNCTION_WEAKEN,
                 .type=callable, .operands=&reference, .operand_count=1}, &args[0]));
         }
+        if (retained) {
+            XrLirValue reference = args[0];
+            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_VALUE_RETAIN,
+                .type=callable, .operands=&reference, .operand_count=1}, &args[0]));
+        }
         XrLirInstruction call = {.op=invoke ? XR_LIR_INVOKE_INDIRECT : XR_LIR_CALL_INDIRECT,
             .type=XR_LIR_UNIT, .operands=args, .operand_count=1u + conditional,
             .source={"call.xr", 7, 8, 3, 8, 9}};
         XrLirBlock success = entry;
         if (invoke) {
-            success = test_block(m, caller, NULL, 0);
-            XrLirBlock failure = test_block(m, caller, &error, 1);
-            call.edges[0].target = success;
-            call.edges[1].target = failure;
+            const XrLirType types[] = {error, callable};
+            success = test_block(m, caller, retained ? &callable : NULL, retained);
+            XrLirBlock failure = test_block(m, caller, types, 1u + retained);
+            call.edges[0] = (XrLirEdge){success, retained ? args : NULL, retained};
+            call.edges[1] = (XrLirEdge){failure, retained ? args : NULL, retained};
             call.edge_count = 2;
             OK(xr_lir_set_terminator(m, entry, &call));
+            if (retained) {
+                XrLirValue target_copy = {0};
+                OK(xr_lir_block_parameter(m, success, 0, &target_copy));
+                drop_retained_target(m, success, target_copy);
+                OK(xr_lir_block_parameter(m, failure, 1, &target_copy));
+                drop_retained_target(m, failure, target_copy);
+            }
             XrLirValue received = {0};
             OK(xr_lir_block_parameter(m, failure, 0, &received));
             OK(xr_lir_set_terminator(m, failure, &(XrLirInstruction){.op=XR_LIR_RETURN_ERROR,
                 .type=XR_LIR_UNIT, .operands=&received, .operand_count=1}));
-        } else OK(xr_lir_emit_effect(m, entry, &call));
+        } else {
+            OK(xr_lir_emit_effect(m, entry, &call));
+            if (retained) drop_retained_target(m, entry, args[0]);
+        }
         test_return(m, success, (XrLirValue){0});
         XrLirDiagnostic d = {0};
+        const XrLirStatus checked = xr_lir_verify(m, NULL);
         const XrLirStatus status = xr_lir_module_finish(m, &d);
         const XrLirStatus expected = variant >= DECLARED ? XR_LIR_VERIFY_ERROR : XR_LIR_OK;
-        if (status != expected) {
-            fprintf(stderr, "indirect %s case %u: expected %d, got %d (%s)\n",
-                invoke ? "invoke" : "call", variant, (int)expected, (int)status, d.message);
+        if (checked != expected || status != expected) {
+            fprintf(stderr, "indirect %s case %u, retained %d: expected %d, got %d and %d (%s)\n",
+                invoke ? "invoke" : "call", variant, retained, (int)expected, (int)checked, (int)status, d.message);
             ++mismatches;
         } else if (status == XR_LIR_VERIFY_ERROR) {
-            CHECK(d.function == caller.id && d.block == entry.id && d.instruction == (variant == WEAKENED ? 3u : 2u));
+            CHECK(d.function == caller.id && d.block == entry.id && d.instruction == 2u + (variant == WEAKENED) + retained);
             CHECK(d.source.line == 8 && d.source.column == 3);
             CHECK(!strcmp(d.message, "synchronous function calls a suspending target"));
         }
         xr_lir_module_destroy(m);
     }
+    return mismatches;
+}
+
+static void indirect_checks_declared_suspension(void) {
+    unsigned mismatches = indirect_suspension_cases(false);
+    mismatches += indirect_suspension_cases(true);
     CHECK(!mismatches);
 }
 #endif // LIR_INVOKE_SUSPENSION_CASES_H

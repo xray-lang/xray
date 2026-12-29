@@ -43,7 +43,7 @@ static bool lower_slice_effect_span(Lower *c, XirModuleEffectExportView source,
 }
 /* Each ordinary dispatch arm forwards the receiver and every explicit READ
  * parameter at its original ordinal. State, if present, is trailing. Preserve
- * every possible access, write and result origin, including unknown effects.
+ * all possible writes and result origins. Checked handles read conflicts.
  * Count first, then copy the already relocated numeric spans. */
 static bool lower_slice_dispatch_rows(Lower *c, XirModuleEffectExportView source,
     XrLirSliceFunctionFact *rows, XrLirSliceEffect *terms, size_t capacity, size_t *used) {
@@ -60,7 +60,7 @@ static bool lower_slice_dispatch_rows(Lower *c, XirModuleEffectExportView source
                 return lower_unsupported(c,"Slice dispatch target identity differs");
             XrLirSliceFunctionFact row = {.function=method->dispatch,.result_parameter=UINT32_MAX,
                 .parameter_count=c->module->functions[method->dispatch - 1].parameter_count,.available=true};
-            XrLirSliceEffectSpan *output[] = {&row.access,&row.write,&row.result_origin};
+            XrLirSliceEffectSpan *output[] = {&row.write,&row.result_origin};
             for (size_t k = 0; k < sizeof(output)/sizeof(*output); ++k) {
                 size_t first = *used;
                 for (uint32_t a = 0; a <= method->override_count; ++a) {
@@ -71,7 +71,7 @@ static bool lower_slice_dispatch_rows(Lower *c, XirModuleEffectExportView source
                     if (from->capture_count || from->callback_loans.count)
                         return lower_unsupported(c,"Slice dispatch requires ordinary method parameters");
                     if (!rows) {
-                        const XirModuleEffectSpan spans[] = {from->access,from->write,from->result_origin};
+                        const XirModuleEffectSpan spans[] = {from->write,from->result_origin};
                         if (spans[k].count > SIZE_MAX - *used)
                             return lower_unsupported(c,"Slice dispatch summary term extent");
                         *used += spans[k].count;
@@ -83,7 +83,7 @@ static bool lower_slice_dispatch_rows(Lower *c, XirModuleEffectExportView source
                         from->parameter_count != c->source->functions[n].instructions[i].args[1] + 1)
                         return lower_unsupported(c,"Slice dispatch target differs from the receiving signature");
                     row.available &= arm->available;
-                    const XrLirSliceEffectSpan spans[] = {arm->access,arm->write,arm->result_origin};
+                    const XrLirSliceEffectSpan spans[] = {arm->write,arm->result_origin};
                     if (spans[k].first > relocated || spans[k].count > relocated - spans[k].first ||
                         *used > capacity || spans[k].count > capacity - *used)
                         return lower_unsupported(c,"Slice dispatch summary term extent");
@@ -110,7 +110,7 @@ static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView sour
             row->callback_loans.count>SIZE_MAX-loans)
             return lower_unsupported(c,"Slice callback loan summary extent");
         loans+=row->callback_loans.count;
-        const XirModuleEffectSpan spans[] = {row->access,row->write,row->result_origin};
+        const XirModuleEffectSpan spans[] = {row->write,row->result_origin};
         for (size_t s = 0; s < sizeof(spans)/sizeof(*spans); ++s) {
             if (spans[s].count > SIZE_MAX - capacity) return lower_unsupported(c,"Slice summary term extent");
             capacity += spans[s].count;
@@ -140,8 +140,7 @@ static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView sour
         XrLirSliceFunctionFact row = {.function=target,
             .parameter_count=c->module->functions[target - 1].parameter_count,
             .result_parameter=UINT32_MAX,.available=source.module_access_complete};
-        good = lower_slice_effect_span(c,source,from->access,&row.access,terms,&used) &&
-            lower_slice_effect_span(c,source,from->write,&row.write,terms,&used) &&
+        good = lower_slice_effect_span(c,source,from->write,&row.write,terms,&used) &&
             lower_slice_effect_span(c,source,from->result_origin,&row.result_origin,terms,&used);
         row.callback_loans=(XrLirSliceEffectSpan){from->callback_loans.count?borrowed:0,from->callback_loans.count};
         for (size_t p=0;good && p<from->callback_loans.count;++p) {

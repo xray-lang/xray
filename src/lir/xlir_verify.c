@@ -2662,11 +2662,10 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
                         f + 1, b + 1, i + 1, &v->source);
                     break;
                 }
-                bool guarded = v->op == XR_LIR_PROTECTED_I64_CALL;
-                bool indirect = v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT || guarded;
-                uint32_t callee = indirect && buffer && !guarded ? lir_scoped_target(body, v) : 0;
-                if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) callee = v->callee;
-                if (xr_lir_internal_suspends(v) || (indirect && !callee) ||
+                bool indirect = v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT ||
+                    v->op == XR_LIR_PROTECTED_I64_CALL;
+                uint32_t callee = lir_known_call_target(body, v);
+                if (xr_lir_internal_suspends(v) || (indirect && (!buffer || !callee)) ||
                     (buffer && callee && m->functions[callee - 1].package_blocks)) {
                     status = xr_lir_internal_error(d, buffer ? "Buffer callback may suspend" :
                         "Class ref reaches a potentially suspending operation", f + 1, b + 1, i + 1, &v->source);

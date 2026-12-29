@@ -74,7 +74,6 @@ static SliceCleanupFixture slice_cleanup_fixture(XrLirType element,SliceCleanupC
             .parameter_count=m->functions[f-1].parameter_count,.result_parameter=UINT32_MAX,.available=true};
         XrLirSliceEffect origin={XR_LIR_SLICE_EFFECT_PARAMETER,0};
         rows[c.relay.id].result_parameter=0;rows[c.relay.id].result_origin=(XrLirSliceEffectSpan){0,1};
-        rows[c.reader.id].access=(XrLirSliceEffectSpan){0,1};
         OK(xr_lir_internal_slice_effects_set(m,(XrLirSliceFactsView){.functions=rows,.function_count=4,
             .terms=&origin,.term_count=1}));
     }

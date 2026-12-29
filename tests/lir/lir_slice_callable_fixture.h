@@ -198,8 +198,8 @@ static XrLirModule *slice_callable_fixture(SliceCallableCase shape) {
         .parameter_count=m->functions[f-1].parameter_count,.result_parameter=UINT32_MAX,.available=true};
     XrLirSliceEffect terms[]={{state_capture?XR_LIR_SLICE_EFFECT_SLOT:XR_LIR_SLICE_EFFECT_CAPTURE,0},
         {XR_LIR_SLICE_EFFECT_CALLBACK,0},{XR_LIR_SLICE_EFFECT_CALLBACK,1}};
-    rows[target.id].access=rows[target.id].write=(XrLirSliceEffectSpan){0,1};
-    rows[apply.id].access=rows[apply.id].write=(XrLirSliceEffectSpan){1,contexts?2u:1u};
+    rows[target.id].write=(XrLirSliceEffectSpan){0,1};
+    rows[apply.id].write=(XrLirSliceEffectSpan){1,contexts?2u:1u};
     if (shape==SLICE_CALLABLE_UNAVAILABLE) rows[target.id].available=false;
     OK(xr_lir_internal_slice_effects_set(m,(XrLirSliceFactsView){.functions=rows,.terms=terms,
         .function_count=3,.term_count=3}));

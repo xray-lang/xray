@@ -62,11 +62,11 @@ static void slice_boundary_contracts_for_root(SliceBoundaryFixture *c, XrLirFunc
     /* The original metadata fixture keeps conservative symbolic facts on an
      * unused helper. The executable root instead calls its actual pure body. */
     if (!root.id) {
-        rows[c->read.id].write = (XrLirSliceEffectSpan){2,1}; rows[c->read.id].access = (XrLirSliceEffectSpan){3,1};
+        rows[c->read.id].write = (XrLirSliceEffectSpan){2,2};
     }
     if (root.id) rows[root.id]=(XrLirSliceFunctionFact){.function=root.id,.result_parameter=UINT32_MAX,.available=true};
     OK(xr_lir_internal_slice_effects_set(c->module,(XrLirSliceFactsView){.functions=rows,
-        .function_count=root.id ? 5u : 4u,.terms=terms,.term_count=4}));
+        .function_count=root.id ? 5u : 4u,.terms=terms,.term_count=root.id ? 2u : 4u}));
     /* Only the contract of the callee says that its result is a loan to end. */
     OK(xr_lir_internal_slice_cleanup_insert(c->module,c->call_block,3,c->call_result,NULL));
 }

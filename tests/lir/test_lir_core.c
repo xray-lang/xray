@@ -461,11 +461,9 @@ static void string_decode_shape(void) {
             test_return(m, ends[b], test_constant(m, ends[b], XR_LIR_I64, b));
         }
         XrLirSliceFunctionFact facts[] = {{0}, {.function=run.id, .parameter_count=1,
-            .result_parameter=UINT32_MAX, .access={0, 1}, .available=true}};
-        const XrLirSliceEffect access = {XR_LIR_SLICE_EFFECT_PARAMETER, 0};
+            .result_parameter=UINT32_MAX, .available=true}};
         if (status == XR_LIR_OK)
-            OK(xr_lir_internal_slice_effects_set(m, (XrLirSliceFactsView){.functions=facts, .function_count=1,
-                .terms=&access, .term_count=1}));
+            OK(xr_lir_internal_slice_effects_set(m, (XrLirSliceFactsView){.functions=facts, .function_count=1}));
         if (status == XR_LIR_OK) status = xr_lir_module_finish(m, NULL);
         CHECK(status == (mode == VALID ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
         xr_lir_module_destroy(m);

@@ -46,6 +46,20 @@ static bool lir_callable_alias(XrLirOp op) {
     return op == XR_LIR_FUNCTION_WEAKEN || op == XR_LIR_VALUE_RETAIN;
 }
 
+/* Widening a signature or retaining an environment preserves the code entry.
+ * A parameter or other dynamic value has no locally known target. */
+static uint32_t lir_known_call_target(const XrLirFunctionData *body, const XrLirInstructionView *call) {
+    if (call->op == XR_LIR_CALL || call->op == XR_LIR_INVOKE) return call->callee;
+    if ((call->op != XR_LIR_CALL_INDIRECT && call->op != XR_LIR_INVOKE_INDIRECT) || !call->operand_count)
+        return 0;
+    const XrLirInstructionView *reference = xr_lir_internal_value_definition(body, call->operands[0]);
+    for (uint32_t n = 0; reference && lir_callable_alias(reference->op); ++n) {
+        if (n == body->value_count) return 0;
+        reference = xr_lir_internal_value_definition(body, reference->operands[0]);
+    }
+    return reference && reference->op == XR_LIR_FUNCTION_REF ? reference->callee : 0;
+}
+
 XR_FUNC bool xr_lir_internal_unowned_value(const XrLirFunctionData *f, uint32_t value) {
     for (uint32_t steps = 0; steps <= f->value_count; ++steps) {
         const XrLirValueData *row = &f->values[value - 1];

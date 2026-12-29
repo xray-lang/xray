@@ -88,6 +88,33 @@ static void slice_boundary_rejections(XrLirType element) {
     CHECK(xr_lir_verify(c.module,NULL) == XR_LIR_VERIFY_ERROR); row->result_origin.count = count;
     OK(xr_lir_verify(c.module,NULL)); xr_lir_module_destroy(c.module);
 }
+static void slice_boundary_copy(XrLirType element) {
+    SliceBoundaryFixture source = slice_boundary_fixture(element,false);
+    SliceBoundaryFixture dest = slice_boundary_fixture_body(element,false);
+    OK(xr_lir_module_finish(source.module,NULL));
+    XrLirFunction map[] = {{0},dest.leaf,dest.relay,dest.fanout,dest.read};
+    XrLirSliceFactsView original, received;
+    OK(xr_lir_slice_facts_view(source.module->slice_facts,&original));
+    CHECK(original.function_count == 4 && original.term_count == 4);
+    map[dest.leaf.id] = dest.relay;
+    CHECK(xr_lir_internal_slice_effects_copy(dest.module,source.module,map,4) == XR_LIR_INVALID_ARGUMENT);
+    CHECK(!dest.module->slice_facts);
+    map[dest.leaf.id] = dest.leaf;
+    XrLirSliceFunctionFact *row = &((XrLirSliceFunctionFact *)original.functions)[source.leaf.id];
+    row->function = source.relay.id;
+    CHECK(xr_lir_internal_slice_effects_copy(dest.module,source.module,map,4) == XR_LIR_INVALID_ARGUMENT);
+    CHECK(!dest.module->slice_facts);
+    row->function = source.leaf.id;
+    OK(xr_lir_internal_slice_effects_copy(dest.module,source.module,map,4));
+    OK(xr_lir_slice_facts_view(dest.module->slice_facts,&received));
+    CHECK(received.functions != original.functions && received.terms != original.terms);
+    xr_lir_module_destroy(source.module);
+    CHECK(received.functions[dest.read.id].write.count == 2 &&
+        received.terms[3].kind == XR_LIR_SLICE_EFFECT_FIELD && received.terms[3].identity == 17);
+    OK(xr_lir_internal_slice_cleanup_insert(dest.module,dest.call_block,3,dest.call_result,NULL));
+    OK(xr_lir_module_finish(dest.module,NULL));
+    xr_lir_module_destroy(dest.module);
+}
 static void slice_boundary_write(XrLirType element, uint32_t slot, bool by_parameter, bool available) {
     CArrayFixture c = {.element=element}; OK(xr_lir_module_create(NULL,&c.module));
     OK(xr_lir_slice_catalog_install(c.module)); XrLirType slice = 0; OK(xr_lir_slice_type(c.module,element,&slice));
@@ -157,6 +184,7 @@ static void slice_boundaries(void) {
                     calls += c.module->functions[f].blocks[b].instructions[i].view.op == XR_LIR_CALL;
         CHECK(calls == 2); OK(xr_lir_verify(c.module,NULL)); xr_lir_module_destroy(c.module);
         slice_boundary_rejections(element);
+        slice_boundary_copy(element);
         for (unsigned by_parameter = 0; by_parameter < 2; ++by_parameter) {
             slice_boundary_write(element,0,by_parameter != 0,true);
             slice_boundary_write(element,1,by_parameter != 0,true);

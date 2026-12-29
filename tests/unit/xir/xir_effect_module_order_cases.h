@@ -164,6 +164,14 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
     row->values = values;
     row->root = saved;
     CHECK(attempts == before + allocations);
+    /* A bad row late in projection must release the partially filled block. */
+    EffectMark projection = effect_mark();
+    EffectControlSummary *rejected = NULL;
+    row->root = row->result;
+    CHECK(effect_checked_control_project(&effect_context, roots, &rejected) == XR_XIR_BAD_STRUCTURE);
+    CHECK(!rejected);
+    row->root = saved;
+    effect_mark_check(projection);
     effect_outcomes_clear(&owner, effects.count);
     /* No parameter terms here. Only the causes require new storage. */
     if (allocations != 1) fprintf(stderr, "module root projection allocations: %zu\n", allocations);

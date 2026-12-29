@@ -199,17 +199,16 @@ static SliceCallbackLoanFixture slice_callback_loan_fixture(XrLirType element,Sl
     for (uint32_t f=1;f<=m->function_count;++f) rows[f]=(XrLirSliceFunctionFact){.function=f,.parameter_count=m->functions[f-1].parameter_count,
         .available=true,.result_parameter=UINT32_MAX};
     XrLirSliceEffect terms[]={{XR_LIR_SLICE_EFFECT_SLOT,0},{XR_LIR_SLICE_EFFECT_SLOT,1},
-        {XR_LIR_SLICE_EFFECT_PARAMETER,0},{XR_LIR_SLICE_EFFECT_CALLBACK,1},
-        {XR_LIR_SLICE_EFFECT_PARAMETER,1},{XR_LIR_SLICE_EFFECT_CALLBACK,0}};
-    rows[c.root.id].access=rows[c.root.id].write=(XrLirSliceEffectSpan){0,2};
-    rows[change.id].access=rows[change.id].write=(XrLirSliceEffectSpan){0,1};
-    rows[c.invoke.id].access=(XrLirSliceEffectSpan){2,1};rows[c.invoke.id].write=(XrLirSliceEffectSpan){3,1};
-    rows[c.relay.id].access=(XrLirSliceEffectSpan){4,1};rows[c.relay.id].write=(XrLirSliceEffectSpan){5,1};
-    if (indirect) rows[forwarding.id].access=rows[forwarding.id].write=(XrLirSliceEffectSpan){5,1};
+        {XR_LIR_SLICE_EFFECT_CALLBACK,1},{XR_LIR_SLICE_EFFECT_CALLBACK,0}};
+    rows[c.root.id].write=(XrLirSliceEffectSpan){0,2};
+    rows[change.id].write=(XrLirSliceEffectSpan){0,1};
+    rows[c.invoke.id].write=(XrLirSliceEffectSpan){2,1};
+    rows[c.relay.id].write=(XrLirSliceEffectSpan){3,1};
+    if (indirect) rows[forwarding.id].write=(XrLirSliceEffectSpan){3,1};
     XrLirSliceCallbackLoan pairs[]={{1,XR_LIR_SLICE_EFFECT_PARAMETER,0},{0,XR_LIR_SLICE_EFFECT_PARAMETER,1}};
     rows[c.invoke.id].callback_loans=(XrLirSliceEffectSpan){0,shape==SLICE_CALLBACK_LOAN_MISSING_INVOKE?0u:1u};
     rows[c.relay.id].callback_loans=(XrLirSliceEffectSpan){1,shape==SLICE_CALLBACK_LOAN_MISSING_RELAY?0u:1u};
-    XrLirSliceFactsView facts={.functions=rows,.terms=terms,.term_count=6,.function_count=m->function_count,
+    XrLirSliceFactsView facts={.functions=rows,.terms=terms,.term_count=4,.function_count=m->function_count,
         .callback_loans=pairs,.callback_loan_count=2,.callback_loans_complete=true};
     if (shape==SLICE_CALLBACK_LOAN_INCOMPLETE) {
         facts.callback_loans_complete=false;
@@ -243,11 +242,11 @@ static inline XrLirModule *slice_callback_loan_ref_fixture(XrLirType element,uns
         .op=XR_LIR_ADD,.type=XR_LIR_I64,.operands=sum,.operand_count=2});
     callback_loan_effect(block,(XrLirInstruction){.op=XR_LIR_SLICE_CLEANUP,.type=XR_LIR_UNIT,.bits=part.id});
     callback_loan_return(block,result);
-    XrLirSliceEffect terms[]={{XR_LIR_SLICE_EFFECT_PARAMETER,0},{XR_LIR_SLICE_EFFECT_CALLBACK,1}};
+    XrLirSliceEffect terms[]={{XR_LIR_SLICE_EFFECT_CALLBACK,1}};
     XrLirSliceFunctionFact rows[2]={{0},{.function=function.id,.parameter_count=3,.result_parameter=UINT32_MAX,
-        .available=true,.access={0,1},.write={1,1},.callback_loans={0,1}}};
+        .available=true,.write={0,1},.callback_loans={0,1}}};
     XrLirSliceCallbackLoan pair={1,XR_LIR_SLICE_EFFECT_PARAMETER,0};
-    OK(xr_lir_internal_slice_effects_set(m,(XrLirSliceFactsView){.functions=rows,.terms=terms,.term_count=2,.function_count=1,
+    OK(xr_lir_internal_slice_effects_set(m,(XrLirSliceFactsView){.functions=rows,.terms=terms,.term_count=1,.function_count=1,
         .callback_loans=&pair,.callback_loan_count=1,.callback_loans_complete=true}));
     return m;
 }
@@ -268,11 +267,11 @@ static inline XrLirModule *slice_callback_loan_capture_fixture(XrLirType element
     XrLirValue sum[]={called,length};XrLirValue result=callback_loan_value(block,(XrLirInstruction){.op=XR_LIR_ADD,
         .type=XR_LIR_I64,.operands=sum,.operand_count=2});
     callback_loan_effect(block,(XrLirInstruction){.op=XR_LIR_SLICE_CLEANUP,.type=XR_LIR_UNIT,.bits=part.id});callback_loan_return(block,result);
-    XrLirSliceEffect terms[]={{XR_LIR_SLICE_EFFECT_CAPTURE,0},{XR_LIR_SLICE_EFFECT_CALLBACK,1}};
+    XrLirSliceEffect terms[]={{XR_LIR_SLICE_EFFECT_CALLBACK,1}};
     XrLirSliceFunctionFact rows[2]={{0},{.function=function.id,.parameter_count=2,.result_parameter=UINT32_MAX,
-        .available=true,.access={0,1},.write={1,1},.callback_loans={0,1}}};
+        .available=true,.write={0,1},.callback_loans={0,1}}};
     XrLirSliceCallbackLoan pair={1,XR_LIR_SLICE_EFFECT_CAPTURE,0};
-    OK(xr_lir_internal_slice_effects_set(m,(XrLirSliceFactsView){.functions=rows,.terms=terms,.term_count=2,.function_count=1,
+    OK(xr_lir_internal_slice_effects_set(m,(XrLirSliceFactsView){.functions=rows,.terms=terms,.term_count=1,.function_count=1,
         .callback_loans=&pair,.callback_loan_count=1,.callback_loans_complete=true}));
     return m;
 }
@@ -299,11 +298,11 @@ static inline XrLirModule *slice_callback_loan_multiroot_fixture(XrLirType eleme
         .type=XR_LIR_I64,.operands=sum,.operand_count=2});
     callback_loan_effect(joined,(XrLirInstruction){.op=XR_LIR_SLICE_CLEANUP,.type=XR_LIR_UNIT,.bits=selected.id});
     callback_loan_return(joined,result);
-    XrLirSliceEffect terms[]={{XR_LIR_SLICE_EFFECT_PARAMETER,0},{XR_LIR_SLICE_EFFECT_PARAMETER,2},{XR_LIR_SLICE_EFFECT_CALLBACK,1}};
+    XrLirSliceEffect terms[]={{XR_LIR_SLICE_EFFECT_CALLBACK,1}};
     XrLirSliceFunctionFact rows[2]={{0},{.function=function.id,.parameter_count=4,.result_parameter=UINT32_MAX,
-        .available=true,.access={0,2},.write={2,1},.callback_loans={0,2}}};
+        .available=true,.write={0,1},.callback_loans={0,2}}};
     XrLirSliceCallbackLoan pairs[]={{1,XR_LIR_SLICE_EFFECT_PARAMETER,0},{1,XR_LIR_SLICE_EFFECT_PARAMETER,2}};
-    OK(xr_lir_internal_slice_effects_set(m,(XrLirSliceFactsView){.functions=rows,.terms=terms,.term_count=3,.function_count=1,
+    OK(xr_lir_internal_slice_effects_set(m,(XrLirSliceFactsView){.functions=rows,.terms=terms,.term_count=1,.function_count=1,
         .callback_loans=pairs,.callback_loan_count=2,.callback_loans_complete=true}));
     return m;
 }

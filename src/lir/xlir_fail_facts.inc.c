@@ -24,15 +24,10 @@ static bool lir_suspend_point(const XrLirModule *m, const XrLirFunctionData *f,
     return xr_lir_internal_suspends(op);
 }
 
-/* A function reference, even after weakening, still names its target.
- * Unknown values and conditional calls keep the proof from Closed. */
+/* Unknown values and conditional calls keep the proof from Closed. */
 static bool lir_calls_suspending_target(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *op) {
-    uint32_t target;
-    if (op->op == XR_LIR_CALL || op->op == XR_LIR_INVOKE) target = op->callee;
-    else if ((op->op == XR_LIR_CALL_INDIRECT || op->op == XR_LIR_INVOKE_INDIRECT) && op->operand_count)
-        target = lir_scoped_target(f, op);
-    else return false;
+    uint32_t target = lir_known_call_target(f, op);
     return target && target <= m->function_count && m->functions[target - 1].may_suspend &&
         !m->functions[target - 1].suspend_conditional;
 }

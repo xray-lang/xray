@@ -54,7 +54,7 @@ typedef struct XrLirSliceFunctionFact {
      * verifier also checks every actual returned source against that origin. */
     uint32_t result_parameter;
     bool available;
-    XrLirSliceEffectSpan access, write, result_origin, callback_loans;
+    XrLirSliceEffectSpan write, result_origin, callback_loans;
 } XrLirSliceFunctionFact;
 
 typedef struct XrLirSliceFactsView {

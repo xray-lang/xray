@@ -30,7 +30,6 @@ static bool lir_slice_effects_valid(const XrLirModule *m, XrLirSliceFactsView vi
         if (!row->function) continue;
         const XrLirFunctionData *f = &m->functions[n];
         if (row->function != n + 1 || row->parameter_count != f->parameter_count ||
-            !lir_slice_span_valid(row->access, view.term_count) ||
             !lir_slice_span_valid(row->write, view.term_count) ||
             !lir_slice_span_valid(row->result_origin, view.term_count) ||
             !lir_slice_span_valid(row->callback_loans, view.callback_loan_count)) return false;
@@ -59,7 +58,7 @@ static bool lir_slice_effects_valid(const XrLirModule *m, XrLirSliceFactsView vi
                 if (origin.kind != XR_LIR_SLICE_EFFECT_PARAMETER || origin.identity != row->result_parameter) return false;
             }
         }
-        const XrLirSliceEffectSpan spans[] = {row->access,row->write,row->result_origin};
+        const XrLirSliceEffectSpan spans[] = {row->write,row->result_origin};
         for (size_t s = 0; s < sizeof(spans)/sizeof(*spans); ++s)
             for (size_t t = 0; t < spans[s].count; ++t) {
                 XrLirSliceEffect term = view.terms[spans[s].first + t];
@@ -137,23 +136,13 @@ XR_FUNC XrLirStatus xr_lir_internal_slice_effects_copy(XrLirModule *output, cons
     if (!input || !output || count != input->function_count || !functions) return XR_LIR_INVALID_ARGUMENT;
     if (!input->slice_facts) return XR_LIR_OK;
     XrLirSliceFactsView view = input->slice_facts->view;
-    if (output->function_count != count) return XR_LIR_INVALID_ARGUMENT;
-    size_t extent = (size_t)count + 1;
-    if (extent <= count || extent > SIZE_MAX / sizeof(*view.functions)) return XR_LIR_OUT_OF_MEMORY;
-    XrLirSliceFunctionFact *rows = xr_calloc(extent, sizeof(*rows));
-    if (!rows) return XR_LIR_OUT_OF_MEMORY;
-    XrLirStatus status = XR_LIR_OK;
+    if (output->function_count != count || view.function_count != count) return XR_LIR_INVALID_ARGUMENT;
+    /* Rebuild preserves function IDs. Validate the map and let the receiver
+     * check the original row IDs before taking its own copy. */
     for (uint32_t index = 0; index < count; ++index) {
         uint32_t n = index + 1;
         XrLirFunction target = functions[n];
-        if (target.module != output || target.id != n) {
-            status = XR_LIR_INVALID_ARGUMENT; break;
-        }
-        rows[target.id] = view.functions[n];
-        if (rows[target.id].function) rows[target.id].function = target.id;
+        if (target.module != output || target.id != n) return XR_LIR_INVALID_ARGUMENT;
     }
-    if (status == XR_LIR_OK) {
-        view.functions = rows; status = xr_lir_internal_slice_effects_set(output, view);
-    }
-    xr_free(rows); return status;
+    return xr_lir_internal_slice_effects_set(output, view);
 }
