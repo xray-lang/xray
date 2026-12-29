@@ -7,29 +7,43 @@
  * xxir_effect_components.inc.c - Close effect equations in import order
  */
 
-/* A specialization belongs to its declaration's module but is appended
- * during linking. Rebuild the ranges only when new functions appeared.
- * The declaration order and ranges outlive the producer and its bodies. */
+/* Counts live one slot past the corresponding start offset. */
+static void effect_check_module_ranges(EffectCheckedRoots *roots) {
+    for (uint32_t m = 0; m < roots->modules; ++m)
+        roots->module_offsets[m + 1] += roots->module_offsets[m];
+}
+
+/* Capture import order while declarations are still available. */
+static XrXirStatus effect_check_module_order(EffectCheckBuild *build) {
+    EffectCheckedRoots *roots = build->roots;
+    effect_check_module_ranges(roots);
+    if (roots->modules == 1) return XR_XIR_OK;
+    roots->module_order = xir_compile_alloc(build->memory,
+        (size_t)roots->modules * sizeof(*roots->module_order), &build->status);
+    if (!roots->module_order) return build->status;
+    return xr_xir_compile_declarations_order(build->memory, build->module->declarations, roots->module_order);
+}
+
+/* Linking appends specializations to their declarations' modules. Materialize
+ * the permutation only at closure. A single module is already in order. */
 static XrXirStatus effect_check_module_functions(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
     uint32_t *offsets = roots->module_offsets;
-    if (offsets[roots->modules] == roots->functions) return XR_XIR_OK;
+    if (roots->modules == 1) {
+        offsets[1] = roots->functions;
+        return XR_XIR_OK;
+    }
+    uint32_t previous = offsets[roots->modules];
+    if (previous > roots->functions) return XR_XIR_BAD_STRUCTURE;
+    if (roots->module_functions && previous == roots->functions) return XR_XIR_OK;
     uint32_t *functions = xir_compile_calloc(build->memory, roots->functions, sizeof(*functions), &build->status);
     if (!functions) return build->status;
-    xr_compile_resources_free(roots->module_functions);
-    roots->module_functions = functions;
-    memset(offsets, 0, ((size_t)roots->modules + 1) * sizeof(*offsets));
-    for (uint32_t f = 0; f < roots->functions; ++f) {
-        if (!effect_check_poll(build)) return build->status;
-        uint32_t module = roots->function[f].module;
-        if (module >= roots->modules) return XR_XIR_BAD_STRUCTURE;
-        ++offsets[module];
-    }
-    uint32_t total = 0;
-    for (uint32_t m = 0; m < roots->modules; ++m) {
-        uint32_t count = offsets[m];
-        offsets[m] = total;
-        total += count;
+    if (previous < roots->functions) {
+        /* Recover the existing counts and add only the new instances. */
+        for (uint32_t m = roots->modules; m > 0; --m) offsets[m] -= offsets[m - 1];
+        for (uint32_t f = previous; f < roots->functions; ++f)
+            ++offsets[roots->function[f].module + 1];
+        effect_check_module_ranges(roots);
     }
     for (uint32_t f = 0; f < roots->functions; ++f) {
         uint32_t module = roots->function[f].module;
@@ -38,6 +52,8 @@ static XrXirStatus effect_check_module_functions(EffectCheckBuild *build) {
     for (uint32_t m = roots->modules; m > 0; --m)
         offsets[m] = offsets[m - 1];
     offsets[0] = 0;
+    xr_compile_resources_free(roots->module_functions);
+    roots->module_functions = functions;
     return XR_XIR_OK;
 }
 
@@ -219,7 +235,7 @@ static XrXirStatus effect_check_module_close(EffectCheckBuild *build, EffectChec
     if (module >= roots->modules || roots->module_offsets[module + 1] > roots->functions)
         return XR_XIR_BAD_STRUCTURE;
     for (uint32_t i = roots->module_offsets[module]; i < roots->module_offsets[module + 1]; ++i) {
-        uint32_t f = roots->module_functions[i];
+        uint32_t f = roots->modules == 1 ? i : roots->module_functions[i];
         if (f >= roots->functions || roots->function[f].module != module) return XR_XIR_BAD_STRUCTURE;
         const EffectCheckFunction *function = &roots->function[f];
         for (uint32_t n = function->first; n <= function->last; ++n) {
@@ -238,7 +254,7 @@ static XrXirStatus effect_check_prepare_components(EffectCheckBuild *build) {
     uint32_t next = 0;
     for (uint32_t f = 0; f < roots->functions; ++f) {
         const EffectCheckFunction *row = &roots->function[f];
-        if (row->first != next || row->last < next || row->last >= roots->nodes)
+        if (row->module >= roots->modules || row->first != next || row->last < next || row->last >= roots->nodes)
             return XR_XIR_BAD_STRUCTURE;
         for (; next <= row->last; ++next) {
             if (!effect_check_poll(build)) return build->status;

@@ -371,6 +371,28 @@ static void control_modules_close_in_dependency_order(void) {
     module_components_precede(roots, bridge, 0);
     module_order_allocation_failures(&module, sites);
 
+    /* Both callers select the same specialization in the middle module.
+     * Its extra function moves the bridge range without reordering it. */
+    XrXirType argument = XR_XIR_I64;
+    XrXirGeneric generic[6] = {
+        [1] = {.arguments=&argument, .argument_count=1}, [2] = {.parameter_count=1},
+        [3] = {.arguments=&argument, .argument_count=1}
+    };
+    XrXirModule specialized = module;
+    specialized.generics = generic;
+    rows[1][0] = (XrXirInstruction){.op=XR_XIR_CALL, .immediate=2, .type_arguments={0, 1}};
+    rows[3][0] = rows[1][0];
+    EffectCheckedRoots *linked = NULL;
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&specialized, NULL, NULL},
+        NULL, NULL, &linked, true, NULL) == XR_XIR_OK);
+    const uint32_t ranges[] = {0, 1, 5, 7}, order[] = {0, 2, 3, 4, 6, 1, 5};
+    CHECK(linked->functions == 7 && !memcmp(linked->module_offsets, ranges, sizeof(ranges)) &&
+        linked->module_functions && !memcmp(linked->module_functions, order, sizeof(order)));
+    CHECK(linked->node[linked->function[6].root].component == linked->node[linked->function[3].root].component);
+    module_components_precede(linked, leaf, bridge);
+    module_components_precede(linked, bridge, 0);
+    effect_checked_roots_free(linked);
+
     /* Refinement can add a dependency in the opposite direction. A module
      * boundary must never split an actual cycle or require the producer. */
     memset(modules, 0xCE, sizeof(modules));

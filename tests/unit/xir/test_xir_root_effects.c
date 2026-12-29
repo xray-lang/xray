@@ -384,6 +384,7 @@ static void direct_root_equations(void) {
     CHECK(effect_check_bits(roots, roots->function[3].result)[0] == UINT64_C(1) << EFFECT_ROOT_FACTS);
     CHECK(effect_check_bits(roots, roots->function[4].root)[0] == 1);
     CHECK(roots->modules == 1 && roots->module_offsets[0] == 0 && roots->module_offsets[1] == 5);
+    CHECK(!roots->module_functions);
     XrXirRootFormula formula = {0};
     CHECK(effect_checked_root_formula(&effect_context, roots, 0, false, &formula) == XR_XIR_OK);
     CHECK(!formula.constant_mask && formula.term_count == 1 &&
@@ -669,6 +670,8 @@ static void module_interface_lifetime(void) {
         memset(&producer, 0xCE, sizeof(producer));
         CHECK(interfaces->modules == 2 && interfaces->module_offsets[1] == 2 &&
             !effect_check_bits(interfaces, interfaces->function[0].root)[0]);
+        CHECK(interfaces->module_offsets[0] == 0 && interfaces->module_offsets[2] == 4 &&
+            !interfaces->module_functions);
         EffectCheckedRoots *occupied = interfaces;
         size_t prior = attempts;
         CHECK(effect_checked_roots_link_take(&effect_context, &module, NULL, &interfaces, &occupied, true, NULL,NULL) == XR_XIR_BAD_STRUCTURE);
@@ -690,6 +693,14 @@ static void module_interface_lifetime(void) {
             sites = attempts;
             memset(functions, 0xCE, sizeof(functions));
             CHECK(roots->functions > roots->templates);
+            const uint32_t order[] = {0, 2, 1, 3, 4};
+            CHECK(roots->functions == 5 && roots->module_offsets[0] == 0 &&
+                roots->module_offsets[1] == 2 && roots->module_offsets[2] == 5 &&
+                roots->module_functions && !memcmp(roots->module_functions, order, sizeof(order)));
+            const uint32_t *directory = roots->module_functions;
+            EffectCheckBuild close = {.memory=&effect_context, .roots=roots};
+            CHECK(effect_check_close(&close) == XR_XIR_OK && roots->module_functions == directory &&
+                !memcmp(directory, order, sizeof(order)));
             module_components_precede(roots, 1, 0);
             uint32_t entry = roots->function[0].root;
             CHECK(roots->node[entry].calls < roots->calls);

@@ -625,7 +625,7 @@ static bool effect_check_view_module_access(EffectCheckBuild *build, bool *neede
     xr_compile_resources_free(flags); *needed = found; return true;
 }
 
-static XrXirStatus effect_check_module_functions(EffectCheckBuild *build);
+static XrXirStatus effect_check_module_order(EffectCheckBuild *build);
 
 static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = xir_compile_calloc(build->memory, 1, sizeof(*roots), &build->status);
@@ -646,6 +646,9 @@ static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
     roots->function = xir_compile_calloc(build->memory, roots->functions,
         sizeof(*roots->function), &build->status);
     if (!roots->function) return build->status;
+    roots->module_offsets = xir_compile_calloc(build->memory, (size_t)roots->modules + 1,
+        sizeof(*roots->module_offsets), &build->status);
+    if (!roots->module_offsets) return build->status;
     uint64_t nodes = 0;
     for (uint32_t f = 0; f < roots->functions; ++f) {
         if (!effect_check_poll(build)) return build->status;
@@ -669,6 +672,8 @@ static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
             function->native_callable = identity->native_callable;
             function->capture_count = identity->capture_count;
         }
+        if (function->module >= roots->modules) return XR_XIR_BAD_STRUCTURE;
+        ++roots->module_offsets[function->module + 1];
         if (build->module->generics)
             function->generic_parameters = build->module->generics[f].parameter_count;
         function->bits = xir_compile_calloc(build->memory, (size_t)expressions * 2 * words,
@@ -685,18 +690,7 @@ static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
     roots->terminals = xir_compile_calloc(build->memory, roots->nodes,
         EFFECT_ROOT_FACTS * sizeof(*roots->terminals), &build->status);
     if (!roots->node || !roots->terminals) return build->status;
-    roots->module_offsets = xir_compile_calloc(build->memory, (size_t)roots->modules + 1,
-        sizeof(*roots->module_offsets), &build->status);
-    if (!roots->module_offsets) return build->status;
-    if (roots->modules > 1) {
-        roots->module_order = xir_compile_alloc(build->memory,
-            (size_t)roots->modules * sizeof(*roots->module_order), &build->status);
-        if (!roots->module_order) return build->status;
-        build->status = xr_xir_compile_declarations_order(build->memory, build->module->declarations,
-            roots->module_order);
-        if (build->status != XR_XIR_OK) return build->status;
-    }
-    build->status = effect_check_module_functions(build);
+    build->status = effect_check_module_order(build);
     if (build->status != XR_XIR_OK) return build->status;
     for (uint32_t f = 0; f < roots->functions; ++f) {
         const EffectCheckFunction *function = &roots->function[f];
