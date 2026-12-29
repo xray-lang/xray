@@ -137,7 +137,10 @@ typedef struct LowerSettled LowerSettled;
 /* What stands for a Checked function: what callers name, the consuming twin,
  * or the body of a function whose closures capture what a caller lent. */
 typedef enum LowerForm { LOWER_ENTRY, LOWER_CONSUMING, LOWER_BODY } LowerForm;
-enum { LOWER_ACTIVE = 1, LOWER_LOCAL_VISIT = 2, LOWER_TASK_WORKER = 4, LOWER_ADOPTS = 8 };
+enum {
+    LOWER_ACTIVE = 1, LOWER_LOCAL_VISIT = 2, LOWER_TASK_WORKER = 4, LOWER_ADOPTS = 8,
+    LOWER_HAS_CONTROL = 16, LOWER_MAY_SUSPEND = 32, LOWER_CONDITIONAL = 64, LOWER_TEST_DEADLINE = 128
+};
 typedef struct Lower {
     const XrLirLowerRequest *request;
     XirViewRootResolver *pointer_roots;
@@ -191,9 +194,7 @@ typedef struct Lower {
     XrLirFunction library_call;
     XrLirFunction overflow_check;
     XrLirLibraryEntry library;
-    const XrLirTestBinding *deadline_roles;
-    uint32_t deadline_role_count;
-    uint8_t *active;
+    uint8_t *function_flags;
     uint32_t *queue, queued;
     uint32_t function, block, instruction;
     XrLirStatus status;
@@ -209,16 +210,6 @@ typedef struct Lower {
     bool lossy_utf8;
 } Lower;
 
-/* One more arm of a helper. Its suspension depends on the callbacks as long as
- * that of every suspending arm does. */
-static void lower_merge_control(const Lower *c, uint32_t function, XrLirFunctionSpec *spec) {
-    XrXirFunctionEffects effects = {0};
-    if (xr_xir_compile_specialization_control(c->request->closed, function, &effects) == XR_XIR_OK &&
-        effects.suspend == XR_XIR_EFFECT_NONE) return;
-    spec->suspend_conditional = effects.suspend_conditional && (!spec->may_suspend || spec->suspend_conditional);
-    spec->may_suspend = true;
-}
-static bool lower_may_cancel(const Lower *, uint32_t);
 typedef struct LowerViewCleanup {
     XrLirCleanupInsertion insertion;
     uint32_t owner;
@@ -1239,6 +1230,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
     }
 }
 
+#include "xlir_lower_control.inc.c"
 #include "xlir_lower_class_calls.inc.c"
 
 static bool lower_require_callers(Lower *c, size_t count, const size_t *heads, const XirCallUse *calls,
@@ -1361,7 +1353,7 @@ static bool lower_direct_call(const Lower *c, uint32_t function, uint32_t instru
 /* A move parameter belongs to the regular entry, even if no direct call
  * reaches it. A consuming twin owns only the formals selected separately. */
 static bool lower_adopts(const Lower *c, uint32_t function) {
-    return c->active && (c->active[function] & LOWER_ADOPTS) != 0;
+    return c->function_flags && (c->function_flags[function] & LOWER_ADOPTS) != 0;
 }
 
 static uint32_t lower_hidden_state(const Lower *c, uint32_t function) {
@@ -1542,11 +1534,11 @@ static bool lower_local_pure(Lower *c, uint32_t selected) {
     c->function = selected < c->source->function_count ? selected : c->function;
     c->block = 0;
     c->instruction = UINT32_MAX;
-    if (selected >= c->source->function_count || !c->active[selected])
+    if (selected >= c->source->function_count || !lower_active(c, selected))
         return lower_unsupported(c, "local function outside the retained program closure");
     c->queued = 1;
     c->queue[0] = selected;
-    c->active[selected] |= LOWER_LOCAL_VISIT;
+    c->function_flags[selected] |= LOWER_LOCAL_VISIT;
     for (uint32_t at = 0; at < c->queued; ++at) {
         c->function = c->queue[at];
         const XrXirFunction *f = &c->source->functions[c->function];
@@ -1566,11 +1558,11 @@ static bool lower_local_pure(Lower *c, uint32_t selected) {
                 if (op->op != XR_XIR_CALL)
                     continue;
                 if (op->immediate < 0 || (uint64_t) op->immediate >= c->source->function_count ||
-                    !(c->active[(uint32_t) op->immediate] & LOWER_ACTIVE))
+                    !lower_active(c, (uint32_t)op->immediate))
                     return lower_unsupported(c, "local call outside the retained program closure");
                 uint32_t callee = (uint32_t) op->immediate;
-                if (!(c->active[callee] & LOWER_LOCAL_VISIT)) {
-                    c->active[callee] |= LOWER_LOCAL_VISIT;
+                if (!(c->function_flags[callee] & LOWER_LOCAL_VISIT)) {
+                    c->function_flags[callee] |= LOWER_LOCAL_VISIT;
                     c->queue[c->queued++] = callee;
                 }
             }
@@ -1753,19 +1745,6 @@ static bool lower_task_gather(const Lower *c, const XrXirInstruction *op, XrLirT
     *kind = native == XR_NATIVE_OPERATION_TASK_FIRST_BEGIN ? XR_LIR_GATHER_FIRST : XR_LIR_GATHER_ALL;
     return true;
 }
-static bool lower_mark(Lower *c, uint32_t function) {
-    if (function >= c->source->function_count) {
-        lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked callee");
-        return false;
-    }
-    if (!c->active[function]) {
-        XR_DCHECK(c->queued < c->source->function_count, "each function is queued once");
-        c->active[function] = LOWER_ACTIVE;
-        c->queue[c->queued++] = function;
-    }
-    return true;
-}
-
 static bool lower_literal_valid(Lower *c, const XrXirFunction *f, uint32_t index) {
     const XrXirInstruction *literal = &f->instructions[index];
     const XrXirDeclarations *d = c->source->declarations;
@@ -1849,16 +1828,6 @@ static bool lower_unused_scope_reference(Lower *c, const XrXirFunction *body, ui
 #include "xlir_lower_catch.inc.c"
 static XrLirPredicate lower_predicate(const XrXirInstruction *op);
 static bool lower_fail_shapes(LowerFunction *, XrLirBlock, const XrLirValue *, uint32_t, uint32_t);
-static bool lower_automatic_test_deadline(const Lower *, uint32_t);
-static bool lower_can_stop(const Lower *c, uint32_t function) {
-    return lower_may_cancel(c, function) || lower_automatic_test_deadline(c, function);
-}
-/* Whether a cancellation or an expired test deadline can end F at one of its
- * own operations. */
-static bool lower_can_cancel(const LowerFunction *f) {
-    return f->source && lower_can_stop(f->owner, (uint32_t)(f->source - f->owner->source->functions));
-}
-
 static bool lower_block_state_parameter(const LowerFunction *, uint32_t block, uint32_t cell);
 static XrLirOp lower_fail_release(const LowerFunction *, XrLirType);
 static bool lower_declare_function(Lower *, uint32_t, LowerForm, XrLirFunction *);
@@ -2401,7 +2370,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             c->arrays |= !owner;
         }
         if (!lower_direct_call_valid(c, target, typed) || !lower_mark(c, target)) return false;
-        c->active[target] |= LOWER_TASK_WORKER;
+        c->function_flags[target] |= LOWER_TASK_WORKER;
         return true;
     }
     if (op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT)
@@ -2697,7 +2666,7 @@ static bool lower_admit_function(Lower *c, uint32_t function, uint8_t *direct) {
     c->block = 0;
     c->instruction = UINT32_MAX;
     const XrXirFunction *f = &c->source->functions[function];
-    XR_DCHECK(c->active[function], "only executable functions enter admission");
+    XR_DCHECK(lower_active(c, function), "only executable functions enter admission");
     if (lower_parallel_primitive(c, function) == XR_LIR_PARALLEL_FILL &&
         !lower_array_element(c, xr_xir_cell_element(c->source->types, f->parameters[f->parameter_count - 1])))
         return lower_unsupported(c, "result type of a parallel batch");
@@ -2734,11 +2703,11 @@ static bool lower_admit_function(Lower *c, uint32_t function, uint8_t *direct) {
         if (lower_boxed_formal(c, f, p)) continue;
         if (!lower_receive_type(c, f->parameters[p])) return false;
         if (xr_lir_class_ref_payload(c->module, lower_type(c, f->parameters[p]))) {
-            XrXirFunctionEffects control = {0};
+            uint8_t control = lower_control(c, function);
             const XrXirFunctionIdentity *identity = &c->source->declarations->functions[function];
             if (p < identity->capture_count || lower_function_error(c, function) ||
-                xr_xir_compile_specialization_control(c->request->closed, function, &control) != XR_XIR_OK ||
-                (control.suspend != XR_XIR_EFFECT_NONE && (!c->closure_types || !c->closure_types[function] ||
+                !(control & LOWER_HAS_CONTROL) ||
+                ((control & LOWER_MAY_SUSPEND) && (!c->closure_types || !c->closure_types[function] ||
                     lower_type(c, f->result) != XR_LIR_UNIT ||
                     p != identity->capture_count || p + 1 != f->parameter_count)))
                 return lower_unsupported(c, "Class ref requires an ordinary synchronous direct entry");
@@ -2843,9 +2812,9 @@ static bool lower_declare_function(Lower *c, uint32_t index, LowerForm form, XrL
     const bool twin = form == LOWER_CONSUMING;
     c->function = index;
     c->instruction = UINT32_MAX;
-    const bool worker = (c->active[index] & LOWER_TASK_WORKER) != 0;
-    XrXirFunctionEffects declared = {0};
-    const bool has_control = xr_xir_compile_specialization_control(c->request->closed, index, &declared) == XR_XIR_OK;
+    const bool worker = (c->function_flags[index] & LOWER_TASK_WORKER) != 0;
+    const uint8_t control = lower_control(c, index);
+    const bool has_control = (control & LOWER_HAS_CONTROL) != 0;
     if (worker && !has_control) return lower_unsupported(c, "unresolved go worker suspension effect");
     const XrXirFunction *f = &c->source->functions[index];
     const XrXirFunctionIdentity *identity = &c->source->declarations->functions[index];
@@ -2933,8 +2902,8 @@ static bool lower_declare_function(Lower *c, uint32_t index, LowerForm form, XrL
                               .generator = lower_generator_body(c, index) ? lower_type(c, f->result) : XR_LIR_TYPE_INVALID,
                               .callable_parameters=contracts,
                               .callable_parameter_count=contract_count,
-                              .may_suspend = !has_control || declared.suspend != XR_XIR_EFFECT_NONE,
-                              .suspend_conditional = declared.suspend_conditional,
+                              .may_suspend = (control & LOWER_MAY_SUSPEND) != 0,
+                              .suspend_conditional = (control & LOWER_CONDITIONAL) != 0,
                               .task_name_offset = worker ? (uint32_t)prefix : 0,
                               .task_name_length = worker ? f->name_length : 0};
     if (lower_function_error(c,index)) {
@@ -3066,12 +3035,6 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->define);
     xr_free(f->live);
     xr_free(f->holds);
-}
-static bool lower_automatic_test_deadline(const Lower *c, uint32_t function) {
-    for (uint32_t i = 0; i < c->deadline_role_count; ++i)
-        if (c->deadline_roles[i].automatic_deadline && c->deadline_roles[i].function == function)
-            return true;
-    return false;
 }
 
 static bool lower_order(LowerFunction *f) {
@@ -6327,8 +6290,6 @@ static bool lower_test_roots(Lower *c, uint32_t selected, LowerRootKind root_kin
     }
     for (uint32_t i = 0; i < role_count; ++i)
         if (!lower_test_role(c, roles[i].function, roles[i].role, true, roles[i].automatic_deadline)) return false;
-    c->deadline_roles = roles;
-    c->deadline_role_count = role_count;
     c->function = c->source->declarations->modules[0].initializer;
     *program_entry = UINT32_MAX;
     return true;
@@ -6397,19 +6358,22 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     }
     c.functions = lower_alloc(&c, source->function_count, sizeof(*c.functions));
     c.bodies = lower_alloc(&c, source->function_count, sizeof(*c.bodies));
-    c.active = lower_alloc(&c, source->function_count, 1);
+    c.function_flags = lower_alloc(&c, source->function_count, 1);
     c.queue = lower_alloc(&c, source->function_count, sizeof(*c.queue));
     uint8_t *direct = lower_alloc(&c, source->function_count, 1);
-    bool good = c.functions && c.bodies && c.active && c.queue && direct;
+    bool good = c.functions && c.bodies && c.function_flags && c.queue && direct;
     if (exporting) {
         good = good && lower_mark(&c, selected);
     } else {
         for (uint32_t m = 0; m < c.initialization_count && good; ++m)
             good = lower_mark(&c, d->modules[c.module_order[m]].initializer);
         if (good && program_entry != UINT32_MAX) good = lower_mark(&c, program_entry);
-        for (uint32_t i = 0; i < role_count && good; ++i)
-            if (roles[i].role != XR_XIR_TEST_ROLE_SKIP)
-                good = lower_mark(&c, roles[i].function);
+        for (uint32_t i = 0; i < role_count && good; ++i) {
+            if (roles[i].role == XR_XIR_TEST_ROLE_SKIP) continue;
+            good = lower_mark(&c, roles[i].function);
+            if (good && roles[i].automatic_deadline)
+                c.function_flags[roles[i].function] |= LOWER_TEST_DEADLINE;
+        }
     }
     for (uint32_t at = 0; at < c.queued && good; ++at)
         good = lower_admit_function(&c, c.queue[at], direct);
@@ -6449,7 +6413,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         good = lower_build(&c, xr_lir_array_catalog_install(c.module));
     if (good && c.state_layout.slot_count)
         good = lower_build(&c, xr_lir_set_state_layout(c.module, &c.state_layout));
-    if (good && library.symbol && c.active[library.function]) {
+    if (good && library.symbol && lower_active(&c, library.function)) {
         static const XrLirType parameters[] = {XR_LIR_F64, XR_LIR_F64, XR_LIR_F64};
         const XrLirFunctionSpec spec = {.name=library.symbol, .name_length=strlen(library.symbol),
             .parameters=parameters, .parameter_count=3, .result=XR_LIR_F64,
@@ -6464,7 +6428,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         good = lower_build(&c, xr_lir_declare_function(c.module, &spec, &c.overflow_check));
     }
     for (uint32_t f = 0; f < source->function_count && good; ++f)
-        if (c.active[f])
+        if (lower_active(&c, f))
             good = lower_declare(&c, f);
     for (uint32_t f = 0; f < source->function_count && good; ++f)
         good = lower_declare_consuming(&c, f);
@@ -6481,7 +6445,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
      * ordinary entry before receiving them; no source body is executed here. */
     if (good && c.views && !local && !exporting) good = lower_wrapper(&c, program_entry, &entry);
     for (uint32_t f = 0; good && f < source->function_count; ++f) {
-        if (!c.active[f]) continue;
+        if (!lower_active(&c, f)) continue;
         const XrXirFunction *function = &source->functions[f];
         LowerFunction context = {.owner=&c, .source=function};
         for (uint32_t i = 0; good && i < function->instruction_count; ++i) {
@@ -6493,7 +6457,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     if (good && c.views && c.class_calls) good = lower_prepare_class_dispatch(&c);
     if (good) good = lower_error_adapters(&c) && lower_task_workers(&c) && lower_slice_effects(&c);
     for (uint32_t f = 0; f < source->function_count && good; ++f)
-        if (c.active[f] && !lower_core_assertion(&c, f))
+        if (lower_active(&c, f) && !lower_core_assertion(&c, f))
             good = lower_function(&c, f);
     if (good && (local || exporting))
         entry = c.functions[selected];
@@ -6557,7 +6521,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         for (uint32_t f = 0; f < source->function_count; ++f) xr_free(c.closures[f]);
         xr_free(c.closures);
     }
-    xr_free(c.active);
+    xr_free(c.function_flags);
     xr_free(c.queue);
     lower_modules_free(&c);
     lower_settled_free(c.settled, source->function_count);

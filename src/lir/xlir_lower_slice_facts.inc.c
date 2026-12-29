@@ -52,7 +52,7 @@ static bool lower_slice_dispatch_rows(Lower *c, XirModuleEffectExportView source
     const size_t relocated = *used;
     for (uint32_t n = 0; n < source.function_count; ++n) {
         const LowerClassCall *calls = c->class_calls[n].calls;
-        if (!c->active[n] || !calls) continue;
+        if (!lower_active(c, n) || !calls) continue;
         for (uint32_t i = 0; i < c->source->functions[n].instruction_count; ++i) {
             const LowerClassCall *method = &calls[i];
             if (!method->dispatch) continue;
@@ -66,7 +66,7 @@ static bool lower_slice_dispatch_rows(Lower *c, XirModuleEffectExportView source
                 size_t first = *used;
                 for (uint32_t a = 0; a <= method->override_count; ++a) {
                     uint32_t target = a ? method->overrides[a - 1] : method->callee - 1;
-                    if (target >= source.function_count || !c->active[target] || !c->functions[target].id)
+                    if (target >= source.function_count || !lower_active(c, target) || !c->functions[target].id)
                         return lower_unsupported(c,"Slice dispatch target has no receiving function");
                     const XirModuleEffectFunction *from = &source.functions[target];
                     if (from->capture_count || from->callback_loans.count)
@@ -104,7 +104,7 @@ static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView sour
         return lower_unsupported(c,"Slice effects differ from the lowered Artifact");
     size_t extent = (size_t)c->module->function_count + 1, capacity = 0, loans = 0;
     if (extent <= c->module->function_count) return lower_unsupported(c,"Slice function summary extent");
-    for (uint32_t n = 0; n < source.function_count; ++n) if (c->active[n]) {
+    for (uint32_t n = 0; n < source.function_count; ++n) if (lower_active(c, n)) {
         const XirModuleEffectFunction *row = &source.functions[n];
         if (row->callback_loans.first>source.callback_loan_count ||
             row->callback_loans.count>source.callback_loan_count-row->callback_loans.first ||
@@ -129,7 +129,7 @@ static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView sour
         xr_free(rows); xr_free(terms); xr_free(relations); return false;
     }
     size_t used = 0, borrowed = 0; bool good = true;
-    for (uint32_t n = 0; n < source.function_count && good; ++n) if (c->active[n]) {
+    for (uint32_t n = 0; n < source.function_count && good; ++n) if (lower_active(c, n)) {
         c->function = n; const XrXirFunction *function = &c->source->functions[n];
         const XirModuleEffectFunction *from = &source.functions[n];
         uint32_t target = c->functions[n].id;

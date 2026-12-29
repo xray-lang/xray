@@ -47,7 +47,6 @@ typedef struct EffectModuleProjection {
     const XrXirArtifact *actual, *producer;
     const XrXirProvenance *instance;
     const EffectCheckedRoots *roots;
-    uint32_t *witnesses;
     size_t term_limit, callback_loan_limit, value_limit, value_origin_limit, access_limit;
     uint32_t module_count, slot_count;
     size_t dependency_count;
@@ -124,6 +123,11 @@ static XrXirStatus effect_module_export_function(const EffectModuleProjection *p
 }
 #include "xxir_effect_iterator_plan.inc.c"
 
+/* A witness can name a source function with no emitted instance. */
+static bool effect_module_witness_valid(const EffectModuleProjection *projection, uint32_t function) {
+    return !projection->instance || function == UINT32_MAX || function < projection->producer->module.function_count;
+}
+
 static XrXirStatus effect_module_export_set(const EffectModuleProjection *projection, uint32_t node, uint8_t property,
     XirModuleEffectSpan *span, size_t *used, XirModuleEffectTerm *terms) {
     const EffectCheckedRoots *roots=projection->roots;
@@ -135,16 +139,10 @@ static XrXirStatus effect_module_export_set(const EffectModuleProjection *projec
         EffectModuleMember member = roots->module_member[m]; XirModuleEffectTermKind kind;
         if (member.node != node || member.property != property || !effect_module_export_kind(member.kind, &kind)) return XR_XIR_BAD_STRUCTURE;
         if (kind == XIR_MODULE_EFFECT_SLOT && member.identity >= projection->slot_count) return XR_XIR_BAD_STRUCTURE;
-        if (projection->witnesses && member.function!=UINT32_MAX &&
-            member.function>=projection->producer->module.function_count) return XR_XIR_BAD_STRUCTURE;
+        if (!effect_module_witness_valid(projection, member.function)) return XR_XIR_BAD_STRUCTURE;
         if (terms) {
             if (*used>=projection->term_limit) return XR_XIR_BAD_STRUCTURE;
-            uint32_t witness=member.function, instruction=member.instruction;
-            if (projection->witnesses) {
-                witness=witness==UINT32_MAX ? UINT32_MAX : projection->witnesses[witness];
-                if (witness==UINT32_MAX) instruction=UINT32_MAX;
-            }
-            terms[*used] = (XirModuleEffectTerm){kind,member.identity,witness,instruction};
+            terms[*used] = (XirModuleEffectTerm){kind,member.identity};
         }
         ++*used; m = member.next;
     }
@@ -171,14 +169,9 @@ static XrXirStatus effect_module_export_loans(const EffectModuleProjection *proj
         if (relation.loan_parameter >= source->parameters ||
             (relation.loan_kind != XIR_MODULE_EFFECT_PARAMETER && relation.loan_kind != XIR_MODULE_EFFECT_CAPTURE))
             return XR_XIR_BAD_STRUCTURE;
+        if (!effect_module_witness_valid(projection, from.witness.function)) return XR_XIR_BAD_STRUCTURE;
         if (destination) {
             if (*loans >= projection->callback_loan_limit) return XR_XIR_BAD_STRUCTURE;
-            if (projection->witnesses && relation.witness_function != UINT32_MAX) {
-                if (relation.witness_function >= projection->producer->module.function_count)
-                    return XR_XIR_BAD_STRUCTURE;
-                relation.witness_function = projection->witnesses[relation.witness_function];
-                if (relation.witness_function == UINT32_MAX) relation.witness_instruction = UINT32_MAX;
-            }
             ((XirModuleCallbackLoan *)destination->callback_loans)[*loans] = relation;
         }
         ++*loans;
@@ -258,19 +251,7 @@ XR_FUNC XrXirStatus xir_effects_module_export_copy(const XrXirArtifact *artifact
     view->slot_count = projection.slot_count;
     view->module_access_complete = effects->checked_roots->module_access;
     view->callback_loans_complete=effects->checked_roots->callback_loans_closed;
-    if (projection.instance) {
-        uint64_t bytes=(uint64_t)producer->module.function_count*sizeof(*projection.witnesses);
-        if (bytes>SIZE_MAX) status=XR_XIR_OVERFLOW;
-        else projection.witnesses=xir_compile_alloc(context,(size_t)bytes,&status);
-        if (projection.witnesses) {
-            for (uint32_t f=0;f<producer->module.function_count;++f) projection.witnesses[f]=UINT32_MAX;
-            for (uint32_t f=0;f<view->function_count && status==XR_XIR_OK;++f) {
-                uint32_t origin=0; status=effect_module_export_function(&projection,f,&origin);
-                if (status==XR_XIR_OK && projection.witnesses[origin]==UINT32_MAX) projection.witnesses[origin]=f;
-            }
-        }
-    }
-    if (status==XR_XIR_OK) status = effect_module_export_terms(effects->checked_roots, &projection, view, false);
+    status = effect_module_export_terms(effects->checked_roots, &projection, view, false);
     projection.term_limit=view->term_count;
     projection.callback_loan_limit=view->callback_loan_count;
     if (status == XR_XIR_OK) status = effect_module_export_allocate(context, view);
@@ -282,7 +263,6 @@ XR_FUNC XrXirStatus xir_effects_module_export_copy(const XrXirArtifact *artifact
         if (status == XR_XIR_OK && dependencies != projection.dependency_count) status = XR_XIR_BAD_STRUCTURE;
     }
     if (status == XR_XIR_OK) status = xir_effects_source_body_match_input(context, input, effects);
-    xr_compile_resources_free(projection.witnesses);
     if (status != XR_XIR_OK) { xir_effects_module_export_free(owned); return status; }
     *output = owned; return XR_XIR_OK;
 }

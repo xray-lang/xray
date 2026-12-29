@@ -56,12 +56,9 @@ static bool lower_text_call_target(Lower *c, const XrXirFunction *f, const XrXir
         f->instructions[captured - f->parameter_count].op != XR_XIR_LOCAL_NEW ||
         lower_text_capture_shared(f, op, captured))) return false;
     XrXirLifetime lifetime;
-    XrXirFunctionEffects effects;
     return xr_xir_compile_closure_placement(c->request->closed,c->function,
         f->parameter_count + (uint32_t)(op-f->instructions),&lifetime) == XR_XIR_OK &&
-        lifetime == XR_XIR_LIFETIME_ACTIVATION &&
-        xr_xir_compile_specialization_control(c->request->closed,(uint32_t)op->immediate,&effects) == XR_XIR_OK &&
-        effects.suspend == XR_XIR_EFFECT_NONE;
+        lifetime == XR_XIR_LIFETIME_ACTIVATION && !lower_may_cancel(c, (uint32_t)op->immediate);
 }
 
 /* Nothing runs between VALUE and instruction USE but the ends of names. */
@@ -124,10 +121,9 @@ static void lower_text_merge(const XrXirFunction *f, uint32_t *plan, uint32_t *k
 }
 
 static bool lower_text_call_uses(Lower *c, const XrXirFunction *f, uint32_t first, uint32_t *plan) {
-    XrXirFunctionEffects caller;
-    if (xr_xir_compile_specialization_control(c->request->closed, c->function, &caller) != XR_XIR_OK)
-        return false;
-    bool synchronous = caller.suspend == XR_XIR_EFFECT_NONE;
+    const uint8_t control = lower_control(c, c->function);
+    if (!(control & LOWER_HAS_CONTROL)) return false;
+    bool synchronous = !(control & LOWER_MAY_SUSPEND);
     uint32_t end = 0;
     if (!lower_text_capture_kept(c, f, first, plan, &end)) return false;
     /* A single block has definition order. Propagate the constructor id

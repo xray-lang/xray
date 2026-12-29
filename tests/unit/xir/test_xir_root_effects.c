@@ -633,6 +633,7 @@ static void control_summary_detached(void) {
 }
 #include "xir_module_borrow_cases.h"
 #include "xir_effect_module_order_cases.h"
+#include "xir_effect_component_cases.h"
 #include "xir_module_effect_export_cases.h"
 static void module_interface_lifetime(void) {
     module_borrow_owner_cases();

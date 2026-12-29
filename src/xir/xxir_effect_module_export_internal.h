@@ -27,11 +27,10 @@ typedef struct XirModuleCallbackLoan {
     uint32_t callback_parameter;
     XirModuleEffectTermKind loan_kind;
     uint32_t loan_parameter;
-    uint32_t witness_function, witness_instruction;
 } XirModuleCallbackLoan;
 typedef struct XirModuleEffectTerm {
     XirModuleEffectTermKind kind;
-    uint32_t identity, witness_function, witness_instruction;
+    uint32_t identity;
 } XirModuleEffectTerm;
 typedef struct XirModuleEffectFunction {
     uint32_t module, parameter_count, capture_count, value_count;
@@ -59,9 +58,8 @@ typedef struct XirModuleEffectExport XirModuleEffectExport;
  * Function rows use the actual Artifact directory, including specialized
  * instances relocated from their retained Source derivation. Parameter and
  * State identities keep that producer's physical ordinals. Diagnostic witnesses
- * relocate to an actual instance or UINT32_MAX when no instance exists; an
- * unavailable witness never removes its symbolic dependency. Lower performs
- * its actual module/slot/function relocation before publishing receiving facts.
+ * stay with their Checked equations. Lower relocates modules, slots and
+ * functions before publishing the receiving facts.
  * No Effects, descriptor-pool, construction or AST pointer survives the call.
  * Failure preserves an empty output; the independent owner survives all
  * producer retirement, with its charged allocations retaining their ledger. */

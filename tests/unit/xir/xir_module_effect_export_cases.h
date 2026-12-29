@@ -72,6 +72,9 @@ static void compare_interface_effects(const XrXirArtifact *artifact, XirModuleEf
     effect_mark_check(before);
 }
 static void module_export_storage(EffectMark before, XirModuleEffectExportView view) {
+    /* A write or origin has a kind and an identity. A loan also names its callback. */
+    _Static_assert(sizeof(XirModuleEffectTerm) <= 2 * sizeof(uint32_t), "compact module term");
+    _Static_assert(sizeof(XirModuleCallbackLoan) <= 3 * sizeof(uint32_t), "compact callback loan");
     /* The receiving state layout owns slot membership and dependencies. */
     size_t limit = 1u + (view.function_count != 0) + (view.term_count != 0) + (view.callback_loan_count != 0);
     CHECK(effect_mark().blocks <= before.blocks + limit);
@@ -293,8 +296,14 @@ static void module_export_value_origin_failures(XrXirArtifact *closed) {
 }
 static void module_export_instance_failures(XrXirArtifact *closed) {
     module_export_value_origin_failures(closed);
+    EffectMark before = effect_mark();
     XirModuleEffectExport *owned=NULL; attempts=0;
     CHECK(xir_effects_module_export_copy(closed,&owned)==XR_XIR_OK && owned);
+    XirModuleEffectExportView view;
+    CHECK(xir_effects_module_export_view(owned, &view) == XR_XIR_OK);
+    module_export_storage(before, view);
+    /* Only the detached rows require storage, even for multiple instances. */
+    CHECK(attempts == effect_mark().blocks - before.blocks);
     size_t sites=attempts; CHECK(sites); xir_effects_module_export_free(owned); owned=NULL;
     EffectMark baseline=effect_mark(); XrCompileResourceStats memory=effect_stats(&closed->context);
     for (size_t point=0;point<sites;++point) {
@@ -326,6 +335,24 @@ static void module_export_instance_failures(XrXirArtifact *closed) {
     CHECK(xir_effects_module_export_copy(&instance, &owned) == XR_XIR_BAD_STRUCTURE && !owned);
     effect_mark_check(baseline);
     printf("Instance module export: %zu real allocation failures preserve empty output and refund\n",sites);
+}
+static void module_export_loan_witness(XrXirArtifact *closed, uint32_t invoke, uint32_t relay) {
+    CHECK(closed->module.provenance && closed->module.provenance->source);
+    const XrXirArtifact *source = closed->module.provenance->source;
+    EffectCheckedRoots *roots = source->checked_effects->checked_roots;
+    EffectMark before = effect_mark();
+    XirModuleEffectExport *owned = NULL;
+    for (uint32_t i = 0; i < roots->callback_loans; ++i) {
+        EffectCheckCallbackLoan *pair = &roots->callback_loan[i];
+        if (pair->source || pair->function != relay) continue;
+        CHECK(pair->witness.function == invoke);
+        pair->witness.function = source->module.function_count;
+        CHECK(xir_effects_module_export_copy(closed, &owned) == XR_XIR_BAD_STRUCTURE && !owned);
+        pair->witness.function = invoke;
+        effect_mark_check(before);
+        return;
+    }
+    CHECK(false);
 }
 static void module_export_instances(void) {
     EffectMark baseline=effect_mark();
@@ -449,6 +476,7 @@ static void module_export_callback_loans(void) {
     xir_effects_module_export_free(owned);owned=NULL;
     module_callback_producer_failures(source);
     CHECK(xr_xir_compile_specialize(source,&closed,NULL,NULL)==XR_XIR_OK && closed);
+    module_export_loan_witness(closed, invoke, relay);
     module_export_instance_failures(closed);
     CHECK(xir_effects_module_export_copy(closed,&owned)==XR_XIR_OK && owned);
     CHECK(xir_effects_module_export_view(owned,&view)==XR_XIR_OK);

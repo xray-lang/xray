@@ -117,7 +117,7 @@ static bool lower_task_adapts(const Lower *c, const XrXirInstruction *op) {
 static bool lower_task_workers(Lower *c) {
     for (uint32_t n = 0; n < c->source->function_count; ++n) {
         const XrXirFunction *body = &c->source->functions[n];
-        for (uint32_t i = 0; c->active[n] && i < body->instruction_count; ++i) {
+        for (uint32_t i = 0; lower_active(c, n) && i < body->instruction_count; ++i) {
             const XrXirInstruction *op = &body->instructions[i];
             if (!lower_task_adapts(c, op)) continue;
             c->function = n;

@@ -62,8 +62,13 @@ typedef struct EffectCheckFunction {
     bool default_callback;
 } EffectCheckFunction;
 
+typedef struct EffectLoanWitness {
+    uint32_t function, instruction;
+} EffectLoanWitness;
+
 typedef struct EffectCheckCallbackLoan {
     XirModuleCallbackLoan relation;
+    EffectLoanWitness witness;
     uint32_t function, next;
     /* A body seed names a live physical Slice SSA in loan_parameter and is
      * never exported or granted. The existing ROOT ORIGIN equations turn it

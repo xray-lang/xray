@@ -285,10 +285,10 @@ static XrXirStatus effect_relocation_edges(EffectRelocation *relocation) {
                 return XR_XIR_BAD_STRUCTURE;
             relation->loan_parameter=target-next.first;
         }
-        if (relation->witness_function==UINT32_MAX) continue;
-        if (relation->witness_function>=roots->templates) return XR_XIR_BAD_STRUCTURE;
-        relation->witness_instruction=effect_relocation_instruction(relocation,
-            relation->witness_function,relation->witness_instruction);
+        EffectLoanWitness *witness = &roots->callback_loan[n].witness;
+        if (witness->function == UINT32_MAX) continue;
+        if (witness->function >= roots->templates) return XR_XIR_BAD_STRUCTURE;
+        witness->instruction = effect_relocation_instruction(relocation, witness->function, witness->instruction);
     }
     effect_callback_loans_reindex(roots);
     roots->callback_loans_closed=false;

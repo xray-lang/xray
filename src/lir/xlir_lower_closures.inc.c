@@ -211,9 +211,7 @@ static bool lower_capture_owned(const Lower *c, uint32_t function, uint32_t valu
  * worker, so its environment is an owner of its own. A variable stays where it
  * is. */
 static bool lower_parked_closure(Lower *c, uint32_t function, uint32_t instruction) {
-    XrXirFunctionEffects effect;
-    if (xr_xir_compile_specialization_control(c->request->closed, function, &effect) != XR_XIR_OK ||
-        effect.suspend == XR_XIR_EFFECT_NONE) return false;
+    if (!lower_known_wait(c, function)) return false;
     const XrXirFunction *body = &c->source->functions[function];
     for (uint32_t p = 0; p < lower_closure_size(c, function, instruction); ++p)
         if (xr_xir_type_is_cell(c->source->types,
@@ -227,7 +225,7 @@ static bool lower_closure_inventory(Lower *c, LowerClosure **output, uint32_t *c
         *count = 0;
         for (uint32_t f = 0; f < c->source->function_count; ++f) {
             const XrXirFunction *body = &c->source->functions[f];
-            for (uint32_t i = 0; c->active[f] && i < body->instruction_count; ++i) {
+            for (uint32_t i = 0; lower_active(c, f) && i < body->instruction_count; ++i) {
                 if (!lower_closure_size(c, f, i)) continue;
                 if (pass) (*output)[*count] = (LowerClosure){f, i};
                 if (*count == UINT32_MAX) return lower_unsupported(c, "closure count");
@@ -461,9 +459,7 @@ static bool lower_cell_waits(const Lower *c, const XrXirFunction *f, uint32_t ce
 static bool lower_waiting_cells(Lower *c, const LowerClosure *closures, uint32_t count, uint32_t first) {
     uint32_t function = closures[first].function;
     const XrXirFunction *f = &c->source->functions[function];
-    XrXirFunctionEffects effect;
-    if (xr_xir_compile_specialization_control(c->request->closed, function, &effect) != XR_XIR_OK ||
-        effect.suspend == XR_XIR_EFFECT_NONE) return true;
+    if (!lower_known_wait(c, function)) return true;
     uint8_t *facts = lower_alloc(c, f->block_count, 1);
     if (!facts) return false;
     bool good = true, changed = false;
@@ -501,7 +497,7 @@ static bool lower_waiting_cells(Lower *c, const LowerClosure *closures, uint32_t
 static bool lower_lent_numbers(Lower *c) {
     for (uint32_t n = 0; c->closures && n < c->source->function_count; ++n) {
         const XrXirFunction *f = &c->source->functions[n];
-        for (uint32_t i = 0; c->active[n] && c->closures[n] && i < f->instruction_count; ++i) {
+        for (uint32_t i = 0; lower_active(c, n) && c->closures[n] && i < f->instruction_count; ++i) {
             const XrXirInstruction *op = &f->instructions[i];
             if (op->op != XR_XIR_CALL && op->op != XR_XIR_CALL_INDIRECT && op->op != XR_XIR_INVOKE &&
                 op->op != XR_XIR_INVOKE_INDIRECT) continue;
@@ -530,7 +526,7 @@ static bool lower_closures(Lower *c) {
     for (changed = good && count; good && changed;) {
         changed = false;
         for (uint32_t f = 0; good && f < c->source->function_count; ++f)
-            for (uint32_t i = 0; good && c->active[f] && i < c->source->functions[f].instruction_count; ++i)
+            for (uint32_t i = 0; good && lower_active(c, f) && i < c->source->functions[f].instruction_count; ++i)
                 good = lower_bounded_transfer(c, f, i, &changed);
     }
     xr_free(closures);

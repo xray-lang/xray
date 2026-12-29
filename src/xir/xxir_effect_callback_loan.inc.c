@@ -19,7 +19,7 @@ static XrXirStatus effect_callback_loan_context(const XrXirCompileContext *memor
     *output=roots;return XR_XIR_OK;
 }
 static XrXirStatus effect_callback_loan_record(const XrXirCompileContext *memory,EffectCheckedRoots *roots,
-    uint32_t function,XirModuleCallbackLoan relation,bool source) {
+    uint32_t function,XirModuleCallbackLoan relation,EffectLoanWitness witness,bool source) {
     if (roots->callback_loans==UINT32_MAX) return XR_XIR_OVERFLOW;
     uint32_t fields[]={function,relation.callback_parameter,(uint32_t)relation.loan_kind,relation.loan_parameter};
     uint32_t hash=xr_hash_bytes(fields,sizeof(fields));
@@ -31,8 +31,8 @@ static XrXirStatus effect_callback_loan_record(const XrXirCompileContext *memory
         if (row.relation.callback_parameter==relation.callback_parameter &&
             row.function==function && row.relation.loan_kind==relation.loan_kind &&
             row.relation.loan_parameter==relation.loan_parameter) {
-            if (relation.witness_instruction<row.relation.witness_instruction)
-                roots->callback_loan[link-1].relation=relation;
+            if (witness.instruction < row.witness.instruction)
+                roots->callback_loan[link-1].witness = witness;
             return XR_XIR_OK;
         }
         slot=(slot+1u)&(roots->callback_loan_index_capacity-1u);
@@ -63,7 +63,7 @@ static XrXirStatus effect_callback_loan_record(const XrXirCompileContext *memory
         roots->callback_loan=grown;
     }
     uint32_t head=roots->function[function].callback_loans;
-    roots->callback_loan[roots->callback_loans++]=(EffectCheckCallbackLoan){relation,function,head,source};
+    roots->callback_loan[roots->callback_loans++]=(EffectCheckCallbackLoan){relation,witness,function,head,source};
     roots->function[function].callback_loans=roots->callback_loans;
     if (!source) roots->function[function].callback_loan_revision=roots->callback_loans;
     roots->callback_loan_index[slot]=roots->callback_loans;
@@ -133,7 +133,7 @@ static bool effect_callback_loan_node_formal(const EffectCheckBuild *build,uint3
     return false;
 }
 static bool effect_callback_loan_origins(EffectCheckBuild *build,uint32_t function,uint32_t callback,
-    uint32_t value,XirModuleCallbackLoan witness) {
+    uint32_t value,EffectLoanWitness witness) {
     EffectCheckedRoots *roots=build->roots;EffectCheckFunction row=roots->function[function];
     if (value>=roots->nodes) {build->status=XR_XIR_BAD_STRUCTURE;return false;}
     if (roots->node[value].function!=function) return true;
@@ -152,10 +152,10 @@ static bool effect_callback_loan_origins(EffectCheckBuild *build,uint32_t functi
         const XrXirTypeNode *shape=xr_xir_type_node(effect_check_types_read(build),type);
         if (!shape || shape->kind!=XR_XIR_TYPE_SLICE ||
             (shape->element!=XR_XIR_I64 && shape->element!=XR_XIR_U8)) continue;
-        witness.callback_parameter=callback;
-        witness.loan_kind=member.kind==EFFECT_MODULE_CAPTURE?XIR_MODULE_EFFECT_CAPTURE:XIR_MODULE_EFFECT_PARAMETER;
-        witness.loan_parameter=member.identity;
-        build->status=effect_callback_loan_record(build->memory,roots,row.declaration,witness,false);
+        XirModuleEffectTermKind kind = member.kind == EFFECT_MODULE_CAPTURE ?
+            XIR_MODULE_EFFECT_CAPTURE : XIR_MODULE_EFFECT_PARAMETER;
+        XirModuleCallbackLoan relation = {callback, kind, member.identity};
+        build->status=effect_callback_loan_record(build->memory,roots,row.declaration,relation,witness,false);
         if (build->status!=XR_XIR_OK) return false;
     }
     return true;
@@ -178,7 +178,7 @@ static bool effect_callback_loans_evaluate(EffectCheckBuild *build,uint32_t node
         if (!seed.source) continue;
         if (seed.relation.loan_parameter>=row.values) {build->status=XR_XIR_BAD_STRUCTURE;return false;}
         if (!effect_callback_loan_origins(build,f,seed.relation.callback_parameter,
-            row.first+seed.relation.loan_parameter,seed.relation)) return false;
+            row.first+seed.relation.loan_parameter,seed.witness)) return false;
     }
     for (uint32_t c=roots->node[node].calls;c!=UINT32_MAX;) {
         EffectCheckCall call=roots->call[c];c=call.next;
@@ -199,7 +199,7 @@ static bool effect_callback_loans_evaluate(EffectCheckBuild *build,uint32_t node
             if (!effect_callback_loan_node_formal(build,roots->argument[call.first+pair.relation.callback_parameter],f,&callback))
                 continue;
             uint32_t loan=roots->argument[call.first+pair.relation.loan_parameter];
-            if (!effect_callback_loan_origins(build,f,callback,loan,pair.relation)) return false;
+            if (!effect_callback_loan_origins(build,f,callback,loan,pair.witness)) return false;
         }
     }
     uint32_t revision=roots->function[declaration].callback_loan_revision;
@@ -237,7 +237,8 @@ XR_FUNC XrXirStatus xir_effects_callback_loan_observe(const XrXirCompileContext 
         if (!type || type->kind!=XR_XIR_TYPE_SLICE ||
             (type->element!=XR_XIR_I64 && type->element!=XR_XIR_U8)) continue;
         status=effect_callback_loan_record(memory,roots,event->function,
-            (XirModuleCallbackLoan){callback,XIR_MODULE_EFFECT_UNKNOWN,loan,event->function,event->instruction},true);
+            (XirModuleCallbackLoan){callback,XIR_MODULE_EFFECT_UNKNOWN,loan},
+            (EffectLoanWitness){event->function,event->instruction},true);
         if (status!=XR_XIR_OK) return status;
     }
     return XR_XIR_OK;

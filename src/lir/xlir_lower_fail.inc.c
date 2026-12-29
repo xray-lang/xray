@@ -271,12 +271,6 @@ static bool lower_fail_await(LowerFunction *f, uint32_t b, XrLirInstruction *awa
     return true;
 }
 
-static bool lower_may_cancel(const Lower *c, uint32_t function) {
-    XrXirFunctionEffects control = {0};
-    return xr_xir_compile_specialization_control(c->request->closed, function, &control) != XR_XIR_OK ||
-        control.suspend != XR_XIR_EFFECT_NONE;
-}
-
 /* The selected entry owns the suspension contract. A dispatch helper can
  * wait in an override even when the base method always returns directly. */
 static bool lower_fail_call(LowerFunction *f, uint32_t b, const XrLirInstruction *call) {

@@ -122,6 +122,13 @@ typedef struct EffectCheckSearch {
     uint32_t capacity, depth, stacked, components, visited;
 } EffectCheckSearch;
 
+static bool effect_check_evaluate_node(EffectCheckBuild *build, uint32_t node, bool initial) {
+    bool changed = effect_check_evaluate(build->roots, node);
+    changed |= effect_module_evaluate(build, node, initial);
+    if (build->status == XR_XIR_OK) changed |= effect_callback_loans_evaluate(build, node);
+    return changed;
+}
+
 static XrXirStatus effect_check_component(EffectCheckBuild *build, EffectCheckFrame *queue,
     uint32_t count, uint32_t component) {
     EffectCheckedRoots *roots = build->roots;
@@ -139,11 +146,8 @@ static XrXirStatus effect_check_component(EffectCheckBuild *build, EffectCheckFr
         front = front + 1 == count ? 0 : front + 1;
         --pending;
         roots->node[node].queued = false;
-        bool changed = effect_check_evaluate(roots, node);
-        changed |= effect_module_evaluate(build, node, initial);
+        bool changed = effect_check_evaluate_node(build, node, initial);
         if (!front) initial = false;
-        if (build->status != XR_XIR_OK) return build->status;
-        changed |= effect_callback_loans_evaluate(build, node);
         if (build->status != XR_XIR_OK) return build->status;
         if (!changed) continue;
         for (uint32_t e = roots->node[node].consumers; e != UINT32_MAX; e = roots->dependency[e].next_source) {
@@ -162,8 +166,25 @@ static XrXirStatus effect_check_component(EffectCheckBuild *build, EffectCheckFr
     return XR_XIR_OK;
 }
 
-static bool effect_check_push(EffectCheckBuild *build, EffectCheckSearch *search, uint32_t node) {
+static bool effect_check_discover(EffectCheckBuild *build, EffectCheckSearch *search, uint32_t node) {
     EffectCheckedRoots *roots = build->roots;
+    /* In import order, many equations depend only on closed components.
+     * They cannot feed back into themselves and need no frame or retries.
+     * Pending ancestors have a discovery number but are still queued. */
+    uint32_t edge = roots->node[node].dependencies;
+    while (edge != UINT32_MAX) {
+        if (!effect_check_poll(build)) return false;
+        const EffectCheckNode *source = &roots->node[roots->dependency[edge].source];
+        if (source->component == UINT32_MAX || source->queued) break;
+        edge = roots->dependency[edge].next_target;
+    }
+    if (edge == UINT32_MAX) {
+        if (!effect_check_poll(build)) return false;
+        roots->node[node].component = search->components++;
+        ++search->visited;
+        effect_check_evaluate_node(build, node, true);
+        return build->status == XR_XIR_OK;
+    }
     XR_DCHECK(search->depth <= search->stacked, "Every active frame has a pending member");
     if (search->stacked == search->capacity) {
         uint64_t next = search->capacity ? (uint64_t)search->capacity * 2 : 32;
@@ -192,7 +213,7 @@ static bool effect_check_push(EffectCheckBuild *build, EffectCheckSearch *search
     roots->node[node].queued = true;
     EffectCheckFrame *frame = &search->frames[search->depth++];
     frame->node = node;
-    frame->dependency = roots->node[node].dependencies;
+    frame->dependency = edge;
     frame->low = search->stacked;
     search->frames[search->stacked++].member = node;
     ++search->visited;
@@ -204,7 +225,7 @@ static bool effect_check_push(EffectCheckBuild *build, EffectCheckSearch *search
  * always has a single work queue, even across an import boundary. */
 static void effect_check_visit(EffectCheckBuild *build, EffectCheckSearch *search, uint32_t start) {
     EffectCheckedRoots *roots = build->roots;
-    if (!effect_check_push(build, search, start)) return;
+    if (!effect_check_discover(build, search, start)) return;
     while (search->depth && effect_check_poll(build)) {
         EffectCheckFrame *frame = &search->frames[search->depth - 1];
         if (frame->dependency != UINT32_MAX) {
@@ -212,7 +233,7 @@ static void effect_check_visit(EffectCheckBuild *build, EffectCheckSearch *searc
             frame->dependency = edge->next_target;
             const EffectCheckNode *source = &roots->node[edge->source];
             if (source->component == UINT32_MAX) {
-                if (!effect_check_push(build, search, edge->source)) return;
+                if (!effect_check_discover(build, search, edge->source)) return;
             } else if (source->queued && source->component < frame->low) {
                 frame->low = source->component;
             }

@@ -47,7 +47,7 @@ static bool lower_consumed_formals(Lower *c, uint32_t index, bool twin, uint32_t
 static bool lower_consuming_candidate(Lower *c, uint32_t index) {
     const XrXirFunction *f = &c->source->functions[index];
     const XrXirFunctionIdentity *identity = &c->source->declarations->functions[index];
-    if (!c->active[index] || !f->block_count || lower_core_assertion(c, index) ||
+    if (!lower_active(c, index) || !f->block_count || lower_core_assertion(c, index) ||
         (c->library.symbol && index == c->library.function) ||
         c->initializer_owner[index] != UINT32_MAX || (!f->consume_parameter_count &&
             (identity->capture_count || (c->closure_types && c->closure_types[index]))))
@@ -203,13 +203,11 @@ static bool lower_consumed_inventory(Lower *c, uint8_t *candidate) {
         candidate[f] = 0;
         if (!lower_consuming_candidate(c, f)) continue;
         if (body->consume_parameter_count) {
-            c->active[f] |= LOWER_ADOPTS;
+            c->function_flags[f] |= LOWER_ADOPTS;
             continue;
         }
         if (!called) continue;
-        XrXirFunctionEffects control = {0};
-        if (xr_xir_compile_specialization_control(c->request->closed, f, &control) != XR_XIR_OK ||
-            control.suspend != XR_XIR_EFFECT_NONE || lower_function_error(c, f) || lower_captures_refs(c, f)) continue;
+        if (lower_may_cancel(c, f) || lower_function_error(c, f) || lower_captures_refs(c, f)) continue;
         for (uint32_t p = 0; p < body->parameter_count; ++p)
             if (lower_consumable_formal(c, body->parameters[p])) { candidate[f] = 1; break; }
         if (!candidate[f]) continue;

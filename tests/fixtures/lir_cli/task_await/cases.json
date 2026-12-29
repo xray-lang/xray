@@ -1,4 +1,9 @@
 {
+  "callback_unwind": {
+    "exit": 0,
+    "stdout": "apply cleanup\n41\ncallback cleanup\napply cleanup\nrelay-7\ncancelled\napply cleanup\n43\ntrue\ntrue\n",
+    "stderr": ""
+  },
   "recovered_typed_class_invoke": {
     "exit": 0,
     "stdout": "10\n-1\n12\n-2\n2\n",

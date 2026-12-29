@@ -284,7 +284,7 @@ static bool lower_class_dispatch_fits(Lower *c, XrLirFunction handle, uint32_t p
 }
 
 static bool lower_class_dispatch_arm_fits(Lower *c, uint32_t target, uint32_t parameters) {
-    return target < c->source->function_count && c->active[target] &&
+    return target < c->source->function_count && lower_active(c, target) &&
         c->source->functions[target].parameter_count == parameters &&
         lower_class_dispatch_fits(c,c->functions[target],parameters,lower_hidden_state(c,target));
 }
@@ -295,7 +295,7 @@ static bool lower_class_dispatch_arm_fits(Lower *c, uint32_t target, uint32_t pa
 static bool lower_prepare_class_dispatch(Lower *c) {
     for (uint32_t n = 0; n < c->source->function_count; ++n) {
         LowerClassCall *calls = c->class_calls[n].calls;
-        if (!c->active[n] || !calls) continue;
+        if (!lower_active(c, n) || !calls) continue;
         const XrXirFunction *body = &c->source->functions[n];
         LowerFunction caller = {.owner=c,.source=body};
         for (uint32_t i = 0; i < body->instruction_count; ++i) {

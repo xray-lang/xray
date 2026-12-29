@@ -270,7 +270,7 @@ static bool lower_error_adapter(Lower *c, const XrXirFunction *f, const XrXirIns
 static bool lower_error_adapters(Lower *c) {
     for (uint32_t n = 0; n < c->source->function_count; ++n) {
         const XrXirFunction *body = &c->source->functions[n];
-        for (uint32_t i = 0; c->active[n] && i < body->instruction_count; ++i) {
+        for (uint32_t i = 0; lower_active(c, n) && i < body->instruction_count; ++i) {
             XrLirFunction made;
             if (!lower_adapts_error(c, body, &body->instructions[i])) continue;
             c->function = n;
