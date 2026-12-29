@@ -465,6 +465,17 @@ static void c_admit_step_successor(LirC *c, const XrLirInstructionView *v, const
         c->step_successor = true;
 }
 
+/* Entry selection revisits callers after admission has moved on. Locate
+ * the offending use in that caller, independently of the previous scan. */
+static void c_task_call_refusal(LirC *c, uint32_t id, uint32_t block, uint32_t instruction, const char *message) {
+    const XrLirFunctionData *caller = &c->request->module->functions[id - 1];
+    c->function = (XrLirFunction){c->request->module, id};
+    c->block = block + 1;
+    c->instruction = instruction + 1;
+    c->source = caller->blocks[block].instructions[instruction].view.source;
+    c_error(c, XR_LIR_C_UNSUPPORTED, message);
+}
+
 /* Root adapters may drive an unfinished step. A synchronous helper with a
  * terminal call can pass that step back unchanged. Other call sites of a
  * caller that may wait need a separate continuation of their own. */
@@ -493,6 +504,10 @@ static void c_task_calls(LirC *c) {
                     c->seen[id - 1] |= c_task_forward_candidate(f) ? LIR_C_TASK_FORWARD : LIR_C_TASK_BODY;
                 continue;
             }
+            /* Ordinary calls and indirect calls only affect entry selection.
+             * Other named targets still need their captures and payloads
+             * checked when a callee becomes a step in a later round. */
+            if (!needs_entry && !(c->seen[id - 1] & LIR_C_CHECK_STEP_USES)) continue;
             bool root_initializer = f->initializer_module && c_synchronous_root_caller(c,id);
             for (uint32_t b = 0; b < f->block_count; ++b) {
                 const XrLirBlockData *block = &f->blocks[b];
@@ -503,10 +518,8 @@ static void c_task_calls(LirC *c) {
                     } else if (!v->callee || !c_task_step(c, v->callee)) continue;
                     if (v->op == XR_LIR_FUNCTION_REF) {
                         const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
-                        /* A refusal names the callable. */
-                        c->source = v->source;
                         if (c_step_ref_placed(c, target) && !c_step_implicit_result_arg(c, v->callee)) {
-                            c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires a resumable owned result");
+                            c_task_call_refusal(c, id, b, i, "suspending callable requires a resumable owned result");
                             return;
                         }
                         const bool class_ref = xr_lir_scoped_class_ref_target(c->request->module, target);
@@ -514,7 +527,8 @@ static void c_task_calls(LirC *c) {
                         for (uint32_t p = 0; p < argument_count; ++p)
                             if (!c_step_formal(c, target->parameter_types[p]) &&
                                 !(class_ref && p == target->closure.capture_count)) {
-                                c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable cannot keep this capture or parameter"); return;
+                                c_task_call_refusal(c, id, b, i, "suspending callable cannot keep this capture or parameter");
+                                return;
                             }
                         for (uint32_t t = 0; t < c->constructed_count; ++t)
                             if (!c->constructed_types[t].step_callable &&
@@ -529,15 +543,11 @@ static void c_task_calls(LirC *c) {
                     /* An Iterator drives its body synchronously; the creator never waits on it. */
                     if (v->op == XR_LIR_GENERATOR_NEW) continue;
                     if (v->op == XR_LIR_INVOKE && !c_step_invoke_callee(c, v->callee)) {
-                        c->function = (XrLirFunction){c->request->module, id};
-                        c->block = b + 1;
-                        c->instruction = i + 1;
-                        c->source = v->source;
-                        c_error(c, XR_LIR_C_UNSUPPORTED, "suspending call has an unsupported result or error payload");
+                        c_task_call_refusal(c, id, b, i, "suspending call has an unsupported result or error payload");
                         return;
                     }
                     if (v->op != XR_LIR_CALL && v->op != XR_LIR_CALL_INDIRECT && !xr_lir_typed_invoke(v->op)) {
-                        c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires ordinary direct step transport");
+                        c_task_call_refusal(c, id, b, i, "suspending callable requires ordinary direct step transport");
                         return;
                     }
                     /* The initializer stays on the synchronous startup stack.

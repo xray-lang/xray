@@ -52,7 +52,7 @@ enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TA
     LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u, LIR_C_TASK_CALLER = 64u, LIR_C_CHANNEL_WAIT = 128u,
     LIR_C_CALLED_FROM_ROOT = 256u, LIR_C_NONROOT_USE = 512u, LIR_C_REPORT_NAME = 1024u, LIR_C_CALLED_BY_NAME = 2048u,
     LIR_C_COMPACT_STEP = 4096u, LIR_C_COMPACT_READY_LEAF = 8192u, LIR_C_SCANNED = 16384u,
-    LIR_C_TASK_SPLIT = 65536u,
+    LIR_C_CHECK_STEP_USES = 32768u, LIR_C_TASK_SPLIT = 65536u,
     LIR_C_LOCAL_OWNER_SLOTS = 16777216u, LIR_C_LANDING_REQUIRED = 33554432u,
     LIR_C_OWNER_RETURN = 67108864u };
 
@@ -829,7 +829,10 @@ static void c_admit_call_role(LirC *c, const XrLirInstructionView *v) {
     bool root_call = c->function.id == c->request->entry.id && (v->op == XR_LIR_CALL ||
         (v->op == XR_LIR_INVOKE && target->initializer_module));
     c->seen[v->callee - 1] |= root_call ? LIR_C_CALLED_FROM_ROOT : LIR_C_NONROOT_USE;
-    if (v->op != XR_LIR_CALL) c->seen[v->callee - 1] |= LIR_C_LANDING_REQUIRED;
+    if (v->op != XR_LIR_CALL) {
+        c->seen[v->callee - 1] |= LIR_C_LANDING_REQUIRED;
+        c->seen[c->function.id - 1] |= LIR_C_CHECK_STEP_USES;
+    }
 }
 
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {

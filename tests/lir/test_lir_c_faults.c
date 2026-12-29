@@ -219,6 +219,52 @@ static void record_memory_boundaries(void) {
     CHECK(sdk_stats(resources).held_bytes == held);
     xr_compile_resources_release(resources);
 }
+/* Forming a reference does not suspend the caller. Its target still has
+ * to carry the captured values across a wait, even without an invocation. */
+static void synchronous_capture_boundary(void) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    XrLirType callable = 0, capture = XR_LIR_I64_CELL;
+    OK(xr_lir_callable_type(m, &(XrLirCallableType){.result=XR_LIR_UNIT}, &callable));
+    XrLirFunction target = {0}, root = {0};
+    OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="wait", .name_length=4,
+        .parameters=&capture, .parameter_count=1, .result=XR_LIR_UNIT, .may_suspend=true}, &target));
+    OK(xr_lir_set_closure_target(m, target, (XrLirClosureTarget){.callable=callable, .capture_count=1}));
+    OK(xr_lir_define_function(m, target));
+    XrLirBlock body = {0}, entry = {0};
+    OK(xr_lir_add_block(m, target, NULL, 0, &body));
+    OK(xr_lir_set_entry(m, target, body));
+    OK(xr_lir_emit_effect(m, body, &(XrLirInstruction){.op=XR_LIR_SLEEP, .bits=1, .type=XR_LIR_UNIT}));
+    const XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT};
+    OK(xr_lir_set_terminator(m, body, &ret));
+    OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="root", .name_length=4, .result=XR_LIR_UNIT}, &root));
+    OK(xr_lir_define_function(m, root));
+    OK(xr_lir_add_block(m, root, NULL, 0, &entry));
+    OK(xr_lir_set_entry(m, root, entry));
+    XrLirValue value = {0}, cell = {0}, reference = {0};
+    OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_CONST, .type=XR_LIR_I64}, &value));
+    OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_CELL_NEW, .type=capture,
+        .operands=&value, .operand_count=1}, &cell));
+    static const char path[] = "callback.xr";
+    OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_FUNCTION_REF, .type=callable,
+        .callee=target, .operands=&cell, .operand_count=1, .source={path, sizeof(path)-1, 8, 6, 8, 9}}, &reference));
+    OK(xr_lir_set_terminator(m, entry, &ret));
+    OK(xr_lir_module_finish(m, NULL));
+    XrCompileResources *resources = sdk_ledger(&sdk_unlimited);
+    uint64_t held = sdk_stats(resources).held_bytes;
+    XrLirCRequest request = {m, root, resources, path, NULL};
+    XrLirCOutput output = {0};
+    XrLirCDiagnostic d = {0};
+    XrLirCStatus status = xr_lir_emit_c(&request, &output, &d);
+    CHECK(status == XR_LIR_C_UNSUPPORTED && d.status == status &&
+        !strcmp(d.message, "suspending callable cannot keep this capture or parameter"));
+    CHECK(!output.bytes && !output.length && !output.entry_result && sdk_stats(resources).held_bytes == held);
+    CHECK(d.source.path && d.source.path_length == sizeof(path)-1 && !memcmp(d.source.path, path, sizeof(path)-1) &&
+        d.source.line == 8 && d.source.column == 6 && d.source.end_line == 8 && d.source.end_column == 9);
+    CHECK(d.function == root.id && d.block == 1 && d.instruction == 3);
+    xr_compile_resources_release(resources);
+    xr_lir_module_destroy(m);
+}
 static void literal_memory_boundaries(void) {
     XrLirModule *module = NULL;
     CHECK(xr_lir_module_create(NULL, &module) == XR_LIR_OK);
@@ -461,6 +507,7 @@ int main(int argc, char **argv) {
     }
     if (argc == 1) edge_control_boundaries();
     if (argc == 1) record_memory_boundaries();
+    if (argc == 1) synchronous_capture_boundary();
     (void)sdk_fixture_malloc; (void)sdk_fixture_free;
     CHECK(argc == 1 || (argc == 2 && !strcmp(argv[1], "--ice")));
     XrLirModule *module = NULL;
