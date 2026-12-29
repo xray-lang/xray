@@ -2,8 +2,10 @@
  * Cold declaration namespaces retain names independently of callable types. */
 #include "xir/xxir_source.h"
 #include "xir/xxir_checked.h"
+#include "xir/xxir_generic.h"
 #include "xir/xxir_internal.h"
 #include "types/xcompile_memory.h"
+#include "types/xty_pool.h"
 #include "xir/xxir_library_catalog.h"
 #include "base/xsha256.h"
 #include "toolchain/xcompiler_session.h"
@@ -51,6 +53,62 @@ static XrXirStatus namespace_source(const XrXirCompileContext *compile,const cha
     XrXirStatus status=xr_xir_compile_source_check_text(&request,&source,result,diagnostic,NULL);
     if(status!=XR_XIR_OK)fprintf(stderr,"namespace source %s: %u %s\n",logical,(unsigned)status,diagnostic->message);
     xr_compile_session_free(session);return status;
+}
+/* An omitted argument between two named arguments still has its own
+ * producer, even when only the checked library survives. */
+static void namespace_callback_default(const XrXirCompileContext *compile,const char *producer) {
+    XrXirSourceResult result={0};
+    XrXirSourceDiagnostic diagnostic={0};
+    CHECK(namespace_source(compile,"library.xr",producer,XR_XIR_LIBRARY,NULL,&result,&diagnostic)==XR_XIR_OK);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
+    CHECK(module->defaults && module->defaults->count==2);
+    XrXirDefaultBinding callback=module->defaults->records[0];
+    CHECK(callback.ordinal==1 && callback.owner<module->function_count && callback.function<module->function_count);
+    const XrXirFunction *owner=&module->functions[callback.owner];
+    const XrXirFunction *helper=&module->functions[callback.function];
+    CHECK(!helper->parameter_count && helper->result==owner->parameters[1] && !owner->escaping_parameter_count);
+    /* Even a callable which could be passed to the owner is not an exact
+     * replacement for the result in its declaration-owned helper. */
+    XrXirModule malformed=*module;
+    XrXirTypes types=*module->types;
+    XrXirStatus status=XR_XIR_OK;
+    XrXirTypeNode *nodes=xir_compile_alloc(compile,(types.count+1)*sizeof(*nodes),&status);
+    XrXirFunction *functions=xir_compile_alloc(compile,module->function_count*sizeof(*functions),&status);
+    CHECK(nodes && functions && status==XR_XIR_OK);
+    memcpy(nodes,types.nodes,types.count*sizeof(*nodes));
+    memcpy(functions,module->functions,module->function_count*sizeof(*functions));
+    const XrXirTypeNode *signature=xr_xir_callable_signature(&types,helper->result);
+    CHECK(signature && (signature->flags&XR_XIR_CALLABLE_ROOT_MASK)==XR_XIR_CALLABLE_ROOT_UNRESOLVED);
+    nodes[types.count]=*signature;
+    nodes[types.count].flags=(signature->flags&~XR_XIR_CALLABLE_ROOT_MASK)|XR_XIR_CALLABLE_ROOT_NONE;
+    XrXirType narrower=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+types.count);
+    types.nodes=nodes;++types.count;
+    malformed.functions=functions;malformed.types=&types;
+    CHECK(xr_xir_compile_defaults_verify(compile,&malformed)==XR_XIR_OK);
+    CHECK(xr_xir_compile_callable_weakening(compile,&types,narrower,helper->result)==XR_XIR_OK);
+    functions[callback.function].result=narrower;
+    CHECK(xr_xir_compile_defaults_verify(compile,&malformed)==XR_XIR_BAD_TYPE);
+    xr_compile_resources_free(nodes);
+    xr_compile_resources_free(functions);
+    CHECK(xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);
+    XrXirCheckedPacket packet={0};
+    CHECK(xr_xir_compile_checked_write(result.checked,&packet,NULL)==XR_XIR_OK);
+    xr_xir_compile_source_result_free(&result);
+    XrXirLibraryModuleInput binding={{XR_MODULE_IDENTITY_SCRIPT,NULL,NAMESPACE_LIBRARY_ROOT},"library.xr"};
+    XrXirLibraryInput input={.packet=packet.bytes,.length=packet.length,.modules=&binding,.module_count=1};
+    xr_sha256(packet.bytes,packet.length,input.sha256);
+    XrXirLibraryCatalog *catalog=NULL;
+    CHECK(xr_xir_compile_library_catalog_new_v2(compile,&input,1,&catalog)==XR_XIR_OK);
+    xr_xir_compile_checked_packet_free(&packet);
+    const char consumer[]="import {apply} from \"./library\"\n"
+        "fn worker()->i64{return apply(n:0,value:42)}\nconst t=go worker()\nprint(await t)\n";
+    CHECK(namespace_source(compile,"consumer.xr",consumer,XR_XIR_PROGRAM,catalog,&result,&diagnostic)==XR_XIR_OK);
+    xr_xir_compile_library_catalog_free(catalog);
+    CHECK(xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);
+    XrXirArtifact *specialized=NULL;
+    CHECK(xr_xir_compile_specialize(result.checked,&specialized,NULL,NULL)==XR_XIR_OK);
+    xr_xir_compile_artifact_free(specialized);
+    xr_xir_compile_source_result_free(&result);
 }
 static void namespace_names(const XrXirModule *module,const char *left) {
     const XrXirDeclarations *d=module->declarations;
@@ -253,6 +311,10 @@ int main(void) {
     CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
     XrXirCompileContext compile={resources,xr_xir_compile_default_limits()};
     namespace_shapes(&compile);
+    namespace_callback_default(&compile,
+        "export fn apply<T:Copyable>(value:T,cb:fn(T)->T=fn(x:T)->T{return copy x},n:i64=0)->T{return cb(value)}\n");
+    namespace_callback_default(&compile,
+        "export fn apply(value:i64,cb:fn(i64)->i64=(()=>fn(x:i64)->i64{return x})(),n:i64=0)->i64{return cb(value)}\n");
     declaration_module_order_cases(&compile);
     map_key_diagnostic_case(&compile,false);
     map_key_diagnostic_case(&compile,true);

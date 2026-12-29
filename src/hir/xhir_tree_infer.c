@@ -152,6 +152,7 @@ typedef struct HirTyper {
     uint32_t *last_write; /* of each definition */
     HirFact *facts; uint32_t fact_count, fact_capacity;
     HirPiece *pieces; uint32_t piece_count, piece_capacity;
+    uint32_t *named; uint32_t named_count; /* argument by interned label, while binding one call */
     XrXirCallableParameter *fields; uint32_t field_capacity; /* of the tuple being made */
     uint32_t modules, definitions, types; /* how many the arrays above answer for */
     HirCoded *coded; uint32_t coded_count, coded_capacity, coded_written;
@@ -360,6 +361,7 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequ
     xr_compile_resources_free(t->last_write);
     xr_compile_resources_free(t->facts);
     xr_compile_resources_free(t->pieces);
+    xr_compile_resources_free(t->named);
     xr_compile_resources_free(t->fields);
     xr_compile_resources_free(t->coded);
     xr_compile_resources_free(t->shapes);

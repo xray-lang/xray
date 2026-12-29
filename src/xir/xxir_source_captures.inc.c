@@ -49,27 +49,34 @@ static XrHirId source_capture_function(const SourceContext *ctx, const SourceNod
 
 /* Name the functions from one to a binding: ` (work → increment → count)`. A
  * function that uses the binding itself needs no way to be shown. */
-static void source_capture_way(const SourceContext *ctx, XrHirId function, XrHirDefId binding, char *text, size_t size) {
+static bool source_capture_way(SourceContext *ctx, XrHirId function, XrHirDefId binding, char *text, size_t size) {
     static const char arrow[] = " \xe2\x86\x92 ";
     const XrHirTreeView *view = &ctx->tree->view;
     size_t used = 0;
     text[0] = 0;
     for (uint32_t named = 0; function; ++named) {
         const XrHirDefinition *row = source_captured_binding(ctx, view->nodes[function - 1].data);
-        const XrHirId step = xr_hir_captures_step(ctx->tree->captures, function, binding);
+        if (row->kind == XR_HIR_DEF_PARAMETER)
+            row = source_captured_binding(ctx, row->parent);
+        XrHirId step;
+        XrCompileResourceStatus status = xr_hir_captures_step(ctx->tree->captures, function, binding, &step);
+        if (status != XR_COMPILE_RESOURCE_OK)
+            return source_fail(ctx, NULL, xir_compile_resource_status(status), "the capture path could not be read");
         const XrHirDefId next = step && view->nodes[step - 1].kind == XR_HIR_NODE_REFERENCE ? view->nodes[step - 1].data : 0;
         const bool last = !step || next == binding;
-        if (last && !named) return;
+        if (last && !named) return true;
         const char *name = row->name ? source_tree_text(ctx, row->name) : NULL;
-        const int length = named > SOURCE_CAPTURE_WAY ? 0 : snprintf(text + used, size - used, "%s%.40s", named ? arrow : " (",
+        const int length = snprintf(text + used, size - used, "%s%.40s", named ? arrow : " (",
             named == SOURCE_CAPTURE_WAY ? "\xe2\x80\xa6" : name && *name ? name : "a closure");
         if (length < 0 || (size_t)length >= size - used) { text[used] = 0; break; }
         used += (size_t)length;
+        if (named == SOURCE_CAPTURE_WAY) break;
         function = last ? 0 : next ? view->definitions[next - 1].node : step;
     }
     const int length = snprintf(text + used, size - used, "%s%.40s)", arrow,
         source_tree_text(ctx, source_captured_binding(ctx, binding)->name));
     if (length < 0 || (size_t)length >= size - used) text[0] = 0;
+    return true;
 }
 
 static bool source_capture_refuse(SourceContext *ctx, const XrHirCaptureFault *fault) {
@@ -82,7 +89,7 @@ static bool source_capture_refuse(SourceContext *ctx, const XrHirCaptureFault *f
     way[0] = 0;
     if (named && named != fault->binding) {
         const XrHirDefinition *function = &view->definitions[named - 1];
-        source_capture_way(ctx, function->node, fault->binding, way, sizeof(way));
+        if (!source_capture_way(ctx, fault->origin, fault->binding, way, sizeof(way))) return false;
         if (!way[0]) snprintf(way, sizeof(way), " (%.40s \xe2\x86\x92 %.40s)", source_tree_text(ctx, function->name), name);
     }
     switch (fault->rule) {
@@ -160,7 +167,8 @@ static bool source_captures_check(SourceContext *ctx) {
         const SourceName *symbol = row->kind == XR_HIR_DEF_BINDING && !(row->flags & XR_HIR_DEF_MUTABLE) ?
             find_name(ctx, ctx->names[entry], source_tree_text(ctx, row->name)) : NULL;
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
-        if (symbol && source_constant_known(symbol)) xr_hir_captures_exclude(ctx->tree->captures, at);
+        if (symbol && (source_constant_known(symbol) || symbol->constant_object.pending))
+            xr_hir_captures_exclude(ctx->tree->captures, at);
     }
     XrCompileResourceStatus status = xr_hir_captures_boundaries(ctx->tree->captures, &faults);
     return source_captures_report(ctx, status, &faults);
@@ -171,13 +179,13 @@ static bool source_captures_check(SourceContext *ctx) {
 static bool source_captures_share(SourceContext *ctx, SourceNode *site, uint32_t function, const char *worker) {
     const XrHirCaptures *captures = ctx->tree ? ctx->tree->captures : NULL;
     const XrHirId body = captures ? source_capture_function(ctx, ctx->bodies[function].node) : 0;
-    for (XrHirDefId at = 0; body && (at = xr_hir_captures_next(captures, body, at)) != 0;) {
+    for (XrHirDefId at = 0; body && (at = xr_hir_captures_next(captures, body, at, XR_HIR_CAPTURE_BODY)) != 0;) {
         if (!source_request_poll(ctx, site)) return false;
         const XrHirDefinition *row = source_captured_binding(ctx, at);
         const char *name = source_tree_text(ctx, row->name);
         if (row->flags & XR_HIR_DEF_MUTABLE) {
             char way[256], message[sizeof(ctx->diagnostic.message)];
-            source_capture_way(ctx, body, at, way, sizeof(way));
+            if (!source_capture_way(ctx, body, at, way, sizeof(way))) return false;
             snprintf(message, sizeof(message), "E0363: %s cannot capture the `var` `%.40s`%s; pass its value as an argument",
                 worker, name, way);
             return source_fail(ctx, site, XR_XIR_BAD_TYPE, message);
@@ -193,7 +201,7 @@ static bool source_captures_share(SourceContext *ctx, SourceNode *site, uint32_t
             XR_XIR_CONSTRAINT_SENDABLE);
         if (status == XR_XIR_OK) continue;
         char way[256], lead[320], message[sizeof(ctx->diagnostic.message)];
-        source_capture_way(ctx, body, at, way, sizeof(way));
+        if (!source_capture_way(ctx, body, at, way, sizeof(way))) return false;
         snprintf(lead, sizeof(lead), "E0358: %s cannot share `%.40s`%s", worker, name, way);
         return source_fail(ctx, site, status, status == XR_XIR_BAD_TYPE && source_obligation_message(ctx, &proof, symbol->type,
             XR_XIR_CONSTRAINT_SENDABLE, lead, message, sizeof(message)) ? message : lead);

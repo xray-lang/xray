@@ -1,0 +1,6 @@
+fn apply(cb: fn() -> i64 = (() => {
+    const fixed: fn() -> i64 = () => 42
+    return fixed
+})()) -> i64 { return cb() }
+fn worker() -> i64 { return apply() }
+const task = go worker()

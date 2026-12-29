@@ -41,6 +41,23 @@ static XrXirStatus effect_check_cell_roles(EffectCheckBuild *build) {
     return XR_XIR_OK;
 }
 
+/* A constant has one first proof. Carry it on the edge that admitted the
+ * fact. Two calls can share a target but only one may contribute effects.
+ * Local aliases keep the first step; the reason still links the full path. */
+static void effect_check_inherit(EffectCheckedRoots *roots, uint32_t target, uint32_t source,
+    uint32_t mask, uint32_t instruction) {
+    for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit) {
+        if (!(mask & (1u << bit)) || roots->node[target].reason[bit] != UINT32_MAX) continue;
+        XrXirRootEffectWitness witness = roots->root_witnesses[source][bit];
+        uint32_t function = roots->node[source].function;
+        if (function != roots->node[target].function && witness.cause)
+            witness = (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_CALL, instruction,
+                roots->function[function].declaration, UINT32_MAX, witness.distance + 1};
+        roots->node[target].reason[bit] = source;
+        roots->root_witnesses[target][bit] = witness;
+    }
+}
+
 static bool effect_check_merge(EffectCheckedRoots *roots, uint32_t target, uint32_t source) {
     const EffectCheckFunction *function = &roots->function[roots->node[target].function];
     uint64_t *to = effect_check_bits(roots, target), *from = effect_check_bits(roots, source);
@@ -59,9 +76,7 @@ static bool effect_check_merge(EffectCheckedRoots *roots, uint32_t target, uint3
         changed |= combined != to[w];
         to[w] = combined;
     }
-    for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit)
-        if ((from[0] & (UINT64_C(1) << bit)) && roots->node[target].reason[bit] == UINT32_MAX)
-            roots->node[target].reason[bit] = source;
+    effect_check_inherit(roots, target, source, from[0] & EFFECT_ROOT_MASK, UINT32_MAX);
     return changed;
 }
 
@@ -73,10 +88,13 @@ static bool effect_check_scoped_callback(EffectCheckedRoots *roots, const Effect
     const EffectCheckNode *node = &roots->node[callback->root];
     if (callback->parameters != 1 || callback->words != 1) return false;
     uint64_t cell = UINT64_C(1) << (EFFECT_ROOT_FACTS + callback->parameters);
-    return !node->deferred &&
-        !node->access_denied && !node->access_open && !(effect_check_bits(roots, callback->root)[0] & ~cell);
+    return !node->deferred && !node->access_denied && !(effect_check_bits(roots, callback->root)[0] & ~cell);
 }
-static bool effect_check_apply(EffectCheckedRoots *roots, uint32_t output, const EffectCheckCall *call) {
+/* A selected term contributes both its formula and its current closed
+ * requirement. Missing arguments keep the declared bound as well as the
+ * symbolic fallback. Constant bits and deferral already reach OUTPUT. */
+static bool effect_check_apply(EffectCheckedRoots *roots, uint32_t output, const EffectCheckCall *call,
+    uint8_t *closed) {
     if (call->fixed_effects) return false;
     const EffectCheckFunction *callee = &roots->function[roots->node[call->target].function];
     uint64_t *to = effect_check_bits(roots, output), *from = effect_check_bits(roots, call->target);
@@ -87,9 +105,7 @@ static bool effect_check_apply(EffectCheckedRoots *roots, uint32_t output, const
         changed = true;
     }
     to[0] |= constant;
-    for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit)
-        if ((constant & (UINT64_C(1) << bit)) && roots->node[output].reason[bit] == UINT32_MAX)
-            roots->node[output].reason[bit] = call->target;
+    effect_check_inherit(roots, output, call->target, (uint32_t)constant, call->instruction);
     for (uint32_t w = 0; w < callee->words; ++w) {
         uint64_t terms = from[w];
         if (!w) terms &= ~(uint64_t)EFFECT_ROOT_MASK;
@@ -102,9 +118,11 @@ static bool effect_check_apply(EffectCheckedRoots *roots, uint32_t output, const
             if (parameter >= call->count) {
                 if (call->protocol == 1) {
                     if (effect_check_invocation_class_cell(call, callee->parameters, bit)) continue;
+                    uint32_t formal = bit >= (uint64_t)callee->parameters * 2 ? callee->contents : callee->first;
+                    uint8_t bound = roots->node[formal + parameter].bound;
+                    *closed |= bound;
                     uint64_t mask = bit < callee->parameters ? EFFECT_ROOT_UNRESOLVED :
-                        bit < (uint64_t)callee->parameters * 2 ? EFFECT_ROOT_REQUIRED :
-                        roots->node[callee->contents + parameter].bound;
+                        bit < (uint64_t)callee->parameters * 2 ? EFFECT_ROOT_REQUIRED : bound;
                     if (!mask) continue;
                     changed |= (to[0] | mask) != to[0];
                     effect_check_derived_seed(roots, output, (uint32_t)mask, (XrXirRootEffectWitness){
@@ -118,6 +136,7 @@ static bool effect_check_apply(EffectCheckedRoots *roots, uint32_t output, const
             uint32_t actual = roots->argument[call->first + parameter];
             if (bit >= (uint64_t)callee->parameters * 2) actual = effect_check_actual_contents(roots, actual);
             changed |= effect_check_merge(roots, output, actual);
+            *closed |= roots->node[actual].closed;
         }
     }
     return changed;
@@ -176,17 +195,17 @@ static uint32_t effect_suspend_words(uint32_t parameters) {
 }
 
 static bool effect_check_suspend_merge(EffectCheckedRoots *roots, uint32_t target,
-    EffectSuspendEdge edge, bool formula) {
+    EffectSuspendEdge edge, bool formula, bool dispatch_legality) {
     uint32_t source = edge.source;
-    if (effect_check_after_suspension(roots, target,
-        edge.call != UINT32_MAX ? roots->call[edge.call].instruction : edge.instruction))
-        return effect_check_control_merge(roots, target, source);
+    bool unwinding = effect_check_after_suspension(roots, target,
+        edge.call != UINT32_MAX ? roots->call[edge.call].instruction : edge.instruction);
+    /* An indirect call must be legal even in an unwind-only cleanup. */
+    bool changed = (dispatch_legality || !unwinding) && effect_check_package_dispatch_merge(roots, target, source);
+    if (unwinding) return effect_check_control_merge(roots, target, source) || changed;
     const EffectCheckFunction *function = &roots->function[roots->node[target].function];
     uint64_t *to = effect_check_suspend_bits(roots, target);
     const uint64_t *from = effect_check_suspend_bits(roots, source);
-    bool changed = false;
     uint32_t words = formula ? effect_suspend_words(function->parameters) : 1;
-    changed |= effect_check_package_dispatch_merge(roots, target, source);
     for (uint32_t w = 0; w < words; ++w) {
         uint64_t value = from[w];
         if (!formula) value &= 3u;
@@ -248,7 +267,7 @@ static bool effect_check_suspend_substitute(EffectCheckedRoots *roots, uint32_t 
     EffectCheckCall call = roots->call[index];
     const EffectCheckFunction *callee = &roots->function[roots->node[value].function];
     bool changed = effect_check_suspend_merge(roots, output,
-        (EffectSuspendEdge){value, index, UINT32_MAX, UINT32_MAX}, false);
+        (EffectSuspendEdge){value, index, UINT32_MAX, UINT32_MAX}, false, false);
     const uint64_t *from = effect_check_suspend_bits(roots, value);
     for (uint32_t w = 0; w < effect_suspend_words(callee->parameters); ++w) {
         uint64_t terms = effect_suspend_word(from, callee->parameters, w);
@@ -256,7 +275,7 @@ static bool effect_check_suspend_substitute(EffectCheckedRoots *roots, uint32_t 
             EffectSuspendInput input = effect_suspend_take(roots, callee, &call, w, &terms);
             if (input.parameter < call.count) {
                 changed |= effect_check_suspend_merge(roots, output,
-                    (EffectSuspendEdge){input.source, index, input.parameter, UINT32_MAX}, true);
+                    (EffectSuspendEdge){input.source, index, input.parameter, UINT32_MAX}, true, false);
             } else if (call.protocol == 1) {
                 uint8_t bound = roots->node[input.source].suspend_bound;
                 for (uint32_t bit = 0; bit < 2; ++bit) {
@@ -274,70 +293,49 @@ static bool effect_check_suspend_substitute(EffectCheckedRoots *roots, uint32_t 
 
 static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
     bool changed = false;
-    uint32_t root = roots->function[roots->node[node].function].root;
-    for (uint32_t a = roots->node[node].aliases; a != UINT32_MAX; a = roots->alias[a].next) {
+    EffectCheckNode *result = &roots->node[node];
+    uint32_t root = roots->function[result->function].root;
+    uint8_t mask = result->closed, access_denied = result->access_denied;
+    for (uint32_t a = result->aliases; a != UINT32_MAX; a = roots->alias[a].next) {
         const EffectCheckAlias *alias = &roots->alias[a];
         if (alias->suspension)
             changed |= effect_check_suspend_merge(roots, node,
-                (EffectSuspendEdge){alias->source, UINT32_MAX, UINT32_MAX, alias->instruction}, true);
+                (EffectSuspendEdge){alias->source, UINT32_MAX, UINT32_MAX, alias->instruction}, true, alias->dispatch_legality);
         else if (alias->dispatch_legality || (node != root && alias->callable_origin))
             changed |= effect_check_package_dispatch_merge(roots, node, alias->source);
+        if (alias->root) {
+            changed |= effect_check_merge(roots, node, alias->source);
+            mask |= roots->node[alias->source].closed;
+        }
     }
-    for (uint32_t c = roots->node[node].calls; c != UINT32_MAX; c = roots->call[c].next)
+    for (uint32_t c = result->calls; c != UINT32_MAX; c = roots->call[c].next) {
+        const EffectCheckCall *call = &roots->call[c];
+        const EffectCheckNode *source = &roots->node[call->target];
+        /* Hidden accesses follow physical execution even if a callable
+         * conversion supplies the effect bound at this site. */
+        if (node == root && call->protocol == 2 && call->target == roots->function[source->function].root)
+            access_denied |= source->access_denied;
         changed |= effect_check_suspend_apply(roots, node, c);
-    for (uint32_t w = roots->node[node].captured_writes; w != UINT32_MAX; w = roots->captured_write[w].next)
+        changed |= effect_check_apply(roots, node, call, &mask);
+    }
+    for (uint32_t w = result->captured_writes; w != UINT32_MAX; w = roots->captured_write[w].next)
         changed |= effect_check_suspend_substitute(roots, node, roots->captured_write[w].call,
             roots->captured_write[w].source);
-    for (uint32_t e = roots->node[node].aliases; e != UINT32_MAX; e = roots->alias[e].next)
-        if (roots->alias[e].root) changed |= effect_check_merge(roots, node, roots->alias[e].source);
-    for (uint32_t c = roots->node[node].calls; c != UINT32_MAX; c = roots->call[c].next)
-        changed |= effect_check_apply(roots, node, &roots->call[c]);
-    uint8_t mask = roots->node[node].closed | (uint8_t)(effect_check_bits(roots, node)[0] & EFFECT_ROOT_MASK);
-    uint8_t access_denied = roots->node[node].access_denied;
-    if (node == root && roots->node[node].access_open) access_denied |= EFFECT_ACCESS_UNKNOWN;
-    if (roots->node[node].deferred) mask |= EFFECT_ROOT_UNRESOLVED;
-    for (uint32_t a = roots->node[node].aliases; a != UINT32_MAX; a = roots->alias[a].next) {
-        if (!roots->alias[a].root) continue;
-        const EffectCheckNode *source = &roots->node[roots->alias[a].source];
-        mask |= source->closed;
-    }
-    for (uint32_t b = roots->node[node].bindings; b != UINT32_MAX; b = roots->binding[b].next) {
+    mask |= (uint8_t)(effect_check_bits(roots, node)[0] & EFFECT_ROOT_MASK);
+    if (result->deferred) mask |= EFFECT_ROOT_UNRESOLVED;
+    for (uint32_t b = result->bindings; b != UINT32_MAX; b = roots->binding[b].next) {
         uint32_t source = roots->binding[b].source;
         uint8_t actual = roots->node[source].closed;
         mask |= actual;
-        if (roots->node[node].capture_contents) {
+        if (result->capture_contents) {
             uint64_t before = effect_check_bits(roots, node)[0];
             effect_check_derived_seed(roots, node, actual,
                 (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, 0, UINT32_MAX, UINT32_MAX, 0});
             changed |= before != effect_check_bits(roots, node)[0];
         }
     }
-    for (uint32_t c = roots->node[node].calls; c != UINT32_MAX; c = roots->call[c].next) {
-        EffectCheckCall call = roots->call[c];
-        EffectCheckFunction callee = roots->function[roots->node[call.target].function];
-        if (call.target==callee.root && node==root && call.protocol==2)
-            access_denied |= roots->node[call.target].access_denied;
-        if (call.fixed_effects) continue;
-        const uint64_t *bits = effect_check_bits(roots, call.target);
-        mask |= (uint8_t)(bits[0] & EFFECT_ROOT_MASK);
-        if (roots->node[call.target].deferred) mask |= EFFECT_ROOT_UNRESOLVED;
-        for (uint64_t p = 0; p < (uint64_t)callee.parameters * 3; ++p) {
-            uint64_t bit = p + EFFECT_ROOT_FACTS;
-            if (!(bits[bit / 64] & (UINT64_C(1) << (bit % 64)))) continue;
-            uint32_t parameter = (uint32_t)(p % callee.parameters);
-            if (parameter < call.count) {
-                uint32_t source = roots->argument[call.first + parameter];
-                if (p >= (uint64_t)callee.parameters * 2) source = effect_check_actual_contents(roots, source);
-                if (!effect_check_scoped_callback(roots, &call, p)) mask |= roots->node[source].closed;
-            } else if (call.protocol == 1) {
-                if (effect_check_invocation_class_cell(&call, callee.parameters, p)) continue;
-                mask |= roots->node[p >= (uint64_t)callee.parameters * 2 ?
-                    callee.contents + parameter : callee.first + parameter].bound;
-            }
-        }
-    }
-    changed |= mask != roots->node[node].closed || access_denied != roots->node[node].access_denied;
-    roots->node[node].access_denied = access_denied;
-    roots->node[node].closed = mask;
+    changed |= mask != result->closed || access_denied != result->access_denied;
+    result->access_denied = access_denied;
+    result->closed = mask;
     return changed;
 }

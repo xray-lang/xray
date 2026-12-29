@@ -244,8 +244,7 @@ static bool source_class_super(SourceContext *ctx,SourceNode *node,SourceValue *
         !source_call_plan_arguments(ctx,node,&plan,&syntax,NULL))return false;
     for(uint32_t p=0;p<function.parameter_count;++p) {
         if(!source_call_default_needed(&plan,p,(uint32_t)syntax.arg_count))continue;
-        SourceSubstitution none={0};
-        if(!source_argument_default(ctx,node,constructor,p,&none,&storage.values[p]))return false;
+        if(!source_argument_default(ctx,node,constructor,p,&plan.substitution,plan.fixed_arguments,&storage.values[p]))return false;
     }
     SourceValue tuple;
     if(!source_hir_call_commit(ctx,node,&plan,storage.values,function.parameter_count,(uint32_t)syntax.arg_count) ||

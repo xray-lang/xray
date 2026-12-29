@@ -1,0 +1,10 @@
+fn answer() -> i64 { return 42 }
+fn fixed() -> fn() -> i64 { return answer }
+fn apply(cb: fn() -> i64 = (() => {
+    var local = answer
+    const update = () => { local = fixed() }
+    update()
+    return local
+})()) -> i64 { return cb() }
+fn worker() -> i64 { return apply() }
+const task = go worker()

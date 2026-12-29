@@ -1,0 +1,4 @@
+fn f(x: fn() -> i64 = () => 42) -> i64 { return x() }
+fn worker() -> i64 { return f() }
+const t = go worker()
+print(await t)

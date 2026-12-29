@@ -3,7 +3,7 @@
  * A call or runtime operand keeps the surrounding expression on the normal path.
  * Explicit comptime sites receive their literal in the ordinary checked replay. */
 static bool source_binary_emit(SourceContext *, const XrXirTypedBinary *, SourceValue, SourceValue, SourceValue *);
-static bool source_constant_tree(SourceContext *ctx, SourceNode *node, unsigned depth) {
+static bool source_constant_tree(SourceContext *ctx, SourceNode *node, unsigned depth, bool *pending) {
     if (!node || !source_request_poll(ctx, node)) return false;
     if (depth >= 128)
         return source_fail(ctx, node, XR_XIR_BUDGET, "constant expression depth exceeded");
@@ -13,29 +13,37 @@ static bool source_constant_tree(SourceContext *ctx, SourceNode *node, unsigned 
         return true;
     case XR_HIR_NODE_COMPTIME: {
         const XrXirValue *operand = source_closed_operand(ctx, node);
-        if (!operand) return false;
+        if (!operand) {
+            if (ctx->comptime_input) return false;
+            *pending = true;
+            return true;
+        }
         if (operand->type < XR_XIR_CONSTRUCTED_TYPE_BASE) return true;
         const XrXirTypes *types = xr_xir_compile_type_arena_types(xr_xir_value_arena(operand));
         return types && !xr_xir_type_is_struct(types, (XrXirType)operand->type);
     }
     case XR_HIR_NODE_CONCAT:
         for (int i = 0; i < source_template_str_form(ctx, node).part_count; ++i)
-            if (!source_constant_tree(ctx, source_template_str_form(ctx, node).parts[i], depth + 1)) return false;
+            if (!source_constant_tree(ctx, source_template_str_form(ctx, node).parts[i], depth + 1, pending)) return false;
         return true;
     case XR_HIR_NODE_NAME: case XR_HIR_NODE_REFERENCE: case XR_HIR_NODE_FIELD: {
         if (!source_is_name(node) && !source_is_member(ctx, node)) return false;
         SourceName *binding = source_constant_binding(ctx, node);
+        if (binding && !binding->mutable && binding->constant_object.pending) {
+            *pending = true;
+            return true;
+        }
         if (binding) return !binding->mutable && (binding->constant_key.kind || binding->has_static_integer ||
             (binding->constant_object.value && !xr_xir_type_is_struct(&ctx->types, binding->type)) || binding->constant_object.is_null);
         SourceEnumSelection selected = {0};
         return source_is_member(ctx, node) && source_enum_select(ctx, node, &selected) && selected.owner;
     }
     case XR_HIR_NODE_UNARY:
-        return source_operator(node) != XR_HIR_NOT && source_constant_tree(ctx, source_only(ctx, node), depth + 1);
+        return source_operator(node) != XR_HIR_NOT && source_constant_tree(ctx, source_only(ctx, node), depth + 1, pending);
     default:
         return source_is_arithmetic(node) &&
-            source_constant_tree(ctx, source_binary_form(ctx, node).left, depth + 1) &&
-            source_constant_tree(ctx, source_binary_form(ctx, node).right, depth + 1);
+            source_constant_tree(ctx, source_binary_form(ctx, node).left, depth + 1, pending) &&
+            source_constant_tree(ctx, source_binary_form(ctx, node).right, depth + 1, pending);
     }
 }
 

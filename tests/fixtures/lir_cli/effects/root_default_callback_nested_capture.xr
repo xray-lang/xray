@@ -1,0 +1,12 @@
+var state: i64 = 8
+fn answer() -> i64 { return 42 }
+fn rooted() -> i64 { return state }
+fn apply(cb: fn() -> i64 = (() => {
+    var local = answer
+    const update = () => { local = rooted }
+    update()
+    const pair = (answer, local)
+    return pair[0]
+})()) -> i64 { return cb() }
+fn worker() -> i64 { return apply() }
+const task = go worker()

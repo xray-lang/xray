@@ -359,9 +359,56 @@ static void indirect_returned_nosuspend(void) {
     xr_compile_session_free(session);
 }
 
+/* A default returning a callable keeps the parameter's exact type. The
+ * conversion carries suspension and value flow on one edge, and cannot
+ * inherit the narrower root bound of the referenced function. */
+static void indirect_default_conversion(void) {
+    static const char text[] =
+        "enum Fault { Bad }\n"
+        "fn answer()->i64 { return 42 }\n"
+        "fn apply(f:fn() throws(Fault)->i64=answer) throws(Fault)->i64 { return f() }\n"
+        "fn call()->i64 { try { return apply() } catch(e) { return 17 } }\n"
+        "print(call())\n";
+    XrCompilerSession *session = NULL;
+    CHECK(xr_compile_session_new(effect_context.resources, &session) == XR_COMPILE_RESOURCE_OK);
+    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_MEMORY, "weaken-default", NULL};
+    XrXirSourceRequest request = {session, NULL, &authority, &effect_context, NULL, NULL,
+        XR_XIR_PROGRAM, NULL, XR_XIR_HOST_TARGET};
+    XrXirSourceText input = {NULL, text, sizeof(text) - 1};
+    XrXirSourceResult result = {0};
+    CHECK(xr_xir_compile_source_check_text(&request, &input, &result, NULL, NULL) == XR_XIR_OK);
+    xr_compile_session_free(session);
+    XrXirCheckedPacket packet = {0};
+    CHECK(xr_xir_compile_checked_write(result.checked, &packet, NULL) == XR_XIR_OK);
+    xr_xir_compile_source_result_free(&result);
+    XrXirArtifact *checked = NULL;
+    CHECK(xr_xir_compile_checked_read(&effect_context, packet.bytes, packet.length, &checked, NULL) == XR_XIR_OK);
+    xr_xir_compile_checked_packet_free(&packet);
+    const EffectCheckedRoots *roots = checked->checked_effects->checked_roots;
+    unsigned conversions = 0;
+    for (uint32_t f = 0; f < checked->module.function_count; ++f) {
+        const EffectCheckFunction *row = &roots->function[f];
+        if (!row->default_callback) continue;
+        const XrXirFunction *body = &checked->module.functions[f];
+        for (uint32_t i = 0; i < body->instruction_count; ++i) {
+            const XrXirInstruction *op = &body->instructions[i];
+            if (op->op != XR_XIR_FUNCTION_WEAKEN) continue;
+            uint32_t edge = roots->node[row->first + row->parameters + i].aliases;
+            CHECK(edge < roots->aliases);
+            const EffectCheckAlias *flow = &roots->alias[edge];
+            CHECK(flow->source == row->first + op->args[0] && !flow->root && flow->suspension);
+            CHECK(flow->next == UINT32_MAX);
+            ++conversions;
+        }
+    }
+    CHECK(conversions == 1);
+    xr_xir_compile_artifact_free(checked);
+}
+
 static void indirect_callable_binding_cases(void) {
     EffectMark baseline=effect_mark();
     indirect_returned_nosuspend();
+    indirect_default_conversion();
     XrXirArtifact *opaque=root_source("indirect_binding_opaque.xr",XR_XIR_OK);
     IndirectBindingSite opaque_site=indirect_binding_site(opaque,XR_XIR_CALL_INDIRECT);
     indirect_binding_cfg_order(opaque,opaque_site);xr_xir_compile_artifact_free(opaque);

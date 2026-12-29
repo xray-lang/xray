@@ -381,6 +381,8 @@ typedef struct XrHirCall {
     XrHirDefId callable;     /* the declared function, method or `init` that runs; zero while unknown */
     XrHirSyntaxId arguments; /* list of written type arguments */
     uint32_t first_argument; /* zero-based; one row per argument child */
+    uint32_t positional;     /* fixed parameters filled positionally, including every piece of a spread */
+    uint32_t first_named;    /* one-based argument in this call, in parameter order */
     bool fits;               /* the arguments fill the parameters of what runs */
     /* What every type parameter that `callable` sees stands for in this call,
      * from the outermost in; zero where nothing tells. */
@@ -391,8 +393,32 @@ typedef struct XrHirArgument {
     uint32_t access; /* XrCallArgAccess */
     XrHirTextId label;
     uint32_t parameter; /* one-based; the first one a spread fills, or zero when it fills none */
+    uint32_t next_named; /* one-based, in the same order as first_named */
     uint32_t line, column;
 } XrHirArgument;
+
+typedef struct XrHirCallCursor {
+    uint32_t parameter, named;
+} XrHirCallCursor;
+
+/* The next one-based parameter the caller leaves out. A positional prefix
+ * and the list made while binding names suffice even for reordered calls.
+ * Without a proven fit every default is possible. */
+static inline uint32_t xr_hir_call_next_missing(const XrHirCall *call, const XrHirArgument *arguments,
+    uint32_t count, XrHirCallCursor *cursor) {
+    if (!cursor->parameter && call->fits) {
+        cursor->parameter = call->positional;
+        cursor->named = call->first_named;
+    }
+    while (cursor->parameter < count) {
+        ++cursor->parameter;
+        const XrHirArgument *argument = cursor->named ? &arguments[call->first_argument + cursor->named - 1] : NULL;
+        if (!argument || argument->parameter != cursor->parameter)
+            return cursor->parameter;
+        cursor->named = argument->next_named;
+    }
+    return 0;
+}
 
 typedef struct XrHirMemberName {
     XrHirTextId name;

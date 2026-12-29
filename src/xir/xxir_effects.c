@@ -50,8 +50,6 @@ typedef struct EffectCheckedRoots EffectCheckedRoots;
 static void effect_checked_roots_free(EffectCheckedRoots *roots);
 static XrXirStatus effect_checked_trace_copy(const XrXirCompileContext *context,
     const XrXirEffects *effects,uint32_t function,XrXirRootCauseTrace **output);
-static XrXirStatus effect_checked_function_root(const EffectCheckedRoots *roots,
-    uint32_t function, XrXirRootEffects *output);
 typedef struct EffectFinalOutcomes {
     XrCompileResources *resources;
     /* Completed formulas, including those recomputed by refinement. */
@@ -151,19 +149,7 @@ XR_FUNC XrXirStatus xir_effects_retain(const XrXirCompileContext *context,
     return XR_XIR_OK;
 }
 static XrXirEffectFacts effect_outcome_row(const XrXirEffects *effects,
-    const EffectFinalOutcomes *records, uint32_t function) {
-    XrXirEffectFacts read = {0};
-    read.status = effect_checked_function_root(effects->checked_roots, function, &read.root);
-    if (read.status != XR_XIR_OK) return read;
-    const EffectControlRow *row = &effect_control_rows(records->control_summary)[function];
-    const XrXirRootEffectWitness *causes = row->root_witnesses;
-    read.control = row->facts;
-    read.suspend_witness = row->witness;
-    read.root_witness = causes[XR_XIR_ROOT_CHAIN_ROOT];
-    read.unresolved_witness = causes[XR_XIR_ROOT_CHAIN_UNRESOLVED];
-    read.pinned_witness = causes[XR_XIR_ROOT_CHAIN_PINNED];
-    return read;
-}
+    const EffectFinalOutcomes *records, uint32_t function);
 XR_FUNC XrXirEffectFacts xr_xir_effects_read(const XrXirEffects *effects,uint32_t function) {
     const EffectFinalOutcomes *final=effect_final_outcomes(effects);
     if (!final || function>=final->count) return (XrXirEffectFacts){.status=XR_XIR_BAD_STRUCTURE};

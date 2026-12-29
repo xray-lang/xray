@@ -13,7 +13,7 @@ static XrXirStatus effect_checked_access_read(const XrXirCompileContext *context
         return XR_XIR_BAD_STRUCTURE;
     const EffectCheckedRoots *roots=effects->checked_roots;
     const EffectCheckNode *root=&roots->node[roots->function[function].root];
-    if (root->access_open) return XR_XIR_UNRESOLVED;
+    if (root->access_denied & EFFECT_ACCESS_UNKNOWN) return XR_XIR_UNRESOLVED;
     if (check_loans) {
         *check_loans = roots->module_access && root->access_denied == EFFECT_ACCESS_SLOT &&
             root->module_sets[EFFECT_MODULE_ACCESS] != UINT32_MAX;

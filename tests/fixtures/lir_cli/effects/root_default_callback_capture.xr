@@ -1,0 +1,5 @@
+var state: i64 = 41
+fn read(n: i64 = state) -> i64 { return n }
+fn apply(cb: fn() -> i64 = () => read()) -> i64 { return cb() }
+fn worker() -> i64 { return apply() }
+const task = go worker()

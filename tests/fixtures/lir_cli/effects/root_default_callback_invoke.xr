@@ -1,0 +1,22 @@
+enum Fault { Bad }
+var state: i64 = 41
+fn value(n: i64 = state) -> i64 { return n }
+fn named() -> i64 { return value(n: 42) }
+fn choose() throws(Fault) -> bool { return true }
+fn apply<T>(v: T, cb: fn() -> i64 = () => named(), n: i64 = state) -> i64 {
+    return cb() + n
+}
+fn selected(cb: fn() -> i64 = choose() ? named : () => 0) -> i64 { return cb() }
+fn throwing() throws(Fault) -> i64 { throw Fault.Bad }
+fn run(cb: fn() throws(Fault) -> i64 = throwing) throws(Fault) -> i64 { return cb() }
+fn worker() -> i64 {
+    const first = apply(n: 0, v: 1)
+    try {
+        const next = selected()
+        try { return run() }
+        catch(e) { return first + next + 42 }
+    }
+    catch(e) { return -1 }
+}
+const task = go worker()
+print(await task)

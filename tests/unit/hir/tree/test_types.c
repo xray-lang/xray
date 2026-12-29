@@ -209,6 +209,8 @@ TEST(a_handler_holds_what_can_reach_it) {
 
 /* A default runs in each call that leaves the argument out. */
 TEST(a_default_throws_where_it_is_used) {
+    ASSERT(holds(FAULTS "fn d(x: i64 = a(), y: i64 = b()) {}\ntry { d(y: 2) } catch (r) { }", "A"));
+    ASSERT(holds(FAULTS "fn d(x: i64 = a(), y: i64 = b()) {}\ntry { d(...(1, 2))\n b() } catch (r) { }", "B"));
     ASSERT(holds("fn m() { try { d() } catch (r) { } }\n" FAULTS "fn d(v: i64 = a()) -> i64 { return v }", "A"));
     ASSERT(holds("fn m() { try { d(1)\n b() } catch (r) { } }\n" FAULTS "fn d(v: i64 = a()) -> i64 { return v }", "B"));
     ASSERT(holds(FAULTS "class C { v: i64 = a() }\nfn m() { try { C() } catch (r) { } }", "A"));

@@ -125,9 +125,14 @@ static void effect_refinement_reset(EffectCheckedRoots *roots) {
             bits[0] = node->root_seed;
             uint32_t bit = node->parameter_seed;
             if (bit) bits[bit/64] |= UINT64_C(1) << (bit%64);
-            for (uint32_t b = 0; b < EFFECT_ROOT_FACTS; ++b)
-                node->reason[b] = node->root_seed & (1u << b) ? id : UINT32_MAX;
+            for (uint32_t b = 0; b < EFFECT_ROOT_FACTS; ++b) {
+                bool seed = (node->root_seed & (1u << b)) != 0;
+                if (!seed && node->reason[b] != UINT32_MAX)
+                    roots->root_witnesses[id][b] = (XrXirRootEffectWitness){0};
+                node->reason[b] = seed ? id : UINT32_MAX;
+            }
             node->closed = 0;
+            node->access_denied = node->access_seed;
             node->component = UINT32_MAX;
         }
     }

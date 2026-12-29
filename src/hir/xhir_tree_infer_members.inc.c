@@ -239,35 +239,71 @@ static XrHirTypeId infer_field(HirTyper *t, XrHirId node) {
 
 /* ---- Calls ---- */
 
-/* The parameter an argument names, or how many there are. */
-static uint32_t named_parameter(HirTyper *t, const HirParameters *parameters, XrHirTextId label) {
-    uint32_t at = 0;
-    while (at < parameters->count && !parameter_is_named(t, parameters, at, label))
-        ++at;
-    return at;
+/* Argument labels are interned. Index the named suffix once, then visit the
+ * remaining parameters in declaration order. A built-in has a short fixed
+ * list of names from its signature instead of interned parameter nodes. */
+static bool bind_named(HirTyper *t, const HirPieces *pieces, const HirParameters *parameters,
+    XrHirCall *call, XrHirArgument *arguments, uint32_t count, uint32_t first, uint32_t at) {
+    if (pieces->first + pieces->count - at != count - first)
+        return false;
+    if (t->named_count < HIR_COUNT(TEXTS)) {
+        lengthen(t, (void **)&t->named, t->named_count, HIR_COUNT(TEXTS), sizeof(*t->named));
+        if (!healthy(t))
+            return false;
+        t->named_count = HIR_COUNT(TEXTS);
+    }
+    bool fits = true;
+    for (uint32_t a = first; a < count; ++a) {
+        XrHirTextId label = arguments[a].label;
+        if (!label || t->named[label] ||
+                node_at(t, child_of(t, pieces->node, pieces->from + a))->kind == XR_HIR_NODE_SPREAD) {
+            fits = false;
+            break;
+        }
+        t->named[label] = a + 1;
+    }
+    uint32_t bound = 0;
+    uint32_t *next = &call->first_named;
+    for (uint32_t p = call->positional; fits && p < parameters->count - parameters->rest; ++p) {
+        uint32_t written = 0;
+        if (parameters->nodes)
+            written = t->named[parameter_at(t, parameters, p)->name];
+        else if (parameters->listed)
+            for (uint32_t a = first; a < count && !written; ++a)
+                if (parameter_is_named(t, parameters, p, arguments[a].label))
+                    written = a + 1;
+        if (!written) {
+            fits = parameter_has_default(t, parameters, p);
+            continue;
+        }
+        XrHirArgument *argument = &arguments[written - 1];
+        t->named[argument->label] = 0;
+        *next = written;
+        next = &argument->next_named;
+        piece_at(t, at + (written - 1 - first))->parameter = argument->parameter = p + 1;
+        ++bound;
+    }
+    *next = 0;
+    if (!fits || bound != count - first) {
+        for (uint32_t a = first; a < count; ++a)
+            t->named[arguments[a].label] = 0;
+        return false;
+    }
+    return true;
 }
 
 /* Gives every piece its parameter. False when the call does not fit. */
 static bool bind_pieces(HirTyper *t, const HirPieces *pieces, const HirParameters *parameters,
-    XrHirArgument *arguments, uint32_t count) {
+    XrHirCall *call, XrHirArgument *arguments, uint32_t count) {
     uint32_t next = 0, at = pieces->first, end = at + pieces->count;
     uint32_t fixed = parameters->count - parameters->rest;
-    bool named = false;
     for (uint32_t a = 0; a < count; ++a) {
+        arguments[a].parameter = 0;
+        arguments[a].next_named = 0;
         if (arguments[a].label) {
-            uint32_t p = named_parameter(t, parameters, arguments[a].label);
-            bool spreads = node_at(t, child_of(t, pieces->node, pieces->from + a))->kind == XR_HIR_NODE_SPREAD;
-            if (spreads || p >= fixed || p < next)
-                return false;
-            for (uint32_t before = 0; before < a; ++before)
-                if (arguments[before].label == arguments[a].label)
-                    return false;
-            named = true;
-            piece_at(t, at++)->parameter = arguments[a].parameter = p + 1;
-            continue;
+            call->positional = next;
+            return bind_named(t, pieces, parameters, call, arguments, count, a, at);
         }
-        if (named)
-            return false;
         for (; at < end && piece_at(t, at)->argument == a; ++at) {
             HirPiece *piece = piece_at(t, at);
             uint32_t p = next < fixed && !piece->whole ? next++ : fixed;
@@ -278,13 +314,10 @@ static bool bind_pieces(HirTyper *t, const HirPieces *pieces, const HirParameter
                 arguments[a].parameter = p + 1;
         }
     }
-    for (uint32_t p = next; p < fixed; ++p) {
-        bool given = parameter_has_default(t, parameters, p);
-        for (uint32_t a = 0; a < count && !given; ++a)
-            given = arguments[a].parameter == p + 1;
-        if (!given)
+    for (uint32_t p = next; p < fixed; ++p)
+        if (!parameter_has_default(t, parameters, p))
             return false;
-    }
+    call->positional = next;
     return true;
 }
 
@@ -293,9 +326,12 @@ static bool bind_arguments(HirTyper *t, const HirPieces *pieces, const HirParame
     const XrHirNode row = *node_at(t, pieces->node);
     XrHirCall *call = &HIR_ROWS(CALLS, XrHirCall)[row.data - 1];
     XrHirArgument *arguments = row.count > 1 ? HIR_ROWS(ARGUMENTS, XrHirArgument) + call->first_argument : NULL;
-    call->fits = pieces->known && bind_pieces(t, pieces, parameters, arguments, row.count - 1);
+    call->first_named = 0;
+    call->fits = pieces->known && bind_pieces(t, pieces, parameters, call, arguments, row.count - 1);
+    if (!call->fits)
+        call->positional = call->first_named = 0;
     for (uint32_t a = 0; !call->fits && a + 1 < row.count; ++a)
-        arguments[a].parameter = 0;
+        arguments[a].parameter = arguments[a].next_named = 0;
     for (uint32_t i = pieces->first; !call->fits && i < pieces->first + pieces->count; ++i)
         piece_at(t, i)->parameter = 0;
     return call->fits;
@@ -360,12 +396,15 @@ static bool json_is_generic(HirTyper *t, XrHirTextId name);
 /* What the default values throw that this call leaves to the declaration. */
 static XrHirTypeId defaults_error(HirTyper *t, XrHirDefId callable, const HirPieces *pieces) {
     XrHirTypeId error = scalar(XR_XIR_NEVER);
-    for (uint32_t p = 0; p < parameters_of(t, callable).count; ++p) {
-        bool given = false;
-        for (uint32_t i = pieces->first; i < pieces->first + pieces->count && !given; ++i)
-            given = piece_at(t, i)->parameter == p + 1;
-        if (!given)
-            error = with_error(t, error, initial_error(t, node_at(t, parameters_of(t, callable).defaults[p])->data));
+    const XrHirNode row = *node_at(t, pieces->node);
+    const XrHirCall call = HIR_ROWS(CALLS, XrHirCall)[row.data - 1];
+    XrHirCallCursor cursor = {0};
+    const uint32_t count = parameters_of(t, callable).count;
+    uint32_t p;
+    while ((p = xr_hir_call_next_missing(&call, HIR_ROWS(ARGUMENTS, XrHirArgument), count, &cursor)) != 0) {
+        const HirParameters parameters = parameters_of(t, callable);
+        if (parameter_has_default(t, &parameters, p - 1))
+            error = with_error(t, error, initial_error(t, node_at(t, parameters.defaults[p - 1])->data));
     }
     return error;
 }

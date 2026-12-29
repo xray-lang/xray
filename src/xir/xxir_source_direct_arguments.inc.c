@@ -142,7 +142,7 @@ static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
     if(plan.rest_count&&!source_call_rest_pack(ctx,node,&plan,&syntax,values))goto done;
     for (uint32_t p=offset;p<function.parameter_count-(plan.rest_count?1u:0u);++p)
         if (source_call_default_needed(&plan,p,supplied) &&
-            !source_argument_default(ctx,node,index,p,&substitution,&values[p])) goto done;
+            !source_argument_default(ctx,node,index,p,&substitution,plan.fixed_arguments,&values[p])) goto done;
     SourceCallConversions conversions={SOURCE_CALL_FUNCTION,substitution,function.parameters,NULL,
         values,function.parameter_count,0,request->fixed_generic_values};
     if (!source_call_conversions(ctx,node,&conversions)) goto done;

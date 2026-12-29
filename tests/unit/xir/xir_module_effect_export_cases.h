@@ -344,7 +344,7 @@ static void module_export_loan_witness(XrXirArtifact *closed, uint32_t invoke, u
     XirModuleEffectExport *owned = NULL;
     for (uint32_t i = 0; i < roots->callback_loans; ++i) {
         EffectCheckCallbackLoan *pair = &roots->callback_loan[i];
-        if (pair->source || pair->function != relay) continue;
+        if (pair->relation.loan_kind == XIR_MODULE_EFFECT_UNKNOWN || pair->function != relay) continue;
         CHECK(pair->witness.function == invoke);
         pair->witness.function = source->module.function_count;
         CHECK(xir_effects_module_export_copy(closed, &owned) == XR_XIR_BAD_STRUCTURE && !owned);
@@ -449,7 +449,7 @@ static void module_callback_producer_failures(const XrXirArtifact *source) {
             CHECK(status==XR_XIR_OK && pending->checked_roots->callback_loans_scheduled);
             size_t completed=0;
             for(uint32_t p=0;p<pending->checked_roots->callback_loans;++p)
-                completed+=!pending->checked_roots->callback_loan[p].source;
+                completed += pending->checked_roots->callback_loan[p].relation.loan_kind != XIR_MODULE_EFFECT_UNKNOWN;
             CHECK(completed>=2);sites=attempts;CHECK(sites);
         } else {
             if(status!=XR_XIR_OUT_OF_MEMORY || !injected)
@@ -464,6 +464,54 @@ static void module_callback_producer_failures(const XrXirArtifact *source) {
     }
     printf("callback loan closure: %zu real allocation failures refund unpublished derived pairs\n",sites);
 }
+/* The access checker uses point queries, the export walks the per-function
+ * lists. Both must describe exactly the same closed pairs, including relays. */
+static void module_callback_loan_queries(const XrXirArtifact *source, XirModuleEffectExportView view) {
+    const XrXirEffects *effects = source->checked_effects;
+    const EffectCheckedRoots *roots = effects->checked_roots;
+    EffectMark before = effect_mark();
+    CHECK(roots->callback_loans && roots->callback_loan_index_capacity);
+    CHECK(view.function_count == source->module.function_count);
+    for (uint32_t f = 0; f < view.function_count; ++f) {
+        XirModuleEffectSpan span = view.functions[f].callback_loans;
+        uint32_t n = view.functions[f].parameter_count;
+        for (uint32_t cb = 0; cb < n; ++cb) {
+            for (uint32_t loan = 0; loan < n; ++loan) {
+                bool expected = false, paired = false;
+                for (size_t i = 0; i < span.count; ++i) {
+                    XirModuleCallbackLoan row = view.callback_loans[span.first+i];
+                    expected |= row.callback_parameter == cb && row.loan_kind == XIR_MODULE_EFFECT_PARAMETER &&
+                        row.loan_parameter == loan;
+                }
+                CHECK(xir_effects_callback_loan_contract(&source->context, &source->module, effects, f, cb,
+                    XIR_MODULE_EFFECT_PARAMETER, loan, &paired) == XR_XIR_OK && paired == expected);
+                CHECK(xir_effects_callback_loan_contract(&source->context, &source->module, effects, f, cb,
+                    XIR_MODULE_EFFECT_CAPTURE, loan, &paired) == XR_XIR_OK && !paired);
+            }
+        }
+    }
+    /* A damaged bucket must never grant access. Restore the entry and query
+     * the same contract again without rebuilding the owner. */
+    uint32_t checked = 0;
+    for (uint32_t i = 0; i < roots->callback_loan_index_capacity; ++i) {
+        uint32_t link = roots->callback_loan_index[i];
+        if (!link) continue;
+        CHECK(link <= roots->callback_loans);
+        EffectCheckCallbackLoan pair = roots->callback_loan[link-1];
+        if (pair.relation.loan_kind == XIR_MODULE_EFFECT_UNKNOWN) continue;
+        XirModuleCallbackLoan r = pair.relation;
+        bool paired = true;
+        roots->callback_loan_index[i] = roots->callback_loans + 1;
+        CHECK(xir_effects_callback_loan_contract(&source->context, &source->module, effects, pair.function,
+            r.callback_parameter, r.loan_kind, r.loan_parameter, &paired) == XR_XIR_BAD_STRUCTURE && !paired);
+        roots->callback_loan_index[i] = link;
+        CHECK(xir_effects_callback_loan_contract(&source->context, &source->module, effects, pair.function,
+            r.callback_parameter, r.loan_kind, r.loan_parameter, &paired) == XR_XIR_OK && paired);
+        ++checked;
+    }
+    CHECK(checked == view.callback_loan_count && checked >= 2);
+    effect_mark_check(before);
+}
 static void module_export_callback_loans(void) {
     EffectMark baseline=effect_mark();
     XrXirArtifact *source=root_source("slice_callback_loans.xr",XR_XIR_OK),*closed=NULL;
@@ -473,6 +521,7 @@ static void module_export_callback_loans(void) {
     CHECK(xir_effects_module_export_view(owned,&view)==XR_XIR_OK);
     compare_interface_effects(source, view);
     module_export_callback_pair(view,invoke,1,0);module_export_callback_pair(view,relay,0,1);
+    module_callback_loan_queries(source, view);
     xir_effects_module_export_free(owned);owned=NULL;
     module_callback_producer_failures(source);
     CHECK(xr_xir_compile_specialize(source,&closed,NULL,NULL)==XR_XIR_OK && closed);

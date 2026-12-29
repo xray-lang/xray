@@ -1,0 +1,4 @@
+fn make() -> fn() -> i64 { return () => 42 }
+fn apply(cb: fn() -> i64 = make()) -> i64 { return cb() }
+fn worker() -> i64 { return apply() }
+const task = go worker()

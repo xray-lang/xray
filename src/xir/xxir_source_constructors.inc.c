@@ -306,7 +306,7 @@ static bool source_constructor_invoke(SourceContext *ctx, SourceNode *node,
     if(!source_constructor_application(ctx,node,nominal.nominal.declaration,substitution,&type))return false;
     for (uint32_t p = 0; p < function.parameter_count; ++p)
         if (source_call_default_needed(&plan,p,(uint32_t)syntax.arg_count) &&
-            !source_argument_default(ctx, node, index, p, &substitution, &arguments[p])) return false;
+            !source_argument_default(ctx, node, index, p, &substitution, plan.fixed_arguments, &arguments[p])) return false;
     if(inferred && !source_call_conversions(ctx,node,&(SourceCallConversions){SOURCE_CALL_FUNCTION,
         substitution,function.parameters,NULL,arguments,function.parameter_count,0,false}))return false;
     return source_constructor_emit(ctx,node,&(SourceConstructorEmission){type,index,(uint32_t)syntax.arg_count,arguments,plan.signature},value);

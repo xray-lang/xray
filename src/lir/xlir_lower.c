@@ -6248,7 +6248,7 @@ static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, boo
         XrXirFunctionEffects control;
         if (!session || role != XR_XIR_TEST_ROLE_TEST ||
             !d->functions[function].test_timeout_milliseconds ||
-            xr_xir_compile_specialization_control(c->request->closed, function, &control) != XR_XIR_OK ||
+            xr_xir_compile_specialization_control(c->request->closed, function, &control, NULL) != XR_XIR_OK ||
             (control.suspend != XR_XIR_EFFECT_NONE &&
                 (control.suspend != XR_XIR_EFFECT_MAY || !lower_test_timer(c, test))) ||
             !xir_test_failure_type(c->source->types, test->error_type))

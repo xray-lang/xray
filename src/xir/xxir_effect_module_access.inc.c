@@ -521,7 +521,7 @@ static bool effect_module_evaluate(EffectCheckBuild *build, uint32_t id, bool in
     if (id == function.root) {
         for (uint32_t p = 0; p < function.pending_count; ++p) {
             EffectCheckPending pending = roots->pending[function.pending_first + p];
-            if (pending.linked || pending.root_linked) continue;
+            if (effect_check_pending_bound(&pending)) continue;
             if (pending.kind != EFFECT_CHECK_HIGHER_ORDER && pending.kind != EFFECT_CHECK_REQUIREMENT) continue;
             if (pending.kind == EFFECT_CHECK_REQUIREMENT &&
                 !effect_module_requirement_unknown(effect_check_types_read(build), pending)) continue;

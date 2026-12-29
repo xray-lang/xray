@@ -8,13 +8,12 @@
  *
  * KEY CONCEPT:
  *   The shared numeric owner produces every control fact and cause.
- *   Each row owns the facts and their first cause together. Neither can
- *   outlive the other or refer back to the instruction storage.
+ *   Control rows own suspension causes. Execution permissions and their
+ *   causes stay on the corresponding closed equation nodes.
  */
 typedef struct EffectControlRow {
     XrXirFunctionEffects facts;
     XrXirEffectWitness witness;
-    XrXirRootEffectWitness root_witnesses[XR_XIR_ROOT_CHAIN_PINNED + 1];
 } EffectControlRow;
 
 typedef struct EffectControlSummary {

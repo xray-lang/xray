@@ -7,12 +7,13 @@
  * xhir_captures.c - What the functions of a script use of its bindings
  *
  * KEY CONCEPT:
- *   Each function has a row, and so has each type. A use in a row names a
+ *   Each function body, parameter default and type has a row. A use names a
  *   binding or another row. A row holds the bindings of every row that it
  *   names, so rows that name each other end up with the same ones.
  */
 #include "xhir_captures.h"
 #include "../base/xchecks.h"
+#include "../base/xplatform.h"
 #include <string.h>
 
 enum { CAPTURE_WORD_BITS = 32, CAPTURE_POLL_NODES = 4096 };
@@ -36,6 +37,8 @@ typedef struct CaptureBinding {
     XrHirDefId definition;
     uint32_t statement;      /* which statement of the script gives it its value */
     bool computed;           /* an expression that the compiler runs uses it */
+    bool captured;           /* a row names it directly */
+    bool excluded;           /* a constant replaced by its value */
 } CaptureBinding;
 
 struct XrHirCaptures {
@@ -105,27 +108,32 @@ static void find_ends(XrHirCaptures *c) {
     }
 }
 
-static bool is_row(const XrHirNode *node) {
-    return (node->kind == XR_HIR_NODE_FUNCTION || node->kind == XR_HIR_NODE_TYPE) && !(node->flags & XR_HIR_FLAG_GONE);
+static bool is_row(const XrHirCaptures *c, const XrHirNode *node) {
+    return !(node->flags & XR_HIR_FLAG_GONE) && (node->kind == XR_HIR_NODE_FUNCTION || node->kind == XR_HIR_NODE_TYPE ||
+        (node->kind == XR_HIR_NODE_PARAMETER && node->count && c->view->links[node->first]));
 }
 
 static void find_rows(XrHirCaptures *c) {
     uint32_t count = 0;
     for (XrHirId node = c->first; node < c->end; ++node)
-        count += is_row(node_of(c, node));
+        count += is_row(c, node_of(c, node));
     c->rows = captures_table(c, count, sizeof(*c->rows));
     uint32_t around = 0;
     for (XrHirId node = c->first; node < c->end && captures_poll(c, node); ++node) {
         while (around && c->rows[around - 1].end <= node)
             around = c->rows[around - 1].parent;
-        if (!is_row(node_of(c, node)))
+        const XrHirNode *row = node_of(c, node);
+        if (!is_row(c, row))
             continue;
-        c->rows[c->row_count++] = (CaptureRow){.node = node, .end = c->ends[node - c->first], .parent = around};
+        /* Destructuring the parameter belongs to the body, even when the
+         * caller supplies the value. */
+        XrHirId last = row->kind == XR_HIR_NODE_PARAMETER ? written_child(c, c->view->links[row->first]) : node;
+        c->rows[c->row_count++] = (CaptureRow){.node = node, .end = c->ends[last - c->first], .parent = around};
         around = c->row_count;
     }
 }
 
-/* One-based row of a FUNCTION or TYPE node, or zero. */
+/* One-based row of a body, type or default, or zero. */
 static uint32_t row_of(const XrHirCaptures *c, XrHirId node) {
     uint32_t low = 0, high = c->row_count;
     while (low < high) {
@@ -175,7 +183,8 @@ static void find_bindings(XrHirCaptures *c) {
                 row->node < c->first || row->node >= c->end)
                 continue;
             if (pass)
-                c->bindings[c->binding_count++] = (CaptureBinding){d + 1, statement_of(c, row->node), false};
+                c->bindings[c->binding_count++] = (CaptureBinding){.definition = d + 1,
+                    .statement = statement_of(c, row->node)};
             else
                 ++count;
         }
@@ -187,7 +196,7 @@ static void find_bindings(XrHirCaptures *c) {
 }
 
 /* What a reference names, when that is a binding of the script or a row. */
-static bool use_at(const XrHirCaptures *c, XrHirId node, CaptureUse *use) {
+static bool reference_at(const XrHirCaptures *c, XrHirId node, CaptureUse *use) {
     const XrHirNode *row = node_of(c, node);
     if (row->kind != XR_HIR_NODE_REFERENCE || !row->data || (row->flags & XR_HIR_FLAG_GONE))
         return false;
@@ -200,6 +209,36 @@ static bool use_at(const XrHirCaptures *c, XrHirId node, CaptureUse *use) {
     return use->target != 0;
 }
 
+/* A reference takes the body. A direct call additionally takes each omitted
+ * default. Without a proven argument binding none can be ruled out. */
+static bool next_use(const XrHirCaptures *c, XrHirId node, XrHirCallCursor *cursor, CaptureUse *use) {
+    const XrHirNode *row = node_of(c, node);
+    if (row->kind != XR_HIR_NODE_CALL)
+        return cursor->parameter++ == 0 && reference_at(c, node, use);
+    if (!row->data || !row->count || (row->flags & XR_HIR_FLAG_GONE))
+        return false;
+    const XrHirCall *call = &c->view->calls[row->data - 1];
+    if (call->form != XR_HIR_CALL_DIRECT || !call->target)
+        return false;
+    const XrHirDefinition *target = def_of(c, call->target);
+    if (target->module != c->module || target->kind != XR_HIR_DEF_FUNCTION || !target->node)
+        return false;
+    const XrHirNode *function = node_of(c, target->node);
+    uint32_t p;
+    while (function->count > 2 &&
+            (p = xr_hir_call_next_missing(call, c->view->arguments, function->count - 2, cursor)) != 0) {
+        XrHirId parameter = c->view->links[function->first + 1 + p];
+        if (!parameter || !is_row(c, node_of(c, parameter)))
+            continue;
+        uint32_t named = row_of(c, parameter);
+        if (named) {
+            *use = (CaptureUse){.node = written_child(c, c->view->links[row->first]), .target = named};
+            return true;
+        }
+    }
+    return false;
+}
+
 /* What the compiler runs reaches the constants of the script by their names. */
 static void find_computed(XrHirCaptures *c) {
     XrHirId end = 0;
@@ -207,37 +246,42 @@ static void find_computed(XrHirCaptures *c) {
         CaptureUse use;
         if (node_of(c, node)->kind == XR_HIR_NODE_COMPTIME && c->ends[node - c->first] > end)
             end = c->ends[node - c->first];
-        if (node < end && use_at(c, node, &use) && use.binding)
+        if (node < end && reference_at(c, node, &use) && use.binding)
             c->bindings[use.target - 1].computed = true;
     }
 }
 
 static void find_uses(XrHirCaptures *c) {
     for (int pass = 0; pass < 2 && captures_healthy(c); ++pass) {
-        uint32_t around = 0, next = 0, count = 0;
+        uint32_t around = 0, next = 0;
+        uint64_t count = 0; /* a single call may have many defaults */
         for (XrHirId node = c->first; node < c->end && captures_poll(c, node); ++node) {
             while (around && c->rows[around - 1].end <= node)
                 around = c->rows[around - 1].parent;
-            CaptureUse use = {0};
             if (next < c->row_count && c->rows[next].node == node) {
-                /* What stands in a row is used by the row around it. */
-                use = (CaptureUse){.node = node, .target = ++next};
-                use.row = around;
-                around = next;
-                if (!use.row)
-                    continue;
-            } else if (around && use_at(c, node, &use)) {
-                use.row = around;
-            } else {
+                uint32_t parent = around;
+                around = ++next;
+                if (parent && node_of(c, node)->kind != XR_HIR_NODE_PARAMETER) {
+                    if (pass)
+                        c->uses[count] = (CaptureUse){.node = node, .row = parent, .target = around};
+                    ++count;
+                }
                 continue;
             }
-            if (pass)
-                c->uses[count] = use;
-            ++count;
+            CaptureUse use;
+            XrHirCallCursor cursor = {0};
+            while (around && next_use(c, node, &cursor, &use)) {
+                use.row = around;
+                if (pass)
+                    c->uses[count] = use;
+                ++count;
+            }
         }
+        if (count > UINT32_MAX && captures_healthy(c))
+            c->status = XR_COMPILE_RESOURCE_OVERFLOW;
         if (!pass)
-            c->uses = captures_table(c, count, sizeof(*c->uses));
-        c->use_count = count;
+            c->uses = captures_table(c, (uint32_t)count, sizeof(*c->uses));
+        c->use_count = (uint32_t)count;
     }
 }
 
@@ -251,7 +295,11 @@ static void sort_uses(XrHirCaptures *c) {
     }
     for (uint32_t u = 0; u < c->use_count; ++u) {
         ++c->rows[c->uses[u].row - 1].use_count;
-        if (!c->uses[u].binding)
+        /* Propagation can add a binding to other rows only after some
+         * row has named it. Record that first use for script storage. */
+        if (c->uses[u].binding)
+            c->bindings[c->uses[u].target - 1].captured = true;
+        else
             ++c->rows[c->uses[u].target - 1].user_count;
     }
     uint32_t use = 0, user = 0;
@@ -279,7 +327,8 @@ static uint32_t *set_of(const XrHirCaptures *c, uint32_t row) {
 }
 
 static bool set_has(const XrHirCaptures *c, uint32_t row, uint32_t binding) {
-    return set_of(c, row)[(binding - 1) / CAPTURE_WORD_BITS] >> ((binding - 1) % CAPTURE_WORD_BITS) & 1u;
+    const uint32_t word = set_of(c, row)[(binding - 1) / CAPTURE_WORD_BITS];
+    return ((word >> ((binding - 1) % CAPTURE_WORD_BITS)) & 1u) && !c->bindings[binding - 1].excluded;
 }
 
 /* A row is read again whenever a row that it names has gained a binding. */
@@ -325,7 +374,7 @@ static void close_sets(XrHirCaptures *c) {
     xr_compile_resources_free(queue);
 }
 
-static void add_fault(XrHirCaptures *c, XrHirCaptureRule rule, XrHirId node, uint32_t binding) {
+static void add_fault(XrHirCaptures *c, XrHirCaptureRule rule, const CaptureUse *use, uint32_t binding) {
     if (!captures_healthy(c))
         return;
     if (c->found.count == c->fault_capacity) {
@@ -337,18 +386,23 @@ static void add_fault(XrHirCaptures *c, XrHirCaptureRule rule, XrHirId node, uin
         c->found.rows = c->faults = grown;
         c->fault_capacity = capacity;
     }
-    c->faults[c->found.count++] = (XrHirCaptureFault){rule, node, c->bindings[binding - 1].definition};
+    XrHirId origin = use->binding ? 0 : c->rows[use->target - 1].node;
+    c->faults[c->found.count++] = (XrHirCaptureFault){rule, use->node, c->bindings[binding - 1].definition, origin};
 }
 
 /* The first binding of a set from an ordinal on, or zero. */
 static uint32_t next_in_set(const XrHirCaptures *c, uint32_t row, uint32_t binding) {
-    for (; binding <= c->binding_count; ++binding) {
-        if (!set_of(c, row)[(binding - 1) / CAPTURE_WORD_BITS]) {
-            binding = ((binding - 1) / CAPTURE_WORD_BITS + 1) * CAPTURE_WORD_BITS;
-            continue;
+    if (!binding || binding > c->binding_count)
+        return 0;
+    const uint32_t *set = set_of(c, row);
+    uint32_t mask = UINT32_MAX << ((binding - 1) % CAPTURE_WORD_BITS);
+    for (uint32_t w = (binding - 1) / CAPTURE_WORD_BITS; w < c->words; ++w) {
+        for (uint32_t bits = set[w] & mask; bits; bits &= bits - 1) {
+            uint32_t index = w * CAPTURE_WORD_BITS + (uint32_t)__builtin_ctz(bits);
+            if (!c->bindings[index].excluded)
+                return index + 1;
         }
-        if (set_has(c, row, binding))
-            return binding;
+        mask = UINT32_MAX;
     }
     return 0;
 }
@@ -382,33 +436,39 @@ static void check_statement(XrHirCaptures *c, XrHirId statement, uint32_t ordina
         if (row && node >= closure_end)
             closure_end = c->rows[row - 1].end;
         CaptureUse use;
-        if (!use_at(c, node, &use))
-            continue;
-        uint32_t binding = use.binding ? use.target : next_in_set(c, use.target, 1);
-        while (binding && (c->bindings[binding - 1].statement < ordinal ||
-                names_itself(c, statement, binding, node < closure_end)))
-            binding = use.binding ? 0 : next_in_set(c, use.target, binding + 1);
-        if (binding)
-            add_fault(c, XR_HIR_CAPTURE_EARLY, node, binding);
+        XrHirCallCursor cursor = {0};
+        while (next_use(c, node, &cursor, &use)) {
+            uint32_t binding = use.binding ? use.target : next_in_set(c, use.target, 1);
+            while (binding && (c->bindings[binding - 1].statement < ordinal ||
+                    names_itself(c, statement, binding, node < closure_end)))
+                binding = use.binding ? 0 : next_in_set(c, use.target, binding + 1);
+            if (binding) {
+                add_fault(c, XR_HIR_CAPTURE_EARLY, &use, binding);
+                /* A call and its callee name the same use. */
+                if (use.node > node && node_of(c, use.node)->kind == XR_HIR_NODE_REFERENCE)
+                    node = use.node;
+                break;
+            }
+        }
     }
 }
 
 XR_FUNC XrCompileResourceStatus xr_hir_captures_order(XrHirCaptures *c, XrHirCaptureFaults *output) {
     const XrHirNode *root = c->binding_count ? node_of(c, c->first) : NULL;
     c->found.count = 0;
-    for (uint32_t s = 0; root && s < root->count && captures_healthy(c); ++s) {
+    for (uint32_t s = 0; captures_poll(c, s) && root && s < root->count; ++s) {
         XrHirId statement = c->view->links[root->first + s];
         if (statement && !(node_of(c, statement)->flags & XR_HIR_FLAG_GONE))
             check_statement(c, statement, s + 1);
     }
-    *output = c->found;
+    *output = captures_healthy(c) ? c->found : (XrHirCaptureFaults){0};
     return c->status;
 }
 
 /* The first binding that a use reaches and that its row has not been told of. */
 static uint32_t untold(const XrHirCaptures *c, uint32_t row, const CaptureUse *use, const uint32_t *told) {
     if (use->binding)
-        return set_has(c, row, use->target) && told[use->target - 1] != row ? use->target : 0;
+        return !c->bindings[use->target - 1].excluded && told[use->target - 1] != row ? use->target : 0;
     uint32_t binding = next_in_set(c, use->target, 1);
     while (binding && told[binding - 1] == row)
         binding = next_in_set(c, use->target, binding + 1);
@@ -416,38 +476,43 @@ static uint32_t untold(const XrHirCaptures *c, uint32_t row, const CaptureUse *u
 }
 
 XR_FUNC XrCompileResourceStatus xr_hir_captures_boundaries(XrHirCaptures *c, XrHirCaptureFaults *output) {
-    uint32_t *told = captures_table(c, c->binding_count, sizeof(*told));
+    uint32_t *told = captures_poll(c, 0) ? captures_table(c, c->binding_count, sizeof(*told)) : NULL;
     c->found.count = 0;
-    for (uint32_t r = 0; c->binding_count && r < c->row_count && captures_healthy(c); ++r) {
+    for (uint32_t r = 0; c->binding_count && r < c->row_count && captures_poll(c, r + 1); ++r) {
         const XrHirNode *node = node_of(c, c->rows[r].node);
         const bool type = node->kind == XR_HIR_NODE_TYPE;
         if (!type && !(node->data && !c->rows[r].parent && (def_of(c, node->data)->flags & XR_HIR_DEF_EXPORTED)))
             continue;
-        for (XrHirId at = c->rows[r].node; at < c->rows[r].end; ++at) {
+        if (!type && !xr_hir_captures_next(c, c->rows[r].node, 0, XR_HIR_CAPTURE_DECLARATION))
+            continue;
+        for (XrHirId at = c->rows[r].node; at < c->rows[r].end && captures_poll(c, at); ++at) {
             CaptureUse use;
             /* What lost a statement to a mistake has been told already. */
             if (node_of(c, at)->kind == XR_HIR_NODE_FUNCTION && node_of(c, at)->flags & XR_HIR_FLAG_PARTIAL) {
                 at = c->ends[at - c->first] - 1;
                 continue;
             }
-            uint32_t binding = use_at(c, at, &use) ? untold(c, r + 1, &use, told) : 0;
-            if (!binding)
-                continue;
-            told[binding - 1] = r + 1;
-            add_fault(c, type ? XR_HIR_CAPTURE_TYPE : XR_HIR_CAPTURE_EXPORTED, at, binding);
+            XrHirCallCursor cursor = {0};
+            while (captures_healthy(c) && next_use(c, at, &cursor, &use)) {
+                uint32_t binding = untold(c, r + 1, &use, told);
+                if (!binding)
+                    continue;
+                told[binding - 1] = r + 1;
+                add_fault(c, type ? XR_HIR_CAPTURE_TYPE : XR_HIR_CAPTURE_EXPORTED, &use, binding);
+            }
         }
     }
     xr_compile_resources_free(told);
-    *output = c->found;
+    *output = captures_healthy(c) ? c->found : (XrHirCaptureFaults){0};
     return c->status;
 }
 
 XR_FUNC bool xr_hir_captures_held(const XrHirCaptures *c, XrHirDefId definition) {
     const uint32_t binding = c->binding_count ? ordinal_of(c, definition) : 0;
-    bool held = binding && c->bindings[binding - 1].computed;
-    for (uint32_t row = 1; binding && !held && row <= c->row_count; ++row)
-        held = set_has(c, row, binding);
-    return held;
+    if (!binding)
+        return false;
+    const CaptureBinding *item = &c->bindings[binding - 1];
+    return item->computed || (item->captured && !item->excluded);
 }
 
 XR_FUNC bool xr_hir_captures_from_type(const XrHirCaptures *c, XrHirId node, XrHirDefId definition) {
@@ -461,8 +526,10 @@ XR_FUNC bool xr_hir_captures_from_type(const XrHirCaptures *c, XrHirId node, XrH
 
 XR_FUNC void xr_hir_captures_exclude(XrHirCaptures *c, XrHirDefId definition) {
     const uint32_t binding = c->binding_count ? ordinal_of(c, definition) : 0;
-    for (uint32_t row = 1; binding && row <= c->row_count; ++row)
-        set_of(c, row)[(binding - 1) / CAPTURE_WORD_BITS] &= ~(UINT32_C(1) << ((binding - 1) % CAPTURE_WORD_BITS));
+    /* All rows share the same constant. Leave the closed sets intact and
+     * filter the binding at lookup, including on diagnostic paths. */
+    if (binding)
+        c->bindings[binding - 1].excluded = true;
 }
 
 XR_FUNC void xr_hir_captures_free(XrHirCaptures *c) {
@@ -507,43 +574,66 @@ XR_FUNC XrCompileResourceStatus xr_hir_captures_build(const XrHirTreeView *view,
     return status;
 }
 
-XR_FUNC XrHirDefId xr_hir_captures_next(const XrHirCaptures *c, XrHirId function, XrHirDefId after) {
+XR_FUNC XrHirDefId xr_hir_captures_next(const XrHirCaptures *c, XrHirId function, XrHirDefId after, XrHirCaptureScope scope) {
     uint32_t row = c->binding_count ? row_of(c, function) : 0;
     if (!row)
         return 0;
-    uint32_t binding = after ? ordinal_of(c, after) : 0;
-    binding = next_in_set(c, row, binding + 1);
+    const uint32_t from = after ? ordinal_of(c, after) + 1 : 1;
+    uint32_t binding = next_in_set(c, row, from);
+    if (scope == XR_HIR_CAPTURE_DECLARATION) {
+        const XrHirNode *owner = node_of(c, function);
+        for (uint32_t i = 2; i < owner->count && binding != from; ++i) {
+            uint32_t parameter = row_of(c, c->view->links[owner->first + i]);
+            uint32_t other = parameter ? next_in_set(c, parameter, from) : 0;
+            if (other && (!binding || other < binding))
+                binding = other;
+        }
+    }
     return binding ? c->bindings[binding - 1].definition : 0;
 }
 
 /* The distance of a row to a binding is not kept, because only a diagnostic
  * asks for it. Rows are met in the order of their distance. */
-XR_FUNC XrHirId xr_hir_captures_step(const XrHirCaptures *c, XrHirId function, XrHirDefId definition) {
+XR_FUNC XrCompileResourceStatus xr_hir_captures_step(const XrHirCaptures *c, XrHirId function,
+    XrHirDefId definition, XrHirId *out) {
+    *out = 0;
     uint32_t start = row_of(c, function), binding = c->binding_count ? ordinal_of(c, definition) : 0;
     if (!start || !binding || !set_has(c, start, binding))
-        return 0;
-    uint32_t *queue = NULL, *steps = NULL, head = 0, tail = 0;
-    XrHirId found = 0;
-    if (xr_compile_resources_calloc(c->resources, c->row_count, sizeof(*queue), (void **)&queue) == XR_COMPILE_RESOURCE_OK &&
-        xr_compile_resources_calloc(c->resources, c->row_count, sizeof(*steps), (void **)&steps) == XR_COMPILE_RESOURCE_OK)
-        queue[tail++] = start;
-    /* `steps` holds for a row the use in the first row that led to it. */
-    while (!found && head < tail) {
-        const CaptureRow *row = &c->rows[queue[head] - 1];
-        uint32_t step = steps[queue[head++] - 1];
-        for (uint32_t u = 0; !found && u < row->use_count; ++u) {
+        return XR_COMPILE_RESOURCE_OK;
+    /* The queue is indexed by visit order, the first use by row number.
+     * Each row enters the queue at most once. */
+    typedef struct CaptureVisit { uint32_t queued, first_use; } CaptureVisit;
+    CaptureVisit *visits = NULL;
+    XrCompileResourceStatus status = xr_compile_resources_calloc(c->resources, c->row_count,
+        sizeof(*visits), (void **)&visits);
+    if (status != XR_COMPILE_RESOURCE_OK)
+        return status;
+    uint32_t head = 0, tail = 0, examined = 0;
+    visits[tail++].queued = start;
+    while (!*out && head < tail && status == XR_COMPILE_RESOURCE_OK) {
+        uint32_t index = visits[head++].queued - 1;
+        const CaptureRow *row = &c->rows[index];
+        uint32_t step = visits[index].first_use;
+        for (uint32_t u = 0; !*out && u < row->use_count; ++u) {
+            if (c->control && examined++ % CAPTURE_POLL_NODES == 0) {
+                status = xr_compile_request_control_poll(c->control);
+                if (status != XR_COMPILE_RESOURCE_OK)
+                    break;
+            }
             const CaptureUse *use = &c->uses[row->first_use + u];
             uint32_t led = step ? step : row->first_use + u + 1;
             if (use->binding) {
-                if (use->target == binding)
-                    found = c->uses[led - 1].node;
-            } else if (use->target != start && !steps[use->target - 1] && set_has(c, use->target, binding)) {
-                steps[use->target - 1] = led;
-                queue[tail++] = use->target;
+                if (use->target == binding) {
+                    const CaptureUse *first = &c->uses[led - 1];
+                    XrHirId reached = first->binding ? 0 : c->rows[first->target - 1].node;
+                    *out = reached && node_of(c, reached)->kind == XR_HIR_NODE_PARAMETER ? reached : first->node;
+                }
+            } else if (use->target != start && !visits[use->target - 1].first_use && set_has(c, use->target, binding)) {
+                visits[use->target - 1].first_use = led;
+                visits[tail++].queued = use->target;
             }
         }
     }
-    xr_compile_resources_free(queue);
-    xr_compile_resources_free(steps);
-    return found;
+    xr_compile_resources_free(visits);
+    return status;
 }

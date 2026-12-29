@@ -55,7 +55,7 @@ static bool source_indirect_call(SourceContext *ctx,SourceNode *node,SourceValue
     if (!source_call_plan_arguments(ctx,node,&plan,&syntax,NULL)) return false;
     if(plan.declaration.declaration_binding.owner)for(uint32_t p=0;p<count-(plan.rest_count?1u:0u);++p) {
         if(source_call_default_needed(&plan,p,supplied)&&!source_argument_default(ctx,node,declaration_target,
-            p+declaration_captures,&plan.substitution,&arguments[p]))return false;
+            p+declaration_captures,&plan.substitution,plan.fixed_arguments,&arguments[p]))return false;
     }
     if(plan.rest_count&&!source_call_rest_pack(ctx,node,&plan,&syntax,arguments))return false;
     for(uint32_t p=0;p<count;++p) {

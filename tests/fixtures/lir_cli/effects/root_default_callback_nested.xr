@@ -1,0 +1,23 @@
+enum Fault { Bad }
+fn answer() -> i64 { return 42 }
+fn pick(cb: fn() -> i64 = (() => {
+    var current = () => 0
+    current = answer
+    return current
+})()) -> i64 { return cb() }
+fn deep(cb: fn() -> i64 = (() => (() => {
+    const x = 40
+    return () => x + 2
+})())()) -> i64 { return cb() }
+fn fail(cb: fn() -> i64 = (fn() throws(Fault) {
+    if (true) { throw Fault.Bad }
+    return answer
+})()) -> i64 { return cb() }
+fn worker() -> i64 {
+    const a = pick()
+    const b = deep()
+    try { return fail() }
+    catch(e) { return a + b }
+}
+const task = go worker()
+print(await task)

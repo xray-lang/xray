@@ -1,0 +1,6 @@
+fn identity<T: Copyable>(v: T) -> T { return copy v }
+fn answer() -> i64 { return 42 }
+fn apply(cb: fn() -> i64 = identity<fn() -> i64>(answer)) -> i64 { return cb() }
+fn worker() -> i64 { return apply() }
+const task = go worker()
+print(await task)

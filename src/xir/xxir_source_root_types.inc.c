@@ -251,6 +251,15 @@ static bool source_root_cell_identities(SourceContext *ctx, const XrXirEffects *
         XrXirType common;
         if (fixed_left || fixed_right) {
             common = fixed_left ? a : b;
+            /* A captured Cell is another handle to the same binding. Once
+             * the binding is frozen its writes must stop growing that type. */
+            if (fixed_left != fixed_right) {
+                uint32_t owner = fixed_left ? edge.target_function : edge.source_function;
+                uint32_t value = fixed_left ? edge.target : edge.source;
+                if (value < ctx->bodies[owner].root_capture_count &&
+                    xr_xir_contents(&ctx->types,ctx->bodies[owner].root_capture_types[value]) == common &&
+                    !source_root_freeze_value(ctx,owner,value,changed)) return false;
+            }
             status = xr_xir_compile_callable_weakening(&ctx->compile,&ctx->types,fixed_left ? b : a,common);
             if (status != XR_XIR_OK && (status != XR_XIR_BAD_TYPE || !source_root_type_nested(ctx,common)))
                 return source_root_fail(ctx,fixed_left ? edge.source_function : edge.target_function, fixed_left ? edge.source : edge.target,

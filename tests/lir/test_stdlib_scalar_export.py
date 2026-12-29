@@ -143,6 +143,33 @@ def authority_cases(args, root):
             b"scalar export requires a runtime-free call closure" in failure.stderr)
     assert rejected.read_bytes() == sentinel
 
+    # Check the selected body after specialization. Thread restrictions can
+    # disqualify a nonthrowing export even if the called body is pure.
+    def check_effects(prefix, body, allowed):
+        math_source.write_text(
+            prefix + "\nexport fn lerp(a: f64, b: f64, t: f64) -> f64 {\n" + body + "\n}\n",
+            encoding="utf-8",
+        )
+        if allowed:
+            output = root / "specialized.c"
+            output.unlink(missing_ok=True)
+            run([args.producer, alternate, output], cwd=root)
+            assert exports[0][2] in output.read_bytes()
+        else:
+            failure = run([args.producer, alternate, rejected], cwd=root, expected_exit=1)
+            assert b"math.lerp: cannot validate closed scalar effects" in failure.stderr
+            assert rejected.read_bytes() == sentinel
+
+    check_effects("var stored: f64 = 7.0", "return stored", False)
+    for domain in ("main", "pinned"):
+        check_effects("fn f() -> f64 { return 42.0 }",
+                      f"const g: {domain} fn() -> f64 = f\nreturn g()", False)
+    check_effects("fn id<T>(x: move T) -> T { return x }", "return id(2.0)", True)
+    check_effects("fn id<T>(x: move T) -> T { Task.checkpoint()\nreturn x }", "return id(2.0)", False)
+    fallback = "fn f() -> f64 { Task.checkpoint()\nreturn 42.0 }\nfn g(x: f64 = f()) -> f64 { return x }"
+    check_effects(fallback, "return g()", False)
+    check_effects(fallback, "return g(b)", True)
+
     failure = run([args.producer, args.stdlib, rejected, "sqrt"], cwd=root, expected_exit=2)
     assert b"unknown export selection" in failure.stderr
     assert rejected.read_bytes() == sentinel

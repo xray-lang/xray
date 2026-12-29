@@ -277,9 +277,11 @@ static void module_borrow_recursive_writes(void) {
     CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&fixture.module, NULL, NULL},
         NULL, NULL, &roots, true, NULL) == XR_XIR_OK);
     EffectCheckBuild build = {.memory=&effect_context, .module=&fixture.module, .roots=roots};
-    for (uint32_t pass = 0; pass < 2; ++pass) {
+    for (uint32_t pass = 0; pass < 3; ++pass) {
+        if (pass == 2) effect_refinement_reset(roots);
         if (pass) CHECK(effect_check_close(&build) == XR_XIR_OK);
         for (uint32_t f = 1; f <= 2; ++f) for (uint32_t s = 0; s < 2; ++s) {
+            CHECK(roots->node[roots->function[f].root].access_denied == EFFECT_ACCESS_SLOT);
             XirModuleBorrowConflict conflict = {0};
             CHECK(effect_module_conflict_set(roots, roots->function[f].root, EFFECT_MODULE_WRITE, f,
                 (EffectModuleTarget){EFFECT_MODULE_SLOT, EFFECT_MODULE_WRITE, s}, &conflict));

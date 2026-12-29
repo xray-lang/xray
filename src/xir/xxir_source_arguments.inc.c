@@ -73,8 +73,18 @@ static bool source_argument_arity(SourceContext *ctx, SourceNode *node, uint32_t
     }
     return true;
 }
+/* As for an explicit argument, a nonescaping read can be bound at this
+ * call. The shared effect checker still determines its final role. */
+static bool source_default_callback(SourceContext *ctx, uint32_t owner, uint32_t parameter) {
+    const XrXirFunction *function = &ctx->functions[owner];
+    XrXirType type = function->parameters[parameter];
+    const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types,type);
+    return signature && (signature->flags & XR_XIR_CALLABLE_ROOT_MASK) == XR_XIR_CALLABLE_ROOT_UNRESOLVED &&
+        !(signature->flags & XR_XIR_CALLABLE_C_ABI) && !xr_xir_function_parameter_escaping(function,parameter) &&
+        xr_xir_declared_parameter_mode(&ctx->types,type,function->consume_parameters,function->consume_parameter_count,parameter) == XR_PARAM_READ;
+}
 static bool source_argument_default(SourceContext *ctx, SourceNode *node, uint32_t index, uint32_t parameter,
-    SourceSubstitution *substitution, SourceValue *value) {
+    const SourceSubstitution *substitution, bool fixed, SourceValue *value) {
     const XrXirDefaultBinding *binding = NULL;
     const uint32_t declarer = source_default_declarer(ctx, index);
     if (declarer != index && !source_nominal_declaration_imported(ctx, node, ctx->identities[declarer].nominal_owner - 1,
@@ -83,9 +93,14 @@ static bool source_argument_default(SourceContext *ctx, SourceNode *node, uint32
     if (!source_default_binding_get(ctx, node, declarer, parameter, &binding)) return false;
     if (!binding) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "parameter default binding is missing");
     XrXirInstruction op = {XR_XIR_CALL_DEFAULT, XR_XIR_UNIT, {0}, {declarer, parameter}, 0, {0}};
-    return ((ctx)->diagnostic.status == XR_XIR_OK) &&
-        source_substitute(ctx, substitution, ctx->functions[index].parameters[parameter], 0, &op.type) &&
-        source_type_arguments(ctx, node, substitution->types, substitution->count, &op) && source_recipe_record(ctx, op, value);
+    if (ctx->diagnostic.status != XR_XIR_OK ||
+        !source_substitute(ctx, substitution, ctx->functions[index].parameters[parameter], 0, &op.type) ||
+        !source_type_arguments(ctx, node, substitution->types, substitution->count, &op) ||
+        !source_recipe_record(ctx, op, value)) return false;
+    if (fixed || !source_default_callback(ctx,declarer,parameter)) return true;
+    XrXirTypedConversion conversion;
+    return source_conversion_plan_bound(ctx,node,value->type,(SourceExpectedType){true,op.type,false},true,&conversion) &&
+        source_conversion_emit(ctx,&conversion,value);
 }
 static bool source_owner_argument_functions(SourceContext *ctx,uint32_t f,SourceParameter **parameters,
     uint32_t count,uint32_t offset,uint32_t *next) {

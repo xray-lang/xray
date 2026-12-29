@@ -161,9 +161,8 @@ static XrXirStatus effect_module_export_loans(const EffectModuleProjection *proj
         link = from.next;
         if (from.function != declaration || relation.callback_parameter >= source->parameters)
             return XR_XIR_BAD_STRUCTURE;
-        if (from.source) {
-            if (relation.loan_kind != XIR_MODULE_EFFECT_UNKNOWN || relation.loan_parameter >= source->values)
-                return XR_XIR_BAD_STRUCTURE;
+        if (relation.loan_kind == XIR_MODULE_EFFECT_UNKNOWN) {
+            if (relation.loan_parameter >= source->values) return XR_XIR_BAD_STRUCTURE;
             continue;
         }
         if (relation.loan_parameter >= source->parameters ||
@@ -415,10 +414,7 @@ static bool effect_module_borrow_conflict(const EffectCheckedRoots *roots, const
         EffectCheckPending pending = roots->pending[row.pending_first + p];
         if (pending.instruction != instruction) continue;
         if (pending.kind == EFFECT_CHECK_HIGHER_ORDER) {
-            for (uint32_t e = roots->node[row.root].aliases; e != UINT32_MAX; e = roots->alias[e].next) {
-                EffectCheckAlias alias = roots->alias[e];
-                if (alias.instruction != instruction || alias.source != pending.receiver ||
-                    !(alias.module_transfer & EFFECT_MODULE_TRANSFER_EXECUTE)) continue;
+            if (roots->alias[pending.receiver_alias].module_transfer & EFFECT_MODULE_TRANSFER_EXECUTE) {
                 EffectCheckNode receiver = roots->node[pending.receiver];
                 if ((receiver.erased || receiver.callable_opaque) && effect_module_unknown(&receiver)) {
                     effect_module_conflict_target(target, conflict);

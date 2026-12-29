@@ -10,6 +10,7 @@
  *   Only owned Source value-flow identities select refinement. A fixed callable
  *   stays fixed, and no unclosed graph fact is published as permission.
  */
+static bool source_root_freeze_value(SourceContext *,uint32_t,uint32_t,bool *);
 #include "xxir_source_root_types.inc.c"
 /* Captured values belong to this exact closure construction. Ordinary explicit
  * parameters have no such edge and therefore keep their declared upper bound. */
@@ -98,7 +99,13 @@ static bool source_root_instruction(SourceContext *ctx, uint32_t f, uint32_t i,
     XrXirType type = op->type;
     switch (op->op) {
     case XR_XIR_COPY: case XR_XIR_FUNCTION_WEAKEN:
-        if (flow->kind == 2 && flow->peer != UINT32_MAX) return true;
+        if (flow->kind == 2 && flow->peer != UINT32_MAX) {
+            /* A default result is a private argument copy with the owner's
+             * exact bound, even when the input itself continues to refine. */
+            return !ctx->bodies[f].default_expression || flow->peer >= body->instruction_count ||
+                body->instructions[flow->peer].op != XR_XIR_RETURN ||
+                source_root_copy_bound(ctx,f,body->parameter_count + i,body->result,changed);
+        }
         type = source_root_operand(ctx,f,op->args[0]);
         if (flow->kind == 2 && op->op != XR_XIR_COPY) { op->op = XR_XIR_COPY; *changed = true; }
         break;

@@ -8,9 +8,9 @@
  *
  * KEY CONCEPT:
  *   A function of the entry file can use the bindings of the script, itself or
- *   through another function that it names. The names alone tell which. What a
- *   function captures decides where it can run, when it can first be called
- *   and which bindings have to outlive the statement that uses them.
+ *   through another function that it names. A call also takes the bindings of
+ *   just the defaults that it evaluates. Captures decide where a function can
+ *   run, when it can first be called and which bindings outlive a statement.
  */
 #ifndef XHIR_CAPTURES_H
 #define XHIR_CAPTURES_H
@@ -18,6 +18,11 @@
 #include "xhir_tree.h"
 
 typedef struct XrHirCaptures XrHirCaptures;
+
+typedef enum XrHirCaptureScope {
+    XR_HIR_CAPTURE_BODY,
+    XR_HIR_CAPTURE_DECLARATION
+} XrHirCaptureScope;
 
 typedef enum XrHirCaptureRule {
     XR_HIR_CAPTURE_EARLY,    /* a statement reaches a binding that has no value yet */
@@ -31,6 +36,7 @@ typedef struct XrHirCaptureFault {
     XrHirCaptureRule rule;
     XrHirId node;
     XrHirDefId binding;
+    XrHirId origin; /* the body or parameter default used here, zero for a binding */
 } XrHirCaptureFault;
 
 /* The rows stand until the next question. */
@@ -43,17 +49,20 @@ typedef struct XrHirCaptureFaults {
 XR_FUNC XrCompileResourceStatus xr_hir_captures_build(const XrHirTreeView *view, XrCompileResources *resources,
     XrCompileRequestControl *control, uint32_t module, XrHirCaptures **output);
 XR_FUNC void xr_hir_captures_free(XrHirCaptures *captures);
-/* The first binding after `after` that a FUNCTION node captures, or zero. */
-XR_FUNC XrHirDefId xr_hir_captures_next(const XrHirCaptures *captures, XrHirId function, XrHirDefId after);
+/* The first binding after `after` used by a function, or zero. The complete
+ * declaration also covers its parameter defaults, which run in the caller. */
+XR_FUNC XrHirDefId xr_hir_captures_next(const XrHirCaptures *captures, XrHirId function, XrHirDefId after,
+    XrHirCaptureScope scope);
 /* Whether a function, a type or an expression that the compiler runs uses the
  * binding. */
 XR_FUNC bool xr_hir_captures_held(const XrHirCaptures *captures, XrHirDefId definition);
 /* Whether NODE stands in a type and DEFINITION is a binding of the script. */
 XR_FUNC bool xr_hir_captures_from_type(const XrHirCaptures *captures, XrHirId node, XrHirDefId definition);
-/* The reference in a FUNCTION node that leads to a binding on a shortest way:
- * the binding itself, or the next function. Zero when it captures no such
- * binding. */
-XR_FUNC XrHirId xr_hir_captures_step(const XrHirCaptures *captures, XrHirId function, XrHirDefId binding);
+/* The next step on a shortest way from a body or a default to a binding:
+ * a reference, a nested function or the parameter whose default runs. A
+ * successful search returns zero in `out` when no path exists. */
+XR_FUNC XrCompileResourceStatus xr_hir_captures_step(const XrHirCaptures *captures, XrHirId function,
+    XrHirDefId binding, XrHirId *out);
 /* The statements that use a binding before the statement that gives it its
  * value, themselves or through a function that they name. */
 XR_FUNC XrCompileResourceStatus xr_hir_captures_order(XrHirCaptures *captures, XrHirCaptureFaults *output);

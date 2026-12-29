@@ -1,0 +1,3 @@
+fn apply(cb: escaping fn() -> i64 = () => 42) -> i64 { return cb() }
+fn worker() -> i64 { return apply() }
+const task = go worker()

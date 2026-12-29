@@ -1,0 +1,5 @@
+var state: i64 = 1
+fn read(value: i64 = state) -> i64 { return value }
+fn add(x: i64 = read(), y: i64 = 2) -> i64 { return x + y }
+fn worker() -> i64 { return add(y: 40) }
+const task = go worker()

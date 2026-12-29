@@ -7,6 +7,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
     if (decl.attr_count || (!decl.initializer && (decl.is_const || !decl.type_annotation)))
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "binding needs an initializer or explicit mutable type and no attributes");
     SourceValue initial;
+    bool pending = false;
     XrXirType annotation = XR_XIR_UNIT;
     top = top && !source_binding_is_local(ctx, ctx->module, &node->row);
     SourceBorrowed borrowed = {0};
@@ -28,15 +29,15 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         ctx->recursive_initializer=recursive?decl.initializer:NULL;
         ctx->recursive_name=recursive_name;
         uint32_t saved_constant = ctx->constant_initializer_owner;
-        ctx->constant_initializer_owner = decl.is_const && source_constant_tree(ctx, decl.initializer, 0) ?
-            ctx->function + 1 : 0;
+        const bool closed = decl.is_const && source_constant_tree(ctx, decl.initializer, 0, &pending);
+        pending = closed && pending;
+        ctx->constant_initializer_owner = closed && !pending ? ctx->function + 1 : 0;
         bool built=source_expression(ctx,decl.initializer,
             (SourceExpectedType){decl.type_annotation!=NULL,annotation,false},&initial);
         ctx->constant_initializer_owner = saved_constant;
         ctx->recursive_initializer=saved_initializer;ctx->recursive_name=saved_name;
         ctx->binding_site=saved_binding;
         if(!built)return false;
-        if(!top && !source_value_apart(ctx,&node->row,source_row_ordinal(ctx,decl.initializer)+1,&initial))return false;
     } else if (!source_default_value(ctx, node, annotation, &initial)) return false;
     if (top && decl.type_annotation &&
         !source_module_union_storage(ctx, node, annotation,
@@ -60,19 +61,44 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         if (!source_collection_key(ctx, decl.initializer, initial, &constant)) return false;
         if (!constant.kind && xr_xir_type_is_integer(initial.type))
             has_static_integer = source_fold_integer(ctx, decl.initializer, initial.type, &integer);
+        object.pending = pending && initial.type != XR_XIR_UNIT && xir_settled_type(initial.type);
     }
-    SourceName *symbol;
+    SourceName *symbol, *constant_name = NULL;
     if (top) {
         symbol = find_name(ctx, ctx->names[ctx->module], decl.name);
-        if (!symbol || symbol->kind != SOURCE_SLOT) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "binding declaration missing");
+        if (!symbol || (symbol->kind != SOURCE_SLOT && symbol->kind != SOURCE_CONSTANT))
+            return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "binding declaration missing");
+        if (symbol->kind == SOURCE_CONSTANT &&
+                !source_query_declare(ctx, symbol, XR_XIR_SOURCE_BINDING, 0, source_query_range(ctx, node, symbol->name))) return false;
         symbol->constant_key=constant;
         symbol->constant_object=object;
         symbol->has_static_integer=has_static_integer;
         symbol->static_integer=integer.value;
         symbol->inferred=!decl.type_annotation;symbol->annotation=annotation;symbol->has_annotation=decl.type_annotation!=NULL;
-        if (symbol->inferred && !source_root_join_record(ctx,&initial)) return false;
-        return source_binding_initialize(ctx, symbol, &initial);
+        if (symbol->kind == SOURCE_CONSTANT && source_constant_known(symbol)) {
+            /* A function reads the value at its declaration. The statements
+             * of the script own an ordinary local with the same identity. */
+            symbol->type = initial.type;
+            constant_name = symbol;
+        } else {
+            /* During checked evaluation the helper needs a real, initialized
+             * snapshot. The script still owns its local. Replay substitutes
+             * the literal and publishes no slot for that snapshot. */
+            if (symbol->kind == SOURCE_CONSTANT) {
+                if (object.pending) constant_name = symbol;
+                if (ctx->slot_count >= ctx->slot_capacity)
+                    return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "script binding has no reserved slot");
+                symbol->kind = SOURCE_SLOT;
+                symbol->index = ctx->slot_count++;
+                ctx->slots[symbol->index] = (XrXirSlot){ctx->module, XR_XIR_UNIT, false};
+            }
+            if (symbol->inferred && !source_root_join_record(ctx,&initial)) return false;
+            if (!source_binding_initialize(ctx, symbol, &initial)) return false;
+            if (!constant_name) return true;
+        }
     }
+    if (decl.initializer && !borrowed.evaluated &&
+            !source_value_apart(ctx,&node->row,source_row_ordinal(ctx,decl.initializer)+1,&initial))return false;
     if (!source_local_name_free(ctx, node, decl.name)) return false;
     symbol = source_name_allocate(ctx);
     if (!symbol) return false;
@@ -86,7 +112,11 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
     bool direct_borrowed=false;
     if(!decl.is_const&&!source_local_borrowed_storage(ctx,symbol,&direct_borrowed))return false;
     symbol->direct_borrowed=direct_borrowed;
-    if(!source_query_declare(ctx,symbol,XR_XIR_SOURCE_BINDING,ctx->bodies[ctx->function].declaration,
+    if (constant_name) {
+        symbol->declaration = constant_name->declaration;
+        symbol->const_origin = constant_name;
+    }
+    else if(!source_query_declare(ctx,symbol,XR_XIR_SOURCE_BINDING,ctx->bodies[ctx->function].declaration,
         source_query_range(ctx,node,symbol->name)))return false;
     XrXirTypedBodyBinding binding={0};if(!source_hir_binding_register(ctx,symbol,&binding))return false;
     XrXirTypedBindingAction initialization;

@@ -1,0 +1,18 @@
+// An explicit argument and a function value do not need the default's state.
+fn read(value: i64 = state) -> i64 { return value }
+fn add(x: i64 = 2, y: i64 = state) -> i64 { return x + y }
+fn work() -> i64 {
+    const f: sendable fn(i64) -> i64 = read
+    return read(10) + f(20) + add(y: 4) + add(...(1, 5))
+}
+
+const saved = read
+print(saved(11), read(12))
+const first = go work()
+print(await first)
+
+// A default of the started call is evaluated before the task starts.
+var state = 13
+const second = go read()
+state = 14
+print(await second, read())

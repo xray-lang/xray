@@ -1,0 +1,9 @@
+fn answer() -> i64 { return 42 }
+fn apply(cb: fn() -> i64 = (() => {
+    const fixed: fn() -> i64 = answer
+    const value = fixed()
+    const pair = (answer, fixed)
+    return pair[0]
+})()) -> i64 { return cb() }
+fn worker() -> i64 { return apply() }
+const task = go worker()

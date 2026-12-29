@@ -313,6 +313,59 @@ static void text_view_scan(const XrXirSourceRequest *request) {
     xr_xir_compile_source_result_free(&result);
     text_physical_zero();
 }
+/* Only the runtime binding belongs to the published slot table. */
+static void default_constant_slots(const XrXirSourceRequest *request) {
+    static const char source[] =
+        "fn make()->string{return \"abc\"}\n"
+        "fn take(x:move string)->i64{return len(x)}\n"
+        "const text=comptime make()\nconst label=text+\"!\"\nvar count=2\n"
+        "fn read(x:string=label,y:string=text)->i64{return len(x)+len(y)+count}\n"
+        "print(take(move label),take(move text),read())\n";
+    XrXirSourceResult result = {0};
+    CHECK(text_check(request, "root.xr", source, sizeof(source) - 1, text_limits(), &result) == XR_XIR_OK);
+    CHECK(result.checked && result.snapshot);
+    const XrXirModule *module = xr_xir_compile_artifact_module(result.checked);
+    CHECK(module->declarations && module->declarations->slot_count == 1);
+    CHECK(module->defaults && module->defaults->count == 2);
+    for (uint32_t i = 0; i < module->defaults->count; ++i) {
+        uint32_t helper = module->defaults->records[i].function;
+        CHECK(helper < module->function_count && !module->functions[helper].parameter_count);
+        CHECK(module->functions[helper].result == XR_XIR_STRING);
+    }
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
+}
+
+/* Finding the path to the premature read is still part of the request.
+ * Resource failures must not turn into a shorter source diagnostic. */
+static void text_capture_refusal(const XrXirSourceRequest *request) {
+    static const char source[] = "fn add(x:i64=state)->i64{return x}\n"
+        "fn call()->i64{return add()}\nprint(call())\nvar state=2\n";
+    size_t allocations = 0, polls = 0;
+    for (size_t i = 0; i <= allocations + polls; ++i) {
+        const size_t first = source_fixture_compile_attempts;
+        TextCancel state = {0, i > allocations ? i - allocations : 0};
+        XrCompileRequestControl control = {0};
+        XrCompileRequestOptions options = {.cancel_poll=text_cancel_poll, .cancel_context=&state};
+        CHECK(xr_compile_request_control_init(&options, &control) == XR_COMPILE_RESOURCE_OK);
+        source_fixture_compile_injected = false;
+        source_fixture_compile_fail_at = i && i <= allocations ? first + i - 1 : SIZE_MAX;
+        XrXirSourceResult result = {0};
+        XrXirStatus status = text_check_control(request, NULL, source, sizeof(source)-1, text_limits(), &result, &control);
+        source_fixture_compile_fail_at = SIZE_MAX;
+        if (!i) {
+            CHECK(status == XR_XIR_BAD_VALUE);
+            allocations = source_fixture_compile_attempts - first;
+            polls = state.polls;
+            CHECK(allocations && polls);
+        } else if (i <= allocations) {
+            CHECK(source_fixture_compile_injected && status == XR_XIR_OUT_OF_MEMORY);
+        } else CHECK(status == XR_XIR_CANCELLED);
+        CHECK(!result.checked && !result.snapshot);
+        text_physical_zero();
+    }
+}
+
 static void private_literal_types(const XrXirSourceRequest *request) {
     static const char source[] =
         "struct Inner {private value:Array<string>;static inner()->Inner{return Inner{value:[\"a\",\"b\"]}};"
@@ -1798,6 +1851,8 @@ int main(int argc,char **argv) {
     CHECK(text_check(&memory_request, "root.xr", entry_text, sizeof(entry_text)-1, text_limits(), &result) == XR_XIR_BAD_STRUCTURE);
     CHECK(!result.checked && !result.snapshot); text_physical_zero();
     if (argc == 1) {
+        default_constant_slots(&request);
+        text_capture_refusal(&memory_request);
         private_literal_types(&memory_request);
         library_admission_cases(&request);
         core_expression_snapshot(&memory_request);

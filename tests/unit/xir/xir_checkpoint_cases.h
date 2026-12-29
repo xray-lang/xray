@@ -32,7 +32,12 @@ static void checkpoint_facts(const XrXirArtifact *artifact, bool from_source) {
     size_t count = sizeof(cases) / sizeof(*cases) - (from_source ? 0u : 2u);
     for (size_t i = 0; i < count; ++i) {
         uint32_t index = root_find(module, cases[i].name);
-        CHECK(xr_xir_compile_specialization_control(artifact, index, &facts) == XR_XIR_OK);
+        XrXirRootEffects root = {true, true, true};
+        CHECK(xr_xir_compile_specialization_control(artifact, index, &facts, &root) == XR_XIR_OK);
+        if (!strcmp(cases[i].name, "pure"))
+            CHECK(!root.requires_root && !root.unresolved && !root.requires_pinned);
+        if (!strcmp(cases[i].name, "mutablePure") || !strcmp(cases[i].name, "mutablePoll"))
+            CHECK(root.unresolved);
         /* Listing a directory reports a host refusal as an error. */
         bool refuses = !strcmp(cases[i].name, "readDir") || !strcmp(cases[i].name, "_names");
         XrXirEffect suspend = cases[i].suspend == NEVER ? XR_XIR_EFFECT_NONE :
@@ -46,7 +51,9 @@ static void checkpoint_facts(const XrXirArtifact *artifact, bool from_source) {
         CHECK(matches);
     }
     facts = (XrXirFunctionEffects){XR_XIR_EFFECT_UNKNOWN, XR_XIR_EFFECT_MAY, true};
-    CHECK(xr_xir_compile_specialization_control(artifact, module->function_count, &facts) == XR_XIR_BAD_VALUE);
+    XrXirRootEffects root = {true, false, true};
+    CHECK(xr_xir_compile_specialization_control(artifact, module->function_count, &facts, &root) == XR_XIR_BAD_VALUE);
+    CHECK(root.requires_root && !root.unresolved && root.requires_pinned);
     CHECK(facts.suspend_conditional && facts.suspend == XR_XIR_EFFECT_UNKNOWN &&
         facts.throws == XR_XIR_EFFECT_MAY);
 }
@@ -83,7 +90,7 @@ static void checkpoint_cases(void) {
         CHECK(xr_xir_compile_specialization_origin(closed, i, &origin) == XR_XIR_OK);
         if (origin != generic) continue;
         XrXirFunctionEffects facts = {0};
-        CHECK(xr_xir_compile_specialization_control(closed, i, &facts) == XR_XIR_OK);
+        CHECK(xr_xir_compile_specialization_control(closed, i, &facts, NULL) == XR_XIR_OK);
         CHECK(facts.suspend == XR_XIR_EFFECT_MAY && !facts.suspend_conditional);
         found = true;
     }

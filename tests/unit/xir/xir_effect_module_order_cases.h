@@ -113,6 +113,10 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
     row->bits = NULL;
     CHECK(!effect_checked_root_row(roots, 4));
     row->bits = bits;
+    uint32_t capacity = roots->root_witness_capacity;
+    roots->root_witness_capacity = roots->nodes - 1;
+    CHECK(!effect_checked_root_row(roots, 4));
+    roots->root_witness_capacity = capacity;
     CHECK(xr_xir_effects_read(&effects, 4).status == XR_XIR_BAD_STRUCTURE);
     CHECK(attempts == before + allocations);
     effects.outcomes_work.count--;
@@ -214,6 +218,101 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
     CHECK(!allocations);
 }
 
+/* Both receivers name the same physical target. Only the second invocation
+ * retains its precise effects. The first has the weakened callable bound. */
+static void module_selected_call_cause(void) {
+    EffectMark baseline = effect_mark();
+    XrXirType fn = XR_XIR_CONSTRUCTED_TYPE_BASE;
+    XrXirTypeNode node = {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_UNIT,
+        .element=XR_XIR_NEVER, .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED};
+    XrXirTypes types = {.nodes=&node, .count=1};
+    XrXirInstruction leaf[] = {{.op=XR_XIR_RETURN}};
+    XrXirInstruction body[] = {{.op=XR_XIR_FUNCTION_REF, .type=fn},
+        {.op=XR_XIR_FUNCTION_WEAKEN, .type=fn, .args={0}},
+        {.op=XR_XIR_CALL_INDIRECT, .immediate=1}, {.op=XR_XIR_CALL_INDIRECT, .immediate=0},
+        {.op=XR_XIR_RETURN}};
+    XrXirInstruction entry[] = {{.op=XR_XIR_CALL, .immediate=1}, {.op=XR_XIR_RETURN}};
+    XrXirFunction functions[] = {
+        {.error_type=XR_XIR_NEVER, .instructions=leaf, .instruction_count=1},
+        {.error_type=XR_XIR_NEVER, .instructions=body, .instruction_count=5},
+        {.error_type=XR_XIR_NEVER, .instructions=entry, .instruction_count=2}};
+    XrXirFunctionIdentity identities[] = {{.promises=XR_XIR_FUNCTION_PACKAGE_C_PINNED}, {0}, {0}};
+    XrXirDeclarations declarations = {.module_count=1, .functions=identities};
+    XrXirModule module = {.stage=XR_XIR_BUILT, .types=&types, .functions=functions,
+        .function_count=3, .declarations=&declarations};
+    XirEffectInput input = {&module, NULL, NULL};
+    EffectCheckedRoots *roots = NULL;
+    CHECK(effect_checked_roots_build(&effect_context, input, NULL, NULL, &roots, true, NULL) == XR_XIR_OK);
+    EffectFinalOutcomes owner = {0};
+    XrXirEffects effects = {.resources=effect_context.resources, .count=module.function_count,
+        .outcomes_owner=&owner, .checked_roots=roots};
+    CHECK(effect_checked_parameters(&effect_context, input, &effects) == XR_XIR_OK);
+    CHECK(effect_checked_project(&effect_context, &effects) == XR_XIR_OK);
+    CHECK(effect_checked_control_finish(&effect_context, &effects) == XR_XIR_OK);
+    CHECK(effect_outcomes_publish(&effect_context, &module, &effects) == XR_XIR_OK);
+    XrXirEffectFacts caller = xr_xir_effects_read(&effects, 1);
+    CHECK(caller.status == XR_XIR_OK && caller.root.unresolved && caller.root.requires_pinned &&
+        !caller.root.requires_root && !caller.root_witness.cause);
+    CHECK(caller.unresolved_witness.cause == XR_XIR_ROOT_CAUSE_INDIRECT && caller.unresolved_witness.instruction == 1);
+    CHECK(caller.pinned_witness.cause == XR_XIR_ROOT_CAUSE_CALL && caller.pinned_witness.callee == 0 &&
+        caller.pinned_witness.instruction == 3 && caller.pinned_witness.distance == 1);
+    XrXirEffectFacts outer = xr_xir_effects_read(&effects, 2);
+    CHECK(outer.status == XR_XIR_OK && outer.pinned_witness.distance == 2 && outer.unresolved_witness.distance == 1);
+    XrXirRootCauseTrace *trace = NULL;
+    CHECK(xr_xir_compile_root_cause_trace_copy(&effect_context, &effects, 2, &trace) == XR_XIR_OK);
+    effect_outcomes_clear(&owner, effects.count);
+    effect_checked_roots_free(roots);
+    uint32_t count = 0;
+    const XrXirRootCauseStep *steps = xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_PINNED, &count);
+    CHECK(steps && count == 3 && steps[0].distance == 2 && steps[0].callee == 1);
+    CHECK(steps[1].function == 1 && steps[1].instruction == 3 && steps[1].callee == 0 && steps[1].distance == 1);
+    CHECK(steps[2].function == 0 && steps[2].cause == XR_XIR_ROOT_CAUSE_NATIVE && !steps[2].distance);
+    xr_xir_compile_root_cause_trace_free(trace);
+    effect_mark_check(baseline);
+}
+
+/* The same choice for a symbolic input. A trace must take the argument
+ * from the application which actually substituted the formal requirement. */
+static void module_selected_parameter_cause(void) {
+    EffectMark baseline = effect_mark();
+    XrXirType fn = XR_XIR_CONSTRUCTED_TYPE_BASE, higher = fn + 1;
+    XrXirCallableParameter callback = {.type=fn};
+    XrXirTypeNode nodes[] = {
+        {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_UNIT, .element=XR_XIR_NEVER,
+            .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED},
+        {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_UNIT, .element=XR_XIR_NEVER,
+            .flags=XR_XIR_CALLABLE_ROOT_NONE, .parameters=&callback, .parameter_count=1}};
+    XrXirTypes types = {.nodes=nodes, .count=2};
+    XrXirInstruction apply[] = {{.op=XR_XIR_CALL_INDIRECT}, {.op=XR_XIR_RETURN}};
+    XrXirInstruction body[] = {{.op=XR_XIR_FUNCTION_REF, .type=higher},
+        {.op=XR_XIR_FUNCTION_WEAKEN, .type=higher, .args={1}},
+        {.op=XR_XIR_CALL_INDIRECT, .immediate=2, .args={0,1}},
+        {.op=XR_XIR_CALL_INDIRECT, .immediate=1, .args={0,1}}, {.op=XR_XIR_RETURN}};
+    uint32_t operands[] = {0};
+    XrXirFunction functions[] = {
+        {.parameters=&fn, .parameter_count=1, .error_type=XR_XIR_NEVER, .instructions=apply, .instruction_count=2},
+        {.parameters=&fn, .parameter_count=1, .error_type=XR_XIR_NEVER, .instructions=body, .instruction_count=5,
+            .operands=operands, .operand_count=1}};
+    XrXirModule module = {.stage=XR_XIR_BUILT, .types=&types, .functions=functions, .function_count=2};
+    XrXirEffectParameter parameter = {.kind=XR_XIR_EFFECT_PARAMETER_VARIABLE};
+    XrXirFunctionEffectContract contracts[] = {
+        {.parameters=&parameter, .parameter_count=1}, {.parameters=&parameter, .parameter_count=1}};
+    EffectCheckedRoots *roots = NULL;
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL},
+        contracts, NULL, &roots, true, NULL) == XR_XIR_OK);
+    uint32_t caller = roots->function[1].root, next = UINT32_MAX;
+    CHECK(effect_check_bits(roots, caller)[0] == (UINT64_C(1) << EFFECT_ROOT_FACTS));
+    EffectCheckTraceWalk walk = {.roots=roots, .visited=xr_calloc(roots->nodes, sizeof(uint8_t))};
+    XrXirRootEffectWitness cause = {0};
+    CHECK(walk.visited && effect_checked_trace_next(&walk, caller, XR_XIR_ROOT_CHAIN_UNRESOLVED,
+        &next, &cause) == XR_XIR_OK);
+    CHECK(next == roots->function[1].first && cause.cause == XR_XIR_ROOT_CAUSE_PARAMETER &&
+        cause.callee == 0 && cause.instruction == 3 && cause.slot == 0);
+    xr_free(walk.visited);
+    effect_checked_roots_free(roots);
+    effect_mark_check(baseline);
+}
+
 static XrXirStatus module_local_seed(XrXirOp op, int64_t slot, XrXirRootEffectCause expected) {
     XrXirCallableParameter pair[] = {{.type=XR_XIR_I64}, {.type=XR_XIR_STRING}};
     XrXirTypeNode types[] = {
@@ -231,8 +330,8 @@ static XrXirStatus module_local_seed(XrXirOp op, int64_t slot, XrXirRootEffectCa
     uint64_t bits[2] = {0};
     EffectCheckNode node = {.reason={UINT32_MAX, UINT32_MAX, UINT32_MAX}};
     EffectCheckFunction row = {.bits=bits, .words=1};
-    XrXirRootEffectWitness causes[EFFECT_ROOT_FACTS] = {0};
-    EffectCheckedRoots roots = {.node=&node, .nodes=1, .function=&row, .functions=1, .terminals=causes};
+    EffectRootWitnesses causes = {0};
+    EffectCheckedRoots roots = {.node=&node, .nodes=1, .function=&row, .functions=1, .root_witnesses=&causes};
     EffectCheckBuild build = {.memory=&effect_context, .module=&module, .roots=&roots,
         .scratch={.resources=effect_context.resources}};
     XrXirStatus status = effect_check_local(&build, 0, 0, &instruction);

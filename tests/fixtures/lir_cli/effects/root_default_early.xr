@@ -1,0 +1,3 @@
+fn read(value: i64 = state) -> i64 { return value }
+const task = go read()
+var state: i64 = 1

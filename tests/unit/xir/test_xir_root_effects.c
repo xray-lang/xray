@@ -702,6 +702,10 @@ static void module_interface_lifetime(void) {
             EffectCheckBuild close = {.memory=&effect_context, .roots=roots};
             CHECK(effect_check_close(&close) == XR_XIR_OK && roots->module_functions == directory &&
                 !memcmp(directory, order, sizeof(order)));
+            CHECK(roots->node[roots->function[0].root].access_denied == EFFECT_ACCESS_UNKNOWN);
+            effect_refinement_reset(roots);
+            CHECK(effect_check_close(&close) == XR_XIR_OK && roots->module_functions == directory &&
+                !memcmp(directory, order, sizeof(order)));
             module_components_precede(roots, 1, 0);
             uint32_t entry = roots->function[0].root;
             CHECK(roots->node[entry].calls < roots->calls);
@@ -811,6 +815,13 @@ static void suspension_call_edges(void) {
             callbacks += edge.source == first + 1;
             combined += edge.source == first && edge.root && (edge.module_transfer & EFFECT_MODULE_TRANSFER_EXECUTE);
         }
+        if (!requirement) {
+            uint32_t dependencies = module_dependency_count(roots, first, root);
+            if (dependencies != 1) {
+                fprintf(stderr, "suspension case %zu has %u receiver dependencies\n", i, dependencies);
+                unique = false;
+            }
+        }
         CHECK(combined == (cases[i].kind == SIMPLE ? 1u : 0u));
         uint8_t seed = requirement && !(cases[i].flags & XR_XIR_CALLABLE_NO_SUSPEND);
         CHECK(roots->node[root].suspend_seed == seed);
@@ -820,6 +831,16 @@ static void suspension_call_edges(void) {
             fprintf(stderr, "suspension case %zu receiver %u callback %u aliases %u dependencies %u\n",
                 i, receivers, callbacks, roots->aliases, roots->dependencies);
             unique = false;
+        }
+        if (!requirement) {
+            /* An unwind-only invocation no longer contributes a wait. It
+             * must still propagate the receiver's package dispatch witness. */
+            roots->node[first + functions[0].parameter_count + 1].unwinding = true;
+            roots->node[first].package_dispatch_seed = 1;
+            effect_suspend_reset(roots);
+            CHECK(module_search_close(&effect_context, roots, NULL) == XR_XIR_OK);
+            CHECK(roots->node[root].package_dispatch == 1);
+            CHECK(!(effect_check_suspend_bits(roots, root)[0] & 2u));
         }
         effect_checked_roots_free(roots);
         roots = NULL;
@@ -1068,6 +1089,22 @@ static void suspension_wide_terms(void) {
     for (uint32_t p = 0; p < WIDTH; ++p)
         CHECK(effect_check_argument(&build, caller->first + (WIDTH - 1 - p)));
     EffectCheckCall call = {.target=callee->root, .count=WIDTH};
+    /* The three permission runs use this same permutation. Vary only a
+     * closed input, so no constant or other term can conceal a lost bit. */
+    uint64_t *terms = effect_check_bits(roots, call.target);
+    for (uint32_t t = 0; t < WIDTH * 3; ++t) {
+        uint32_t bit = t + EFFECT_ROOT_FACTS, p = t % WIDTH;
+        uint32_t actual = (t < WIDTH * 2 ? caller->first : caller->contents) + (WIDTH - 1 - p);
+        terms[bit / 64] = UINT64_C(1) << (bit % 64);
+        uint8_t bound = (uint8_t)(1u << (t % EFFECT_ROOT_FACTS)), closed = 0;
+        roots->node[actual].closed = bound;
+        call.fixed_effects = true;
+        CHECK(!effect_check_apply(roots, caller->root, &call, &closed) && !closed);
+        call.fixed_effects = false;
+        CHECK(!effect_check_apply(roots, caller->root, &call, &closed) && closed == bound);
+        roots->node[actual].closed = 0;
+        terms[bit / 64] = 0;
+    }
     uint64_t *bits = effect_check_suspend_bits(roots, call.target);
     EffectCallCause cause = {0};
     for (uint32_t t = 0; t < WIDTH * 2; ++t) {
@@ -1981,14 +2018,14 @@ static void root_unbound_contents_causes(void) {
             .result_contents=16, .root=17, .result=18, .last=18, .declaration=2, .bits=other_bits}
     };
     EffectCheckNode nodes[19] = {0};
-    XrXirRootEffectWitness terminals[19 * EFFECT_ROOT_FACTS] = {0};
+    EffectRootWitnesses root_witnesses[19] = {0};
     for (uint32_t n = 0; n < 19; ++n) {
         nodes[n].function = n < 7 ? 0 : n < 12 ? 1 : 2;
         nodes[n].aliases = nodes[n].calls = nodes[n].bindings = nodes[n].captured_writes = UINT32_MAX;
         for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit) nodes[n].reason[bit] = UINT32_MAX;
     }
     EffectCheckedRoots roots = {.resources=effect_context.resources, .functions=3, .nodes=19,
-        .function=functions, .node=nodes, .terminals=terminals};
+        .function=functions, .node=nodes, .root_witnesses=root_witnesses};
     const EffectCheckFunction *callee = &functions[0], *caller = &functions[1];
     EffectCheckCall call = {.target=callee->root, .protocol=1, .instruction=0};
     effect_check_bits(&roots, callee->root)[0] = UINT64_C(1) << (EFFECT_ROOT_FACTS + 2u * callee->parameters);
@@ -2000,8 +2037,10 @@ static void root_unbound_contents_causes(void) {
         nodes[caller->root].closed = 0;
         for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit) nodes[caller->root].reason[bit] = UINT32_MAX;
         effect_check_bits(&roots, caller->root)[0] = 0;
-        CHECK(effect_check_apply(&roots, caller->root, &call));
-        CHECK(!effect_check_apply(&roots, caller->root, &other));
+        uint8_t closed = 0;
+        CHECK(effect_check_apply(&roots, caller->root, &call, &closed));
+        CHECK(closed == bound);
+        CHECK(!effect_check_apply(&roots, caller->root, &other, &closed));
         CHECK(!nodes[caller->root].root_seed);
         CHECK(effect_check_evaluate(&roots, caller->root));
         CHECK(nodes[caller->root].closed == bound);
@@ -2161,6 +2200,8 @@ int main(int argc, char **argv) {
         {checkpoint_cases,true},
         {control_summary_detached,true},
         {control_modules_close_in_dependency_order,true},
+        {module_selected_call_cause,true},
+        {module_selected_parameter_cause,true},
         {module_search_workspace,true},
         {module_search_siblings,true},
         {module_interleaved_call_sites,true},

@@ -31,6 +31,12 @@ static bool source_root_freeze_value(SourceContext *ctx, uint32_t f, uint32_t va
         SourceRootValue *flow = &source->root_values[i];
         /* The type of an argument does not decide the type of a result. */
         if (flow->kind == 3 || flow->kind == 5) return true;
+        /* A written callable bound remains a conversion even if both types
+         * are still unresolved. Only a generated default supplies the actual
+         * argument itself. */
+        if (flow->kind == 1 && !source->default_expression &&
+            xr_xir_callable_signature(&ctx->types,flow->declared) && !source_root_type_nested(ctx,flow->declared))
+            return ctx->diagnostic.status == XR_XIR_OK;
         flow->kind = 3;
         if (!source_root_set(ctx,f,i,flow->declared,changed)) return false;
     } else return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"fixed value left its physical owner");
@@ -90,24 +96,93 @@ static bool source_root_freeze_origin(SourceContext *ctx, uint32_t f, uint32_t v
             if (!source_root_freeze_value(ctx,flow->slots[e].function,flow->slots[e].value,changed)) return false;
         return true;
     case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT:
-        if (!source_root_freeze_value(ctx,f,(uint32_t)op->immediate,changed)) return false;
-        break;
+        /* Only the callee's result supplies this type. Its arguments and
+         * the captured environment have their own bindings. */
+        return source_root_freeze_value(ctx,f,(uint32_t)op->immediate,changed);
     case XR_XIR_INVOKE_RESULT:
         return source_root_freeze_value(ctx,f,body->parameter_count + (uint32_t)op->immediate,changed);
     case XR_XIR_FUNCTION_REF:
-        if (!source_root_freeze_result(ctx,(uint32_t)op->immediate,changed)) return false;
-        break;
+        return source_root_freeze_result(ctx,(uint32_t)op->immediate,changed);
     default: break;
     }
     return source_root_freeze_operands(ctx,f,op,changed);
 }
 static bool source_root_freeze_origins(SourceContext *ctx, bool *changed) {
     SourceRootFreeze *freeze = &ctx->root_flow->freeze;
-    while (freeze->count) {
+    for (uint32_t n = 0; freeze->count; ++n) {
+        if (!(n % 64) && !source_request_poll(ctx,NULL)) return false;
         SourceRootFrozen next = freeze->pending[--freeze->count];
         if (!source_root_freeze_origin(ctx,next.function,next.value,changed)) return false;
     }
     return true;
+}
+
+/* Only a closure created and called directly by this zero-argument helper
+ * can take its inferred result type from the omitted argument's context. */
+static bool source_root_default_closure(SourceContext *ctx, uint32_t f, const XrXirInstruction *op) {
+    const XrXirFunction *body = &ctx->functions[f];
+    if (op->op == XR_XIR_INVOKE_RESULT && (uint64_t)op->immediate < body->instruction_count)
+        op = &body->instructions[op->immediate];
+    if ((op->op != XR_XIR_CALL_INDIRECT && op->op != XR_XIR_INVOKE_INDIRECT) ||
+        (uint64_t)op->immediate >= body->instruction_count) return false;
+    const XrXirInstruction *ref = &body->instructions[op->immediate];
+    if (ref->op != XR_XIR_FUNCTION_REF || (uint64_t)ref->immediate >= ctx->function_count) return false;
+    uint32_t target = (uint32_t)ref->immediate;
+    return ctx->identities[target].capture_owner == f + 1 && ctx->bodies[target].refines_result;
+}
+
+/* An omitted callback reaches the same argument binding as a supplied one.
+ * A reference made in the default can have that exact type from the start.
+ * Follow only its local copies and joins. A real conversion or a value from
+ * elsewhere keeps the written bound and all its normal refinement rules. */
+static bool source_root_freeze_defaults(SourceContext *ctx, bool *changed) {
+    SourceRootFreeze *freeze = &ctx->root_flow->freeze;
+    for (uint32_t d = 0; d < ctx->defaults.count; ++d) {
+        if (!(d % 64) && !source_request_poll(ctx,NULL)) return false;
+        const XrXirDefaultBinding *binding = &ctx->defaults.records[d];
+        uint32_t f = binding->function;
+        if (f >= ctx->function_count || binding->owner >= ctx->function_count ||
+            binding->ordinal >= ctx->functions[binding->owner].parameter_count || ctx->functions[f].parameter_count)
+            return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"default argument lost its declaration");
+        const XrXirFunction *body = &ctx->functions[f];
+        if (!ctx->bodies[f].default_expression || !ctx->bodies[f].root_values ||
+            !source_default_callback(ctx,binding->owner,binding->ordinal) ||
+            source_root_type_nested(ctx,body->result)) continue;
+        for (uint32_t i = 0; i < body->instruction_count; ++i) {
+            if (!(i % 64) && !source_request_poll(ctx,NULL)) return false;
+            const XrXirInstruction *op = &body->instructions[i];
+            if (op->op != XR_XIR_RETURN) continue;
+            if (op->args[0] >= body->instruction_count)
+                return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"default callback lost its return value");
+            if (!source_root_freeze_value(ctx,f,op->args[0],changed)) return false;
+            ctx->bodies[f].root_values[op->args[0]].peer = i;
+        }
+        for (uint32_t n = 0; freeze->count; ++n) {
+            if (!(n % 64) && !source_request_poll(ctx,NULL)) return false;
+            SourceRootFrozen next = freeze->pending[--freeze->count];
+            if (next.function != f || next.value >= body->instruction_count)
+                return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"default callback left its helper");
+            uint32_t value = next.value;
+            const XrXirInstruction *op = &body->instructions[value];
+            if (op->op == XR_XIR_COPY || op->op == XR_XIR_FUNCTION_WEAKEN) {
+                if (op->args[0] >= body->instruction_count)
+                    return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"default callback lost its producer");
+                const XrXirInstruction *input = &body->instructions[op->args[0]];
+                if (input->type != op->type || (input->op != XR_XIR_FUNCTION_REF && input->op != XR_XIR_CLASS_METHOD_REF &&
+                    input->op != XR_XIR_PHI && input->op != XR_XIR_COPY && input->op != XR_XIR_FUNCTION_WEAKEN)) {
+                    /* Keep the consuming copy on the actual producer. Its
+                     * inferred result must settle before taking this bound. */
+                    if (input->type == op->type && source_root_default_closure(ctx,f,input))
+                        ctx->bodies[f].root_values[op->args[0]].peer = value;
+                    SourceRootValue *root = &ctx->bodies[f].root_values[value];
+                    root->kind = root->peer < body->instruction_count && body->instructions[root->peer].op == XR_XIR_RETURN ? 2 : 1;
+                    continue;
+                }
+            } else if (op->op != XR_XIR_PHI) continue;
+            if (!source_root_freeze_origin(ctx,f,value,changed)) return false;
+        }
+    }
+    return ctx->diagnostic.status == XR_XIR_OK;
 }
 
 /* Freezes what has to match a written type, before anything is refined. */
@@ -123,6 +198,7 @@ static bool source_root_freeze(SourceContext *ctx) {
     freeze->slots = ctx->slot_count ? source_alloc(ctx,ctx->slot_count,sizeof(*freeze->slots)) : NULL;
     if (!freeze->pending || (ctx->slot_count && !freeze->slots)) return false;
     bool changed = false;
+    if (!source_root_freeze_defaults(ctx,&changed)) return false;
     for (uint32_t f = 0; f < ctx->function_count; ++f) {
         if (!ctx->bodies[f].root_values) continue;
         const XrXirFunction *body = &ctx->functions[f];
@@ -159,11 +235,25 @@ static bool source_root_settle_value(SourceContext *ctx, uint32_t f, uint32_t in
     *changed = true;
     return true;
 }
+static bool source_root_settle_copy(SourceContext *ctx, uint32_t f, uint32_t value,
+    uint32_t copy, bool *changed) {
+    const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types,source_root_operand(ctx,f,value));
+    return !signature || (signature->flags & XR_XIR_CALLABLE_ROOT_MASK) != XR_XIR_CALLABLE_ROOT_NONE ||
+        source_root_freeze_value(ctx,f,copy,changed);
+}
 static bool source_root_settle_instruction(SourceContext *ctx, uint32_t f, uint32_t i, bool *changed) {
     const XrXirFunction *body = &ctx->functions[f];
     const XrXirInstruction *op = &body->instructions[i];
     uint32_t own = body->parameter_count + i;
     switch (op->op) {
+    case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_RESULT: {
+        /* The private copy can take the exact default type once the closure
+         * proved its own result. Unknown and fixed inputs keep their bounds. */
+        const SourceRootValue *input = &ctx->bodies[f].root_values[i];
+        if (!ctx->bodies[f].default_expression || input->peer >= body->instruction_count ||
+            input->declared != body->result || input->declared == op->type) return true;
+        return source_root_settle_copy(ctx,f,own,input->peer,changed);
+    }
     case XR_XIR_PHI: case XR_XIR_ARRAY_NEW:
         /* A frozen join has another type at once, so its type is read again. */
         for (uint32_t a = op->op == XR_XIR_PHI ? 1 : 0; a < op->args[1]; a += op->op == XR_XIR_PHI ? 2 : 1)
@@ -175,6 +265,13 @@ static bool source_root_settle_instruction(SourceContext *ctx, uint32_t f, uint3
     case XR_XIR_PLACE_WRITE: {
         if (!source_root_is_binding(ctx,f,op->args[0])) return true;
         uint32_t binding = xr_xir_lent_place(body,op->args[0]);
+        /* A frozen local takes later inferred writes at the same bound as
+         * its initializer. Only its own private copies participate. */
+        uint32_t local = binding - body->parameter_count, input = op->args[1] - body->parameter_count;
+        const SourceRootValue *roots = ctx->bodies[f].root_values;
+        if (local < body->instruction_count && input < body->instruction_count &&
+            roots[local].kind == 3 && roots[input].kind == 2 && roots[input].peer == binding &&
+            !source_root_settle_copy(ctx,f,source_root_join_origin(ctx,f,op->args[1]),op->args[1],changed)) return false;
         return source_root_settle_value(ctx,f,i,op->args[1],xr_xir_contents(&ctx->types,source_root_operand(ctx,f,binding)),
             f,binding,changed);
     }

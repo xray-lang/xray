@@ -139,6 +139,8 @@ def main() -> None:
                      "root_array_literal", "root_tuple_literal",
                      "cfn_signature", "cfn_reference", "cfn_indirect", "cfn_storable",
                      "root_generic_identity_pure", "root_generic_forward_pure", "root_open_callback_pure",
+                     "root_default_callback", "root_default_callback_identity", "root_default_callback_invoke",
+                     "root_default_callback_nested",
                      "root_generic_array_pure", "root_generic_tuple_pure",
                      "root_generic_scalar", "root_generic_generator", "defer_helper_pure", "defer_helper_suspend", "generator_defer_pure",
                      "nosuspend_helper_pure", "cfn_helper_pure", "compress_bound_receivers",
@@ -187,11 +189,15 @@ def main() -> None:
                 assert not refused.stdout and diagnostic in refused.stderr, (name, command)
                 assert destination.read_bytes() == sentinel, name
 
-        stringable = (
+        executed_effects = (
+            ("root_default_callback", b"42\n"),
+            ("root_default_callback_identity", b"42\n"),
+            ("root_default_callback_invoke", b"126\n"),
+            ("root_default_callback_nested", b"84\n"),
             ("generic_stringable", b"42\nhello\n"),
             ("nominal_stringable", b"make\ndisplay\nPATCH\nmake\ndisplay\nbefore X-VENDOR after\nchild\n<child>\nresumed\n"),
         )
-        for name, expected in stringable:
+        for name, expected in executed_effects:
             source = effects / (name + ".xr")
             vm = run(name + "-vm", [binary, "run", source], 0)
             executable = work / (name + (".exe" if os.name == "nt" else ""))
@@ -241,6 +247,15 @@ def main() -> None:
             ("root_mutable", ":4:12: error: E0363: a task cannot capture the `var` `state` (relay → leaf → state); pass its value as an argument".encode()),
             ("root_cleanup", b":3:12: error: E0363: a task cannot capture the `var` `state`; pass its value as an argument"),
             ("root_default", ":4:12: error: E0363: a task cannot capture the `var` `state` (worker → helper → state); pass its value as an argument".encode()),
+            ("root_default_named", ":5:14: error: E0363: a task cannot capture the `var` `state` (worker → add → read → state); pass its value as an argument".encode()),
+            ("root_default_early", ":2:17: error: E0372: this uses `state` before it has a value (read → state); line 3 gives it one".encode()),
+            ("root_default_callback_capture", ":5:14: error: E0363: a task cannot capture the `var` `state` (worker → apply → a closure → read → state); pass its value as an argument".encode()),
+            ("root_default_callback_fixed", b":4:7: error: `go` cannot start this function: what it runs is not known, and it may use variables of the main program"),
+            ("root_default_callback_fixed_local", b":6:7: error: `go` cannot start this function: what it runs is not known, and it may use variables of the main program"),
+            ("root_default_callback_nested_annotation", b":9:7: error: `go` cannot start this function: what it runs is not known, and it may use variables of the main program"),
+            ("root_default_callback_nested_fixed", b":10:7: error: `go` cannot start this function: what it runs is not known, and it may use variables of the main program"),
+            ("root_default_callback_nested_capture", ":12:14: error: E0363: a task cannot capture the `var` `state` (worker → apply → a closure → a closure → rooted → state); pass its value as an argument".encode()),
+            ("root_default_callback_escaping", b":3:7: error: `go` cannot start this function: what it runs is not known, and it may use variables of the main program"),
             ("root_import", b"`go` cannot start a function that uses module variables only the main program may use"),
             ("root_parameter_escape", b"`go` cannot start this function: what it runs is not known, and it may use variables of the main program"),
             ("root_factory_alias", ":9:14: error: E0363: a task cannot capture the `var` `state` (worker → mk → leaf → state); pass its value as an argument".encode()),

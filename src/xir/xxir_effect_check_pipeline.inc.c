@@ -45,7 +45,8 @@ static XrXirStatus effect_checked_bound_cause(const XrXirCompileContext *memory,
     const EffectCheckedRoots *roots, uint32_t node, uint32_t fact, EffectCheckCause *output);
 
 static const EffectCheckFunction *effect_checked_root_row(const EffectCheckedRoots *roots, uint32_t function) {
-    if (!roots || !roots->function || !roots->node || function >= roots->templates ||
+    if (!roots || !roots->function || !roots->node || !roots->root_witnesses ||
+        roots->root_witness_capacity < roots->nodes || function >= roots->templates ||
         function >= roots->functions) return NULL;
     /* Instantiation and relocation keep the result contents, root and result
      * immediately after the value and contents banks, in that order. */
@@ -67,6 +68,22 @@ static XrXirStatus effect_checked_function_root(const EffectCheckedRoots *roots,
     if (!row) return XR_XIR_BAD_STRUCTURE;
     *output = effect_root_facts(roots->node[row->root].closed);
     return XR_XIR_OK;
+}
+
+static XrXirEffectFacts effect_outcome_row(const XrXirEffects *effects,
+    const EffectFinalOutcomes *records, uint32_t function) {
+    const EffectCheckedRoots *roots = effects->checked_roots;
+    XrXirEffectFacts read = {0};
+    read.status = effect_checked_function_root(roots, function, &read.root);
+    if (read.status != XR_XIR_OK) return read;
+    const EffectControlRow *row = &effect_control_rows(records->control_summary)[function];
+    const XrXirRootEffectWitness *causes = roots->root_witnesses[roots->function[function].root];
+    read.control = row->facts;
+    read.suspend_witness = row->witness;
+    if (read.root.requires_root) read.root_witness = causes[XR_XIR_ROOT_CHAIN_ROOT];
+    if (read.root.unresolved) read.unresolved_witness = causes[XR_XIR_ROOT_CHAIN_UNRESOLVED];
+    if (read.root.requires_pinned) read.pinned_witness = causes[XR_XIR_ROOT_CHAIN_PINNED];
+    return read;
 }
 
 static XrXirEffect effect_checked_task_creation(const EffectCheckedRoots *roots, uint32_t function) {
@@ -116,10 +133,10 @@ static XrXirStatus effect_checked_project(const XrXirCompileContext *memory, XrX
     return XR_XIR_OK;
 }
 
-/* Refinement reads formulas, never witnesses. Resolve the three first causes
- * only after the last closure, into the same row as the suspension cause. */
+/* Constants already carry their first cause. Only a symbolic requirement
+ * needs its final binding or context after the last refinement. */
 static XrXirStatus effect_checked_root_causes(const XrXirCompileContext *memory,
-    const EffectCheckedRoots *roots, const XrXirFunctionEffectContract *contracts, EffectControlRow *rows) {
+    EffectCheckedRoots *roots, const XrXirFunctionEffectContract *contracts) {
     for (uint32_t f = 0; f < roots->templates; ++f) {
         uint32_t node = roots->function[f].root;
         uint8_t mask = roots->node[node].closed;
@@ -142,7 +159,8 @@ static XrXirStatus effect_checked_root_causes(const XrXirCompileContext *memory,
                 status = XR_XIR_OK;
             }
             if (status != XR_XIR_OK) return status;
-            rows[f].root_witnesses[bit] = cause.witness;
+            if (!(effect_check_bits(roots, node)[0] & (UINT64_C(1) << bit)))
+                roots->root_witnesses[node][bit] = cause.witness;
         }
     }
     return XR_XIR_OK;
@@ -259,19 +277,10 @@ static XrXirStatus effect_checked_trace_next(EffectCheckTraceWalk *walk,
     if (effect_check_bits(roots, node)[0] & wanted) {
         uint32_t reason = roots->node[node].reason[bit];
         if (reason >= roots->nodes) return XR_XIR_BAD_STRUCTURE;
-        if (reason == node) {
-            *witness = roots->terminals[(size_t)node * EFFECT_ROOT_FACTS + bit];
+        if (reason != node) *next = reason;
+        if (reason == node || roots->node[reason].function != roots->node[node].function) {
+            *witness = roots->root_witnesses[node][bit];
             return witness->cause ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
-        }
-        *next = reason;
-        if (roots->node[reason].function != roots->node[node].function) {
-            *witness = (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_CALL, UINT32_MAX,
-                roots->function[roots->node[reason].function].declaration, UINT32_MAX, 0};
-            for (uint32_t c = roots->node[node].calls; c != UINT32_MAX; c = roots->call[c].next)
-                if (roots->call[c].target == reason) {
-                    witness->instruction = roots->call[c].instruction;
-                    break;
-                }
         }
         return XR_XIR_OK;
     }
@@ -293,6 +302,7 @@ static XrXirStatus effect_checked_trace_next(EffectCheckTraceWalk *walk,
     }
     for (uint32_t c = roots->node[node].calls; c != UINT32_MAX; c = roots->call[c].next) {
         EffectCheckCall call = roots->call[c];
+        if (call.fixed_effects) continue;
         EffectCheckFunction callee = roots->function[roots->node[call.target].function];
         const uint64_t *bits = effect_check_bits(roots, call.target);
         for (uint64_t p = 0; p < (uint64_t)callee.parameters * 3; ++p) {
@@ -491,13 +501,13 @@ static XrXirStatus effect_checked_control_project(const XrXirCompileContext *mem
 
 static XrXirStatus effect_checked_control_finish(const XrXirCompileContext *memory, XrXirEffects *effects) {
     EffectFinalOutcomes *records = &effects->outcomes_work;
-    const EffectCheckedRoots *roots = effects->checked_roots;
+    EffectCheckedRoots *roots = effects->checked_roots;
     if (!effect_projection_open(memory, effects) || records->count != effects->count)
         return XR_XIR_BAD_STRUCTURE;
     EffectControlSummary *summary = NULL;
     XrXirStatus status = effect_checked_control_project(memory, roots, &summary);
     if (status != XR_XIR_OK) return status;
-    status = effect_checked_root_causes(memory, roots, records->contracts, (EffectControlRow *)(summary + 1));
+    status = effect_checked_root_causes(memory, roots, records->contracts);
     if (status != XR_XIR_OK) { xr_compile_resources_free(summary); return status; }
     records->control_summary = summary;
     return XR_XIR_OK;

@@ -1,0 +1,16 @@
+// The declaration can use the constant value. The script owns its local.
+fn take(text: move string) -> i64 { return len(text) }
+const state: string = "abc"
+const text = state + "!"
+const other = state
+fn helper(x: string = state) -> i64 { return len(x) }
+fn nested(x: fn() -> string = () => text) -> i64 { return len(x()) }
+const alias = helper
+print(helper("x"), alias("yz"), nested(() => "ok"))
+print(helper(), nested())
+fn runtime() -> string { return "yz" }
+const saved = runtime()
+var counter = 7
+fn count() -> i64 { return len(saved) + counter + len(other) }
+print(count())
+print(take(move state), take(move text), take(move other))

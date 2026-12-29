@@ -1,0 +1,7 @@
+// An ordinary call supplies the script binding at runtime.
+fn take(text: move string) -> i64 { return len(text) }
+fn make() -> string { return "abc" }
+const state = make()
+fn helper(text: string = state) -> i64 { return len(text) }
+print(helper())
+print(take(move state))

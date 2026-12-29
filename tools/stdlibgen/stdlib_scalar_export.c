@@ -90,11 +90,12 @@ static bool scalar_abi(const XrXirArtifact *artifact, uint32_t selected, const X
         (!view->generics || !view->generics[selected].parameter_count);
 }
 
-static bool scalar_effects_allowed(const XrXirEffects *analysis, uint32_t selected) {
-    XrXirEffectFacts facts = xr_xir_effects_read(analysis, selected);
-    return facts.status == XR_XIR_OK && facts.control.suspend == XR_XIR_EFFECT_NONE &&
-        facts.control.throws == XR_XIR_EFFECT_NONE &&
-        !facts.root.requires_root && !facts.root.unresolved && !facts.root.requires_pinned;
+static bool scalar_effects_allowed(const XrXirArtifact *closed, uint32_t selected) {
+    XrXirFunctionEffects control;
+    XrXirRootEffects root;
+    return xr_xir_compile_specialization_control(closed, selected, &control, &root) == XR_XIR_OK &&
+        control.suspend == XR_XIR_EFFECT_NONE && !control.suspend_conditional &&
+        control.throws == XR_XIR_EFFECT_NONE && !root.requires_root && !root.unresolved && !root.requires_pinned;
 }
 
 static FILE *open_output(XrCompileResources *resources, const char *path) {
@@ -145,7 +146,6 @@ static int produce(const char *stdlib, ScalarOutput *outputs, uint32_t count, co
     XrCompilerSession *session = NULL;
     XrXirSourceResult source = {0};
     XrXirArtifact *closed = NULL;
-    XrXirEffects *analysis = NULL;
     CheckedMathInterface projection = {0};
     const char *subject = count == 1 ? outputs[0].spec->name : NULL;
     const char *error = "prepare compiler";
@@ -179,8 +179,6 @@ static int produce(const char *stdlib, ScalarOutput *outputs, uint32_t count, co
     error = "specialize the Checked module";
     XrXirDiagnostic specialization = {0};
     if (xr_xir_compile_specialize(source.checked, &closed, &specialization, NULL) != XR_XIR_OK) goto done;
-    error = "analyze the closed scalar effects";
-    if (xr_xir_compile_effects_analyze(closed, &analysis) != XR_XIR_OK) goto done;
 
     for (uint32_t i = 0; i < count; ++i) {
         ScalarOutput *output = &outputs[i];
@@ -192,7 +190,7 @@ static int produce(const char *stdlib, ScalarOutput *outputs, uint32_t count, co
             xr_xir_compile_specialization_origin(closed, output->closed_index, &origin) != XR_XIR_OK ||
             origin != output->checked_index) goto done;
         error = "validate closed scalar effects";
-        if (!scalar_effects_allowed(analysis, output->closed_index)) goto done;
+        if (!scalar_effects_allowed(closed, output->closed_index)) goto done;
         error = emit_scalar(resources, source.snapshot, closed, &module, output);
         if (error) goto done;
     }
@@ -222,7 +220,6 @@ done:
     if (result) fprintf(stderr, "stdlib scalar export %s%s%s: cannot %s\n", module_name,
         subject ? "." : "", subject ? subject : "", error);
     for (uint32_t i = 0; i < count; ++i) xr_lir_c_output_free(&outputs[i].c);
-    xr_xir_compile_effects_free(analysis);
     xr_xir_compile_artifact_free(closed);
     xr_xir_compile_source_result_free(&source);
     xr_compile_session_free(session);
