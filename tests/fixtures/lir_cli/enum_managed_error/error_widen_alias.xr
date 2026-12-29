@@ -1,0 +1,31 @@
+import runtime
+
+enum Fault { Bad { text: string } }
+enum Other { Bad }
+
+fn probe(text: string) {
+    const original: Error = Fault.Bad { text: text + "!" }
+    const selected: Error = len(text) > 0 ? original : Other.Bad
+    try {
+        throw selected
+    } catch (e: Fault) {
+        print(match (e) { Fault.Bad { text } => text, })
+    } catch (e) {
+        print("other")
+    }
+    Task.yieldNow()
+    try {
+        throw original
+    } catch (e: Fault) {
+        print(match (e) { Fault.Bad { text } => text, })
+    } catch (e) {
+        print("unexpected")
+    }
+}
+
+const bytes = runtime.liveBytes()
+const objects = runtime.liveObjects()
+probe("kept")
+probe("")
+print(runtime.liveObjects() == objects)
+print(runtime.liveBytes() == bytes)

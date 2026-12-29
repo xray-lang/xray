@@ -22,6 +22,11 @@
  "error_array_task": {
   "source_error": ":7:11: error: E0358: the Task argument `values` must be Sendable: `Error` is not Sendable"
  },
+ "error_cleanup_replaced": {
+  "exit": 1,
+  "stdout": "",
+  "stderr": "[Uncaught Panic] E0446: try! failed: Fault.Broken\n[Replaced Error] Refusal.Denied(\"original!\")\n"
+ },
  "error_capture": {
   "exit": 0,
   "stdout": "captured!\ncaptured!\ncaptured!\ntrue\ntrue\n",
@@ -56,6 +61,11 @@
  },
  "error_task": {
   "source_error": ":7:11: error: E0358: a value the Task captures must be Sendable: `Error` is not Sendable"
+ },
+ "error_widen_alias": {
+  "exit": 0,
+  "stdout": "kept!\nkept!\nother\n!\ntrue\ntrue\n",
+  "stderr": ""
  },
  "catch_and_assert": {
   "exit": 1,

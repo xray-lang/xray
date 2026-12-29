@@ -1,0 +1,17 @@
+enum Refusal { Denied { text: string } }
+enum Fault { Broken }
+
+fn fail() throws(Fault) -> i64 {
+    throw Fault.Broken
+}
+
+fn probe(text: string) {
+    try {
+        defer { const ignored = try! fail() }
+        throw Refusal.Denied { text: text + "!" }
+    } catch (e: Refusal) {
+        print("caught")
+    }
+}
+
+probe("original")

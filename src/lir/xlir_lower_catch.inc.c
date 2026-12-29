@@ -32,12 +32,20 @@ static XrXirType lower_catch_type(const Lower *c, const XrXirFunction *f, uint32
     const LowerCatchPlan *plan = lower_catch_plan(c, f);
     XrXirType exact = plan ? plan->types[value - f->parameter_count] : XR_XIR_UNIT;
     if (exact || made->op != XR_XIR_ERROR_ERASE) return exact;
-    /* An assertion can report the concrete payload directly. If only
-     * releases precede the terminal panic, no other use can observe Error. */
-    const XrXirInstruction *next = made + 1, *end = f->instructions + f->instruction_count;
-    while (next < end && next->op == XR_XIR_RELEASE) ++next;
-    return next < end && next->op == XR_XIR_PANIC_ERROR && next->args[0] == value ?
-        xr_xir_operand_type(f, made->args[0]) : XR_XIR_UNIT;
+    /* An assertion reports the payload directly. TaskResult.Error takes
+     * its own snapshot when packing the sum. Keep the concrete input only
+     * when that operation ends its lifetime. */
+    const XrXirInstruction *next = f->instructions + xr_xir_next_operation(f, value - f->parameter_count + 1);
+    const XrXirInstruction *end = f->instructions + f->instruction_count;
+    if (next < end && next->op == XR_XIR_PANIC_ERROR && next->args[0] == value)
+        return xr_xir_operand_type(f, made->args[0]);
+    XrXirTaskResultType observation = {0};
+    if (next < end && next->op == XR_XIR_ENUM_NEW && next->immediate == XR_XIR_TASK_RESULT_ERROR &&
+        next->args[1] == 1 && f->operands[next->args[0]] == value &&
+        next + 1 < end && next[1].op == XR_XIR_RELEASE && next[1].args[0] == value &&
+        xr_xir_task_result_type_info(c->source->types, next->type, &observation))
+        return xr_xir_operand_type(f, made->args[0]);
+    return XR_XIR_UNIT;
 }
 
 static XrXirType lower_error_operand(const Lower *c, const XrXirFunction *f, uint32_t value) {
@@ -97,6 +105,17 @@ static void lower_catch_snapshot(const XrXirFunction *f, LowerCatchPlan *plan, u
     if (producer == XR_XIR_PHI || producer == XR_XIR_ERROR_ERASE) plan->types[i] = XR_XIR_ERROR;
 }
 
+/* A throw can enter a cleanup before reaching its handler. The cleanup
+ * observes that same payload for a possible panic report. */
+static bool lower_catch_through_cleanup(const XrXirFunction *f, uint32_t i) {
+    if (f->instructions[i].op != XR_XIR_ERROR_ERASE) return false;
+    uint32_t next = xr_xir_next_operation(f, i + 1);
+    if (next >= f->instruction_count || f->instructions[next].op != XR_XIR_JUMP) return false;
+    const XrXirBlock *target = &f->blocks[f->instructions[next].targets[0]];
+    const XrXirInstruction *enter = &f->instructions[target->first];
+    return enter->op == XR_XIR_CLEANUP_ENTER_ERROR && enter->args[0] == f->parameter_count + i;
+}
+
 static void lower_catch_value_uses(const Lower *c, const XrXirFunction *f, LowerCatchPlan *plan,
     const uint8_t *active, uint32_t use) {
     const XrXirInstruction *op = &f->instructions[use];
@@ -106,9 +125,12 @@ static void lower_catch_value_uses(const Lower *c, const XrXirFunction *f, Lower
             const uint32_t *pair = &f->operands[op->args[0] + a];
             if (!active[pair[0]] || pair[1] < f->parameter_count) continue;
             uint32_t i = pair[1] - f->parameter_count;
-            /* A loop or a value already carried across blocks needs its own
-             * home even before the handler has a chance to narrow it. */
-            if (plan->types[use] == XR_XIR_ERROR || i >= use || i < f->blocks[pair[0]].first)
+            /* Widening a live incoming value consumes an owner. Forwarding
+             * a single catch input unchanged or running a cleanup on the
+             * throw path requires no such conversion. */
+            bool widening = op->args[1] > 2 && i < f->blocks[pair[0]].first &&
+                !lower_catch_through_cleanup(f, i);
+            if (plan->types[use] == XR_XIR_ERROR || i >= use || widening)
                 lower_catch_snapshot(f, plan, pair[1]);
         }
         return;
