@@ -4611,7 +4611,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                                   ? xr_lir_emit_effect(c->module, f->blocks[b], &call)
                                   : xr_lir_emit_value(c->module, f->blocks[b], &call,
                                                       &f->values[f->source->parameter_count + i]));
-    if (good && lower_fail_call(f, b, &call, direct ? callee_index : UINT32_MAX))
+    if (good && lower_fail_call(f, b, &call))
         good = lower_fail_edge(f, b, xr_lir_block_owner_type(c->module, call.type) ?
             f->values[f->source->parameter_count + i].id : 0);
     xr_free(arguments);
@@ -4783,7 +4783,7 @@ static bool lower_emit_text_call(LowerFunction *f, uint32_t b, uint32_t origin, 
     XrLirValue *result = &f->values[f->source->parameter_count + i];
     if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, result))) return false;
     /* A synchronous callee can still return a cancellation. */
-    return !lower_fail_call(f, b, &call, (uint32_t)ref->immediate) || lower_fail_edge(f, b, result->id);
+    return !lower_fail_call(f, b, &call) || lower_fail_edge(f, b, result->id);
 }
 
 /* `object.method` without a call: a closure that keeps the object. */
@@ -5300,7 +5300,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
         /* A resolved empty error set turns an INVOKE (including a
          * default argument) into an ordinary call. Its owned result
          * travels to the success continuation only. */
-        if (good && lower_can_cancel(f) && lower_fail_call(f, b, &call, indirect ? UINT32_MAX : callee))
+        if (good && lower_fail_call(f, b, &call))
             good = lower_fail_edge_forward(f, b, owned_result ? produced.id : 0, &produced, 1);
         if (good && leaves) {
             good = (!lends || (lower_loans_close(f, b, term, false) && lower_parts_close(f, b, term))) &&

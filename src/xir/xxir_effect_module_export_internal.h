@@ -37,11 +37,9 @@ typedef struct XirModuleEffectFunction {
     uint32_t module, parameter_count, capture_count, value_count;
     XirModuleEffectSpan write, result_origin, callback_loans;
 } XirModuleEffectFunction;
-typedef struct XirModuleEffectSlot { uint32_t module; } XirModuleEffectSlot;
 typedef struct XirModuleEffectExportView {
     const XirModuleEffectFunction *functions;
     const XirModuleEffectTerm *terms;
-    const XirModuleEffectSlot *slots;
     const XirModuleCallbackLoan *callback_loans;
     uint32_t function_count, slot_count;
     size_t term_count, callback_loan_count;
@@ -57,7 +55,7 @@ typedef struct XirModuleEffectExport XirModuleEffectExport;
  * write. This projection grants no call, origin, loan or mutation permission.
  * Access sets and individual value origins stay with their producer. The
  * detached terms cover each function's writes and result origins.
- * Lower reads dependencies from the same verified module declarations.
+ * Lower reads dependencies and slot owners from the verified declarations.
  * Function rows use the actual Artifact directory, including specialized
  * instances relocated from their retained Source derivation. Parameter and
  * State identities keep that producer's physical ordinals. Diagnostic witnesses

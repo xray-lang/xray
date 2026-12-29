@@ -1,0 +1,40 @@
+class Base {
+    init() {}
+    value(ready: Sender<i64>, gate: Receiver<i64>) -> i64 { return 1 }
+}
+
+class Derived extends Base {
+    init() { super() }
+    override value(ready: Sender<i64>, gate: Receiver<i64>) -> i64 {
+        defer { print("method cleanup") }
+        _ = ready.send(1)
+        gate.recv()
+        return 2
+    }
+}
+
+fn read(value: Base, ready: Sender<i64>, gate: Receiver<i64>) -> i64 {
+    defer { print("caller cleanup") }
+    const result = value.value(ready, gate)
+    print("returned", result)
+    return result
+}
+
+fn worker(ready: Sender<i64>, gate: Receiver<i64>) -> i64 {
+    return read(Derived(), ready, gate)
+}
+
+fn run(cancel: bool) {
+    const (ready, started) = Channel<i64>(0)
+    const (release, gate) = Channel<i64>(0)
+    var task = go worker(ready, gate)
+    started.recv()
+    if (cancel) { task.cancel() } else { _ = release.send(1) }
+    match (task.awaitResult()) {
+        TaskResult.Cancelled => print("cancelled"),
+        _ => print("completed"),
+    }
+}
+
+run(false)
+run(true)

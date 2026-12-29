@@ -277,32 +277,25 @@ static bool lower_may_cancel(const Lower *c, uint32_t function) {
         control.suspend != XR_XIR_EFFECT_NONE;
 }
 
-static bool lower_fail_indirect(LowerFunction *f, uint32_t b, const XrLirInstruction *call) {
+/* The selected entry owns the suspension contract. A dispatch helper can
+ * wait in an override even when the base method always returns directly. */
+static bool lower_fail_call(LowerFunction *f, uint32_t b, const XrLirInstruction *call) {
+    if ((call->op != XR_LIR_CALL && call->op != XR_LIR_CALL_INDIRECT) || !lower_can_cancel(f)) return false;
     const XrLirModule *m = f->owner->module;
-    if (call->op != XR_LIR_CALL_INDIRECT || !call->operand_count || !lower_can_cancel(f)) return false;
     const XrLirFunctionData *function = &m->functions[f->function.id - 1];
-    XrLirCallableType signature;
-    if (xr_lir_callable_type_view(m, function->values[call->operands[0].id - 1].type, &signature) != XR_LIR_OK ||
-        signature.throws || (signature.flags & XR_LIR_CALLABLE_NO_SUSPEND)) return false;
     const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
-    return !block->terminated && block->instruction_count &&
-        block->instructions[block->instruction_count - 1].view.op == XR_LIR_CALL_INDIRECT;
-}
-static bool lower_fail_call(LowerFunction *f, uint32_t b, const XrLirInstruction *call, uint32_t target) {
-    const XrLirModule *m = f->owner->module;
-    if (lower_fail_indirect(f, b, call)) return true;
-    if (!lower_can_cancel(f)) return false;
-    if (call->op != XR_LIR_CALL || !call->callee.id || call->callee.id > m->function_count) return false;
-    const XrLirFunctionData *callee = &m->functions[call->callee.id - 1];
-    const Lower *c = f->owner;
-    if (target >= c->source->function_count || !lower_may_cancel(c, target) ||
-        callee->kind != XR_LIR_FUNCTION_DEFINITION ||
-        callee->error || callee->generator)
+    if (block->terminated || !block->instruction_count ||
+        block->instructions[block->instruction_count - 1].view.op != call->op)
         return false;
-    const XrLirFunctionData *function = &m->functions[f->function.id - 1];
-    const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
-    return !block->terminated && block->instruction_count &&
-        block->instructions[block->instruction_count - 1].view.op == XR_LIR_CALL;
+    if (call->op == XR_LIR_CALL_INDIRECT) {
+        XrLirCallableType signature;
+        return call->operand_count &&
+            xr_lir_callable_type_view(m, function->values[call->operands[0].id - 1].type, &signature) == XR_LIR_OK &&
+            !signature.throws && !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND);
+    }
+    if (!call->callee.id || call->callee.id > m->function_count) return false;
+    const XrLirFunctionData *callee = &m->functions[call->callee.id - 1];
+    return callee->kind == XR_LIR_FUNCTION_DEFINITION && callee->may_suspend && !callee->error && !callee->generator;
 }
 
 /* Gives the failure point that ends the current block a failure edge when

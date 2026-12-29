@@ -29,11 +29,12 @@ static bool lower_slice_effect_span(Lower *c, XirModuleEffectExportView source,
             return lower_unsupported(c,"Slice effect lost its symbolic kind");
         term.identity = from.identity;
         if (term.kind == XR_LIR_SLICE_EFFECT_SLOT) {
-            if (from.identity >= source.slot_count || !c->state_slots ||
-                source.slots[from.identity].module != d->slots[from.identity].module ||
-                c->state_slots[from.identity] == UINT32_MAX)
+            uint32_t physical = from.identity < source.slot_count && c->state_slots ?
+                c->state_slots[from.identity] : UINT32_MAX;
+            if (physical >= c->state_layout.slot_count || !c->state_layout.slots ||
+                c->state_layout.slots[physical].module != d->slots[from.identity].module)
                 return lower_unsupported(c,"Slice effect slot has no receiving storage");
-            term.identity = c->state_slots[from.identity];
+            term.identity = physical;
         }
         terms[(*used)++] = term;
     }

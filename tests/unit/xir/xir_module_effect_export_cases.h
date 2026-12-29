@@ -71,21 +71,28 @@ static void compare_interface_effects(const XrXirArtifact *artifact, XirModuleEf
     CHECK(!attempts);
     effect_mark_check(before);
 }
+static void module_export_storage(EffectMark before, XirModuleEffectExportView view) {
+    /* The receiving state layout owns slot membership and dependencies. */
+    size_t limit = 1u + (view.function_count != 0) + (view.term_count != 0) + (view.callback_loan_count != 0);
+    CHECK(effect_mark().blocks <= before.blocks + limit);
+}
 static void module_export_retirement(void) {
     EffectMark baseline = effect_mark(); XrXirCompileContext context = effect_owner_new(effect_caps());
     ModuleBorrowFixture fixture; module_borrow_fixture(&fixture, false);
     XrXirConstruction *construction = NULL; XrXirArtifact *artifact = NULL;
     CHECK(xir_fixture_module_construction(&context, &fixture.module, &construction) == XR_XIR_OK);
     CHECK(xr_xir_compile_check_v2(&context, &fixture.module, construction, &artifact, NULL) == XR_XIR_OK);
+    EffectMark source = effect_mark();
     XirModuleEffectExport *owned = NULL; attempts = 0;
     CHECK(xir_effects_module_export_copy(artifact, &owned) == XR_XIR_OK && owned); size_t sites = attempts;
     XirModuleEffectExportView view;
     CHECK(xir_effects_module_export_view(owned, &view) == XR_XIR_OK && view.module_access_complete && view.slot_count == 2);
+    module_export_storage(source, view);
     CHECK(module_export_contains(view, view.functions[0].write, XIR_MODULE_EFFECT_SLOT, 1));
     compare_interface_effects(artifact, view);
     XirModuleEffectExport *preserved = owned;
     CHECK(xir_effects_module_export_copy(artifact, &owned) == XR_XIR_BAD_STRUCTURE && owned == preserved);
-    xir_effects_module_export_free(owned); owned = NULL; EffectMark source = effect_mark();
+    xir_effects_module_export_free(owned); owned = NULL; effect_mark_check(source);
     XirModuleEffectExportView untouched = {.term_count=42};
     CHECK(xir_effects_module_export_view(NULL, &untouched) == XR_XIR_BAD_STRUCTURE && untouched.term_count == 42);
     EffectCheckedRoots *roots = artifact->checked_effects->checked_roots;
@@ -98,6 +105,11 @@ static void module_export_retirement(void) {
     roots->module_member[member].kind = UINT8_MAX;
     CHECK(xir_effects_module_export_copy(artifact, &owned) == XR_XIR_BAD_STRUCTURE && !owned);
     roots->module_member[member].kind = kind; effect_mark_check(source);
+    uint32_t slot = roots->module_member[member].identity;
+    CHECK(kind == EFFECT_MODULE_SLOT && slot == 1);
+    roots->module_member[member].identity = artifact->module.declarations->slot_count;
+    CHECK(xir_effects_module_export_copy(artifact, &owned) == XR_XIR_BAD_STRUCTURE && !owned);
+    roots->module_member[member].identity = slot; effect_mark_check(source);
     uint32_t next = roots->module_member[member].next;
     roots->module_member[member].next = member;
     CHECK(xir_effects_module_export_copy(artifact, &owned) == XR_XIR_BAD_STRUCTURE && !owned);
@@ -302,6 +314,17 @@ static void module_export_instance_failures(XrXirArtifact *closed) {
     uint32_t module=slots[0].module; slots[0].module=UINT32_MAX;
     CHECK(xir_effects_module_export_copy(closed,&owned)==XR_XIR_BAD_STRUCTURE && !owned);
     slots[0].module=module; effect_mark_check(baseline);
+    XrXirArtifact instance = *closed;
+    XrXirDeclarations declarations = *closed->module.declarations;
+    instance.module.declarations = &declarations;
+    CHECK(declarations.slot_count == 1);
+    declarations.slot_count = 0;
+    CHECK(xir_effects_module_export_copy(&instance, &owned) == XR_XIR_BAD_STRUCTURE && !owned);
+    effect_mark_check(baseline);
+    declarations.slot_count = 1;
+    declarations.slots = NULL;
+    CHECK(xir_effects_module_export_copy(&instance, &owned) == XR_XIR_BAD_STRUCTURE && !owned);
+    effect_mark_check(baseline);
     printf("Instance module export: %zu real allocation failures preserve empty output and refund\n",sites);
 }
 static void module_export_instances(void) {
@@ -480,9 +503,7 @@ static void module_export_dependencies(void) {
     CHECK(xir_effects_module_export_copy(&instance,&owned)==XR_XIR_OK && owned);
     XirModuleEffectExportView view;
     CHECK(xir_effects_module_export_view(owned,&view)==XR_XIR_OK);
-    /* One owner and at most one allocation per receiving directory. */
-    size_t limit=1u+(view.function_count!=0)+(view.term_count!=0)+(view.slot_count!=0)+(view.callback_loan_count!=0);
-    CHECK(effect_mark().blocks<=before.blocks+limit);
+    module_export_storage(before, view);
     xir_effects_module_export_free(owned); effect_mark_check(before);
     xr_xir_compile_artifact_free(closed); xr_xir_compile_artifact_free(source);
     effect_mark_check(baseline);

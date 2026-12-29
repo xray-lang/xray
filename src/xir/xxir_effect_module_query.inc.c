@@ -25,7 +25,6 @@ XR_FUNC void xir_effects_module_export_free(XirModuleEffectExport *owned) {
     if (!owned) return;
     xr_compile_resources_free((void *)owned->view.functions);
     xr_compile_resources_free((void *)owned->view.terms);
-    xr_compile_resources_free((void *)owned->view.slots);
     xr_compile_resources_free((void *)owned->view.callback_loans);
     xr_compile_resources_free(owned);
 }
@@ -50,19 +49,26 @@ typedef struct EffectModuleProjection {
     const EffectCheckedRoots *roots;
     uint32_t *witnesses;
     size_t term_limit, callback_loan_limit, value_limit, value_origin_limit, access_limit;
-    uint32_t module_count;
+    uint32_t module_count, slot_count;
     size_t dependency_count;
 } EffectModuleProjection;
 
-/* Check the original dependencies on both sides of allocation. The receiving
- * state layout takes its edges directly from the Artifact declarations. */
-static XrXirStatus effect_module_export_dependencies(const EffectModuleProjection *projection, size_t *total) {
+/* Check slot owners and dependencies on both sides of allocation. The
+ * receiving state layout takes both directly from the Artifact declarations. */
+static XrXirStatus effect_module_export_layout(const EffectModuleProjection *projection, size_t *total) {
     const XrXirDeclarations *actual=projection->actual->module.declarations;
     const XrXirDeclarations *source=projection->producer->module.declarations;
     if (!actual || !source || actual->module_count!=projection->module_count ||
         source->module_count!=projection->module_count ||
+        actual->slot_count!=projection->slot_count || source->slot_count!=projection->slot_count ||
+        (projection->slot_count && (!actual->slots || !source->slots)) ||
         (projection->module_count && (!actual->modules || !source->modules))) return XR_XIR_BAD_STRUCTURE;
-    if ((uint64_t)projection->module_count*sizeof(*actual->modules)>SIZE_MAX) return XR_XIR_OVERFLOW;
+    if ((uint64_t)projection->module_count*sizeof(*actual->modules)>SIZE_MAX ||
+        (uint64_t)projection->slot_count*sizeof(*actual->slots)>SIZE_MAX) return XR_XIR_OVERFLOW;
+    for (uint32_t slot=0;slot<projection->slot_count;++slot) {
+        uint32_t owner = actual->slots[slot].module;
+        if (owner >= projection->module_count || owner != source->slots[slot].module) return XR_XIR_BAD_STRUCTURE;
+    }
     size_t count=0;
     for (uint32_t module=0;module<projection->module_count;++module) {
         const XrXirSourceModule *a=&actual->modules[module], *b=&source->modules[module];
@@ -101,12 +107,9 @@ static XrXirStatus effect_module_export_projection(const XrXirArtifact *artifact
     EffectModuleProjection *projection) {
     XrXirStatus status = effect_module_producer(artifact, projection);
     if (status != XR_XIR_OK) return status;
-    const XrXirDeclarations *actual = artifact->module.declarations;
-    const XrXirDeclarations *source = projection->producer->module.declarations;
-    for (uint32_t slot=0;slot<actual->slot_count;++slot)
-        if (actual->slots[slot].module!=source->slots[slot].module) return XR_XIR_BAD_STRUCTURE;
-    projection->module_count=actual->module_count;
-    return effect_module_export_dependencies(projection,&projection->dependency_count);
+    projection->module_count = artifact->module.declarations->module_count;
+    projection->slot_count = artifact->module.declarations->slot_count;
+    return effect_module_export_layout(projection, &projection->dependency_count);
 }
 static XrXirStatus effect_module_export_function(const EffectModuleProjection *projection,
     uint32_t function, uint32_t *origin) {
@@ -131,6 +134,7 @@ static XrXirStatus effect_module_export_set(const EffectModuleProjection *projec
         if (m >= roots->module_members || visited++ >= roots->module_members || *used == SIZE_MAX) return XR_XIR_BAD_STRUCTURE;
         EffectModuleMember member = roots->module_member[m]; XirModuleEffectTermKind kind;
         if (member.node != node || member.property != property || !effect_module_export_kind(member.kind, &kind)) return XR_XIR_BAD_STRUCTURE;
+        if (kind == XIR_MODULE_EFFECT_SLOT && member.identity >= projection->slot_count) return XR_XIR_BAD_STRUCTURE;
         if (projection->witnesses && member.function!=UINT32_MAX &&
             member.function>=projection->producer->module.function_count) return XR_XIR_BAD_STRUCTURE;
         if (terms) {
@@ -223,13 +227,10 @@ static XrXirStatus effect_module_export_terms(const EffectCheckedRoots *roots, E
     }
     return status;
 }
-static XrXirStatus effect_module_export_allocate(const XrXirCompileContext *context,
-    const XrXirDeclarations *declarations, XirModuleEffectExportView *view) {
+static XrXirStatus effect_module_export_allocate(const XrXirCompileContext *context, XirModuleEffectExportView *view) {
     XrXirStatus status = XR_XIR_OK;
-    view->slot_count = declarations->slot_count;
     view->functions = xir_compile_calloc(context, view->function_count, sizeof(*view->functions), &status);
     view->terms = xir_compile_calloc(context, view->term_count, sizeof(*view->terms), &status);
-    view->slots = xir_compile_calloc(context, view->slot_count, sizeof(*view->slots), &status);
     view->callback_loans=view->callback_loan_count ?
         xir_compile_calloc(context,view->callback_loan_count,sizeof(*view->callback_loans),&status) : NULL;
     return status;
@@ -254,6 +255,7 @@ XR_FUNC XrXirStatus xir_effects_module_export_copy(const XrXirArtifact *artifact
     if (!owned) return status;
     XirModuleEffectExportView *view = &owned->view;
     view->function_count = artifact->module.function_count;
+    view->slot_count = projection.slot_count;
     view->module_access_complete = effects->checked_roots->module_access;
     view->callback_loans_complete=effects->checked_roots->callback_loans_closed;
     if (projection.instance) {
@@ -271,17 +273,13 @@ XR_FUNC XrXirStatus xir_effects_module_export_copy(const XrXirArtifact *artifact
     if (status==XR_XIR_OK) status = effect_module_export_terms(effects->checked_roots, &projection, view, false);
     projection.term_limit=view->term_count;
     projection.callback_loan_limit=view->callback_loan_count;
-    if (status == XR_XIR_OK) status = effect_module_export_allocate(context, artifact->module.declarations, view);
+    if (status == XR_XIR_OK) status = effect_module_export_allocate(context, view);
     if (status == XR_XIR_OK) status = xir_effects_source_body_match_input(context, input, effects);
     if (status == XR_XIR_OK) status = effect_module_export_terms(effects->checked_roots, &projection, view, true);
     if (status == XR_XIR_OK) {
-        const XrXirDeclarations *declarations = artifact->module.declarations;
         size_t dependencies=0;
-        status=effect_module_export_dependencies(&projection,&dependencies);
-        if (status==XR_XIR_OK && (dependencies!=projection.dependency_count || view->slot_count!=declarations->slot_count))
-            status=XR_XIR_BAD_STRUCTURE;
-        for (uint32_t s = 0; s < view->slot_count && status == XR_XIR_OK; ++s)
-            ((XirModuleEffectSlot *)view->slots)[s].module = declarations->slots[s].module;
+        status = effect_module_export_layout(&projection, &dependencies);
+        if (status == XR_XIR_OK && dependencies != projection.dependency_count) status = XR_XIR_BAD_STRUCTURE;
     }
     if (status == XR_XIR_OK) status = xir_effects_source_body_match_input(context, input, effects);
     xr_compile_resources_free(projection.witnesses);
@@ -301,7 +299,7 @@ XR_FUNC XrXirStatus xir_effects_interface_suspension(const XrXirArtifact *artifa
 
     /* Count obligations on the original row. No access sets, values or
      * witnesses have to cross an owner boundary to answer this question. */
-    const EffectModuleProjection projection = {.roots = roots};
+    const EffectModuleProjection projection = {.roots = roots, .slot_count = artifact->module.declarations->slot_count};
     const EffectCheckFunction *row = &roots->function[function];
     size_t origins = 0, loans = 0;
     XirModuleEffectSpan span;

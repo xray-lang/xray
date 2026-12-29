@@ -90,6 +90,11 @@
     "stdout": "cancelled\ncancelled\ntrue\ntrue\n",
     "stderr": ""
   },
+  "dispatch_cancel_cleanup": {
+    "exit": 0,
+    "stdout": "method cleanup\nreturned 2\ncaller cleanup\ncompleted\nmethod cleanup\ncaller cleanup\ncancelled\n",
+    "stderr": ""
+  },
   "direct_step_string_argument": {
     "exit": 0,
     "stdout": "message\ntrue\ngo-message\nfalse\n",
