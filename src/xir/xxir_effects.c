@@ -38,6 +38,7 @@
 #include "xxir_effect_contract.inc.c"
 
 #include "xxir_effect_input_facts.inc.c"
+#include "xxir_effect_summary.inc.c"
 
 static XrXirStatus effect_source_body_current(const XrXirCompileContext *context,
     const XrXirModule *source, const XrXirEffects *effects);
@@ -55,8 +56,6 @@ typedef struct EffectFinalOutcomes {
     XrCompileResources *resources;
     bool owns_formulas;
     uint32_t count;
-    XrXirFunctionEffects *functions;
-    XrXirEffectWitness *witnesses;
     EffectControlSummary *control_summary;
     XrXirRootEffectWitness (*root_witnesses)[XR_XIR_ROOT_CHAIN_PINNED + 1];
     XrXirFunctionEffectContract *contracts;
@@ -76,7 +75,7 @@ static void effect_contracts_clear(XrXirFunctionEffectContract *contracts,uint32
 }
 
 static void effect_outcomes_clear(EffectFinalOutcomes *outcomes,uint32_t count) {
-    xir_effect_control_free(outcomes->control_summary);
+    xr_compile_resources_free(outcomes->control_summary);
     effect_contracts_clear(outcomes->contracts,count,outcomes->owns_formulas);
     xr_compile_resources_free(outcomes->root_witnesses);
     *outcomes=(EffectFinalOutcomes){0};
@@ -102,22 +101,13 @@ struct XrXirEffects {
 
 };
 
-/* Public queries require the complete Final. Private construction and the
- * request-owned Source replay have explicit, disjoint read inputs. */
-static const EffectFinalOutcomes *effect_roots_read(const XrXirEffects *effects) {
-    if (!effects) return NULL;
-    const EffectFinalOutcomes *final=effect_final_outcomes(effects);
-    if (final) return final;
-    return &effects->outcomes_work;
-}
-
+/* Construction needs parameter contracts before control rows are available. */
 static const XrXirFunctionEffectContract *effect_contracts_read(const XrXirEffects *effects) {
-    const EffectFinalOutcomes *records=effect_roots_read(effects);
-    return records?records->contracts:NULL;
+    if (effects && effects->outcomes_owner && !effects->final_outcomes)
+        return effects->outcomes_work.contracts;
+    const EffectFinalOutcomes *final = effect_final_outcomes(effects);
+    return final ? final->contracts : NULL;
 }
-
-/* Published readers borrow the actual Final. Only a live constructor has a
- * mutable context slot; request-only ROOT borrows never own context storage. */
 
 /* Ledger identity rejects foreign requests; it is not an admission proof. */
 XR_FUNC bool xir_effects_context_matches(const XrXirCompileContext *context,
@@ -168,9 +158,10 @@ static XrXirEffectFacts effect_outcome_row(const XrXirEffects *effects,
     XrXirEffectFacts read = {0};
     read.status = effect_checked_function_root(effects->checked_roots, function, &read.root);
     if (read.status != XR_XIR_OK) return read;
+    const EffectControlRow *row = &effect_control_rows(records->control_summary)[function];
     const XrXirRootEffectWitness *causes = records->root_witnesses[function];
-    read.control = records->functions[function];
-    read.suspend_witness = records->witnesses[function];
+    read.control = row->facts;
+    read.suspend_witness = row->witness;
     read.root_witness = causes[XR_XIR_ROOT_CHAIN_ROOT];
     read.unresolved_witness = causes[XR_XIR_ROOT_CHAIN_UNRESOLVED];
     read.pinned_witness = causes[XR_XIR_ROOT_CHAIN_PINNED];
@@ -283,8 +274,6 @@ static EffectSeedProjection effect_seed_opcode(XrXirOp op,XrXirFunctionEffects *
     default: return EFFECT_SEED_INVALID;
     }
 }
-
-#include "xxir_effect_summary.inc.c"
 
 #include "xxir_effect_outcomes.inc.c"
 #include "xxir_effect_source_terminal.inc.c"

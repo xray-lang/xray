@@ -33,8 +33,8 @@ typedef enum StorageRunEffect {
     STORAGE_RUN_EFFECTS = 4  /* How many of them there are. */
 } StorageRunEffect;
 
-/* Finds the effect of every function. EDGES lead from a function to the call
- * sites that may run it, and a site that raises its caller queues the caller. */
+/* A changed function wakes the sites that may run it. The binding index
+ * already links ordinary calls. EDGES adds instances and function values. */
 typedef struct StorageRunIndex {
     XirStorageFlow *flow;
     uint8_t *effects, *linked;
@@ -105,6 +105,16 @@ static unsigned storage_write_effect(XirStorageFlow *flow, uint32_t function,
 }
 
 static bool storage_run_edge(StorageRunIndex *index, uint32_t function, uint32_t site) {
+    if (!index->heads) {
+        XirStorageFlow *flow = index->flow;
+        uint32_t functions = flow->view.function_count;
+        index->heads = xir_compile_calloc(&flow->memory, functions, sizeof(*index->heads),
+                                         &flow->status);
+        if (!index->heads)
+            return false;
+        for (uint32_t f = 0; f < functions && storage_step(flow); ++f)
+            index->heads[f] = UINT32_MAX;
+    }
     if (!storage_reserve(index->flow, (void **) &index->edges, index->edge_count,
                          &index->edge_capacity, sizeof(*index->edges)))
         return false;
@@ -268,6 +278,13 @@ static unsigned storage_site_effect(StorageRunIndex *index, uint32_t s) {
     unsigned effect = known ? index->effects[site.declaration] : STORAGE_RUN_PASSED;
     if (!(effect & STORAGE_RUN_PASSED))
         return effect;
+    /* Only the work queue discovers dependencies. Reads of the finished
+     * summary must not allocate a linking table or record more edges. */
+    if (index->queue && !index->linked) {
+        index->linked = xir_compile_calloc(&flow->memory, flow->site_count, 1, &flow->status);
+        if (!index->linked)
+            return STORAGE_RUN_CHANGES;
+    }
     uint32_t link = index->linked && !index->linked[s] ? s : UINT32_MAX;
     if (link != UINT32_MAX)
         index->linked[s] = 1;
@@ -311,25 +328,46 @@ static bool storage_calls_from(const XirExecutionSite *site) {
            site->kind != XIR_EXECUTION_PASSED_RUN;
 }
 
+/* Value origins were linked last, so visit them first. Then merge instance
+ * calls and ordinary bindings in decreasing site order. Evaluating a site
+ * can grow EDGES, so advance by index before following the arguments. */
+static void storage_run_callers(StorageRunIndex *index, uint32_t function, uint32_t instances) {
+    XirStorageFlow *flow = index->flow;
+    uint32_t edge = index->heads ? index->heads[function] : UINT32_MAX;
+    uint32_t binding =
+        function < flow->target_head_count ? flow->target_heads[function] : UINT32_MAX;
+    while ((edge != UINT32_MAX || binding != UINT32_MAX) && storage_step(flow)) {
+        uint32_t s;
+        if (edge != UINT32_MAX && (edge >= instances || binding == UINT32_MAX ||
+                                   index->edges[edge].dependent > binding)) {
+            s = index->edges[edge].dependent;
+            edge = index->edges[edge].next;
+        } else {
+            s = binding;
+            binding = flow->sites[s].binding_next;
+            const XirExecutionSite *site = &flow->sites[s].site;
+            if (site->declaration != function || !storage_calls_from(site))
+                continue;
+        }
+        storage_run_raise(index, flow->sites[s].site.function, storage_site_effect(index, s));
+    }
+}
+
 static void storage_run_index_fill(StorageRunIndex *index) {
     XirStorageFlow *flow = index->flow;
     uint32_t functions = flow->view.function_count;
-    for (uint32_t f = 0; f < functions && storage_step(flow); ++f)
-        index->heads[f] = UINT32_MAX;
     for (uint32_t s = 0; s < flow->site_count && storage_step(flow); ++s)
         if (flow->sites[s].active && flow->sites[s].applications[0] != UINT32_MAX &&
+            flow->sites[s].site.target != flow->sites[s].site.declaration &&
             storage_calls_from(&flow->sites[s].site) &&
             !storage_run_edge(index, flow->sites[s].site.declaration, s))
             return;
+    uint32_t instances = index->edge_count;
     for (uint32_t f = 0; f < functions && storage_step(flow); ++f)
         for (uint32_t i = 0; i < flow->rows[f].body->instruction_count && storage_step(flow); ++i)
             storage_run_raise(index, f, storage_instruction_effect(index, f, i));
     for (uint32_t q = 0; q < index->queued && storage_step(flow); ++q)
-        for (uint32_t e = index->heads[index->queue[q]]; e != UINT32_MAX && storage_step(flow);
-             e = index->edges[e].next) {
-            uint32_t s = index->edges[e].dependent;
-            storage_run_raise(index, flow->sites[s].site.function, storage_site_effect(index, s));
-        }
+        storage_run_callers(index, index->queue[q], instances);
 }
 
 static bool storage_index_run_effects(XirStorageFlow *flow) {
@@ -338,8 +376,6 @@ static bool storage_index_run_effects(XirStorageFlow *flow) {
     size_t functions = flow->view.function_count;
     StorageRunIndex index = {.flow = flow};
     index.effects = xir_compile_calloc(&flow->memory, functions, 1, &flow->status);
-    index.linked = xir_compile_calloc(&flow->memory, flow->site_count, 1, &flow->status);
-    index.heads = xir_compile_calloc(&flow->memory, functions, sizeof(*index.heads), &flow->status);
     index.queue = xir_compile_calloc(&flow->memory, functions * STORAGE_RUN_EFFECTS,
                                      sizeof(*index.queue), &flow->status);
     if (flow->status == XR_XIR_OK)

@@ -102,9 +102,15 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
     row->root = saved;
     CHECK(xr_xir_effects_read(&effects, 4).status == XR_XIR_BAD_STRUCTURE);
     effects.outcomes_work.control_summary = summary;
-    effects.outcomes_work.functions = summary->facts;
-    effects.outcomes_work.witnesses = summary->causes;
     XrXirEffect task = XR_XIR_EFFECT_UNKNOWN;
+    /* Neither the constructor nor publication can use rows from a shorter
+     * projection. The receiver must still own every allocation on failure. */
+    summary->functions--;
+    CHECK(xir_effects_declaration_read(&effect_context, &effects, 0, &task).status == XR_XIR_BAD_STRUCTURE);
+    CHECK(task == XR_XIR_EFFECT_UNKNOWN);
+    CHECK(effect_outcomes_publish(&effect_context, module, &effects) == XR_XIR_BAD_STRUCTURE);
+    CHECK(effects.outcomes_owner == &owner && !effects.final_outcomes);
+    summary->functions++;
     CHECK(xr_xir_effects_task_creation(&effects, 4) == XR_XIR_EFFECT_UNKNOWN);
     CHECK(xir_effects_declaration_read(&effect_context, &effects, 4, &task).status == XR_XIR_OK);
     CHECK(task == XR_XIR_EFFECT_MAY);
@@ -115,6 +121,12 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
     CHECK(xir_effects_suspend_trace(&effects, 0, UINT32_MAX, module_suspend_step, &steps, NULL) == XR_XIR_OK);
     CHECK(steps == 4);
     CHECK(effect_outcomes_publish(&effect_context, module, &effects) == XR_XIR_OK);
+    summary->resources = NULL;
+    CHECK(xr_xir_effects_read(&effects, 0).status == XR_XIR_BAD_STRUCTURE);
+    CHECK(xr_xir_effects_task_creation(&effects, 4) == XR_XIR_EFFECT_UNKNOWN);
+    CHECK(xir_effects_suspend_trace(&effects, 0, 0, module_suspend_step, &steps, NULL) == XR_XIR_BAD_STRUCTURE);
+    CHECK(steps == 4);
+    summary->resources = effect_context.resources;
     CHECK(xr_xir_effects_task_creation(&effects, 4) == XR_XIR_EFFECT_MAY);
     CHECK(xr_xir_effects_task_creation(&effects, 5) == XR_XIR_EFFECT_NONE);
     CHECK(xr_xir_effects_task_creation(&effects, effects.count) == XR_XIR_EFFECT_UNKNOWN);
@@ -259,11 +271,12 @@ static void control_modules_close_in_dependency_order(void) {
     size_t before_projection = attempts;
     CHECK(effect_checked_control_project(&effect_context, roots, &summary) == XR_XIR_OK);
     size_t projection_sites = attempts - before_projection;
-    CHECK(summary->facts[0].suspend == XR_XIR_EFFECT_MAY && summary->causes[0].distance == 3);
-    CHECK(summary->causes[0].callee == 1 && summary->causes[1].callee == 2 && summary->causes[2].callee == 3);
+    const EffectControlRow *control_rows = effect_control_rows(summary);
+    CHECK(control_rows[0].facts.suspend == XR_XIR_EFFECT_MAY && control_rows[0].witness.distance == 3);
+    CHECK(control_rows[0].witness.callee == 1 && control_rows[1].witness.callee == 2 && control_rows[2].witness.callee == 3);
     module_root_projection(&module, roots, summary);
-    /* The owner retains only detached facts and causes. */
-    CHECK(projection_sites == 3);
+    /* A single allocation owns the header and every fact/cause pair. */
+    CHECK(projection_sites == 1);
     module_components_precede(roots, leaf, bridge);
     module_components_precede(roots, bridge, 0);
     module_order_allocation_failures(&module, sites);
@@ -403,9 +416,10 @@ static void module_interleaved_call_sites(void) {
         CHECK(module_dependency_count(roots, provider, caller) == 1);
         EffectControlSummary *summary = NULL;
         CHECK(effect_checked_control_project(&effect_context, roots, &summary) == XR_XIR_OK);
-        CHECK(summary->facts[0].suspend == XR_XIR_EFFECT_MAY && summary->causes[0].instruction == 0);
-        CHECK(summary->causes[0].distance == 1 && summary->causes[0].callee == 1);
-        xir_effect_control_free(summary);
+        const EffectControlRow *control_rows = effect_control_rows(summary);
+        CHECK(control_rows[0].facts.suspend == XR_XIR_EFFECT_MAY && control_rows[0].witness.instruction == 0);
+        CHECK(control_rows[0].witness.distance == 1 && control_rows[0].witness.callee == 1);
+        xr_compile_resources_free(summary);
     }
     effect_checked_roots_free(roots);
     module_resume_call_sites(module);
@@ -471,9 +485,10 @@ static void module_argument_call_sites(void) {
         CHECK(site == UINT32_MAX && module_dependency_count(roots, provider.root, caller.root) == 1);
         EffectControlSummary *summary = NULL;
         CHECK(effect_checked_control_project(&effect_context, roots, &summary) == XR_XIR_OK);
-        CHECK(summary->facts[0].suspend == XR_XIR_EFFECT_MAY && summary->causes[0].instruction == 3 &&
-            summary->causes[0].distance == 2);
-        xir_effect_control_free(summary);
+        const EffectControlRow *control_rows = effect_control_rows(summary);
+        CHECK(control_rows[0].facts.suspend == XR_XIR_EFFECT_MAY && control_rows[0].witness.instruction == 3 &&
+            control_rows[0].witness.distance == 2);
+        xr_compile_resources_free(summary);
         for (uint32_t i = 0; i < 2; ++i) {
             uint32_t values = module_dependency_count(roots, caller.first + i, caller.root);
             uint32_t contents = module_dependency_count(roots, caller.contents + i, caller.root);
@@ -588,9 +603,10 @@ static void module_search_growth(const XrXirCompileContext *memory, EffectChecke
         CHECK(roots->node[n].component != UINT32_MAX && !roots->node[n].queued);
     EffectControlSummary *summary = NULL;
     CHECK(effect_checked_control_project(memory, roots, &summary) == XR_XIR_OK);
-    CHECK(summary->facts[0].suspend == XR_XIR_EFFECT_MAY && summary->causes[0].distance == roots->functions - 1);
-    CHECK(summary->causes[0].instruction == 0 && summary->causes[0].callee == 1);
-    xir_effect_control_free(summary);
+    const EffectControlRow *control_rows = effect_control_rows(summary);
+    CHECK(control_rows[0].facts.suspend == XR_XIR_EFFECT_MAY && control_rows[0].witness.distance == roots->functions - 1);
+    CHECK(control_rows[0].witness.instruction == 0 && control_rows[0].witness.callee == 1);
+    xr_compile_resources_free(summary);
 }
 
 static void module_search_workspace(void) {

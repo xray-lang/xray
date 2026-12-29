@@ -412,27 +412,31 @@ static uint8_t effect_checked_suspend_mask(const EffectCheckedRoots *roots, uint
 
 static XrXirStatus effect_checked_control_project(const XrXirCompileContext *memory,
     const EffectCheckedRoots *roots, EffectControlSummary **output) {
-    if (!output || *output) return XR_XIR_BAD_STRUCTURE;
+    if (!output || *output || !roots || !roots->templates || roots->templates > roots->functions)
+        return XR_XIR_BAD_STRUCTURE;
+    size_t count = roots->templates;
+    if (count > (SIZE_MAX - sizeof(EffectControlSummary)) / sizeof(EffectControlRow))
+        return XR_XIR_OVERFLOW;
     XrXirStatus status = XR_XIR_OK;
-    EffectControlSummary *summary = xir_compile_calloc(memory, 1, sizeof(*summary), &status);
+    EffectControlSummary *summary = xir_compile_calloc(memory, 1,
+        sizeof(*summary) + count * sizeof(EffectControlRow), &status);
     if (!summary) return status;
     summary->resources = memory->resources;
     summary->functions = roots->templates;
-    summary->facts = xir_compile_calloc(memory, summary->functions, sizeof(*summary->facts), &status);
-    summary->causes = xir_compile_calloc(memory, summary->functions, sizeof(*summary->causes), &status);
+    EffectControlRow *rows = (EffectControlRow *)(summary + 1);
     for (uint32_t f = 0; status == XR_XIR_OK && f < summary->functions; ++f) {
         const EffectCheckFunction *function = effect_checked_root_row(roots, f);
         if (!function) { status = XR_XIR_BAD_STRUCTURE; break; }
         uint32_t node = function->root;
         uint8_t mask = effect_checked_suspend_mask(roots, node);
-        summary->facts[f] = (XrXirFunctionEffects){mask & 2 ? XR_XIR_EFFECT_MAY :
+        rows[f].facts = (XrXirFunctionEffects){mask & 2 ? XR_XIR_EFFECT_MAY :
             mask & 1 ? XR_XIR_EFFECT_UNKNOWN : XR_XIR_EFFECT_NONE, (XrXirEffect)function->throws,
             mask && !(effect_check_suspend_bits(roots, node)[0] & 3u)};
         if (!mask) continue;
         uint32_t bit = mask & 2 ? 1 : 0;
         uint32_t source = node;
         const EffectCheckNode *reason = &roots->node[source];
-        XrXirEffectWitness *witness = &summary->causes[f];
+        XrXirEffectWitness *witness = &rows[f].witness;
         witness->callee = UINT32_MAX;
         witness->instruction = UINT32_MAX;
         witness->distance = reason->suspend_distance[bit];
@@ -462,7 +466,7 @@ static XrXirStatus effect_checked_control_project(const XrXirCompileContext *mem
         }
         if (!witness->cause) status = XR_XIR_BAD_STRUCTURE;
     }
-    if (status != XR_XIR_OK) { xir_effect_control_free(summary); return status; }
+    if (status != XR_XIR_OK) { xr_compile_resources_free(summary); return status; }
     *output = summary;
     return XR_XIR_OK;
 }
@@ -557,7 +561,7 @@ static XrXirStatus effect_checked_suspend_parameter_trace(const EffectCheckedRoo
 
 XR_FUNC XrXirStatus xir_effects_suspend_trace(const XrXirEffects *effects,
     uint32_t function, uint32_t instruction, XirSuspendCauseVisitor visit, void *context, XrCompileRequestControl *control) {
-    if (!effects || !effect_roots_read(effects)->control_summary || function >= effects->count || !visit)
+    if (!effect_control_read(effects) || function >= effects->count || !visit)
         return XR_XIR_BAD_STRUCTURE;
     XrXirStatus scan = xir_receive_poll(control);
     if (scan != XR_XIR_OK) return scan;
@@ -714,9 +718,8 @@ XR_FUNC XrXirEffectFacts xir_effects_declaration_read(const XrXirCompileContext 
     XrXirEffectFacts result = {.status=XR_XIR_BAD_STRUCTURE};
     if (!effects || !xir_effects_context_matches(memory,effects,effects->count) || function>=effects->count)
         return result;
-    const EffectFinalOutcomes *records=effect_roots_read(effects);
-    if (!records->control_summary || !records->functions || !records->witnesses ||
-        !records->root_witnesses) return result;
+    const EffectFinalOutcomes *records = effect_control_read(effects);
+    if (!records) return result;
     result = effect_outcome_row(effects, records, function);
     if (task_creation && result.status == XR_XIR_OK)
         *task_creation = effect_checked_task_creation(effects->checked_roots, function);
@@ -841,8 +844,6 @@ XR_FUNC XrXirStatus xir_effects_finish_prepared_input(const XrXirCompileContext 
     if (status == XR_XIR_OK) status = effect_checked_control_project(memory,
         effects->checked_roots, &records->control_summary);
     if (status == XR_XIR_OK) {
-        records->functions = records->control_summary->facts;
-        records->witnesses = records->control_summary->causes;
         status = xir_compile_local_errors_verify(memory, input.module, diagnostic);
         if (status==XR_XIR_OK) effects->local_errors_checked=true;
     }

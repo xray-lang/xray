@@ -1,0 +1,17 @@
+fn even(n: i64) -> Iterator<bool> {
+    if (n == 0) { yield true }
+    else { yield odd(n - 1).next() == 1 }
+}
+
+fn odd(n: i64) -> Iterator<i64> {
+    if (n == 0) { yield 0 }
+    else if (even(n - 1).next()) { yield 1 }
+    else { yield 0 }
+}
+
+fn busy() -> Iterator<string> {
+    Task.yieldNow()
+    yield "independent"
+}
+
+print(even(4).next(), odd(3).next(), busy().next())

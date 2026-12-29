@@ -15,9 +15,7 @@
 
 #include "xxir.h"
 
-typedef struct EffectControlSummary EffectControlSummary;
 struct XrXirEffects;
-XR_FUNC void xir_effect_control_free(EffectControlSummary *summary);
 
 typedef struct XirSuspendCauseStep {
     uint32_t function, instruction, callee, parameter;

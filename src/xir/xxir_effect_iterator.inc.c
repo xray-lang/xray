@@ -18,15 +18,10 @@ static bool effect_iterator_type(const XrXirTypes *types, XrXirType type) {
     return node && node->kind == XR_XIR_TYPE_ITERATOR;
 }
 
-/* Closing releases the producer without resuming it. */
-static bool effect_iterator_pull(XrXirOp op) {
-    return op == XR_XIR_ITERATOR_HAS_NEXT || op == XR_XIR_ITERATOR_NEXT || op == XR_XIR_ITERATOR_NTH;
-}
-
 /* INSTRUCTION uses the Iterator that ALIAS leads to. */
 static void effect_iterator_receiver(EffectCheckAlias *alias, XrXirOp op, uint32_t instruction) {
     alias->module_transfer = EFFECT_MODULE_TRANSFER_EXECUTE;
-    alias->suspension = effect_iterator_pull(op);
+    alias->suspension = xr_xir_op_advances_iterator(op);
     alias->instruction = instruction;
 }
 

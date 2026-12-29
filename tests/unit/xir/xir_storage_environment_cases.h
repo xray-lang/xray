@@ -14,7 +14,7 @@
 
 typedef enum StorageEnvironmentCaseKind {
     STORAGE_ENVIRONMENT_CAPTURE, STORAGE_ENVIRONMENT_OPAQUE,
-    STORAGE_ENVIRONMENT_UNBOUND, STORAGE_ENVIRONMENT_CYCLE, STORAGE_ENVIRONMENT_CONTRACT,
+    STORAGE_ENVIRONMENT_UNBOUND, STORAGE_ENVIRONMENT_CYCLE, STORAGE_ENVIRONMENT_DECLARATION_CONTRACT,
     STORAGE_ENVIRONMENT_ESCAPING_CONTRACT
 } StorageEnvironmentCaseKind;
 
@@ -112,7 +112,7 @@ static void storage_environment_guard_case(const char *name, XrXirType captured,
     if (kind == STORAGE_ENVIRONMENT_CYCLE)
         forward[1] = (XrXirInstruction){.op=XR_XIR_CALL, .args={0, 1}, .immediate=2};
     uint32_t escaping_parameter=0;
-    if (kind == STORAGE_ENVIRONMENT_CONTRACT || kind == STORAGE_ENVIRONMENT_ESCAPING_CONTRACT) {
+    if (kind == STORAGE_ENVIRONMENT_DECLARATION_CONTRACT || kind == STORAGE_ENVIRONMENT_ESCAPING_CONTRACT) {
         outer[1] = ret;
         functions[0].instruction_count = blocks[0].count = 2;
     }
@@ -193,7 +193,7 @@ static void storage_environment_guard_cases(void) {
     storage_environment_guard_case("stored-result-contract", XR_XIR_UNIT, STORAGE_ENVIRONMENT_OPAQUE, 0);
     storage_environment_guard_case("unbound", XR_XIR_I64, STORAGE_ENVIRONMENT_UNBOUND, XIR_EXECUTION_REMAINDER_PARAMETER);
     storage_environment_guard_case("cycle", XR_XIR_I64, STORAGE_ENVIRONMENT_CYCLE, XIR_EXECUTION_REMAINDER_PARAMETER);
-    storage_environment_guard_case("declaration-contract", XR_XIR_I64, STORAGE_ENVIRONMENT_CONTRACT, 0);
+    storage_environment_guard_case("declaration-contract", XR_XIR_I64, STORAGE_ENVIRONMENT_DECLARATION_CONTRACT, 0);
     storage_environment_guard_case("escaping-declaration-contract", XR_XIR_I64, STORAGE_ENVIRONMENT_ESCAPING_CONTRACT, 0);
 }
 

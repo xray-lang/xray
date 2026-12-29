@@ -680,6 +680,11 @@ int main(void) {
     supported_length();
     callback_loan_lowering_failures();
     all_workspace_failures(
+        "fn numbers()->Iterator<i64>{Task.yieldNow();yield 42}\n"
+        "fn labels()->Iterator<string>{yield \"value-${numbers().next()}\"}\n"
+        "fn ready()->Iterator<bool>{yield labels().next()==\"value-42\"}\n"
+        "print(numbers().next(),labels().next(),ready().next())\n");
+    all_workspace_failures(
         "var data=[1,2]\n"
         "class Base {value:i64;init(v:i64){this.value=v}\n"
         " first(x:i64)->i64{return this.value+x} second(x:i64)->i64{return this.value+x}}\n"

@@ -1,0 +1,11 @@
+fn waiting() -> Iterator<rune> {
+    Task.yieldNow()
+    yield 'B'
+}
+
+fn direct() -> Iterator<i64> {
+    if ("A".runes().nth(0) == 'A') { yield 1 }
+}
+
+print(waiting().next())
+print(direct().next())

@@ -12,6 +12,7 @@
  *   Shape alone never proves their derived formula or permission.
  */
 #include "xxir_generic.h"
+#include "xxir_instruction_flow.h"
 #include "../types/xty_match_internal.h"
 #include "../types/xty_scratch_internal.h"
 #include "xxir_constraint_proof_internal.h"
@@ -189,7 +190,7 @@ static XrXirStatus effect_contract_vector(
 static bool effect_contract_context_op(XrXirOp op) {
     return op == XR_XIR_CALL || op == XR_XIR_CALL_DEFAULT ||
         op == XR_XIR_CALL_REQUIREMENT || op == XR_XIR_CALL_INDIRECT || xr_xir_op_is_call_invoke(op) ||
-        op == XR_XIR_ITERATOR_HAS_NEXT || op == XR_XIR_ITERATOR_NEXT || op == XR_XIR_ITERATOR_NTH;
+        xr_xir_op_advances_iterator(op);
 }
 
 static XrXirStatus effect_contract_formula(

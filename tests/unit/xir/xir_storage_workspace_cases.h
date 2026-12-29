@@ -179,7 +179,112 @@ static void storage_origin_rebuild(void) {
     puts("local origins: empty rows, replacement, failed refresh and nonlocal fallback PASS");
 }
 
+/* A failed rebuild must leave the last complete round owned and untouched. */
+static void storage_run_rollback(XirStorageFlow *flow) {
+    attempts = 0;
+    CHECK(storage_index_run_effects(flow));
+    size_t failures = attempts;
+    uint8_t *prior = flow->run_effects;
+    uint32_t round = flow->run_effects_round;
+    uint8_t saved[6];
+    CHECK(flow->view.function_count == sizeof(saved));
+    memcpy(saved,prior,sizeof(saved));
+    CHECK(storage_reindex_sites(flow));
+    EffectMark retained = effect_mark();
+    for (size_t i = 0; i <= failures; ++i) {
+        AnchorCancel cancel = {0,1};
+        XrCompileRequestOptions options = {.cancel_poll=anchor_cancel,.cancel_context=&cancel};
+        XrCompileRequestControl control = {0};
+        CHECK(xr_compile_request_control_init(&options,&control) == XR_COMPILE_RESOURCE_OK);
+        flow->control = i == failures ? &control : NULL;
+        flow->progress = 32;
+        attempts = 0; fail_at = i; injected = false;
+        CHECK(!storage_index_run_effects(flow));
+        CHECK(i == failures ? flow->status == XR_XIR_CANCELLED && !injected :
+            flow->status == XR_XIR_OUT_OF_MEMORY && injected);
+        CHECK(flow->run_effects == prior && flow->run_effects_round == round);
+        CHECK(!memcmp(prior,saved,sizeof(saved)));
+        effect_mark_check(retained);
+        flow->status = XR_XIR_OK; flow->control = NULL; fail_at = SIZE_MAX;
+    }
+}
+
+/* Two instances run the same declaration as the ordinary calls between them.
+ * The reverse walk must still wake callers in decreasing site order. */
+static void storage_run_dependencies(void) {
+    EffectMark baseline = effect_mark();
+    StorageFunction rows[6] = {0};
+    StorageOperation ops[6] = {0};
+    uint32_t points[6];
+    for (uint32_t f = 0; f < 6; ++f) {
+        rows[f].body = &rows[f].header;
+        rows[f].header.instruction_count = rows[f].site_head_count = 1;
+        rows[f].operations = &ops[f];
+        rows[f].site_heads = &points[f];
+        ops[f].destination = UINT32_MAX;
+        ops[f].op = f < 4 ? XR_XIR_CALL : f == 4 ? XR_XIR_ITERATOR_NEXT : XR_XIR_RETURN;
+    }
+    StorageExecution sites[9] = {0};
+    for (uint32_t s = 0; s < 9; ++s) {
+        sites[s].active = s != 4 && s != 5;
+        sites[s].site = (XirExecutionSite){.kind=XIR_EXECUTION_CALL,.function=s < 4 ? s : 5,
+            .protocol=2,.target=4,.declaration=4};
+    }
+    sites[1].site.target = 6;
+    sites[3].site.target = 7;
+    sites[4].site.function = 3;
+    sites[5].site.function = 1;
+    sites[6].site.protocol = 1;
+    sites[7].site.kind = XIR_EXECUTION_CALLBACK_ENTRY;
+    sites[8].site.kind = XIR_EXECUTION_PASSED_RUN;
+    XirStorageFlow flow = {.memory=effect_context,.view={.function_count=6},.rows=rows,
+        .sites=sites,.site_count=9};
+    for (unsigned round = 0; round < 2; ++round) {
+        if (round) {
+            /* Same number of sites. Ordinary calls replace both instances. */
+            sites[1].active = sites[3].active = false;
+            sites[4].active = sites[5].active = true;
+        }
+        CHECK(storage_reindex_sites(&flow));
+        uint32_t queue[6 * STORAGE_RUN_EFFECTS];
+        uint8_t effects[6] = {0};
+        StorageRunIndex index = {.flow=&flow,.effects=effects,.queue=queue};
+        attempts = 0;
+        storage_run_index_fill(&index);
+        const uint32_t order[][5] = {{4,3,2,1,0},{4,1,3,2,0}};
+        CHECK(flow.status == XR_XIR_OK && index.queued == 5 && effects[5] == STORAGE_RUN_KEEPS);
+        for (uint32_t f = 0; f < 5; ++f) CHECK(effects[f] == STORAGE_RUN_CHANGES);
+        CHECK(!memcmp(queue,order[round],sizeof(order[round])));
+        printf("storage run: round=%u extra edges=%u allocations=%zu\n",round,index.edge_count,attempts);
+        CHECK(index.edge_count == (round ? 0u : 2u));
+        CHECK(!index.linked && (!round || (!index.heads && !index.edges && !attempts)));
+        /* A newly discovered value origin precedes even higher-numbered sites. */
+        uint32_t instances = index.edge_count;
+        StorageRunWalk walk = {.index=&index,.site=0};
+        CHECK(storage_run_origin(&walk,&sites[6].site) == XR_XIR_OK);
+        memset(effects,0,4);
+        index.queued = 0;
+        storage_run_callers(&index,4,instances);
+        CHECK(index.queued == 4 && queue[0] == 0);
+        CHECK(!memcmp(queue+1,order[round]+1,3*sizeof(*queue)));
+        xr_compile_resources_free(index.edges);
+        xr_compile_resources_free(index.heads);
+        if (!round) storage_run_rollback(&flow);
+        else {
+            attempts = 0;
+            CHECK(storage_index_run_effects(&flow) && flow.run_effects_round == flow.link_round);
+            printf("ordinary call dependency rebuild: %zu allocations\n",attempts);
+            /* Only the published effects and the propagation queue are needed. */
+            CHECK(attempts == 2);
+        }
+    }
+    xr_compile_resources_free(flow.run_effects);
+    xr_compile_resources_free(flow.target_heads);
+    effect_mark_check(baseline);
+}
+
 static void storage_workspace_ownership(void) {
+    storage_run_dependencies();
     storage_origin_rebuild();
     storage_workspace_constructor(true);
     storage_workspace_constructor(false);

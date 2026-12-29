@@ -64,12 +64,14 @@ static void ee_release(XrXirCompileContext *c, uint64_t baseline) {
 }
 
 static void ee_golden(const XrXirEffects *effects,EdgeCase mode) {
-    const EffectFinalOutcomes *facts=effect_final_outcomes(effects);
-    CHECK(facts && effects->count==3);
-    CHECK(facts->functions[0].throws==XR_XIR_EFFECT_NONE && facts->functions[1].throws==XR_XIR_EFFECT_MAY);
-    CHECK(facts->functions[2].throws==(mode==EE_TEMPORARY?XR_XIR_EFFECT_NONE:XR_XIR_EFFECT_MAY));
-    XrXirEffectFacts entry=xr_xir_effects_read(effects,0);
-    CHECK(facts->functions[1].suspend==XR_XIR_EFFECT_NONE && entry.status==XR_XIR_OK &&
+    CHECK(effects->count == 3);
+    XrXirEffectFacts entry = xr_xir_effects_read(effects, 0);
+    XrXirEffectFacts caller = xr_xir_effects_read(effects, 1);
+    XrXirEffectFacts target = xr_xir_effects_read(effects, 2);
+    CHECK(entry.status == XR_XIR_OK && caller.status == XR_XIR_OK && target.status == XR_XIR_OK);
+    CHECK(entry.control.throws == XR_XIR_EFFECT_NONE && caller.control.throws == XR_XIR_EFFECT_MAY);
+    CHECK(target.control.throws == (mode == EE_TEMPORARY ? XR_XIR_EFFECT_NONE : XR_XIR_EFFECT_MAY));
+    CHECK(caller.control.suspend == XR_XIR_EFFECT_NONE &&
         entry.root.requires_root && !entry.root.unresolved && effect_outcomes_empty(&effects->outcomes_work));
 }
 static XrXirStatus ee_whole(const XrXirCompileContext *c, EdgeCase mode, bool snapshot) {

@@ -1,0 +1,16 @@
+fn numbers() -> Iterator<i64> {
+    Task.yieldNow()
+    yield 42
+}
+
+fn labels() -> Iterator<string> {
+    yield "value-${numbers().next()}"
+}
+
+fn ready() -> Iterator<bool> {
+    yield labels().next() == "value-42"
+}
+
+print(numbers().next())
+print(labels().next())
+print(ready().next())

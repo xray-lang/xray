@@ -138,7 +138,7 @@ XR_FUNC bool xir_effects_iterator_pull_sync(const XrXirArtifact *artifact, uint3
     const XrXirInstruction *pull = &body->instructions[instruction];
     const XrXirInstruction *actual = &artifact->module.functions[function].instructions[instruction];
     const EffectCheckFunction *row = &roots->function[origin];
-    if (!effect_iterator_pull(pull->op) || actual->op != pull->op || actual->args[0] != pull->args[0] ||
+    if (!xr_xir_op_advances_iterator(pull->op) || actual->op != pull->op || actual->args[0] != pull->args[0] ||
         row->parameters != body->parameter_count || row->values != (uint64_t)body->parameter_count + body->instruction_count ||
         row->first >= roots->nodes || row->values > roots->nodes - row->first || pull->args[0] >= row->values ||
         !effect_iterator_type(producer->module.types, xr_xir_operand_type(body, pull->args[0]))) return false;

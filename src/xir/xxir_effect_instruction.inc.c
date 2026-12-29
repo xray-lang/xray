@@ -100,7 +100,7 @@ static void effect_instruction_facts(EffectCheckBuild *build, uint32_t function,
         XrXirFunctionEffects effect = {0};
         const XrXirInstruction *op = &body->instructions[i];
         effect_seed_opcode(op->op, &effect);
-        bool suspends = effect.suspend == XR_XIR_EFFECT_MAY || (effect_iterator_pull(op->op) &&
+        bool suspends = effect.suspend == XR_XIR_EFFECT_MAY || (xr_xir_op_advances_iterator(op->op) &&
             effect_checked_suspend_mask(roots, row->first + op->args[0]));
         facts[i] = (uint8_t)((suspends ? XIR_INSTRUCTION_SUSPENDS : 0) |
             (xr_xir_op_creates_task(op->op) ? XIR_INSTRUCTION_SPAWNS : 0));

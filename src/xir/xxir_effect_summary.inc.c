@@ -8,19 +8,22 @@
  *
  * KEY CONCEPT:
  *   The shared numeric owner produces every control fact and cause.
- *   Retained projections own their arrays independently of all input storage.
+ *   Each row owns the facts and their first cause together. Neither can
+ *   outlive the other or refer back to the instruction storage.
  */
-struct EffectControlSummary {
+typedef struct EffectControlRow {
+    XrXirFunctionEffects facts;
+    XrXirEffectWitness witness;
+} EffectControlRow;
+
+typedef struct EffectControlSummary {
     XrCompileResources *resources;
     uint32_t functions;
-    XrXirFunctionEffects *facts;
-    XrXirEffectWitness *causes;
-};
+} EffectControlSummary;
 
+_Static_assert(_Alignof(EffectControlSummary) >= _Alignof(EffectControlRow) &&
+    sizeof(EffectControlSummary) % _Alignof(EffectControlRow) == 0, "Control rows must remain aligned");
 
-XR_FUNC void xir_effect_control_free(EffectControlSummary *summary) {
-    if (!summary) return;
-    xr_compile_resources_free(summary->facts);
-    xr_compile_resources_free(summary->causes);
-    xr_compile_resources_free(summary);
+static const EffectControlRow *effect_control_rows(const EffectControlSummary *summary) {
+    return (const EffectControlRow *)(summary + 1);
 }

@@ -15,6 +15,11 @@
  *   parameter, and UNWIND at the root of the tree returns that status.
  */
 
+static bool lower_receiver_can_wait(const Lower *c, const XrXirFunction *body, const XrXirInstruction *op) {
+    return !xir_effects_iterator_pull_sync(c->request->closed, (uint32_t)(body - c->source->functions),
+        (uint32_t)(op - body->instructions));
+}
+
 /* Whether a cancelled task can stop at this operation. It is exact for the
  * operations that end a block and may be too wide for a call inside one. */
 static bool lower_unwinds(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
@@ -38,14 +43,12 @@ static bool lower_unwinds(const Lower *c, const XrXirFunction *f, const XrXirIns
             xr_xir_operand_type(f, (uint32_t)op->immediate));
         return !signature || !(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND);
     }
-    case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH:
+    default:
+        if (!xr_xir_op_advances_iterator(op->op)) return xr_xir_instruction_may_cancel(op);
         /* The type bounds physical waits across producers. A checked
          * receiver can exclude all of them at this particular pull. */
         if (!c->iterator_waits) return true;
-        return lower_iterator_waits(c, xr_xir_operand_type(f, op->args[0])) &&
-            !xir_effects_iterator_pull_sync(c->request->closed, (uint32_t)(f - c->source->functions),
-                (uint32_t)(op - f->instructions));
-    default: return xr_xir_instruction_may_cancel(op);
+        return lower_iterator_waits(c, xr_xir_operand_type(f, op->args[0])) && lower_receiver_can_wait(c, f, op);
     }
 }
 

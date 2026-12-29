@@ -22,6 +22,7 @@
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c); exit(1); } } while (0)
 #include "xir_effect_analysis_owner.h"
 #include "xir/xxir_effects.c"
+#include "xir/xxir_storage_flow.c"
 #include "xir_local_error_atom_cases.h"
 static XrXirStatus preparation_observer_failure(void *context,const XrXirModule *module,
     uint32_t function,uint32_t instruction,const XrXirInstruction *op) {
@@ -621,10 +622,11 @@ static void control_summary_detached(void) {
     CHECK(effect_checked_roots_link_take(&effect_context, &module, NULL, &interfaces, &roots, true, NULL,NULL) == XR_XIR_OK);
     CHECK(effect_checked_control_project(&effect_context, roots, &summary) == XR_XIR_OK);
     effect_checked_roots_free(roots);
-    CHECK(summary->facts[0].suspend == XR_XIR_EFFECT_MAY && summary->causes[0].callee == 1);
-    CHECK(summary->causes[0].distance == 2 && summary->causes[1].callee == 2);
-    CHECK(summary->causes[2].cause == XR_XIR_EFFECT_CAUSE_SUSPEND);
-    xir_effect_control_free(summary);
+    const EffectControlRow *control_rows = effect_control_rows(summary);
+    CHECK(control_rows[0].facts.suspend == XR_XIR_EFFECT_MAY && control_rows[0].witness.callee == 1);
+    CHECK(control_rows[0].witness.distance == 2 && control_rows[1].witness.callee == 2);
+    CHECK(control_rows[2].witness.cause == XR_XIR_EFFECT_CAUSE_SUSPEND);
+    xr_compile_resources_free(summary);
     effect_mark_check(baseline);
     puts("numeric control projections close without bodies and own detached values PASS");
 }
@@ -946,8 +948,9 @@ static void suspension_reason_order(void) {
     XrXirModule module = {.stage = XR_XIR_CHECKED, .functions = functions, .function_count = 5};
     EffectControlSummary *summary = NULL;
     CHECK(root_control_summary_build(&effect_context, &module, NULL, &summary) == XR_XIR_OK);
-    CHECK(summary->causes[0].distance == 2 && summary->causes[0].callee == 1 && !summary->causes[0].instruction);
-    xir_effect_control_free(summary);
+    const EffectControlRow *control_rows = effect_control_rows(summary);
+    CHECK(control_rows[0].witness.distance == 2 && control_rows[0].witness.callee == 1 && !control_rows[0].witness.instruction);
+    xr_compile_resources_free(summary);
     effect_mark_check(baseline);
     puts("equal-length suspension causes retain source order across recursive component scheduling PASS");
 }
@@ -1800,15 +1803,15 @@ static void control_summary_kernel(void) {
     EffectMark baseline = effect_mark();
     CHECK(root_control_summary_build(&effect_context, &module, NULL, &summary) == XR_XIR_OK);
     for (uint32_t f = 0; f < count; ++f) {
-        CHECK(summary->facts[f].suspend == XR_XIR_EFFECT_MAY);
-        CHECK(summary->facts[f].throws == XR_XIR_EFFECT_NONE);
-        CHECK(summary->causes[f].distance == count - f - 1);
+        CHECK(effect_control_rows(summary)[f].facts.suspend == XR_XIR_EFFECT_MAY);
+        CHECK(effect_control_rows(summary)[f].facts.throws == XR_XIR_EFFECT_NONE);
+        CHECK(effect_control_rows(summary)[f].witness.distance == count - f - 1);
     }
     EffectControlSummary *occupied = summary;
     size_t before = attempts;
     CHECK(root_control_summary_build(&effect_context, &module, NULL, &occupied) == XR_XIR_BAD_STRUCTURE);
     CHECK(occupied == summary && attempts == before);
-    xir_effect_control_free(summary);
+    xr_compile_resources_free(summary);
     effect_mark_check(baseline);
 
     module.function_count = 4;
@@ -1816,8 +1819,8 @@ static void control_summary_kernel(void) {
     rows[3][0].immediate = 3;
     summary = NULL;
     CHECK(root_control_summary_build(&effect_context, &module, NULL, &summary) == XR_XIR_OK);
-    for (uint32_t f = 0; f < 4; ++f) CHECK(summary->facts[f].suspend == XR_XIR_EFFECT_NONE);
-    xir_effect_control_free(summary);
+    for (uint32_t f = 0; f < 4; ++f) CHECK(effect_control_rows(summary)[f].facts.suspend == XR_XIR_EFFECT_NONE);
+    xr_compile_resources_free(summary);
 
     XrXirInstruction terminal[3] = {
         {.op = XR_XIR_CALL}, {.op = XR_XIR_TASK_YIELD}, {.op = XR_XIR_RETURN}
@@ -1829,9 +1832,9 @@ static void control_summary_kernel(void) {
     CHECK(root_control_summary_build(&effect_context, &module, NULL, &summary) == XR_XIR_OK);
     size_t sites = attempts;
     for (uint32_t f = 0; f < 4; ++f)
-        CHECK(summary->facts[f].suspend == (f < 3 ? XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_NONE));
-    CHECK(summary->causes[0].callee == 1 && summary->causes[0].distance == 2);
-    xir_effect_control_free(summary);
+        CHECK(effect_control_rows(summary)[f].facts.suspend == (f < 3 ? XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_NONE));
+    CHECK(effect_control_rows(summary)[0].witness.callee == 1 && effect_control_rows(summary)[0].witness.distance == 2);
+    xr_compile_resources_free(summary);
     effect_mark_check(baseline);
     for (size_t point = 0; point < sites; ++point) {
         summary = NULL;
@@ -1858,8 +1861,8 @@ static void control_summary_kernel(void) {
     xr_free(functions);
     xr_free(rows);
     xr_free(blocks);
-    CHECK(summary->facts[0].suspend == XR_XIR_EFFECT_MAY && summary->causes[0].callee == 1);
-    xir_effect_control_free(summary);
+    CHECK(effect_control_rows(summary)[0].facts.suspend == XR_XIR_EFFECT_MAY && effect_control_rows(summary)[0].witness.callee == 1);
+    xr_compile_resources_free(summary);
     effect_mark_check(baseline);
     printf("control summaries: iterative long chain, seeded/unseeded SCC, %zu allocation failures and detached owner PASS\n", sites);
 }

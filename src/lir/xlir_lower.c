@@ -1239,8 +1239,8 @@ static bool lower_known(const XrXirInstruction *instruction) {
 typedef struct LowerCallUse { size_t caller, next; } LowerCallUse;
 
 /* Follow a physical calling convention back to each caller that needs it.
- * A node stands for a function (module state) or a formal (owner transfer).
- * Both decisions are local to this lowering of the closed program. */
+ * A node stands for a function needing module state, a formal taking an
+ * owner, or an iterator type whose consumer may need a waiting frame. */
 static bool lower_require_callers(Lower *c, size_t count, const size_t *heads, const LowerCallUse *calls,
     uint8_t *states, uint8_t required) {
     if (!calls) return true;

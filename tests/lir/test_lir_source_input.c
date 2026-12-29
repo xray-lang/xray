@@ -1223,7 +1223,9 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "export fn probe(input:fn(Ptr<u8>)->bool)->bool{return true}\n",
         "export fn probe(input:fn()->Ptr<u8>)->bool{return true}\n",
         "export fn probe(input:Ptr<u8>)->Ptr<u8>{return input}\n",
+        "export fn probe(input:Ptr<u8>)->Ptr<u8>?{return input}\n",
         "export fn probe(input:MutPtr<u8>)->MutPtr<u8>{return input}\n",
+        "export fn probe(input:fn(MutSlice<u8>)->bool)->bool{return true}\n",
         "export fn apply(input:fn(ref fn()->i64)->bool)->bool{return true}\n",
         "export fn apply(input:fn(Slice<i64>)->Slice<i64>)->bool{return true}\n",
         "export fn apply(input:fn(Slice<i64>)->Slice<i64>?)->bool{return true}\n",
@@ -1397,6 +1399,7 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
     const char *const *order) {
     enum { PROBE_NEVER, PROBE_FUNCTION, PROBE_CALLBACK, PROBE_ITERATOR, PROBE_REST, PROBE_LABEL, PROBE_ARRAY,
         POINTER_READ, POINTER_WRITE, POINTER_UNSAFE, POINTER_WRITE_FIRST, POINTER_WRITE_SECOND,
+        WINDOW_READ, WINDOW_WRITE, WINDOW_U32, WINDOW_U64, WINDOW_PTR_READ, WINDOW_PTR_WRITE,
         SLICE_ONLY, SLICE_FIRST, SLICE_SECOND, SLICE_BYTES, SLICE_THROWING };
     const struct { int signature; const char *source; } probes[] = {
         /* Moving the error to a callback or iterator changes the interface even if the body never throws. */
@@ -1425,6 +1428,15 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
         {POINTER_UNSAFE, "export unsafe fn probe(input:Ptr<u8>)->bool{return true}"},
         {POINTER_WRITE_FIRST, "export unsafe fn probe(a:MutPtr<u8>,b:Ptr<u8>){unsafe{a[0]=b[0]}}"},
         {POINTER_WRITE_SECOND, "export unsafe fn probe(a:Ptr<u8>,b:MutPtr<u8>){unsafe{b[0]=a[0]}}"},
+        /* Access and element width belong to the signature, actual stores do not. */
+        {WINDOW_READ, "export fn probe(part:Slice<u8>)->bool{return true}"},
+        {WINDOW_WRITE, "export fn probe(part:MutSlice<u8>)->bool{return true}"},
+        {WINDOW_WRITE, "fn local(part:MutSlice<u32>){}\n"
+            "export fn probe(part:MutSlice<u8>)->bool{part[0]=42\nreturn true}"},
+        {WINDOW_U32, "export fn probe(part:MutSlice<u32>)->bool{return true}"},
+        {WINDOW_U64, "export fn probe(part:MutSlice<u64>)->bool{return true}"},
+        {WINDOW_PTR_READ, "export fn probe(input:Ptr<u8>,part:Slice<u8>)->bool{return true}"},
+        {WINDOW_PTR_WRITE, "export fn probe(input:Ptr<u8>,part:MutSlice<u8>)->bool{return true}"},
         /* Bounds and private helpers can vary with the same lending parameter. */
         {SLICE_ONLY, "export fn tail(part:Slice<i64>)->Slice<i64>{return part}"},
         {SLICE_ONLY, "export fn tail(part:Slice<i64>)->Slice<i64>{return part[1:]}"},
@@ -1498,6 +1510,28 @@ static void module_pointer_inputs(const XrXirSourceRequest *request, const char 
         CHECK(diagnostic.line == rejected[i].line && !strcmp(diagnostic.message, rejected[i].message));
         CHECK(!memcmp(&original, &unchanged, sizeof(original)));
     }
+}
+
+static void module_mutable_slice_inputs(const XrXirSourceRequest *request, const char *leaf, const char *main_id) {
+    const char provider[] = "export fn probe(part:MutSlice<u8>)->bool{part[0]=42\nreturn true}\n";
+    const char valid[] = "import {probe} from \"./leaf\"\nfn test(){\nvar data:Array<u8>=[3,7]\n"
+        "var window:MutSlice<u8>=data[:]\nprint(probe(window))\nprint(data[0])\n}\ntest()\n";
+    const char readonly[] = "import {probe} from \"./leaf\"\nfn test(){\nvar data:Array<u8>=[3,7]\n"
+        "var window:Slice<u8>=data[:]\nprint(probe(window))\nprint(data[0])\n}\ntest()\n";
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, provider, sizeof(provider) - 1},
+        {*request->authority, "main.xr", request->entry_path, valid, sizeof(valid) - 1},
+    };
+    XirModuleInputs original;
+    XIR_OK(one_module_input(request, edits, 2, main_id, &original, NULL));
+    edits[1].text = readonly;
+    edits[1].length = sizeof(readonly) - 1;
+    XirModuleInputs unchanged = original;
+    XrXirSourceDiagnostic diagnostic = {0};
+    CHECK(one_module_input(request, edits, 2, main_id, &unchanged, &diagnostic) == XR_XIR_BAD_TYPE);
+    CHECK(diagnostic.line == 5 && diagnostic.column == 13 && !strcmp(diagnostic.message,
+        "E0352: this value has another type than this place needs: `Slice<u8>` instead of `MutSlice<u8>`"));
+    CHECK(!memcmp(&original, &unchanged, sizeof(original)));
 }
 
 /* A direct importer can name a fixed parameter or supply the tail by
@@ -1659,6 +1693,7 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     module_parameter_revisions(request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0}, order);
     module_signature_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0}, order);
     module_pointer_inputs(&request, leaf, main_id);
+    module_mutable_slice_inputs(&request, leaf, main_id);
     module_rest_labels(&request, leaf, main_id);
     char *adapter_path = NULL;
     CHECK(xr_path_join_owned(&policy, root, "adapter.xr", &adapter_path) == XR_OS_IO_OK);

@@ -39,6 +39,24 @@
   "replaced_iterator": {"exit": 0, "stdout": "2\n", "stderr": ""},
   "module_state": {"exit": 0, "stdout": "11\n", "stderr": ""},
   "nested_pull": {"exit": 0, "stdout": "6\n", "stderr": ""},
+  "wait_chain": {
+    "exit": 0,
+    "stdout": "42\nvalue-42\ntrue\n",
+    "stderr": "",
+    "c_count": {"xrt_native_iterator_advance(&pending": 5}
+  },
+  "wait_cycle": {
+    "exit": 0,
+    "stdout": "true 1 independent\n",
+    "stderr": "",
+    "c_count": {"xrt_native_iterator_advance(&pending": 1, "xrt_native_iterator_advance(NULL": 4}
+  },
+  "wait_known_receiver": {
+    "exit": 0,
+    "stdout": "B\n1\n",
+    "stderr": "",
+    "c_count": {"xrt_native_iterator_advance(&pending": 1}
+  },
   "string_param_literal": {"exit": 0, "stdout": "abc\n1\n", "stderr": ""},
   "string_param": {"exit": 0, "stdout": "abc42\n1\nreplaced\nabc42\n2\nfalse\n", "stderr": ""},
   "string_param_lifetime": {"exit": 0, "stdout": "word7\n5\nword7\n6\nfalse\nnew\nnew\nword7\n5\nnew\n", "stderr": ""},

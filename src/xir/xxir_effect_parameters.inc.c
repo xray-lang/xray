@@ -24,12 +24,13 @@ static XrXirStatus effect_parameters_current(const XrXirCompileContext *work,
         return XR_XIR_BAD_STRUCTURE;
     if (!module->provenance || module->provenance->kind != XR_XIR_EVIDENCE_TEMPLATE)
         return XR_XIR_OK;
-    if (!effect_contracts_read(effects) || !module->provenance->contracts ||
+    const XrXirFunctionEffectContract *contracts = effect_contracts_read(effects);
+    if (!contracts || !module->provenance->contracts ||
         module->provenance->contract_count != effects->count) return XR_XIR_BAD_STRUCTURE;
     XirEffectIndirectBindings indirect={0};
     for (uint32_t f = 0; f < effects->count; ++f) {
 
-        const XrXirFunctionEffectContract *derived = &effect_contracts_read(effects)[f];
+        const XrXirFunctionEffectContract *derived = &contracts[f];
         const XrXirFunctionEffectContract *stored = &module->provenance->contracts[f];
         if (derived->parameter_count != stored->parameter_count) return XR_XIR_BAD_STRUCTURE;
         for (uint32_t p = 0; p < derived->parameter_count; ++p) {
@@ -67,7 +68,7 @@ static XrXirStatus effect_parameters_current(const XrXirCompileContext *work,
                 if (!xr_xir_op_is_requirement(call->op)) return XR_XIR_BAD_STRUCTURE;
                 continue;
             }
-            const XrXirFunctionEffectContract *callee = &effect_contracts_read(effects)[call->immediate];
+            const XrXirFunctionEffectContract *callee = &contracts[call->immediate];
             if (binding->parameter >= callee->parameter_count ||
                 !xir_effect_parameter_identity(module->functions[call->immediate].parameters[binding->parameter],
                     (XrXirEffectParameterKind)callee->parameters[binding->parameter].kind))
