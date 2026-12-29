@@ -142,7 +142,7 @@ static bool lower_consumption_edges(Lower *c, size_t count) {
         if (c->consumed[f] && !lower_formal_uses(c, f, &bound)) return false;
     if (!bound) return true;
     size_t *heads = NULL;
-    LowerCallUse *uses = NULL;
+    XirCallUse *uses = NULL;
     bool good = false;
     size_t used = 0;
     /* Admission records callers before newly discovered callees. Visit
@@ -176,7 +176,7 @@ static bool lower_consumption_edges(Lower *c, size_t count) {
                 }
                 size_t to = (size_t)(target + a - c->formal_states);
                 XR_DCHECK(used < bound, "later borrows can only remove direct argument uses");
-                uses[used] = (LowerCallUse){(size_t)(row + value - c->formal_states), heads[to]};
+                uses[used] = (XirCallUse){(size_t)(row + value - c->formal_states), heads[to]};
                 heads[to] = used++;
             }
         }

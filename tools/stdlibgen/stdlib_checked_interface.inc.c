@@ -10,7 +10,7 @@ typedef struct CheckedMathInterface {
     const XrXirSlotFacts *slots;
     const XrXirFunction *initializer;
     XrFingerprint source_fingerprint;
-    uint32_t root, functions, binding_rows[MATH_SCALAR_EXPORT_COUNT];
+    uint32_t root, functions, binding_rows[XR_XIR_BUILTIN_MATH_EXPORT_COUNT];
 } CheckedMathInterface;
 
 static bool interface_type(const XrXirTypes *types, XrXirType type, XrXirBuiltinType *output) {
@@ -170,17 +170,17 @@ static bool prepare_interface(const XrXirSourceResult *source, const ScalarOutpu
             fact->slot != i || fact->exported != 1 || !interface_name((XrXirLiteral){fact->name, fact->name_length}) ||
             (fact->constant_key.kind != XR_XIR_KEY_DYNAMIC && fact->constant_key.kind != XR_XIR_KEY_SCALAR)) return false;
     }
-    for (uint32_t binding = 0; binding < MATH_SCALAR_EXPORT_COUNT; ++binding)
+    for (uint32_t binding = 0; binding < XR_XIR_BUILTIN_MATH_EXPORT_COUNT; ++binding)
         view->binding_rows[binding] = UINT32_MAX;
     for (uint32_t i = 0; i < checked->function_count; ++i) {
         const XrXirFunctionIdentity *identity = &declarations->functions[i];
         if (identity->module != view->root || !identity->exported) continue;
         if (!interface_function(view, i)) return false;
-        for (uint32_t binding = 0; binding < MATH_SCALAR_EXPORT_COUNT; ++binding)
+        for (uint32_t binding = 0; binding < XR_XIR_BUILTIN_MATH_EXPORT_COUNT; ++binding)
             if (i == exports[binding].checked_index) view->binding_rows[binding] = view->functions;
         ++view->functions;
     }
-    for (uint32_t binding = 0; binding < MATH_SCALAR_EXPORT_COUNT; ++binding)
+    for (uint32_t binding = 0; binding < XR_XIR_BUILTIN_MATH_EXPORT_COUNT; ++binding)
         if (view->binding_rows[binding] >= view->functions) return false;
     return interface_source(source->snapshot, view);
 }
@@ -268,14 +268,14 @@ static void write_interface_initializer(FILE *file, const XrXirFunction *initial
 }
 
 static void write_interface_bindings(FILE *file, const CheckedMathInterface *view) {
-    for (uint32_t i = 0; i < MATH_SCALAR_EXPORT_COUNT; ++i) {
-        const ScalarExport *spec = &scalar_exports[i];
+    for (uint32_t i = 0; i < XR_XIR_BUILTIN_MATH_EXPORT_COUNT; ++i) {
+        const XrXirBuiltinScalarExport *spec = &xr_xir_builtin_math_exports[i];
         const char *parameters = spec->abi == XR_XIR_BUILTIN_F64_UNARY ? "double" : "double, double, double";
         fprintf(file, "\nextern double %s(%s);\n", spec->symbol, parameters);
     }
     fputs("\nstatic const XrXirBuiltinScalarBinding bindings[] = {\n", file);
-    for (uint32_t i = 0; i < MATH_SCALAR_EXPORT_COUNT; ++i) {
-        const ScalarExport *spec = &scalar_exports[i];
+    for (uint32_t i = 0; i < XR_XIR_BUILTIN_MATH_EXPORT_COUNT; ++i) {
+        const XrXirBuiltinScalarExport *spec = &xr_xir_builtin_math_exports[i];
         bool unary = spec->abi == XR_XIR_BUILTIN_F64_UNARY;
         fprintf(file, "    {%u, %s, \"%s\", {.%s = %s}},\n", view->binding_rows[i],
             unary ? "XR_XIR_BUILTIN_F64_UNARY" : "XR_XIR_BUILTIN_F64_TERNARY", spec->symbol,
@@ -306,6 +306,6 @@ static bool write_interface(FILE *file, const CheckedMathInterface *view) {
     if (view->slots->count) fprintf(file, "    .slots = slots, .slot_count = %u,\n", view->slots->count);
     fprintf(file, "    .initializer = initializer, .initializer_count = %u, .initializer_error = %u,\n"
         "    .bindings = bindings, .binding_count = %u,\n};\n", view->initializer->instruction_count,
-        (unsigned)view->initializer->error_type, (unsigned)MATH_SCALAR_EXPORT_COUNT);
+        (unsigned)view->initializer->error_type, (unsigned)XR_XIR_BUILTIN_MATH_EXPORT_COUNT);
     return !ferror(file);
 }

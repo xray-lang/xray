@@ -138,6 +138,22 @@ static void check_fallback(const XrLirSourceRequest *request) {
     }
     CHECK(lerp);
     check_contract(request, lerp->function_row);
+    /* Keep the symbol, target and source intact. A different export with
+     * the same ABI must never inherit the compiled implementation. */
+    XrXirBuiltinScalarBinding wrong = *lerp;
+    altered.bindings = &wrong;
+    altered.binding_count = 1;
+    check_selection(request, &altered, 2);
+    for (uint32_t i = 0; i < altered.function_count; ++i) {
+        const XrXirLiteral name = altered.functions[i].name;
+        if (name.length == sizeof("clamp") - 1 && !memcmp(name.bytes, "clamp", name.length))
+            wrong.function_row = i;
+    }
+    CHECK(wrong.function_row != lerp->function_row);
+    check_selection(request, &altered, 0);
+    wrong = *lerp;
+    wrong.symbol = "xray_stdlib_math_abs";
+    check_selection(request, &altered, 0);
     const XrXirBuiltinScalarBinding duplicate[] = {*lerp, *lerp};
     altered.binding_count = 2;
     altered.bindings = duplicate;

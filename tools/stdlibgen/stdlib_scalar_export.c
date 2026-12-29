@@ -24,19 +24,8 @@
 static const char module_name[] = "math";
 static const char module_path[] = "math/math.xr";
 
-typedef struct ScalarExport {
-    const char *name, *symbol;
-    XrXirBuiltinScalarAbi abi;
-} ScalarExport;
-
-enum { MATH_SCALAR_EXPORT_COUNT = 2 };
-static const ScalarExport scalar_exports[MATH_SCALAR_EXPORT_COUNT] = {
-    {"lerp", "xray_stdlib_math_lerp", XR_XIR_BUILTIN_F64_TERNARY},
-    {"abs", "xray_stdlib_math_abs", XR_XIR_BUILTIN_F64_UNARY}
-};
-
 typedef struct ScalarOutput {
-    const ScalarExport *spec;
+    const XrXirBuiltinScalarExport *spec;
     const char *destination;
     uint32_t checked_index, closed_index;
     XrLirCOutput c;
@@ -87,7 +76,7 @@ static uint32_t select_export(const XrXirArtifact *artifact, const XrModuleId *m
 }
 
 /* Match the build consumer's typed signature before any C name is assigned. */
-static bool scalar_abi(const XrXirArtifact *artifact, uint32_t selected, const ScalarExport *spec) {
+static bool scalar_abi(const XrXirArtifact *artifact, uint32_t selected, const XrXirBuiltinScalarExport *spec) {
     const XrXirModule *view = xr_xir_compile_artifact_module(artifact);
     const XrXirFunction *body = &view->functions[selected];
     const XrXirFunctionIdentity *identity = &view->declarations->functions[selected];
@@ -244,17 +233,17 @@ done:
 
 static int run_producer(int argc, char **argv) {
     if ((argc == 5 || argc == 6) && !strcmp(argv[2], "--bundle")) {
-        ScalarOutput outputs[MATH_SCALAR_EXPORT_COUNT] = {
-            {.spec = &scalar_exports[0], .destination = argv[3]},
-            {.spec = &scalar_exports[1], .destination = argv[4]}
+        ScalarOutput outputs[XR_XIR_BUILTIN_MATH_EXPORT_COUNT] = {
+            {.spec = &xr_xir_builtin_math_exports[0], .destination = argv[3]},
+            {.spec = &xr_xir_builtin_math_exports[1], .destination = argv[4]}
         };
-        return produce(argv[1], outputs, MATH_SCALAR_EXPORT_COUNT, argc == 6 ? argv[5] : NULL);
+        return produce(argv[1], outputs, XR_XIR_BUILTIN_MATH_EXPORT_COUNT, argc == 6 ? argv[5] : NULL);
     }
     if (argc != 3 && argc != 4) return 2;
-    const char *name = argc == 4 ? argv[3] : "lerp";
-    for (size_t i = 0; i < MATH_SCALAR_EXPORT_COUNT; ++i) {
-        if (!strcmp(name, scalar_exports[i].name)) {
-            ScalarOutput output = {.spec = &scalar_exports[i], .destination = argv[2]};
+    const char *name = argc == 4 ? argv[3] : xr_xir_builtin_math_exports[0].name;
+    for (size_t i = 0; i < XR_XIR_BUILTIN_MATH_EXPORT_COUNT; ++i) {
+        if (!strcmp(name, xr_xir_builtin_math_exports[i].name)) {
+            ScalarOutput output = {.spec = &xr_xir_builtin_math_exports[i], .destination = argv[2]};
             return produce(argv[1], &output, 1, NULL);
         }
     }

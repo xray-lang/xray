@@ -75,6 +75,11 @@
     "stdout": "caught\n1\n",
     "stderr": ""
   },
+  "state_closure_mixed_targets": {
+    "exit": 0,
+    "stdout": "caught\n1\ncaught\n42\n",
+    "stderr": ""
+  },
   "state_closure_suspending_creator": {
     "exit": 0,
     "stdout": "caught\n1\n",

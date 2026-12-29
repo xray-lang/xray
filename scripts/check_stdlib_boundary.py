@@ -7,6 +7,7 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 from gen_native_declarations import native_declarations
@@ -21,6 +22,7 @@ from stdlib_manifest import (
     load_manifest,
     source_modules,
 )
+from xray_source_scan import scan_sources
 
 # Policy checks below are about *surfaces*, not about one file: a rename must
 # move the invariant with the owner. Scanning the owning trees instead of a
@@ -174,14 +176,17 @@ def check_builtin_distribution(root: Path) -> list[str]:
         r"(?m)^\s*import\s+(?:\{[^}\n]+\}\s+from\s+)?"
         rf"(?:[\"'])?xray/(?:{'|'.join(sorted(source_only))})\b"
     ).encode("ascii"))
-    for base in ("stdlib", "tests"):
-        for path in sorted((root / base).rglob("*.xr")):
-            match = package_import.search(path.read_bytes())
-            if match:
-                errors.append(
-                    f"{path.relative_to(root)}: removed package import remains: "
-                    f"{match.group(0).strip().decode('utf-8', errors='backslashreplace')}"
-                )
+
+    def imports(path: Path) -> Iterator[str]:
+        match = package_import.search(path.read_bytes())
+        if match:
+            yield (
+                f"{path.relative_to(root)}: removed package import remains: "
+                f"{match.group(0).strip().decode('utf-8', errors='backslashreplace')}"
+            )
+
+    paths = (path for base in ("stdlib", "tests") for path in sorted((root / base).rglob("*.xr")))
+    errors.extend(scan_sources(paths, imports))
 
     errors.extend(
         f"obsolete nested http2 path remains: {path.relative_to(root)}"

@@ -1,0 +1,10 @@
+fn delayed() -> Iterator<rune> {
+    Task.yieldNow()
+    yield 'B'
+}
+
+fn head(it: Iterator<rune>) -> rune {
+    return it.next()
+}
+
+print(head("A".runes()), delayed().next())

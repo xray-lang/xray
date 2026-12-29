@@ -1,0 +1,20 @@
+enum End { Done }
+
+fn fallible() -> Iterator<i64, End> {
+    yield 1
+    throw End.Done
+}
+
+fn delayed() -> Iterator<i64> {
+    Task.yieldNow()
+    yield 9
+}
+
+try {
+    const it = fallible()
+    print(it.next())
+    print(it.hasNext())
+} catch (End.Done) {
+    print("caught")
+}
+print(delayed().next())

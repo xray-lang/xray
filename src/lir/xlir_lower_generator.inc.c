@@ -37,81 +37,13 @@ static bool lower_iterator_pull(XrXirOp op) {
     return xr_xir_op_advances_iterator(op) || op == XR_XIR_ITERATOR_CLOSE;
 }
 
-static uint32_t lower_iterator_index(XrXirType type) {
-    XR_CHECK((uint32_t)type >= XR_XIR_CONSTRUCTED_TYPE_BASE, "a pull names a planned Iterator type");
-    return (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
-}
-static bool lower_iterator_waits(const Lower *c, XrXirType type) {
-    return c->iterator_waits[lower_iterator_index(type)] != 0;
-}
-static bool lower_generator_cleans_up(const XrXirFunction *body) {
-    for (uint32_t i = 0; i < body->instruction_count; ++i)
-        if (body->instructions[i].op == XR_XIR_CLEANUP_ENTER || body->instructions[i].op == XR_XIR_CLEANUP_ENTER_ERROR) return true;
+static bool lower_iterator_plan(Lower *c) {
+    XrXirStatus status = xir_effects_iterator_plan(c->request->closed, c->queue, c->queued,
+        lower_local_wait, c, &c->iterators);
+    if (status == XR_XIR_OK) return true;
+    lower_error(c, status == XR_XIR_OUT_OF_MEMORY || status == XR_XIR_MEMORY_LIMIT || status == XR_XIR_OVERFLOW ?
+        XR_LIR_OUT_OF_MEMORY : XR_LIR_VERIFY_ERROR, "cannot project iterator waits");
     return false;
-}
-
-/* Admission queues each specialized body once, even if many factories use
- * it. Visit producers first where possible. Yield parks the producer alone.
- * Only a real wait or a pull of a waiting producer can park the consumer. */
-static bool lower_generator_inputs(Lower *c, size_t *edges, size_t *heads, LowerCallUse *uses) {
-    size_t count = 0;
-    for (uint32_t n = c->queued; n; --n) {
-        uint32_t function = c->queue[n - 1];
-        if (!lower_generator_body(c, function)) continue;
-        const XrXirFunction *body = &c->source->functions[function];
-        if (!uses && !c->generator_cleanups) c->generator_cleanups = lower_generator_cleans_up(body);
-        uint32_t result = lower_iterator_index(body->result);
-        if (c->iterator_waits[result]) continue;
-        for (uint32_t i = 0; i < body->instruction_count; ++i) {
-            const XrXirInstruction *op = &body->instructions[i];
-            if (op->op == XR_XIR_GENERATOR_YIELD) continue;
-            if (xr_xir_op_advances_iterator(op->op)) {
-                XrXirType type = xr_xir_operand_type(body, op->args[0]);
-                if (type == body->result || !lower_receiver_can_wait(c, body, op)) continue;
-                uint32_t input = lower_iterator_index(type);
-                if (!c->iterator_waits[input]) {
-                    if (count == SIZE_MAX) {
-                        lower_error(c, XR_LIR_OUT_OF_MEMORY, "iterator dependency count overflow");
-                        return false;
-                    }
-                    if (uses) {
-                        XR_DCHECK(count < *edges, "waiting producers only remove pending pulls");
-                        uses[count] = (LowerCallUse){result, heads[input]};
-                        heads[input] = count;
-                    }
-                    ++count;
-                    continue;
-                }
-            } else if (!lower_unwinds(c, body, op)) continue;
-            c->iterator_waits[result] = 1;
-            break;
-        }
-    }
-    *edges = count;
-    return true;
-}
-
-static bool lower_generator_waits_plan(Lower *c) {
-    size_t count = c->source->types ? c->source->types->count : 0;
-    size_t t = 0;
-    while (t < count && c->source->types->nodes[t].kind != XR_XIR_TYPE_ITERATOR) ++t;
-    if (t == count) return true;
-    c->iterator_waits = lower_alloc(c, count, 1);
-    if (!c->iterator_waits) return false;
-    size_t edges = 0;
-    if (!lower_generator_inputs(c, &edges, NULL, NULL)) return false;
-    if (!edges || !memchr(c->iterator_waits, 1, count)) return true;
-    size_t *heads = lower_alloc(c, count, sizeof(*heads));
-    LowerCallUse *uses = lower_alloc(c, edges, sizeof(*uses));
-    bool good = heads && uses;
-    if (good) {
-        for (size_t i = 0; i < count; ++i) heads[i] = SIZE_MAX;
-        good = lower_generator_inputs(c, &edges, heads, uses) &&
-            (!edges || lower_require_callers(c, count, heads, uses, c->iterator_waits, 1));
-    }
-    xr_free(uses);
-    xr_free(heads);
-    return good;
 }
 
 /* Whether the cleanup of block B ends a task scope. The end of a scope waits

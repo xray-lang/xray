@@ -15,7 +15,7 @@
  * that is behind them, and they find each of these whole. No binding of a
  * function is in their reach. */
 static bool lower_edits_visible(const Lower *c) {
-    return c->generator_cleanups && c->state_layout.slot_count;
+    return c->iterators.cleanups && c->state_layout.slot_count;
 }
 /* Whether an edit of such CONTENTS can end a generator. */
 static bool lower_edit_closes(Lower *c, XrXirType contents) {

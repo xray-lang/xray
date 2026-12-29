@@ -15,24 +15,20 @@
  *   parameter, and UNWIND at the root of the tree returns that status.
  */
 
-static bool lower_receiver_can_wait(const Lower *c, const XrXirFunction *body, const XrXirInstruction *op) {
-    return !xir_effects_iterator_pull_sync(c->request->closed, (uint32_t)(body - c->source->functions),
-        (uint32_t)(op - body->instructions));
-}
-
-/* Whether a cancelled task can stop at this operation. It is exact for the
- * operations that end a block and may be too wide for a call inside one. */
-static bool lower_unwinds(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+/* Selected methods and test deadlines belong to this executable. */
+static bool lower_local_wait(const void *context, uint32_t function, uint32_t instruction) {
+    const Lower *c = context;
+    const XrXirFunction *f = &c->source->functions[function];
+    const XrXirInstruction *op = &f->instructions[instruction];
     switch (op->op) {
     /* A timed test may have passed its deadline where a loop repeats. */
     case XR_XIR_JUMP: case XR_XIR_BRANCH: case XR_XIR_RETURN:
-        return lower_automatic_test_deadline(c, (uint32_t)(f - c->source->functions));
+        return lower_automatic_test_deadline(c, function);
     case XR_XIR_CALL: case XR_XIR_INVOKE:
         return op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
             lower_may_cancel(c, (uint32_t)op->immediate);
     case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT: {
-        const LowerClassCall *method = lower_class_call(c, (uint32_t)(f - c->source->functions),
-            (uint32_t)(op - f->instructions));
+        const LowerClassCall *method = lower_class_call(c, function, instruction);
         if (method) {
             bool cancels = lower_may_cancel(c, method->callee - 1);
             for (uint32_t i = 0; i < method->override_count && !cancels; ++i)
@@ -43,13 +39,16 @@ static bool lower_unwinds(const Lower *c, const XrXirFunction *f, const XrXirIns
             xr_xir_operand_type(f, (uint32_t)op->immediate));
         return !signature || !(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND);
     }
-    default:
-        if (!xr_xir_op_advances_iterator(op->op)) return xr_xir_instruction_may_cancel(op);
-        /* The type bounds physical waits across producers. A checked
-         * receiver can exclude all of them at this particular pull. */
-        if (!c->iterator_waits) return true;
-        return lower_iterator_waits(c, xr_xir_operand_type(f, op->args[0])) && lower_receiver_can_wait(c, f, op);
+    default: return xr_xir_instruction_may_cancel(op);
     }
+}
+
+/* Use the same cancellation decision for cleanup, liveness and the pull. */
+static bool lower_unwinds(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    uint32_t function = (uint32_t)(f - c->source->functions);
+    uint32_t instruction = (uint32_t)(op - f->instructions);
+    if (!xr_xir_op_advances_iterator(op->op)) return lower_local_wait(c, function, instruction);
+    return xir_effects_iterator_waits(c->request->closed, &c->iterators, function, instruction);
 }
 
 /* One plus the block that a cancelled wait of block B enters, or zero. */

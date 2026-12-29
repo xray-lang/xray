@@ -1,0 +1,10 @@
+fn unused() -> Iterator<i64> {
+    Task.yieldNow()
+    yield 9
+}
+
+fn one() -> Iterator<i64> {
+    yield 1
+}
+
+print(one().next())

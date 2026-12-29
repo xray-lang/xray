@@ -932,6 +932,90 @@ static void suspension_parameter_equations(void) {
     puts("suspension formulas preserve callback substitution, aliases, latent values, defaults and recursive bounds PASS");
 }
 
+static bool iterator_plan_local_wait(const void *context, uint32_t function, uint32_t instruction) {
+    const XrXirModule *module = context;
+    XrXirOp op = module->functions[function].instructions[instruction].op;
+    CHECK(op != XR_XIR_GENERATOR_YIELD && !xr_xir_op_advances_iterator(op));
+    return op == XR_XIR_TASK_YIELD;
+}
+
+/* Every producer takes each iterator twice. The final body shares a type
+ * with the first and supplies the only real wait. Its cleanup follows it.
+ * Visit the seed last so propagation has to cross the recorded uses. */
+static void iterator_plan_owners(void) {
+    EffectMark baseline = effect_mark();
+    const XrXirType elements[] = {XR_XIR_I8, XR_XIR_I16, XR_XIR_I32, XR_XIR_I64,
+        XR_XIR_U8, XR_XIR_U16, XR_XIR_U32, XR_XIR_U64, XR_XIR_BOOL, XR_XIR_STRING};
+    enum { WIDTH = sizeof(elements) / sizeof(elements[0]) };
+    XrXirTypeNode nodes[WIDTH] = {0};
+    XrXirTypes types = {.nodes=nodes, .count=WIDTH};
+    XrXirType input[WIDTH];
+    XrXirInstruction pulls[2 * WIDTH + 1] = {{.op=XR_XIR_GENERATOR_YIELD}};
+    XrXirInstruction slow[] = {{.op=XR_XIR_TASK_YIELD}, {.op=XR_XIR_CLEANUP_ENTER}};
+    XrXirFunction functions[WIDTH + 1] = {0};
+    XrXirFunctionIdentity identities[WIDTH + 1] = {0};
+    uint32_t selected[WIDTH + 1] = {WIDTH};
+    for (uint32_t i = 0; i < WIDTH; ++i) {
+        selected[i + 1] = i;
+        identities[i].promises = XR_XIR_FUNCTION_GENERATOR;
+        nodes[i] = (XrXirTypeNode){.kind=XR_XIR_TYPE_ITERATOR, .element=elements[i], .result=XR_XIR_NEVER};
+        input[i] = (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + i);
+        pulls[i + 1] = pulls[i + WIDTH + 1] = (XrXirInstruction){.op=XR_XIR_ITERATOR_NEXT, .args={i}};
+        functions[i] = (XrXirFunction){.result=input[i], .parameters=input,
+            .parameter_count=WIDTH, .instructions=pulls, .instruction_count=2 * WIDTH + 1};
+    }
+    identities[WIDTH].promises = XR_XIR_FUNCTION_GENERATOR;
+    functions[WIDTH] = (XrXirFunction){.result=input[0], .instructions=slow, .instruction_count=2};
+    XrXirDeclarations declarations = {.functions=identities};
+    XrXirArtifact artifact = {.context=effect_context, .module={.stage=XR_XIR_CHECKED, .types=&types,
+        .functions=functions, .function_count=WIDTH + 1, .declarations=&declarations}};
+    XirIteratorPlan plan = {0};
+    CHECK(xir_effects_iterator_waits(&artifact, &plan, 0, 1));
+    CHECK(xir_effects_iterator_plan(&artifact, NULL, 0, iterator_plan_local_wait,
+        &artifact.module, &plan) == XR_XIR_OK);
+    CHECK(plan.complete && !plan.waits && !plan.cleanups && plan.type_count == WIDTH);
+    CHECK(!xir_effects_iterator_waits(&artifact, &plan, 0, 1));
+    effect_mark_check(baseline);
+    plan = (XirIteratorPlan){0};
+    uint32_t invalid[] = {WIDTH + 1, 0};
+    CHECK(xir_effects_iterator_plan(&artifact, invalid, 2, iterator_plan_local_wait,
+        &artifact.module, &plan) == XR_XIR_BAD_STRUCTURE);
+    CHECK(!plan.waits && !plan.type_count && !plan.complete && !plan.cleanups);
+    effect_mark_check(baseline);
+    CHECK(xir_effects_iterator_plan(&artifact, selected + 1, WIDTH, iterator_plan_local_wait,
+        &artifact.module, &plan) == XR_XIR_OK);
+    CHECK(plan.complete && !plan.cleanups);
+    CHECK(xir_effects_iterator_waits(&artifact, &plan, artifact.module.function_count, 0));
+    CHECK(xir_effects_iterator_waits(&artifact, &plan, 0, functions[0].instruction_count));
+    CHECK(xir_effects_iterator_waits(&artifact, &plan, 0, 0));
+    for (uint32_t f = 0; f < WIDTH; ++f) CHECK(!xir_effects_iterator_waits(&artifact, &plan, f, f + 1));
+    CHECK(xir_effects_iterator_plan(&artifact, selected, WIDTH + 1, iterator_plan_local_wait,
+        &artifact.module, &plan) == XR_XIR_BAD_STRUCTURE);
+    CHECK(!xir_effects_iterator_waits(&artifact, &plan, 0, 1));
+    xr_compile_resources_free(plan.waits);
+    effect_mark_check(baseline);
+    plan = (XirIteratorPlan){0};
+    attempts = 0; injected = false;
+    CHECK(xir_effects_iterator_plan(&artifact, selected, WIDTH + 1, iterator_plan_local_wait,
+        &artifact.module, &plan) == XR_XIR_OK);
+    size_t sites = attempts;
+    CHECK(sites && plan.complete && plan.cleanups);
+    for (uint32_t f = 0; f < WIDTH; ++f) CHECK(xir_effects_iterator_waits(&artifact, &plan, f, f + 1));
+    xr_compile_resources_free(plan.waits);
+    effect_mark_check(baseline);
+    for (size_t site = 0; site < sites; ++site) {
+        plan = (XirIteratorPlan){0};
+        attempts = 0; injected = false; fail_at = site;
+        XrXirStatus status = xir_effects_iterator_plan(&artifact, selected, WIDTH + 1, iterator_plan_local_wait,
+            &artifact.module, &plan);
+        fail_at = SIZE_MAX;
+        CHECK(injected && status == XR_XIR_OUT_OF_MEMORY);
+        CHECK(!plan.waits && !plan.type_count && !plan.complete && !plan.cleanups);
+        effect_mark_check(baseline);
+    }
+    printf("iterator waits: selected cycle, cleanup and %zu allocation failures PASS\n", sites);
+}
+
 /* Reverse the actuals so that confusing a formal, its contents, and its
  * argument cannot give the same cause on either side of a word boundary. */
 static void suspension_wide_terms(void) {
@@ -2052,6 +2136,7 @@ int main(int argc, char **argv) {
         {suspension_call_edges,true},
         {suspension_parameter_equations,true},
         {suspension_wide_terms,true},
+        {iterator_plan_owners,true},
         {suspension_last_cell,true},
         {suspension_reason_order,true},
         {suspension_dependency_reclosure,true},

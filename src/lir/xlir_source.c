@@ -246,9 +246,10 @@ static const char *source_library_entry(const XrXirSourceResult *source, const X
             continue;
         if (exported) return NULL;
         exported = &archive->functions[binding->function_row];
+        if (!xr_xir_builtin_math_export_matches(binding, exported->name)) return NULL;
         symbol = binding->symbol;
     }
-    if (!exported || !symbol || !exported->name.bytes || exported->parameter_count != 3 || !exported->parameters || exported->result.array ||
+    if (!exported || exported->parameter_count != 3 || !exported->parameters || exported->result.array ||
         exported->result.scalar != XR_XIR_F64 || exported->error != XR_XIR_NEVER) return NULL;
     for (uint32_t i = 0; i < exported->parameter_count; ++i) {
         const XrXirBuiltinParameter *parameter = &exported->parameters[i];

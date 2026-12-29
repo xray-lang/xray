@@ -872,15 +872,18 @@ add_test(NAME test_lir_cli_atomic_task_workers
         "${CMAKE_C_COMPILER}")
 set_tests_properties(test_lir_cli_atomic_task_workers PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
 
+# The independent native builds share one deadline and both reserved slots.
+# Keep instrumented compilations isolated, including within this test.
+set(await_jobs 2)
+if(ENABLE_ASAN AND ENABLE_UBSAN)
+    set(await_jobs 1)
+endif()
 add_test(NAME test_lir_cli_task_await
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
         --fixtures tests/fixtures/lir_cli/task_await --compiler "${CMAKE_C_COMPILER}"
-        --output ${PROJECT_BINARY_DIR}/lir-cli-task-await)
-# The lane builds each native fixture serially. Its fixtures run tasks on
-# several workers, and one imports io and path and generates about a megabyte
-# of C, whose MSVC build ran long while a parallel lane shared the processors.
-# It claims two.
+        --output ${PROJECT_BINARY_DIR}/lir-cli-task-await --jobs ${await_jobs})
+unset(await_jobs)
 set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 180 COST 90 PROCESSORS 2
     LABELS "cli;lir;native;coroutine;concurrency")
 if(ENABLE_ASAN AND ENABLE_UBSAN)

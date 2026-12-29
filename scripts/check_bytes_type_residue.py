@@ -19,6 +19,8 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from xray_source_scan import scan_sources
+
 REMOVED_TYPES = ("Bytes", "ByteSpan", "ByteView")
 # "Bytes" is also an ordinary English word, and doc comments start sentences
 # with it ("Bytes allocated into the MODULE_STATIC arena", "Bytes fed to both
@@ -138,7 +140,7 @@ def iter_text_files(root: Path):
             rel_path = path.relative_to(root)
             if any(part in SKIP_DIR_NAMES for part in rel_path.parts):
                 continue
-            if path.is_file() and any(str(path).endswith(suffix) for suffix in TEXT_SUFFIXES):
+            if str(path).endswith(TEXT_SUFFIXES) and path.is_file():
                 if rel_path in SKIP_REMOVED_TYPE_SCAN_FILES:
                     continue
                 yield path
@@ -181,8 +183,14 @@ def classify_removed_type(root: Path, path: Path, line: str) -> str | None:
 
 def scan_file(root: Path, path: Path) -> list[Hit]:
     hits: list[Hit] = []
+    data = path.read_bytes()
+    # All public spellings contain Byte, and all internal spellings contain
+    # bytes or BYTES. Quoted C strings are joined with spaces, so their
+    # contents cannot form a new token across a string boundary.
+    if b"Byte" not in data and b"bytes" not in data and b"BYTES" not in data:
+        return hits
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = data.decode("utf-8").splitlines()
     except UnicodeDecodeError:
         return hits
     rel_path = str(rel(root, path))
@@ -204,9 +212,8 @@ def scan_file(root: Path, path: Path) -> list[Hit]:
 
 def build_inventory(root: Path) -> dict[str, list[Hit]]:
     by_category: dict[str, list[Hit]] = defaultdict(list)
-    for path in iter_text_files(root):
-        for hit in scan_file(root, path):
-            by_category[hit.category].append(hit)
+    for hit in scan_sources(iter_text_files(root), lambda path: scan_file(root, path)):
+        by_category[hit.category].append(hit)
     return dict(sorted(by_category.items()))
 
 

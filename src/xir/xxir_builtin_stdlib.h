@@ -49,6 +49,19 @@ typedef enum XrXirBuiltinScalarAbi {
     XR_XIR_BUILTIN_F64_TERNARY = 3
 } XrXirBuiltinScalarAbi;
 
+/* The producer and importer must agree on which declaration owns each
+ * symbol. Two exports can share the same scalar calling convention. */
+typedef struct XrXirBuiltinScalarExport {
+    const char *name, *symbol;
+    XrXirBuiltinScalarAbi abi;
+} XrXirBuiltinScalarExport;
+
+enum { XR_XIR_BUILTIN_MATH_EXPORT_COUNT = 2 };
+static const XrXirBuiltinScalarExport xr_xir_builtin_math_exports[XR_XIR_BUILTIN_MATH_EXPORT_COUNT] = {
+    {"lerp", "xray_stdlib_math_lerp", XR_XIR_BUILTIN_F64_TERNARY},
+    {"abs", "xray_stdlib_math_abs", XR_XIR_BUILTIN_F64_UNARY}
+};
+
 typedef struct XrXirBuiltinScalarBinding {
     uint32_t function_row;
     XrXirBuiltinScalarAbi abi;
@@ -58,6 +71,18 @@ typedef struct XrXirBuiltinScalarBinding {
         double (*ternary)(double, double, double);
     } entry;
 } XrXirBuiltinScalarBinding;
+
+static inline bool xr_xir_builtin_math_export_matches(const XrXirBuiltinScalarBinding *binding,
+    XrXirLiteral name) {
+    if (!name.bytes || !binding->symbol) return false;
+    for (uint32_t i = 0; i < XR_XIR_BUILTIN_MATH_EXPORT_COUNT; ++i) {
+        const XrXirBuiltinScalarExport *spec = &xr_xir_builtin_math_exports[i];
+        if (spec->abi == binding->abi && name.length == strlen(spec->name) &&
+            !memcmp(name.bytes, spec->name, name.length) && !strcmp(binding->symbol, spec->symbol))
+            return true;
+    }
+    return false;
+}
 
 /* The initializer's slot indexes and the bindings' function indexes belong
  * to this table. A consumer must prove the same module, target and ABI before

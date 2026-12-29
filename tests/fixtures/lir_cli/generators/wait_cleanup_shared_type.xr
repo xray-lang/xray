@@ -1,0 +1,16 @@
+fn guarded() -> Iterator<i64> {
+    defer { print("closed") }
+    yield 3
+    yield 4
+}
+
+fn delayed() -> Iterator<i64> {
+    Task.yieldNow()
+    yield 5
+}
+
+for (n in guarded()) {
+    print(n)
+    break
+}
+print(delayed().next())

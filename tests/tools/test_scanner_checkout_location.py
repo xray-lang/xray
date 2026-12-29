@@ -9,6 +9,7 @@ plain location and under ancestors that carry every skipped name, then
 requires the same exit status, the same output once the location is replaced,
 and the planted residue reported.
 """
+import json
 import os
 from pathlib import Path
 import shutil
@@ -101,6 +102,38 @@ class ScannerCheckoutLocation(unittest.TestCase):
         self.assertIn(f"tests/live.xr:1: var span: {SPAN}", out)
         self.assertIn(f"src/live.c:1: {LEGACY_HELPER}", out)
         self.assertNotIn(VIEW, out)
+
+    def test_residue_inventory_order_and_token_forms(self):
+        repo = self.base / "build" / "tree"
+        legacy = "XI_" + "BYTES_NEW"
+        public = "By" + "tes"
+        paths = [repo / "src" / f"case_{n:03d}.c" for n in range(131)]
+        for path in reversed(paths):
+            write(path, f'int {SPAN};\n{legacy}();\nconst char *s = "{VIEW}";\n')
+        write(repo / "stdlib" / "another.xr", f"var data: {public}\n")
+        write(repo / "tests" / "both.c", f'{legacy}("{VIEW}");\n')
+        write(repo / "tests" / "upper.c", f"{legacy}();\n")
+        write(repo / "tests" / "suffix.c", "xrt_array_" + "bytes(x);\n")
+        write(repo / "tests" / "later.c", f"{LEGACY_HELPER}(x);\n")
+        (repo / "src" / "invalid.c").write_bytes(legacy.encode() + b"\n\xff\n")
+        result = subprocess.run([
+            sys.executable, "-B", BYTES_SCANNER, "--root", repo, "--json", "--fail-on-internal-legacy",
+        ], cwd=repo, capture_output=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        inventory = json.loads(result.stdout)
+        self.assertEqual(set(inventory), {
+            "INTERNAL_LEGACY_BYTES_NAMING", "PUBLIC_SIGNATURE_BYTES", "PUBLIC_TYPE_BYTEVIEW",
+            "CONSTRUCTOR_OPCODE_BYTES",
+        })
+        self.assertEqual([item["text"] for item in inventory["CONSTRUCTOR_OPCODE_BYTES"]],
+                         [f'{legacy}("{VIEW}");'])
+        internal = inventory["INTERNAL_LEGACY_BYTES_NAMING"]
+        self.assertEqual([(Path(hit["path"]).as_posix(), hit["line"]) for hit in internal],
+                         [(f"src/{p.name}", 2) for p in paths] +
+                         [("tests/both.c", 1), ("tests/later.c", 1), ("tests/suffix.c", 1), ("tests/upper.c", 1)])
+        self.assertEqual([(Path(hit["path"]).as_posix(), hit["line"]) for hit in inventory["PUBLIC_TYPE_BYTEVIEW"]],
+                         [(f"src/{p.name}", 3) for p in paths])
+        self.assertEqual(inventory["PUBLIC_SIGNATURE_BYTES"][0]["text"], f"var data: {public}")
 
     def test_surface_drift(self):
         def plant(location, repo):

@@ -28,6 +28,7 @@ from check_stdlib_boundary import (  # noqa: E402
     check_manifest,
     check_semantic_owners,
 )
+from xray_source_scan import scan_sources  # noqa: E402
 from stdlib_manifest import (  # noqa: E402
     load_manifest,
     loadable_modules,
@@ -177,6 +178,52 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
                     self.assertEqual([
                         f"{selected.relative_to(ROOT)}: removed package import remains: {forbidden}"
                     ], errors)
+
+    def test_distribution_reports_first_import_per_file_in_source_order(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in ("cluster", "compress", "crypto", "http2", "defs"):
+                (root / "stdlib" / name).mkdir(parents=True)
+            for source in ("CMakeLists.txt", "stdlib/defs/core.def", "stdlib/stdlib_boundary.toml"):
+                shutil.copyfile(ROOT / source, root / source)
+            fixtures = root / "tests" / "nested"
+            fixtures.mkdir(parents=True)
+            files = [root / "stdlib/cluster/private.xr"]
+            files.extend(fixtures / f"{number:03d}.xr" for number in range(129))
+            contents = b'\xff\nimport "xray/crypto"\nimport "xray/http2"\n'
+            for path in reversed(files):
+                path.write_bytes(contents)
+            (fixtures / "ignored.txt").write_bytes(contents)
+            self.assertEqual([
+                f'{path.relative_to(root)}: removed package import remains: import "xray/crypto'
+                for path in files
+            ], check_builtin_distribution(root))
+
+            read_bytes = Path.read_bytes
+
+            def fail_last(path: Path) -> bytes:
+                if path == files[-1]:
+                    raise PermissionError("unreadable fixture")
+                return read_bytes(path)
+
+            with mock.patch.object(Path, "read_bytes", fail_last):
+                with self.assertRaisesRegex(PermissionError, "unreadable fixture"):
+                    check_builtin_distribution(root)
+
+    def test_read_failure_precedes_later_directory_error(self) -> None:
+        def paths():
+            yield Path("first.xr")
+            raise PermissionError("next directory")
+
+        def unreadable(path):
+            raise PermissionError(str(path))
+
+        with self.assertRaisesRegex(PermissionError, "first[.]xr"):
+            list(scan_sources(paths(), unreadable))
+        found = scan_sources(paths(), lambda path: [path.name])
+        self.assertEqual(next(found), "first.xr")
+        with self.assertRaisesRegex(PermissionError, "next directory"):
+            next(found)
 
     def test_no_module_is_loaded_by_a_c_factory(self) -> None:
         """The loader is generic: no module may have a C factory written for it."""

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
 import stat
@@ -33,6 +34,8 @@ def main() -> None:
     parser.add_argument("--fixtures", type=Path, default=Path("tests/fixtures/lir_cli/invoke_try_assert"),
                         help="Fixture directory relative to the source root")
     parser.add_argument("--case", action="append", default=[], help="Run only these named cases")
+    parser.add_argument("--jobs", type=int, choices=(1, 2), default=1,
+                        help="Number of independent fixture groups to run concurrently")
     args = parser.parse_args()
     root, binary = args.root.resolve(), args.binary.resolve()
     fixtures = root / args.fixtures
@@ -71,13 +74,52 @@ def main() -> None:
     has_refusals = any("lowering_error" in variants[0][1] for variants in by_source.values())
     paranoid = paranoid_build(binary) if has_refusals else False
     args.output.mkdir(parents=True, exist_ok=True)
-    work = attempt_folder("try-assert-", args.output.resolve())
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1", XRAY_BACKTRACE="0")
     if os.name == "nt":
         environment["PATH"] = str(binary.parent) + os.pathsep + environment.get("PATH", "")
     for case in cases.values():
         for variable in case.get("set_env", {}):
             environment.pop(variable, None)
+    # Keep every variant of a source with its setup and executable. Each group
+    # owns its files and its failures. Report them in a deterministic order.
+    jobs = min(args.jobs, len(by_source))
+    sources = sorted(by_source) if jobs > 1 else list(by_source)
+    groups = [(attempt_folder("try-assert-", args.output.resolve()), sources[i::jobs])
+              for i in range(jobs)]
+
+    def exercise(group):
+        directory, paths = group
+        return run_sources(root, binary, args.compiler, directory, environment, variant_sources,
+                           paranoid, ((path, by_source[path]) for path in paths))
+
+    if jobs == 1:
+        results = [exercise(groups[0])]
+    else:
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            pending = [pool.submit(exercise, group) for group in groups]
+        # A worker exception must not hide another group's diagnostics.
+        results = [job.result() if job.exception() is None else job.exception() for job in pending]
+    failed = 0
+    errors = []
+    for (directory, _), failures in zip(groups, results, strict=True):
+        if isinstance(failures, BaseException):
+            errors.append(failures)
+            continue
+        for failure in failures:
+            print(repr(failure), file=sys.stderr)
+        if failures:
+            print(f"artifacts: {directory}", file=sys.stderr)
+            failed += len(failures)
+    if len(errors) == 1:
+        raise errors[0]
+    if errors:
+        raise BaseExceptionGroup("fixture workers failed", errors)
+    if failed:
+        raise SystemExit(f"{failed} error call checks failed")
+    print("Error call exits, output and any requested VM trace match expectations")
+
+
+def run_sources(root, binary, compiler, work, environment, variant_sources, paranoid, sources):
     failures = []
 
     def run(label, command, *, trace=False, set_env=None, timeout=30):
@@ -124,8 +166,8 @@ def main() -> None:
 
     def build_native(label, source, executable):
         command = [binary, "build", overflow_checks(source), source, "-o", executable]
-        if args.compiler:
-            command += ["--cc", args.compiler]
+        if compiler:
+            command += ["--cc", compiler]
         return run(label + "-build", command, timeout=build_seconds)
 
     identity = run("version", [binary, "--version", "--json"])
@@ -133,7 +175,7 @@ def main() -> None:
         raise SystemExit(f"could not identify xray; artifacts: {work}")
 
     stdout_key, stderr_key = ("stdout_utf8", "stderr_utf8") if variant_sources else ("stdout", "stderr")
-    for source, variants in by_source.items():
+    for source, variants in sources:
         label = source.stem
         first_name, first_case = variants[0]
         whole_module = "stdlib_module" in first_case or first_case.get("whole_module", False)
@@ -253,11 +295,7 @@ def main() -> None:
             if native != expected or native != vm:
                 failures.append((name, "native result and VM parity", native, vm, expected))
 
-    if failures:
-        for failure in failures:
-            print(repr(failure), file=sys.stderr)
-        raise SystemExit(f"{len(failures)} error call checks failed; artifacts: {work}")
-    print(f"Error call exits, output and any requested VM trace match expectations")
+    return failures
 
 
 if __name__ == "__main__":

@@ -443,6 +443,10 @@ static bool c_step_formal(const LirC *, XrLirType);
 static void c_admit_step_successor(LirC *c, const XrLirInstructionView *v, const XrLirFunctionData *target) {
     // A worker waits in its own task. Starting it cannot prove that the caller waits.
     if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) return;
+    /* A synchronous target needs no step entry, even when its value is
+     * stored in a callable type that permits suspension. Taking the
+     * reference cannot establish a waiting successor for the caller. */
+    if (v->op == XR_LIR_FUNCTION_REF && v->callee != c->request->entry.id && !target->may_suspend) return;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE) || v->callee == c->request->entry.id) {
         c->direct_step_calls = false;
         return;
@@ -473,7 +477,7 @@ static void c_task_calls(LirC *c) {
     c_task_transfer_types(c);
     /* Direct calls with no outstanding placement decision can read
      * the declaration regardless of sharing or admission order. */
-    const bool declared = c->direct_step_calls && !c->callables && !c->iterators && !c->test_action_count;
+    const bool declared = c->direct_step_calls && !c->iterators && !c->test_action_count;
     bool revisit;
     do {
         revisit = false;

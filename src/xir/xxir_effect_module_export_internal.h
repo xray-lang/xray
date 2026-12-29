@@ -71,9 +71,22 @@ XR_FUNC XrXirStatus xir_effects_module_export_copy(const XrXirArtifact *, XirMod
 XR_FUNC XrXirStatus xir_effects_module_export_view(const XirModuleEffectExport *, XirModuleEffectExportView *);
 XR_FUNC void xir_effects_module_export_free(XirModuleEffectExport *);
 
-/* A true result proves that the receiver at this Checked pull cannot
- * suspend. Missing or mismatched producer evidence gives no such proof. */
-XR_FUNC bool xir_effects_iterator_pull_sync(const XrXirArtifact *, uint32_t function, uint32_t instruction);
+/* Projection for one selected executable. A generator yield parks only
+ * the producer. The caller supplies cancellation points other than pulls,
+ * including selected dispatch targets and test deadlines. An empty plan
+ * grants no synchronous proof. Query only the same Checked artifact and
+ * selected program, with zero-based specialized function and instruction
+ * indices. Release waits with xr_compile_resources_free. */
+typedef struct XirIteratorPlan {
+    uint8_t *waits;
+    size_t type_count;
+    bool complete, cleanups;
+} XirIteratorPlan;
+typedef bool (*XirLocalWait)(const void *context, uint32_t function, uint32_t instruction);
+XR_FUNC XrXirStatus xir_effects_iterator_plan(const XrXirArtifact *, const uint32_t *selected,
+    uint32_t count, XirLocalWait local, const void *context, XirIteratorPlan *empty);
+XR_FUNC bool xir_effects_iterator_waits(const XrXirArtifact *, const XirIteratorPlan *,
+    uint32_t function, uint32_t instruction);
 
 /* Source verifies the live Checked template before and after projecting
  * its declarations. These queries return only numeric facts. The expected

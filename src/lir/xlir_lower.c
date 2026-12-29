@@ -50,6 +50,7 @@
 #include "../xir/xxir_closure_placement.h"
 #include "../xir/xxir_instruction_flow.h"
 #include "../xir/xxir_effect_module_export_internal.h"
+#include "../xir/xxir_call_requirements.h"
 #include "../xir/xxir_native_callable.h"
 #include "../xir/xxir_view_types_internal.h"
 #include "../xir/xxir_view_roots_internal.h"
@@ -183,8 +184,7 @@ typedef struct Lower {
     /* What a task or an Iterator runs for a function whose arguments, result or
      * error travel in an Array. */
     XrLirFunction *task_workers;
-    uint8_t *iterator_waits; /* By constructed type: whether a generator behind it can wait. */
-    bool generator_cleanups; /* The end of some generator runs code of the program. */
+    XirIteratorPlan iterators;
     uint8_t **consumed;
     uint8_t *formal_states; /* Packed rows for the direct entries that can have a twin. */
     XrLirFunction *nullable_equal; /* Indexed by the checked nullable type's constructed ordinal. */
@@ -344,7 +344,6 @@ static bool lower_function_error(const Lower *, uint32_t);
 static bool lower_empty_error(XrXirType);
 static bool lower_iterator_pull(XrXirOp);
 static bool lower_iterator_throws(const Lower *, XrXirType);
-static bool lower_iterator_waits(const Lower *, XrXirType);
 static bool lower_generator_admit(Lower *, const XrXirFunction *, const XrXirInstruction *);
 
 static XrLirType lower_constructed_type(const Lower *c, XrXirType type) {
@@ -1233,27 +1232,12 @@ static bool lower_known(const XrXirInstruction *instruction) {
 
 #include "xlir_lower_class_calls.inc.c"
 
-typedef struct LowerCallUse { size_t caller, next; } LowerCallUse;
-
-/* Follow a physical calling convention back to each caller that needs it.
- * A node stands for a function needing module state, a formal taking an
- * owner, or an iterator type whose consumer may need a waiting frame. */
-static bool lower_require_callers(Lower *c, size_t count, const size_t *heads, const LowerCallUse *calls,
+static bool lower_require_callers(Lower *c, size_t count, const size_t *heads, const XirCallUse *calls,
     uint8_t *states, uint8_t required) {
     if (!calls) return true;
     size_t *queue = lower_alloc(c, count, sizeof(*queue));
     if (!queue) return false;
-    size_t queued = 0;
-    for (size_t i = 0; i < count; ++i)
-        if (states[i] == required) queue[queued++] = i;
-    for (size_t cursor = 0; cursor < queued; ++cursor)
-        for (size_t edge = heads[queue[cursor]]; edge != SIZE_MAX; edge = calls[edge].next) {
-            size_t caller = calls[edge].caller;
-            if (states[caller] == required) continue;
-            XR_DCHECK(queued < count, "each caller receives its convention once");
-            states[caller] = required;
-            queue[queued++] = caller;
-        }
+    xir_require_callers(count, heads, calls, states, required, queue);
     xr_free(queue);
     return true;
 }
@@ -1304,7 +1288,7 @@ static bool lower_storage_target(const Lower *c, uint32_t caller, uint32_t instr
 static bool lower_storage_closures(Lower *c) {
     uint32_t count = c->source->function_count;
     size_t *heads = lower_alloc(c, count, sizeof(*heads));
-    LowerCallUse *calls = NULL;
+    XirCallUse *calls = NULL;
     size_t edges = 0;
     c->state_required = lower_alloc(c, count, 1);
     bool good = heads && c->state_required;
@@ -1341,12 +1325,12 @@ static bool lower_storage_closures(Lower *c) {
             uint32_t target;
             if (!lower_storage_target(c,f,i,&target)) continue;
             XR_DCHECK(at < edges, "the immutable call graph retains its counted edges");
-            calls[at] = (LowerCallUse){f, heads[target]};
+            calls[at] = (XirCallUse){f, heads[target]};
             heads[target] = at++;
             const LowerClassCall *method = lower_class_call(c, f, i);
             for (uint32_t j = 0; method && j < method->override_count; ++j) {
                 target = method->overrides[j];
-                calls[at] = (LowerCallUse){f, heads[target]};
+                calls[at] = (XirCallUse){f, heads[target]};
                 heads[target] = at++;
             }
         }
@@ -1398,7 +1382,7 @@ static void lower_modules_free(Lower *c) {
     xr_xir_class_cycles_free(c->class_cycles);
     xr_free(c->class_types);
     xr_free(c->task_workers);
-    xr_free(c->iterator_waits);
+    xr_compile_resources_free(c->iterators.waits);
     xr_free(c->channel_answers);
     xr_free(c->constructed_types);
     xr_free(c->constructed_cells);
@@ -6407,7 +6391,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     }
     for (uint32_t at = 0; at < c.queued && good; ++at)
         good = lower_admit_function(&c, c.queue[at], direct);
-    if (good) good = lower_generator_waits_plan(&c) && lower_closures(&c);
+    if (good) good = lower_iterator_plan(&c) && lower_closures(&c);
     if (good) good = lower_consumed_inventory(&c, direct);
     xr_free(direct);
     if (good && local)
