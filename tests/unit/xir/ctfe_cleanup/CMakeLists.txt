@@ -17,3 +17,6 @@ add_test(NAME test_xir_ctfe_cleanup_cli COMMAND ${XRAY_PYTHON} -X utf8
     --root "${PROJECT_SOURCE_DIR}" --binary $<TARGET_FILE:xray>)
 set_tests_properties(test_xir_ctfe_cleanup_cli PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE
     LABELS "unit;xir;ctfe;cleanup;cli;native;ownership")
+if(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "Clang" AND ENABLE_ASAN AND ENABLE_UBSAN)
+    set_tests_properties(test_xir_ctfe_cleanup PROPERTIES COST 653)
+endif()

@@ -1194,6 +1194,13 @@ add_test(NAME test_scheduler_stress
         --rounds 3 --output ${PROJECT_BINARY_DIR}/scheduler-stress)
 set_tests_properties(test_scheduler_stress PROPERTIES TIMEOUT 600 COST 120
     LABELS "cli;lir;native;concurrency;stress")
+if(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "Clang" AND ENABLE_ASAN AND ENABLE_UBSAN)
+    # Start long protocol builds early and account for the four stress workers.
+    set_tests_properties(test_lir_cli_log_protocol PROPERTIES COST 519)
+    set_tests_properties(test_lir_cli_http_protocol PROPERTIES COST 469)
+    set_tests_properties(test_lir_cli_cluster_protocol PROPERTIES COST 283)
+    set_tests_properties(test_scheduler_stress PROPERTIES COST 357 PROCESSORS 4)
+endif()
 
 if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     function(xray_add_task_probe target fixture observer)

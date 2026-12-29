@@ -20,5 +20,10 @@ set_tests_properties(test_xir_json_nullable_class_array_failures PROPERTIES TIME
 add_test(NAME test_xir_json_domain_cli COMMAND ${XRAY_PYTHON} -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/test_json_cli.py" --binary $<TARGET_FILE:xray>)
 set_tests_properties(test_xir_json_domain_cli PROPERTIES TIMEOUT 90 LABELS "unit;xir;hir;types;source;cli")
+if(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "Clang" AND ENABLE_ASAN AND ENABLE_UBSAN)
+    set_tests_properties(test_xir_json_enum_decode_failures PROPERTIES COST 1061)
+    set_tests_properties(test_xir_json_domain PROPERTIES COST 721)
+    set_tests_properties(test_xir_json_nullable_class_array_failures PROPERTIES COST 695)
+endif()
 xray_stage_windows_asan_runtime("${CMAKE_CURRENT_BINARY_DIR}")
 xray_prepend_windows_asan_runtime_to_directory_tests()

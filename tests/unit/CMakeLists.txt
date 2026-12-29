@@ -462,6 +462,11 @@ foreach(xir_test IN ITEMS  test_xir_checked test_xir_checked_allocations    test
     endif()
     set_tests_properties(${xir_test} PROPERTIES LABELS "unit;xir;execution;ownership;abi")
 endforeach()
+if(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "Clang" AND ENABLE_ASAN AND ENABLE_UBSAN)
+    set_tests_properties(test_xir_source_text PROPERTIES COST 995)
+    # Keep competing compilers out of the allocation sweep's fixed deadline.
+    set_tests_properties(test_xir_checked_allocations PROPERTIES COST 162 RUN_SERIAL TRUE)
+endif()
 
 
 # Task 295 CoreSpec metadata is intentionally independent of xray_core and both
