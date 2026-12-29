@@ -19,6 +19,11 @@
     "stdout": "4\n4\n4\n4\n4.0\n-128\n-32768\n-2147483648\n0\n",
     "stderr": ""
   },
+  "spill_callback": {
+    "exit": 0,
+    "stdout": "42\n45\n",
+    "stderr": ""
+  },
   "mixed": {
     "exit": 0,
     "stdout": "169.0/70/-71\n",

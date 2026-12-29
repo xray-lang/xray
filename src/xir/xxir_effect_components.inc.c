@@ -114,6 +114,9 @@ static XrXirStatus effect_check_component(EffectCheckBuild *build, EffectCheckFr
         if (!effect_check_poll(build)) return build->status;
         roots->node[queue[m].member].component = component;
     }
+    /* The queue starts full. Retries follow all original members, so each
+     * node contributes its fixed module seeds before the first wrap. */
+    bool initial = true;
     while (pending) {
         if (!effect_check_poll(build)) return build->status;
         uint32_t node = queue[front].member;
@@ -121,7 +124,8 @@ static XrXirStatus effect_check_component(EffectCheckBuild *build, EffectCheckFr
         --pending;
         roots->node[node].queued = false;
         bool changed = effect_check_evaluate(roots, node);
-        changed |= effect_module_evaluate(build, node);
+        changed |= effect_module_evaluate(build, node, initial);
+        if (!front) initial = false;
         if (build->status != XR_XIR_OK) return build->status;
         changed |= effect_callback_loans_evaluate(build, node);
         if (build->status != XR_XIR_OK) return build->status;

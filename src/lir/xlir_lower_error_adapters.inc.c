@@ -59,11 +59,13 @@ static XrXirType lower_argument_formal(const Lower *c, const XrXirFunction *f, c
     return a - group < callee->parameter_count ? callee->parameters[a - group] : XR_XIR_UNIT;
 }
 
-/* Finds the arguments of F that a call takes as a function with more errors. */
-static bool lower_argument_bounds(Lower *c, const XrXirFunction *f) {
-    if (c->argument_bounds && c->argument_bounds[c->function]) return true;
+/* Inspect each caller once for direct entries and for callback arguments
+ * that need a wider error type. Sites can name an already admitted worker
+ * or a declaration with no executable body, so this does not mark reachability. */
+static bool lower_call_arguments(Lower *c, const XrXirFunction *f, uint8_t *direct) {
     for (uint32_t i = 0; i < f->instruction_count; ++i) {
         const XrXirInstruction *call = &f->instructions[i];
+        if (lower_direct_call(c, c->function, i)) direct[call->immediate] = 1;
         if (!xr_xir_op_uses_operand_table(call->op) || call->op == XR_XIR_PHI) continue;
         for (uint32_t a = 0; a < call->args[1]; ++a) {
             const uint32_t value = f->operands[call->args[0] + a];

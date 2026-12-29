@@ -551,6 +551,17 @@ static void forwarded_owners(void) {
         "print(await job)\n");
     CHECK(!strstr(printed.bytes, "echo$consume"));
     free(printed.bytes);
+    /* The worker is already admitted when the later caller names it. The
+     * direct call can still pass its owner to a separate consuming entry. */
+    printed = held_program(
+        "fn echo(s:string)->string{return s}\n"
+        "fn later(s:string)->string{return echo(s)}\n"
+        "const job = go echo(\"job\")\n"
+        "print(later(\"direct\"))\n"
+        "print(await job)\n");
+    CHECK(strstr(printed.bytes, "echo$consume\"(%0: string consumed)") &&
+        strstr(printed.bytes, "later$consume\"(%0: string consumed)"));
+    free(printed.bytes);
 }
 
 /* An edit of an Array field takes the record apart and retires it before the

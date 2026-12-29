@@ -84,6 +84,19 @@ static bool rbc_callable_split_formal(const XrRbcModule *module, const XrRbcValu
          code->locations[value].kind == XR_RBC_VALUE_REGISTER && code->locations[value].index == slot);
 }
 
+/* A direct typed call lends a function in its common home even beyond the
+ * window. The corresponding spill is a placeholder, never a function value. */
+static bool rbc_callable_spill_formal(const XrRbcModule *module, const XrRbcValueCode *code,
+    XrRbcFunctionCallableParameter row) {
+    uint32_t type = rbc_formal_value_type(code, row.parameter);
+    if (!rbc_callable_image_value(module, type, row.contract.value)) return false;
+    uint32_t value = code->parameters[row.parameter];
+    const XrtValueImage *image = xr_rbc_module_value_image(module);
+    return image->owned_offsets && image->types[type - 1].first_owned < image->owned_count &&
+        code->homes->values[value].parameter == row.parameter + 1 && !rbc_value_binding(code, value) &&
+        code->locations[value].kind == XR_RBC_VALUE_NOWHERE && rbc_value_function(module, code, value, false);
+}
+
 static bool rbc_value_callable_argument(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,uint32_t value,XrRbcCallableValue expected) {
     if (expected.kind == XR_RBC_CALLABLE_I64_REF) {

@@ -183,7 +183,7 @@ static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
     bool uniform = true;
     for (uint32_t i = 0; i < method->override_count; ++i)
         uniform &= !signature->consume_parameter_count ||
-            c->adopting[method->overrides[i]] == c->adopting[method->callee - 1];
+            lower_adopts(c, method->overrides[i]) == lower_adopts(c, method->callee - 1);
     if (!uniform || explicit_count >= UINT32_MAX - *hidden)
         return lower_unsupported(c, "class dispatch parameter count or ownership");
     uint32_t parameters = explicit_count + 1, count = parameters + *hidden;

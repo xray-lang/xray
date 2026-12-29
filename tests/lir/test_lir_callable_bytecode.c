@@ -625,6 +625,121 @@ static void direct_weakened_formal(bool prefix) {
     }
     execute(program,42);
 }
+/* The last callback is just past the register window, followed by a real
+ * scalar spill. Both the ordinal and the number of callbacks may exceed it. */
+static void direct_wide_formals(bool many) {
+    enum { LAST = XR_RBC_REGISTER_PARAMETER_MAX, COUNT = LAST + 2 };
+    CArrayFixture c = {0};
+    OK(xr_lir_module_create(NULL, &c.module));
+    XrLirCallableType signature = {.result=XR_LIR_I64};
+    XrLirType callback = 0, strong = 0, types[COUNT];
+    OK(xr_lir_callable_type(c.module, &signature, &callback));
+    signature.flags = XR_LIR_CALLABLE_NO_SUSPEND;
+    OK(xr_lir_callable_type(c.module, &signature, &strong));
+    XrLirFunction leaf = {0}, use = {0}, root = {0};
+    XrLirFunctionSpec spec = {.name="leaf", .name_length=4, .result=XR_LIR_I64};
+    OK(xr_lir_declare_function(c.module, &spec, &leaf));
+    OK(xr_lir_set_closure_target(c.module, leaf, (XrLirClosureTarget){.callable=strong}));
+    OK(xr_lir_define_function(c.module, leaf));
+    XrLirBlock block = {0};
+    OK(xr_lir_add_block(c.module, leaf, NULL, 0, &block));
+    OK(xr_lir_set_entry(c.module, leaf, block));
+    ca_return(&c, block, ca_constant(&c, block, 40));
+
+    XrLirFunctionCallableParameter contracts[LAST + 1];
+    uint32_t count = 0;
+    for (uint32_t p = 0; p < COUNT; ++p) {
+        types[p] = p == LAST || (p < LAST && many) ? callback : XR_LIR_I64;
+        if (types[p] == callback)
+            contracts[count++] = (XrLirFunctionCallableParameter){.parameter=p, .contract={.type=callback}};
+    }
+    spec = (XrLirFunctionSpec){.name="use", .name_length=3, .parameters=types, .parameter_count=COUNT,
+        .result=XR_LIR_I64, .callable_parameters=contracts, .callable_parameter_count=count};
+    OK(xr_lir_declare_function(c.module, &spec, &use));
+    OK(xr_lir_define_function(c.module, use));
+    OK(xr_lir_add_block(c.module, use, NULL, 0, &block));
+    OK(xr_lir_set_entry(c.module, use, block));
+    XrLirValue fn = {0}, tail = {0};
+    OK(xr_lir_function_parameter(c.module, use, LAST, &fn));
+    OK(xr_lir_function_parameter(c.module, use, LAST + 1, &tail));
+    XrLirValue result = ca_value(&c, block, XR_LIR_CALL_INDIRECT, XR_LIR_I64, &fn, 1);
+    ca_return(&c, block, ca_binary(&c, block, XR_LIR_ADD, result, tail));
+
+    spec = (XrLirFunctionSpec){.name="root", .name_length=4, .result=XR_LIR_I64};
+    OK(xr_lir_declare_function(c.module, &spec, &root));
+    OK(xr_lir_define_function(c.module, root));
+    OK(xr_lir_add_block(c.module, root, NULL, 0, &block));
+    OK(xr_lir_set_entry(c.module, root, block));
+    XrLirInstruction instruction = {.op=XR_LIR_FUNCTION_REF, .type=strong, .callee=leaf};
+    OK(xr_lir_emit_value(c.module, block, &instruction, &fn));
+    XrLirValue arguments[COUNT];
+    tail = ca_constant(&c, block, 2);
+    for (uint32_t p = 0; p < COUNT; ++p) arguments[p] = types[p] == callback ? fn : tail;
+    instruction = (XrLirInstruction){.op=XR_LIR_CALL, .type=XR_LIR_I64, .callee=use,
+        .operands=arguments, .operand_count=COUNT};
+    OK(xr_lir_emit_value(c.module, block, &instruction, &result));
+    ca_return(&c, block, result);
+    OK(xr_lir_module_finish(c.module, NULL));
+    XrRbcProgram *program = compile(c.module, root);
+    xr_lir_module_destroy(c.module);
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    XrtLocationOwner *locations = xr_rbc_program_locations(program);
+    CHECK(module->function_count == 3 && module->function_callable_parameters);
+    XrRbcFunctionCallableParameters directory[3];
+    memcpy(directory, module->function_callable_parameters, sizeof(directory));
+    uint32_t index = directory[1].count ? 1u : 2u;
+    CHECK(directory[index].count == count && module->functions[index].parameter_count == LAST &&
+        module->functions[index].spill_parameter_count == 2);
+    const XrRbcValueCode *code = xr_rbc_module_value_code(module, index);
+    CHECK(code && code->parameter_count == COUNT && code->locations[code->parameters[LAST]].kind == XR_RBC_VALUE_NOWHERE &&
+        code->locations[code->parameters[LAST + 1]].kind == XR_RBC_VALUE_SPILL);
+    XrRbcFunctionCallableParameter rows[LAST + 1];
+    memcpy(rows, directory[index].rows, count * sizeof(*rows));
+    directory[index].rows = rows;
+    XrRbcModule view = *module;
+    XrRbcCodeOwner receiver = *xr_rbc_module_code_owner(module);
+    receiver.module = &view;
+    view.code_lease.owner = &receiver;
+    view.function_callable_parameters = directory;
+    CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_OK);
+    rows[count - 1].parameter = LAST + 1;
+    CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+    rows[count - 1].parameter = COUNT;
+    CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+    rows[count - 1].parameter = LAST - 1;
+    CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+    rows[count - 1].parameter = LAST;
+    CHECK(module->callable_type_count == 2);
+    rows[count - 1].contract.value.type ^= 1u;
+    CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+    rows[count - 1].contract.value.type ^= 1u;
+    XrRbcValueCode revised = *code;
+    XrRbcValueCode *codes[3];
+    memcpy(codes, receiver.value_codes, sizeof(codes));
+    codes[index] = &revised;
+    receiver.value_codes = codes;
+    --revised.parameter_count;
+    CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+    ++revised.parameter_count;
+    receiver.value_codes = NULL;
+    CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+    receiver.value_codes = codes;
+    XrRbcFunction functions[3];
+    memcpy(functions, module->functions, sizeof(functions));
+    receiver.functions = view.functions = functions;
+    XrRbcFunction *callee = &functions[index];
+    uint32_t words[32];
+    CHECK(callee->code_count <= sizeof(words) / sizeof(*words));
+    memcpy(words, callee->code, callee->code_count * sizeof(*words));
+    callee->code = words;
+    CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_OK);
+    size_t pc = 0;
+    while (pc < callee->code_count && xr_rbc_word_op(words[pc]) != XR_RBC_RELOAD) ++pc;
+    CHECK(pc < callee->code_count && (words[pc] >> 16) == callee->reference_spill_count + 1);
+    words[pc] -= UINT32_C(1) << 16;
+    CHECK(xr_rbc_module_admit(&view, locations) == XR_RBC_INVALID);
+    execute(program, 42);
+}
 static void frame_construction_proofs(void) {
     for (unsigned shape=0;shape<5;++shape) {
         XrLirModule *module=NULL; XrLirFunction root={0}; XrLirValue reference={0};
@@ -1294,6 +1409,8 @@ int main(int argc, char **argv) {
     frame_construction_proofs();
     direct_weakened_formal(false);
     direct_weakened_formal(true);
+    direct_wide_formals(false);
+    direct_wide_formals(true);
     nullable_scalar_callback(XR_LIR_I64, 42, false);
     nullable_scalar_callback(XR_LIR_F64, UINT64_C(0x4001000000000000), false);
     nullable_scalar_callback(XR_LIR_I64, 42, true);

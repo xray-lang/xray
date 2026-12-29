@@ -343,6 +343,7 @@ static uint32_t rbc_callable_parameter_slot(XrRbcCallableValue value, uint32_t l
 
 static bool rbc_callable_split_formal(const XrRbcModule *, const XrRbcValueCode *,
     const XrRbcFunction *, uint32_t formal, uint32_t slot, XrRbcCallableValue);
+static bool rbc_callable_spill_formal(const XrRbcModule *, const XrRbcValueCode *, XrRbcFunctionCallableParameter);
 
 static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
     if (!rbc_callable_signatures_valid(m)) return false;
@@ -433,7 +434,15 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
         }
         if (m->function_callable_parameters) {
             XrRbcFunctionCallableParameters parameters = m->function_callable_parameters[n];
-            if (parameters.count > f->parameter_count || (parameters.count ? !parameters.rows : parameters.rows != NULL))
+            /* Only a producer's complete logical parameter table can extend
+             * the row bound. Raw scalar spills carry no callable metadata. */
+            const XrRbcValueCode *wide = parameters.count && f->spill_parameter_count && xr_rbc_module_code_owner(m) ?
+                xr_rbc_module_value_code(m, (uint32_t)n) : NULL;
+            if (wide && (!wide->parameters || !wide->locations || !wide->homes || !wide->homes->values ||
+                wide->parameter_count > wide->value_count || wide->parameter_count > wide->homes->value_count ||
+                wide->parameter_count != (uint64_t)f->parameter_count + f->spill_parameter_count)) return false;
+            if (parameters.count > (wide ? wide->parameter_count : f->parameter_count) ||
+                (parameters.count ? !parameters.rows : parameters.rows != NULL))
                 return false;
             const XrRbcValueCode *code = NULL;
             if (rbc_callable_split_formals(m, f)) {
@@ -460,6 +469,9 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
                     uint32_t value = code->parameters[formal];
                     if (value > code->homes->value_count || code->homes->values[value].parameter != formal + 1 ||
                         !rbc_callable_image_value(m, code->homes->values[value].type, row.contract.value)) return false;
+                } else if (row.parameter >= f->parameter_count) {
+                    if (!wide || !rbc_callable_spill_formal(m, wide, row)) return false;
+                    continue;
                 }
                 uint32_t reg = code ? slot - 1 : row.parameter;
                 if (reg >= f->parameter_count || rbc_register_kind(f, reg) != XR_RBC_FUNCTION ||

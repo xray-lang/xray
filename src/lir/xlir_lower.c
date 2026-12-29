@@ -136,7 +136,7 @@ typedef struct LowerSettled LowerSettled;
 /* What stands for a Checked function: what callers name, the consuming twin,
  * or the body of a function whose closures capture what a caller lent. */
 typedef enum LowerForm { LOWER_ENTRY, LOWER_CONSUMING, LOWER_BODY } LowerForm;
-enum { LOWER_ACTIVE = 1, LOWER_LOCAL_VISIT = 2, LOWER_TASK_WORKER = 4 };
+enum { LOWER_ACTIVE = 1, LOWER_LOCAL_VISIT = 2, LOWER_TASK_WORKER = 4, LOWER_ADOPTS = 8 };
 typedef struct Lower {
     const XrLirLowerRequest *request;
     XirViewRootResolver *pointer_roots;
@@ -177,10 +177,7 @@ typedef struct Lower {
     XrLirType owned_i64_cell, owned_map_cell, json_scalar, buffer_storage, buffer_pointer, readonly_pointer;
     XrLirFunction *functions;
     XrLirFunction *bodies; /* Per Checked function: where its body is, unless its entry has it. */
-    /* Per Checked function: whether its body adopts the formals it declares
-     * `move`. Any other function may have a consuming twin, with LOWER_FORMAL_*
-     * per formal. */
-    uint8_t *adopting;
+    /* A separate entry can take owners of parameters the original entry borrows. */
     XrLirFunction *consuming;
     LowerChannelAnswer *channel_answers; /* By the type that a channel operation answers. */
     /* What a task or an Iterator runs for a function whose arguments, result or
@@ -1360,6 +1357,18 @@ done:
     xr_free(calls);
     xr_free(heads);
     return good;
+}
+
+static bool lower_direct_call(const Lower *c, uint32_t function, uint32_t instruction) {
+    const XrXirInstruction *op = &c->source->functions[function].instructions[instruction];
+    return op->op == XR_XIR_CALL && op->immediate >= 0 && (uint64_t)op->immediate < c->source->function_count &&
+        !lower_class_call(c, function, instruction) && !lower_core_builtin(c, (uint32_t)op->immediate);
+}
+
+/* A move parameter belongs to the regular entry, even if no direct call
+ * reaches it. A consuming twin owns only the formals selected separately. */
+static bool lower_adopts(const Lower *c, uint32_t function) {
+    return c->active && (c->active[function] & LOWER_ADOPTS) != 0;
 }
 
 static uint32_t lower_hidden_state(const Lower *c, uint32_t function) {
@@ -2685,7 +2694,7 @@ static XrLirOp lower_parallel_primitive(const Lower *c, uint32_t function) {
     return XR_LIR_OP_INVALID;
 }
 
-static bool lower_admit_function(Lower *c, uint32_t function) {
+static bool lower_admit_function(Lower *c, uint32_t function, uint8_t *direct) {
     c->function = function;
     c->block = 0;
     c->instruction = UINT32_MAX;
@@ -2767,7 +2776,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             lower_unsupported(c, "function without a scalar body");
     }
     if (!lower_byte_lengths(c, f) || !lower_optional_errors(c,f) || !lower_catch_errors(c,f) ||
-        !lower_argument_bounds(c, f)) return false;
+        !lower_call_arguments(c, f, direct)) return false;
     uint8_t *seen = lower_alloc(c, f->block_count, 1);
     uint32_t *queue = lower_alloc(c, f->block_count, sizeof(*queue));
     if (!seen || !queue) {
@@ -5241,7 +5250,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
             good = lower_slice_source(f,argument,output);
         }
     }
-    if (good && (indirect || c->adopting[callee]))
+    if (good && (indirect || lower_adopts(c, callee)))
         good = lower_consuming_call(f, b, term, method, arguments, parameters + indirect, &selected);
     if (hidden) arguments[count-1]=f->state;
     XrLirType result=lower_type(c,term->type);
@@ -6384,7 +6393,8 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     c.bodies = lower_alloc(&c, source->function_count, sizeof(*c.bodies));
     c.active = lower_alloc(&c, source->function_count, 1);
     c.queue = lower_alloc(&c, source->function_count, sizeof(*c.queue));
-    bool good = c.functions && c.bodies && c.active && c.queue;
+    uint8_t *direct = lower_alloc(&c, source->function_count, 1);
+    bool good = c.functions && c.bodies && c.active && c.queue && direct;
     if (exporting) {
         good = good && lower_mark(&c, selected);
     } else {
@@ -6396,9 +6406,10 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
                 good = lower_mark(&c, roles[i].function);
     }
     for (uint32_t at = 0; at < c.queued && good; ++at)
-        good = lower_admit_function(&c, c.queue[at]);
+        good = lower_admit_function(&c, c.queue[at], direct);
     if (good) good = lower_generator_waits_plan(&c) && lower_closures(&c);
-    if (good) good = lower_consumed_inventory(&c);
+    if (good) good = lower_consumed_inventory(&c, direct);
+    xr_free(direct);
     if (good && local)
         good = lower_local_pure(&c, selected);
     for (uint32_t s = 0; s < c.state_layout.slot_count; ++s) {
@@ -6523,7 +6534,6 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     xr_free(c.formal_states);
     xr_free(c.consumed);
     xr_free(c.consuming);
-    xr_free(c.adopting);
     xr_free(c.closure_types);
     xr_free(c.error_adapters);
     for (uint32_t n = 0; c.argument_bounds && n < source->function_count; ++n) xr_free(c.argument_bounds[n]);

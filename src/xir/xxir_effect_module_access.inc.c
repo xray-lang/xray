@@ -458,14 +458,14 @@ static bool effect_module_apply(EffectCheckBuild *build, uint32_t output, Effect
     return changed;
 }
 
-static bool effect_module_evaluate(EffectCheckBuild *build, uint32_t id) {
+static bool effect_module_evaluate(EffectCheckBuild *build, uint32_t id, bool initial) {
     EffectCheckedRoots *roots = build->roots;
     if (!roots->module_access) return false;
     EffectCheckNode node = roots->node[id];
     EffectCheckFunction function = roots->function[node.function];
     bool erased = node.erased;
     bool changed = false;
-    for (uint32_t s = node.module_seeds; s != UINT32_MAX; s = roots->module_seed[s].next) {
+    for (uint32_t s = initial ? node.module_seeds : UINT32_MAX; s != UINT32_MAX; s = roots->module_seed[s].next) {
         EffectModuleSeed seed = roots->module_seed[s];
         changed |= effect_module_add(build, id, seed.property, seed.kind, seed.identity,
             function.declaration, seed.instruction);

@@ -26,7 +26,7 @@ enum { LOWER_FORMAL_BORROWED, LOWER_FORMAL_CONSUMABLE, LOWER_FORMAL_PENDING, LOW
 static bool lower_formal_adopted(const Lower *c, uint32_t index, bool twin, uint32_t p) {
     const XrXirFunction *f = &c->source->functions[index];
     if (twin) return c->consumed[index][p] == LOWER_FORMAL_CONSUMED;
-    if (!c->adopting || !c->adopting[index]) return false;
+    if (!lower_adopts(c, index)) return false;
     for (uint32_t i = 0; i < f->consume_parameter_count; ++i)
         if (f->consume_parameters[i] == p)
             return xr_lir_block_owner_type(c->module, lower_type(c, f->parameters[p]));
@@ -56,11 +56,6 @@ static bool lower_consuming_candidate(Lower *c, uint32_t index) {
 }
 static bool lower_consumable_formal(const Lower *c, XrXirType type) {
     return xr_lir_identity_free_owner(lower_type(c, type), lower_array_element(c, type));
-}
-static bool lower_direct_call(const Lower *c, uint32_t function, uint32_t instruction) {
-    const XrXirInstruction *op = &c->source->functions[function].instructions[instruction];
-    return op->op == XR_XIR_CALL && op->immediate >= 0 && (uint64_t)op->immediate < c->source->function_count &&
-        !lower_class_call(c, function, instruction) && !lower_core_builtin(c, (uint32_t)op->immediate);
 }
 
 /* Whether OP gives the containers in its value storage of their own. */
@@ -195,21 +190,12 @@ done:
     return good;
 }
 
-static bool lower_consumed_inventory(Lower *c) {
+/* Filter the direct targets recorded at admission to those that can have a twin. */
+static bool lower_consumed_inventory(Lower *c, uint8_t *candidate) {
     uint32_t count = c->source->function_count;
     c->consumed = lower_alloc(c, count, sizeof(*c->consumed));
     c->consuming = lower_alloc(c, count, sizeof(*c->consuming));
-    c->adopting = lower_alloc(c, count, 1);
-    if (count && (!c->consumed || !c->consuming || !c->adopting)) return false;
-    /* A caller without a twin can still call one. */
-    uint8_t *candidate = lower_alloc(c, count, 1);
-    if (count && !candidate) return false;
-    for (uint32_t f = 0; f < count; ++f) {
-        if (!c->active[f]) continue;
-        const XrXirFunction *body = &c->source->functions[f];
-        for (uint32_t i = 0; i < body->instruction_count; ++i)
-            if (lower_direct_call(c, f, i)) candidate[body->instructions[i].immediate] = 1;
-    }
+    if (count && (!c->consumed || !c->consuming)) return false;
     size_t total = 0;
     for (uint32_t f = 0; f < count; ++f) {
         const XrXirFunction *body = &c->source->functions[f];
@@ -217,7 +203,7 @@ static bool lower_consumed_inventory(Lower *c) {
         candidate[f] = 0;
         if (!lower_consuming_candidate(c, f)) continue;
         if (body->consume_parameter_count) {
-            c->adopting[f] = true;
+            c->active[f] |= LOWER_ADOPTS;
             continue;
         }
         if (!called) continue;
@@ -229,13 +215,12 @@ static bool lower_consumed_inventory(Lower *c) {
         if (!candidate[f]) continue;
         if (body->parameter_count > (size_t)PTRDIFF_MAX - total) {
             lower_error(c, XR_LIR_OUT_OF_MEMORY, "formal count overflow");
-            xr_free(candidate);
             return false;
         }
         total += body->parameter_count;
     }
     c->formal_states = lower_alloc(c, total, 1);
-    if (total && !c->formal_states) { xr_free(candidate); return false; }
+    if (total && !c->formal_states) return false;
     size_t first = 0;
     for (uint32_t f = 0; f < count; ++f) {
         if (!candidate[f]) continue;
@@ -245,7 +230,6 @@ static bool lower_consumed_inventory(Lower *c) {
         for (uint32_t p = 0; p < body->parameter_count; ++p)
             if (lower_consumable_formal(c, body->parameters[p])) c->consumed[f][p] = LOWER_FORMAL_CONSUMABLE;
     }
-    xr_free(candidate);
     if (!total) return true;
     if (!lower_consumption_edges(c, total)) return false;
     for (uint32_t f = 0; f < count; ++f) {

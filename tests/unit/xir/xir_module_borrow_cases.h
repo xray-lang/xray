@@ -255,6 +255,41 @@ static void module_borrow_sparse_growth(void) {
     printf("module sparse access: 96 binding identities, all rehashes and %zu failures PASS\n",sites);
 }
 
+/* A self call queues the owner again. A second function in the same cycle
+ * contributes a different write only after the owner's first evaluation. */
+static void module_borrow_recursive_writes(void) {
+    EffectMark baseline = effect_mark();
+    ModuleBorrowFixture fixture;
+    module_borrow_fixture(&fixture, false);
+    XrXirInstruction rows[2][6];
+    for (uint32_t i = 0; i < 2; ++i) {
+        rows[i][0] = (XrXirInstruction){.op=XR_XIR_SLOT_PLACE, .type=XR_XIR_I64, .immediate=i};
+        rows[i][1] = (XrXirInstruction){.op=XR_XIR_CONST_INT, .type=XR_XIR_I64, .immediate=7};
+        rows[i][2] = (XrXirInstruction){.op=XR_XIR_PLACE_WRITE, .args={0,1}};
+        rows[i][3] = (XrXirInstruction){.op=XR_XIR_CALL, .immediate=i+1};
+        rows[i][4] = (XrXirInstruction){.op=XR_XIR_CALL, .immediate=2-i};
+        rows[i][5] = (XrXirInstruction){.op=XR_XIR_RETURN};
+        fixture.blocks[i+1].count = 6;
+        fixture.functions[i+1] = (XrXirFunction){.error_type=XR_XIR_NEVER,
+            .blocks=&fixture.blocks[i+1], .block_count=1, .instructions=rows[i], .instruction_count=6};
+    }
+    EffectCheckedRoots *roots = NULL;
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&fixture.module, NULL, NULL},
+        NULL, NULL, &roots, true, NULL) == XR_XIR_OK);
+    EffectCheckBuild build = {.memory=&effect_context, .module=&fixture.module, .roots=roots};
+    for (uint32_t pass = 0; pass < 2; ++pass) {
+        if (pass) CHECK(effect_check_close(&build) == XR_XIR_OK);
+        for (uint32_t f = 1; f <= 2; ++f) for (uint32_t s = 0; s < 2; ++s) {
+            XirModuleBorrowConflict conflict = {0};
+            CHECK(effect_module_conflict_set(roots, roots->function[f].root, EFFECT_MODULE_WRITE, f,
+                (EffectModuleTarget){EFFECT_MODULE_SLOT, EFFECT_MODULE_WRITE, s}, &conflict));
+            CHECK(conflict.slot == s && conflict.access_function == s + 1 && conflict.access_instruction == 2);
+        }
+    }
+    effect_checked_roots_free(roots);
+    effect_mark_check(baseline);
+}
+
 static void module_borrow_owner_cases(void) {
     EffectMark baseline=effect_mark();
     ModuleBorrowFixture fixture;
@@ -355,6 +390,7 @@ static void module_borrow_owner_cases(void) {
     }
     printf("module borrower effects: direct CALL without FUNCTION_REF, distinct binding, cold owner, %zu failures PASS\n",sites);
     module_borrow_sparse_growth();
+    module_borrow_recursive_writes();
     module_borrow_captured_origin();
     module_borrow_projected_capture();
     module_borrow_cleanup_access();
