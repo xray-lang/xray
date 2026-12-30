@@ -1,3 +1,5 @@
+@entry(main)
+
 fn answer<T>(result: TrySendResult<T>) -> string {
     return match (result) {
         TrySendResult.Sent => "sent",
@@ -35,7 +37,7 @@ fn watch(requests: Receiver<string>, ready: Sender<i64>, control: Receiver<i64>)
     print("unexpected receive")
 }
 
-fn verifyCancellation() {
+main fn verifyCancellation() {
     const (tx, rx) = Channel<string>(0)
     const alias = rx
     const (ready, started) = Channel<i64>(0)

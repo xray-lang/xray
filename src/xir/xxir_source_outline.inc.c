@@ -21,7 +21,9 @@ static uint32_t source_outline_promises(uint32_t promises) {
     return (promises & XR_XIR_FUNCTION_NO_SUSPEND ? XR_HIR_DEF_NO_SUSPEND : 0u) |
         (promises & XR_XIR_FUNCTION_GENERATOR ? XR_HIR_DEF_GENERATOR : 0u) |
         (promises & XR_XIR_FUNCTION_OVERRIDE ? XR_HIR_DEF_OVERRIDE : 0u) |
-        (promises & XR_XIR_FUNCTION_UNSAFE ? XR_HIR_DEF_UNSAFE : 0u);
+        (promises & XR_XIR_FUNCTION_UNSAFE ? XR_HIR_DEF_UNSAFE : 0u) |
+        (promises & XR_XIR_FUNCTION_MAIN ? XR_HIR_DEF_MAIN : 0u) |
+        (promises & XR_XIR_FUNCTION_PINNED ? XR_HIR_DEF_PINNED : 0u);
 }
 /* A place parameter holds a cell, and its declaration names what is inside. */
 static XrXirType source_outline_declared(const XrXirTypes *types, XrXirType type) {
@@ -127,7 +129,9 @@ static bool source_outline_requirement(SourceContext *ctx, SourceOutline *outlin
     outline->functions[outline->view.function_count++] = (XrHirOutlineFunction){
         .name = method->name,
         .interface_owner = declaration + 1,
-        .flags = signature->flags & XR_XIR_CALLABLE_NO_SUSPEND ? XR_HIR_DEF_NO_SUSPEND : 0u,
+        .flags = (signature->flags & XR_XIR_CALLABLE_NO_SUSPEND ? XR_HIR_DEF_NO_SUSPEND : 0u) |
+            (signature->flags & XR_XIR_CALLABLE_ROOT_REQUIRED ? XR_HIR_DEF_MAIN :
+             signature->flags & XR_XIR_CALLABLE_ROOT_PINNED ? XR_HIR_DEF_PINNED : 0u),
         .receives = true,
         .rest = signature->flags & XR_XIR_CALLABLE_REST,
         .receiver = (uint8_t)method->receiver,

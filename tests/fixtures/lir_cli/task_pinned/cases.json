@@ -4,14 +4,11 @@
     "stdout": "10\n3\n12\n1\n",
     "stderr": ""
   },
-  "callable_chain_long": {
-    "source_error": ":23:7: error: this task needs a thread of its own: `work` -> ... -> `call` calls a pinned function value; start it with go(pinned)"
-  },
   "callable_name_utf8": {
-    "source_error": ":9:7: error: this task needs a thread of its own: `work` -> `这是一个在专属线程上运行并用于验证诊断中的超长中文函数名不会被意外截断成无效字符的回调入口函数测试用例...` calls a pinned function value; start it with go(pinned)"
+    "source_error": ":3:12: error: E0338: this function runs only where the thread stays the same, and the code here can run on any thread; declare `这是一个在专属线程上运行并...` as 'pinned fn'"
   },
   "callable_required": {
-    "source_error": ":15:7: error: this task needs a thread of its own: `work` -> `call` calls a pinned function value; start it with go(pinned)"
+    "source_error": ":8:12: error: E0338: this function runs only where the thread stays the same, and the code here can run on any thread; declare `call` as 'pinned fn'"
   },
   "cfn_callback": {
     "source_error": ":2:16: error: CFn callbacks cannot require a pinned thread"
@@ -23,13 +20,13 @@
     "source_error": ":3:26: error: go(main) already runs on the main thread; drop pinned"
   },
   "main_value_pinned": {
-    "source_error": ":5:18: error: a main function value can only be started with go(main)"
+    "source_error": ":5:29: error: E0338: this function runs only on the main thread, and the code here can run on any thread; start the task with 'go(main)'"
   },
   "main_value_thread": {
-    "source_error": ":7:37: error: a main function value can only be started with go(main)"
+    "source_error": ":7:37: error: E0338: this function runs only on the main thread, and the code here can run on any thread; start the task with 'go(main)'"
   },
   "main_value_worker": {
-    "source_error": ":8:18: error: a main function value can only be started with go(main)"
+    "source_error": ":8:21: error: E0338: this function runs only on the main thread, and the code here can run on any thread; start the task with 'go(main)'"
   },
   "pinned_callable": {
     "exit": 0,
@@ -37,7 +34,7 @@
     "stderr": ""
   },
   "pinned_value_worker": {
-    "source_error": ":5:18: error: a pinned function value needs go(pinned) or go(main)"
+    "source_error": ":5:21: error: E0338: this function runs only where the thread stays the same, and the code here can run on any thread; start the task with 'go(pinned)'"
   },
   "root_state": {
     "source_error": ":9:11: error: E0363: a task cannot capture the `var` `counter`; pass its value as an argument"

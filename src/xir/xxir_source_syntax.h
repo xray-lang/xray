@@ -13,6 +13,7 @@
 #ifndef XXIR_SOURCE_SYNTAX_H
 #define XXIR_SOURCE_SYNTAX_H
 #include "../hir/xhir_captures.h"
+#include "../hir/xhir_threads.h"
 #include "../hir/xhir_tree.h"
 #include "../shared/xr_native_type_core.h"
 #include "../shared/xr_param_mode.h"
@@ -95,6 +96,7 @@ typedef struct SourceFunctionDeclForm {
     int borrow_origin_count;
     SourceNode *body;
     bool is_extern, is_unsafe, is_nosuspend;
+    uint32_t thread; /* XR_XIR_FUNCTION_THREAD_FLAGS */
     const XrHirAttribute *native, *attributes;
     int attr_count;
     const char *extern_abi;
@@ -192,6 +194,7 @@ typedef struct SourceMethodDeclForm {
     int param_count, borrow_origin_count, attr_count, base_arg_count, type_param_count, condition_count;
     bool is_constructor, is_override, is_static, is_private, is_protected, is_getter, is_setter;
     bool is_variadic, is_static_constructor, is_unsafe, is_nosuspend;
+    uint32_t thread; /* XR_XIR_FUNCTION_THREAD_FLAGS */
 } SourceMethodDeclForm;
 typedef SourceMethodDeclForm SourceInterfaceMethodForm;
 typedef struct SourceNewExprForm {

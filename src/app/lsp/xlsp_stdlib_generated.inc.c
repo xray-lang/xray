@@ -70,11 +70,8 @@ static const XlspSymbolInfo g_xlsp_stdlib_cluster_symbols[] = {
     {"topicMatches", XLSP_SYM_FUNCTION, "fn(pattern: string, topic: string): bool", "", NULL, 0},
     {"self", XLSP_SYM_FUNCTION, "fn(): string", "", NULL, 0},
     {"nodes", XLSP_SYM_FUNCTION, "fn(): Array<string>?", "", NULL, 0},
-    {"discover", XLSP_SYM_FUNCTION, "fn(): bool", "", NULL, 0},
     {"info", XLSP_SYM_FUNCTION, "fn(): ClusterInfo?", "", NULL, 0},
     {"monitor", XLSP_SYM_FUNCTION, "fn(name: string, coroName?: string?): Receiver<string>?", "", NULL, 0},
-    {"start", XLSP_SYM_FUNCTION, "fn(config: ClusterConfig) throws(ClusterStartError): ()", "", NULL, 0},
-    {"join", XLSP_SYM_FUNCTION, "fn(addr: string) throws(AddressError): bool", "", NULL, 0},
     {"stop", XLSP_SYM_FUNCTION, "fn(): ()", "", NULL, 0},
     {"listen", XLSP_SYM_FUNCTION, "fn(pattern: string, capacity?: i64): Receiver<Array<u8>>?", "", NULL, 0},
     {"send", XLSP_SYM_FUNCTION, "fn(topic: string, envelope: move Buffer, hopLimit?: i64): ClusterDelivery", "", NULL, 0},
@@ -136,7 +133,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_cluster_symbols[] = {
     {"ClusterStartError", XLSP_SYM_CLASS, "type ClusterStartError", "Enum type", NULL, 0},
     {"AddressError", XLSP_SYM_CLASS, "type AddressError", "Enum type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_CLUSTER_SYMBOL_COUNT 98
+#define GEN_XLSP_STDLIB_CLUSTER_SYMBOL_COUNT 95
 
 // compress module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_compress_symbols[] = {
@@ -583,7 +580,6 @@ static const XlspSymbolInfo g_xlsp_stdlib_sync_symbols[] = {
 static const XlspSymbolInfo g_xlsp_stdlib_sys_symbols[] = {
     {"threadYield", XLSP_SYM_FUNCTION, "fn(): ()", "", NULL, 0},
     {"pinToCpu", XLSP_SYM_FUNCTION, "fn(cpu: i64): bool", "", NULL, 0},
-    {"onSignal", XLSP_SYM_FUNCTION, "fn(signal: Signal, handler: escaping fn()): bool", "", NULL, 0},
     {"BarrierError", XLSP_SYM_CLASS, "type BarrierError", "Enum type", NULL, 0},
     {"OsMutex", XLSP_SYM_CLASS, "type OsMutex", "Class type", NULL, 0},
     {"OsRwLock", XLSP_SYM_CLASS, "type OsRwLock", "Class type", NULL, 0},
@@ -594,7 +590,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_sys_symbols[] = {
     {"ThreadLocal", XLSP_SYM_CLASS, "type ThreadLocal", "Class type", NULL, 0},
     {"Dylib", XLSP_SYM_CLASS, "type Dylib", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_SYS_SYMBOL_COUNT 12
+#define GEN_XLSP_STDLIB_SYS_SYMBOL_COUNT 11
 
 // time module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_time_symbols[] = {

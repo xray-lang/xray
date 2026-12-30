@@ -3,6 +3,6 @@
     "source_error": ":5:5: error: E0363: a task cannot capture a `var`; pass its value as an argument"
   },
   "worker_starts_main": {
-    "source_error": ":8:5: error: `go` cannot start a function that uses module variables only the main program may use"
+    "source_error": ":4:5: error: E0338: only code on the main thread starts 'go(main)'; declare `fromWorker` as 'main fn'"
   }
 }

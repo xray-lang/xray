@@ -1,14 +1,17 @@
-var value: i64 = 7
+@entry(main)
+
+class State { value: i64 = 7 }
+const state = State()
 
 fn update() {
-    value = 42
+    state.value = 42
 }
 
-fn run() {
+main fn run() {
     scope {
         go(main) update()
     }
-    print(value)
+    print(state.value)
 }
 
 run()

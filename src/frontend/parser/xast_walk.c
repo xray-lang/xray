@@ -530,6 +530,11 @@ static void sig_name(SigBuf *s, const char *label, const char *name) {
     sig_add(s, " %s=%s", label, name ? name : "<null>");
 }
 
+static void sig_thread(SigBuf *s, const XrFunctionModifiers *modifiers) {
+    if (xr_function_is_main(modifiers)) sig_add(s, " main");
+    if (xr_function_is_pinned(modifiers)) sig_add(s, " pinned");
+}
+
 static void sig_type_ref(SigBuf *s, const XrTypeRef *ref) {
     if (!ref) {
         sig_add(s, "<null>");
@@ -733,7 +738,9 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
         case AST_INDEX_SET:
         case AST_SLICE_EXPR:
         case AST_ENUM_INDEX:
+            return true;
         case AST_PROGRAM:
+            if (n->as.program.entry_main.line) sig_add(s, " entry=main");
             return true;
 
         case AST_VARIABLE:
@@ -899,6 +906,7 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             sig_name(s, "name", n->as.function_decl.name);
             if (xr_function_is_unsafe(n->as.function_decl.modifiers)) sig_add(s, " unsafe");
             if (xr_function_is_nosuspend(n->as.function_decl.modifiers)) sig_add(s, " nosuspend");
+            sig_thread(s, n->as.function_decl.modifiers);
             if (n->as.function_decl.throws_clause.type) {
                 sig_add(s, " throws");
                 sig_type_ref(s, n->as.function_decl.throws_clause.type);
@@ -942,6 +950,7 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             sig_name(s, "name", n->as.method_decl.name);
             if (xr_function_is_unsafe(n->as.method_decl.modifiers)) sig_add(s, " unsafe");
             if (xr_function_is_nosuspend(n->as.method_decl.modifiers)) sig_add(s, " nosuspend");
+            sig_thread(s, n->as.method_decl.modifiers);
             if (n->as.method_decl.throws_clause.type) {
                 sig_add(s, " throws");
                 sig_type_ref(s, n->as.method_decl.throws_clause.type);
@@ -975,6 +984,7 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
         case AST_INTERFACE_METHOD:
             sig_name(s, "name", n->as.interface_method.name);
             if (xr_function_is_nosuspend(n->as.interface_method.modifiers)) sig_add(s, " nosuspend");
+            sig_thread(s, n->as.interface_method.modifiers);
             if (n->as.interface_method.throws_clause.type) {
                 sig_add(s, " throws");
                 sig_type_ref(s, n->as.interface_method.throws_clause.type);

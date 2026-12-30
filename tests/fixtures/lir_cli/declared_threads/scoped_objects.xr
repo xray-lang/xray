@@ -1,0 +1,13 @@
+@entry(main)
+
+class Box { value: i64 = 0 }
+main fn put(box: Box, n: i64) {
+    Task.checkpoint()
+    box.value += n
+}
+const box = Box()
+scope {
+    go(main) put(box, 1)
+    go(main) put(box, 2)
+}
+print(box.value)

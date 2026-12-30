@@ -1,3 +1,5 @@
+@entry(main)
+
 import { writeFile } from io
 import path
 import time
@@ -11,7 +13,7 @@ fn longDelay(started: Sender<i64>) -> i64 {
     return 99
 }
 
-fn update() {
+main fn update() {
     const (started, ready) = Channel<i64>(0)
     var late = go(main) longDelay(started)
     assert(ready.recvOr(0) == 1)

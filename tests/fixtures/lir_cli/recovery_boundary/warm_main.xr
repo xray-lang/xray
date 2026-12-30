@@ -1,8 +1,11 @@
+@entry(main)
+
 struct Subscription { sender: Sender<Array<u8>> }
-var subscriptions: Array<Subscription> = []
+class Registry { subscriptions: Array<Subscription> = [] }
+const registry = Registry()
 
 fn readSubscriptions() -> i64 {
-    return len(subscriptions)
+    return len(registry.subscriptions)
 }
 
 print(readSubscriptions())

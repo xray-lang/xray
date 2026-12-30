@@ -1,3 +1,5 @@
+@entry(main)
+
 class Gate implements Sendable {
     private const held: Atomic<bool>
     private const value: i64
@@ -24,7 +26,7 @@ fn callbackPanic(v: i64) -> i64 {
     return v
 }
 fn fails() -> i64 { return gate.read(callbackPanic) }
-fn trial() {
+main fn trial() {
     var t = go(main) pending()
     while (!entered.load(Ordering.Acquire)) { Task.yieldNow() }
     print(active.load(Ordering.Acquire))

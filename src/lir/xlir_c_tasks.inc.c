@@ -2665,7 +2665,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_TASK_QUERY) {
         c_format(c, "    v%" PRIu32 " = %s();\n", v->result,
-            v->bits ? "xrt_native_task_is_cancelled" : "xrt_native_task_is_main");
+            v->bits ? "xrt_native_task_is_cancelled" : "xrt_native_task_main_domain");
         return;
     }
     uint32_t arg = v->operands[0];

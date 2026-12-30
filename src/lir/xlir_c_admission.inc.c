@@ -20,7 +20,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
     if (v->callee && v->callee <= c->request->module->function_count) c_admit_call_role(c, v);
-    if (xr_lir_instruction_needs_main(c->request->module, v)) c->root_pinned = true;
     if (c->export_symbol && !c_export_instruction(v->op)) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
         return;

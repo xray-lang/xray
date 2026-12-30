@@ -1,3 +1,5 @@
+@entry(main)
+
 fn worker(start: Receiver<i64>, data: Sender<i64>) -> i64 {
     const wasMain = Task.isMain()
     const value = match (start.recv()) { Recv.Value {value: n} => n, _ => -1 }
@@ -11,7 +13,7 @@ fn openGate(start: Sender<i64>) {
     _ = start.send(1)
 }
 
-fn waiter(start: Sender<i64>, data: Receiver<i64>) -> i64 {
+main fn waiter(start: Sender<i64>, data: Receiver<i64>) -> i64 {
     assert(Task.isMain())
     // The worker cannot send until the second main task opens its gate.
     const gate = go(main) openGate(start)
@@ -21,7 +23,7 @@ fn waiter(start: Sender<i64>, data: Receiver<i64>) -> i64 {
     return value
 }
 
-fn run() {
+main fn run() {
     const (startSend, startRecv) = Channel<i64>(0)
     const (dataSend, dataRecv) = Channel<i64>(0)
     const consumer = go(main) waiter(startSend, dataRecv)

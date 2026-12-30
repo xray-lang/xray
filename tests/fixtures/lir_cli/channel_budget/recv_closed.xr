@@ -1,18 +1,21 @@
 // The same receive loop with the sender closed before it starts: the
 // receives take the general path, which spends the same budget, so the
 // observer still runs after 127 values.
-var count = 0
-fn observe() -> i64 { return count }
-fn consume(rx: Receiver<i64>, n: i64) {
+@entry(main)
+
+class Count { value: i64 = 0 }
+const count = Count()
+fn observe() -> i64 { return count.value }
+main fn consume(rx: Receiver<i64>, n: i64) {
     const probe = go(main) observe()
     for (var i = 0; i < n; i++) {
         rx.recv()
-        count++
+        count.value += 1
     }
     print(await probe)
-    print(count)
+    print(count.value)
 }
-fn run(n: i64) {
+main fn run(n: i64) {
     const (tx, rx) = Channel<i64>(n)
     for (var i = 0; i < n; i++) { _ = tx.send(i) }
     tx.close()

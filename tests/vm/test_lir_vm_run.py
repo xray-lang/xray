@@ -111,19 +111,19 @@ resume("root")
             assert result.stdout == b'1\n' * (2 if '--twice' in options else 1)
         assert path.read_bytes() == b'import time\nprint(1)\n'
         assert time_library.read_bytes() == time_bytes
-        # The VM keeps a program's root on the entry thread exactly where the
-        # C backend does: a reachable go(main) pins it, anything else roams.
+        # Only a program marked @entry(main) keeps its root on the entry thread.
         affinity = Path(__file__).resolve().parents[2] / 'tests/fixtures/lir_cli/main_affinity'
         for fixture, roams in (('ordinary_domain', 1), ('roaming_root', 1), ('roaming_root_panic', 1),
                                ('main_only_timer', 0), ('worker_wakeup', 0), ('scoped_root_state', 0)):
             result = subprocess.run([args.driver, str(affinity / (fixture + '.xr')), '--stdlib', str(stdlib),
                                      '--root-roams', str(roams)], capture_output=True, timeout=15)
             assert result.returncode == 0 and not result.stdout and not result.stderr, (fixture, result)
-        # The second spawn can require the main thread even if the first
-        # already put the same function in the bytecode directory.
         repeated = root / 'repeated-target.xr'
-        for second, roams in (('go work()', 1), ('go(main) work()', 0), ('scope { go(main) work() }', 0)):
-            repeated.write_text('fn work() { print(1) }\ngo work()\n' + second + '\n', encoding='utf-8')
+        for mark, second in (('', 'go work()'), ('@entry(main)\n', 'go work()'),
+                             ('@entry(main)\n', 'go(main) work()'),
+                             ('@entry(main)\n', 'scope { go(main) work() }')):
+            roams = int(not mark)
+            repeated.write_text(mark + 'fn work() { print(1) }\ngo work()\n' + second + '\n', encoding='utf-8')
             result = subprocess.run([args.driver, str(repeated), '--root-roams', str(roams)],
                                     capture_output=True, timeout=15)
             assert (result.returncode, result.stdout, result.stderr) == (0, b'', b''), (second, result)

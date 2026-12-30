@@ -82,6 +82,11 @@
 #define XR_ERR_ANALYZE_REDUNDANT_TRY 336
 #define XR_ERR_ANALYZE_CATCH_PANIC 337
 
+/* ---- Execution domain (E03xx, 338) ---- */
+/* Code that can run on any thread calls, starts or gives away a function that
+ * asks for the main thread or for one that stays the same. */
+#define XR_ERR_ANALYZE_THREAD 338
+
 /* ---- Static analysis errors (E03xx, 350-399) ---- */
 #define XR_ERR_ANALYZE 350
 #define XR_ERR_ANALYZE_UNDEFINED_VAR 351

@@ -76,7 +76,9 @@ static bool current_starts_unsafe_extern(Parser *parser) {
 /* ========== Function Parsing ========== */
 
 static bool parse_function_prefix(Parser *parser, XrFunctionModifiers *modifiers) {
-    if (!parser->scope_depth && xr_parser_check_modified_fn(parser))
+    /* A local function can ask for a thread, but makes no promise to callers outside. */
+    if ((!parser->scope_depth || xr_parser_check_name(parser, "main") || xr_parser_check_name(parser, "pinned")) &&
+        xr_parser_check_modified_fn(parser))
         return xr_parser_take_modified_fn(parser, modifiers);
     return xr_parser_match(parser, TK_FN);
 }
@@ -380,6 +382,10 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
     if (name_token.length == 6 && xr_parser_compare_bytes(parser, name_token.start, "native", 6) == 0) {
         attr->kind = ATTR_NATIVE;
         return native_attribute_arguments(parser, attr) ? attr : NULL;
+    }
+    if (name_token.length == 5 && xr_parser_compare_bytes(parser, name_token.start, "entry", 5) == 0) {
+        xr_parser_error(parser, "write '@entry(main)' once, before the first import or declaration of the file");
+        return NULL;
     }
     const XrPublicAttributeInfo *info =
         xr_public_attribute_by_name(name_token.start, (size_t) name_token.length);

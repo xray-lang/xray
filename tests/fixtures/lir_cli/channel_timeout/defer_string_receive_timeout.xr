@@ -1,3 +1,5 @@
+@entry(main)
+
 fn answer<T>(result: TrySendResult<T>) -> string {
     return match (result) {
         TrySendResult.Sent => "sent",
@@ -16,7 +18,7 @@ fn haltOnResult(channel: Receiver<string>, started: Sender<i64>, output: Sender<
     }
 }
 
-fn receive(mode: i64) {
+main fn receive(mode: i64) {
     const (tx, rx) = Channel<string>(1)
     const (ready, started) = Channel<i64>(1)
     const (output, reports) = Channel<string>(1)
@@ -51,7 +53,7 @@ fn receive(mode: i64) {
     }
 }
 
-fn positiveTimeout() {
+main fn positiveTimeout() {
     const (tx, rx) = Channel<string>(1)
     const (ready, started) = Channel<i64>(1)
     const (output, reports) = Channel<string>(1)

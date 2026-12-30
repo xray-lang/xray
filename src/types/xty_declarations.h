@@ -94,12 +94,18 @@ typedef struct XrXirFunctionIdentity {
 /* The caller answers for a condition the callee cannot check, so every call
  * sits in an unsafe block and the function never becomes a value. */
 #define XR_XIR_FUNCTION_UNSAFE 64u
-#define XR_XIR_FUNCTION_PACKAGE_C_MAIN 128u
+/* Every caller has to be on the main thread of the program. */
+#define XR_XIR_FUNCTION_MAIN 128u
 #define XR_XIR_FUNCTION_PACKAGE_C_BLOCKS 256u
-/* Runs only on a thread of its own; never together with MAIN. */
-#define XR_XIR_FUNCTION_PACKAGE_C_PINNED 512u
-#define XR_XIR_FUNCTION_PACKAGE_C_FLAGS (XR_XIR_FUNCTION_PACKAGE_C | \
-    XR_XIR_FUNCTION_PACKAGE_C_MAIN | XR_XIR_FUNCTION_PACKAGE_C_BLOCKS | XR_XIR_FUNCTION_PACKAGE_C_PINNED)
+/* Every caller has to stay on one thread; never together with MAIN. */
+#define XR_XIR_FUNCTION_PINNED 512u
+#define XR_XIR_FUNCTION_THREAD_FLAGS (XR_XIR_FUNCTION_MAIN | XR_XIR_FUNCTION_PINNED)
+/* The root bits of a function type for what a function asks of its callers. */
+static inline uint32_t xir_thread_root_flags(uint32_t promises) {
+    return promises & XR_XIR_FUNCTION_MAIN ? XR_XIR_CALLABLE_ROOT_REQUIRED :
+        promises & XR_XIR_FUNCTION_PINNED ? XR_XIR_CALLABLE_ROOT_PINNED : XR_XIR_CALLABLE_ROOT_UNRESOLVED;
+}
+#define XR_XIR_FUNCTION_PACKAGE_C_FLAGS (XR_XIR_FUNCTION_PACKAGE_C | XR_XIR_FUNCTION_PACKAGE_C_BLOCKS)
 typedef struct XrXirSlot {
     uint32_t module;
     XrXirType type;

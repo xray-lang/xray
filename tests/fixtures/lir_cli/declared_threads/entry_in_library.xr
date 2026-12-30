@@ -1,0 +1,3 @@
+import "./library/entry_mark"
+
+entry_mark.f()

@@ -1,3 +1,5 @@
+@entry(main)
+
 import time
 
 // A main-domain task keeps yielding until a main-domain sleeper wakes. The
@@ -19,7 +21,7 @@ fn sleeper(woke: Atomic<i64>) {
     woke.store(1, Ordering.Relaxed)
 }
 
-fn run() {
+main fn run() {
     const woke = Atomic(0)
     const b = go(main) busy(woke, 20000)
     const s = go(main) sleeper(woke)

@@ -1,0 +1,3 @@
+print(1)
+@entry(main)
+print(2)

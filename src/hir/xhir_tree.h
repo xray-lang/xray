@@ -168,7 +168,7 @@ enum {
     XR_HIR_FLAG_ANY = 1u << 12,          /* AWAIT */
     XR_HIR_FLAG_ANY_SUCCESS = 1u << 13,  /* AWAIT */
     XR_HIR_FLAG_THREAD = 1u << 14,       /* GO; CALL: a thread runs its argument */
-    XR_HIR_FLAG_MAIN = 1u << 16,         /* GO */
+    XR_HIR_FLAG_MAIN = 1u << 16,         /* GO; MODULE: written @entry(main) */
     XR_HIR_FLAG_BACKGROUND = 1u << 17,   /* GO */
     XR_HIR_FLAG_PINNED = 1u << 18,       /* GO */
     XR_HIR_FLAG_LINKED = 1u << 19,       /* GO */
@@ -281,7 +281,9 @@ enum {
     XR_HIR_DEF_DERIVES_JSON = 1u << 27, /* CLASS, STRUCT */
     XR_HIR_DEF_MOVED = 1u << 27,        /* BINDING, PARAMETER: some `move` gives its value away */
     XR_HIR_DEF_GONE = 1u << 28,         /* IMPORT: withdrawn, the other module has no such name */
+    XR_HIR_DEF_MAIN = 1u << 29,         /* FUNCTION, METHOD: runs only on the main thread */
     XR_HIR_DEF_BORROWED = 1u << 29,     /* BINDING: written `= ref place`, stands for that place */
+    XR_HIR_DEF_PINNED = 1u << 30,       /* FUNCTION, METHOD: runs only where the thread stays the same */
     XR_HIR_DEF_LENT = 1u << 30          /* BINDING: names a part of a value that the function does not own */
 };
 

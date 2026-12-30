@@ -268,8 +268,12 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_scalar_status(XrtNativeTaskWorker, 
     uint32_t source_id, const char *name, uint32_t name_length);
 XRAY_API XrtTaskHandle xrt_native_task_spawn_step_status(XrtNativeTaskStart, const int64_t *, uint32_t count,
     uint32_t source_id, const char *name, uint32_t name_length);
-/* Main-domain submissions keep the same ownership as the ordinary forms. */
+/* True for the root and for every task of the main domain. */
 XRAY_API uint8_t xrt_native_task_is_main(void);
+/* True where the program has the main thread: in the root of a program that
+ * asked for it and in every task started there. Such code may start more of
+ * them; the root of any other program may not. */
+XRAY_API uint8_t xrt_native_task_main_domain(void);
 /* True once the running task was asked to cancel or its host withdrew, also
  * while a cleanup masks the delivery. */
 XRAY_API uint8_t xrt_native_task_is_cancelled(void);
@@ -426,6 +430,9 @@ XRAY_API int64_t xrt_native_parallel_lanes(int64_t requested);
  * worker may continue it. Without the call the root stays on the entry
  * thread. */
 XRAY_API void xrt_native_task_root_unpin(void);
+/* Called by a program root that did: the root is the main domain, may start
+ * tasks there and never leaves the entry thread. */
+XRAY_API void xrt_native_task_root_main(void);
 /* Only the outermost root drives an await. On failure the execution
  * carries the original payload and source, and the result is empty. */
 XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskHandle, uint32_t source_id);

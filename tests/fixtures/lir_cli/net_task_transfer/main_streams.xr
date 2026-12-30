@@ -1,7 +1,10 @@
+@entry(main)
+
 import net
 import time
 
-var accepted = 0
+class Received { total: i64 = 0 }
+const received = Received()
 
 fn receive(listener: net.NetListener, offset: i64, label: string) {
     assert(Task.isMain() && label == "accept")
@@ -9,7 +12,7 @@ fn receive(listener: net.NetListener, offset: i64, label: string) {
     net.setReadDeadline(conn, time.monotonic() + 3000)
     var byte = Array<u8>(1)
     assert(net.readInto(conn, ref byte, 1) == 1)
-    accepted = offset + (byte[0] as i64)
+    received.total = offset + (byte[0] as i64)
     net.close(conn)
     net.close(listener)
 }
@@ -30,7 +33,7 @@ fn direct(listener: move net.NetListener, conn: net.NetConn) -> i64 {
     return net.readInto(conn, ref data, 1)
 }
 
-fn run() throws(net.NetError) {
+main fn run() throws(net.NetError) {
     var listener = net.listen(0, 4, true)
     var peer = net.dial("127.0.0.1", net.port(listener))
     net.setAcceptDeadline(listener, time.monotonic() + 3000)
@@ -42,7 +45,7 @@ fn run() throws(net.NetError) {
         go(main) send(40, sharedPeer)
     }
     assert(net.isClosed(listener) && net.isClosed(peer))
-    print(accepted)
+    print(received.total)
 
     var next = net.listen(0, 4, true)
     const connected = net.dial("127.0.0.1", net.port(next))

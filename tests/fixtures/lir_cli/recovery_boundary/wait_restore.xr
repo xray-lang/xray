@@ -1,3 +1,5 @@
+@entry(main)
+
 import sync
 import time
 
@@ -19,7 +21,7 @@ fn waiter(label: string, sleep: bool) {
     if (sleep) { time.sleep(86400000) }
     else { once.call(() => { print("unexpected") }) }
 }
-fn trial(label: string, sleep: bool) {
+main fn trial(label: string, sleep: bool) {
     waiting.store(false, Ordering.Release)
     var t = go(main) waiter(label, sleep)
     while (!waiting.load(Ordering.Acquire)) { Task.yieldNow() }

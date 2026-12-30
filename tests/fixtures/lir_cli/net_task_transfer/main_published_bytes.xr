@@ -1,11 +1,14 @@
+@entry(main)
+
 import net
 import time
 
-var packet: Array<u8> = []
+class Outbox { packet: Array<u8> = [] }
+const outbox = Outbox()
 
 fn publish(value: i64) {
     assert(Task.isMain())
-    packet = Array<u8>(3, value as u8)
+    outbox.packet = Array<u8>(3, value as u8)
 }
 
 fn exchange() {
@@ -15,7 +18,7 @@ fn exchange() {
     net.close(listener)
     net.setReadDeadline(server, time.monotonic() + 3000)
     net.setWriteDeadline(client, time.monotonic() + 3000)
-    assert(net.writeBytes(client, packet) == 3)
+    assert(net.writeBytes(client, outbox.packet) == 3)
     net.shutdownWrite(client)
     var bytes = Array<u8>(3)
     var received = 0
@@ -29,7 +32,7 @@ fn exchange() {
     net.close(server)
 }
 
-fn makePacket() {
+main fn makePacket() {
     var worker = go(main) publish(41)
     worker.awaitResult()
 }

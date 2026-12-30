@@ -1,0 +1,7 @@
+@entry(main)
+
+class Box { value: i64 = 0 }
+fn put(box: Box) { box.value = 1 }
+const box = Box()
+const t = go put(box)
+await t

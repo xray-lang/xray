@@ -1,0 +1,6 @@
+@entry(main)
+
+import "./library/variable"
+
+print(variable.bump())
+print(variable.bump())

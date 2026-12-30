@@ -1,0 +1,3 @@
+import "./library/variable_plain"
+
+print(variable_plain.bump())

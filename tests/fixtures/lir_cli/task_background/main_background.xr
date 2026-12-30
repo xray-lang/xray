@@ -1,5 +1,7 @@
 // background combines with main: the main-thread loop is cancelled too. It
 // runs once the root waits for it and leaves the main thread free.
+@entry(main)
+
 import time
 fn spin(ready: Sender<i64>) {
     defer { print("blink cleanup") }

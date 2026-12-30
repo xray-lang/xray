@@ -1,13 +1,15 @@
 // Each pinned task keeps one thread for its whole life, a thread of its
 // own that is neither the main thread nor another pinned task's; a pinned
 // task may start another; and every pinned thread ends with its task.
+@entry(main)
+
 import time
 
 unsafe extern "C" {
     pinned safe fn thread_token(query: i64) -> i64
 }
 
-fn stay(rounds: i64) -> i64 {
+pinned fn stay(rounds: i64) -> i64 {
     assert(!Task.isMain())
     const first = thread_token(0)
     for (i in 0..rounds) {
@@ -19,11 +21,11 @@ fn stay(rounds: i64) -> i64 {
     return first
 }
 
-fn onMain() -> i64 {
+pinned fn onMain() -> i64 {
     return thread_token(0)
 }
 
-fn nested(rounds: i64) -> i64 {
+pinned fn nested(rounds: i64) -> i64 {
     const mine = thread_token(0)
     const inner = go(pinned) stay(rounds)
     const other = await inner

@@ -1,3 +1,5 @@
+@entry(main)
+
 import sync
 const once = sync.Once()
 const entered = Atomic<bool>(false)
@@ -20,7 +22,7 @@ fn contender() {
     print(2)
 }
 
-fn trial() {
+main fn trial() {
     var first = go(main) owner()
     var second = go(main) contender()
     await first

@@ -1,0 +1,8 @@
+@entry(main)
+
+fn work() {}
+fn start() {
+    go(main) work()
+}
+
+start()

@@ -220,7 +220,7 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
 static void c_state_root(LirC *c, XrLirType result) {
     const char *type = c_type(c, result);
     c_text(c, "static void xrl_invoke(void *context, XrtModuleState *state) {\n");
-    c_root_unpin(c);
+    c_root_domain(c, c->request->entry);
     if (result == XR_LIR_UNIT) c_text(c, "    (void)context;\n    ");
     else c_format(c, "    %s xrl_result = ", type);
     c_function_name(c, c->request->entry.id); c_text(c, "(state);\n");
@@ -242,6 +242,9 @@ static void c_test_session_root(LirC *c, XrLirFunction function, uint32_t index)
     c_format(c, "static void xrl_test_root_%" PRIu32 "(void *context, XrtModuleState *state) {\n", index);
     c_text(c, "    (void)context;\n");
     if (!view.parameter_count) c_text(c, "    (void)state;\n");
+    /* The runner binds a test's deadline to the entry thread, so no test
+     * root moves. */
+    if (view.main_only) c_root_domain(c, function);
     if (c_task_step(c, function.id)) {
         c_text(c, "    (void)xrt_native_task_drive_step(");
         c_fresh_step_call(c, function.id);

@@ -298,7 +298,7 @@ int main(int argc, char **argv) {
     if (!program) return 1;
     if (roams) {
         /* Compile only: whether the program's root may leave the entry thread. */
-        const bool actual = xr_rbc_program_view(program)->root_roams;
+        const bool actual = !xr_rbc_program_view(program)->functions[0].main_only;
         xr_rbc_program_destroy(program);
         if (actual == (roams[0] == '1')) return 0;
         fprintf(stderr, "root roams: %d, expected %s\n", actual, roams);

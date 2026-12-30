@@ -185,6 +185,12 @@ XRAY_API uint8_t xrt_native_task_is_main(void) {
     const XrtTask *t = xrt_task_current(s);
     return t ? t->affinity_main || t->root_continuation : xrt_execution_root_driver(s);
 }
+XRAY_API uint8_t xrt_native_task_main_domain(void) {
+    const XrtScheduler *s = xrt_execution_tasks();
+    if (!s) return false;
+    const XrtTask *t = xrt_task_current(s);
+    return t ? t->affinity_main : s->root_main && xrt_execution_root_driver(s);
+}
 XRAY_API uint8_t xrt_native_task_is_pinned(void) {
     const XrtScheduler *s = xrt_execution_tasks();
     const XrtTask *t = s ? xrt_task_current(s) : NULL;
@@ -2688,9 +2694,18 @@ static bool root_caught(void *context,XrtExecutionFailure *failure) {
     xrt_task_dispatch = r->previous_dispatch;
     return false;
 }
-XRAY_API void xrt_native_task_root_unpin(void) {
+/* The scheduler of a root that has not started a task step, or NULL. */
+static XrtScheduler *root_scheduler(void) {
     XrtScheduler *s=xrt_execution_tasks();
-    if (s && !xrt_task_current(s) && xrt_execution_root_driver(s)) s->root_roams=true;
+    return s && !xrt_task_current(s) && xrt_execution_root_driver(s) ? s : NULL;
+}
+XRAY_API void xrt_native_task_root_unpin(void) {
+    XrtScheduler *s=root_scheduler();
+    if (s) s->root_roams=true;
+}
+XRAY_API void xrt_native_task_root_main(void) {
+    XrtScheduler *s=root_scheduler();
+    if (s) s->root_main=true;
 }
 /* A root drive that fails returns an empty result with the failure pending
  * on the execution, which its caller returns to the root with. */

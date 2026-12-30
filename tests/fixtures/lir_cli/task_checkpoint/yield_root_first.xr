@@ -1,3 +1,5 @@
+@entry(main)
+
 const observed = Atomic<i64>(0)
 fn mark() { observed.store(1) }
 go(main) mark()

@@ -881,7 +881,7 @@ static void c_values_root(LirC *c) {
     c->function = c->request->entry;
     c_text(c, c->state ? "static void xrl_invoke(void *context, XrtModuleState *state) {\n" :
         "static void xrl_invoke(void *context) {\n");
-    c_root_unpin(c);
+    c_root_domain(c, c->request->entry);
     c_text(c,
         "    xrt_standalone_guard_result((XrtManagedHeader **)context);\n"
         "    static const size_t offsets[] = {0};\n"

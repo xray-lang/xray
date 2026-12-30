@@ -95,7 +95,7 @@ static XrLirStatus rebuild_declarations(Rebuild *c, uint32_t count) {
             .task_error_literal=view.task_error_literal,
             .parameters = view.parameter_types, .parameter_count = view.parameter_count,
             .result = view.result, .kind = view.kind, .extern_kind = view.extern_kind, .native_entry = view.native_entry, .error = view.error,
-            .package_main_only = view.package_main_only,
+            .main_only = view.main_only,
             .package_pinned = view.package_pinned,
             .package_blocks = view.package_blocks,
             .generator = view.generator, .may_suspend = view.may_suspend,

@@ -157,8 +157,10 @@ XR_FUNC void xr_parser_observe_arrow(Parser *parser, const Token *token, bool va
 
 // Soft-keyword helpers: TK_NAME tokens whose lexeme equals the given string.
 XR_FUNC bool xr_parser_check_name(Parser *parser, const char *name);
-/* True at 'unsafe' or 'nosuspend' when modifiers alone lead to 'fn' on this line. */
+/* True at a function modifier when modifiers alone lead to 'fn' on this line. */
 XR_FUNC bool xr_parser_check_modified_fn(Parser *parser);
+/* Whether '@entry' stands here, which only the first line of a file may write. */
+XR_FUNC bool xr_parser_check_entry_mark(Parser *parser);
 XR_FUNC bool xr_parser_check_move_type(Parser *parser);
 XR_FUNC XrParamMode xr_parser_take_receiver_mode(Parser *parser, XrNameSpan *span);
 /* Consumes the confirmed modifiers and 'fn'. Reports a repeated or misplaced one. */

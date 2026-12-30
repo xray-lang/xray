@@ -1,3 +1,5 @@
+@entry(main)
+
 import http2
 import net
 import runtime
@@ -36,7 +38,7 @@ fn pending(port: i64) -> i64 {
     }
 }
 
-fn cancelPending() throws(net.NetError) {
+main fn cancelPending() throws(net.NetError) {
     const control = net.dial("127.0.0.1", controlPort)
     var task = go(main) pending(peerPort)
     var ready = Array<u8>(1)

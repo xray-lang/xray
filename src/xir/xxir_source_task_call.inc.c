@@ -92,20 +92,6 @@ static bool source_spawn_method(SourceContext *ctx, SourceSpawn *spawn, SourceVa
     return source_direct_arguments(ctx, spawn->call, &direct, &spawn->prepared);
 }
 static bool source_started_capture(SourceContext *, SourceNode *, uint32_t, uint32_t, const SourceMethodObject *);
-/* Lowering a function value to its target and arguments loses the value's
- * declared thread requirement. Check it here even if the target itself can
- * run anywhere. A Thread is pinned but never runs on the main thread. */
-static bool source_spawn_domain(SourceContext *ctx, const SourceSpawn *spawn, uint32_t flags) {
-    if (!(flags & (XR_XIR_CALLABLE_ROOT_REQUIRED | XR_XIR_CALLABLE_ROOT_PINNED)))
-        return true;
-    const SourceGoExprForm go = spawn->thread ? (SourceGoExprForm){.pinned = true} : source_go_expr_form(ctx, spawn->site);
-    if (go.main_domain)
-        return true;
-    if (flags & XR_XIR_CALLABLE_ROOT_REQUIRED)
-        return source_fail(ctx, spawn->site, XR_XIR_BAD_TYPE, "a main function value can only be started with go(main)");
-    return go.pinned || source_fail(ctx, spawn->site, XR_XIR_BAD_TYPE,
-        "a pinned function value needs go(pinned) or go(main)");
-}
 /* Resolve the evaluated value, never a callable type or a declaration name.
  * Copy its physical environment before argument evaluation grows recipe pools.
  * Without a call the value runs with no arguments: a thread's body. */
@@ -136,7 +122,6 @@ static bool source_spawn_value(SourceContext *ctx, SourceSpawn *spawn, SourceVal
         return source_fail(ctx,site,XR_XIR_BAD_TYPE,"`go` must be given the function that it runs");
     *target=(uint32_t)producer.immediate;
     XrXirFunction function=ctx->functions[*target];
-    if (!source_spawn_domain(ctx, spawn, signature.flags)) return false;
     uint32_t captures=producer.args[1],count=function.parameter_count;
     XrXirGeneric generic=ctx->generics[ctx->function];
     if (captures>count || signature.parameter_count!=count-captures ||
@@ -252,8 +237,7 @@ static bool source_go_call(SourceContext *ctx, SourceNode *node, SourceValue *va
     if (!source_spawn_arguments(ctx,&started) || !source_spawn_prove(ctx,&started,&error)) return false;
     SourceDirectArguments prepared = started.prepared;
     const bool main_domain = go.main_domain, background = go.background, pinned = go.pinned;
-    /* A task of the main domain runs where the script runs. */
-    if (!main_domain && !source_captures_share(ctx, node, started.function, "a task")) return false;
+    if (!source_captures_share(ctx, node, started.function, "a task", main_domain)) return false;
     uint32_t name = 0;
     if (go.name && !source_literal_append(ctx, node, go.name, strlen(go.name), &name)) return false;
     /* The parser refuses main together with pinned. */

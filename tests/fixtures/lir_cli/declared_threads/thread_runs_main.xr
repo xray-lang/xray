@@ -1,0 +1,4 @@
+import sys
+main fn show() { print("x") }
+const t = sys.Thread.spawn(show)
+t.join()

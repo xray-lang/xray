@@ -149,8 +149,9 @@ struct XrtScheduler {
     bool disposing, root_cancel_mask, root_woken, root_heeds;
     /* As XrtTask.unwinds, for the root and the task that continues it. */
     _Atomic(uint16_t) root_unwinds;
-    /* The program allows its root to continue on any worker. */
-    bool root_roams;
+    /* The root is the main domain, or may continue on any worker. A root that
+     * is neither stays on its thread without the main domain's rights. */
+    bool root_main, root_roams;
     /* The test runner owns this report through the last worker join. */
     const struct XrtTestActionReport *test_report;
     /* While a root continuation runs, the root's parked private wakeup it

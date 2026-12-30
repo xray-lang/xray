@@ -727,6 +727,10 @@ static SourceParameter **source_parameters(const SourceContext *ctx, const Sourc
     *count = node->row.count > 2 ? (int)node->row.count - 2 : 0;
     return *count ? source_children(ctx, node) + 2 : NULL;
 }
+static uint32_t source_thread_promise(uint32_t definition_flags) {
+    return definition_flags & XR_HIR_DEF_MAIN ? XR_XIR_FUNCTION_MAIN :
+        definition_flags & XR_HIR_DEF_PINNED ? XR_XIR_FUNCTION_PINNED : 0u;
+}
 static SourceFunctionDeclForm source_function_decl_form(const SourceContext *ctx, const SourceNode *node) {
     if (node->row.kind == XR_HIR_NODE_CLOSURE) node = source_only(ctx, node);
     const XrHirSignature *signature = source_item_signature(ctx, node);
@@ -735,7 +739,7 @@ static SourceFunctionDeclForm source_function_decl_form(const SourceContext *ctx
         .return_type = source_written_type(ctx, signature->result), .borrow_origins = source_lenders(ctx, signature),
         .borrow_origin_count = (int)signature->origin_count, .body = source_only(ctx, node),
         .is_extern = flags & XR_HIR_DEF_EXTERN, .is_unsafe = flags & XR_HIR_DEF_UNSAFE,
-        .is_nosuspend = flags & XR_HIR_DEF_NO_SUSPEND,
+        .is_nosuspend = flags & XR_HIR_DEF_NO_SUSPEND, .thread = source_thread_promise(flags),
         .native = signature->native ? &ctx->tree->view.attributes[signature->native - 1] : NULL,
         .attributes = source_attributes(ctx, signature), .attr_count = (int)signature->attribute_count,
         .extern_abi = source_tree_text(ctx, signature->extern_abi), .extern_flags = signature->extern_flags,
@@ -761,7 +765,7 @@ static SourceMethodDeclForm source_method_decl_form(const SourceContext *ctx, co
         .is_protected = flags & XR_HIR_DEF_PROTECTED, .is_getter = flags & XR_HIR_DEF_GETTER,
         .is_setter = flags & XR_HIR_DEF_SETTER, .is_static_constructor = flags & XR_HIR_DEF_TYPE_INIT,
         .is_unsafe = flags & XR_HIR_DEF_UNSAFE,
-        .is_nosuspend = flags & XR_HIR_DEF_NO_SUSPEND};
+        .is_nosuspend = flags & XR_HIR_DEF_NO_SUSPEND, .thread = source_thread_promise(flags)};
     if (receiver) form.receiver_mode_span = (XrNameSpan){(int)receiver->range.line, (int)receiver->range.column};
     form.params = source_parameters(ctx, node, &form.param_count);
     form.is_variadic = form.param_count &&

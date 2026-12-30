@@ -22,7 +22,9 @@ static XrHirTypeId closure_type(HirTyper *t, XrHirDefId callable, XrHirTypeId re
     }
     return xr_hir_pool_add(t->tree, (XrXirTypeNode){.kind = XR_XIR_TYPE_CALLABLE, .element = xr_hir_type_of(error),
         .result = xr_hir_type_of(result), .parameters = rows, .parameter_count = parameters.count,
-        .flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED |
+        .flags = (def_at(t, callable)->flags & XR_HIR_DEF_MAIN ? XR_XIR_CALLABLE_ROOT_REQUIRED :
+                def_at(t, callable)->flags & XR_HIR_DEF_PINNED ? XR_XIR_CALLABLE_ROOT_PINNED :
+                XR_XIR_CALLABLE_ROOT_UNRESOLVED) |
             (def_at(t, callable)->flags & XR_HIR_DEF_NO_SUSPEND ? XR_XIR_CALLABLE_NO_SUSPEND : 0u) |
             (parameters.rest ? XR_XIR_CALLABLE_REST : 0u)});
 }

@@ -39,8 +39,8 @@ def main():
         generated = root / 'main.c'
         for modifier, call in [('', 'xrt_package_call_i64'),
                                (' blocks', 'xrt_package_call_blocking_i64')]:
-            entry.write_text(declaration('main safe ', FUNCTION + modifier) +
-                             f'fn main_work() {{ assert(Task.isMain()); {CALL}}}\n'
+            entry.write_text('@entry(main)\n\n' + declaration('main safe ', FUNCTION + modifier) +
+                             f'main fn main_work() {{ assert(Task.isMain()); {CALL}}}\n'
                              'go(main) main_work()\n', encoding='utf-8')
             result = run(xray, 'build', '-c', '-o', str(generated), str(entry))
             assert result.returncode == 0, result.stdout + result.stderr

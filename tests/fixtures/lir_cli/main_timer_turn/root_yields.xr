@@ -1,3 +1,5 @@
+@entry(main)
+
 import time
 
 // A control: the root keeps yielding while no other main-domain task is

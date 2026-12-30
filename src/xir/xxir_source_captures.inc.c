@@ -120,7 +120,7 @@ static bool source_captures_report(SourceContext *ctx, XrCompileResourceStatus s
         ctx->module = (uint32_t)ctx->graph->entry_index;
         (void)source_capture_refuse(ctx, &faults->rows[f]);
         ctx->module = module;
-        ctx->failed_statement = 0; /* No body is being built: the place tells the statement. */
+        ctx->failed_statement = faults->rows[f].node; /* No body is being built: the node tells the statement. */
         if (!source_mistakes_collected(ctx) || !source_mistake_take(ctx, false)) return false;
         source_link_nodes(ctx->tree);
     }
@@ -175,8 +175,10 @@ static bool source_captures_check(SourceContext *ctx) {
 }
 
 /* What runs beside the script shares its constants and none of its variables.
- * `worker` says what that is. */
-static bool source_captures_share(SourceContext *ctx, SourceNode *site, uint32_t function, const char *worker) {
+ * `worker` says what that is. On the thread of the script it may share any
+ * constant, and elsewhere only one that is Sendable. */
+static bool source_captures_share(SourceContext *ctx, SourceNode *site, uint32_t function, const char *worker,
+    bool same_thread) {
     const XrHirCaptures *captures = ctx->tree ? ctx->tree->captures : NULL;
     const XrHirId body = captures ? source_capture_function(ctx, ctx->bodies[function].node) : 0;
     for (XrHirDefId at = 0; body && (at = xr_hir_captures_next(captures, body, at, XR_HIR_CAPTURE_BODY)) != 0;) {
@@ -191,7 +193,7 @@ static bool source_captures_share(SourceContext *ctx, SourceNode *site, uint32_t
             return source_fail(ctx, site, XR_XIR_BAD_TYPE, message);
         }
         const SourceName *symbol = find_name(ctx, ctx->names[ctx->graph->entry_index], name);
-        if (!symbol || symbol->kind != SOURCE_SLOT || source_constant_known(symbol)) continue;
+        if (same_thread || !symbol || symbol->kind != SOURCE_SLOT || source_constant_known(symbol)) continue;
         /* The fields of a generic type are only filled in when something asks. */
         if (!source_applied_fields(ctx)) return false;
         XrXirDeclarations declarations;

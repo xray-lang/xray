@@ -1,0 +1,7 @@
+fn work() -> bool {
+    return Task.isMain()
+}
+
+print(Task.isMain())
+const t = go work()
+print(await t)

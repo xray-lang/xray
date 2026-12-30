@@ -1,0 +1,15 @@
+@entry(main)
+
+interface View {
+    main fn draw()
+    name() -> string
+}
+class Label implements View {
+    main fn draw() { print("label") }
+    name() -> string { return "l" }
+}
+main fn render<T: View>(view: T) {
+    view.draw()
+    print(view.name())
+}
+render(Label())

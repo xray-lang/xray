@@ -1,0 +1,8 @@
+interface View {
+    draw()
+}
+class Label implements View {
+    main fn draw() { print("label") }
+}
+const v: View = Label()
+v.draw()

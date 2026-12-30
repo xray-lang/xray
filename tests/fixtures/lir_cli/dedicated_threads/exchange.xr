@@ -1,3 +1,5 @@
+@entry(main)
+
 import time
 
 // The main domain and a pinned task exchange messages while computations

@@ -1,19 +1,21 @@
 // A pinned callable may be called from the main thread and from a pinned
 // task, including one started as a scope member.
+@entry(main)
+
 nosuspend fn three() -> i64 {
     return 3
 }
 
-fn call(cb: pinned fn() -> i64) -> i64 {
+pinned fn call(cb: pinned fn() -> i64) -> i64 {
     return cb()
 }
 
-fn work() -> i64 {
+pinned fn work() -> i64 {
     assert(!Task.isMain())
     return call(three) + 1
 }
 
-fn report(sender: Sender<i64>) {
+pinned fn report(sender: Sender<i64>) {
     _ = sender.send(work())
 }
 

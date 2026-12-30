@@ -86,9 +86,6 @@ typedef struct LirC {
     bool task_parks_frame, task_parks_aggregates, overflow_checks;
     bool track_live_values;
     bool tasks, channels, atomics, task_timeouts, iterators;
-    /* The entry reaches go(main) or a foreign function that must run on the
-     * main thread, so its root stays on the entry thread. */
-    bool root_pinned;
     bool literal_set; /* some String literal is kept through the execution's literal table */
     /* Some error reporter names a value image type in its metadata, so the
      * module emits its value image. */
@@ -189,7 +186,7 @@ static void c_values_landing_types(LirC *);
 static bool c_values_signature(LirC *, bool);
 static void c_values_root(LirC *);
 static void c_values_json_host_result(LirC *);
-static void c_root_unpin(LirC *);
+static void c_root_domain(LirC *, XrLirFunction);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
 static bool c_call_may_cancel(LirC *, const XrLirInstructionView *);

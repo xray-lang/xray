@@ -1568,11 +1568,11 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
         const XrNativeEntry *native = declarations && declarations->functions ?
             xr_native_entry(declarations->functions[f].native_callable) : NULL;
         if ((native && (native->flags & XR_NATIVE_ENTRY_MAIN)) || (declarations && declarations->functions &&
-            (declarations->functions[f].promises & XR_XIR_FUNCTION_PACKAGE_C_MAIN)))
+            (declarations->functions[f].promises & XR_XIR_FUNCTION_MAIN)))
             effect_check_seed(build->roots, row.root, EFFECT_ROOT_REQUIRED,
                 (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_NATIVE, UINT32_MAX, UINT32_MAX, UINT32_MAX, 0});
         if (declarations && declarations->functions &&
-            (declarations->functions[f].promises & XR_XIR_FUNCTION_PACKAGE_C_PINNED))
+            (declarations->functions[f].promises & XR_XIR_FUNCTION_PINNED))
             effect_check_seed(build->roots, row.root, EFFECT_ROOT_PINNED,
                 (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_NATIVE, UINT32_MAX, UINT32_MAX, UINT32_MAX, 0});
         if (!effect_check_unwinding(build, f)) return build->status;

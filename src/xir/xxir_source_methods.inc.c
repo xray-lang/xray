@@ -579,6 +579,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             if (method.is_nosuspend)
                 ctx->identities[index].promises |= XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
             if (method.is_unsafe) ctx->identities[index].promises |= XR_XIR_FUNCTION_UNSAFE;
+            ctx->identities[index].promises |= method.thread;
             symbol->kind = SOURCE_FUNCTION; symbol->index = index; symbol->module = owner->module;
             SourceFunction *body = &ctx->bodies[index]; body->node = node; body->module = owner->module;
             if(!source_method_parameter_scope(ctx,node,&body->parameter_scope))return false;

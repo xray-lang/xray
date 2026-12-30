@@ -12,10 +12,11 @@
  *   Root adapters enter those bodies through the selected runtime ABI.
  */
 
-/* A root whose entry reaches nothing bound to the main thread may continue
- * on any worker once it first waits. */
-static void c_root_unpin(LirC *c) {
-    if (c->tasks && !c->root_pinned) c_text(c, "    xrt_native_task_root_unpin();\n");
+/* The root of a program that asked for the main thread is the main domain.
+ * Any other may continue on any worker once it first waits. */
+static void c_root_domain(LirC *c, XrLirFunction root) {
+    if (c->tasks) c_format(c, "    xrt_native_task_root_%s();\n",
+        c->request->module->functions[root.id - 1].main_only ? "main" : "unpin");
 }
 static void c_standalone_root(LirC *c, XrLirType result) {
     if (c_managed_leaf(c, result)) { c_values_root(c); return; }
@@ -29,7 +30,7 @@ static void c_standalone_root(LirC *c, XrLirType result) {
         return;
     }
     c_text(c, "static void xrl_invoke(void *context) {\n");
-    c_root_unpin(c);
+    c_root_domain(c, c->request->entry);
     const bool step = c_task_step(c, c->request->entry.id);
     if (result == XR_LIR_UNIT)
         c_text(c, "    (void)context;\n    ");

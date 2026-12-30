@@ -333,7 +333,7 @@ static void module_selected_call_cause(void) {
         {.error_type=XR_XIR_NEVER, .instructions=leaf, .instruction_count=1},
         {.error_type=XR_XIR_NEVER, .instructions=body, .instruction_count=5},
         {.error_type=XR_XIR_NEVER, .instructions=entry, .instruction_count=2}};
-    XrXirFunctionIdentity identities[] = {{.promises=XR_XIR_FUNCTION_PACKAGE_C_PINNED}, {0}, {0}};
+    XrXirFunctionIdentity identities[] = {{.promises=XR_XIR_FUNCTION_PINNED}, {0}, {0}};
     XrXirDeclarations declarations = {.module_count=1, .functions=identities};
     XrXirModule module = {.stage=XR_XIR_BUILT, .types=&types, .functions=functions,
         .function_count=3, .declarations=&declarations};

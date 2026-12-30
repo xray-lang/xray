@@ -283,7 +283,7 @@ export fn pinToCpu(cpu: i64) -> bool {
 // it to a handler. Refusing it here says so at the boundary, rather than
 // leaving the request to fail further down for a reason the caller cannot see.
 // It stays in the enum because sending it is both legal and common.
-export fn onSignal(signal: Signal, handler: escaping fn()) -> bool {
+export main fn onSignal(signal: Signal, handler: escaping fn()) -> bool {
     if (signal == Signal.Kill) { return false }
     const number: i64 = match (signal) {
         Signal.Terminate => 15,

@@ -1,6 +1,8 @@
 // C code called from Xray has the 8 MiB every thread that runs Xray code
 // is promised: on the main thread, on workers, on a pinned thread and on
 // the spare worker that runs while another task blocks its thread.
+@entry(main)
+
 unsafe extern "C" {
     safe fn stack_use(kib: i64) -> i64
     safe fn hold(ms: i64) -> i64 blocks

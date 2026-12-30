@@ -2060,9 +2060,9 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f,
             (++class_refs > 1 || f->kind != XR_LIR_FUNCTION_DEFINITION || f->error ||
              f->generator || f->initializer_module || m->state_entry == function)) return false;
     }
-    if ((f->package_main_only || f->package_pinned || f->package_blocks) &&
+    if ((f->package_pinned || f->package_blocks) &&
         (f->kind != XR_LIR_FUNCTION_EXTERNAL || f->extern_kind != XR_LIR_EXTERN_PACKAGE_C_I64)) return false;
-    if (f->package_main_only && f->package_pinned) return false;
+    if (f->main_only && f->package_pinned) return false;
     if (f->kind == XR_LIR_FUNCTION_EXTERNAL) {
         if (f->defined || f->block_count || f->entry) return false;
         return xr_lir_external_signature(f->extern_kind, f->native_entry, f->name, f->name_length,

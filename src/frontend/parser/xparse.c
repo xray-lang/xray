@@ -348,10 +348,14 @@ void xr_parser_stream_restore(Parser *parser, const XrParserStreamState *saved) 
     parser->bracket_depth = saved->bracket_depth;
 }
 
+static bool token_is_name(Parser *parser, const Token *token, const char *name, int length) {
+    return token->type == TK_NAME && token->length == length &&
+           xr_parser_compare_bytes(parser, token->start, name, (size_t)length) == 0;
+}
+
 static bool token_is_function_modifier(Parser *parser, const Token *token) {
-    return token->type == TK_UNSAFE ||
-           (token->type == TK_NAME && token->length == 9 &&
-            xr_parser_compare_bytes(parser, token->start, "nosuspend", 9) == 0);
+    return token->type == TK_UNSAFE || token_is_name(parser, token, "nosuspend", 9) ||
+           token_is_name(parser, token, "main", 4) || token_is_name(parser, token, "pinned", 6);
 }
 
 /* Accepts the modifiers in any order so that taking them can name the mistake. */
@@ -366,6 +370,16 @@ bool xr_parser_check_modified_fn(Parser *parser) {
         if (!xr_parser_healthy(parser) || next.line != parser->current.line) return false;
     } while (token_is_function_modifier(parser, &next));
     return next.type == TK_FN;
+}
+
+bool xr_parser_check_entry_mark(Parser *parser) {
+    if (!xr_parser_healthy(parser) || !xr_parser_check(parser, TK_AT)) return false;
+    Scanner lookahead;
+    if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner,
+                              sizeof(lookahead)) != XR_COMPILE_RESOURCE_OK) return false;
+    lookahead.collect_trivia = false;
+    const Token next = xr_scanner_scan(&lookahead);
+    return xr_parser_healthy(parser) && token_is_name(parser, &next, "entry", 5);
 }
 
 /* `move` in front of a type declaration, of a kind that takes it or not. Any
@@ -408,16 +422,26 @@ XrParamMode xr_parser_take_receiver_mode(Parser *parser, XrNameSpan *span) {
 
 bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers) {
     while (!xr_parser_check(parser, TK_FN)) {
-        bool is_unsafe = xr_parser_check(parser, TK_UNSAFE);
-        XrFunctionModifierSyntax *syntax = is_unsafe ? &modifiers->unsafe : &modifiers->nosuspend;
+        const bool is_unsafe = xr_parser_check(parser, TK_UNSAFE);
+        const bool is_main = xr_parser_check_name(parser, "main");
+        const bool is_thread = is_main || xr_parser_check_name(parser, "pinned");
+        XrFunctionModifierSyntax *syntax = is_unsafe ? &modifiers->unsafe :
+            is_thread ? &modifiers->thread : &modifiers->nosuspend;
         if (syntax->span.line) {
-            xr_parser_error_at_current(parser, "a function modifier may be written only once");
+            xr_parser_error_at_current(parser, is_thread && is_main != modifiers->is_main ?
+                "a function is main or pinned, not both" : "a function modifier may be written only once");
+            return false;
+        }
+        if (!is_thread && modifiers->thread.span.line) {
+            xr_parser_error_at_current(parser, modifiers->is_main ?
+                "write 'main' right before 'fn'" : "write 'pinned' right before 'fn'");
             return false;
         }
         if (is_unsafe && modifiers->nosuspend.span.line) {
             xr_parser_error_at_current(parser, "write 'unsafe' before 'nosuspend'");
             return false;
         }
+        modifiers->is_main |= is_main;
         syntax->span = (XrNameSpan){parser->current.line, parser->current.column};
         xr_parser_advance(parser);
         if (!xr_parser_healthy(parser)) return false;
@@ -427,7 +451,7 @@ bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers) 
 }
 
 const XrFunctionModifiers *xr_parser_keep_modifiers(Parser *parser, const XrFunctionModifiers *modifiers) {
-    if (!modifiers->unsafe.span.line && !modifiers->nosuspend.span.line) return NULL;
+    if (!modifiers->unsafe.span.line && !modifiers->nosuspend.span.line && !modifiers->thread.span.line) return NULL;
     XrFunctionModifiers *kept = ast_alloc(parser->compiler_session, sizeof(*kept));
     if (kept) *kept = *modifiers;
     return kept;

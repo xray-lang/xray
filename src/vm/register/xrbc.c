@@ -257,7 +257,7 @@ struct XrRbcExecution {
     XrRbcCodeLease code_lease;
     XrtFunction owned_function;
     XrRbcOwnedJson *json_input;
-    bool consumed, timed_test;
+    bool consumed, timed_test, main_root;
 };
 
 static bool xr_rbc_grow(void **storage, size_t *capacity, size_t count, size_t item_size) {
@@ -1284,6 +1284,7 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     execution->module_snapshot = *module;
     execution->module = sealed ? sealed->module : &execution->module_snapshot;
     module = execution->module;
+    execution->main_root = module->functions[entry].main_only;
     execution->values.worker_execution_id = request->worker_execution_id;
     XRT_PROVEN(request->entry_values || (!request->direct_task && !request->task_arguments && !request->parallel),
         "work inside an execution names that execution's entry");
@@ -1627,7 +1628,7 @@ static void rbc_root_drop(void *frame) {
 static XrtTaskStep rbc_root_resume(void *frame, XrtTaskResult dependency);
 
 /* Each wait of the root is a task step over the same execution. Where the
- * program lets its root roam, the root continuation resumes it on whichever
+ * root is not the main domain, the root continuation resumes it on whichever
  * runner its wakeup reaches, so the root and its partners share a worker
  * instead of handing each turn to the entry thread. */
 static XrtTaskStep rbc_root_step(XrRbcExecution *execution) {
@@ -1663,7 +1664,8 @@ static XrtTaskStep rbc_root_resume(void *frame, XrtTaskResult dependency) {
 static void rbc_root_run(void *context) {
     XrRbcExecution *execution = context;
     /* A timed action's deadline belongs to its entry-thread binding. */
-    if (execution->module->root_roams && !execution->timed_test) xrt_native_task_root_unpin();
+    if (execution->main_root) xrt_native_task_root_main();
+    else if (!execution->timed_test) xrt_native_task_root_unpin();
     xr_rbc_dispatch_task(execution);
     XrtTaskStep step = rbc_root_step(execution);
     /* Activations keep their frames on the root's chain across waits, and
@@ -2188,7 +2190,8 @@ static XrtManagedStatus rbc_submit_task(XrRbcStack *stack, RbcValueActivation *a
     RbcTaskArguments *args = NULL;
     status = rbc_capture_arguments(stack, activation, access, source, &args);
     if (status != XRT_MANAGED_OK) return status;
-    status = rbc_task_args_publish(args);
+    /* A main task runs and drops its arguments on the thread that starts it. */
+    if (!main) status = rbc_task_args_publish(args);
     if (status != XRT_MANAGED_OK) {
         rbc_task_args_drop(args);
         return status;

@@ -1,0 +1,11 @@
+@entry(main)
+
+main fn show(n: i64) { print(n) }
+fn each<T>(items: Array<T>, body: fn(T)) {
+    for (item in items) { body(item) }
+}
+fn outer<T>(items: Array<T>, body: fn(T)) { each(items, body) }
+
+each([1, 2], show)
+outer([3, 4], show)
+outer([5], fn(n) { show(n) })

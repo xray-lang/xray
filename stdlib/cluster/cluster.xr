@@ -1702,7 +1702,7 @@ fn _broadcastPeersForRuntime(runtimeToken: i64, excludedGeneration: i64,
     return result
 }
 
-fn _dispatchInboundFrame(runtimeToken: i64, peerGeneration: i64, receivedAtMs: i64,
+main fn _dispatchInboundFrame(runtimeToken: i64, peerGeneration: i64, receivedAtMs: i64,
                          wire: Array<u8>) -> bool {
     if (_runtimeActiveToken.load() != runtimeToken) { return false }
     var frame = decodeFrame(wire)
@@ -1799,7 +1799,7 @@ fn _readPeerFrame(runtimeToken: i64, peerGeneration: i64,
     return wire
 }
 
-fn _peerReadLoop(runtimeToken: i64, peerGeneration: i64, conn: NetConn) {
+main fn _peerReadLoop(runtimeToken: i64, peerGeneration: i64, conn: NetConn) {
     while (_peerTransportCurrent(runtimeToken, peerGeneration)) {
         var wire = _readPeerFrame(runtimeToken, peerGeneration, conn)
         if (wire == null ||
@@ -1842,7 +1842,7 @@ fn _peerWriteLoop(runtimeToken: i64, peerGeneration: i64,
     }
 }
 
-fn _drivePeer(runtimeToken: i64, peerGeneration: i64,
+main fn _drivePeer(runtimeToken: i64, peerGeneration: i64,
               conn: NetConn, ready: Receiver<i64>, wake: Receiver<i64>, rearm: Sender<i64>) {
     const sharedConn = conn
     const sharedReady = ready
@@ -1865,7 +1865,7 @@ fn _drivePeer(runtimeToken: i64, peerGeneration: i64,
 // The caller must register health state and commit the directory reservation
 // before starting _drivePeer, so an authenticated-but-uncommitted peer cannot
 // dispatch frames or become observable through public APIs.
-fn _installPeerTransport(conn: move NetConn, runtimeToken: i64,
+main fn _installPeerTransport(conn: move NetConn, runtimeToken: i64,
                          peerGeneration: i64,
                          connectedAtMs: i64) -> _PeerEndpoint? {
     if (_runtimeActiveToken.load() != runtimeToken || peerGeneration <= 0 ||
@@ -2404,7 +2404,7 @@ fn _mayPublishPeer(runtimeToken: i64, name: string) -> bool {
            !_peerNameConflict(name) && _runtimeActiveToken.load() == runtimeToken
 }
 
-fn _adoptReservedPeer(conn: move NetConn, runtimeToken: i64, name: string,
+main fn _adoptReservedPeer(conn: move NetConn, runtimeToken: i64, name: string,
                       address: Endpoint?, flags: i64) -> bool {
     var reservation = _reservePeer(runtimeToken, name, address, flags)
     if (reservation == null) {
@@ -2450,7 +2450,7 @@ fn _dialJoinPeer(host: string, port: i64, timeoutMs: i64) -> NetConn? {
     }
 }
 
-fn _joinPeerForRuntime(runtimeToken: i64, host: string, port: i64) -> bool {
+main fn _joinPeerForRuntime(runtimeToken: i64, host: string, port: i64) -> bool {
     if (runtimeToken == 0) { return false }
     var source = _sourceStateSnapshot(runtimeToken)
     if (source == null) { return false }
@@ -2535,12 +2535,12 @@ fn _joinPeerForRuntime(runtimeToken: i64, host: string, port: i64) -> bool {
         move live, runtimeToken, ack!.name, Endpoint(host, port), ack!.flags)
 }
 
-fn _joinPeer(host: string, port: i64) -> bool {
+main fn _joinPeer(host: string, port: i64) -> bool {
     var runtimeToken = _runtimeActiveToken.load()
     return _joinPeerForRuntime(runtimeToken, host, port)
 }
 
-fn _serveAcceptedPeer(conn: move NetConn, token: i64, selfName: string, secret: string,
+main fn _serveAcceptedPeer(conn: move NetConn, token: i64, selfName: string, secret: string,
                       tlsEnabled: bool) {
     var deadline = time.monotonic() + HANDSHAKE_TIMEOUT_MS
     if (_runtimeActiveToken.load() != token || !net.setDeadline(conn, deadline)) {
@@ -2620,7 +2620,7 @@ fn _serveAcceptedPeer(conn: move NetConn, token: i64, selfName: string, secret: 
 // Keep the affine connection inside a single-iteration frame. A loop-carried
 // local would have one source identity on both sides of its back edge, which
 // cannot be consumed by one iteration and then reused by the next.
-fn _acceptOne(listener: NetListener, token: i64, selfName: string, secret: string,
+main fn _acceptOne(listener: NetListener, token: i64, selfName: string, secret: string,
               tlsEnabled: bool) -> bool {
     if (!net.setAcceptDeadline(listener, time.monotonic() + _ACCEPT_POLL_MS)) {
         if (_runtimeActiveToken.load() != token) { return false }
@@ -2643,7 +2643,7 @@ fn _acceptOne(listener: NetListener, token: i64, selfName: string, secret: strin
     return true
 }
 
-fn _acceptLoop(listener: NetListener, token: i64, selfName: string, secret: string,
+main fn _acceptLoop(listener: NetListener, token: i64, selfName: string, secret: string,
                tlsEnabled: bool) {
     var live = listener
     defer { _closeSourceListener(token) }
@@ -2708,7 +2708,7 @@ fn _healthLoop(token: i64, tickMs: i64, heartbeatTimeoutMs: i64,
     }
 }
 
-fn _activateClusterSource(state: _ClusterSourceState, tls: _ClusterTlsResources?,
+main fn _activateClusterSource(state: _ClusterSourceState, tls: _ClusterTlsResources?,
                           tickMs: i64, listener: move NetListener) -> bool {
     var token = state.runtimeToken
     if (!_activateRuntimeGeneration(token)) {
@@ -2736,14 +2736,14 @@ fn _activateClusterSource(state: _ClusterSourceState, tls: _ClusterTlsResources?
     return true
 }
 
-fn _joinDiscoveredNode(runtimeToken: i64, host: string, port: i64) {
+main fn _joinDiscoveredNode(runtimeToken: i64, host: string, port: i64) {
     _joinPeerForRuntime(runtimeToken, host, port)
 }
 
 // Isolate coroutine creation from the loop-carried tombstone owner.  The
 // scheduling frame contains only copied scalar values, so the discovery loop
 // never carries a borrowed ref-place load across `go`.
-fn _scheduleDiscoveredNode(runtimeToken: i64, host: string, port: i64) {
+main fn _scheduleDiscoveredNode(runtimeToken: i64, host: string, port: i64) {
     go(main) _joinDiscoveredNode(runtimeToken, host, port)
 }
 
@@ -2758,7 +2758,7 @@ fn _receiveDiscoveryDatagram(conn: NetConn, waitMs: i64) -> _DiscoveryDatagram? 
     return datagram
 }
 
-fn _discoveryLoop(socket: move NetConn, selfName: string, secret: string,
+main fn _discoveryLoop(socket: move NetConn, selfName: string, secret: string,
                   announcement: move Array<u8>, runtimeToken: i64,
                   discoveryToken: i64) {
     var live = socket
@@ -3200,7 +3200,7 @@ export fn nodes() -> Array<string>? {
     return _nodesForRuntime(_runtimeActiveToken.load())
 }
 
-export fn discover() -> bool {
+export main fn discover() -> bool {
     var runtimeToken = _runtimeActiveToken.load()
     if (runtimeToken == 0) { return false }
     var source = _sourceStateSnapshot(runtimeToken)
@@ -3357,7 +3357,7 @@ fn _clusterListener(port: i64) -> NetListener? {
 // A node whose name is not a legal node name cannot start. The listener, TLS
 // contexts, transport state and long-lived loops are ordinary Xray values and
 // coroutines. The generation transition is the single-winner admission point.
-export fn start(config: ClusterConfig) throws(ClusterStartError) {
+export main fn start(config: ClusterConfig) throws(ClusterStartError) {
     if (_currentSourceStateSnapshot() != null) { throw ClusterStartError.AlreadyStarted }
     if (!validNodeName(config.name)) { throw ClusterStartError.InvalidName }
     if (config.port < 0 || config.port > 65535) { throw ClusterStartError.InvalidPort }
@@ -3439,7 +3439,7 @@ export fn start(config: ClusterConfig) throws(ClusterStartError) {
 // port, so the grammar has one owner. A malformed address raises AddressError
 // rather than answering false: "you spelled the address wrong" and "the peer
 // did not answer" are different facts.
-export fn join(addr: string) throws(AddressError) -> bool {
+export main fn join(addr: string) throws(AddressError) -> bool {
     var parsed = parseAddress(addr)
     return _joinPeer(parsed.host, parsed.port)
 }

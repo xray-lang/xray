@@ -1,3 +1,5 @@
+@entry(main)
+
 fn relay(requests: Receiver<string>, ready: Sender<i64>, notifications: Sender<string>) {
     defer { notifications.close() }
     _ = ready.send(1)
@@ -16,7 +18,7 @@ fn relay(requests: Receiver<string>, ready: Sender<i64>, notifications: Sender<s
     }
 }
 
-fn verifyDelivery(mode: i64) {
+main fn verifyDelivery(mode: i64) {
     const (tx, rx) = Channel<string>(0)
     const (signal, ready) = Channel<i64>(1)
     const (notifications, delivered) = Channel<string>(1)

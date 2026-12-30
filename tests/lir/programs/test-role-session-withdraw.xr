@@ -73,7 +73,7 @@ fn onMain() -> i64 { return 5 }
 // A task of the main thread keeps the root on it, where the root waits for a
 // message, for a task that hides its cancellation, or for its next turn.
 @test
-fn selected_pinned_receive() {
+main fn selected_pinned_receive() {
     defer { print("left") }
     const (held, silent) = Channel<i64>(1)
     print(await go(main) onMain())
@@ -84,7 +84,7 @@ fn selected_pinned_receive() {
 }
 
 @test
-fn selected_pinned_await() {
+main fn selected_pinned_await() {
     const (ready, started) = Channel<bool>(8)
     const (_held, silent) = Channel<i64>(1)
     print(await go(main) onMain())
@@ -97,7 +97,7 @@ fn selected_pinned_await() {
 }
 
 @test
-fn selected_pinned_turns() {
+main fn selected_pinned_turns() {
     defer { print("left") }
     print(await go(main) onMain())
     withdraw()

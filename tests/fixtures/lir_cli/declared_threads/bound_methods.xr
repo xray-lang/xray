@@ -1,0 +1,14 @@
+@entry(main)
+class W {
+    label: string = "w"
+    main fn paint() { print(this.label) }
+    static main fn all() { print("all") }
+}
+const w = W()
+const m = w.paint
+m()
+W.all()
+fn use(f: fn()) { f() }
+use(w.paint)
+const k: main fn() = w.paint
+k()

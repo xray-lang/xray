@@ -229,7 +229,7 @@ static bool lower_test_action(Lower *c, uint32_t selected, XrLirFunction *output
     bool stateful = lower_hidden_state(c, selected);
     XrLirFunctionSpec spec = {.name = name, .name_length = (size_t)length,
         .parameters = stateful ? &capability : NULL, .parameter_count = stateful,
-        .result = XR_LIR_UNIT};
+        .result = XR_LIR_UNIT, .main_only = (c->source->declarations->functions[selected].promises & XR_XIR_FUNCTION_MAIN) != 0};
     lower_merge_control(c, selected, &spec);
     XrLirFunction wrapper = {0};
     XrLirBlock block = {0};
@@ -258,7 +258,8 @@ static bool lower_wrapper(Lower *c, uint32_t entry, XrLirFunction *output) {
     bool stateful = c->state_layout.slot_count != 0;
     XrLirFunctionSpec spec = {.name = "main", .name_length = 4,
         .parameters = stateful ? &capability : NULL, .parameter_count = stateful ? 1u : 0u,
-        .result = entry == UINT32_MAX ? XR_LIR_UNIT : lower_type(c, c->source->functions[entry].result)};
+        .result = entry == UINT32_MAX ? XR_LIR_UNIT : lower_type(c, c->source->functions[entry].result),
+        .main_only = entry != UINT32_MAX && (d->functions[entry].promises & XR_XIR_FUNCTION_MAIN) != 0};
     if (entry != UINT32_MAX) lower_merge_control(c, entry, &spec);
     for (uint32_t i = 0; i < c->initialization_count; ++i)
         lower_merge_control(c, d->modules[c->module_order[i]].initializer, &spec);

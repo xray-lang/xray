@@ -1,7 +1,9 @@
+@entry(main)
+
 import "std/cluster/_task_watch" as observations
 import time
 
-var directory = observations.Directory()
+const directory = observations.Directory()
 const (start, permits) = Channel<i64>(2)
 const (finishA, workA) = Channel<i64>(1)
 const (finishB, workB) = Channel<i64>(1)
@@ -38,7 +40,7 @@ fn secondClaim() -> bool {
     return directory.register(7, "race", job)
 }
 
-fn contest() {
+main fn contest() {
     assert(directory.activate(7))
     var first = go(main) firstClaim()
     var second = go(main) secondClaim()

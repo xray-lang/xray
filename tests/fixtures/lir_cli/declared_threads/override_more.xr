@@ -1,0 +1,10 @@
+@entry(main)
+
+class Base {
+    show() { print("base") }
+}
+class Child extends Base {
+    override main fn show() { print("child") }
+}
+const b: Base = Child()
+b.show()

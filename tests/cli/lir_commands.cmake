@@ -1123,8 +1123,17 @@ add_test(NAME test_lir_cli_task_background
 set_tests_properties(test_lir_cli_task_background PROPERTIES TIMEOUT 180 COST 60 PROCESSORS 2
     LABELS "cli;lir;native;coroutine;concurrency")
 
+# Which thread runs a function is declared: main fn, pinned fn, @entry(main).
+add_test(NAME test_lir_cli_declared_threads
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/declared_threads --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-declared-threads)
+set_tests_properties(test_lir_cli_declared_threads PROPERTIES TIMEOUT 180 COST 40 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
+
 # Pinned tasks: each runs on a thread of its own and keeps it; pinned
-# callables are reachable only from such a task or the main thread.
+# functions are called only from such a task or the main thread.
 add_test(NAME test_lir_cli_task_pinned
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

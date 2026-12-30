@@ -1,8 +1,11 @@
 // A byte Array receive waits through a record of its own; it spends the same
 // budget, and the Array it takes outlives the yield.
-var count = 0
-fn observe() -> i64 { return count }
-fn run(n: i64) {
+@entry(main)
+
+class Count { value: i64 = 0 }
+const count = Count()
+fn observe() -> i64 { return count.value }
+main fn run(n: i64) {
     const (tx, rx) = Channel<Array<u8>>(n)
     for (var i = 0; i < n; i++) {
         var bytes: Array<u8> = [1, 2, 3]
@@ -15,7 +18,7 @@ fn run(n: i64) {
             Recv.Value { value } => { sum += len(value) },
             _ => { sum -= 1 }
         }
-        count++
+        count.value += 1
     }
     print(await probe)
     print(sum)

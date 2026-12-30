@@ -1,0 +1,6 @@
+import sys
+pinned fn show() { print("pinned") }
+const t = sys.Thread.spawn(show)
+t.join()
+const u = sys.Thread.spawn(fn() { show() })
+u.join()

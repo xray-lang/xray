@@ -1,0 +1,6 @@
+@entry(main)
+
+var count = 0
+const t = go(main) fn() { count++ }()
+await t
+print(count)

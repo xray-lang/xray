@@ -1,7 +1,10 @@
 // A deadline on the select changes nothing when an arm is ready.
-var count = 0
-fn observe() -> i64 { return count }
-fn consume(rx: Receiver<i64>, n: i64) {
+@entry(main)
+
+class Count { value: i64 = 0 }
+const count = Count()
+fn observe() -> i64 { return count.value }
+main fn consume(rx: Receiver<i64>, n: i64) {
     const probe = go(main) observe()
     var sum = 0
     for (var i = 0; i < n; i++) {
@@ -9,12 +12,12 @@ fn consume(rx: Receiver<i64>, n: i64) {
             v from rx => { sum += v }
             after 1000 => { print("late") }
         }
-        count++
+        count.value += 1
     }
     print(await probe)
     print(sum)
 }
-fn run(n: i64) {
+main fn run(n: i64) {
     const (tx, rx) = Channel<i64>(n)
     for (var i = 0; i < n; i++) { _ = tx.send(i) }
     const task = go(main) consume(rx, n)

@@ -307,9 +307,11 @@ typedef struct XrLirFunctionView {
     /* Span of the source worker name within the owned symbol. */
     uint32_t task_name_offset, task_name_length;
     uint32_t task_error_literal; /* Nonzero for a worker with an owned error payload. */
-    /* A package C function bound to the root thread, to its caller's
-     * pinned thread, or that may block its thread. */
-    bool package_main_only, package_pinned, package_blocks;
+    /* Declared to run only on the main thread. A root that carries this keeps
+     * its thread and is the main domain; any other may move once it waits.
+     * A package C function may instead need its caller's pinned thread, or
+     * may block its thread. */
+    bool main_only, package_pinned, package_blocks;
     /* The type of the Iterator that drives a generator body, or zero. The body
      * runs only through it: GENERATOR_NEW binds its arguments and each
      * pull resumes it until its next GENERATOR_YIELD or its return. */
@@ -432,10 +434,6 @@ XR_FUNC XrLirStatus xr_lir_intrinsic_at(const XrLirModule *, uint32_t ordinal, X
 XR_FUNC XrLirStatus xr_lir_intrinsic_view(const XrLirModule *, uint32_t id, XrLirIntrinsic *);
 XR_FUNC XrLirStatus xr_lir_function_at(const XrLirModule *, uint32_t ordinal, XrLirFunction *);
 XR_FUNC XrLirStatus xr_lir_function_view(const XrLirModule *, XrLirFunction, XrLirFunctionView *);
-/* Starts a go(main) or calls a function bound to the main thread. A program
- * that reaches such an instruction keeps its root on the entry thread: a root
- * continuation counts as the main task wherever it runs. */
-XR_FUNC bool xr_lir_instruction_needs_main(const XrLirModule *, const XrLirInstructionView *);
 XR_FUNC XrLirStatus xr_lir_startup_entry(const XrLirModule *, XrLirFunction *, uint32_t *module_count);
 XR_FUNC XrLirStatus xr_lir_block_at(const XrLirModule *, XrLirFunction, uint32_t ordinal,
                                     XrLirBlock *);

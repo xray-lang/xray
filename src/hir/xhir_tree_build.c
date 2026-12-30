@@ -20,6 +20,7 @@
 #include "../frontend/parser/xtype_ref.h"
 #include "../shared/xr_core_intrinsic.h"
 #include "../shared/xr_link_mode.h"
+#include "../shared/xnative_registry.h"
 #include <string.h>
 
 enum { HIR_DEPTH_LIMIT = 2048, HIR_POLL_INTERVAL = 1024 };

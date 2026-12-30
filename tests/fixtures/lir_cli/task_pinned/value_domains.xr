@@ -1,8 +1,10 @@
+@entry(main)
+
 import sys
 
 fn observe() -> bool { return Task.isMain() }
 
-fn start() {
+main fn start() {
     const checkMain: main fn() -> bool = observe
     const checkFixed: pinned fn() -> bool = observe
     const checkAny: sendable fn() -> bool = observe

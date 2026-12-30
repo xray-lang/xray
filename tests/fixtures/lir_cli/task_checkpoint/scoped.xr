@@ -1,7 +1,9 @@
 // A checkpoint is a wait like any other when it closes a scope body: the scope
 // still joins its member before the function goes on.
+@entry(main)
+
 fn other() { print("member") }
-fn run() {
+main fn run() {
     scope {
         go(main) other()
         Task.checkpoint()

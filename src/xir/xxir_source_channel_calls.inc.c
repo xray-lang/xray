@@ -210,7 +210,7 @@ static bool source_channel_produce(SourceContext *ctx, SourceNode *node, SourceV
     const XrXirInstruction maker = ctx->bodies[ctx->function].recipes[
         iterator.id - ctx->functions[ctx->function].parameter_count].instruction;
     if ((maker.op == XR_XIR_CALL || maker.op == XR_XIR_GENERATOR_NEW) &&
-        !source_captures_share(ctx, call.arguments[1], (uint32_t)maker.immediate, "the task of `produce`")) return false;
+        !source_captures_share(ctx, call.arguments[1], (uint32_t)maker.immediate, "the task of `produce`", false)) return false;
     XrXirType receiver = XR_XIR_UNIT;
     return source_endpoint_type(ctx, made.element, false, &receiver) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CHANNEL_PRODUCE, .type=receiver,

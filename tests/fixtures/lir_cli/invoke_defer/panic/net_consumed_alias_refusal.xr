@@ -1,14 +1,16 @@
+@entry(main)
+
 import net
 fn closeListener(listener: net.NetListener, done: Sender<i64>) {
     net.close(listener)
     _ = done.send(41)
 }
-fn queue(listener: move net.NetListener, done: Sender<i64>) {
+main fn queue(listener: move net.NetListener, done: Sender<i64>) {
     var live = listener
     defer { print("released") }
     go(main) closeListener(live, done)
 }
-fn run() throws(net.NetError) {
+main fn run() throws(net.NetError) {
     var listener = net.listen(0, 2, true)
     const (done, ready) = Channel<i64>(1)
     const observer = listener

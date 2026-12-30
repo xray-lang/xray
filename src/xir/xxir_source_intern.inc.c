@@ -313,9 +313,10 @@ static bool source_signature_rest(SourceContext *ctx,XrXirType *type) {
 }
 /* A fresh reference has a body witness. Its initial contextual bound lets
  * conversion proceed before the checked root pass resolves that witness. */
-static bool source_authentic_reference_context(SourceContext *ctx,
+static bool source_authentic_reference_context(SourceContext *ctx, uint32_t function,
     const XrXirTypeNode *context, bool no_suspend, XrXirType *type) {
-    uint32_t root = context ? context->flags & XR_XIR_CALLABLE_ROOT_MASK : XR_XIR_CALLABLE_ROOT_UNRESOLVED;
+    uint32_t root = context ? context->flags & XR_XIR_CALLABLE_ROOT_MASK :
+        xir_thread_root_flags(ctx->identities[function].promises);
     if (root == XR_XIR_CALLABLE_ROOT_UNRESOLVED && !no_suspend) return true;
     XrXirTypeNode signature = *xr_xir_callable_signature(&ctx->types, *type);
     signature.flags = (signature.flags & ~XR_XIR_CALLABLE_ROOT_MASK) | root;
@@ -323,14 +324,15 @@ static bool source_authentic_reference_context(SourceContext *ctx,
     if (no_suspend) signature.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
     return source_intern_type(ctx, signature, type);
 }
-static bool source_captures_share(SourceContext *ctx, SourceNode *site, uint32_t function, const char *worker);
+static bool source_captures_share(SourceContext *ctx, SourceNode *site, uint32_t function, const char *worker,
+    bool same_thread);
 static bool source_captures_read(SourceContext *ctx);
 static bool source_binding_is_local(const SourceContext *ctx, uint32_t module, const XrHirNode *node);
 static bool source_reference_promise(SourceContext *ctx, SourceNode *node,
     uint32_t function, SourceExpectedType expected, XrXirType *type) {
     const XrXirTypeNode *context = expected.present ? xr_xir_callable_signature(&ctx->types, expected.type) : NULL;
     if (context && (context->flags & XR_XIR_CALLABLE_SENDABLE) &&
-        !source_captures_share(ctx, node, function, "a `sendable fn`")) return false;
+        !source_captures_share(ctx, node, function, "a `sendable fn`", false)) return false;
     if (context && (context->flags & XR_XIR_CALLABLE_C_ABI)) {
         const XrXirTypeNode *actual = xr_xir_callable_signature(&ctx->types, *type);
         const XrXirFunctionIdentity *identity = &ctx->identities[function];
@@ -363,7 +365,7 @@ static bool source_reference_promise(SourceContext *ctx, SourceNode *node,
         if (!(identity->promises & required))
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this function does not declare the promise its use here needs");
     }
-    return source_authentic_reference_context(ctx, context, no_suspend, type);
+    return source_authentic_reference_context(ctx, function, context, no_suspend, type);
 }
 static bool source_cell_type(SourceContext *ctx, XrXirType element, XrXirType *type) {
     return source_intern_type(ctx, (XrXirTypeNode) {XR_XIR_TYPE_CELL, element,

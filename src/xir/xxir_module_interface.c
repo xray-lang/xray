@@ -648,7 +648,8 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
     XrFingerprint *output) {
     const XrXirFunctionIdentity *identity = &interface->declarations->functions[index];
     const XrXirFunction *function = &interface->checked->module.functions[index];
-    const uint32_t declared = XR_XIR_FUNCTION_DECLARED_NO_SUSPEND | XR_XIR_FUNCTION_UNSAFE | XR_XIR_FUNCTION_REST;
+    const uint32_t declared = XR_XIR_FUNCTION_DECLARED_NO_SUSPEND | XR_XIR_FUNCTION_UNSAFE | XR_XIR_FUNCTION_REST |
+        XR_XIR_FUNCTION_THREAD_FLAGS;
     if (identity->member_access != XR_XIR_MEMBER_PUBLIC || identity->native_callable || identity->capture_count ||
         identity->test_role || (identity->promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | declared))) return XR_XIR_UNSUPPORTED;
 

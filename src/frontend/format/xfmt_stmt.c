@@ -697,6 +697,11 @@ XR_FUNC void xfmt_emit_program(XrFmtContext *ctx, AstNode *node) {
 
     ProgramNode *prog = &node->as.program;
     int last_was_decl = 0;
+    if (prog->entry_main.line) {
+        xfmt_write_str(ctx, "@entry(main)");
+        xfmt_write_newline(ctx);
+        if (prog->count) xfmt_write_newline(ctx);
+    }
 
     for (int i = 0; xfmt_healthy(ctx) && (i < prog->count); i++) {
         AstNode *stmt = prog->statements[i];

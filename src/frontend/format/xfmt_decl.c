@@ -206,6 +206,9 @@ static bool xfmt_emit_function_modifiers(XrFmtContext *ctx, const XrFunctionModi
     if (xr_function_is_nosuspend(modifiers)) {
         xfmt_write_str(ctx, "nosuspend ");
     }
+    if (modifiers->thread.span.line) {
+        xfmt_write_str(ctx, modifiers->is_main ? "main " : "pinned ");
+    }
     xfmt_write_str(ctx, "fn ");
     return true;
 }

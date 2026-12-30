@@ -435,6 +435,15 @@ static HirCallable callable_of(const AstNode *syntax) {
         .extern_flags = f->extern_flags, .extern_abi = f->extern_abi, .native = f->native};
 }
 
+/* The thread that a declaration asks its callers for. */
+static uint32_t thread_flags(const HirCallable *callable) {
+    if (xr_function_is_main(callable->modifiers) || callable->extern_flags & XR_EXTERN_MAIN ||
+        (callable->native && callable->native->native_flags & XR_NATIVE_ENTRY_MAIN))
+        return XR_HIR_DEF_MAIN;
+    return xr_function_is_pinned(callable->modifiers) || callable->extern_flags & XR_EXTERN_PINNED ?
+        XR_HIR_DEF_PINNED : 0u;
+}
+
 /* What a test runner calls. It can fail with an error that a library declares. */
 static bool is_test(const HirCallable *callable) {
     for (int i = 0; i < callable->attribute_count; ++i) {
@@ -495,7 +504,7 @@ static XrHirId build_function(HirBuilder *b, const AstNode *syntax, XrHirDefId d
     XrHirDefinition *row = def_at(b, definition);
     row->node = node;
     row->flags |= callable.flags | (xr_function_is_unsafe(callable.modifiers) ? XR_HIR_DEF_UNSAFE : 0u) |
-        (xr_function_is_nosuspend(callable.modifiers) ? XR_HIR_DEF_NO_SUSPEND : 0u);
+        (xr_function_is_nosuspend(callable.modifiers) ? XR_HIR_DEF_NO_SUSPEND : 0u) | thread_flags(&callable);
     XrHirDefId outer_function = b->function, outer_receiver = b->receiver;
     HirLoop *outer_loop = b->loop;
     uint32_t outer_alternatives = b->alternatives, scope = scope_begin(b), mark = children_begin(b);
@@ -712,6 +721,10 @@ static void build_module(HirBuilder *b, uint32_t module) {
     uint32_t first = row_count(b, XR_HIR_TABLE_NODES) + 1, first_type = row_count(b, XR_HIR_TABLE_TYPES) + 1;
     XrHirId root = open_node(b, XR_HIR_NODE_MODULE, b->input->modules[module].program);
     node_at(b, root)->data = b->module_def;
+    if (program->entry_main.line) {
+        node_at(b, root)->flags |= XR_HIR_FLAG_MAIN;
+        set_span(b, root, (XrHirSpan){(uint32_t)program->entry_main.line, (uint32_t)program->entry_main.column, 0, 0});
+    }
     def_at(b, b->module_def)->node = root;
     uint32_t mark = children_begin(b);
     XrHirDefId at = def_at(b, b->module_def)->first;

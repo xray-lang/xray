@@ -1,0 +1,18 @@
+@entry(main)
+
+main fn show() { print("shown") }
+
+class Button {
+    handler: main fn()
+    init(handler: escaping main fn()) { this.handler = handler }
+    main fn press() { this.handler() }
+}
+
+const button = Button(show)
+button.press()
+fn twice(body: fn()) {
+    body()
+    body()
+}
+twice(show)
+twice(fn() { show() })

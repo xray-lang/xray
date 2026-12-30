@@ -1,3 +1,5 @@
+@entry(main)
+
 fn answer<T>(result: TrySendResult<T>) -> string {
     return match (result) {
         TrySendResult.Sent => "sent",
@@ -22,7 +24,7 @@ fn drainBuffered() {
     print("buffered")
 }
 
-fn handOff() {
+main fn handOff() {
     const (tx, rx) = Channel<string>(0)
     const (ready, received) = Channel<i64>(1)
     const waiter = go(main) consume(rx, ready)
@@ -34,7 +36,7 @@ fn handOff() {
     print("rendezvous")
 }
 
-fn finishClosed() {
+main fn finishClosed() {
     const (tx, rx) = Channel<string>(0)
     const (ready, received) = Channel<i64>(1)
     const waiter = go(main) consume(rx, ready)
@@ -45,7 +47,7 @@ fn finishClosed() {
     print("closed")
 }
 
-fn cancelReceive() {
+main fn cancelReceive() {
     const (tx, rx) = Channel<string>(0)
     const (ready, received) = Channel<i64>(1)
     var waiter = go(main) consume(rx, ready)

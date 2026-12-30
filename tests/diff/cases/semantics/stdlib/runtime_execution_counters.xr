@@ -1,6 +1,8 @@
 // The runtime counters describe the whole execution. Whichever task, generator
 // body or parallel lane reads them, and whichever one opened a resource, every
 // reader gets the same answer.
+@entry(main)
+
 import io
 import parallel
 import runtime
@@ -30,7 +32,7 @@ fn opens(file: string, ready: Sender<i64>, resume: Receiver<i64>) {
     print("task still holds it:", len(try! mine.read(1)))
 }
 
-fn tasks(file: string) {
+main fn tasks(file: string) {
     const held = opened(file)
     print("worker task:", await go readsHandles())
     print("main task:", await go(main) readsHandles())

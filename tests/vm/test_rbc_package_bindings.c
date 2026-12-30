@@ -191,7 +191,7 @@ static XrRbcLirPackageI64Symbol checked_symbol(const XrLirModule *input) {
         CHECK(xr_lir_function_at(input, i, &declaration) == XR_LIR_OK);
         CHECK(xr_lir_function_view(input, declaration, &view) == XR_LIR_OK);
         if (view.extern_kind != XR_LIR_EXTERN_PACKAGE_C_I64) continue;
-        CHECK(view.package_main_only && view.package_blocks && view.name_length == sizeof(name) - 1 &&
+        CHECK(view.main_only && view.package_blocks && view.name_length == sizeof(name) - 1 &&
             !memcmp(view.name, name, sizeof(name) - 1));
         return (XrRbcLirPackageI64Symbol){declaration, view.name, view.name_length, fixture_double};
     }
@@ -228,7 +228,7 @@ static void check_checked_package(const char *path) {
     CHECK(provider.references == 2 && substitute.references == 2);
 
     const XrRbcModule *module = xr_rbc_program_view(program);
-    CHECK(!module->root_roams);
+    CHECK(module->functions[0].main_only);
     XrtLocationOwner *locations = xr_rbc_program_locations(program);
     XrRbcModule forged = *module;
     forged.code_lease = xr_rbc_program_view(alternate)->code_lease;

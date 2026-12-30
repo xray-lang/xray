@@ -104,6 +104,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, LowerForm form, XrL
                               .parameter_count = count,
                               .result = result,
                               .generator = lower_generator_body(c, index) ? lower_type(c, f->result) : XR_LIR_TYPE_INVALID,
+                              .main_only = (identity->promises & XR_XIR_FUNCTION_MAIN) != 0,
                               .callable_parameters=contracts,
                               .callable_parameter_count=contract_count,
                               .may_suspend = (control & LOWER_MAY_SUSPEND) != 0,
@@ -169,8 +170,8 @@ static bool lower_declare(Lower *c, uint32_t index) {
         const XrLirFunctionSpec spec = {.name = function->name, .name_length = function->name_length,
             .parameters = &parameter, .parameter_count = 1, .result = XR_LIR_I64,
             .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_PACKAGE_C_I64,
-            .package_main_only = (promises & XR_XIR_FUNCTION_PACKAGE_C_MAIN) != 0,
-            .package_pinned = (promises & XR_XIR_FUNCTION_PACKAGE_C_PINNED) != 0,
+            .main_only = (promises & XR_XIR_FUNCTION_MAIN) != 0,
+            .package_pinned = (promises & XR_XIR_FUNCTION_PINNED) != 0,
             .package_blocks = (promises & XR_XIR_FUNCTION_PACKAGE_C_BLOCKS) != 0};
         return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
     }

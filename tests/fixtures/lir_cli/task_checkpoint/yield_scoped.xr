@@ -1,5 +1,7 @@
+@entry(main)
+
 fn other() { print("scope member") }
-fn run() {
+main fn run() {
     scope {
         go(main) other()
         Task.yieldNow()

@@ -100,7 +100,7 @@ typedef struct XrLirFunctionData {
     XrLirFunctionKind kind;
     XrLirExternKind extern_kind;
     uint32_t native_entry;
-    bool defined, package_main_only, package_pinned, package_blocks;
+    bool defined, main_only, package_pinned, package_blocks;
     bool may_error, may_suspend, suspend_conditional;
     XrLirType generator;
     uint32_t entry;

@@ -648,7 +648,7 @@ XR_RBC_CASE(CONTEXT_CAPTURE) {
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_QUERY) {
-    XR_RBC_REG(XR_RBC_A()) = XR_RBC_B() ? xrt_native_task_is_cancelled() : xrt_native_task_is_main();
+    XR_RBC_REG(XR_RBC_A()) = XR_RBC_B() ? xrt_native_task_is_cancelled() : xrt_native_task_main_domain();
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(CALL) {
@@ -725,8 +725,8 @@ XR_RBC_CASE(CALLN) {
 }
 XR_RBC_CASE(PACKAGE_CALL_I64) {
     const XrRbcPackageI64Entry *binding = xr_rbc_package_i64_binding(xr_rbc_module_code_owner(module), instruction >> 16);
-    if (XR_UNLIKELY(!binding || (binding->main_only && !xrt_native_task_is_main()) ||
-        (binding->pinned_only && !xrt_native_task_is_main() && !xrt_native_task_is_pinned()))) return XR_RBC_INVALID;
+    if (XR_UNLIKELY(!binding || (binding->main_only && !xrt_native_task_main_domain()) ||
+        (binding->pinned_only && !xrt_native_task_main_domain() && !xrt_native_task_is_pinned()))) return XR_RBC_INVALID;
     uint32_t slot = XR_RBC_A();
     int64_t input = xr_rbc_signed(XR_RBC_REG(slot));
     XR_RBC_REG(slot) = (uint64_t)(binding->blocks ?

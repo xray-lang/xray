@@ -168,7 +168,7 @@ static bool enum_method_starts(Parser *parser) {
                       xr_parser_check(parser, TK_REF) || xr_parser_check_name(parser, "ref") ||
                       xr_parser_check(parser, TK_MOVE) || xr_parser_check_name(parser, "move") ||
                       xr_parser_check(parser, TK_UNSAFE) || xr_parser_check(parser, TK_FN) ||
-                      xr_parser_check(parser, TK_OPERATOR) ||
+                      xr_parser_check(parser, TK_OPERATOR) || xr_parser_check_modified_fn(parser) ||
                       enum_name_starts_method(parser));
 }
 
@@ -431,7 +431,7 @@ AstNode *xr_parse_enum_declaration(Parser *parser) {
         if (!xr_parser_healthy(parser)) return NULL;
 
         XrFunctionModifiers modifiers = {0};
-        if (xr_parser_check(parser, TK_UNSAFE)) {
+        if (xr_parser_check(parser, TK_UNSAFE) || xr_parser_check_modified_fn(parser)) {
             if (!xr_parser_check_modified_fn(parser)) {
                 xr_parser_error_at_current(parser, "write an unsafe method as 'unsafe fn name(...)'");
                 break;

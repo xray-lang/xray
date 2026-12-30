@@ -27,10 +27,10 @@ static XrXirStatus signal_contract_source(const char *input, XrXirSourceResult *
 static void signal_escaping_contracts(void) {
     EffectMark before = effect_mark();
 #define SIGNAL_DECLARATION "@native(\"xrt_sys_on_signal\", main, unimplemented)\n" \
-        "fn __onSignal(signal: i64, handler: escaping fn()) -> bool\n"
+        "main fn __onSignal(signal: i64, handler: escaping fn()) -> bool\n"
     static const char accepted[] =
         "@native(\"xrt_sys_thread_pause\")\nfn __threadPause(microseconds: i64)\n" SIGNAL_DECLARATION
-        "export fn transfer(handler: escaping fn())->bool{return __onSignal(2,handler)}\n";
+        "export main fn transfer(handler: escaping fn())->bool{return __onSignal(2,handler)}\n";
     XrXirSourceResult source = {0};
     XrXirSourceDiagnostic diagnostic = {0};
     XrXirStatus status = signal_contract_source(accepted, &source, &diagnostic);
@@ -79,7 +79,7 @@ static void signal_escaping_contracts(void) {
     xr_xir_compile_artifact_free(received);
 
     static const char rejected[] = SIGNAL_DECLARATION
-        "export fn transfer(handler: fn())->bool{return __onSignal(2,handler)}\n";
+        "export main fn transfer(handler: fn())->bool{return __onSignal(2,handler)}\n";
     status = signal_contract_source(rejected, &source, &diagnostic);
     CHECK(status == XR_XIR_BAD_TYPE && !source.checked && !source.snapshot);
     CHECK(strstr(diagnostic.message, "E0398") && strstr(diagnostic.message, "an escaping parameter"));

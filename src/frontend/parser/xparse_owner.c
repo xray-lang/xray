@@ -154,6 +154,25 @@ static void parser_leave_failed(Parser *parser, const Parser *begin) {
     parser->panic_mode = 0;
 }
 
+/* '@entry(main)' stands once, before the first import or declaration, and
+ * speaks of the statements of the file and not of a declaration. */
+static bool parse_entry_mark(Parser *parser, ProgramNode *program) {
+    program->entry_main = (XrNameSpan){parser->current.line, parser->current.column};
+    xr_parser_advance(parser);
+    xr_parser_advance(parser);
+    xr_parser_consume(parser, TK_LPAREN, "write '@entry(main)'");
+    if (!xr_parser_healthy(parser) || parser->had_error) return false;
+    if (!xr_parser_match_name(parser, "main")) {
+        xr_parser_error_at_current(parser, "write '@entry(main)'");
+        return false;
+    }
+    xr_parser_consume(parser, TK_RPAREN, "write '@entry(main)'");
+    if (!xr_parser_healthy(parser) || parser->had_error) return false;
+    if (!xr_parser_check(parser, TK_EOF) && parser->current.line == parser->previous.line)
+        xr_parser_error_at_current(parser, "'@entry(main)' stands on a line of its own");
+    return xr_parser_healthy(parser);
+}
+
 static AstNode *parse_body(Parser *parser, bool expression) {
     if (!xr_parser_healthy(parser)) return NULL;
     AstNode *program = xr_ast_program(parser->compiler_session);
@@ -170,6 +189,7 @@ static AstNode *parse_body(Parser *parser, bool expression) {
         xr_ast_program_add(parser->compiler_session, program, value);
         return xr_parser_healthy(parser) ? program : NULL;
     }
+    if (xr_parser_check_entry_mark(parser)) (void)parse_entry_mark(parser, &program->as.program);
     while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_EOF)) {
         if (parser->max_errors > 0 && parser->error_count >= parser->max_errors) break;
         if(xr_compile_session_poll(parser->compiler_session)!=XR_COMPILE_RESOURCE_OK)return NULL;

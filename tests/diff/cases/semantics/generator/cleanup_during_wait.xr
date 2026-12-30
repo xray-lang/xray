@@ -2,20 +2,23 @@
 // generator that another task of the main program releases meanwhile runs its
 // cleanup at once. One that the function releases itself while that part is out
 // of its place runs it no later than the next wait or the end of the call.
+@entry(main)
+
 struct Shelf {
     streams: Array<Iterator<i64>>
     label: string
 }
 
-var log: Array<string> = []
+class Log { lines: Array<string> = [] }
+const log = Log()
 
 fn note(line: string) {
-    log.push(line)
+    log.lines.push(line)
     print(line)
 }
 
 fn count(name: string) -> Iterator<i64> {
-    defer { note("closed ${name} after ${len(log)}") }
+    defer { note("closed ${name} after ${len(log.lines)}") }
     yield 1
     yield 2
 }
@@ -71,7 +74,7 @@ fn holder(ready: Sender<i64>, go_on: Receiver<i64>) {
     note("not reached")
 }
 
-fn main() {
+main fn main() {
     const (tell_ready, ready) = Channel<i64>(1)
     const (tell_go, go_on) = Channel<i64>(1)
 

@@ -1,3 +1,5 @@
+@entry(main)
+
 import { realpath, writeFile } from io
 import path
 import time

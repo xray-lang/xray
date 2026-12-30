@@ -1,0 +1,5 @@
+import sys
+pinned fn step(n: i64) -> i64 { return n + 1 }
+// Its arguments are read where the thread is started.
+const t = sys.Thread.spawn(step(41))
+print(t.join())

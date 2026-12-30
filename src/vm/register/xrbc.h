@@ -474,6 +474,10 @@ typedef struct {
      * The body runs on a stack of its own, which each yield parks, and only
      * a function that yields to the same Iterator calls it. */
     uint32_t generator;
+    /* Declared to run only on the main thread. A root that carries this keeps
+     * the entry thread and is the main domain; once any other root first
+     * waits, another worker may continue it. */
+    bool main_only;
     const char *task_name;
     uint32_t task_name_length;
     /* The Xray name a stack overflow report gives this function's frames. */
@@ -596,10 +600,6 @@ typedef struct {
     /* Immutable provenance shares the authentic code owner's lifetime. */
     const struct XrtMapLiteral *map_literals;
     size_t map_literal_count;
-    /* The program reaches no go(main) and no function bound to the main
-     * thread, so once its root first waits another worker may continue it.
-     * False keeps the root on the entry thread. */
-    bool root_roams;
 } XrRbcModule;
 
 typedef enum {

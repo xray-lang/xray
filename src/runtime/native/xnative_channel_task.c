@@ -224,7 +224,8 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
         if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
         return task;
     }
-    status = task_arguments_publish(owner);
+    /* A main task runs and drops its arguments on the thread that starts it. */
+    if (route != ARGUMENT_MAIN) status = task_arguments_publish(owner);
     if (status != XRT_MANAGED_OK) {
         drop_task_arguments(values);
         xrt_fatal_managed(exec, status, source);

@@ -1,10 +1,12 @@
+@entry(main)
+
 import time
 import net
 fn closeListener(listener: net.NetListener, done: Sender<i64>) {
     net.close(listener)
     _ = done.send(41)
 }
-fn queue(listener: net.NetListener, done: Sender<i64>) {
+main fn queue(listener: net.NetListener, done: Sender<i64>) {
     var live = listener
     defer { print("released") }
     go(main) closeListener(live, done)
@@ -15,13 +17,13 @@ fn writeConn(conn: net.NetConn, done: Sender<i64>) {
     net.close(conn)
     _ = done.send(1)
 }
-fn queueConn(first: net.NetConn, second: net.NetConn, done: Sender<i64>) {
+main fn queueConn(first: net.NetConn, second: net.NetConn, done: Sender<i64>) {
     var live = first
     live = second
     defer { print("connection cleanup") }
     go(main) writeConn(live, done)
 }
-fn run() throws(net.NetError) {
+main fn run() throws(net.NetError) {
     const listener = net.listen(0, 2, true)
     const client = net.dial("127.0.0.1", net.port(listener))
     const server = net.accept(listener)!

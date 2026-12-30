@@ -1,3 +1,5 @@
+@entry(main)
+
 import { File, OpenMode } from io
 import path
 
@@ -17,7 +19,7 @@ fn releaseReaders() {
     try! File.close(move second)
 }
 
-fn run() {
+main fn run() {
     const first = go waitReader("first.fifo")
     const second = go waitReader("second.fifo")
     const ordinary = go pending()

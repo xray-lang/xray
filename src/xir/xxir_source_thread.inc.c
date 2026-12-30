@@ -143,7 +143,7 @@ static bool source_thread_spawn(SourceContext *ctx, SourceNode *node, SourceValu
     SourceSpawn started = {.site = called ? node : body, .thread = true, .call = called ? body : NULL,
         .callee = called ? source_call_expr_form(ctx, body).callee : body};
     XrXirType error;
-    if (!source_spawn_arguments(ctx, &started) || !source_captures_share(ctx, node, started.function, "a thread") ||
+    if (!source_spawn_arguments(ctx, &started) || !source_captures_share(ctx, node, started.function, "a thread", false) ||
         !source_spawn_prove(ctx, &started, &error)) return false;
     const SourceDirectArguments prepared = started.prepared;
     if (error != XR_XIR_NEVER)

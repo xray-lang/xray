@@ -1,0 +1,4 @@
+fn work() {}
+
+const t = go(main) work()
+await t

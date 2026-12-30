@@ -1,0 +1,35 @@
+@entry(main)
+
+class Counter {
+    total: i64 = 0
+    names: Array<string> = []
+}
+
+main fn add(counter: Counter, name: string) {
+    counter.total += 1
+    counter.names.push(name)
+}
+
+main fn turn(counter: Counter, name: string) {
+    for (_ in 0..3) {
+        add(counter, name)
+        Task.checkpoint()
+    }
+    print("${name} done ${Task.isMain()}")
+}
+
+fn plain(value: i64) -> i64 { return value * 2 }
+
+const counter = Counter()
+const a = go(main) turn(counter, "a")
+const b = go(main) turn(counter, "b")
+const c = go plain(21)
+print(await c)
+await a
+await b
+print(counter.total, len(counter.names))
+print(Task.isMain())
+var clicks = 0
+main fn click() { clicks++ }
+[1, 2, 3].forEach(fn(n) { click() })
+print(clicks)

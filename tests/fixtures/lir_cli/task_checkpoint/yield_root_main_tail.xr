@@ -1,3 +1,5 @@
+@entry(main)
+
 fn first() {
     print("first starts")
     Task.yieldNow()

@@ -1,0 +1,105 @@
+{
+  "bound_methods": {
+    "exit": 0,
+    "stdout": "w\nall\nw\nw\n",
+    "stderr": ""
+  },
+  "entry_in_library": {
+    "source_error": ":1:1: error: E0338: '@entry(main)' stands only in the file that a program starts with"
+  },
+  "entry_late": {
+    "source_error": ":2:7: error: write '@entry(main)' once, before the first import or declaration of the file"
+  },
+  "entry_main": {
+    "exit": 0,
+    "stdout": "a done true\n42\nb done true\n6 6\ntrue\n3\n",
+    "stderr": ""
+  },
+  "interface_method": {
+    "exit": 0,
+    "stdout": "label\nl\n",
+    "stderr": ""
+  },
+  "interface_method_more": {
+    "source_error": ":5:13: error: E0374: this method is a 'main fn', and the interface method it implements can be called from other threads"
+  },
+  "lent_callback_plain": {
+    "source_error": ":6:14: error: E0338: `show` runs only on the main thread, and the code here can run on any thread; write '@entry(main)' at the top of the file the program starts with"
+  },
+  "lent_callbacks": {
+    "exit": 0,
+    "stdout": "1\n2\n3\n4\n5\n",
+    "stderr": ""
+  },
+  "library_variable": {
+    "exit": 0,
+    "stdout": "1\n2\n",
+    "stderr": ""
+  },
+  "library_variable_plain": {
+    "source_error": ":4:5: error: E0338: `total` is a variable of a library file, which only the main thread uses, and the code here can run on any thread; declare `bump` as 'main fn'"
+  },
+  "main_task_captures_var": {
+    "source_error": ":4:11: error: E0363: a task cannot capture the `var` `count`; pass its value as an argument"
+  },
+  "main_value_called_plain": {
+    "source_error": ":5:10: error: E0338: this function runs only on the main thread, and the code here can run on any thread; declare `g` as 'main fn'"
+  },
+  "main_value_erased": {
+    "source_error": ":5:29: error: E0338: `show` runs only on the main thread, and a function kept here can be called from anywhere; give this place a 'main fn' type"
+  },
+  "main_value_kept": {
+    "exit": 0,
+    "stdout": "shown\nshown\nshown\nshown\nshown\n",
+    "stderr": ""
+  },
+  "object_to_worker": {
+    "source_error": ":6:7: error: E0358: the Task argument `box` must be Sendable: class `Box` does not implement Sendable"
+  },
+  "override_more": {
+    "source_error": ":7:22: error: E0374: this method is a 'main fn', and the method it overrides can be called from other threads"
+  },
+  "pinned_function": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "plain_function_calls_main": {
+    "source_error": ":4:15: error: E0338: `show` runs only on the main thread, and the code here can run on any thread; declare `helper` as 'main fn'"
+  },
+  "plain_function_starts_main": {
+    "source_error": ":5:5: error: E0338: only code on the main thread starts 'go(main)'; declare `start` as 'main fn'"
+  },
+  "plain_root": {
+    "exit": 0,
+    "stdout": "false\nfalse\n",
+    "stderr": ""
+  },
+  "plain_root_calls_pinned": {
+    "source_error": ":3:7: error: E0338: `step` runs only where the thread stays the same, and the code here can run on any thread; call it from a 'pinned fn' that 'go(pinned)' starts"
+  },
+  "plain_root_starts_main": {
+    "source_error": ":3:11: error: E0338: only code on the main thread starts 'go(main)'; write '@entry(main)' at the top of the file the program starts with"
+  },
+  "scoped_objects": {
+    "exit": 0,
+    "stdout": "3\n",
+    "stderr": ""
+  },
+  "thread_calls_pinned": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "thread_runs_main": {
+    "source_error": ":3:28: error: E0338: `show` runs only on the main thread, and the code here can run on any thread; start the task with 'go(main)'"
+  },
+  "thread_runs_pinned": {
+    "exit": 0,
+    "stdout": "pinned\npinned\n",
+    "stderr": ""
+  },
+  "worker_runs_main": {
+    "source_error": ":5:14: error: E0338: `show` runs only on the main thread, and the code here can run on any thread; start the task with 'go(main)'"
+  }
+}

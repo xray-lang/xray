@@ -3389,8 +3389,7 @@ static bool source_package_c_declaration(SourceContext *ctx, SourceNode *node, X
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires the C signature fn(value: i64) -> i64");
     identity->promises |= XR_XIR_FUNCTION_PACKAGE_C;
     if (!(decl.extern_flags & XR_EXTERN_SAFE)) identity->promises |= XR_XIR_FUNCTION_UNSAFE;
-    if (decl.extern_flags & XR_EXTERN_MAIN) identity->promises |= XR_XIR_FUNCTION_PACKAGE_C_MAIN;
-    if (decl.extern_flags & XR_EXTERN_PINNED) identity->promises |= XR_XIR_FUNCTION_PACKAGE_C_PINNED;
+    identity->promises |= decl.thread;
     if (decl.extern_flags & XR_EXTERN_BLOCKS) identity->promises |= XR_XIR_FUNCTION_PACKAGE_C_BLOCKS;
     return true;
 }
@@ -3418,7 +3417,9 @@ static bool source_native_declaration(SourceContext *ctx, SourceNode *node, XrXi
     if ((source_is_exported(ctx, node) && !(decl.native->native & XR_NATIVE_ENTRY_BUILTIN)) ||
         decl.attr_count != 1 || decl.type_param_count ||
         source_any_default(ctx, decl.params, decl.param_count) || decl.throws_clause.type ||
-        decl.is_unsafe || decl.is_nosuspend)
+        decl.is_unsafe || decl.is_nosuspend ||
+        (decl.thread == XR_XIR_FUNCTION_MAIN) != !!(decl.native->native & XR_NATIVE_ENTRY_MAIN) ||
+        decl.thread == XR_XIR_FUNCTION_PINNED)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE,
             "a @native function is private and has no other attribute, modifier or default value");
     const XrXirSourceModule *module = &ctx->modules[ctx->module];
@@ -3439,6 +3440,7 @@ static bool declare_function(SourceContext *ctx, SourceNode *node, uint32_t inde
     if (decl.is_nosuspend)
         identity.promises |= XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
     if (decl.is_unsafe) identity.promises |= XR_XIR_FUNCTION_UNSAFE;
+    if (!decl.is_extern) identity.promises |= decl.thread;
     if (decl.is_extern && !(decl.native ? source_native_declaration(ctx, node, &identity) :
         source_package_c_declaration(ctx, node, &identity))) return false;
     if (!source_test_role(ctx, node, &identity)) return false;
@@ -4166,7 +4168,7 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     ctx->identities[index].capture_owner = outer + 1;
     ctx->identities[index].nominal_owner = ctx->identities[outer].nominal_owner;
     ctx->identities[index].method_kind = ctx->identities[index].nominal_owner ? XR_XIR_MEMBER_HELPER : XR_XIR_NON_MEMBER;
-    ctx->identities[index].promises = no_suspend ? XR_XIR_FUNCTION_NO_SUSPEND : 0;
+    ctx->identities[index].promises = (no_suspend ? XR_XIR_FUNCTION_NO_SUSPEND : 0) | decl.thread;
     SourceName *locals = ctx->locals, *scope = ctx->scope;
     SourceLoop *loop = ctx->loop; bool returned = ctx->returned;
     ctx->function = index; ctx->locals = ctx->scope = NULL; ctx->loop = NULL; ctx->returned = false;
@@ -4214,7 +4216,7 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
         (nested_function || source_signature(ctx, parameters, (uint32_t) decl.param_count, ctx->functions[factory].result,
             ctx->functions[factory].error_type, &type));
     if(ok&&(ctx->identities[factory].promises&XR_XIR_FUNCTION_REST))ok=source_signature_rest(ctx,&type);
-    if (ok) ok = source_authentic_reference_context(ctx, context, no_suspend, &type);
+    if (ok) ok = source_authentic_reference_context(ctx, index, context, no_suspend, &type);
     body=&ctx->bodies[index];
     if (ok && body->open_result && !context)
         ok = source_fail(ctx, node, XR_XIR_BAD_TYPE, "the program does not tell what this function returns; write its result type");
@@ -4358,10 +4360,11 @@ static bool source_function_body(SourceContext *ctx, uint32_t f) {
 }
 #include "xxir_source_lent_value.inc.c"
 #include "xxir_source_captures.inc.c"
+#include "xxir_source_threads.inc.c"
 static bool build_bodies(SourceContext *ctx) {
     uint32_t count = (uint32_t) ctx->graph->spec_count;
     if (!source_applied_fields_all(ctx)) return false;
-    if (!source_captures_open(ctx)) return false;
+    if (!source_captures_open(ctx) || !source_threads_check(ctx)) return false;
     for (int t = 0; t < ctx->graph->topo_count; ++t) {
         if (!source_request_poll(ctx, NULL)) return false;
         ctx->module = ctx->function = (uint32_t) ctx->graph->topo_order[t];

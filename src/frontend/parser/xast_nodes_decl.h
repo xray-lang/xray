@@ -66,6 +66,8 @@ typedef struct XrFunctionModifierSyntax {
 typedef struct XrFunctionModifiers {
     XrFunctionModifierSyntax unsafe;
     XrFunctionModifierSyntax nosuspend;
+    XrFunctionModifierSyntax thread; /* 'main' or 'pinned' */
+    bool is_main;                    /* which of the two */
 } XrFunctionModifiers;
 
 static inline bool xr_function_is_unsafe(const XrFunctionModifiers *modifiers) {
@@ -73,6 +75,12 @@ static inline bool xr_function_is_unsafe(const XrFunctionModifiers *modifiers) {
 }
 static inline bool xr_function_is_nosuspend(const XrFunctionModifiers *modifiers) {
     return modifiers && modifiers->nosuspend.span.line;
+}
+static inline bool xr_function_is_main(const XrFunctionModifiers *modifiers) {
+    return modifiers && modifiers->thread.span.line && modifiers->is_main;
+}
+static inline bool xr_function_is_pinned(const XrFunctionModifiers *modifiers) {
+    return modifiers && modifiers->thread.span.line && !modifiers->is_main;
 }
 
 typedef struct FunctionDeclNode {

@@ -788,7 +788,7 @@ static XrRbcCompileStatus rbc_lir_bind_package(const XrLirModule *input,
             break;
         mapping[declaration.id - 1] = RBC_LIR_PACKAGE_BASE + (uint32_t)index;
         entries[index] = (XrRbcPackageI64Entry){
-            .bridge=symbol->bridge, .main_only=view.package_main_only, .pinned_only=view.package_pinned,
+            .bridge=symbol->bridge, .main_only=view.main_only, .pinned_only=view.package_pinned,
             .blocks=view.package_blocks};
     }
     if (index == provider->symbol_count)
@@ -804,8 +804,7 @@ static XrRbcCompileStatus rbc_lir_bind_package(const XrLirModule *input,
 }
 
 static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *mapping,
-    uint32_t *count, bool *root_roams, XrRbcCompileDiagnostic *d) {
-    bool roams = true;
+    uint32_t *count, XrRbcCompileDiagnostic *d) {
     for (uint32_t index = 0; index < *count; ++index) {
         XrLirFunction f = {input, ids[index]};
         XrLirFunctionView v;
@@ -833,9 +832,6 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                     rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, message, i.source);
                     goto rejected;
                 }
-                /* An earlier spawn may have mapped the same target with a different
-                 * affinity. Package callees are mapped before this walk. */
-                if (roams && xr_lir_instruction_needs_main(input, &i)) roams = false;
                 if (i.op == XR_LIR_GO || i.op == XR_LIR_SCOPED_GO || i.op == XR_LIR_CALL ||
                     i.op == XR_LIR_INVOKE || i.op == XR_LIR_FUNCTION_REF || i.op == XR_LIR_GENERATOR_NEW) {
                     uint32_t mapped = mapping[i.callee - 1];
@@ -881,7 +877,6 @@ rejected:
         rbc_lir_output_free(&output);
         return false;
     }
-    *root_roams = roams;
     return true;
 }
 
@@ -2442,7 +2437,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         .capture_aggregate_count=c->capture_aggregate_count, .state_capture=target.state_capture, .scoped_class_ref=target.scoped_class_ref,
         .environments=c->environments, .environment_count=(uint32_t)c->environment_count,
         .environment_size=c->environment_size,
-        .unit_result=c->view.result==XR_LIR_UNIT, .bool_result=c->view.result==XR_LIR_I1,
+        .unit_result=c->view.result==XR_LIR_UNIT, .bool_result=c->view.result==XR_LIR_I1, .main_only=c->view.main_only,
         .may_cancel=c->view.may_suspend || c->deadline_root,
         .generator=generator,
         .aggregate_result_type=rbc_lir_aggregate_type(c->input, c->view.result) ?
@@ -3047,7 +3042,7 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
     }
     status = rbc_lir_bind_package(input, selection.provider, mapping, p, d);
     if (status != XR_RBC_COMPILE_OK) goto done;
-    if (!rbc_lir_closure(input, ids, mapping, &count, &p->module.root_roams, d)) {
+    if (!rbc_lir_closure(input, ids, mapping, &count, d)) {
         status = d->status;
         goto done;
     }

@@ -1,3 +1,5 @@
+@entry(main)
+
 import time
 
 // Computations that never yield fill every ordinary processor, fewer,
@@ -22,7 +24,7 @@ fn sleeper(done: Atomic<i64>) {
     done.store(1, Ordering.Relaxed)
 }
 
-fn round(jobs: i64) -> i64 {
+main fn round(jobs: i64) -> i64 {
     const done = Atomic(0)
     var running: Array<Task<i64>> = []
     for (_ in 0..jobs) {

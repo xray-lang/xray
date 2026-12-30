@@ -1,0 +1,5 @@
+pinned fn step(n: i64) -> i64 { return n + 1 }
+pinned fn run(n: i64) -> i64 { return step(step(n)) }
+
+const t = go(pinned) run(40)
+print(await t)

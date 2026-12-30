@@ -1,0 +1,6 @@
+@entry(main)
+
+main fn show() { print("shown") }
+
+const t = go show()
+await t

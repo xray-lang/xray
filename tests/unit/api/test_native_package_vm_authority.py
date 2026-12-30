@@ -10,11 +10,11 @@ import tempfile
 from test_native_package_source_contract import CALL, FUNCTION, NATIVE_C, declaration, write_package
 
 
-MAIN_TASK = declaration('main ', FUNCTION + ' blocks') + '''fn invoke(value: i64) -> i64 {
+MAIN_TASK = '@entry(main)\n\n' + declaration('main ', FUNCTION + ' blocks') + '''main fn invoke(value: i64) -> i64 {
     assert(Task.isMain())
     unsafe { return fixture_double(value) }
 }
-fn run() {
+main fn run() {
     const task = go(main) invoke(-21)
     print(await task)
 }

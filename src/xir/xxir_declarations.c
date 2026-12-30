@@ -383,7 +383,14 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
             (!!d->functions[i].nominal_owner != (d->functions[i].method_kind != XR_XIR_NON_MEMBER)) ||
             (d->functions[i].promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_GENERATOR |
                 XR_XIR_FUNCTION_REST | XR_XIR_FUNCTION_OVERRIDE | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND |
-                XR_XIR_FUNCTION_UNSAFE | XR_XIR_FUNCTION_PACKAGE_C_FLAGS)) ||
+                XR_XIR_FUNCTION_UNSAFE | XR_XIR_FUNCTION_THREAD_FLAGS | XR_XIR_FUNCTION_PACKAGE_C_FLAGS)) ||
+            (d->functions[i].promises & XR_XIR_FUNCTION_THREAD_FLAGS) == XR_XIR_FUNCTION_THREAD_FLAGS ||
+            ((d->functions[i].promises & XR_XIR_FUNCTION_THREAD_FLAGS) &&
+             (d->functions[i].native_callable ||
+              (d->functions[i].method_kind != XR_XIR_NON_MEMBER &&
+               d->functions[i].method_kind != XR_XIR_MEMBER_HELPER &&
+               d->functions[i].method_kind != XR_XIR_READ_METHOD &&
+               d->functions[i].method_kind != XR_XIR_STATIC_METHOD))) ||
             ((d->functions[i].promises & XR_XIR_FUNCTION_UNSAFE) &&
              (d->functions[i].capture_owner || d->functions[i].native_callable ||
               d->functions[i].test_role ||
@@ -391,10 +398,9 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
                d->functions[i].method_kind != XR_XIR_READ_METHOD &&
                d->functions[i].method_kind != XR_XIR_STATIC_METHOD))) ||
             ((d->functions[i].promises & XR_XIR_FUNCTION_PACKAGE_C_FLAGS) &&
-             ((d->functions[i].promises & ~(XR_XIR_FUNCTION_PACKAGE_C_FLAGS | XR_XIR_FUNCTION_UNSAFE)) ||
+             ((d->functions[i].promises & ~(XR_XIR_FUNCTION_PACKAGE_C_FLAGS | XR_XIR_FUNCTION_THREAD_FLAGS |
+                  XR_XIR_FUNCTION_UNSAFE)) ||
               !(d->functions[i].promises & XR_XIR_FUNCTION_PACKAGE_C) ||
-              ((d->functions[i].promises & XR_XIR_FUNCTION_PACKAGE_C_MAIN) &&
-               (d->functions[i].promises & XR_XIR_FUNCTION_PACKAGE_C_PINNED)) ||
               kind != XR_XIR_PROGRAM || d->functions[i].module != d->root_module ||
               d->functions[i].native_callable || d->functions[i].method_kind ||
               d->functions[i].nominal_owner || d->functions[i].test_role ||

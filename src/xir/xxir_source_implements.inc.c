@@ -80,6 +80,14 @@ static bool source_implementation_applications(SourceContext *ctx) {
         ok=source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"implementation inventory was not filled");
     return ok && ctx->diagnostic.status==XR_XIR_OK;
 }
+/* A caller that reaches a method through what it stands for sees only that
+ * declaration, so the method cannot ask for more. */
+static bool source_thread_mismatch(SourceContext *ctx, uint32_t function, const char *declared) {
+    char message[sizeof(ctx->diagnostic.message)];
+    snprintf(message, sizeof(message), "E0374: this method is a '%s fn', and %s can be called from other threads",
+        ctx->identities[function].promises & XR_XIR_FUNCTION_MAIN ? "main" : "pinned", declared);
+    return source_fail(ctx, ctx->bodies[function].node, XR_XIR_BAD_TYPE, message);
+}
 static bool source_implementation_promises(SourceContext *ctx, uint32_t function, XrXirType signature) {
     const XrXirTypeNode *found = xr_xir_callable_signature(&ctx->types,signature);
     XrXirTypeNode requirement = *found;
@@ -89,6 +97,9 @@ static bool source_implementation_promises(SourceContext *ctx, uint32_t function
         return source_fail(ctx, ctx->bodies[function].node, escape_status, reason);
     if (requirement.flags & XR_XIR_CALLABLE_NO_SUSPEND)
         ctx->identities[function].promises |= XR_XIR_FUNCTION_NO_SUSPEND;
+    if (xr_xir_callable_root_level(xir_thread_root_flags(ctx->identities[function].promises)) >
+            xr_xir_callable_root_level(requirement.flags))
+        return source_thread_mismatch(ctx, function, "the interface method it implements");
     if (ctx->functions[function].parameter_count != requirement.parameter_count + 1) return true;
     for (uint32_t p = 0; p < requirement.parameter_count; ++p) {
         const XrXirTypeNode *expected = xr_xir_callable_signature(&ctx->types,requirement.parameters[p].type);
@@ -318,6 +329,9 @@ static bool source_implementations_bind(SourceContext *ctx) {
         if ((identity->promises ^ ctx->identities[base->index].promises) & XR_XIR_FUNCTION_UNSAFE)
             return source_unsafe_fail(ctx, ctx->bodies[f].node, f,
                 "override '%.*s' must be unsafe exactly when the method it overrides is");
+        if (xr_xir_callable_root_level(xir_thread_root_flags(identity->promises)) >
+                xr_xir_callable_root_level(xir_thread_root_flags(ctx->identities[base->index].promises)))
+            return source_thread_mismatch(ctx, f, "the method it overrides");
         if (source_method_promises_no_suspend(ctx, f)) identity->promises |= XR_XIR_FUNCTION_NO_SUSPEND;
     }
     XirClassDeclarationSite misfit=XIR_CLASS_DECLARATION_SITE_NONE;

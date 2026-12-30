@@ -1,0 +1,6 @@
+var total = 0
+
+export main fn bump() -> i64 {
+    total++
+    return total
+}
