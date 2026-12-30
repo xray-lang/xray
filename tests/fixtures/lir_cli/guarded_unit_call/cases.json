@@ -285,7 +285,7 @@
     "stdout": "101\n102\n103\n",
     "stderr": "",
     "c_count": {
-      "xrt_time_sleep(&pending, ": 3,
+      "xrt_time_sleep(&xrl_native_pending, ": 3,
       "xrt_managed_frame_park_captures(": 5
     }
   },

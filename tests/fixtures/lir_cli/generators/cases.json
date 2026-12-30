@@ -43,55 +43,55 @@
     "exit": 0,
     "stdout": "雪\nstarted 2\n3\n",
     "stderr": "",
-    "c_count": {"xrt_native_iterator_advance(&pending": 1, "xrt_native_iterator_advance(NULL": 1}
+    "c_count": {"xrt_native_iterator_advance(&xrl_native_pending": 1, "xrt_native_iterator_advance(NULL": 1}
   },
   "wait_chain": {
     "exit": 0,
     "stdout": "42\nvalue-42\ntrue\n",
     "stderr": "",
-    "c_count": {"xrt_native_iterator_advance(&pending": 5}
+    "c_count": {"xrt_native_iterator_advance(&xrl_native_pending": 5}
   },
   "wait_cycle": {
     "exit": 0,
     "stdout": "true 1 independent\n",
     "stderr": "",
-    "c_count": {"xrt_native_iterator_advance(&pending": 1, "xrt_native_iterator_advance(NULL": 4}
+    "c_count": {"xrt_native_iterator_advance(&xrl_native_pending": 1, "xrt_native_iterator_advance(NULL": 4}
   },
   "wait_known_receiver": {
     "exit": 0,
     "stdout": "B\n1\n",
     "stderr": "",
-    "c_count": {"xrt_native_iterator_advance(&pending": 1}
+    "c_count": {"xrt_native_iterator_advance(&xrl_native_pending": 1}
   },
   "wait_unselected": {
     "exit": 0,
     "stdout": "1\n",
     "stderr": "",
-    "c_count": {"xrt_native_iterator_advance(&pending": 0, "xrt_native_iterator_advance(NULL": 1}
+    "c_count": {"xrt_native_iterator_advance(&xrl_native_pending": 0, "xrt_native_iterator_advance(NULL": 1}
   },
   "wait_opaque_parameter": {
     "exit": 0,
     "stdout": "A B\n",
     "stderr": "",
-    "c_count": {"xrt_native_iterator_advance(&pending": 2, "xrt_native_iterator_advance(NULL": 0}
+    "c_count": {"xrt_native_iterator_advance(&xrl_native_pending": 2, "xrt_native_iterator_advance(NULL": 0}
   },
   "wait_cleanup_shared_type": {
     "exit": 0,
     "stdout": "3\nclosed\n5\n",
     "stderr": "",
-    "c_count": {"xrt_native_iterator_advance(&pending": 3, "xrt_native_iterator_advance(NULL": 0}
+    "c_count": {"xrt_native_iterator_advance(&xrl_native_pending": 3, "xrt_native_iterator_advance(NULL": 0}
   },
   "wait_generic_producer": {
     "exit": 0,
     "stdout": "true\n",
     "stderr": "",
-    "c_count": {"xrt_native_iterator_advance(&pending": 2, "xrt_native_iterator_advance(NULL": 0}
+    "c_count": {"xrt_native_iterator_advance(&xrl_native_pending": 2, "xrt_native_iterator_advance(NULL": 0}
   },
   "wait_error_type": {
     "exit": 0,
     "stdout": "1\ncaught\n9\n",
     "stderr": "",
-    "c_count": {"xrt_native_iterator_advance(&pending": 1, "xrt_native_iterator_advance(NULL": 2}
+    "c_count": {"xrt_native_iterator_advance(&xrl_native_pending": 1, "xrt_native_iterator_advance(NULL": 2}
   },
   "string_param_literal": {"exit": 0, "stdout": "abc\n1\n", "stderr": ""},
   "string_param": {"exit": 0, "stdout": "abc42\n1\nreplaced\nabc42\n2\nfalse\n", "stderr": ""},
