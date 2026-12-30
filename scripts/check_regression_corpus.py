@@ -194,7 +194,7 @@ def _results(core: dict, rows: list[dict], root: Path) -> tuple[dict, dict[Path,
     if (not expected or len(programs) != len(expected) or len(selected) != len(expected)
             or {p["id"] for p in selected} != set(expected)):
         raise ValueError("regression observations differ from the input inventory")
-    outcomes = {}
+    outcomes, unusable = {}, []
     for row in selected:
         source = expected[row["id"]]
         if any(row[field] != source[field] for field in ("group", "path", "sha256", "args", "stdin_sha256")):
@@ -203,8 +203,12 @@ def _results(core: dict, rows: list[dict], root: Path) -> tuple[dict, dict[Path,
         observed = row["test"]
         if (observed["status"] not in {"pass", "failure"} or not isinstance(observed.get("file"), dict)
                 or Path(observed["file"]["path"]).resolve() != path):
-            raise ValueError(f"{row['id']}: invalid test observation ({observed['status']})")
+            cause = observed.get("sanitizer") or observed.get("first_diagnostic") or "no diagnostic"
+            unusable.append(f"{row['id']}: invalid test observation ({observed['status']}): {cause}")
+            continue
         outcomes[path] = observed["status"]
+    if unusable:
+        raise ValueError("\n  ".join([f"{len(unusable)} of {len(selected)} files have no usable result", *unusable]))
     return regression_report(selected), outcomes
 
 

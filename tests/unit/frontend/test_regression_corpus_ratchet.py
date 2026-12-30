@@ -280,6 +280,20 @@ class RegressionCorpusRatchet(unittest.TestCase):
             self.assertEqual(gate.collect(report),
                              ({"case.xr::stable"}, {"broken.xr::<file>": "source error"}, set(), 3))
 
+    def test_every_file_without_a_result_is_named_with_its_cause(self):
+        core, rows = self.observations([self.entry(name, [{"name": "stable", "status": "passed"}])
+                                        for name in ("first.xr", "second.xr", "third.xr")])
+        rows[0]["test"].update(status="sanitizer", sanitizer="SUMMARY: MemorySanitizer: use of a value in read_line")
+        rows[2]["test"].update(status="timeout", first_diagnostic="")
+        output = StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(1, gate.check_results(core, rows, root=self.root, baseline=self.baseline))
+        text = output.getvalue()
+        self.assertIn("2 of 3 files have no usable result", text)
+        self.assertRegex(text, r"first\.xr: invalid test observation \(sanitizer\): .*in read_line")
+        self.assertRegex(text, r"third\.xr: invalid test observation \(timeout\): no diagnostic")
+        self.assertNotIn("second.xr", text)
+
     def test_incomplete_or_stale_observations_never_update_baseline(self):
         core, rows = self.observations([self.entry("case.xr", [{"name": "stable", "status": "passed"}]),
                                        self.entry("none.xr", [])])
