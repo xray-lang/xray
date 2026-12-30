@@ -80,8 +80,6 @@ modules/import_const	stale-source	E0335: imported modules allow only declaration
 modules/import_coro_fn	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 modules/import_enum_result	stale-source	E0357: this type takes another number of type arguments
 modules/import_enum_static_domain	stale-source	only a declared function can be used as a function value
-modules/import_function_value	stale-source	E0358: a module constant another module imports must be Sendable: `fn(i64) -> i64` is a function value, which is not Sendable
-modules/import_param_contract	stale-source	E0358: a module constant another module imports must be Sendable: `fn(ref i64) -> i64` is a function value, which is not Sendable
 modules/import_reexport_enum_error	stale-source	E0503: only a type that the other module exports can be exported again, and `failReexportError` is not one
 modules/import_value_struct_mutable_receiver	stale-source	expected '{' to start static constructor body
 modules/reexport_enum_error_facade	stale-source	E0503: only a type that the other module exports can be exported again, and `failReexportError` is not one
