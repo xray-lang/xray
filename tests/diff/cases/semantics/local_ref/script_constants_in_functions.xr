@@ -1,0 +1,37 @@
+// A function borrows a constant of the script. The constant has no storage of
+// its own there, so the borrowed name keeps the value.
+enum Color { Red, Green }
+const word = "abc"
+const joined = word + "de"
+const count = 5
+const ratio = 0.5
+const color = Color.Green
+const at_compile_time = comptime "wxyz"
+
+fn size(part: Slice<u8>) -> i64 { return len(part) }
+fn by_argument() -> i64 { return size(word.bytes()) + size(joined.bytes()) }
+fn by_name() -> u8 {
+    const view = word.bytes()
+    return view[1]
+}
+fn by_default(n: i64 = size(at_compile_time.bytes())) -> i64 { return n }
+fn by_ref() -> string {
+    const text = ref joined
+    const number = ref count
+    const part = ref ratio
+    const shade = ref color
+    return "${text} ${number + 1} ${part} ${shade == Color.Green}"
+}
+class Reader {
+    first() -> u8 {
+        const view: Slice<u8> = joined.bytes()
+        return view[0]
+    }
+}
+const closed = () => {
+    const text = ref word
+    return len(text) + size(joined.bytes())
+}
+print(by_argument(), by_name(), by_default())
+print(by_ref())
+print(Reader().first(), closed())

@@ -97,7 +97,7 @@ static bool source_path_type(SourceContext *ctx, SourceNode *node, XrXirType *ty
     SourceNode *object = source_path_object(ctx, node);
     SourceExpectedType read = {0};
     if (!source_path_nodes(ctx,node,object,steps,&count,&root) || (object && !source_known_type(ctx,object,&read))) return false;
-    if (!object && (!root || (root->kind != SOURCE_LOCAL && root->kind != SOURCE_SLOT))) return true;
+    if (!object && !source_name_holds_value(root)) return true;
     *type = object ? read.type : source_read_type(ctx, node, root);
     while (count) {
         if (!source_path_step_type(ctx,steps[--count],type)) return false;

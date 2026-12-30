@@ -31,7 +31,7 @@ static bool source_borrowed_settled(SourceContext *ctx, SourceNode *from, Source
     SourceExpectedType receiver = {0};
     if (!source_path_nodes(ctx, from, object, steps, &count, &start) ||
         (object && !source_known_type(ctx, object, &receiver))) return false;
-    if (!object && (!start || (start->kind != SOURCE_LOCAL && start->kind != SOURCE_SLOT)))
+    if (!object && !source_name_holds_value(start))
         return source_fail(ctx, from, XR_XIR_BAD_TYPE,
             "E0356: `ref` needs a variable, or a field or element of one; store the value in a variable first");
     if (!object && start->kind == SOURCE_LOCAL && (!start->borrowed || start->owned)) {

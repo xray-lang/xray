@@ -135,9 +135,14 @@ typedef struct SourceName {
 static bool source_local_name(const SourceName *name) {
     return name && (name->kind == SOURCE_LOCAL || name->kind == SOURCE_UNIT_LOCAL);
 }
+/* A name that a read turns into a value: a variable, or a constant whose value
+ * stands in the code. Only a variable has storage of its own. */
+static bool source_name_holds_value(const SourceName *name) {
+    return name && (name->kind == SOURCE_LOCAL || name->kind == SOURCE_SLOT || name->kind == SOURCE_CONSTANT);
+}
 static bool source_name_ready(const SourceName *name) {
     return name && (name->kind == SOURCE_UNIT_LOCAL || name->kind == SOURCE_UNIT_SLOT ||
-        ((name->kind == SOURCE_LOCAL || name->kind == SOURCE_SLOT || name->kind == SOURCE_CONSTANT) && name->type != XR_XIR_UNIT) ||
+        (source_name_holds_value(name) && name->type != XR_XIR_UNIT) ||
         (name->kind == SOURCE_LOCAL && name->mutable && name->type == XR_XIR_UNIT));
 }
 typedef struct SourceErrorContext SourceErrorContext;

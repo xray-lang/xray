@@ -34,7 +34,7 @@ static bool source_ref_path(SourceContext *ctx, SourceNode *node, SourceRefPath 
     if (!source_path_nodes(ctx,node,NULL,steps,&count,&path->root)) return false;
     XR_CHECK(count <= 128,"source place depth stays within its selector table");
     XrXirType type = XR_XIR_UNIT;
-    if (path->root && (path->root->kind == SOURCE_LOCAL || path->root->kind == SOURCE_SLOT))
+    if (source_name_holds_value(path->root))
         type = source_read_type(ctx,node,path->root);
     if (xr_xir_type_is_cell(&ctx->types,type)) type = xr_xir_cell_element(&ctx->types,type);
     path->count = 0;

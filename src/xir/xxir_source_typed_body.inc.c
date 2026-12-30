@@ -140,7 +140,8 @@ static bool source_hir_binding_register(SourceContext *ctx,SourceName *symbol,Xr
 static bool source_hir_binding_receive(SourceContext *ctx,SourceNode *node,const SourceName *symbol,XrXirTypedBodyBinding *out) {
     if(!symbol)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"typed binding has no declaration");
     if(symbol->typed_binding.owner!=ctx->typed_body)
-        return source_fail(ctx,node?node:symbol->node,XR_XIR_BAD_STRUCTURE,"E0353: this name is not a variable");
+        return symbol->kind==SOURCE_CONSTANT?source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0353: only a `var` can be assigned to"):
+            source_fail(ctx,node?node:symbol->node,XR_XIR_BAD_STRUCTURE,"E0353: this name is not a variable");
     *out=symbol->typed_binding;return true;
 }
 static bool source_hir_binding_use(SourceContext *ctx,SourceNode *node,const SourceName *symbol,
@@ -153,7 +154,7 @@ static bool source_hir_binding_use(SourceContext *ctx,SourceNode *node,const Sou
 }
 static bool source_hir_binding_emitted(SourceContext *,const XrXirTypedBindingAction *,const SourceValue *,uint32_t);
 static bool source_hir_reference(SourceContext *ctx,SourceNode *node,SourceName *symbol,bool projected,const char *failure) {
-    if(!symbol)return source_fail(ctx,node,XR_XIR_BAD_TYPE,failure);
+    if(!symbol||symbol->kind==SOURCE_CONSTANT)return source_fail(ctx,node,XR_XIR_BAD_TYPE,failure);
     /* The fields of an object under construction are lent from storage of their own. */
     if(symbol->construction&&projected)return true;
     XrXirTypedBodyBinding binding={0};if(!source_hir_binding_receive(ctx,node,symbol,&binding))return false;

@@ -33,7 +33,7 @@ static bool source_string_bytes_call(SourceContext *ctx,SourceNode *node,SourceV
         !source_string_value_reference(ctx,call.callee,member,result)) return false;
     SourceNode *syntax=source_member_access_form(ctx, call.callee).object;
     SourceName *binding=syntax && source_is_name(syntax) ? visible_name(ctx,source_variable_form(ctx, syntax).name) : NULL;
-    bool named=binding && (binding->kind==SOURCE_LOCAL || binding->kind==SOURCE_SLOT) &&
+    bool named=source_name_holds_value(binding) &&
         binding->type==XR_XIR_STRING;
     if (!named && ctx->byte_length_operand!=node) {
         const char *message=syntax && (source_is_name(syntax) || source_is_member(ctx, syntax)) ?
