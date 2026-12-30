@@ -46,6 +46,7 @@ struct XrtProducer {
 
 /* The place of the provides in force, or NULL when the task never had any. */
 static XrtTaskProvide **producer_provides(XrtScheduler *s) {
+    if (lane_here) return &lane_here->provides;
     XrtTask *task = xrt_task_current(s);
     if (!task || task->root_continuation) return &s->root_provides;
     XrtTaskCold *cold = task_cold_existing(task);
@@ -58,7 +59,7 @@ static void producer_enter(XrtProducer *p) {
     XrtTaskProvide **place = NULL;
     XrtManagedStatus status = binding_provides(p->scheduler, &place);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, 0);
-    XrtTaskBinding **head = binding_head(p->scheduler, xrt_task_current(p->scheduler));
+    XrtTaskBinding **head = binding_head(p->scheduler);
     p->outermost->outer = *place;
     p->outermost->restored = *head;
     *place = p->innermost;
@@ -74,7 +75,7 @@ static void producer_leave(XrtProducer *p) {
         outermost = outermost->outer;
         XR_CHECK(outermost, "the provides of a generator end above those of its consumer");
     }
-    XrtTaskBinding **head = binding_head(p->scheduler, xrt_task_current(p->scheduler));
+    XrtTaskBinding **head = binding_head(p->scheduler);
     p->innermost = *innermost;
     p->outermost = outermost;
     p->bindings = *head;

@@ -31,12 +31,28 @@ struct XrtTaskBinding {
     XrtBillingOwner *billing;
 };
 /* A provide in force: its end restores the map that was there before. Only
- * the task that provided reaches it. */
+ * the task or the lane that provided reaches it. */
 struct XrtTaskProvide {
     XrtTaskProvide *outer;
     XrtTaskBinding *restored;
 };
-static XrtTaskBinding **binding_head(XrtScheduler *scheduler, XrtTask *task) {
+/* The lanes of a batch run their callbacks at the same time for one task. Each
+ * starts from the bindings of that task and has its own from there. */
+typedef struct XrtLaneState {
+    struct XrtBatch *batch;
+    XrtTask *task; /* The one that waits for the batch, NULL for the root. */
+    XrtTaskBinding *bindings;
+    XrtTaskProvide *provides;
+} XrtLaneState;
+/* The lane that this thread runs. */
+static XR_THREAD_LOCAL XrtLaneState *lane_here;
+/* The task that the running code belongs to, NULL for the root. */
+static XrtTask *task_here(const XrtScheduler *scheduler) {
+    return lane_here ? lane_here->task : xrt_task_current(scheduler);
+}
+static XrtTaskBinding **binding_head(XrtScheduler *scheduler) {
+    if (lane_here) return &lane_here->bindings;
+    XrtTask *task=xrt_task_current(scheduler);
     return task ? &task->bindings : &scheduler->root_bindings;
 }
 static uint64_t binding_digits(const XrtManagedHeader *key) {
@@ -135,14 +151,14 @@ XR_FUNC void xrt_task_context_release(int64_t context) {
 XR_FUNC XrtManagedStatus xrt_task_context_owners(int64_t context,XrtManagedOwnerVisitor visit,void *visitor_context) {
     return binding_visit(binding_snapshot(context),visit,visitor_context);
 }
-/* The current task's map, borrowed: a Context retains it when made. */
+/* The map in force, borrowed: a Context retains it when made. */
 XR_FUNC int64_t xrt_sched_context_capture(XrtScheduler *scheduler) {
-    XrtTaskBinding *map=scheduler?*binding_head(scheduler,xrt_task_current(scheduler)):NULL;
+    XrtTaskBinding *map=scheduler?*binding_head(scheduler):NULL;
     return (int64_t)(uintptr_t)map;
 }
 XR_FUNC XrtManagedHeader *xrt_sched_binding_lookup(XrtScheduler *scheduler,XrtManagedHeader *key) {
     uint64_t digits=binding_digits(key);
-    for (const XrtTaskBinding *map=scheduler?*binding_head(scheduler,xrt_task_current(scheduler)):NULL;map;
+    for (const XrtTaskBinding *map=scheduler?*binding_head(scheduler):NULL;map;
          map=map->branches[binding_digit(&digits)])
         if (map->key==key) return map->box;
     return key;
@@ -150,6 +166,10 @@ XR_FUNC XrtManagedHeader *xrt_sched_binding_lookup(XrtScheduler *scheduler,XrtMa
 /* The provides that the running code may end. The root continuation ends
  * what the root provided before its first wait, so both use the root's. */
 static XrtManagedStatus binding_provides(XrtScheduler *scheduler,XrtTaskProvide ***out) {
+    if (lane_here) {
+        *out=&lane_here->provides;
+        return XRT_MANAGED_OK;
+    }
     XrtTask *task=xrt_task_current(scheduler);
     XrtTaskCold *cold=NULL;
     if (!task || task->root_continuation) {
@@ -171,7 +191,7 @@ static XrtManagedStatus binding_enter(XrtScheduler *scheduler,XrtTaskBinding *ma
         binding_release(map);
         return status;
     }
-    XrtTaskBinding **head=binding_head(scheduler,xrt_task_current(scheduler));
+    XrtTaskBinding **head=binding_head(scheduler);
     XrtTaskProvide *provide=storage;
     *provide=(XrtTaskProvide){*innermost,*head};
     *innermost=provide;
@@ -183,7 +203,7 @@ XR_FUNC XrtManagedStatus xrt_sched_binding_push(XrtScheduler *scheduler,XrtManag
     XrtManagedStatus status=prepare(scheduler);
     if (status!=XRT_MANAGED_OK) return status;
     XrtTaskBinding *map=NULL;
-    status=binding_with(scheduler,*binding_head(scheduler,xrt_task_current(scheduler)),key,box,&map);
+    status=binding_with(scheduler,*binding_head(scheduler),key,box,&map);
     if (status!=XRT_MANAGED_OK) return status;
     XrtManagedPublication publication = {.billing=scheduler->billing};
     (void)xrt_managed_publication_add(&publication,key);
@@ -212,7 +232,7 @@ XR_FUNC XrtManagedStatus xrt_sched_binding_spread(XrtScheduler *scheduler,int64_
     XrtTaskBinding *added=binding_snapshot(context);
     XrtManagedStatus status=prepare(scheduler);
     if (status!=XRT_MANAGED_OK) return status;
-    XrtTaskBinding *current=*binding_head(scheduler,xrt_task_current(scheduler));
+    XrtTaskBinding *current=*binding_head(scheduler);
     /* A task that has bound nothing else, or nothing since the capture,
      * shares the whole map. */
     bool whole=!current || current==added;
@@ -230,7 +250,7 @@ XR_FUNC XrtManagedStatus xrt_sched_binding_pop(XrtScheduler *scheduler) {
     XrtManagedStatus status=binding_provides(scheduler,&innermost);
     XRT_PROVEN(status==XRT_MANAGED_OK && *innermost, "a provide ends in the task that began it");
     XrtTaskProvide *provide=*innermost;
-    XrtTaskBinding **head=binding_head(scheduler,xrt_task_current(scheduler)),*map=*head;
+    XrtTaskBinding **head=binding_head(scheduler),*map=*head;
     *innermost=provide->outer;
     *head=provide->restored;
     xrt_managed_metadata_free(scheduler->billing,provide,sizeof(*provide));

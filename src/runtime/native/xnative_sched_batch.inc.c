@@ -20,17 +20,16 @@ typedef struct XrtBatch {
     /* The task that waits for the batch, NULL for the root, and the host that
      * may withdraw the execution. Neither is heeded while cleanup code of the
      * caller masks its cancellation. */
-    const XrtTask *task;
+    XrtTask *task;
     const XrtHostExecutionControl *host;
     bool heeds;
+    /* What the caller has bound, which stays in force while it waits. */
+    XrtTaskBinding *bindings;
     /* Set by the first lane that leaves work behind for a cancellation. */
     _Atomic(bool) cancelled;
     /* Where the caller sleeps, or NULL while it does not. */
     xr_cond_t *caller;
 } XrtBatch;
-
-/* The batch whose lane this thread runs. */
-static XR_THREAD_LOCAL XrtBatch *batch_here;
 
 typedef struct XrtBatchWork {
     XrtBatch *batch;
@@ -135,12 +134,14 @@ static void batch_run(XrtSchedCore *m, XrtBatchWork work) {
     exec->unwinding = NULL;
     XrtManagedRoot *frames = NULL;
     XrtManagedRoot **previous = xrt_value_frame_root_bind(&frames);
-    XRT_PROVEN(!batch_here, "a batch callback does not suspend, so it starts no batch");
-    batch_here = work.batch;
+    XRT_PROVEN(!lane_here, "a batch callback does not suspend, so it starts no batch");
+    XrtLaneState lane = {.batch=work.batch, .task=work.batch->task, .bindings=work.batch->bindings};
+    lane_here = &lane;
     XrtExecutionFailure failure = {0};
     const bool completed = xrt_execution_task_guard(batch_run_lane, &work, &failure);
-    batch_here = NULL;
+    lane_here = NULL;
     XR_CHECK(completed, "a batch lane returns");
+    XR_CHECK(!lane.provides && lane.bindings == work.batch->bindings, "a callback ends what it provides");
     XR_CHECK(!frames || xrt_managed_root_destroy(&frames) == XRT_MANAGED_OK, "a batch lane retires its own frames");
     (void)xrt_value_frame_root_bind(previous);
     xrt_replaced_errors_drop(exec, NULL);
@@ -173,8 +174,8 @@ XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *s, XrtBatchRequest *reque
         request->done <= request->count && request->size, "a batch runs on its own execution, with a lane body and blocks of items");
     XRT_PROVEN(!xrt_held_lock, "a callback of an OS lock does not suspend, so it starts no batch");
     if (request->done == request->count) return XRT_MANAGED_OK;
-    const XrtTask *t = xrt_task_current(s);
-    XrtBatch batch = {.request=request, .task=t, .host=xrt_execution_host_control(),
+    XrtTask *t = xrt_task_current(s);
+    XrtBatch batch = {.request=request, .task=t, .host=xrt_execution_host_control(), .bindings=*binding_head(s),
         .heeds=!xrt_sched_cancel_masked(s) && !(t && t->cancel_delivered),
         .blocks=batch_block_of(request, request->count - 1) + 1, .stopped=request->count};
     const uint64_t first = batch_block_of(request, request->done);
@@ -247,7 +248,7 @@ XR_FUNC int64_t xrt_sched_lanes(XrtScheduler *s, int64_t requested) {
 
 XRAY_API bool xrt_parallel_cancelled(uint32_t source_id) {
     (void)source_id;
-    return batch_here && batch_cancelled(batch_here);
+    return lane_here && batch_cancelled(lane_here->batch);
 }
 
 XRAY_API int64_t xrt_native_parallel_lanes(int64_t requested) {
