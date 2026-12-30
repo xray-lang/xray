@@ -94,7 +94,9 @@ xray 的公开注解来自唯一 attribute registry；可用 `xray language attr
 | `@before_all` / `@after_all` | 单文件 suite 前后各执行一次 |
 | `@before_each` / `@after_each` | 每个未跳过测试前后执行 |
 
-`N` 是 `0..2147483647` 的整数字面量；0 不覆盖文件级 deadline。空括号、未知参数、重复或冲突角色均非法。`@test(skip)` 只禁止测试入口自动执行，函数体仍进行完整类型检查，语言中合法的普通调用不受影响。测试角色不构成普通函数的额外调用权限。
+`N` 是 `0..2147483647` 的整数字面量；0 不覆盖文件级 deadline。空括号、未知参数、重复或冲突角色均非法。`@test(skip)` 只禁止测试入口自动执行，函数体仍进行完整类型检查，语言中合法的普通调用不受影响。测试角色不构成普通函数的额外调用权限。测试和 hook 可以写成 `main fn` 或 `pinned fn`，运行器在相应的线程上运行它们（§5.2.11）。
+
+`@entry(main)` 不是声明上的注解。它单独占一行，写在入口文件的首个导入或声明之前，让顶层语句在主线程上运行（§5.2.11）。
 
 `@test(panics: "E0430")` 在子进程中运行该项。只有子进程退出码为 1 且 stderr 包含指定诊断码时才通过。正常返回、其它退出码或诊断码不符均记为失败。无法启动子进程的平台在静态检查阶段拒绝此注解。
 
@@ -233,7 +235,9 @@ Public Xray attributes come from one registry, exposed by `xray language attribu
 | `@before_all` / `@after_all` | run once before/after the file's suite |
 | `@before_each` / `@after_each` | run before/after every non-skipped test |
 
-`N` is an integer literal in `0..2147483647`; zero leaves the file deadline unchanged. Empty parentheses, unknown parameters, and repeated or conflicting roles are invalid. `@test(skip)` prevents automatic test-entry execution, but its body is still fully type checked and otherwise valid ordinary calls remain legal. Test roles grant no additional ordinary function-call permission.
+`N` is an integer literal in `0..2147483647`; zero leaves the file deadline unchanged. Empty parentheses, unknown parameters, and repeated or conflicting roles are invalid. `@test(skip)` prevents automatic test-entry execution, but its body is still fully type checked and otherwise valid ordinary calls remain legal. Test roles grant no additional ordinary function-call permission. A test or hook may be a `main fn` or a `pinned fn`, and the runner runs it on such a thread (§5.2.11).
+
+`@entry(main)` is not an attribute of a declaration. It stands on a line of its own before the first import or declaration of the entry file and makes the top-level statements run on the main thread (§5.2.11).
 
 `@test(panics: "E0430")` runs the item in a child process. The item passes only if the child exits with code 1 and stderr contains the specified diagnostic code. A normal return, a different exit code or a mismatched diagnostic fails the item. Static checking rejects the attribute on platforms without child processes.
 

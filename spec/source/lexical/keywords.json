@@ -418,9 +418,13 @@
       "cn": "位置的显式复制表达式（§2.14）",
       "en": "Explicit copy expression on a place (§2.14)"
     },
+    "main": {
+      "cn": "函数声明与函数类型上表示只在主线程上运行的前缀（§5.2.11）、`go(main)` 选项（§10.2），以及入口文件的 `@entry(main)`",
+      "en": "Prefix of a function declaration or type that runs only on the main thread (§5.2.11), the `go(main)` option (§10.2), and `@entry(main)` in the entry file"
+    },
     "nosuspend": {
-      "cn": "函数类型的无挂起承诺前缀",
-      "en": "Non-suspending function type prefix"
+      "cn": "函数声明与函数类型的无挂起承诺前缀",
+      "en": "Prefix of a function declaration or type that promises not to suspend"
     },
     "open": {
       "cn": "在 `export open class` 中允许跨文件继承（§5.3），其他位置是普通名字",
@@ -431,8 +435,8 @@
       "en": "Explicit override marker on an instance method"
     },
     "pinned": {
-      "cn": "extern 函数与函数类型的钉住线程前缀，以及 `go(pinned)` 选项（§10.2）",
-      "en": "pinned-thread prefix on extern functions and function types, and the `go(pinned)` option (§10.2)"
+      "cn": "函数声明与函数类型上表示线程不能改变的前缀（§5.2.11），以及 `go(pinned)` 选项（§10.2）",
+      "en": "Prefix of a function declaration or type that needs the thread to stay the same (§5.2.11), and the `go(pinned)` option (§10.2)"
     },
     "provide": {
       "cn": "语句开头为 `ContextKey` 提供值的 `provide (k: v) { ... }`（§10.13）",

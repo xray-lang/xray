@@ -76,6 +76,12 @@ order: 019
 | `E0336` | `XR_ERR_ANALYZE_REDUNDANT_TRY` | `try?`、`try!` 或 `try` 语句没有业务错误来源（直接 throw、可抛调用、await、scope） |
 | `E0337` | `XR_ERR_ANALYZE_CATCH_PANIC` | panic 不可捕获。请删除 `catch panic`，可恢复的失败应声明为业务错误 |
 
+#### 线程要求诊断
+
+| 代码 | C 名称 | 触发条件 |
+|--|--|--|
+| `E0338` | `XR_ERR_ANALYZE_THREAD` | 可能在其他线程上运行的代码调用 `main fn` 或 `pinned fn`、启动 `go(main)`、使用库模块的 `var`，或把这样的函数存进不带线程要求的函数类型；库文件写了 `@entry(main)`（见 §5.2.11）|
+
 #### Analyzer
 
 | 代码 | C 名称 | 含义 |
@@ -293,6 +299,12 @@ The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freesta
 | `E0335` | `XR_ERR_ANALYZE_IMPORTED_TOP_LEVEL` | Imported module contains a standalone expression or control-flow statement; move it to the entry file and retain only declarations and state initialization |
 | `E0336` | `XR_ERR_ANALYZE_REDUNDANT_TRY` | A `try?`, `try!` or `try` statement has no business-error source (direct throw, throwing call, await or scope) |
 | `E0337` | `XR_ERR_ANALYZE_CATCH_PANIC` | A panic cannot be caught. Remove `catch panic` and declare recoverable failures as business errors |
+
+#### Thread Diagnostics
+
+| Code | C name | Reported when |
+|--|--|--|
+| `E0338` | `XR_ERR_ANALYZE_THREAD` | Code that can run on other threads calls a `main fn` or a `pinned fn`, starts `go(main)`, uses a `var` of a library module, or keeps such a function in a function type that asks for no thread; a library file has `@entry(main)` (see §5.2.11) |
 
 #### Analyzer
 

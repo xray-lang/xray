@@ -169,8 +169,11 @@ work()
 
 <!-- xr-source:grammar 006-5-declarations-grammar-02 -->
 ```ebnf
-FnDecl ::= AttrList? Visibility? 'unsafe'? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+FnDecl ::= AttrList? Visibility? 'unsafe'? 'nosuspend'? ThreadModifier? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
            // The unsafe and nosuspend modifiers are allowed on module-level declarations.
+ThreadModifier ::= 'main' | 'pinned'
+EntryMark ::= '@' 'entry' '(' 'main' ')'
+           // On a line of its own, before the first import or declaration of the entry file.
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
@@ -492,6 +495,7 @@ main()
 ```
 <!-- /xr-source -->
 
+- 顶层语句默认不固定线程。需要主线程的程序在入口文件开头写 `@entry(main)`（§5.2.11）。
 - 顶层不允许 `return`（编译错误 `E0306`）。
 
 #### 5.2.9 `extern "C"` C FFI 声明块
@@ -500,7 +504,7 @@ main()
 
 在提供阻塞补位的 hosted 执行中，标注 `blocks` 的外部调用在进入时立即请求补位，受运行时的线程上限和背压约束。省略该修饰时，运行时将调用视为可能阻塞，达到 C6 的阻塞阈值时请求补位。调用返回后在原线程继续执行。调用本身的挂起和取消语义见 §16.4。
 
-外部函数可在 `fn` 前写 `pinned`（如 `pinned safe fn glClear(mask: u32)`），表示它把状态存在调用者所在的线程上：只能从钉住线程的任务、根任务或 `go(main)` 任务调用，在其它任务中调用是编译错误，诊断给出调用链（§10.2）。
+外部函数可在 `fn` 前写 `pinned`（如 `pinned safe fn glClear(mask: u32)`），表示它把状态存在调用者所在的线程上；写 `main` 表示它只能在主线程上运行。调用规则与 `pinned fn`、`main fn` 相同（§5.2.11）。
 
 `extern "C"` 块只声明共享 C ABI 的外部**函数符号**。外部函数没有 Xray 函数体，调用点必须显式写在 `unsafe { }` 内：
 
@@ -672,6 +676,61 @@ main()
 
 标准库中，凡是由调用者保证地址有效的函数都应声明为 `unsafe fn`。能自己检查清楚的函数不标记。
 
+#### `main fn` 与 `pinned fn`：要求线程的函数
+
+有的函数只能在主线程上运行，例如操作窗口的函数；有的把状态存在调用者所在的线程上，因此线程不能中途改变。这种要求写在声明上，编译器只看声明，不从函数体推断。
+
+| 声明 | 可以在哪里调用 |
+|--|--|
+| `fn` | 任何地方 |
+| `pinned fn` | 线程不会改变的地方：`go(pinned)` 任务、`sys.Thread.spawn` 的线程、主线程，以及其他 `pinned fn` 和 `main fn` 的函数体 |
+| `main fn` | 主线程：写了 `@entry(main)` 的入口文件的顶层语句、`go(main)` 任务，以及其他 `main fn` 的函数体 |
+
+<!-- xr-source:example decl-thread-functions -->
+```xray @id=decl-thread-functions @run
+@entry(main)
+
+class Label {
+    text: string = ""
+    main fn show(value: string) {
+        this.text = value
+        print("label: ${value}")
+    }
+}
+
+fn load(n: i64) -> string { return "row ${n}" }
+
+main fn refresh(label: Label) {
+    label.show(await go load(7))        // 等待之后仍在主线程上
+}
+
+const label = Label()
+await go(main) refresh(label)           // 对象没有离开主线程，不要求 Sendable
+print(Task.isMain(), label.text)
+```
+```output
+label: row 7
+true row 7
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example decl-thread-refused -->
+```xray @id=decl-thread-refused @error=E0338
+main fn show() { print("on the main thread") }
+
+fn helper() { show() }                  // error: `helper` 可以在任何线程上运行
+helper()
+```
+<!-- /xr-source -->
+
+- **写法。** `main` 或 `pinned` 紧接在 `fn` 之前，二者只能写一个。`unsafe`、`nosuspend` 和其他修饰符写在它们前面，如 `export nosuspend main fn`。模块级函数、局部函数、class、struct、enum 和接口的方法、`extern "C"` 函数、测试函数和函数类型都可以写；方法带上它们时保留 `fn`，如 `main fn draw() { }`。构造器和字段默认值不能写，它们可以在任何地方运行。
+- **入口。** 程序默认不固定线程，顶层语句可能在等待之后换到另一条线程，`Task.isMain()` 为 `false`。在入口文件的首个导入或声明之前单独写一行 `@entry(main)`，顶层语句就在主线程上运行。这一行只能写一次，只能写在入口文件里，库文件中写它报 `E0338`。它不改变文件里各个函数的要求。
+- **启动主线程任务。** 只有主线程上的代码可以写 `go(main)`。主线程以外的任务需要主线程做事时，用 Channel 把数据交给主线程上的接收者。`go(main)` 的实参留在主线程上，因此可以传入普通的可变对象，不要求 Sendable。`go(main)` 的函数同样不能使用外层的 `var`（§5.2.8）。
+- **函数值。** 要求少的函数可以用在允许要求更多的地方：`fn` 可以当作 `pinned fn` 或 `main fn`，`pinned fn` 可以当作 `main fn`；反过来不行。把 `main fn` 存进普通函数类型的变量、字段或容器，或者传给 `escaping fn` 参数，都报 `E0338`。
+- **借出的回调。** 不逃逸的参数只在本次调用期间运行，类型上没有写线程要求时，它在调用者的线程上运行。因此主线程上的代码可以把 `main fn` 传给 `items.forEach(...)` 这样的普通函数，写在这个位置的匿名函数也可以调用 `main fn`。`sendable fn` 参数可能在其他线程上运行，不适用这一条。
+- **覆写与实现。** 覆写的方法、实现接口的方法不能比原来的声明要求更多，否则报 `E0374`。原来的声明写了 `main fn` 时，实现可以是 `fn`、`pinned fn` 或 `main fn`。
+- **库模块的 `var`。** 它属于主线程：只有主线程上的代码和所在文件的初始化表达式可以使用它，否则报 `E0338`。库需要让各个任务共用的状态，写成 `const` 的 `Atomic`、`Mutex` 等同步类型。
+
 #### 完整可运行示例
 
 当匿名函数字面量直接处于已声明的 `no_suspend` callable 期望上下文时，该上下文为这个新函数建立必须验证的承诺。函数体在定义处按当前泛型约束检查，未知或可能挂起的调用均拒绝；特化不得补足缺失证明。捕获的普通 callable 不会因此获得承诺。该期望上下文也可由 §2.8 的 `nosuspend fn` 类型前缀直接给出；已构造的普通函数值不能按实现体推导强化；脱离受限上下文的匿名函数仍是普通 callable。
@@ -725,12 +784,13 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
-UnsafeMethodDecl ::= Modifier* 'unsafe' 'fn' MethodSignature Block
-NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Block
+UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Block
+NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block
+ThreadMethodDecl ::= Modifier* ThreadModifier 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
@@ -935,7 +995,7 @@ StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeP
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
 ```
 <!-- /xr-source -->
 
@@ -1098,7 +1158,7 @@ xray 接口实现是**显式声明的**（与 Go 的隐式实现不同）：类 
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
-InterfaceMember ::= ('nosuspend' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
+InterfaceMember ::= ('nosuspend'? ThreadModifier? 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 ```
 <!-- /xr-source -->
 
@@ -1702,8 +1762,11 @@ work()
 
 <!-- xr-source:grammar 006-5-declarations-grammar-02 -->
 ```ebnf
-FnDecl ::= AttrList? Visibility? 'unsafe'? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+FnDecl ::= AttrList? Visibility? 'unsafe'? 'nosuspend'? ThreadModifier? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
            // The unsafe and nosuspend modifiers are allowed on module-level declarations.
+ThreadModifier ::= 'main' | 'pinned'
+EntryMark ::= '@' 'entry' '(' 'main' ')'
+           // On a line of its own, before the first import or declaration of the entry file.
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
@@ -2025,6 +2088,7 @@ main()
 ```
 <!-- /xr-source -->
 
+- Top-level statements have no fixed thread by default. A program that needs the main thread starts its entry file with `@entry(main)` (§5.2.11).
 - Top-level `return` is forbidden (compile error `E0306`).
 
 #### 5.2.9 `extern "C"` C FFI Declaration Blocks
@@ -2033,7 +2097,7 @@ main()
 
 In hosted executions that provide blocking compensation, a foreign call marked `blocks` requests compensation on entry, subject to the runtime's thread limits and backpressure. With the modifier omitted, the runtime treats the call as potentially blocking and requests compensation at the C6 blocking threshold. Execution continues on the original thread when the call returns. See §16.4 for suspension and cancellation during the call.
 
-A foreign function may write `pinned` before `fn` (for example `pinned safe fn glClear(mask: u32)`) to say that it keeps state on the calling thread: it may be called only from a task pinned to a thread, the root task, or a `go(main)` task, and calling it from another task is a compile error whose diagnostic gives the call chain (§10.2).
+A foreign function may write `pinned` before `fn` (for example `pinned safe fn glClear(mask: u32)`) to say that it keeps state on the calling thread, or `main` to say that it works only on the main thread. The rules for calling it are those of a `pinned fn` and a `main fn` (§5.2.11).
 
 An `extern "C"` block declares external **function symbols** that share the C ABI. External functions have no Xray body, and calls must appear explicitly inside `unsafe { }`:
 
@@ -2199,6 +2263,61 @@ Rules:
 
 In the standard library, every function whose caller must guarantee a valid address should be declared `unsafe fn`. A function that can check its own precondition is not marked.
 
+#### `main fn` and `pinned fn`: Functions That Ask for a Thread
+
+Some functions work only on the main thread, such as those that change a window. Others keep state on the thread of their caller, which therefore must not change under them. A declaration says so. The compiler reads the declaration only and infers nothing from the body.
+
+| Declaration | Where it can be called |
+|--|--|
+| `fn` | anywhere |
+| `pinned fn` | where the thread stays the same: a `go(pinned)` task, the thread of `sys.Thread.spawn`, the main thread, and the body of another `pinned fn` or `main fn` |
+| `main fn` | on the main thread: the top-level statements of an entry file marked `@entry(main)`, a `go(main)` task, and the body of another `main fn` |
+
+<!-- xr-source:example decl-thread-functions -->
+```xray @id=decl-thread-functions @run
+@entry(main)
+
+class Label {
+    text: string = ""
+    main fn show(value: string) {
+        this.text = value
+        print("label: ${value}")
+    }
+}
+
+fn load(n: i64) -> string { return "row ${n}" }
+
+main fn refresh(label: Label) {
+    label.show(await go load(7))        // still on the main thread after the wait
+}
+
+const label = Label()
+await go(main) refresh(label)           // the object stays on the main thread and need not be Sendable
+print(Task.isMain(), label.text)
+```
+```output
+label: row 7
+true row 7
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example decl-thread-refused -->
+```xray @id=decl-thread-refused @error=E0338
+main fn show() { print("on the main thread") }
+
+fn helper() { show() }                  // error: `helper` can run on any thread
+helper()
+```
+<!-- /xr-source -->
+
+- **Form.** `main` or `pinned` stands right before `fn`, and only one of them may be written. `unsafe`, `nosuspend` and the other modifiers come before it, as in `export nosuspend main fn`. Module-level functions, local functions, the methods of classes, structs, enums and interfaces, `extern "C"` functions, test functions and function types can carry it. A method that does keeps its `fn`, as in `main fn draw() { }`. Constructors and field defaults cannot, because they can run anywhere.
+- **Entry.** A program has no fixed thread by default: after a wait its top-level statements may go on on another thread, and `Task.isMain()` is `false`. A line `@entry(main)` before the first import or declaration of the entry file makes the top-level statements run on the main thread. It is written once and only in the entry file; in a library file it is refused with `E0338`. It does not change what the functions of the file ask for.
+- **Starting a task on the main thread.** Only code on the main thread may write `go(main)`. A task elsewhere that needs something done there sends the data through a Channel to a receiver on the main thread. The arguments of `go(main)` stay on the main thread, so it can take ordinary mutable objects, which need not be Sendable. What `go(main)` runs may not use an outer `var` either (§5.2.8).
+- **Function values.** A function that asks for less fits a place that allows more: a `fn` fits `pinned fn` and `main fn`, and a `pinned fn` fits `main fn`. The reverse does not hold. Keeping a `main fn` in a variable, field or container of an ordinary function type, or passing it to an `escaping fn` parameter, is refused with `E0338`.
+- **Lent callbacks.** A non-escaping parameter runs only during the call, and when its type asks for no thread it runs on the thread of the caller. Code on the main thread can therefore pass a `main fn` to an ordinary function such as `items.forEach(...)`, and a function literal in that position may call a `main fn`. A `sendable fn` parameter may run on other threads, so this does not apply to it.
+- **Overriding and implementing.** A method that overrides another or implements that of an interface may not ask for more than the original declaration (`E0374`). Where the original is a `main fn`, the new one may be a `fn`, a `pinned fn` or a `main fn`.
+- **A `var` of a library module.** It belongs to the main thread: only code on the main thread and the initializers of its own file may use it, and any other use is refused with `E0338`. State that a library shares between tasks is a `const` of a synchronized type such as `Atomic` or `Mutex`.
+
 #### Worked Examples
 
 A function literal directly checked against an explicitly declared `no_suspend` callable context receives that obligation for its new function definition. Its body is checked under the current generic constraints; unknown or potentially suspending calls reject, and specialization cannot supply a missing proof. Captured ordinary callables do not acquire the promise. The `nosuspend fn` type prefix in §2.8 can directly supply this expected context. Inference from the body cannot strengthen an already constructed ordinary function value. Without a restricted context, a function literal remains an ordinary callable.
@@ -2252,12 +2371,13 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
-UnsafeMethodDecl ::= Modifier* 'unsafe' 'fn' MethodSignature Block
-NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Block
+UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Block
+NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block
+ThreadMethodDecl ::= Modifier* ThreadModifier 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
@@ -2463,7 +2583,7 @@ StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeP
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
 ```
 <!-- /xr-source -->
 
@@ -2626,7 +2746,7 @@ xray's interface implementation is **explicit** (unlike Go's structural implemen
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
-InterfaceMember ::= ('nosuspend' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
+InterfaceMember ::= ('nosuspend'? ThreadModifier? 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 ```
 <!-- /xr-source -->
 

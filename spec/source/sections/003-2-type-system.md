@@ -744,11 +744,11 @@ var f: Mapper2<i64, string> = (n) => string(n)
 
 **函数类型语法**：函数类型以 `fn` 引导，写作 `fn(T1, T2) -> R`；参数可带 `ref` / `move` mode（如 `fn(ref i64) -> i64`）。返回 `unit` 时省略箭头段，写作 `fn(T)` / `fn()`——类型位置**不允许**显式写 `-> ()`。这与函数声明位有意不对称：声明位 `fn f() -> ()` 与 `fn f()` 都合法（§5.2），而类型出现在参数、泛型实参、容器元素等密集内联位置，只保留一种拼写。类型位置的裸 `(` 只表示元组或分组括号，与表达式侧和 §2.7 一致——出现逗号才是元组，`(T)` 是分组；因此可空函数类型直接写作 `(fn() -> i64)?`。`CFn<...>` 内同样使用 `fn` 拼写（`CFn<fn(A, B) -> R>`，见 §3.12）。
 
-普通 Xray 函数值 `sendable fn` 可以传给其他 Task。构造时须证明捕获不可变且满足 Sendable，调用须满足无根执行流要求。可发送函数可以挂起。需要同时保证不挂起时写作 `nosuspend sendable fn`。逃逸连接回调可写作 `escaping sendable fn`。外部 C 函数指针仍须遵守 §3.12 的同步调用约束。
+普通 Xray 函数值 `sendable fn` 可以传给其他 Task。构造时须证明捕获不可变且满足 Sendable，它也不能是 `main fn` 或 `pinned fn`。可发送函数可以挂起。需要同时保证不挂起时写作 `nosuspend sendable fn`。逃逸连接回调可写作 `escaping sendable fn`。外部 C 函数指针仍须遵守 §3.12 的同步调用约束。
 
 函数类型允许可选的上下文前缀 `nosuspend fn(T1, T2) throws(E) -> R`。可逃逸参数和存储位置上的无前缀书写类型默认可能挂起。不逃逸函数参数在调用点代入实参的挂起性。`nosuspend` 在函数类型以及 §5.2.11 所列声明中紧接 `fn` 之前识别，其它位置仍可作普通名字；它不越过未分组的语句换行。该保证属于同一个 callable 类型身份，与 `throws(E)` 独立，并由别名替换、可空及嵌套类型、格式化和接收后的复验保留。直接处于该期望类型的函数字面量按此保证检查，未知或可能挂起的调用拒绝；已经构造的普通函数值不能根据其函数体被隐式强化。限定类型可放宽到普通 callable，反向需要已有真实承诺。
 
-函数类型还可带上下文前缀 `pinned`，如 `pinned fn() -> T`：调用它需要钉住的线程，只能在钉住线程的任务、根任务或 `go(main)` 任务中调用（§10.2）。`pinned` 与 `nosuspend` 各至多写一次，顺序不限。`pinned` 函数值只能转换为同样要求钉住线程的函数类型；`CFn` 回调不能要求钉住的线程。
+函数类型还可带上下文前缀 `pinned` 或 `main`，如 `pinned fn() -> T`、`main fn()`，表示函数值要求的线程，规则见 §5.2.11。二者至多写一个，与 `nosuspend` 的先后不限。`pinned` 函数值只能转换为 `pinned` 或 `main` 函数类型，`main` 函数值只能转换为 `main` 函数类型；`CFn` 回调不能要求线程。
 
 **函数参数的调用期限**
 
@@ -2067,11 +2067,11 @@ matching the expression side and §2.7 — a comma makes a tuple, `(T)` groups �
 a nullable function type is written directly as `(fn() -> i64)?`. `CFn<...>`
 uses the same `fn` spelling (`CFn<fn(A, B) -> R>`, see §3.12).
 
-An ordinary Xray `sendable fn` value can cross Task boundaries. Its captures must be immutable and Sendable, and its invocation must be independent of the root execution lane. It may suspend. Use `nosuspend sendable fn` to require both guarantees, or `escaping sendable fn` for a connection handler retained by the server. Foreign C function pointers retain the synchronous invocation requirements of §3.12.
+An ordinary Xray `sendable fn` value can cross Task boundaries. Its captures must be immutable and Sendable, and it cannot be a `main fn` or a `pinned fn`. It may suspend. Use `nosuspend sendable fn` to require both guarantees, or `escaping sendable fn` for a connection handler retained by the server. Foreign C function pointers retain the synchronous invocation requirements of §3.12.
 
 A function type may carry the contextual prefix `nosuspend fn(T1, T2) throws(E) -> R`. Written types on escaping parameters and storage positions may suspend without the prefix. Non-escaping function parameters substitute the actual argument suspension at each call. `nosuspend` is recognized immediately before `fn` in a function type and in the declarations listed in §5.2.11, without crossing an ungrouped statement line boundary. It remains an ordinary name elsewhere. The guarantee belongs to the same callable type identity, independently of `throws(E)`, and survives alias substitution, nullable and nested types, formatting and receiving revalidation. A function literal directly checked against this expected type must prove the guarantee; unknown or potentially suspending calls reject. An already constructed ordinary function value cannot be implicitly strengthened from its body. A restricted callable may weaken to an ordinary one; the reverse requires an actual existing promise.
 
-A function type may also carry the contextual prefix `pinned`, as in `pinned fn() -> T`: calling it requires a pinned thread, so it may be called only from a task pinned to a thread, the root task, or a `go(main)` task (§10.2). `pinned` and `nosuspend` may each be written at most once, in either order. A `pinned` function value converts only to a function type that also requires a pinned thread; a `CFn` callback cannot require a pinned thread.
+A function type may also carry the contextual prefix `pinned` or `main`, as in `pinned fn() -> T` and `main fn()`, for the thread that the function value asks for; §5.2.11 has the rules. At most one of them is written, before or after `nosuspend`. A `pinned` function value converts only to a `pinned` or `main` function type, and a `main` function value only to a `main` one. A `CFn` callback cannot ask for a thread.
 
 **Function parameter invocation lifetime**
 

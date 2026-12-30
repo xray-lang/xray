@@ -65,6 +65,23 @@ fn hidden(data: Slice<u8>) throws(MyError) -> i64 { return 2 }
             "rest": "(first: string, ...others: string): string",
         })
 
+    def test_functions_say_what_they_ask_of_their_callers(self):
+        source = """export main fn draw() { }
+export nosuspend pinned fn bind(slot: i64) { }
+export unsafe main fn poke() { }
+export nosuspend fn plain() { }
+"""
+        with tempfile.TemporaryDirectory(prefix="lsp-pure-thread-") as directory:
+            path = Path(directory) / "example.xr"
+            path.write_text(source, encoding="utf-8")
+            data = GENERATOR.scan_pure_xray_module(path, "example")
+        self.assertEqual({method["name"]: (method["prefix"], method["doc"]) for method in data["methods"]}, {
+            "draw": ("main fn", "Call on the main thread."),
+            "bind": ("pinned fn", "Call where the thread stays the same."),
+            "poke": ("unsafe main fn", "Call inside unsafe { }. Call on the main thread."),
+            "plain": ("fn", ""),
+        })
+
     def test_constants_carry_the_type_of_their_literal(self):
         for value, expected in (("Options{ level: 3 }", "Options"), ("Options{}", "Options"), ('"text"', "string"),
                                 ("-1", "i64"), ("8.0", "f64"), ("true", "bool"), ("Options{}.level", "unknown"), ("compute()", "unknown")):

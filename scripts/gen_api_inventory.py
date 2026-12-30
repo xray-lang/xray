@@ -22,7 +22,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import builtin_symbols  # noqa: E402  (repo-local helper, needs the path above)
 import gen_native_declarations  # noqa: E402
-from gen_stdlib_types import PURE_ENUM_PATTERN, infer_const_type  # noqa: E402
+from gen_stdlib_types import PURE_ENUM_PATTERN, call_conditions, infer_const_type  # noqa: E402
 from inventory_enum_migration import lex, matching_pairs, split_payload_fields  # noqa: E402
 
 
@@ -316,7 +316,7 @@ def parse_exported_names(text: str) -> list[str]:
     recognized.
     """
     pattern = re.compile(
-        r"(?m)^export\s+(?:(?:final|move|packed|unsafe|nosuspend)\s+)*"
+        r"(?m)^export\s+(?:(?:final|move|packed|unsafe|nosuspend|main|pinned)\s+)*"
         r"(?:fn|class|struct|union|interface|enum|type|const|shared)\s+"
         r"([A-Za-z_][A-Za-z0-9_]*)"
     )
@@ -338,7 +338,7 @@ CLASS_RE = re.compile(
     r"(?:\s+implements\s+[^{}]+)?\s*\{"
 )
 TOP_FN_RE = re.compile(
-    r"(?m)^(?:export\s+)?(?P<unsafe>unsafe\s+)?(?:nosuspend\s+)?fn\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*"
+    r"(?m)^(?:export\s+)?(?P<unsafe>unsafe\s+)?(?:nosuspend\s+)?(?:(?P<thread>main|pinned)\s+)?fn\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*"
     r"(?:<[^>]+>)?\("
 )
 TOP_CONST_RE = re.compile(
@@ -350,7 +350,7 @@ TYPE_ALIAS_RE = re.compile(
 )
 MEMBER_METHOD_RE = re.compile(
     r"^\s*(?:(?P<static>static)\s+|(?P<receiver>ref)\s+)?"
-    r"(?:(?:unsafe\s+)?(?:nosuspend\s+)?fn\s+)?"
+    r"(?:(?:unsafe\s+)?(?:nosuspend\s+)?(?:(?:main|pinned)\s+)?fn\s+)?"
     r"(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?P<generics><[^>]+>)?\s*\("
 )
 MEMBER_SIGNATURE_START_RE = MEMBER_METHOD_RE
@@ -940,7 +940,7 @@ def collect_pure_stdlib(root: Path) -> list[dict[str, Any]]:
                     name=name,
                     kind="function",
                     signature=normalize_signature(params, ret, source_throws_clause(text, text.find("(", match.start(), match.end()))),
-                    summary="Call inside unsafe { }." if match.group("unsafe") else "",
+                    summary=" ".join(call_conditions(match)),
                     source=rel(root, path),
                     line=line_for_offset(text, match.start()),
                     doc_surface=surface,

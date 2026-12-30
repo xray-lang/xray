@@ -122,7 +122,7 @@ HANDLE_FIELD_PATTERN = re.compile(
 )
 
 PURE_EXPORT_PATTERN = re.compile(
-    r'^(?:export)\s+(?:(?:final|move|packed|unsafe|nosuspend)\s+)*'
+    r'^(?:export)\s+(?:(?:final|move|packed|unsafe|nosuspend|main|pinned)\s+)*'
     r'(?:fn|class|struct|union|interface|enum|type|const|shared)\s+'
     r'(?P<name>[A-Za-z_][A-Za-z0-9_]*)',
     re.M,
@@ -132,7 +132,7 @@ PURE_DOC_PATTERN = re.compile(
     re.M,
 )
 PURE_FN_PATTERN = re.compile(
-    r'^(?:@[A-Za-z_][^\n]*\n)*(?:export\s+)?(?P<unsafe>unsafe\s+)?(?:nosuspend\s+)?fn\s+'
+    r'^(?:@[A-Za-z_][^\n]*\n)*(?:export\s+)?(?P<unsafe>unsafe\s+)?(?:nosuspend\s+)?(?:(?P<thread>main|pinned)\s+)?fn\s+'
     r'(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?:<[^>{]+>)?\s*'
     r'(?P<params>\((?:[^(){}]|\([^(){}]*\)|\{\s*\})*\))\s*'
     r'(?:throws\s*\((?P<error>[^(){}\n]+)\)\s*)?'
@@ -298,6 +298,18 @@ def parse_pure_class_fields(content, class_match):
     return fields
 
 
+THREAD_CONDITIONS = {
+    'main': 'Call on the main thread.',
+    'pinned': 'Call where the thread stays the same.',
+}
+
+
+def call_conditions(match):
+    """What the modifiers of a declared function ask of its callers."""
+    unsafe = ['Call inside unsafe { }.'] if match.group('unsafe') else []
+    return unsafe + ([THREAD_CONDITIONS[match.group('thread')]] if match.group('thread') else [])
+
+
 def scan_pure_xray_module(filepath, module_name):
     content = filepath.read_text(encoding='utf-8')
     exports = exported_names_from_xray(content)
@@ -311,15 +323,15 @@ def scan_pure_xray_module(filepath, module_name):
         name = match.group('name')
         if name not in exported:
             continue
-        unsafe = match.group('unsafe') is not None
+        prefix = [match.group(part).strip() for part in ('unsafe', 'thread') if match.group(part)]
         doc = docs.get(name, '')
         functions[name] = {
             'func': name,
             'name': name,
             'signature': normalize_function_signature(
                 match.group('params'), match.group('result'), match.group('error')),
-            'doc': f"Call inside unsafe {{ }}. {doc}".rstrip() if unsafe else doc,
-            'unsafe': unsafe,
+            'doc': ' '.join([*call_conditions(match), doc]).rstrip(),
+            'prefix': ' '.join([*prefix, 'fn']),
         }
 
     constants = {}
@@ -1340,7 +1352,7 @@ def generate_xrd(mod_data):
 
     # Functions
     for m in mod_data.get('methods', []):
-        prefix = "unsafe fn" if m.get('unsafe') else "fn"
+        prefix = m.get('prefix', "fn")
         lines.append(f"export {prefix} {m['name']}{m['signature']}")
 
     # Typed constants (registered via xr_module_add_export at runtime).

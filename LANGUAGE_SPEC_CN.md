@@ -373,10 +373,11 @@ IdContinue ::= IdStart | '0'..'9'
 | `throws` | 函数、方法、构造器、fn lambda 与函数类型的参数列表之后，声明错误类型 |
 | `escaping` | 参数类型中 `fn` 或 `nosuspend fn` 前，声明函数值可跨调用保存 |
 | `copy` | 位置的显式复制表达式（§2.14） |
-| `nosuspend` | 函数类型的无挂起承诺前缀 |
+| `main` | 函数声明与函数类型上表示只在主线程上运行的前缀（§5.2.11）、`go(main)` 选项（§10.2），以及入口文件的 `@entry(main)` |
+| `nosuspend` | 函数声明与函数类型的无挂起承诺前缀 |
 | `open` | 在 `export open class` 中允许跨文件继承（§5.3），其他位置是普通名字 |
 | `override` | 类实例方法的显式覆写标记 |
-| `pinned` | extern 函数与函数类型的钉住线程前缀，以及 `go(pinned)` 选项（§10.2） |
+| `pinned` | 函数声明与函数类型上表示线程不能改变的前缀（§5.2.11），以及 `go(pinned)` 选项（§10.2） |
 | `provide` | 语句开头为 `ContextKey` 提供值的 `provide (k: v) { ... }`（§10.13） |
 <!-- /xr-source -->
 
@@ -1444,11 +1445,11 @@ var f: Mapper2<i64, string> = (n) => string(n)
 
 **函数类型语法**：函数类型以 `fn` 引导，写作 `fn(T1, T2) -> R`；参数可带 `ref` / `move` mode（如 `fn(ref i64) -> i64`）。返回 `unit` 时省略箭头段，写作 `fn(T)` / `fn()`——类型位置**不允许**显式写 `-> ()`。这与函数声明位有意不对称：声明位 `fn f() -> ()` 与 `fn f()` 都合法（§5.2），而类型出现在参数、泛型实参、容器元素等密集内联位置，只保留一种拼写。类型位置的裸 `(` 只表示元组或分组括号，与表达式侧和 §2.7 一致——出现逗号才是元组，`(T)` 是分组；因此可空函数类型直接写作 `(fn() -> i64)?`。`CFn<...>` 内同样使用 `fn` 拼写（`CFn<fn(A, B) -> R>`，见 §3.12）。
 
-普通 Xray 函数值 `sendable fn` 可以传给其他 Task。构造时须证明捕获不可变且满足 Sendable，调用须满足无根执行流要求。可发送函数可以挂起。需要同时保证不挂起时写作 `nosuspend sendable fn`。逃逸连接回调可写作 `escaping sendable fn`。外部 C 函数指针仍须遵守 §3.12 的同步调用约束。
+普通 Xray 函数值 `sendable fn` 可以传给其他 Task。构造时须证明捕获不可变且满足 Sendable，它也不能是 `main fn` 或 `pinned fn`。可发送函数可以挂起。需要同时保证不挂起时写作 `nosuspend sendable fn`。逃逸连接回调可写作 `escaping sendable fn`。外部 C 函数指针仍须遵守 §3.12 的同步调用约束。
 
 函数类型允许可选的上下文前缀 `nosuspend fn(T1, T2) throws(E) -> R`。可逃逸参数和存储位置上的无前缀书写类型默认可能挂起。不逃逸函数参数在调用点代入实参的挂起性。`nosuspend` 在函数类型以及 §5.2.11 所列声明中紧接 `fn` 之前识别，其它位置仍可作普通名字；它不越过未分组的语句换行。该保证属于同一个 callable 类型身份，与 `throws(E)` 独立，并由别名替换、可空及嵌套类型、格式化和接收后的复验保留。直接处于该期望类型的函数字面量按此保证检查，未知或可能挂起的调用拒绝；已经构造的普通函数值不能根据其函数体被隐式强化。限定类型可放宽到普通 callable，反向需要已有真实承诺。
 
-函数类型还可带上下文前缀 `pinned`，如 `pinned fn() -> T`：调用它需要钉住的线程，只能在钉住线程的任务、根任务或 `go(main)` 任务中调用（§10.2）。`pinned` 与 `nosuspend` 各至多写一次，顺序不限。`pinned` 函数值只能转换为同样要求钉住线程的函数类型；`CFn` 回调不能要求钉住的线程。
+函数类型还可带上下文前缀 `pinned` 或 `main`，如 `pinned fn() -> T`、`main fn()`，表示函数值要求的线程，规则见 §5.2.11。二者至多写一个，与 `nosuspend` 的先后不限。`pinned` 函数值只能转换为 `pinned` 或 `main` 函数类型，`main` 函数值只能转换为 `main` 函数类型；`CFn` 回调不能要求线程。
 
 **函数参数的调用期限**
 
@@ -3434,8 +3435,11 @@ work()
 
 <!-- xr-source:grammar 006-5-declarations-grammar-02 -->
 ```ebnf
-FnDecl ::= AttrList? Visibility? 'unsafe'? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+FnDecl ::= AttrList? Visibility? 'unsafe'? 'nosuspend'? ThreadModifier? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
            // The unsafe and nosuspend modifiers are allowed on module-level declarations.
+ThreadModifier ::= 'main' | 'pinned'
+EntryMark ::= '@' 'entry' '(' 'main' ')'
+           // On a line of its own, before the first import or declaration of the entry file.
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
@@ -3757,6 +3761,7 @@ main()
 ```
 <!-- /xr-source -->
 
+- 顶层语句默认不固定线程。需要主线程的程序在入口文件开头写 `@entry(main)`（§5.2.11）。
 - 顶层不允许 `return`（编译错误 `E0306`）。
 
 #### 5.2.9 `extern "C"` C FFI 声明块
@@ -3765,7 +3770,7 @@ main()
 
 在提供阻塞补位的 hosted 执行中，标注 `blocks` 的外部调用在进入时立即请求补位，受运行时的线程上限和背压约束。省略该修饰时，运行时将调用视为可能阻塞，达到 C6 的阻塞阈值时请求补位。调用返回后在原线程继续执行。调用本身的挂起和取消语义见 §16.4。
 
-外部函数可在 `fn` 前写 `pinned`（如 `pinned safe fn glClear(mask: u32)`），表示它把状态存在调用者所在的线程上：只能从钉住线程的任务、根任务或 `go(main)` 任务调用，在其它任务中调用是编译错误，诊断给出调用链（§10.2）。
+外部函数可在 `fn` 前写 `pinned`（如 `pinned safe fn glClear(mask: u32)`），表示它把状态存在调用者所在的线程上；写 `main` 表示它只能在主线程上运行。调用规则与 `pinned fn`、`main fn` 相同（§5.2.11）。
 
 `extern "C"` 块只声明共享 C ABI 的外部**函数符号**。外部函数没有 Xray 函数体，调用点必须显式写在 `unsafe { }` 内：
 
@@ -3937,6 +3942,61 @@ main()
 
 标准库中，凡是由调用者保证地址有效的函数都应声明为 `unsafe fn`。能自己检查清楚的函数不标记。
 
+#### `main fn` 与 `pinned fn`：要求线程的函数
+
+有的函数只能在主线程上运行，例如操作窗口的函数；有的把状态存在调用者所在的线程上，因此线程不能中途改变。这种要求写在声明上，编译器只看声明，不从函数体推断。
+
+| 声明 | 可以在哪里调用 |
+|--|--|
+| `fn` | 任何地方 |
+| `pinned fn` | 线程不会改变的地方：`go(pinned)` 任务、`sys.Thread.spawn` 的线程、主线程，以及其他 `pinned fn` 和 `main fn` 的函数体 |
+| `main fn` | 主线程：写了 `@entry(main)` 的入口文件的顶层语句、`go(main)` 任务，以及其他 `main fn` 的函数体 |
+
+<!-- xr-source:example decl-thread-functions -->
+```xray @run
+@entry(main)
+
+class Label {
+    text: string = ""
+    main fn show(value: string) {
+        this.text = value
+        print("label: ${value}")
+    }
+}
+
+fn load(n: i64) -> string { return "row ${n}" }
+
+main fn refresh(label: Label) {
+    label.show(await go load(7))        // 等待之后仍在主线程上
+}
+
+const label = Label()
+await go(main) refresh(label)           // 对象没有离开主线程，不要求 Sendable
+print(Task.isMain(), label.text)
+```
+```output
+label: row 7
+true row 7
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example decl-thread-refused -->
+```xray @error=E0338
+main fn show() { print("on the main thread") }
+
+fn helper() { show() }                  // error: `helper` 可以在任何线程上运行
+helper()
+```
+<!-- /xr-source -->
+
+- **写法。** `main` 或 `pinned` 紧接在 `fn` 之前，二者只能写一个。`unsafe`、`nosuspend` 和其他修饰符写在它们前面，如 `export nosuspend main fn`。模块级函数、局部函数、class、struct、enum 和接口的方法、`extern "C"` 函数、测试函数和函数类型都可以写；方法带上它们时保留 `fn`，如 `main fn draw() { }`。构造器和字段默认值不能写，它们可以在任何地方运行。
+- **入口。** 程序默认不固定线程，顶层语句可能在等待之后换到另一条线程，`Task.isMain()` 为 `false`。在入口文件的首个导入或声明之前单独写一行 `@entry(main)`，顶层语句就在主线程上运行。这一行只能写一次，只能写在入口文件里，库文件中写它报 `E0338`。它不改变文件里各个函数的要求。
+- **启动主线程任务。** 只有主线程上的代码可以写 `go(main)`。主线程以外的任务需要主线程做事时，用 Channel 把数据交给主线程上的接收者。`go(main)` 的实参留在主线程上，因此可以传入普通的可变对象，不要求 Sendable。`go(main)` 的函数同样不能使用外层的 `var`（§5.2.8）。
+- **函数值。** 要求少的函数可以用在允许要求更多的地方：`fn` 可以当作 `pinned fn` 或 `main fn`，`pinned fn` 可以当作 `main fn`；反过来不行。把 `main fn` 存进普通函数类型的变量、字段或容器，或者传给 `escaping fn` 参数，都报 `E0338`。
+- **借出的回调。** 不逃逸的参数只在本次调用期间运行，类型上没有写线程要求时，它在调用者的线程上运行。因此主线程上的代码可以把 `main fn` 传给 `items.forEach(...)` 这样的普通函数，写在这个位置的匿名函数也可以调用 `main fn`。`sendable fn` 参数可能在其他线程上运行，不适用这一条。
+- **覆写与实现。** 覆写的方法、实现接口的方法不能比原来的声明要求更多，否则报 `E0374`。原来的声明写了 `main fn` 时，实现可以是 `fn`、`pinned fn` 或 `main fn`。
+- **库模块的 `var`。** 它属于主线程：只有主线程上的代码和所在文件的初始化表达式可以使用它，否则报 `E0338`。库需要让各个任务共用的状态，写成 `const` 的 `Atomic`、`Mutex` 等同步类型。
+
 #### 完整可运行示例
 
 当匿名函数字面量直接处于已声明的 `no_suspend` callable 期望上下文时，该上下文为这个新函数建立必须验证的承诺。函数体在定义处按当前泛型约束检查，未知或可能挂起的调用均拒绝；特化不得补足缺失证明。捕获的普通 callable 不会因此获得承诺。该期望上下文也可由 §2.8 的 `nosuspend fn` 类型前缀直接给出；已构造的普通函数值不能按实现体推导强化；脱离受限上下文的匿名函数仍是普通 callable。
@@ -3990,12 +4050,13 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
-UnsafeMethodDecl ::= Modifier* 'unsafe' 'fn' MethodSignature Block
-NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Block
+UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Block
+NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block
+ThreadMethodDecl ::= Modifier* ThreadModifier 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
@@ -4200,7 +4261,7 @@ StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeP
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
 ```
 <!-- /xr-source -->
 
@@ -4363,7 +4424,7 @@ xray 接口实现是**显式声明的**（与 Go 的隐式实现不同）：类 
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
-InterfaceMember ::= ('nosuspend' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
+InterfaceMember ::= ('nosuspend'? ThreadModifier? 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 ```
 <!-- /xr-source -->
 
@@ -6270,7 +6331,8 @@ var task = go fn(x: i64) -> i64 {
 - 协程由运行时调度，可能与启动它的代码并行运行（§10.1）。
 - `go(name: ...)` 只设置调试名称，不影响调度顺序。
 - `go(background)` 启动后台任务：根任务与全部非后台任务到达终态后，运行时向仍在运行的后台任务发出取消请求，等它们执行完 `defer` 到达终态，再结束程序（§10.12）。后台任务启动的任务，包括 `go(main)` 任务与 `scope` 成员，都是后台任务。`background` 可以与 `main`、`name:` 组合，决定的是程序结束时是否等待该任务，与在哪条线程上运行无关。`scope` 体中的 `go(background)` 是编译错误：scope 结束前本来就等待全部成员。同一选项写两次是语法错误。
-- `go(pinned)` 启动钉住线程的任务：任务独占一条新的 OS 线程，可以挂起，每次都在这条线程上恢复；任务结束后线程销毁、不复用，运行时也不在这条线程上创建新线程。`pinned` 修饰 extern 函数（如 `pinned safe fn glClear(mask: u32)`）与函数类型（`pinned fn() -> T`），这类函数把状态存在调用者所在的线程上，只能在钉住线程的任务、根任务或 `go(main)` 任务中调用；在普通任务里调用是编译错误，诊断给出调用链。线程要求分三级：无 ⊂ `pinned` ⊂ `main`。入口可达 `pinned` 函数时根任务留在主线程上。钉住线程的任务不属于根执行流，不能访问模块可变状态，也不能调用 `main` 函数，`Task.isMain()` 在其中为 false。`pinned` 可以与 `background`、`name:` 组合，可用于 `scope` 成员；与 `main` 同写是编译错误，因为 `go(main)` 已经固定在主线程上。`pinned` 函数值只能转换为 `pinned` 或 `main` 函数类型，`CFn` 回调不能要求钉住的线程。
+- `go(pinned)` 启动钉住线程的任务：任务独占一条新的 OS 线程，可以挂起，每次都在这条线程上恢复；任务结束后线程销毁、不复用，运行时也不在这条线程上创建新线程。它运行的代码可以调用 `pinned fn`，不能调用 `main fn`，`Task.isMain()` 在其中为 false（§5.2.11）。`pinned` 可以与 `background`、`name:` 组合，可用于 `scope` 成员；与 `main` 同写是编译错误，因为 `go(main)` 已经固定在主线程上。
+- `go(main)` 启动主线程上的任务，只能由主线程上的代码写出（§5.2.11）。它的实参和结果不离开主线程，可以是普通的可变对象。
 - `go(main)` 任务与 `go(pinned)` 任务只能在各自的线程上运行，因此就绪后不等待普通任务的计算结束或让出：主线程和每条钉住的线程都不占用普通 worker 的名额，反过来也不借给普通任务。
 - 协程内**未捕获**异常存在 `Task` 中，由 `await` 时重抛。
 - 参数、拥有式捕获和结果均按真实类型检查 Sendable；普通泛型在定义处按约束检查，Checked 特化后复验。可复制值按声明保留逻辑副本，复制在 class 与同步身份边界停止；Array 的资格由全部元素决定，const、COW、引用计数或单 worker 不额外授予 Sendable。借用 ref、Slice/MutSlice、Cell 与非 Sendable 值不能跨此边界。不可复制且 Sendable 的资源仅可按消费参数转移，不进入普通可复制捕获或 Task 结果。
@@ -7167,7 +7229,9 @@ xray 的公开注解来自唯一 attribute registry；可用 `xray language attr
 | `@before_all` / `@after_all` | 单文件 suite 前后各执行一次 |
 | `@before_each` / `@after_each` | 每个未跳过测试前后执行 |
 
-`N` 是 `0..2147483647` 的整数字面量；0 不覆盖文件级 deadline。空括号、未知参数、重复或冲突角色均非法。`@test(skip)` 只禁止测试入口自动执行，函数体仍进行完整类型检查，语言中合法的普通调用不受影响。测试角色不构成普通函数的额外调用权限。
+`N` 是 `0..2147483647` 的整数字面量；0 不覆盖文件级 deadline。空括号、未知参数、重复或冲突角色均非法。`@test(skip)` 只禁止测试入口自动执行，函数体仍进行完整类型检查，语言中合法的普通调用不受影响。测试角色不构成普通函数的额外调用权限。测试和 hook 可以写成 `main fn` 或 `pinned fn`，运行器在相应的线程上运行它们（§5.2.11）。
+
+`@entry(main)` 不是声明上的注解。它单独占一行，写在入口文件的首个导入或声明之前，让顶层语句在主线程上运行（§5.2.11）。
 
 `@test(panics: "E0430")` 在子进程中运行该项。只有子进程退出码为 1 且 stderr 包含指定诊断码时才通过。正常返回、其它退出码或诊断码不符均记为失败。无法启动子进程的平台在静态检查阶段拒绝此注解。
 
@@ -9484,6 +9548,12 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0336` | `XR_ERR_ANALYZE_REDUNDANT_TRY` | `try?`、`try!` 或 `try` 语句没有业务错误来源（直接 throw、可抛调用、await、scope） |
 | `E0337` | `XR_ERR_ANALYZE_CATCH_PANIC` | panic 不可捕获。请删除 `catch panic`，可恢复的失败应声明为业务错误 |
 
+#### 线程要求诊断
+
+| 代码 | C 名称 | 触发条件 |
+|--|--|--|
+| `E0338` | `XR_ERR_ANALYZE_THREAD` | 可能在其他线程上运行的代码调用 `main fn` 或 `pinned fn`、启动 `go(main)`、使用库模块的 `var`，或把这样的函数存进不带线程要求的函数类型；库文件写了 `@entry(main)`（见 §5.2.11）|
+
 #### Analyzer
 
 | 代码 | C 名称 | 含义 |
@@ -9683,7 +9753,7 @@ PrimaryType ::= FFIPointerType | CFunctionType | NamedType | FunctionType | Tupl
 FFIPointerType ::= ('Ptr' | 'MutPtr') '<' Type '>'
 CFunctionType ::= 'CFn' '<' FunctionType '>'
 NamedType   ::= QualifiedIdent TypeArgs?
-FunctionType ::= ('nosuspend' | 'pinned')* 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
+FunctionType ::= ('nosuspend' | ThreadModifier)* 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
              // Each prefix is written at most once, in either order.
 FunctionTypeParams ::= ParamType (',' ParamType)* ','?
                      | (ParamType ',')* '...' Type ','?
@@ -9897,6 +9967,8 @@ KeyPath ::= Identifier ('.' Identifier)?
 
 <!-- xr-source:grammar 020-appendix-a-ebnf-grammar-06 -->
 ```ebnf
+EntryMark ::= '@' 'entry' '(' 'main' ')'
+           // On a line of its own, before the first import or declaration of the entry file.
 Visibility ::= 'export'
 VarDecl ::= 'var' Binding
 ConstDecl ::= AttrList? Visibility? 'const' Binding
@@ -9905,10 +9977,11 @@ Binding ::= DeclarationPattern (':' Type)? ('=' Expression)?
 DeclarationPattern ::= Identifier
                 |  '[' DeclarationPattern (',' DeclarationPattern)* ','? ']'
                 |  '(' DeclarationPattern (',' DeclarationPattern)+ ','? ')'
-FnDecl ::= AttrList? Visibility? 'unsafe'? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+FnDecl ::= AttrList? Visibility? 'unsafe'? 'nosuspend'? ThreadModifier? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
            // The unsafe and nosuspend modifiers are allowed on module-level declarations.
+ThreadModifier ::= 'main' | 'pinned'
 ExternBlock ::= 'extern' '"C"' '{' ExternFnDecl+ '}'
-ExternFnDecl ::= Visibility? 'pinned'? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
+ExternFnDecl ::= Visibility? ThreadModifier? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
            |  '...' Identifier ':' Type
@@ -9926,23 +9999,24 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
-UnsafeMethodDecl ::= Modifier* 'unsafe' 'fn' MethodSignature Block
-NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Block
+UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Block
+NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block
+ThreadMethodDecl ::= Modifier* ThreadModifier 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
-InterfaceMember ::= ('nosuspend' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
+InterfaceMember ::= ('nosuspend'? ThreadModifier? 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
                    '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'

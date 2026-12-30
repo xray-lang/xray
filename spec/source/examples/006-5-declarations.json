@@ -402,5 +402,25 @@
   "decl-script-capture": {
     "fence": "xray @id=decl-script-capture @error=E0363",
     "code": "var count = 0\nfn increment() { count += 1 }\nfn work() { increment() }\ngo work()"
+  },
+  "decl-thread-functions": {
+    "fence": "xray @id=decl-thread-functions @run",
+    "code": "@entry(main)\n\nclass Label {\n    text: string = \"\"\n    main fn show(value: string) {\n        this.text = value\n        print(\"label: ${value}\")\n    }\n}\n\nfn load(n: i64) -> string { return \"row ${n}\" }\n\nmain fn refresh(label: Label) {\n    label.show(await go load(7))        // 等待之后仍在主线程上\n}\n\nconst label = Label()\nawait go(main) refresh(label)           // 对象没有离开主线程，不要求 Sendable\nprint(Task.isMain(), label.text)",
+    "output": "label: row 7\ntrue row 7\n",
+    "trivia": {
+      "en": {
+        "66": "        // still on the main thread after the wait\n",
+        "82": "           // the object stays on the main thread and need not be Sendable\n"
+      }
+    }
+  },
+  "decl-thread-refused": {
+    "fence": "xray @id=decl-thread-refused @error=E0338",
+    "code": "main fn show() { print(\"on the main thread\") }\n\nfn helper() { show() }                  // error: `helper` 可以在任何线程上运行\nhelper()",
+    "trivia": {
+      "en": {
+        "20": "                  // error: `helper` can run on any thread\n"
+      }
+    }
   }
 }

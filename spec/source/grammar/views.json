@@ -139,12 +139,14 @@
     "KeyPath"
   ],
   "020-appendix-a-ebnf-grammar-06": [
+    "EntryMark",
     "Visibility",
     "VarDecl",
     "ConstDecl",
     "Binding",
     "DeclarationPattern",
     "FnDecl",
+    "ThreadModifier",
     "ExternBlock",
     "ExternFnDecl",
     "ParamList",
@@ -164,6 +166,7 @@
     "MethodDecl",
     "UnsafeMethodDecl",
     "NosuspendMethodDecl",
+    "ThreadMethodDecl",
     "MethodSignature",
     "InitDecl",
     "StructDecl",
@@ -348,6 +351,8 @@
   ],
   "006-5-declarations-grammar-02": [
     "FnDecl",
+    "ThreadModifier",
+    "EntryMark",
     "ThrowsClause",
     "ParamList",
     "Param",
@@ -365,6 +370,7 @@
     "MethodDecl",
     "UnsafeMethodDecl",
     "NosuspendMethodDecl",
+    "ThreadMethodDecl",
     "MethodSignature",
     "InitDecl",
     "Modifier"
