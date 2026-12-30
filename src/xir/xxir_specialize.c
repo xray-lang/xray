@@ -991,11 +991,11 @@ XR_FUNC XrXirStatus xr_xir_compile_specialization_control(const XrXirArtifact *a
     XrXirStatus status = xr_xir_compile_specialization_origin(artifact, function, &origin);
     if (status != XR_XIR_OK) return status;
     const XrXirProvenance *provenance = artifact->module.provenance;
-    const XrXirEffects *effects = artifact->checked_effects;
-    if (effects) origin = function;
-    else if (provenance && provenance->kind == XR_XIR_EVIDENCE_INSTANCE)
-        effects = provenance->source->checked_effects;
-    if (!effects) return XR_XIR_BAD_STAGE;
-    return xir_effects_control(effects, origin, output, root);
+    /* An instance with a bound witness has its own control. Otherwise
+     * validate the retained declaration in its original coordinates. */
+    if (artifact->checked_effects) return xir_checked_effect_row(artifact, function, output, root);
+    if (!provenance || provenance->kind != XR_XIR_EVIDENCE_INSTANCE || !provenance->source->checked_effects)
+        return XR_XIR_BAD_STAGE;
+    return xir_checked_effect_row(provenance->source, origin, output, root);
 }
 #include "xxir_comptime_pending.inc.c"

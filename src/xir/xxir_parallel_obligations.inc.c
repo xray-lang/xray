@@ -30,9 +30,14 @@ static bool xir_parallel_range_call(const XrXirModule *module, const XrXirInstru
         xir_parallel_plan_method(module, target, "mapInto", sizeof("mapInto") - 1);
 }
 
-static const XrXirInstruction *xir_parallel_reference(const XrXirFunction *f, uint32_t value) {
+/* A conversion may widen the public callback type, but it cannot grant
+ * permission to run a main or pinned value on an arbitrary worker. */
+static const XrXirInstruction *xir_parallel_reference(const XrXirTypes *types,
+    const XrXirFunction *f, uint32_t value, bool *thread_bound) {
     while (value >= f->parameter_count && value - f->parameter_count < f->instruction_count) {
         const XrXirInstruction *producer = &f->instructions[value - f->parameter_count];
+        const XrXirTypeNode *signature = xr_xir_callable_signature(types, producer->type);
+        if (signature && xr_xir_callable_root_level(signature->flags)) *thread_bound = true;
         if (producer->op == XR_XIR_FUNCTION_REF) return producer;
         if ((producer->op != XR_XIR_COPY && producer->op != XR_XIR_FUNCTION_WEAKEN &&
             producer->op != XR_XIR_OWNED_RETAIN) || producer->args[0] >= value) break;
@@ -115,25 +120,20 @@ static XrXirStatus xir_parallel_value(const XrXirCompileContext *remaining,
     const XrXirModule *module, const XrXirEffects *effects, uint32_t function,
     uint32_t operand, bool combine, XrXirDiagnosticReason *reason) {
     const XrXirFunction *caller = &module->functions[function];
-    const XrXirInstruction *reference = xir_parallel_reference(caller, operand);
+    bool thread_bound = false;
+    const XrXirInstruction *reference = xir_parallel_reference(module->types, caller, operand, &thread_bound);
     if (!reference || reference->immediate < 0 || (uint64_t)reference->immediate >= module->function_count)
         return XR_XIR_BAD_TYPE;
     if (reference->args[0] > caller->operand_count || reference->args[1] > caller->operand_count - reference->args[0])
         return XR_XIR_BAD_STRUCTURE;
     const XrXirTypeNode *signature = xr_xir_callable_signature(module->types, xr_xir_operand_type(caller, operand));
     const uint32_t callee = (uint32_t)reference->immediate;
-    XrXirEffect task = XR_XIR_EFFECT_UNKNOWN;
-    XrXirFunctionEffects control;
-    XrXirRootEffects root;
     *reason = XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT;
-    XrXirStatus read = xir_effects_declaration_read(remaining, effects, callee,
-        (XirEffectOutputs){.control=&control, .root=&root, .task_creation=&task});
+    XrXirStatus read = xir_effects_parallel_verify(remaining, effects, callee);
     if (read != XR_XIR_OK) return read;
     if (!signature || !(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND) || signature->element != XR_XIR_NEVER ||
         (signature->flags & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)) ||
-        control.suspend != XR_XIR_EFFECT_NONE || xr_xir_function_body_error(module, callee) != XR_XIR_NEVER ||
-        task != XR_XIR_EFFECT_NONE ||
-        root.requires_root || root.requires_pinned || root.unresolved) return XR_XIR_BAD_TYPE;
+        xr_xir_function_body_error(module, callee) != XR_XIR_NEVER) return XR_XIR_BAD_TYPE;
     if (combine) {
         *reason = XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE;
         XrXirStatus status = xir_parallel_pure_combine(remaining, module, callee);
@@ -146,6 +146,10 @@ static XrXirStatus xir_parallel_value(const XrXirCompileContext *remaining,
         if (xr_xir_type_is_cell(module->types, capture)) return XR_XIR_BAD_TYPE;
         XrXirStatus status = xr_xir_compile_type_markers_prove(remaining, &context, capture, XR_XIR_CONSTRAINT_SENDABLE);
         if (status != XR_XIR_OK) return status;
+    }
+    if (thread_bound) {
+        *reason = XR_XIR_DIAGNOSTIC_PARALLEL_THREAD;
+        return XR_XIR_BAD_TYPE;
     }
     return XR_XIR_OK;
 }

@@ -7923,7 +7923,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 `parallel` 导出 `forEach`、`map`、`mapInto`、`reduce` 以及 `Plan`，用于结构化 CPU 并行工作；语言关键字表中没有 `parallel` 关键字，需显式导入模块。
 
-每次调用是一个批次，返回前所有回调都已结束。回调是同步的：不能挂起、抛错或启动任务。批次本身是挂起点（§10.4），因此不能在 `nosuspend` 函数、`parallel` 的回调和 `sys.Os*` 锁的回调里调用。
+每次调用是一个批次，返回前所有回调都已结束。回调同步执行，不能挂起、抛错或启动任务。回调的函数类型不能要求 `main` 或 `pinned`，即使只用一个执行单元也一样。批次本身是挂起点（§10.4），因此不能在 `nosuspend` 函数、`parallel` 的回调和 `sys.Os*` 锁的回调里调用。
 
 一个批次的各项按次序分成块。`parallel.Options(workers, chunkSize)` 的两项分开决定：`workers` 是最多用几个执行单元，0 表示用全部；`chunkSize` 是每块几项，必须为正，否则抛出 `ParallelError.NonPositiveChunkSize`。
 

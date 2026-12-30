@@ -24,9 +24,9 @@ static XrXirStatus effect_check_module_order(EffectCheckBuild *build) {
     return xr_xir_compile_declarations_order(build->memory, build->module->declarations, roots->module_order);
 }
 
-/* Linking appends specializations to their declarations' modules. Materialize
- * the permutation only at closure. A single module is already in order. */
-static XrXirStatus effect_check_module_functions(EffectCheckBuild *build) {
+/* Linking appends specializations to their declarations' modules. A table
+ * already grouped by module uses the ranges directly, even after linking. */
+static XrXirStatus effect_check_module_functions(EffectCheckBuild *build, bool grouped) {
     EffectCheckedRoots *roots = build->roots;
     uint32_t *offsets = roots->module_offsets;
     if (roots->modules == 1) {
@@ -35,9 +35,12 @@ static XrXirStatus effect_check_module_functions(EffectCheckBuild *build) {
     }
     uint32_t previous = offsets[roots->modules];
     if (previous > roots->functions) return XR_XIR_BAD_STRUCTURE;
-    if (roots->module_functions && previous == roots->functions) return XR_XIR_OK;
-    uint32_t *functions = xir_compile_calloc(build->memory, roots->functions, sizeof(*functions), &build->status);
-    if (!functions) return build->status;
+    if (previous == roots->functions && (grouped || roots->module_functions)) return XR_XIR_OK;
+    uint32_t *functions = NULL;
+    if (!grouped) {
+        functions = xir_compile_calloc(build->memory, roots->functions, sizeof(*functions), &build->status);
+        if (!functions) return build->status;
+    }
     if (previous < roots->functions) {
         /* Recover the existing counts and add only the new instances. */
         for (uint32_t m = roots->modules; m > 0; --m) offsets[m] -= offsets[m - 1];
@@ -45,6 +48,7 @@ static XrXirStatus effect_check_module_functions(EffectCheckBuild *build) {
             ++offsets[roots->function[f].module + 1];
         effect_check_module_ranges(roots);
     }
+    if (grouped) return XR_XIR_OK;
     for (uint32_t f = 0; f < roots->functions; ++f) {
         uint32_t module = roots->function[f].module;
         functions[offsets[module]++] = f;
@@ -257,7 +261,7 @@ static XrXirStatus effect_check_module_close(EffectCheckBuild *build, EffectChec
     if (module >= roots->modules || roots->module_offsets[module + 1] > roots->functions)
         return XR_XIR_BAD_STRUCTURE;
     for (uint32_t i = roots->module_offsets[module]; i < roots->module_offsets[module + 1]; ++i) {
-        uint32_t f = roots->modules == 1 ? i : roots->module_functions[i];
+        uint32_t f = roots->module_functions ? roots->module_functions[i] : i;
         if (f >= roots->functions || roots->function[f].module != module) return XR_XIR_BAD_STRUCTURE;
         const EffectCheckFunction *function = &roots->function[f];
         for (uint32_t n = function->first; n <= function->last; ++n) {
@@ -274,10 +278,12 @@ static XrXirStatus effect_check_module_close(EffectCheckBuild *build, EffectChec
 static XrXirStatus effect_check_prepare_components(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
     uint32_t next = 0;
+    bool grouped = true;
     for (uint32_t f = 0; f < roots->functions; ++f) {
         const EffectCheckFunction *row = &roots->function[f];
         if (row->module >= roots->modules || row->first != next || row->last < next || row->last >= roots->nodes)
             return XR_XIR_BAD_STRUCTURE;
+        if (f && row->module < roots->function[f - 1].module) grouped = false;
         for (; next <= row->last; ++next) {
             if (!effect_check_poll(build)) return build->status;
             EffectCheckNode *node = &roots->node[next];
@@ -291,15 +297,14 @@ static XrXirStatus effect_check_prepare_components(EffectCheckBuild *build) {
             node->package_dispatch = node->package_dispatch_seed;
         }
     }
-    return next == roots->nodes && roots->scheduled_calls == roots->calls ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
+    if (next != roots->nodes || roots->scheduled_calls != roots->calls) return XR_XIR_BAD_STRUCTURE;
+    return effect_check_module_functions(build, grouped);
 }
 
 static XrXirStatus effect_check_close(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
     if (!effect_callback_loans_schedule(build)) return build->status;
     build->status = effect_check_prepare_components(build);
-    if (build->status != XR_XIR_OK) return build->status;
-    build->status = effect_check_module_functions(build);
     if (build->status != XR_XIR_OK) return build->status;
     effect_module_reset(roots);
     EffectCheckSearch search = {0};

@@ -51,7 +51,6 @@ LAYER_EXCEPTIONS = {
     ("src/runtime/native/xnative_value_plan.h", "src/types/xty_task_result.h"),
 }
 OVERSIZE = {
-    "src/lir/xlir_lower.c",
     "src/shared/xr_string_core.h",
     "src/vm/register/xrbc_lir.c",
     "src/vm/register/xrbc_value_execute.inc.c",

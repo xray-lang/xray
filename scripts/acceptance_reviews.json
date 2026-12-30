@@ -579,6 +579,8 @@
   "tests/compile_errors/stdlib/log_setlevel_int_removed.xr": {"removed": "2c868e63de409cabc5b05f60bcfc8bbfa5ce666649ac029dad84dee89404491d"},
   "tests/compile_errors/stdlib/parallel_callback_coro_yield_rejected.xr": {"removed": "2c3d266aff9a26715ea069c5a720f3ca840ff3ad1bbfeefaea598ce399d4ed7c"},
   "tests/compile_errors/stdlib/parallel_callback_io_read_file_rejected.xr": {"input": "4031551006ca0f223f8cd36ea61f2c49cc8320c9ae7654dbcfdc4af70649117f"},
+  "tests/compile_errors/stdlib/parallel_callback_main_value.xr": {"input": "0dccd5c320d843a356abb24b1b2f17d2c4cf04b05c9bdee3a6602dad27742d7f"},
+  "tests/compile_errors/stdlib/parallel_callback_pinned_value.xr": {"input": "b9c53780e450f80bc026fb678ba938e5c3ec1712af3545ef3601f3044fae4150"},
   "tests/compile_errors/stdlib/parallel_callback_selective_io_read_file_rejected.xr": {"input": "70c47266eafaa9204405973072e8f4a019afa2102629dd1a26ae962e5d09b3d3"},
   "tests/compile_errors/stdlib/parallel_callback_yield_now_rejected.xr": {"input": "8e9109aabeaa97e2a2767c4cf4d54beaa31d9d9dd0f22c083a02463b6606d4d3"},
   "tests/compile_errors/stdlib/parallel_in_nosuspend_function_rejected.xr": {"input": "ceba09fdef1e02cfc1245fea5d3251aa89cc894e8b0692a96159e0561b9e4551"},

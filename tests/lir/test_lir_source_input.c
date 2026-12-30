@@ -1202,6 +1202,9 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "export struct Box { next:Array<Item> }\nexport enum Item { Tail { children:Array<Box> } }\n",
         "export enum Failure { Bad\ncode()->i64{return 1} }\n",
         "export struct Box { value:i64=3 }\n",
+        "export struct Box { private value:i64=3 }\n",
+        "export struct Box { protected value:i64=3 }\n",
+        "export struct Box { value:i64=3\ninit(n:i64){this.value=n} }\n",
         "export struct Box { value:i64\ninit(n:i64=3){this.value=n} }\n",
         "export struct Box { value:i64\nread(n:i64=3)->i64{return n} }\n",
         "export struct Box { value:i64\nstatic read(n:i64=3)->i64{return n} }\n",
@@ -1259,12 +1262,12 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "struct Local { code:i64 }\nexport enum Failure { Bad { details:Array<Local> } }\n",
         "struct Local { n:i64 }\nexport struct Box { item:Local }\n",
         "struct Local { n:i64 }\nexport struct Box { private item:Array<Local> }\n",
+        "struct Local { n:i64 }\n@derive(JSON)\nexport struct Box { private item:Local }\n",
         "struct Local { code:i64 }\nexport struct Box { next:Array<Box>; private detail:Local }\n",
         "struct Local { prev:Array<Box> }\nexport struct Box { next:Array<Local> }\n",
         "export struct Box<T> { value:T }\n",
-        "export struct Box { private value:i64=3 }\n",
-        "export struct Box { protected value:i64=3 }\n",
-        "export struct Box { value:i64=3\ninit(n:i64){this.value=n} }\n",
+        "enum Failure { Bad }\nfn other() throws(Failure)->i64{throw Failure.Bad}\n"
+            "export struct Box { private value:i64=other() }\n",
         "enum Failure { Bad }\nfn other() throws(Failure)->i64{throw Failure.Bad}\n"
             "export struct Box { value:i64=other() }\n",
         "enum Secret { Bad }\nexport enum Failure { Bad { children:Array<Failure>, reason:Secret } }\n",
@@ -1570,6 +1573,7 @@ typedef struct SignatureProbe {
         RECORD_INIT, RECORD_INIT_LABEL, RECORD_INIT_PRIVATE, RECORD_INIT_WAIT, RECORD_INIT_EMPTY,
         RECORD_INIT_THROW, RECORD_NESTED, RECORD_PAYLOAD, RECORD_UNION, RECORD_CALLBACK,
         RECORD_INIT_MOVE, RECORD_INIT_READ, RECORD_PRIVATE_ARRAY, RECORD_PROTECTED_ARRAY,
+        RECORD_DERIVE, RECORD_DERIVE_PRIVATE, RECORD_DERIVE_PROTECTED,
         FIELD_DEFAULT, FIELD_WAIT, FIELD_ERROR, FIELD_BOTH, FIELD_FIRST, FIELD_SECOND, FIELD_BOTH_LEFT,
         FIELD_BOTH_RIGHT, FIELD_OWNER_A, FIELD_OWNER_B, FIELD_CONTAINER, FIELD_NOT_DEFAULTABLE,
         FIELD_ERROR_A, FIELD_ERROR_B, FIELD_WAIT_BOTH, FIELD_ZERO,
@@ -1675,6 +1679,12 @@ static const SignatureProbe signature_probes[] = {
         {RECORD_CONST, "export struct Box { const value:i64 }"},
         {RECORD_PRIVATE, "export struct Box { private value:i64 }"},
         {RECORD_PROTECTED, "export struct Box { protected value:i64 }"},
+        {RECORD_PRIVATE, "export struct Box { private value:i64=3 }"},
+        {RECORD_PROTECTED, "export struct Box { protected value:i64=3 }"},
+        {RECORD_DERIVE, "@derive(JSON)\nexport struct Box { value:i64 }"},
+        {RECORD_DERIVE_PRIVATE, "@derive(JSON)\nexport struct Box { private value:i64 }"},
+        {RECORD_DERIVE_PRIVATE, "@derive(JSON)\nexport struct Box { private value:i64=3 }"},
+        {RECORD_DERIVE_PROTECTED, "@derive(JSON)\nexport struct Box { protected value:i64 }"},
         {RECORD_MOVE, "export move struct Box { value:i64 }"},
         {RECORD_ALIGN, "export struct Box align(16) { value:i64 }"},
         {RECORD_TYPE, "export struct Box { value:string }"},
@@ -1688,14 +1698,21 @@ static const SignatureProbe signature_probes[] = {
         {RECORD_WAIT, "export struct Box { value:i64\nread()->i64{Task.yieldNow()\nreturn this.value} }"},
         {RECORD_INIT, "export struct Box { value:i64\ninit(n:i64){this.value=n} }"},
         {RECORD_INIT, "export struct Box { value:i64\ninit(n:i64){this.value=n+1} }"},
+        {RECORD_INIT, "export struct Box { value:i64=3\ninit(n:i64){this.value=n} }"},
         {RECORD_INIT_LABEL, "export struct Box { value:i64\ninit(value:i64){this.value=value} }"},
         {RECORD_INIT_LABEL, "export struct Box { value:i64\ninit(value){this.value=value} }"},
         {RECORD_INIT_READ, "export struct Box { value:i64\ninit(text:string){this.value=len(text)} }"},
         {RECORD_INIT_MOVE, "export struct Box { value:i64\ninit(text:move string){this.value=len(text)} }"},
         {RECORD_INIT_PRIVATE, "export struct Box { value:i64\nprivate init(n:i64){this.value=n} }"},
+        {RECORD_INIT_PRIVATE, "fn pause()->i64{Task.yieldNow()\nreturn 3}\n"
+            "export struct Box { value:i64=pause()\nprivate init(n:i64){this.value=n} }"},
         {RECORD_INIT_WAIT, "export struct Box { value:i64\ninit(n:i64){Task.yieldNow()\nthis.value=n} }"},
+        {RECORD_INIT_WAIT, "fn pause()->i64{Task.yieldNow()\nreturn 3}\n"
+            "export struct Box { value:i64=pause()\ninit(n:i64){this.value=n} }"},
         {RECORD_INIT_EMPTY, "export struct Box { value:i64\ninit(){this.value=0} }"},
         {RECORD_INIT_THROW, "export struct Box { value:i64\ninit(n:i64) throws(Error){this.value=n} }"},
+        {RECORD_INIT_THROW, "enum Failure { Bad }\nfn fail() throws(Failure)->i64{throw Failure.Bad}\n"
+            "export struct Box { value:i64=fail()\ninit(n:i64) throws(Error){this.value=n} }"},
         {RECORD_NESTED, "export struct Box { item:Item }\nexport struct Item { value:i64 }"},
         {RECORD_NESTED, "export struct Item { value:i64 }\nexport struct Box { item:Item }"},
         {RECORD_PAYLOAD, "export enum Failure { Bad { item:Item } }\nexport struct Item { value:i64 }"},
@@ -1832,6 +1849,8 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
             probes[i].signature == PAYLOAD_ARRAY || probes[i].signature == PAYLOAD_DECLARATION ||
             probes[i].signature == METHOD_LOAN || probes[i].signature == METHOD_SELF ||
             probes[i].signature == RECORD_NESTED || probes[i].signature == RECORD_INIT ||
+            probes[i].signature == RECORD_INIT_WAIT || probes[i].signature == RECORD_DERIVE_PRIVATE ||
+            probes[i].signature == RECORD_PRIVATE ||
             probes[i].signature == FIELD_WAIT_BOTH || probes[i].signature == FIELD_ERROR_A ||
             probes[i].signature == LOAN_ALL)
             module_input_cancellation(*request, order, seen[i], &leaf);
@@ -2299,6 +2318,102 @@ static void module_field_inputs(const XrXirSourceRequest *request, const char *c
     puts("Only omitted field defaults pass their suspension and error obligations to the caller");
 }
 
+/* A hidden field prevents a foreign literal, even when another field is
+ * public. The implicit constructor can still run both initializers. */
+static void module_restricted_inputs(const XrXirSourceRequest *request, const char *const *order,
+    const char *leaf, const char *adapter) {
+    const struct { bool waits; const char *source; } providers[] = {
+        {false, "export struct Box { x:i64; private y:i64 }\n"},
+        {false, "export struct Box { x:i64=3; private y:i64=4 }\n"},
+        {true, "fn pause()->i64{Task.yieldNow()\nreturn 1}\nexport struct Box { x:i64=pause(); private y:i64 }\n"},
+        {true, "fn pause()->i64{Task.yieldNow()\nreturn 2}\nexport struct Box { x:i64; private y:i64=pause() }\n"},
+    };
+    const char relay[] = "import {Box} from \"./leaf\"\nexport fn make()->i64{return Box().x}\n";
+    const char client[] = "import {make} from \"./adapter\"\nprint(make())\n";
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, NULL, 0},
+        {*request->authority, "adapter.xr", adapter, relay, sizeof(relay) - 1},
+        {*request->authority, "main.xr", request->entry_path, client, sizeof(client) - 1},
+    };
+    XirModuleInputs seen[sizeof(providers)/sizeof(*providers)][3];
+    for (size_t i = 0; i < sizeof(providers)/sizeof(*providers); ++i) {
+        edits[0].text = providers[i].source;
+        edits[0].length = strlen(edits[0].text);
+        XIR_OK(xir_source_module_inputs(request, edits, 3, order, 3, seen[i], NULL));
+        XrFingerprint direct;
+        XIR_OK(xir_source_module_interface(request, edits, 3, order[1], &direct, NULL));
+        CHECK(!memcmp(&direct, &seen[i][1].surface, sizeof(direct)));
+        for (size_t j = 0; j < i; ++j) {
+            bool same = providers[i].waits == providers[j].waits;
+            CHECK(memcmp(&seen[i][1].input, &seen[j][1].input, sizeof(XrFingerprint)));
+            CHECK((!memcmp(&seen[i][1].surface, &seen[j][1].surface, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][2].input, &seen[j][2].input, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][2].surface, &seen[j][2].surface, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][0].input, &seen[j][0].input, sizeof(XrFingerprint))) == same);
+        }
+    }
+    const char invalid[] = "import {Box} from \"./leaf\"\nexport fn make()->i64{return Box{x:1}.x}\n";
+    edits[1].text = invalid;
+    edits[1].length = sizeof(invalid) - 1;
+    XirModuleInputs output[3];
+    memcpy(output, seen[0], sizeof(output));
+    XrXirSourceDiagnostic diagnostic = {0};
+    CHECK(xir_source_module_inputs(request, edits, 3, order, 3, output, &diagnostic) == XR_XIR_BAD_TYPE);
+    CHECK(!strcmp(diagnostic.message, "E0381: this literal must also give the fields that have no default value"));
+    CHECK(!memcmp(output, seen[0], sizeof(output)));
+    puts("Restricted literals expose only the effects of accessible constructors");
+}
+
+/* A caller can encode the result without importing its type. The relay
+ * must therefore carry the declaration's JSON policy in its signature. */
+static void module_json_inputs(const XrXirSourceRequest *request, const char *const *order,
+    const char *leaf, const char *adapter) {
+    const char record[] = "@derive(JSON)\nexport struct Box { value:i64=42; private hidden:i64=13 }\n";
+    const char relay[] = "import {Box} from \"./leaf\"\nexport fn make()->Box{return Box()}\n";
+    const char client[] = "import {make} from \"./adapter\"\nprint(make().value)\n";
+    const char encode[] = "import {make} from \"./adapter\"\nprint(try! JSON.stringify(make()))\n";
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, record, sizeof(record) - 1},
+        {*request->authority, "adapter.xr", adapter, relay, sizeof(relay) - 1},
+        {*request->authority, "main.xr", request->entry_path, client, sizeof(client) - 1},
+    };
+    XirModuleInputs derived[3], plain[3], out[3];
+    XIR_OK(xir_source_module_inputs(request, edits, 3, order, 3, derived, NULL));
+    edits[2].text = encode;
+    edits[2].length = sizeof(encode) - 1;
+    /* JSON.stringify imports the standard library's encoder. The script
+     * interface is available, but its complete dependencies are not. */
+    for (size_t i = 0; i < 3; ++i) {
+        XrFingerprint direct;
+        XIR_OK(xir_source_module_interface(request, edits, 3, order[i], &direct, NULL));
+        if (i) CHECK(!memcmp(&direct, &derived[i].surface, sizeof(direct)));
+    }
+    XIR_OK(xir_source_module_inputs(request, edits, 3, order + 1, 2, out + 1, NULL));
+    CHECK(!memcmp(&derived[1], &out[1], 2 * sizeof(XirModuleInputs)));
+    memcpy(out, derived, sizeof(out));
+    CHECK(xir_source_module_inputs(request, edits, 3, order, 3, out, NULL) == XR_XIR_UNSUPPORTED);
+    CHECK(!memcmp(out, derived, sizeof(out)));
+    edits[0].text = strchr(record, '\n') + 1;
+    edits[0].length = strlen(edits[0].text);
+    XrXirSourceDiagnostic checked = {0}, diagnostic = {0};
+    XrXirSourceResult result = {0};
+    CHECK(xr_xir_compile_source_check_overlay(request, edits, 3, &result, &checked, NULL) == XR_XIR_UNSUPPORTED);
+    xr_xir_compile_source_result_free(&result);
+    CHECK(!strcmp(checked.message, "E0358: this type argument does not satisfy the constraint of its parameter: "
+        "JSON encoding of private fields requires @derive(JSON)"));
+    CHECK(xir_source_module_inputs(request, edits, 3, order, 3, out, &diagnostic) == checked.status);
+    CHECK(diagnostic.line == checked.line && !strcmp(diagnostic.message, checked.message));
+    CHECK(!memcmp(out, derived, sizeof(out)));
+    edits[2].text = client;
+    edits[2].length = sizeof(client) - 1;
+    XIR_OK(xir_source_module_inputs(request, edits, 3, order, 3, plain, NULL));
+    CHECK(memcmp(&derived[1].surface, &plain[1].surface, sizeof(XrFingerprint)));
+    CHECK(memcmp(&derived[2].input, &plain[2].input, sizeof(XrFingerprint)));
+    CHECK(memcmp(&derived[2].surface, &plain[2].surface, sizeof(XrFingerprint)));
+    CHECK(memcmp(&derived[0].input, &plain[0].input, sizeof(XrFingerprint)));
+    CHECK(!memcmp(&derived[0].surface, &plain[0].surface, sizeof(XrFingerprint)));
+}
+
 /* The relay starts at an array in the middle of the recursive group.
  * Reordering definitions cannot pick a different root for a fingerprint. */
 static void module_recursive_inputs(const XrXirSourceRequest *request, const char *const *order,
@@ -2326,6 +2441,8 @@ static void module_recursive_inputs(const XrXirSourceRequest *request, const cha
         {"export struct Other { via:Array<Array<Link?>> }\n"
             "export struct Node { next:Array<Node>; via:Array<Array<Link?>> }\n"
             "export struct Link { prev:Array<Array<Link?>> }\n", 8, 5},
+        {"export struct Node { next:Array<Link> }\n@derive(JSON)\nexport struct Link { prev:Array<Node> }\n", 9, 7},
+        {"export struct Node { next:Array<Node> }\n@derive(JSON)\nexport struct Link { prev:Array<Link> }\n", 10, 3},
     };
     const char relay[] = "import {Node} from \"./leaf\"\n"
         "export fn echo(t:Array<Node>)->Array<Node>{return copy t}\n";
@@ -2593,6 +2710,8 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     module_method_inputs(&request, order, leaf, adapter_path);
     module_struct_inputs(&request, order, leaf, adapter_path);
     module_field_inputs(&request, order, leaf, adapter_path);
+    module_restricted_inputs(&request, order, leaf, adapter_path);
+    module_json_inputs(&request, order, leaf, adapter_path);
     module_recursive_inputs(&request, order, leaf, adapter_path);
     module_argument_inputs(&request, order, leaf, adapter_path);
     module_default_callback_inputs(&request, order, leaf, adapter_path);

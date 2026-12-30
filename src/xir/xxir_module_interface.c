@@ -14,6 +14,7 @@
 #include "../types/xcompile_memory.h"
 #include "xxir_effect_module_export_internal.h"
 #include "xxir_internal.h"
+#include "../types/xty_class_hierarchy_internal.h"
 #include "../types/xty_receive_control.h"
 #include "../types/xty_pool.h"
 #include "../types/xty_view_internal.h"
@@ -157,6 +158,9 @@ static XrXirStatus interface_project_nominal(ModuleInterface *context, XrSHA256C
         const XrXirConstructionRow *init = xr_xir_compile_construction_row(context->checked->construction, d);
         if (!origin.node || !init || init->field_count != record->field_count ||
             (init->field_count && !init->field_initializers)) return XR_XIR_BAD_STRUCTURE;
+        const XrHirDefinition *owner = &context->tree->definitions[origin.node->data - 1];
+        if (!!(owner->flags & XR_HIR_DEF_DERIVES_JSON) != !!(record->flags & XR_XIR_NOMINAL_DERIVE_JSON))
+            return XR_XIR_BAD_STRUCTURE;
         interface_integer(hash, init->default_initializer != 0);
         interface_integer(hash, record->field_count);
         /* Private fields still contribute storage, copying and sending
@@ -171,12 +175,8 @@ static XrXirStatus interface_project_nominal(ModuleInterface *context, XrSHA256C
             const uint32_t helper = init->field_initializers[i];
             if (!member || member->kind != XR_HIR_NODE_MEMBER ||
                 !!interface_child(context->tree, member, 0) != !!helper) return XR_XIR_BAD_STRUCTURE;
-            if (helper) {
-                if (field->flags & (XR_XIR_FIELD_PRIVATE | XR_XIR_FIELD_PROTECTED) ||
-                    record->flags & XR_XIR_NOMINAL_MODULE_LITERAL) return XR_XIR_UNSUPPORTED;
-                if (xir_source_interface_field(context->source, d, helper - 1) != member)
-                    return XR_XIR_BAD_STRUCTURE;
-            }
+            if (helper && xir_source_interface_field(context->source, d, helper - 1) != member)
+                return XR_XIR_BAD_STRUCTURE;
             interface_text(hash, field->name.bytes, field->name.length);
             interface_integer(hash, field->flags);
             if (!interface_component(context, hash, field->type)) return XR_XIR_UNSUPPORTED;
@@ -396,7 +396,7 @@ static XrXirStatus interface_resolve_type(ModuleInterface *context, uint32_t ind
             if (!next) {
                 uint32_t allowed = XR_XIR_NOMINAL_MOVE_ONLY;
                 if (record->kind == XR_XIR_NOMINAL_STRUCT)
-                    allowed |= XR_XIR_NOMINAL_MODULE_LITERAL | XR_XIR_NOMINAL_ALIGN_MASK;
+                    allowed |= XR_XIR_NOMINAL_MODULE_LITERAL | XR_XIR_NOMINAL_ALIGN_MASK | XR_XIR_NOMINAL_DERIVE_JSON;
                 else if (record->kind != XR_XIR_NOMINAL_ENUM) return XR_XIR_UNSUPPORTED;
                 if (!record->exported || record->parameter_count || record->native.native_id || record->flags & ~allowed)
                     return XR_XIR_UNSUPPORTED;
@@ -718,23 +718,35 @@ static XrXirStatus interface_entry(InterfaceExports *exports, uint32_t module, X
     return XR_XIR_OK;
 }
 
-/* Checked construction already verifies the owner, result and zero arity.
- * Field positions identify the omitted arguments that run each helper.
- * Their implementation and generated names are private to the declaring module. */
-static XrXirStatus interface_initializers(ModuleInterface *context, XrSHA256Context *hash,
-    const XrXirConstructionRow *row) {
+/* The implicit constructor runs all its defaults together. An explicit
+ * constructor has its own function entry. Only a caller allowed to write
+ * a literal can select a field default independently of a constructor. */
+static XrXirStatus interface_initializers(ModuleInterface *context, XrSHA256Context *hash, uint32_t d) {
+    const XrXirNominalTable *table = context->checked->module.types->nominals;
+    const XrXirConstructionRow *row = xr_xir_compile_construction_row(context->checked->construction, d);
     if (!row) return XR_XIR_BAD_STRUCTURE;
-    for (uint32_t i = 0; ; ++i) {
+    if (row->default_initializer) {
+        interface_integer(hash, 0);
+        XrXirStatus status = interface_default_effects(context, hash, row->default_initializer - 1);
+        if (status != XR_XIR_OK) return status;
+    }
+    if (table->declarations[d].flags & XR_XIR_NOMINAL_MODULE_LITERAL) return XR_XIR_OK;
+    uint32_t first = row->field_count;
+    for (uint32_t i = 0; i < row->field_count; ++i) {
         XrXirStatus status = interface_step(context);
         if (status != XR_XIR_OK) return status;
-        const uint32_t encoded = i ? row->field_initializers[i - 1] : row->default_initializer;
-        if (encoded) {
-            interface_integer(hash, i);
-            status = interface_default_effects(context, hash, encoded - 1);
-            if (status != XR_XIR_OK) return status;
-        }
-        if (i == row->field_count) return XR_XIR_OK;
+        if (!xr_xir_field_visible(table, d, i, 0)) return XR_XIR_OK;
+        if (row->field_initializers[i] && first == row->field_count) first = i;
     }
+    for (uint32_t i = first; i < row->field_count; ++i) {
+        XrXirStatus status = interface_step(context);
+        if (status != XR_XIR_OK) return status;
+        if (!row->field_initializers[i]) continue;
+        interface_integer(hash, i + 1);
+        status = interface_default_effects(context, hash, row->field_initializers[i] - 1);
+        if (status != XR_XIR_OK) return status;
+    }
+    return XR_XIR_OK;
 }
 
 /* A public type may have no users. Its entry and every occurrence in a
@@ -760,8 +772,7 @@ static XrXirStatus interface_nominals(ModuleInterface *context, InterfaceExports
         status = interface_signature_type(context, &hash, origin.type, false);
         if (status != XR_XIR_OK) return status;
         if (record->kind == XR_XIR_NOMINAL_STRUCT) {
-            const XrXirConstructionRow *row = xr_xir_compile_construction_row(context->checked->construction, d);
-            status = interface_initializers(context, &hash, row);
+            status = interface_initializers(context, &hash, d);
             if (status != XR_XIR_OK) return status;
         }
         xr_sha256_final(&hash, entry->bytes);
@@ -814,7 +825,7 @@ static XrXirStatus interface_surface(ModuleInterface *context, const InterfaceRo
     uint32_t ordinal, XrFingerprint *entries, XrFingerprint *output) {
     if (row->written != row->count) return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceModule *module = &context->declarations->modules[ordinal];
-    static const uint8_t domain[] = "xray-source-interface-v18";
+    static const uint8_t domain[] = "xray-source-interface-v19";
     XrSHA256Context hash;
     xr_sha256_init(&hash);
     xr_sha256_update(&hash, domain, sizeof(domain));

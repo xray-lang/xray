@@ -70,51 +70,39 @@ static XrXirStatus effect_checked_function_root(const EffectCheckedRoots *roots,
     return XR_XIR_OK;
 }
 
-/* Even a control-only read requires a valid function equation. The caller
- * selects published or constructing records before requesting fields. */
-static XrXirStatus effect_read_row(const XrXirEffects *effects, const EffectFinalOutcomes *records,
-    uint32_t function, XirEffectOutputs output) {
-    if (!records || function >= records->count) return XR_XIR_BAD_STRUCTURE;
-    const EffectCheckedRoots *roots = effects->checked_roots;
-    XrXirStatus status = effect_checked_function_root(roots, function, output.root);
+/* Public reads require publication even when the caller only needs control. */
+static XrXirStatus effect_read_final(const XrXirEffects *effects, uint32_t function,
+    XrXirFunctionEffects *control, XrXirRootEffects *root, XrXirEffectWitness *witness) {
+    const EffectFinalOutcomes *records = effect_final_outcomes(effects);
+    if (!records || function >= records->count || (!control && (root || witness))) return XR_XIR_BAD_STRUCTURE;
+    XrXirStatus status = effect_checked_function_root(effects->checked_roots, function, root);
     if (status != XR_XIR_OK) return status;
     const EffectControlRow *row = &effect_control_rows(records->control_summary)[function];
-    if (output.control) *output.control = row->facts;
-    if (output.suspend_witness) *output.suspend_witness = row->witness;
-    if (output.task_creation) *output.task_creation = roots->node[roots->function[function].root].task_creation ?
-        XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_NONE;
+    if (control) *control = row->facts;
+    if (witness) *witness = row->witness;
     return XR_XIR_OK;
 }
 
 XR_FUNC XrXirEffectFacts xr_xir_effects_read(const XrXirEffects *effects, uint32_t function) {
     XrXirEffectFacts read = {0};
-    read.status = effect_read_row(effects, effect_final_outcomes(effects), function,
-        (XirEffectOutputs){.control=&read.control, .root=&read.root, .suspend_witness=&read.suspend_witness});
+    read.status = effect_read_final(effects, function, &read.control, &read.root, &read.suspend_witness);
     return read;
 }
 
-XR_FUNC XrXirStatus xir_effects_control(const XrXirEffects *effects, uint32_t function,
+XR_FUNC XrXirStatus xir_checked_effect_row(const XrXirArtifact *artifact, uint32_t function,
     XrXirFunctionEffects *control, XrXirRootEffects *root) {
-    if (!control) return XR_XIR_BAD_STRUCTURE;
-    return effect_read_row(effects, effect_final_outcomes(effects), function,
-        (XirEffectOutputs){.control=control, .root=root});
-}
-
-static XrXirStatus effect_artifact_row(const XrXirArtifact *artifact, uint32_t function,
-    XrXirFunctionEffects *control) {
     if (!artifact) return XR_XIR_BAD_STRUCTURE;
     const XrXirModule *module = &artifact->module;
     if (module->stage != XR_XIR_CHECKED || xir_artifact_is_evaluation(artifact)) return XR_XIR_BAD_STAGE;
     if (function >= module->function_count) return XR_XIR_BAD_VALUE;
     if (!xir_effects_context_matches(&artifact->context, artifact->checked_effects, module->function_count))
         return XR_XIR_BAD_STRUCTURE;
-    const XrXirEffects *effects = artifact->checked_effects;
-    return effect_read_row(effects, effect_final_outcomes(effects), function, (XirEffectOutputs){.control=control});
+    return effect_read_final(artifact->checked_effects, function, control, root, NULL);
 }
 
 XR_FUNC XrXirStatus xr_xir_checked_control(const XrXirArtifact *artifact, uint32_t function,
     XrXirFunctionEffects *output) {
-    return output ? effect_artifact_row(artifact, function, output) : XR_XIR_BAD_STRUCTURE;
+    return output ? xir_checked_effect_row(artifact, function, output, NULL) : XR_XIR_BAD_STRUCTURE;
 }
 
 _Static_assert((1u << XR_XIR_ROOT_CHAIN_ROOT) == EFFECT_ROOT_REQUIRED &&
@@ -251,13 +239,36 @@ static XrXirStatus effect_checked_reference_current(const XrXirCompileContext *c
     return effect_checked_reference_read(effects, function, instruction, output);
 }
 
-/* A spawn binds its actual arguments at the site. The stream pump instead
- * starts the generator body on an ordinary worker. */
+/* Declaration checks may borrow the constructor before publication. Check
+ * the owner and the function once before using either of its two rows. */
+static const EffectCheckNode *effect_declaration_body(const XrXirCompileContext *context,
+    const XrXirEffects *effects, uint32_t function, const EffectControlRow **control) {
+    if (!effects || !xir_effects_context_matches(context, effects, effects->count)) return NULL;
+    const EffectFinalOutcomes *records = effect_control_read(effects);
+    if (!records || function >= records->count) return NULL;
+    const EffectCheckFunction *row = effect_checked_root_row(effects->checked_roots, function);
+    if (!row) return NULL;
+    if (control) *control = &effect_control_rows(records->control_summary)[function];
+    return &effects->checked_roots->node[row->root];
+}
+
+XR_FUNC XrXirStatus xir_effects_declaration_read(const XrXirCompileContext *context,
+    const XrXirEffects *effects, uint32_t function, XrXirFunctionEffects *control, XrXirEffectWitness *witness) {
+    const EffectControlRow *row;
+    if (!control || !effect_declaration_body(context, effects, function, &row)) return XR_XIR_BAD_STRUCTURE;
+    *control = row->facts;
+    if (witness) *witness = row->witness;
+    return XR_XIR_OK;
+}
+
+/* A spawn binds arguments at the site. A generator pump and a parallel
+ * lane run a selected body on an ordinary worker. */
 static XrXirStatus effect_worker_admit(uint8_t closed, bool pinned, XrXirDiagnosticReason *reason) {
-    *reason = closed & EFFECT_ROOT_REQUIRED ? XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED :
+    XrXirDiagnosticReason failure = closed & EFFECT_ROOT_REQUIRED ? XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED :
         closed & EFFECT_ROOT_UNRESOLVED ? XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED :
         !pinned && (closed & EFFECT_ROOT_PINNED) ? XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED : XR_XIR_DIAGNOSTIC_NONE;
-    return *reason == XR_XIR_DIAGNOSTIC_NONE ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+    if (reason) *reason = failure;
+    return failure == XR_XIR_DIAGNOSTIC_NONE ? XR_XIR_OK : XR_XIR_BAD_TYPE;
 }
 XR_FUNC XrXirStatus xir_effects_spawn_verify(const XrXirCompileContext *context, const XrXirEffects *effects,
     uint32_t function, uint32_t instruction, bool pinned, XrXirDiagnosticReason *reason) {
@@ -271,12 +282,18 @@ XR_FUNC XrXirStatus xir_effects_spawn_verify(const XrXirCompileContext *context,
 }
 XR_FUNC XrXirStatus xir_effects_generator_verify(const XrXirCompileContext *context, const XrXirEffects *effects,
     uint32_t function, XrXirDiagnosticReason *reason) {
-    if (!reason || !effects || function >= effects->count ||
-        !xir_effects_context_matches(context, effects, effects->count) || !effect_control_read(effects))
-        return XR_XIR_BAD_STRUCTURE;
-    const EffectCheckFunction *row = effect_checked_root_row(effects->checked_roots, function);
-    if (!row) return XR_XIR_BAD_STRUCTURE;
-    return effect_worker_admit(effects->checked_roots->node[row->root].closed, false, reason);
+    const EffectCheckNode *body = effect_declaration_body(context, effects, function, NULL);
+    if (!reason || !body) return XR_XIR_BAD_STRUCTURE;
+    return effect_worker_admit(body->closed, false, reason);
+}
+
+XR_FUNC XrXirStatus xir_effects_parallel_verify(const XrXirCompileContext *context, const XrXirEffects *effects,
+    uint32_t function) {
+    const EffectControlRow *control;
+    const EffectCheckNode *body = effect_declaration_body(context, effects, function, &control);
+    if (!body) return XR_XIR_BAD_STRUCTURE;
+    if (control->facts.suspend != XR_XIR_EFFECT_NONE || body->task_creation) return XR_XIR_BAD_TYPE;
+    return effect_worker_admit(body->closed, false, NULL);
 }
 
 XR_FUNC XrXirStatus xir_effects_scalar_witness(const XrXirCompileContext *context,
@@ -796,12 +813,6 @@ XR_FUNC bool xir_effects_declaration_open_dispatch(const XrXirEffects *effects, 
     *origin = dispatch->function;
     *instruction = dispatch->instruction;
     return true;
-}
-
-XR_FUNC XrXirStatus xir_effects_declaration_read(const XrXirCompileContext *memory,
-    const XrXirEffects *effects, uint32_t function, XirEffectOutputs output) {
-    if (!effects || !xir_effects_context_matches(memory, effects, effects->count)) return XR_XIR_BAD_STRUCTURE;
-    return effect_read_row(effects, effect_control_read(effects), function, output);
 }
 
 static XrXirStatus effect_checked_task_transfers(const XrXirCompileContext *memory,

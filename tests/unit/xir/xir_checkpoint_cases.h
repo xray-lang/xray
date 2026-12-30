@@ -57,6 +57,28 @@ static void checkpoint_facts(const XrXirArtifact *artifact, bool from_source) {
     CHECK(facts.suspend_conditional && facts.suspend == XR_XIR_EFFECT_UNKNOWN);
 }
 
+/* The instance can reuse a retained template after the caller releases
+ * its handle. The row still belongs to the template's original ledger. */
+static void checkpoint_retained_control(const XrXirArtifact *closed, uint32_t index) {
+    XrXirProvenance evidence = *closed->module.provenance;
+    XrXirArtifact source = *evidence.source;
+    XrXirArtifact instance = *closed;
+    instance.checked_effects = NULL;
+    instance.module.provenance = &evidence;
+    evidence.source = &source;
+    XrXirFunctionEffects control = {0};
+    CHECK(xr_xir_compile_specialization_control(&instance, index, &control, NULL) == XR_XIR_OK);
+    CHECK(control.suspend == XR_XIR_EFFECT_MAY && !control.suspend_conditional);
+    XrXirRootEffects root = {true, false, true};
+    ++source.module.function_count;
+    CHECK(xr_xir_compile_specialization_control(&instance, index, &control, &root) == XR_XIR_BAD_STRUCTURE);
+    --source.module.function_count;
+    source.evaluation_only = 1;
+    CHECK(xr_xir_compile_specialization_control(&instance, index, &control, &root) == XR_XIR_BAD_STAGE);
+    CHECK(control.suspend == XR_XIR_EFFECT_MAY && !control.suspend_conditional);
+    CHECK(root.requires_root && !root.unresolved && root.requires_pinned);
+}
+
 static void checkpoint_cases(void) {
     EffectMark before = effect_mark();
     XrCompilerSession *session = NULL;
@@ -91,6 +113,7 @@ static void checkpoint_cases(void) {
         XrXirFunctionEffects facts = {0};
         CHECK(xr_xir_compile_specialization_control(closed, i, &facts, NULL) == XR_XIR_OK);
         CHECK(facts.suspend == XR_XIR_EFFECT_MAY && !facts.suspend_conditional);
+        checkpoint_retained_control(closed, i);
         found = true;
     }
     CHECK(found);

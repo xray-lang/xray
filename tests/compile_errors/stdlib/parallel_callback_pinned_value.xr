@@ -1,0 +1,6 @@
+import parallel
+
+nosuspend fn add(a: i64, b: i64) -> i64 { return a + b }
+const combine: pinned nosuspend fn(i64, i64) -> i64 = add
+
+parallel.reduce(0..4, 0, (i) => i, combine, parallel.Options(2))

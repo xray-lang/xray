@@ -46,8 +46,7 @@ static XrXirStatus declaration_function_suspend_verify(XirEffectInput input,
     if (!(functions[f].promises & XR_XIR_FUNCTION_NO_SUSPEND)) return XR_XIR_OK;
     XrXirFunctionEffects control;
     XrXirEffectWitness witness;
-    XrXirStatus status = xir_effects_declaration_read(remaining, facts, f,
-        (XirEffectOutputs){.control=&control, .suspend_witness=&witness});
+    XrXirStatus status = xir_effects_declaration_read(remaining, facts, f, &control, &witness);
     if (status != XR_XIR_OK) return status;
     if (control.suspend != XR_XIR_EFFECT_NONE) {
         *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NO_SUSPEND, 0};
@@ -219,8 +218,7 @@ static XrXirStatus declaration_calls_verify(XirEffectInput input, XrXirCompileCo
             /* A thread's body runs on its own OS thread to its end. */
             if (status == XR_XIR_OK && xr_xir_type_is_thread(module->types, op->type)) {
                 XrXirFunctionEffects body;
-                status = xir_effects_declaration_read(remaining, facts, (uint32_t)op->immediate,
-                    (XirEffectOutputs){.control=&body});
+                status = xir_effects_declaration_read(remaining, facts, (uint32_t)op->immediate, &body, NULL);
                 if (status == XR_XIR_OK && body.suspend != XR_XIR_EFFECT_NONE) {
                     status = XR_XIR_BAD_TYPE;
                     reason = XR_XIR_DIAGNOSTIC_THREAD_SUSPEND;

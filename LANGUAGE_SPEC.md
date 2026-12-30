@@ -7973,7 +7973,7 @@ Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` 
 
 `parallel` exports `forEach`, `map`, `mapInto`, `reduce` and `Plan` for structured CPU-parallel work. `parallel` is not a language keyword; import the module explicitly.
 
-Each call is one batch, and every callback has ended when it returns. A callback is synchronous: it cannot suspend, throw or start tasks. The batch itself is a suspension point (§10.4), so a `nosuspend` function, a callback of `parallel` and a callback of a `sys.Os*` lock cannot make one.
+Each call is one batch, and every callback has ended when it returns. A callback runs synchronously and cannot suspend, throw or start tasks. Its function type cannot require `main` or `pinned`, even when the batch uses a single lane. The batch itself is a suspension point (§10.4), so a `nosuspend` function, a callback of `parallel` and a callback of a `sys.Os*` lock cannot make one.
 
 The items of a batch form blocks in their order. The two parts of `parallel.Options(workers, chunkSize)` decide separate things: `workers` is the most lanes to use, where 0 means all of them; `chunkSize` is how many items form a block, and a size that is not positive throws `ParallelError.NonPositiveChunkSize`.
 

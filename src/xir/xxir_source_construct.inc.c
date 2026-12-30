@@ -858,6 +858,9 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "parallel must know which function it runs; pass a function by name or write a closure here" :
         location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT ?
         "a parallel callback must not suspend, throw or start tasks" :
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_THREAD ?
+        "E0356: a parallel callback cannot require the main thread or a pinned thread. "
+        "Pass a function that can run on any worker" :
         location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE ?
         "E0358: parallel callback captures must be immutable and Sendable" :
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_CAPTURE ?

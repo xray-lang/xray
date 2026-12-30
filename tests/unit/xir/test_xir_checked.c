@@ -12,6 +12,7 @@
 #include "xir/xxir_type_layout.h"
 #include "xir_construction_fixture.h"
 #include "xir/xxir_checked.h"
+#include "xir/xxir_generic.h"
 #include "xir/xxir_internal.h"
 #include "xir/xxir_nominal_access.h"
 #include "xir/xxir_intrinsic.h"
@@ -1665,9 +1666,20 @@ int main(int argc,char **argv) {
         XrXirArtifact unavailable = *checked;
         unavailable.checked_effects = NULL;
         CHECK(xr_xir_checked_control(&unavailable, last, &control) == XR_XIR_BAD_STRUCTURE);
+        XrXirFunctionEffects sentinel = {XR_XIR_EFFECT_UNKNOWN, true};
+        unavailable = *checked;
+        XrXirRootEffects root = {true, false, true};
+        unavailable.context = consumer_context_default();
+        CHECK(xr_xir_checked_control(&unavailable, last, &control) == XR_XIR_BAD_STRUCTURE);
+        CHECK(xr_xir_compile_specialization_control(&unavailable, last, &sentinel, &root) == XR_XIR_BAD_STRUCTURE);
+        CHECK(root.requires_root && !root.unresolved && root.requires_pinned);
+        CHECK(sentinel.suspend == XR_XIR_EFFECT_UNKNOWN && sentinel.suspend_conditional);
         unavailable = *checked;
         ++unavailable.module.function_count;
         CHECK(xr_xir_checked_control(&unavailable, last, &control) == XR_XIR_BAD_STRUCTURE);
+        CHECK(xr_xir_compile_specialization_control(&unavailable, last, &sentinel, &root) == XR_XIR_BAD_STRUCTURE);
+        CHECK(root.requires_root && !root.unresolved && root.requires_pinned);
+        CHECK(sentinel.suspend == XR_XIR_EFFECT_UNKNOWN && sentinel.suspend_conditional);
         unavailable = *checked;
         unavailable.evaluation_only = 1;
         CHECK(xr_xir_checked_control(&unavailable, last, &control) == XR_XIR_BAD_STAGE);

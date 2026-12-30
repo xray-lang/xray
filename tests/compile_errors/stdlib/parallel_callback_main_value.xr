@@ -1,0 +1,6 @@
+import parallel
+
+nosuspend fn visit(i: i64) {}
+const callback: main nosuspend fn(i64) = visit
+
+parallel.forEach(0..4, callback, parallel.Options(2))

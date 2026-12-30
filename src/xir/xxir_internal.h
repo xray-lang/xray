@@ -269,17 +269,13 @@ XR_FUNC XrXirStatus xir_effects_defer_lifetime(const XrXirCompileContext *, XrXi
     const XrXirDiagnostic *);
 XR_FUNC bool xir_effects_declaration_open_dispatch(const XrXirEffects *effects, uint32_t function,
     uint32_t *origin, uint32_t *instruction);
-XR_FUNC XrXirStatus xir_effects_control(const XrXirEffects *, uint32_t, XrXirFunctionEffects *, XrXirRootEffects *);
-/* Select just the declaration facts needed by this obligation. A failed
- * query leaves every destination intact. */
-typedef struct XirEffectOutputs {
-    XrXirFunctionEffects *control;
-    XrXirRootEffects *root;
-    XrXirEffectWitness *suspend_witness;
-    XrXirEffect *task_creation;
-} XirEffectOutputs;
+/* Both outputs may be omitted when validating a row for a separate query. */
+XR_FUNC XrXirStatus xir_checked_effect_row(const XrXirArtifact *, uint32_t,
+    XrXirFunctionEffects *, XrXirRootEffects *);
+/* Read suspension and its optional witness before or after publication.
+ * A failed query leaves both destinations intact. */
 XR_FUNC XrXirStatus xir_effects_declaration_read(const XrXirCompileContext *,
-    const XrXirEffects *, uint32_t, XirEffectOutputs);
+    const XrXirEffects *, uint32_t, XrXirFunctionEffects *, XrXirEffectWitness *);
 /* Sets one row of XirInstructionEffect bits for each instruction. */
 XR_FUNC XrXirStatus xir_effects_instructions_read(const XrXirCompileContext *context, XirEffectInput input,
     const XrXirEffects *effects, uint32_t function, uint8_t *facts);
@@ -346,6 +342,8 @@ XR_FUNC XrXirStatus xir_effects_spawn_verify(const XrXirCompileContext *, const 
     uint32_t function, uint32_t instruction, bool pinned, XrXirDiagnosticReason *reason);
 XR_FUNC XrXirStatus xir_effects_generator_verify(const XrXirCompileContext *, const XrXirEffects *,
     uint32_t function, XrXirDiagnosticReason *reason);
+XR_FUNC XrXirStatus xir_effects_parallel_verify(const XrXirCompileContext *, const XrXirEffects *,
+    uint32_t function);
 /* The module checker admitted these scalar adapters before retiring bodies. */
 XR_FUNC XrXirStatus xir_effects_scalar_witness(const XrXirCompileContext *context,
     const XrXirEffects *effects, uint32_t interface, uint32_t member, XrXirType receiver, uint32_t *output);
