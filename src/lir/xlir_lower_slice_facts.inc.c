@@ -102,8 +102,7 @@ static bool lower_slice_dispatch_rows(Lower *c, XirModuleEffectExportView source
 static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView source) {
     if (source.function_count != c->source->function_count || source.slot_count != c->source->declarations->slot_count)
         return lower_unsupported(c,"Slice effects differ from the lowered Artifact");
-    size_t extent = (size_t)c->module->function_count + 1, capacity = 0, loans = 0;
-    if (extent <= c->module->function_count) return lower_unsupported(c,"Slice function summary extent");
+    size_t capacity = 0, loans = 0;
     for (uint32_t n = 0; n < source.function_count; ++n) if (lower_active(c, n)) {
         const XirModuleEffectFunction *row = &source.functions[n];
         if (row->callback_loans.first>source.callback_loan_count ||
@@ -122,12 +121,16 @@ static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView sour
         return lower_unsupported(c,"Slice callback loan directory is unavailable");
     if (loans && !source.callback_loans_complete)
         return lower_unsupported(c,"Slice callback loan protocol is not closed");
-    XrLirSliceFunctionFact *rows = lower_alloc(c,extent,sizeof(*rows));
-    XrLirSliceEffect *terms = capacity ? lower_alloc(c,capacity,sizeof(*terms)) : NULL;
-    XrLirSliceCallbackLoan *relations=loans ? lower_alloc(c,loans,sizeof(*relations)) : NULL;
-    if (!rows || (capacity && !terms) || (loans && !relations)) {
-        xr_free(rows); xr_free(terms); xr_free(relations); return false;
+    XrLirSliceWriter write = {0};
+    XrLirStatus status = xr_lir_internal_slice_prepare(c->module->function_count, capacity, loans,
+        source.callback_loans_complete, &write);
+    if (status != XR_LIR_OK) {
+        lower_error(c, status, "cannot allocate Slice summaries");
+        return false;
     }
+    XrLirSliceFunctionFact *rows = write.functions;
+    XrLirSliceEffect *terms = write.terms;
+    XrLirSliceCallbackLoan *relations = write.callback_loans;
     size_t used = 0, borrowed = 0; bool good = true;
     for (uint32_t n = 0; n < source.function_count && good; ++n) if (lower_active(c, n)) {
         c->function = n; const XrXirFunction *function = &c->source->functions[n];
@@ -186,11 +189,11 @@ static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView sour
         }
     }
     if (good) good = lower_slice_dispatch_rows(c,source,rows,terms,capacity,&used);
-    if (good) good = borrowed==loans && lower_build(c,xr_lir_internal_slice_effects_set(c->module,
-        (XrLirSliceFactsView){.functions=rows,.terms=terms,.callback_loans=relations,
-            .function_count=c->module->function_count,.term_count=used,.callback_loan_count=borrowed,
-            .callback_loans_complete=source.callback_loans_complete}));
-    xr_free(rows); xr_free(terms); xr_free(relations); return good;
+    if (good && (used != capacity || borrowed != loans))
+        good = lower_build(c, XR_LIR_INVALID_STATE);
+    if (good) good = lower_build(c, xr_lir_internal_slice_publish(c->module, &write));
+    xr_lir_slice_facts_destroy(write.owner);
+    return good;
 }
 static bool lower_slice_effects(Lower *c) {
     if (!c->views) return true;

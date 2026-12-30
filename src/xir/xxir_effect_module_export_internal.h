@@ -87,12 +87,18 @@ XR_FUNC bool xir_effects_iterator_waits(const XrXirArtifact *, const XirIterator
 /* Source verifies the live Checked template before and after projecting
  * its declarations. These queries return only numeric facts. The expected
  * Slice lender is a zero-based parameter index, or UINT32_MAX for no loan.
- * Missing or additional loans leave the destination unchanged. */
+ * Pass an empty list to receive the synchronous callback obligations,
+ * released with xr_compile_resources_free. With no list, require none.
+ * Failure leaves both destinations unchanged. */
 typedef enum XirInterfaceSuspension {
     XIR_INTERFACE_SYNC, XIR_INTERFACE_MAY_SUSPEND, XIR_INTERFACE_BY_CALLBACK
 } XirInterfaceSuspension;
-XR_FUNC XrXirStatus xir_effects_interface_suspension(const XrXirArtifact *, uint32_t function,
-    uint32_t slice_lender, XirInterfaceSuspension *output);
+typedef struct XirInterfaceLoans {
+    XirModuleCallbackLoan *items;
+    uint32_t count;
+} XirInterfaceLoans;
+XR_FUNC XrXirStatus xir_effects_interface_contract(const XrXirArtifact *, uint32_t function,
+    uint32_t slice_lender, XirInterfaceLoans *loans, XirInterfaceSuspension *output);
 XR_FUNC XrXirStatus xir_effects_interface_callback(const XrXirArtifact *, uint32_t function,
     uint32_t parameter, bool *output);
 #endif

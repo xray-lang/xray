@@ -62,7 +62,157 @@ static XrLirModule *fact_module(XrLirBlock *late) {
     }
     return module;
 }
+/* A failed relocation cannot publish a partial directory. Successful
+ * publication retains the receiver's allocations, even at the memory limit. */
+static void slice_publication(void) {
+    XrLirModule *m = NULL;
+    REQUIRE(xr_lir_module_create(NULL, &m) == XR_LIR_OK);
+    XrLirType parameters[2];
+    REQUIRE(xr_lir_callable_type(m, &(XrLirCallableType){.result=XR_LIR_UNIT}, parameters) == XR_LIR_OK);
+    REQUIRE(xr_lir_slice_type(m, XR_LIR_I64, &parameters[1]) == XR_LIR_OK);
+    XrLirFunction f;
+    REQUIRE(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="relay", .name_length=5,
+        .parameters=parameters, .parameter_count=2, .result=XR_LIR_UNIT}, &f) == XR_LIR_OK);
+    XrLirSliceWriter write = {0};
+    REQUIRE(xr_lir_internal_slice_prepare(1, 1, 1, false, &write) == XR_LIR_INVALID_ARGUMENT);
+    REQUIRE(xr_lir_internal_slice_prepare(1, SIZE_MAX, 1, true, &write) == XR_LIR_OUT_OF_MEMORY);
+    REQUIRE(xr_lir_internal_slice_prepare(1, 1, SIZE_MAX, true, &write) == XR_LIR_OUT_OF_MEMORY);
+    fact_attempts = 0;
+    REQUIRE(xr_lir_internal_slice_prepare(1, 1, 1, true, &write) == XR_LIR_OK);
+    size_t sites = fact_attempts;
+    REQUIRE(sites && write.owner && write.functions && write.terms && write.callback_loans);
+    xr_lir_slice_facts_destroy(write.owner);
+    write = (XrLirSliceWriter){0};
+    for (size_t point = 0; point < sites; ++point) {
+        fact_attempts = 0;
+        fact_fail_at = point;
+        REQUIRE(xr_lir_internal_slice_prepare(1, 1, 1, true, &write) == XR_LIR_OUT_OF_MEMORY);
+        REQUIRE(!write.owner && !write.functions && !write.terms && !write.callback_loans);
+        REQUIRE(!fact_live && !fact_bytes && !m->slice_facts);
+    }
+    fact_fail_at = SIZE_MAX;
+    REQUIRE(xr_lir_internal_slice_prepare(1, 1, 1, true, &write) == XR_LIR_OK);
+    XrLirSliceWriter original = write;
+    REQUIRE(xr_lir_internal_slice_prepare(1, 0, 0, true, &write) == XR_LIR_INVALID_ARGUMENT);
+    write.functions[f.id] = (XrLirSliceFunctionFact){.function=f.id, .parameter_count=2, .available=true,
+        .result_parameter=UINT32_MAX, .write={0,1}, .callback_loans={0,1}};
+    write.terms[0] = (XrLirSliceEffect){XR_LIR_SLICE_EFFECT_CALLBACK, 0};
+    write.callback_loans[0] = (XrLirSliceCallbackLoan){0, XR_LIR_SLICE_EFFECT_PARAMETER, 2};
+    REQUIRE(xr_lir_internal_slice_publish(m, &write) == XR_LIR_INVALID_ARGUMENT);
+    REQUIRE(!m->slice_facts && write.owner == original.owner);
+    write.callback_loans[0].loan_parameter = 1;
+    fact_fail_at = fact_attempts;
+    REQUIRE(xr_lir_internal_slice_publish(m, &write) == XR_LIR_OK && fact_attempts == fact_fail_at);
+    REQUIRE(!write.owner && !write.functions && !write.terms && !write.callback_loans);
+    XrLirSliceFactsView received;
+    REQUIRE(xr_lir_slice_facts_view(m->slice_facts, &received) == XR_LIR_OK);
+    REQUIRE(received.functions == original.functions && received.terms == original.terms &&
+        received.callback_loans == original.callback_loans);
+    fact_fail_at = SIZE_MAX;
+    xr_lir_module_destroy(m);
+    REQUIRE(!fact_live && !fact_bytes);
+    printf("Slice receiver: %zu allocation failures, publication without copying\n", sites);
+}
+
+/* Both borrowed entries reach the same helper, with the Buffer entry first.
+ * Neither an upper bound nor a successful Class check proves Buffer safety. */
+static void borrow_paths(void) {
+    XrLirModule *m=NULL;
+    REQUIRE(xr_lir_module_create(NULL,&m)==XR_LIR_OK);
+    XrLirType window,callback,object,ref,callable,number=XR_LIR_I64;
+    const XrLirRecordIdentity name={.module="test",.module_length=4,.name="Box",.name_length=3};
+    REQUIRE(xr_lir_internal_named_class_type(m,&name,NULL,0,0,&object)==XR_LIR_OK);
+    REQUIRE(xr_lir_value_ref_type(m,object,&ref)==XR_LIR_OK);
+    REQUIRE(xr_lir_mutable_window_type(m,XR_LIR_U8,&window)==XR_LIR_OK);
+    XrLirCallableParameter parameter={.type=window};
+    REQUIRE(xr_lir_callable_type(m,&(XrLirCallableType){.parameters=&parameter,.parameter_count=1,
+        .result=XR_LIR_UNIT},&callback)==XR_LIR_OK);
+    parameter.type=number;
+    REQUIRE(xr_lir_callable_type(m,&(XrLirCallableType){.parameters=&parameter,.parameter_count=1,
+        .result=XR_LIR_UNIT},&callable)==XR_LIR_OK);
+    XrLirFunction package,helper,roots[2];
+    REQUIRE(xr_lir_declare_function(m,&(XrLirFunctionSpec){.name="package",.name_length=7,.parameters=&number,
+        .parameter_count=1,.result=number,.kind=XR_LIR_FUNCTION_EXTERNAL,
+        .extern_kind=XR_LIR_EXTERN_PACKAGE_C_I64},&package)==XR_LIR_OK);
+    REQUIRE(xr_lir_declare_function(m,&(XrLirFunctionSpec){.name="shared",.name_length=6,
+        .parameters=&number,.parameter_count=1,.result=XR_LIR_UNIT,.may_suspend=true,
+        .suspend_conditional=true},&helper)==XR_LIR_OK);
+    XrLirBlock body;
+    XrLirValue argument,result;
+    XrLirInstruction ret={.op=XR_LIR_RET,.type=XR_LIR_UNIT};
+    REQUIRE(xr_lir_define_function(m,helper)==XR_LIR_OK);
+    REQUIRE(xr_lir_set_closure_target(m,helper,(XrLirClosureTarget){.callable=callable})==XR_LIR_OK);
+    REQUIRE(xr_lir_add_block(m,helper,NULL,0,&body)==XR_LIR_OK);
+    REQUIRE(xr_lir_set_entry(m,helper,body)==XR_LIR_OK);
+    REQUIRE(xr_lir_function_parameter(m,helper,0,&argument)==XR_LIR_OK);
+    REQUIRE(xr_lir_emit_value(m,body,&(XrLirInstruction){.op=XR_LIR_CALL,.type=number,
+        .callee=package,.operands=&argument,.operand_count=1},&result)==XR_LIR_OK);
+    REQUIRE(xr_lir_set_terminator(m,body,&ret)==XR_LIR_OK);
+    for (uint32_t i=0;i<2;++i) {
+        XrLirType parameters[]={callable,i?ref:window};
+        REQUIRE(xr_lir_declare_function(m,&(XrLirFunctionSpec){.name=i?"object":"window",.name_length=6,
+            .parameters=parameters,.parameter_count=2,.result=XR_LIR_UNIT},&roots[i])==XR_LIR_OK);
+        REQUIRE(xr_lir_define_function(m,roots[i])==XR_LIR_OK);
+        REQUIRE(xr_lir_add_block(m,roots[i],NULL,0,&body)==XR_LIR_OK);
+        REQUIRE(xr_lir_set_entry(m,roots[i],body)==XR_LIR_OK);
+        XrLirValue args[2];
+        REQUIRE(xr_lir_emit_value(m,body,&(XrLirInstruction){.op=XR_LIR_FUNCTION_REF,.type=callable,
+            .callee=helper},&args[0])==XR_LIR_OK);
+        REQUIRE(xr_lir_emit_value(m,body,&(XrLirInstruction){.op=XR_LIR_CONST,.type=number},&args[1])==XR_LIR_OK);
+        REQUIRE(xr_lir_emit_effect(m,body,&(XrLirInstruction){.op=i?XR_LIR_CALL:XR_LIR_CALL_INDIRECT,.type=XR_LIR_UNIT,
+            .callee=i?helper:(XrLirFunction){0},.operands=args+i,.operand_count=2-i})==XR_LIR_OK);
+        REQUIRE(xr_lir_set_terminator(m,body,&ret)==XR_LIR_OK);
+    }
+    XrLirSliceFunctionFact facts[5]={{0}};
+    for (uint32_t i=1;i<=4;++i) facts[i]=(XrLirSliceFunctionFact){.function=i,.parameter_count=m->functions[i-1].parameter_count,
+        .available=true,.result_parameter=UINT32_MAX};
+    REQUIRE(xr_lir_internal_slice_effects_set(m,(XrLirSliceFactsView){.functions=facts,.function_count=4})==XR_LIR_OK);
+    XrLirDiagnostic d;
+    size_t live=fact_live,bytes=fact_bytes;
+    fact_attempts=0;
+    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_OK);
+    size_t sites=fact_attempts;
+    m->functions[package.id-1].package_blocks=true;
+    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_OK);
+    REQUIRE(xr_lir_set_closure_target(m,roots[0],(XrLirClosureTarget){.callable=callback,.capture_count=1})==XR_LIR_OK);
+    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==helper.id && d.block==1 && d.instruction==1 &&
+        !strcmp(d.message,"Buffer callback may suspend"));
+    m->functions[package.id-1].package_blocks=false;
+    XrLirInstructionView *window_call=&m->functions[roots[0].id-1].blocks[0].instructions[2].view;
+    XrLirInstructionView *object_call=&m->functions[roots[1].id-1].blocks[0].instructions[2].view;
+    XrLirInstructionView direct=*object_call,known=*window_call;
+    uint32_t unknown[]={m->functions[roots[0].id-1].parameters[0],known.operands[1]};
+    window_call->operands=unknown;
+    /* Identical SSA numbering lets both bodies use the same known target.
+     * Even a known indirect call is forbidden under the later Class root. */
+    *object_call=known;
+    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==roots[1].id && d.instruction==3 &&
+        !strcmp(d.message,"Class ref reaches a potentially suspending operation"));
+    *object_call=(XrLirInstructionView){.op=XR_LIR_SLEEP,.type=XR_LIR_UNIT};
+    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==roots[1].id && d.instruction==3 &&
+        !strcmp(d.message,"Class ref reaches a potentially suspending operation"));
+    *object_call=direct;
+    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==roots[0].id && d.instruction==3 &&
+        !strcmp(d.message,"Buffer callback may suspend"));
+    *window_call=known;
+    fact_attempts=0;
+    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_OK);
+    printf("Activation borrow workspace: %zu verification allocations with one root kind, %zu with both\n",
+        sites,fact_attempts);
+    REQUIRE(fact_attempts==sites);
+    for (size_t point=0;point<sites;++point) {
+        fact_attempts=0;fact_fail_at=point;
+        REQUIRE(xr_lir_verify(m,&d)==XR_LIR_OUT_OF_MEMORY);
+        REQUIRE(fact_live==live && fact_bytes==bytes);
+    }
+    fact_fail_at=SIZE_MAX;
+    REQUIRE(xr_lir_module_finish(m,&d)==XR_LIR_OK);
+    xr_lir_module_destroy(m);
+    REQUIRE(!fact_live && !fact_bytes);
+}
 int main(void) {
+    slice_publication();
+    borrow_paths();
     size_t sites=0;
     for (size_t point=0;!point || point<=sites;++point) {
         fact_fail_at=SIZE_MAX;XrLirBlock late[2];XrLirModule *module=fact_module(late);

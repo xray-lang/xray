@@ -1,0 +1,8 @@
+enum Fault { Bad }
+enum Other { Missing }
+fn answer() -> i64 { return 42 }
+fn fail() throws(Other) -> i64 { throw Other.Missing }
+fn apply(cb: fn() throws(Fault) -> i64 = true ? answer : fail) throws(Fault) -> i64 {
+    return cb()
+}
+print(0)

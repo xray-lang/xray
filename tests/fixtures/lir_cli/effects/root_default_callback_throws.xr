@@ -1,0 +1,42 @@
+enum Fault { Bad }
+enum Other { Missing }
+fn answer() -> i64 { return 42 }
+fn second() -> i64 { return 23 }
+fn fail() throws(Fault) -> i64 { throw Fault.Bad }
+fn missing() throws(Other) -> i64 { throw Other.Missing }
+fn choose() throws(Fault) -> bool { return false }
+fn identity<T: Copyable>(v: T) -> T { return copy v }
+fn apply<T>(cb: fn() throws(Fault) -> i64 = true ? answer : second) throws(Fault) -> i64 {
+    return cb()
+}
+fn invoke(cb: fn() throws(Fault) -> i64 = choose() ? answer : second) throws(Fault) -> i64 {
+    return cb()
+}
+fn forward(cb: fn() throws(Error) -> i64 = identity<fn() -> i64>(answer)) throws(Error) -> i64 {
+    return cb()
+}
+fn either(cb: fn() throws(Fault | Other) -> i64 = false ? fail : missing) throws(Fault | Other) -> i64 {
+    return cb()
+}
+nosuspend fn selected() -> i64 {
+    try { return invoke() } catch(e) { return -1 }
+}
+fn worker() -> i64 {
+    try {
+        return apply<i64>() + selected() + forward()
+    } catch(e) { return -1 }
+}
+nosuspend fn mixed() -> i64 {
+    try { return apply<i64>(false ? answer : fail) } catch(e) { return 17 }
+}
+nosuspend fn different() -> i64 {
+    try { return either(true ? fail : missing) } catch(e) {
+        try { return either() } catch(other) { return 31 }
+    }
+}
+const a = go worker()
+const b = go mixed()
+const c = go different()
+print(await a)
+print(await b)
+print(await c)

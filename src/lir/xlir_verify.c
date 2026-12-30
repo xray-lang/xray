@@ -1970,7 +1970,28 @@ static bool lir_test_deadline_paths(const XrLirFunctionData *f, const LirGraph *
     return cycle || (returned && !unguarded_return);
 }
 
-static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f) {
+enum { LIR_BORROW_REF = 1, LIR_BORROW_BUFFER = 2, LIR_BORROW_SEEN = 4 };
+typedef struct LirBorrowPaths {
+    uint8_t *marks;
+    uint8_t entries;
+    bool blocks;
+} LirBorrowPaths;
+
+static bool lir_scalar_ref_callback(const XrLirFunctionData *f) {
+    return f->closure.callable && f->parameter_count == 1 && f->parameter_types[0] == XR_LIR_I64_REF;
+}
+
+/* Closure validation matched the exact formal types between the capture
+ * prefix and the optional trailing state. */
+static bool lir_buffer_scope_formal(const XrLirModule *m, const XrLirFunctionData *f) {
+    if (!f->closure.callable || f->result != XR_LIR_UNIT ||
+        f->parameter_count - f->closure.capture_count - f->closure.state_capture != 1) return false;
+    const XrLirTypeData *window = xr_lir_internal_constructed_data(m, f->parameter_types[f->closure.capture_count]);
+    return window && window->shape.kind == XR_LIR_TYPE_SLICE &&
+        window->shape.element == XR_LIR_U8 && window->shape.count == 1;
+}
+
+static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f, uint8_t *borrow) {
     if (xr_lir_value_ref_payload(m, f->result) ||
         f->result == XR_LIR_MAP_STRING_I64_CELL ||
         f->result == XR_LIR_MAP_STRING_I64_REF) return false;
@@ -2025,6 +2046,8 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
         return xr_lir_external_signature(f->extern_kind, f->native_entry, f->name, f->name_length,
             f->parameter_types, f->parameter_count, f->result);
     }
+    if ((class_refs && !f->closure.scoped_class_ref) || lir_scalar_ref_callback(f)) *borrow = LIR_BORROW_REF;
+    else if (lir_buffer_scope_formal(m, f)) *borrow = LIR_BORROW_BUFFER;
     return f->kind == XR_LIR_FUNCTION_DEFINITION && f->extern_kind == XR_LIR_EXTERN_NONE && !f->native_entry &&
            f->defined && f->entry && f->entry <= f->block_count && f->blocks &&
            f->block_count <= f->block_capacity && !f->blocks[f->entry - 1].parameter_count;
@@ -2423,7 +2446,7 @@ static XrLirStatus lir_startup_inventory(const XrLirModule *m,XrLirDiagnostic *d
 }
 
 static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d,
-    uint8_t **multiplicity) {
+    uint8_t **multiplicity, LirBorrowPaths *paths) {
     if (d)
         memset(d, 0, sizeof(*d));
     if (!m || m->failure != XR_LIR_OK || m->function_count > m->function_capacity ||
@@ -2535,7 +2558,8 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
     }
     for (uint32_t index = 0; index < m->function_count; ++index) {
         const XrLirFunctionData *f = &m->functions[index];
-        if (!lir_function_shape(m, f) || !lir_state_signature(m, f) || !lir_array_function_shape(m, f))
+        uint8_t borrow = 0;
+        if (!lir_function_shape(m, f, &borrow) || !lir_state_signature(m, f) || !lir_array_function_shape(m, f))
             return xr_lir_internal_error(d, "function signature or entry is invalid", index + 1, 0,
                                          0, NULL);
         if (index + 1 == m->state_entry && (f->kind != XR_LIR_FUNCTION_DEFINITION ||
@@ -2599,6 +2623,13 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             }
             return status;
         }
+        if (borrow) {
+            if (!paths->marks) paths->marks = xr_calloc(m->function_count, 1);
+            if (!paths->marks)
+                return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cannot verify activation borrow call paths");
+            paths->marks[index] = borrow;
+            paths->entries |= borrow;
+        }
     }
     return lir_startup_inventory(m,d);
 }
@@ -2624,82 +2655,63 @@ static bool lir_scalar_ref_leaf_op(const XrLirModule *m, const XrLirFunctionData
     }
 }
 
-static bool lir_scalar_ref_callback(const XrLirFunctionData *f) {
-    return f->closure.callable && f->parameter_count == 1 && f->parameter_types[0] == XR_LIR_I64_REF;
-}
-
-static bool lir_class_ref_formal(const XrLirModule *m, const XrLirFunctionData *f) {
-    if (lir_scalar_ref_callback(f)) return true;
-    if (xr_lir_scoped_class_ref_target(m, f)) return false;
-    for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (xr_lir_class_ref_payload(m, f->parameter_types[p])) return true;
-    return false;
-}
-
-static bool lir_buffer_scope_formal(const XrLirModule *m, const XrLirFunctionData *f) {
-    XrLirCallableType signature;
-    if (xr_lir_callable_type_view(m, f->closure.callable, &signature) != XR_LIR_OK ||
-        signature.parameter_count != 1 || signature.result != XR_LIR_UNIT) return false;
-    const XrLirTypeData *window = xr_lir_internal_constructed_data(m, signature.parameters[0].type);
-    return window && window->shape.kind == XR_LIR_TYPE_SLICE &&
-        window->shape.element == XR_LIR_U8 && window->shape.count == 1;
-}
-
-/* Activation-only borrows may reach ordinary direct code. For a scoped
- * Buffer, an indirect call also needs its real known target in the graph. */
-static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagnostic *d, bool buffer) {
-    bool (*entry)(const XrLirModule *, const XrLirFunctionData *) =
-        buffer ? lir_buffer_scope_formal : lir_class_ref_formal;
-    uint32_t first = 0;
-    while (first < m->function_count && !entry(m, &m->functions[first])) ++first;
-    if (first == m->function_count) return XR_LIR_OK;
-    uint8_t *seen = xr_calloc(m->function_count, 1);
-    uint32_t *work = xr_calloc(m->function_count, sizeof(*work));
-    if (!seen || !work) {
-        xr_free(work); xr_free(seen);
-        return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cannot verify activation borrow call paths");
-    }
+/* Class paths admit no indirect calls or waits. Their entire reachable
+ * subgraph is therefore safe for Buffer too, unless it includes a blocking
+ * package call. In that case replay Buffer in its own diagnostic order. */
+static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagnostic *d,
+    LirBorrowPaths *paths, uint32_t *work, uint8_t entry) {
+    if (!(paths->entries & entry)) return XR_LIR_OK;
+    bool buffer = entry == LIR_BORROW_BUFFER;
+    uint8_t *marks = paths->marks;
     uint32_t count = 0;
-    for (uint32_t f = first; f < m->function_count; ++f)
-        if (entry(m, &m->functions[f])) { seen[f] = 1; work[count++] = f; }
-    XrLirStatus status = XR_LIR_OK;
-    for (uint32_t next = 0; next < count && status == XR_LIR_OK; ++next) {
+    for (uint32_t f = 0; f < m->function_count; ++f) {
+        if (paths->blocks) marks[f] &= ~LIR_BORROW_SEEN;
+        if ((marks[f] & entry) && !(marks[f] & LIR_BORROW_SEEN)) {
+            marks[f] |= LIR_BORROW_SEEN;
+            work[count++] = f;
+        }
+    }
+    for (uint32_t next = 0; next < count; ++next) {
         uint32_t f = work[next];
         const XrLirFunctionData *body = &m->functions[f];
-        for (uint32_t b = 0; b < body->block_count && status == XR_LIR_OK; ++b) {
+        bool scalar = lir_scalar_ref_callback(body);
+        for (uint32_t b = 0; b < body->block_count; ++b) {
             const XrLirBlockData *block = &body->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
-                if (lir_scalar_ref_callback(body) && !lir_scalar_ref_leaf_op(m, body, v)) {
-                    status = xr_lir_internal_error(d, "scalar reference callback requires a synchronous integer leaf",
+                if (scalar && !lir_scalar_ref_leaf_op(m, body, v))
+                    return xr_lir_internal_error(d, "scalar reference callback requires a synchronous integer leaf",
                         f + 1, b + 1, i + 1, &v->source);
-                    break;
-                }
                 bool indirect = v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT ||
                     v->op == XR_LIR_PROTECTED_I64_CALL;
-                uint32_t callee = lir_known_call_target(body, v);
-                if (xr_lir_internal_suspends(v) || (indirect && (!buffer || !callee)) ||
-                    (buffer && callee && m->functions[callee - 1].package_blocks)) {
-                    status = xr_lir_internal_error(d, buffer ? "Buffer callback may suspend" :
+                uint32_t callee = indirect && !buffer ? 0 : lir_known_call_target(body, v);
+                bool blocks = callee && m->functions[callee - 1].package_blocks;
+                if (xr_lir_internal_suspends(v) || (indirect && !callee) || (buffer && blocks))
+                    return xr_lir_internal_error(d, buffer ? "Buffer callback may suspend" :
                         "Class ref reaches a potentially suspending operation", f + 1, b + 1, i + 1, &v->source);
-                    break;
-                }
-                if (callee && !seen[callee - 1]) {
-                    seen[callee - 1] = 1;
+                if (blocks) paths->blocks = true;
+                if (callee && !(marks[callee - 1] & LIR_BORROW_SEEN)) {
+                    marks[callee - 1] |= LIR_BORROW_SEEN;
                     work[count++] = callee - 1;
                 }
             }
         }
     }
-    xr_free(work); xr_free(seen);
-    return status;
+    return XR_LIR_OK;
 }
 
 static XrLirStatus lir_verify(const XrLirModule *m, XrLirDiagnostic *d,
     uint8_t **multiplicity) {
-    XrLirStatus status=lir_verify_structure(m,d,multiplicity);
-    if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m,d,false);
-    if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m,d,true);
+    LirBorrowPaths paths = {0};
+    XrLirStatus status = lir_verify_structure(m, d, multiplicity, &paths);
+    if (status == XR_LIR_OK && paths.entries) {
+        uint32_t *work = xr_calloc(m->function_count, sizeof(*work));
+        if (!work) status = lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cannot verify activation borrow call paths");
+        if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m, d, &paths, work, LIR_BORROW_REF);
+        if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m, d, &paths, work, LIR_BORROW_BUFFER);
+        xr_free(work);
+    }
+    xr_free(paths.marks);
     /* Every target's captures are verified before the one loan pass. */
     for (uint32_t f=0;status == XR_LIR_OK && f<m->function_count;++f) {
         status=lir_slice_function(m,&m->functions[f],f+1,d);

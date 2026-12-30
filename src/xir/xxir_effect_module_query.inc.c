@@ -149,7 +149,7 @@ static XrXirStatus effect_module_export_set(const EffectModuleProjection *projec
     *span = (XirModuleEffectSpan){*used == first ? 0 : first,*used - first}; return XR_XIR_OK;
 }
 static XrXirStatus effect_module_export_loans(const EffectModuleProjection *projection, uint32_t declaration,
-    size_t *loans, XirModuleEffectExportView *destination) {
+    size_t *loans, XirModuleCallbackLoan *destination) {
     const EffectCheckedRoots *roots = projection->roots;
     const EffectCheckFunction *source = &roots->function[declaration];
     uint32_t visited = 0;
@@ -171,7 +171,7 @@ static XrXirStatus effect_module_export_loans(const EffectModuleProjection *proj
         if (!effect_module_witness_valid(projection, from.witness.function)) return XR_XIR_BAD_STRUCTURE;
         if (destination) {
             if (*loans >= projection->callback_loan_limit) return XR_XIR_BAD_STRUCTURE;
-            ((XirModuleCallbackLoan *)destination->callback_loans)[*loans] = relation;
+            destination[*loans] = relation;
         }
         ++*loans;
     }
@@ -197,7 +197,8 @@ static XrXirStatus effect_module_export_terms(const EffectCheckedRoots *roots, E
         if (status == XR_XIR_OK) status = effect_module_export_set(projection, source.result, EFFECT_MODULE_ORIGIN, &row.result_origin, &used, copy ? (XirModuleEffectTerm *)view->terms : NULL);
         size_t first_loan = loans;
         if (status == XR_XIR_OK)
-            status = effect_module_export_loans(projection, declaration, &loans, copy ? view : NULL);
+            status = effect_module_export_loans(projection, declaration, &loans,
+                copy ? (XirModuleCallbackLoan *)view->callback_loans : NULL);
         row.callback_loans=(XirModuleEffectSpan){loans==first_loan?0:first_loan,loans-first_loan};
         if (copy) ((XirModuleEffectFunction *)view->functions)[f] = row;
         if (row.value_count > SIZE_MAX - value) return XR_XIR_OVERFLOW;
@@ -266,9 +267,40 @@ XR_FUNC XrXirStatus xir_effects_module_export_copy(const XrXirArtifact *artifact
     *output = owned; return XR_XIR_OK;
 }
 
-XR_FUNC XrXirStatus xir_effects_interface_suspension(const XrXirArtifact *artifact, uint32_t function,
-    uint32_t slice_lender, XirInterfaceSuspension *output) {
-    if (!output) return XR_XIR_BAD_STRUCTURE;
+/* A public signature names the callback and lender by parameter ordinal.
+ * Only a synchronous callback needs no proof of a loan across suspension. */
+static XrXirStatus effect_interface_loans(const XrXirArtifact *artifact, uint32_t function,
+    EffectModuleProjection projection, size_t count, XirInterfaceLoans *output) {
+    const EffectCheckFunction *row = &projection.roots->function[function];
+    const XrXirFunction *body = &artifact->module.functions[function];
+    if (!output || !projection.roots->callback_loans_closed || row->capture_count) return XR_XIR_UNSUPPORTED;
+    if (row->parameters != body->parameter_count || !body->parameters) return XR_XIR_BAD_STRUCTURE;
+    if (count > UINT32_MAX) return XR_XIR_OVERFLOW;
+    XrXirStatus status = XR_XIR_OK;
+    XirModuleCallbackLoan *items = xir_compile_calloc(&artifact->context, count, sizeof(*items), &status);
+    if (!items) return status;
+    projection.callback_loan_limit = count;
+    size_t copied = 0;
+    status = effect_module_export_loans(&projection, function, &copied, items);
+    if (status == XR_XIR_OK && copied != count) status = XR_XIR_BAD_STRUCTURE;
+    const XrXirTypes *types = artifact->module.types;
+    for (uint32_t i = 0; status == XR_XIR_OK && i < count; ++i) {
+        const XirModuleCallbackLoan *loan = &items[i];
+        uint32_t p = loan->callback_parameter;
+        const XrXirTypeNode *callback = xr_xir_callable_signature(types, body->parameters[p]);
+        const XrXirTypeNode *slice = xr_xir_type_node(types, body->parameters[loan->loan_parameter]);
+        if (loan->loan_kind != XIR_MODULE_EFFECT_PARAMETER || !slice || slice->kind != XR_XIR_TYPE_SLICE ||
+            !callback || !(callback->flags & XR_XIR_CALLABLE_NO_SUSPEND) ||
+            xr_xir_function_parameter_escaping(body, p)) status = XR_XIR_UNSUPPORTED;
+    }
+    if (status == XR_XIR_OK) *output = (XirInterfaceLoans){items, (uint32_t)count};
+    else xr_compile_resources_free(items);
+    return status;
+}
+
+XR_FUNC XrXirStatus xir_effects_interface_contract(const XrXirArtifact *artifact, uint32_t function,
+    uint32_t slice_lender, XirInterfaceLoans *terms, XirInterfaceSuspension *output) {
+    if (!output || (terms && (terms->items || terms->count))) return XR_XIR_BAD_STRUCTURE;
     const XrXirEffectFacts facts = xr_xir_checked_effects_read(artifact, function);
     if (facts.status != XR_XIR_OK) return facts.status;
     const EffectCheckedRoots *roots = artifact->checked_effects->checked_roots;
@@ -286,7 +318,7 @@ XR_FUNC XrXirStatus xir_effects_interface_suspension(const XrXirArtifact *artifa
         EFFECT_MODULE_ORIGIN, &span, &origins, NULL);
     if (status == XR_XIR_OK) status = effect_module_export_loans(&projection, function, &loans, NULL);
     if (status != XR_XIR_OK) return status;
-    if (loans || origins != (slice_lender == UINT32_MAX ? 0u : 1u)) return XR_XIR_UNSUPPORTED;
+    if (origins != (slice_lender == UINT32_MAX ? 0u : 1u)) return XR_XIR_UNSUPPORTED;
     if (slice_lender != UINT32_MAX) {
         const XrXirFunction *body = &artifact->module.functions[function];
         const XrXirTypeNode *result = xr_xir_type_node(artifact->module.types, body->result);
@@ -301,6 +333,10 @@ XR_FUNC XrXirStatus xir_effects_interface_suspension(const XrXirArtifact *artifa
         uint32_t link = roots->node[row->result].module_sets[EFFECT_MODULE_ORIGIN];
         const EffectModuleMember *origin = &roots->module_member[link];
         if (origin->kind != EFFECT_MODULE_PARAMETER || origin->identity != slice_lender) return XR_XIR_UNSUPPORTED;
+    }
+    if (loans) {
+        status = effect_interface_loans(artifact, function, projection, loans, terms);
+        if (status != XR_XIR_OK) return status;
     }
     *output = facts.control.suspend_conditional ? XIR_INTERFACE_BY_CALLBACK :
         facts.control.suspend != XR_XIR_EFFECT_NONE ? XIR_INTERFACE_MAY_SUSPEND : XIR_INTERFACE_SYNC;

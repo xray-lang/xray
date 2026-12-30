@@ -1,0 +1,10 @@
+enum Fault { Bad }
+fn answer() -> i64 { return 42 }
+fn fixed() -> fn() -> i64 { return answer }
+fn apply(cb: fn() throws(Fault) -> i64 = true ? answer : fixed()) throws(Fault) -> i64 {
+    return cb()
+}
+fn worker() -> i64 {
+    try { return apply() } catch(e) { return 17 }
+}
+const task = go worker()

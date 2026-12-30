@@ -30,9 +30,8 @@ static uint32_t effect_module_hash(uint32_t node, uint32_t identity, uint8_t kin
     return xr_hash_bytes(&pair, sizeof(pair)) ^ xr_hash_int((uint32_t)kind * 2u + property);
 }
 
-static bool effect_module_index(EffectCheckBuild *build) {
+static bool effect_module_grow_index(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
-    if (roots->module_members < roots->module_index_capacity / 2) return true;
     uint64_t capacity = roots->module_index_capacity ? (uint64_t)roots->module_index_capacity * 2 : 32;
     if (capacity > UINT32_MAX || capacity > SIZE_MAX / sizeof(uint32_t)) {
         build->status = XR_XIR_OVERFLOW;
@@ -56,14 +55,22 @@ static bool effect_module_index(EffectCheckBuild *build) {
 static bool effect_module_add(EffectCheckBuild *build, uint32_t node, uint8_t property,
     uint8_t kind, uint32_t identity, uint32_t function, uint32_t instruction) {
     EffectCheckedRoots *roots = build->roots;
-    if (build->status != XR_XIR_OK || !effect_module_index(build)) return false;
-    uint32_t mask = roots->module_index_capacity - 1;
-    uint32_t at = effect_module_hash(node, identity, kind, property) & mask;
-    while (roots->module_index[at]) {
+    if (build->status != XR_XIR_OK) return false;
+    uint32_t hash = effect_module_hash(node, identity, kind, property);
+    uint32_t mask = roots->module_index_capacity ? roots->module_index_capacity - 1 : 0;
+    uint32_t at = hash & mask;
+    while (roots->module_index && roots->module_index[at]) {
         EffectModuleMember member = roots->module_member[roots->module_index[at] - 1];
         if (member.node == node && member.property == property && member.kind == kind && member.identity == identity)
             return false;
         at = (at + 1) & mask;
+    }
+    /* A repeated term keeps its first witness and needs no new storage. */
+    if (roots->module_members >= roots->module_index_capacity / 2) {
+        if (!effect_module_grow_index(build)) return false;
+        mask = roots->module_index_capacity - 1;
+        at = hash & mask;
+        while (roots->module_index[at]) at = (at + 1) & mask;
     }
     if (roots->module_members == roots->module_member_capacity) {
         EffectModuleMember *members = xir_compile_array_grow(build->memory, roots->module_member,
@@ -96,11 +103,14 @@ static bool effect_module_seed(EffectCheckBuild *build, uint32_t node, uint8_t p
 }
 
 static void effect_module_reset(EffectCheckedRoots *roots) {
+    /* New nodes have empty sets. Only previous members can have installed heads. */
+    for (uint32_t m = 0; m < roots->module_members; ++m) {
+        const EffectModuleMember *member = &roots->module_member[m];
+        if (member->next == UINT32_MAX) roots->node[member->node].module_sets[member->property] = UINT32_MAX;
+    }
     roots->module_members = 0;
     if (roots->module_index_capacity)
         memset(roots->module_index, 0, (size_t)roots->module_index_capacity * sizeof(*roots->module_index));
-    for (uint32_t n = 0; n < roots->nodes; ++n)
-        roots->node[n].module_sets[0] = roots->node[n].module_sets[1] = roots->node[n].module_sets[2] = UINT32_MAX;
 }
 
 static bool effect_module_merge(EffectCheckBuild *build, uint32_t target, uint8_t property,
@@ -391,8 +401,8 @@ static bool effect_module_requirement_unknown(const XrXirTypes *types, EffectChe
  * there. Its type's ROOT promise is the only bound on what it touches; a type
  * that promises nothing root-free leaves the executed code unknown. */
 static bool effect_module_stored_callable(EffectCheckBuild *build, const EffectCheckNode *node) {
-    const XrXirTypes *types = effect_check_types_read(build);
-    if (!xr_xir_type_is_callable(types, node->type) || !effect_check_type_mask(types, node->type)) return false;
+    if (node->module_sets[EFFECT_MODULE_ORIGIN] == UINT32_MAX) return false;
+    if (!effect_check_type_mask(effect_check_types_read(build), node->type)) return false;
     for (uint32_t m = node->module_sets[EFFECT_MODULE_ORIGIN]; m != UINT32_MAX; m = build->roots->module_member[m].next)
         if (build->roots->module_member[m].kind == EFFECT_MODULE_SLOT ||
             build->roots->module_member[m].kind == EFFECT_MODULE_FIELD) return true;
@@ -470,35 +480,38 @@ static bool effect_module_evaluate(EffectCheckBuild *build, uint32_t id, bool in
         changed |= effect_module_add(build, id, seed.property, seed.kind, seed.identity,
             function.declaration, seed.instruction);
     }
-    if (erased) {
+    /* Formal terms and unknown bounds are fixed within a closure. Capture
+     * bindings and call edges can still gain origins on a later visit. */
+    bool parameter = id >= function.first && id - function.first < function.parameters;
+    bool capture = !erased && parameter && id - function.first < function.capture_count && node.cell;
+    if (initial && erased) {
         if (effect_module_unknown(&node))
             changed |= effect_module_add_unknown(build, id, function.declaration, UINT32_MAX);
-    } else if (id >= function.first && id - function.first < function.parameters) {
-        uint32_t parameter = id - function.first;
+    } else if (initial && parameter) {
+        uint32_t p = id - function.first;
         if (node.callable_input) {
             changed |= effect_module_add(build, id, EFFECT_MODULE_ACCESS, EFFECT_MODULE_CALLBACK,
-                parameter, function.declaration, UINT32_MAX);
+                p, function.declaration, UINT32_MAX);
             changed |= effect_module_add(build, id, EFFECT_MODULE_WRITE, EFFECT_MODULE_CALLBACK,
-                parameter, function.declaration, UINT32_MAX);
+                p, function.declaration, UINT32_MAX);
         }
-        bool view = effect_module_view_type(effect_check_types_read(build), node.type);
-        if ((parameter < function.capture_count && node.cell) || view)
+        if (capture || effect_module_view_type(effect_check_types_read(build), node.type))
             changed |= effect_module_add(build, id, EFFECT_MODULE_ORIGIN,
-                parameter < function.capture_count ? EFFECT_MODULE_CAPTURE : EFFECT_MODULE_PARAMETER,
-                parameter, function.declaration, UINT32_MAX);
-        if (parameter < function.capture_count && node.cell) {
-            for (uint32_t b = node.bindings; b != UINT32_MAX; b = roots->binding[b].next)
-                changed |= effect_module_merge(build, id, EFFECT_MODULE_ORIGIN,
-                    roots->binding[b].source, EFFECT_MODULE_ORIGIN);
-        }
-    } else if ((node.callable_opaque || (node.aliases == UINT32_MAX && node.calls == UINT32_MAX)) &&
+                p < function.capture_count ? EFFECT_MODULE_CAPTURE : EFFECT_MODULE_PARAMETER,
+                p, function.declaration, UINT32_MAX);
+    } else if (initial && (node.callable_opaque || (node.aliases == UINT32_MAX && node.calls == UINT32_MAX)) &&
         effect_module_unknown(&node) && (node.contents_value ||
             xr_xir_type_is_callable(effect_check_types_read(build), node.type))) {
         changed |= effect_module_add_unknown(build, id, function.declaration, UINT32_MAX);
     }
-    if (effect_module_view_type(effect_check_types_read(build), node.type) &&
-        id >= function.first + function.parameters && node.aliases == UINT32_MAX && node.calls == UINT32_MAX &&
-        (id < function.first + function.values || id == function.result))
+    if (capture) {
+        for (uint32_t b = node.bindings; b != UINT32_MAX; b = roots->binding[b].next)
+            changed |= effect_module_merge(build, id, EFFECT_MODULE_ORIGIN,
+                roots->binding[b].source, EFFECT_MODULE_ORIGIN);
+    }
+    if (initial && id >= function.first + function.parameters && node.aliases == UINT32_MAX &&
+        node.calls == UINT32_MAX && (id < function.first + function.values || id == function.result) &&
+        effect_module_view_type(effect_check_types_read(build), node.type))
         changed |= effect_module_add(build, id, EFFECT_MODULE_ORIGIN, EFFECT_MODULE_UNKNOWN,
             0, function.declaration, UINT32_MAX);
     for (uint32_t a = node.aliases; a != UINT32_MAX; a = roots->alias[a].next) {
@@ -518,7 +531,7 @@ static bool effect_module_evaluate(EffectCheckBuild *build, uint32_t id, bool in
         changed |= effect_module_apply(build, id, roots->call[c]);
     if (!erased && effect_module_stored_callable(build, &roots->node[id]))
         changed |= effect_module_add_unknown(build, id, function.declaration, UINT32_MAX);
-    if (id == function.root) {
+    if (initial && id == function.root) {
         for (uint32_t p = 0; p < function.pending_count; ++p) {
             EffectCheckPending pending = roots->pending[function.pending_first + p];
             if (effect_check_pending_bound(&pending)) continue;
@@ -526,6 +539,7 @@ static bool effect_module_evaluate(EffectCheckBuild *build, uint32_t id, bool in
             if (pending.kind == EFFECT_CHECK_REQUIREMENT &&
                 !effect_module_requirement_unknown(effect_check_types_read(build), pending)) continue;
             changed |= effect_module_add_unknown(build, id, function.declaration, pending.instruction);
+            break;
         }
     }
     return changed;

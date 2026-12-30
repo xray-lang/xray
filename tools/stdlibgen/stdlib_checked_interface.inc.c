@@ -53,7 +53,8 @@ static bool interface_function(const CheckedMathInterface *view, uint32_t index)
             type.array != rest || xr_xir_declared_parameter_mode(module->types, function->parameters[p],
                 function->consume_parameters, function->consume_parameter_count, p) != XR_PARAM_READ) return false;
     }
-    return xr_xir_checked_effects_read(view->artifact, index).status == XR_XIR_OK;
+    bool suspends;
+    return xr_xir_builtin_suspension(view->artifact, index, &suspends);
 }
 
 static bool interface_initializer(CheckedMathInterface *view) {
@@ -223,17 +224,14 @@ static bool write_interface_functions(FILE *file, const CheckedMathInterface *vi
         const XrXirFunction *function = &module->functions[i];
         const XrXirFunctionIdentity *identity = &module->declarations->functions[i];
         if (identity->module != view->root || !identity->exported) continue;
-        XrXirEffectFacts facts = xr_xir_checked_effects_read(view->artifact, i);
-        if (facts.status != XR_XIR_OK) return false;
+        bool suspends;
+        if (!xr_xir_builtin_suspension(view->artifact, i, &suspends)) return false;
         fputs("    {", file);
         write_interface_name(file, (XrXirLiteral){function->name, function->name_length});
         if (function->parameter_count) fprintf(file, ", parameters_%u", i);
         else fputs(", NULL", file);
-        fprintf(file, ", %u, {%u, 0}, %u, %u, {%u, %u, %u}, {%u, %u, %u}},\n", function->parameter_count,
-            (unsigned)function->result, (unsigned)function->error_type, identity->promises,
-            (unsigned)facts.control.suspend, (unsigned)facts.control.throws, facts.control.suspend_conditional ? 1u : 0u,
-            facts.root.requires_root ? 1u : 0u, facts.root.unresolved ? 1u : 0u,
-            facts.root.requires_pinned ? 1u : 0u);
+        fprintf(file, ", %u, {%u, 0}, %u, %u, %u},\n", function->parameter_count,
+            (unsigned)function->result, (unsigned)function->error_type, identity->promises, suspends ? 1u : 0u);
     }
     fputs("};\n", file);
     return true;

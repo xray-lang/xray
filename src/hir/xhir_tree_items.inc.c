@@ -829,4 +829,6 @@ static void receive_modules(HirBuilder *b) {
         link_aliases(b, m);
     for (uint32_t m = first; m < count && healthy(b); ++m)
         fill_outline(b, m);
+    if (!first && b->input->outer_count)
+        outer_values(b);
 }

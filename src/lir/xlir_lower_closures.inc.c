@@ -43,16 +43,16 @@ static bool lower_owned_cell(const Lower *c, uint32_t function, uint32_t value) 
     return lower_closure_fact(c, function, xr_xir_borrowed_binding(&c->source->functions[function], value),
         LOWER_CELL_OWNED);
 }
-/* A direct String read has no environment. */
-static bool lower_text_reference(const Lower *c, uint32_t function, uint32_t instruction) {
-    return c->text_calls && c->text_calls[function] && c->text_calls[function][instruction];
+/* References lowered entirely as calls have no environment. */
+static bool lower_direct_reference(const Lower *c, uint32_t function, uint32_t instruction) {
+    return c->direct_refs && c->direct_refs[function] && c->direct_refs[function][instruction];
 }
 /* The number of values that the function value made at INSTRUCTION captures. A
  * method that is called at once makes none. */
 static uint32_t lower_closure_size(const Lower *c, uint32_t function, uint32_t instruction) {
     const XrXirInstruction *op = &c->source->functions[function].instructions[instruction];
     if (op->op == XR_XIR_CLASS_METHOD_REF) return lower_class_call(c, function, instruction) ? 1 : 0;
-    if (op->op == XR_XIR_FUNCTION_REF) return lower_text_reference(c, function, instruction) ? 0 : op->args[1];
+    if (op->op == XR_XIR_FUNCTION_REF) return lower_direct_reference(c, function, instruction) ? 0 : op->args[1];
     return lower_adapts_error(c, &c->source->functions[function], op) ? 1 : 0;
 }
 static uint32_t lower_closure_capture(const XrXirFunction *f, const XrXirInstruction *reference, uint32_t p) {
@@ -342,7 +342,7 @@ static bool lower_bounded_transfer(Lower *c, uint32_t function, uint32_t instruc
     const XrXirTypes *types = c->source->types;
     uint32_t value = f->parameter_count + instruction;
     if (op->op == XR_XIR_FUNCTION_REF) {
-        for (uint32_t p = 0; p < op->args[1] && !lower_text_reference(c, function, instruction); ++p) {
+        for (uint32_t p = 0; p < op->args[1] && !lower_direct_reference(c, function, instruction); ++p) {
             uint32_t capture = f->operands[op->args[0] + p];
             if (xr_xir_type_is_callable(types, xr_xir_operand_type(f, capture)) &&
                 lower_value_bounded(c, function, capture) &&

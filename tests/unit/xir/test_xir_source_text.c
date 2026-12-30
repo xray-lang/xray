@@ -403,6 +403,53 @@ static void generation_binding_lifetime(bool readers) {
     text_physical_zero();
 }
 
+/* A native parameter can name a prelude declaration the reader never spells.
+ * Reusing that declaration does not let a later input redeclare it. */
+static void generation_native_receiver(void) {
+    XrXirCompileContext context = {.limits = xr_xir_compile_default_limits()};
+    XrCompileResourceLimits limits = text_limits();
+    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
+    XrXirSourceGenerationConfig config = {.context = context, .namespace_id = "native-receiver"};
+    XrXirSourceGenerations *history = NULL;
+    CHECK(xr_xir_compile_source_generations_new(&config, &history) == XR_XIR_OK);
+    static const struct {
+        const char *source;
+        XrXirStatus status;
+        const char *message;
+    } steps[] = {
+        {"const count=Atomic(1)\nvar flag=Atomic(true)\n", XR_XIR_OK, NULL},
+        {"const saved=count\nprint(flag.load())\n", XR_XIR_OK, NULL},
+        {"fn nested()->fn()->i64{return ()=>saved.load()}\nprint(nested()())\n", XR_XIR_OK, NULL},
+        {"enum Ordering { SeqCst }\n", XR_XIR_BAD_STRUCTURE, "E0350"},
+        {"struct Utf8Error {x:i64}\n", XR_XIR_BAD_STRUCTURE, "E0350"},
+        {"print(count.load(Ordering.Release))\n", XR_XIR_BAD_TYPE, "ordering that releases"},
+        {"print(flag.load(true))\n", XR_XIR_BAD_TYPE, "E0352"},
+        {"print(count.toggle())\n", XR_XIR_BAD_TYPE, "definition-context constraint"},
+        {"flag.add(true)\n", XR_XIR_BAD_TYPE, "definition-context constraint"},
+        {"print(saved.swap(2),flag.toggle())\n", XR_XIR_OK, NULL},
+        {"const count=Atomic(1.25)\n", XR_XIR_OK, NULL},
+        {"print(count.load()+2.0,saved.load(Ordering.SeqCst))\n", XR_XIR_OK, NULL}
+    };
+    uint64_t parent = 0;
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); ++i) {
+        XrXirSourceText input = {NULL, steps[i].source, strlen(steps[i].source)};
+        XrXirSourceDiagnostic diagnostic = {0};
+        uint64_t serial = 0;
+        CHECK(xr_xir_compile_source_generation_prepare_bindings(history, &input, &serial, &diagnostic) == steps[i].status);
+        if (steps[i].message) {
+            CHECK(!serial && diagnostic.line == 1 && strstr(diagnostic.message, steps[i].message));
+            continue;
+        }
+        XrXirSourceGenerationView view = {0};
+        CHECK(xr_xir_compile_source_generation_view(history, serial, &view) == XR_XIR_OK && view.parent == parent);
+        CHECK(xr_xir_compile_source_generation_publish(history, serial) == XR_XIR_OK);
+        parent = serial;
+    }
+    xr_xir_compile_source_generations_free(history);
+    xr_compile_resources_release(context.resources);
+    text_physical_zero();
+}
+
 /* Only the runtime binding belongs to the published slot table. */
 static void default_constant_slots(const XrXirSourceRequest *request) {
     static const char source[] =
@@ -1951,6 +1998,7 @@ int main(int argc,char **argv) {
         text_allocations(&request, captured_slots, sizeof(captured_slots) - 1, script_slot_order);
         generation_binding_lifetime(false);
         generation_binding_lifetime(true);
+        generation_native_receiver();
         default_constant_slots(&request);
         text_capture_refusal(&memory_request);
         private_literal_types(&memory_request);

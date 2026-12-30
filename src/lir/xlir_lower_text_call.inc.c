@@ -2,15 +2,21 @@
  * Devirtualize a synchronous frame closure without extending a String borrow.
  * Its environment is never observed. The ordinary call borrows the original
  * binding at the call, not the value held at closure creation. */
-static uint32_t lower_text_origin(const XrXirFunction *f, const uint32_t *plan, uint32_t value) {
+static uint32_t lower_direct_origin(const XrXirFunction *f, const uint32_t *plan, uint32_t value) {
     if (!plan || value < f->parameter_count) return 0;
     uint32_t i = value - f->parameter_count;
     return i < f->instruction_count && f->instructions[i].op != XR_XIR_CALL_INDIRECT ?
         plan[i] : 0;
 }
 
-static uint32_t lower_text_binding(const Lower *c, const XrXirFunction *f, uint32_t value) {
-    return lower_text_origin(f, c->text_calls ? c->text_calls[c->function] : NULL, value);
+static uint32_t lower_direct_binding(const Lower *c, const XrXirFunction *f, uint32_t value) {
+    return lower_direct_origin(f, c->direct_refs ? c->direct_refs[c->function] : NULL, value);
+}
+
+static uint32_t *lower_new_direct_plan(Lower *c, const XrXirFunction *f) {
+    if (!c->direct_refs) c->direct_refs = lower_alloc(c, c->source->function_count, sizeof(*c->direct_refs));
+    if (!c->direct_refs) return NULL;
+    return lower_alloc(c, f->instruction_count, sizeof(uint32_t));
 }
 
 /* A managed String ref can write through its place. Admit the Cell as a
@@ -100,8 +106,8 @@ static bool lower_text_capture_kept(const Lower *c, const XrXirFunction *f, uint
 
 /* The release that instruction I performs: its own, one that waited for a
  * closure to end here, or none. */
-static uint32_t lower_text_release(const uint32_t *plan, const XrXirFunction *f, uint32_t i) {
-    uint32_t origin = lower_text_origin(f, plan, f->instructions[i].args[0]);
+static uint32_t lower_direct_release(const uint32_t *plan, const XrXirFunction *f, uint32_t i) {
+    uint32_t origin = lower_direct_origin(f, plan, f->instructions[i].args[0]);
     if (!plan || (!plan[i] && !origin)) return i;
     return origin && plan[i] ? plan[i] - 1 : UINT32_MAX;
 }
@@ -110,7 +116,7 @@ static uint32_t lower_text_release(const uint32_t *plan, const XrXirFunction *f,
 static void lower_text_merge(const XrXirFunction *f, uint32_t *plan, uint32_t *known, uint32_t first) {
     for (uint32_t i = first; i < f->instruction_count; ++i) {
         if (!plan[i]) continue;
-        bool waits = f->instructions[i].op == XR_XIR_RELEASE && !lower_text_origin(f, plan, f->instructions[i].args[0]);
+        bool waits = f->instructions[i].op == XR_XIR_RELEASE && !lower_direct_origin(f, plan, f->instructions[i].args[0]);
         if (waits && known[i]) {
             uint32_t former = known[i] - 1, latter = plan[i] - 1;
             if (former > latter) { plan[latter] = 0; continue; }
@@ -138,7 +144,7 @@ static bool lower_text_call_uses(Lower *c, const XrXirFunction *f, uint32_t firs
         bool phi = op->op == XR_XIR_PHI;
         for (uint32_t a = phi ? 1 : 0; a < count; a += phi ? 2 : 1) {
             uint32_t value = table ? f->operands[op->args[0] + a] : op->args[a];
-            uint32_t origin = lower_text_origin(f, plan, value);
+            uint32_t origin = lower_direct_origin(f, plan, value);
             if (!origin) continue;
             if (count != 1 || (op->op != XR_XIR_COPY && op->op != XR_XIR_LOCAL_NEW && !xr_xir_op_reads_binding(f, op)) ||
                 (!synchronous && !lower_text_adjacent(f, value, i)))
@@ -147,7 +153,7 @@ static bool lower_text_call_uses(Lower *c, const XrXirFunction *f, uint32_t firs
         }
         if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) {
             uint32_t value = (uint32_t)op->immediate;
-            uint32_t origin = lower_text_origin(f, plan, value);
+            uint32_t origin = lower_direct_origin(f, plan, value);
             if (!origin) continue;
             if (op->op != XR_XIR_CALL_INDIRECT || op->args[1] || op->type != XR_XIR_STRING ||
                 (!synchronous && !lower_text_adjacent(f, value, i)))
@@ -163,16 +169,14 @@ static bool lower_text_call_uses(Lower *c, const XrXirFunction *f, uint32_t firs
  * call or an unobservable binding. Every constructor proves its own uses. */
 static bool lower_text_direct_capture(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     XR_DCHECK(op->op == XR_XIR_FUNCTION_REF && op->args[1] == 1, "expected one frame capture");
-    uint32_t *known = c->text_calls ? c->text_calls[c->function] : NULL;
+    uint32_t *known = c->direct_refs ? c->direct_refs[c->function] : NULL;
     if (known && known[c->instruction]) return true;
     if (!lower_text_call_target(c, f, op)) return false;
     if (!lower_text_capture_reads(c, &c->source->functions[op->immediate])) return false;
-    if (!c->text_calls) c->text_calls = lower_alloc(c, c->source->function_count, sizeof(*c->text_calls));
-    if (!c->text_calls) return false;
-    uint32_t *plan = lower_alloc(c, f->instruction_count, sizeof(*plan));
+    uint32_t *plan = lower_new_direct_plan(c, f);
     if (!plan) return false;
     bool direct = lower_text_call_uses(c, f, c->instruction, plan);
-    if (direct && !known) c->text_calls[c->function] = plan;
+    if (direct && !known) c->direct_refs[c->function] = plan;
     else if (direct) lower_text_merge(f, plan, known, c->instruction);
     if (!direct || known) xr_free(plan);
     return direct;

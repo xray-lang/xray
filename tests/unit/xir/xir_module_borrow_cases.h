@@ -216,6 +216,46 @@ static void module_borrow_cleanup_access(void) {
     }
 }
 
+/* Eight callback parameters fill the first sparse table to its growth
+ * boundary. A retry that only sees the same entries needs no new storage. */
+static void module_borrow_callback_retry(void) {
+    EffectMark baseline = effect_mark();
+    XrXirTypeNode callback = {.kind=XR_XIR_TYPE_CALLABLE, .element=XR_XIR_NEVER};
+    XrXirTypes types = {.nodes=&callback, .count=1};
+    XrXirType parameters[8];
+    for (uint32_t p = 0; p < 8; ++p) parameters[p] = XR_XIR_CONSTRUCTED_TYPE_BASE;
+    XrXirInstruction end = {.op=XR_XIR_RETURN};
+    XrXirBlock block = {.count=1};
+    XrXirFunction function = {.name="apply", .name_length=5, .error_type=XR_XIR_NEVER,
+        .parameters=parameters, .parameter_count=8, .instructions=&end, .instruction_count=1,
+        .blocks=&block, .block_count=1};
+    XrXirFunctionIdentity identity = {0};
+    XrXirSlot slot = {.type=XR_XIR_I64, .mutable=1};
+    XrXirSourceModule source = {.name="module", .name_length=6};
+    XrXirDeclarations declarations = {.modules=&source, .module_count=1, .functions=&identity,
+        .slots=&slot, .slot_count=1};
+    XrXirModule module = {.stage=XR_XIR_BUILT, .types=&types, .functions=&function,
+        .function_count=1, .declarations=&declarations};
+    EffectCheckedRoots *roots = NULL;
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL},
+        NULL, NULL, &roots, true, NULL) == XR_XIR_OK);
+    EffectCheckBuild build = {.memory=&effect_context, .module=&module, .roots=roots};
+    CHECK(roots->module_members == 16);
+    size_t allocations = attempts;
+    for (uint32_t p = 0; p < 8; ++p) {
+        uint32_t node = roots->function[0].first + p;
+        CHECK(!effect_module_evaluate(&build, node, false));
+        CHECK(!effect_module_add(&build, node, EFFECT_MODULE_ACCESS, EFFECT_MODULE_CALLBACK, p, 0, 0));
+        CHECK(roots->node[node].module_sets[EFFECT_MODULE_ACCESS] < roots->module_members);
+        CHECK(roots->node[node].module_sets[EFFECT_MODULE_WRITE] < roots->module_members);
+        uint32_t first = roots->node[node].module_sets[EFFECT_MODULE_ACCESS];
+        CHECK(roots->module_member[first].instruction == UINT32_MAX);
+    }
+    CHECK(build.status == XR_XIR_OK && attempts == allocations && roots->module_members == 16);
+    effect_checked_roots_free(roots);
+    effect_mark_check(baseline);
+}
+
 static void module_borrow_sparse_growth(void) {
     const uint32_t count=96;
     XrXirSlot slots[96];
@@ -391,6 +431,7 @@ static void module_borrow_owner_cases(void) {
         effect_mark_check(baseline);
     }
     printf("module borrower effects: direct CALL without FUNCTION_REF, distinct binding, cold owner, %zu failures PASS\n",sites);
+    module_borrow_callback_retry();
     module_borrow_sparse_growth();
     module_borrow_recursive_writes();
     module_borrow_captured_origin();

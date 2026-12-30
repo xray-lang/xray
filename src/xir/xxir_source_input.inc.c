@@ -11,6 +11,16 @@
  */
 #include "xxir_source_ast_owner.h"
 #include "xxir_module_interface.h"
+
+XR_FUNC XirInterfaceEnum xir_source_interface_enum(const SourceContext *ctx, uint32_t declaration) {
+    const SourceName *owner = declaration < ctx->nominals.count ? ctx->nominal_sources[declaration] : NULL;
+    if (!owner || owner->checked_library || !owner->node || source_item(ctx, owner->node) != XR_HIR_DEF_ENUM)
+        return (XirInterfaceEnum){.module = UINT32_MAX};
+    const SourceEnumDeclForm form = source_enum_decl_form(ctx, owner->node);
+    return (XirInterfaceEnum){owner->module, owner->type,
+        !form.interface_count && !form.type_param_count && !form.attr_count && !form.method_count};
+}
+
 typedef struct SourceInputCapture {
     struct AstNode *ast;
     uint32_t module;
@@ -288,7 +298,7 @@ done:
             capture->inputs = count == 1 ? &capture->single :
                 xir_compile_calloc(&result.checked->context, count, sizeof(*capture->inputs), &capture->status);
             if (capture->inputs)
-                capture->status = xir_module_interface_project(ctx.graph, &ctx.tree->view, result.checked,
+                capture->status = xir_module_interface_project(ctx.graph, &ctx.tree->view, &ctx, result.checked,
                     capture->canonical, count, capture->dependencies, capture->inputs);
         }
     }

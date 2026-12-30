@@ -54,6 +54,11 @@ static bool source_root_join_types(SourceContext *ctx, XrXirType left, XrXirType
         for (uint32_t p = 0; p < joined.parameter_count; ++p)
             if (joined.parameters[p].type != other.parameters[p].type || joined.parameters[p].mode != other.parameters[p].mode ||
                 joined.parameters[p].escaping != other.parameters[p].escaping) return false;
+        if (joined.element != other.element) {
+            XrXirCallableParameter errors[] = {{.type = joined.element}, {.type = other.element}};
+            if (!source_intern_type(ctx, (XrXirTypeNode){.kind = XR_XIR_TYPE_UNION,
+                .parameters = errors, .parameter_count = 2}, &joined.element)) return false;
+        }
         if (!xr_xir_callable_flags_join(joined.flags,other.flags,&joined.flags) ||
             !source_root_join_types(ctx,joined.result,other.result,depth + 1,&joined.result)) return false;
         break;

@@ -58,6 +58,17 @@ static LirCStepResult c_callable_step_signature(const LirC *c, const XrLirCallab
 static bool c_callable_can_step(const LirC *c, XrLirType type) {
     return type >= XR_LIR_TYPE_COUNT && c->constructed_types[type - XR_LIR_TYPE_COUNT].step_callable;
 }
+static XrLirCallableForms c_step_receivers(const LirC *c, XrLirType target) {
+    const XrLirModule *m = c->request->module;
+    XrLirCallableForms forms = xr_lir_internal_callable_forms(m, target);
+    uint32_t used = 0;
+    for (uint32_t i = 0; i < forms.count; ++i) {
+        XrLirType type = forms.types[i];
+        if (type == target || xr_lir_callable_accepts(m, type, target)) forms.types[used++] = type;
+    }
+    forms.count = used;
+    return forms;
+}
 static uint32_t c_callable_environment(LirC *, uint32_t);
 /* The module state that the entry of a stored function hands to its body. */
 static void c_callable_state_argument(LirC *c, uint32_t function) {
@@ -504,11 +515,12 @@ static void c_callable_entries(LirC *c) {
         XR_CHECK(c_callable_type(c,closure.callable,&signature), "closure target carries an admitted signature");
         bool owned = c_values_owned_type(c,signature.result);
         XrLirType step_type = 0;
-        for (uint32_t t = 0; c->step_callables && t < c->constructed_count; ++t) {
-            if (c->constructed_types[t].step_callable &&
-                xr_lir_callable_accepts(c->request->module, XR_LIR_TYPE_COUNT + t, closure.callable)) {
-                step_type = XR_LIR_TYPE_COUNT + t;
-                break;
+        if (c->step_callables) {
+            XrLirCallableForms receivers = c_step_receivers(c, closure.callable);
+            /* Union members follow module order, independent of promise order. */
+            for (uint32_t i = 0; i < receivers.count; ++i) {
+                XrLirType type = receivers.types[i];
+                if (c_callable_can_step(c, type) && (!step_type || type < step_type)) step_type = type;
             }
         }
         if (c_task_step(c, function.id)) {

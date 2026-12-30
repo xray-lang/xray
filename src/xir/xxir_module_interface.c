@@ -33,6 +33,8 @@ typedef struct InterfaceType {
 
 typedef struct ModuleInterface {
     const XrHirTreeView *tree;
+    const struct SourceContext *source;
+    bool exports_enums;
     const XrXirArtifact *checked;
     const XrXirDeclarations *declarations;
     XrCompileRequestControl *control;
@@ -81,14 +83,6 @@ static bool interface_builtin(XrXirType type) {
         xr_xir_type_is_number(type);
 }
 
-/* Checked signatures already normalize omitted clauses and error unions.
- * Concrete errors need a stable nominal identity before they can cross here. */
-static bool interface_error(XrSHA256Context *hash, XrXirType error) {
-    if (error != XR_XIR_NEVER && error != XR_XIR_ERROR) return false;
-    interface_integer(hash, error);
-    return true;
-}
-
 /* A ref parameter names the value in the caller's Cell. A callable in
  * that Cell would also need a contract for its changing contents. */
 static bool interface_parameter_type(const XrXirTypes *types, uint32_t mode, XrXirType *type) {
@@ -110,7 +104,7 @@ static bool interface_input_only(const XrXirTypes *types, XrXirType type) {
  * tuple mentions the same large component more than once. */
 static bool interface_type(const ModuleInterface *context, XrSHA256Context *hash, XrXirType type,
     bool direct_input) {
-    if (interface_builtin(type) || type == XR_XIR_UNIT) {
+    if (interface_builtin(type) || type == XR_XIR_UNIT || type == XR_XIR_NEVER) {
         interface_integer(hash, 0);
         interface_integer(hash, type);
         return true;
@@ -135,6 +129,31 @@ static XrXirStatus interface_project_type(ModuleInterface *context, const XrXirT
     xr_sha256_init(&hash);
     interface_integer(&hash, node->kind);
     switch (node->kind) {
+    case XR_XIR_TYPE_NOMINAL: {
+        const XrXirNominalTable *table = context->checked->module.types->nominals;
+        const uint32_t d = node->nominal.declaration;
+        if (!table || !table->declarations || d >= table->count) return XR_XIR_BAD_STRUCTURE;
+        const XrXirNominalDeclaration *record = &table->declarations[d];
+        if (!record->exported || record->kind != XR_XIR_NOMINAL_ENUM || record->field_count ||
+            record->parameter_count || record->native.native_id || record->flags & ~XR_XIR_NOMINAL_MOVE_ONLY)
+            return XR_XIR_OK;
+        XirInterfaceEnum origin = xir_source_interface_enum(context->source, d);
+        if (!origin.simple) return XR_XIR_OK;
+        if (origin.module >= context->declarations->module_count ||
+            xr_xir_type_node(context->checked->module.types, origin.type) != node) return XR_XIR_BAD_STRUCTURE;
+        interface_text(&hash, record->module.bytes, record->module.length);
+        interface_text(&hash, record->name.bytes, record->name.length);
+        interface_integer(&hash, record->flags);
+        /* The tag ordinal is observable. Never sort the variants. */
+        interface_integer(&hash, record->variant_count);
+        for (uint32_t i = 0; i < record->variant_count; ++i) {
+            XrXirStatus status = interface_step(context);
+            if (status != XR_XIR_OK) return status;
+            XrXirLiteral name = record->variants[i].name;
+            interface_text(&hash, name.bytes, name.length);
+        }
+        break;
+    }
     case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_NULLABLE: case XR_XIR_TYPE_SET:
     case XR_XIR_TYPE_SLICE:
     case XR_XIR_TYPE_SENDER: case XR_XIR_TYPE_RECEIVER: case XR_XIR_TYPE_ATOMIC:
@@ -150,18 +169,14 @@ static XrXirStatus interface_project_type(ModuleInterface *context, const XrXirT
         if (!xr_xir_unsigned_window_element(node->element) || !interface_component(context, &hash, node->element))
             return XR_XIR_OK;
         break;
-    case XR_XIR_TYPE_ITERATOR:
-        if (!interface_error(&hash, node->result) || !interface_component(context, &hash, node->element))
-            return XR_XIR_OK;
-        break;
-    case XR_XIR_TYPE_TASK:
+    case XR_XIR_TYPE_ITERATOR: case XR_XIR_TYPE_TASK:
         /* A Thread shares the Task representation. Its public operations
          * differ even when both carry the same value and never throw. */
-        if (node->result != XR_XIR_NEVER || !interface_component(context, &hash, node->element))
+        if (!interface_component(context, &hash, node->result) || !interface_component(context, &hash, node->element))
             return XR_XIR_OK;
-        interface_integer(&hash, node->flags);
+        if (node->kind == XR_XIR_TYPE_TASK) interface_integer(&hash, node->flags);
         break;
-    case XR_XIR_TYPE_DATA_UNION: {
+    case XR_XIR_TYPE_UNION: case XR_XIR_TYPE_DATA_UNION: {
         /* Checked removes duplicate members and orders them by pool identity.
          * Across checks only the set of structural identities is stable. */
         XrXirStatus status = XR_XIR_OK;
@@ -184,7 +199,7 @@ static XrXirStatus interface_project_type(ModuleInterface *context, const XrXirT
     }
     case XR_XIR_TYPE_CALLABLE: case XR_XIR_TYPE_TUPLE:
         if (node->kind == XR_XIR_TYPE_CALLABLE) {
-            if (!interface_error(&hash, node->element) || node->flags & ~(XR_XIR_CALLABLE_NO_SUSPEND |
+            if (!interface_component(context, &hash, node->element) || node->flags & ~(XR_XIR_CALLABLE_NO_SUSPEND |
                 XR_XIR_CALLABLE_SENDABLE | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_ROOT_MASK)) return XR_XIR_OK;
             /* A returned view needs a lender contract, including when a
              * callback returns it inside a tuple or optional. */
@@ -286,14 +301,33 @@ static XrXirStatus interface_declared_function(ModuleInterface *context, const X
     return XR_XIR_OK;
 }
 
-static XrXirStatus interface_effects(const ModuleInterface *context, uint32_t function,
+/* Checked discovers each pair once, in worklist order. That order and
+ * the first witness of a loan are private to its producer. */
+static int interface_loan_compare(const void *left, const void *right) {
+    const XirModuleCallbackLoan *a = left, *b = right;
+    if (a->callback_parameter != b->callback_parameter)
+        return a->callback_parameter < b->callback_parameter ? -1 : 1;
+    return (a->loan_parameter > b->loan_parameter) - (a->loan_parameter < b->loan_parameter);
+}
+
+static XrXirStatus interface_effects(ModuleInterface *context, uint32_t function,
     uint32_t slice_lender, XrSHA256Context *hash) {
     XirInterfaceSuspension suspends;
-    XrXirStatus status = xir_effects_interface_suspension(context->checked, function, slice_lender, &suspends);
+    XirInterfaceLoans loans = {0};
+    XrXirStatus status = xir_effects_interface_contract(context->checked, function, slice_lender, &loans, &suspends);
     if (status != XR_XIR_OK) return status;
     if (slice_lender != UINT32_MAX) interface_integer(hash, slice_lender);
     interface_integer(hash, suspends);
-    return XR_XIR_OK;
+    interface_integer(hash, loans.count);
+    if (loans.count > 1) qsort(loans.items, loans.count, sizeof(*loans.items), interface_loan_compare);
+    for (uint32_t i = 0; i < loans.count; ++i) {
+        status = interface_step(context);
+        if (status != XR_XIR_OK) break;
+        interface_integer(hash, loans.items[i].callback_parameter);
+        interface_integer(hash, loans.items[i].loan_parameter);
+    }
+    xr_compile_resources_free(loans.items);
+    return status;
 }
 
 static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index,
@@ -311,7 +345,8 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
     XrSHA256Context hash;
     xr_sha256_init(&hash);
     interface_text(&hash, function->name, function->name_length);
-    if (!interface_error(&hash, function->error_type)) return XR_XIR_UNSUPPORTED;
+    XrXirStatus status = interface_signature_type(interface, &hash, function->error_type, false);
+    if (status != XR_XIR_OK) return status;
     /* A private CFn conversion requires a synchronous body without changing
      * the exported declaration. Only written promises belong to the signature. */
     interface_integer(&hash, identity->promises & declared);
@@ -352,21 +387,65 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
             interface_text(&hash, labels->names[p].bytes, labels->names[p].length);
     }
     if (returns_slice && lender == UINT32_MAX) return XR_XIR_UNSUPPORTED;
-    XrXirStatus status = interface_signature_type(interface, &hash, function->result, true);
+    status = interface_signature_type(interface, &hash, function->result, true);
     if (status == XR_XIR_OK) status = interface_effects(interface, index, lender, &hash);
     if (status == XR_XIR_OK) xr_sha256_final(&hash, output->bytes);
     return status;
 }
 
-/* Index only requested modules and their direct dependencies. Each row owns
- * a disjoint span of the export digests. All rows share the same checked
- * artifact and a single walk over function identities. */
+/* Every selected module owns a disjoint span of the export digests.
+ * Walk each checked declaration table at most once for the whole batch. */
 typedef struct InterfaceRow {
     uint32_t begin, count, written;
     bool selected;
     uint32_t request, last_importer; /* one-based, zero means unseen */
     XrFingerprint surface;
 } InterfaceRow;
+
+typedef struct InterfaceExports {
+    InterfaceRow *rows;
+    InterfaceRow single;
+    int ordinal, count;
+    XrFingerprint *entries;
+} InterfaceExports;
+
+static XrXirStatus interface_entry(InterfaceExports *exports, uint32_t module, XrFingerprint **entry) {
+    *entry = NULL;
+    if (module >= (uint32_t)exports->count) return XR_XIR_OK;
+    InterfaceRow *row = exports->rows ? &exports->rows[module] :
+        (int)module == exports->ordinal ? &exports->single : NULL;
+    if (!row || !row->selected) return XR_XIR_OK;
+    if (row->written == row->count) return XR_XIR_BAD_STRUCTURE;
+    *entry = &exports->entries[row->begin + row->written++];
+    return XR_XIR_OK;
+}
+
+/* A public enum may have no users. Its entry and every occurrence in a
+ * signature use the same checked type digest. */
+static XrXirStatus interface_enums(ModuleInterface *context, InterfaceExports *exports) {
+    const XrXirTypes *types = context->checked->module.types;
+    const XrXirNominalTable *table = types ? types->nominals : NULL;
+    if (!table || !table->declarations) return XR_XIR_BAD_STRUCTURE;
+    for (uint32_t d = 0; d < table->count; ++d) {
+        XrXirStatus status = interface_step(context);
+        if (status != XR_XIR_OK) return status;
+        const XrXirNominalDeclaration *record = &table->declarations[d];
+        if (!record->exported || record->kind != XR_XIR_NOMINAL_ENUM) continue;
+        XirInterfaceEnum origin = xir_source_interface_enum(context->source, d);
+        XrFingerprint *entry;
+        status = interface_entry(exports, origin.module, &entry);
+        if (status != XR_XIR_OK) return status;
+        if (!entry) continue;
+        if (!origin.simple) return XR_XIR_UNSUPPORTED;
+        XrSHA256Context hash;
+        xr_sha256_init(&hash);
+        interface_integer(&hash, 0); /* Function entries start with a non-empty name. */
+        status = interface_signature_type(context, &hash, origin.type, false);
+        if (status != XR_XIR_OK) return status;
+        xr_sha256_final(&hash, entry->bytes);
+    }
+    return XR_XIR_OK;
+}
 
 static XrXirStatus interface_inventory(ModuleInterface *context, const XrModuleSpec *spec,
     uint32_t ordinal, InterfaceRow *row, uint32_t *total) {
@@ -387,7 +466,10 @@ static XrXirStatus interface_inventory(ModuleInterface *context, const XrModuleS
         /* Re-exports are public syntax without a declaration visibility flag. */
         if (node->kind == XR_HIR_NODE_EXPORT) return XR_XIR_UNSUPPORTED;
         if (!interface_exported(context->tree, node)) continue;
-        status = interface_declared_function(context, node);
+        if (node->kind == XR_HIR_NODE_TYPE && context->tree->definitions[node->data - 1].kind == XR_HIR_DEF_ENUM)
+            context->exports_enums = true;
+        else
+            status = interface_declared_function(context, node);
         if (status != XR_XIR_OK) return status;
         if (*total == UINT32_MAX) return XR_XIR_OVERFLOW;
         ++*total;
@@ -408,7 +490,7 @@ static XrXirStatus interface_surface(ModuleInterface *context, const InterfaceRo
     uint32_t ordinal, XrFingerprint *entries, XrFingerprint *output) {
     if (row->written != row->count) return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceModule *module = &context->declarations->modules[ordinal];
-    static const uint8_t domain[] = "xray-source-interface-v9";
+    static const uint8_t domain[] = "xray-source-interface-v11";
     XrSHA256Context hash;
     xr_sha256_init(&hash);
     xr_sha256_update(&hash, domain, sizeof(domain));
@@ -486,9 +568,10 @@ static XrXirStatus interface_inputs(ModuleInterface *context, const XrModuleGrap
 }
 
 XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
-    const XrHirTreeView *tree, const XrXirArtifact *checked, const char *const *canonical, size_t module_count,
+    const XrHirTreeView *tree, const struct SourceContext *source, const XrXirArtifact *checked,
+    const char *const *canonical, size_t module_count,
     bool dependencies, XirModuleInputs *scratch) {
-    if (!graph || !tree || tree->module_count != (uint32_t)graph->spec_count || !checked || !canonical || !scratch || !checked->checked_effects ||
+    if (!graph || !tree || !source || tree->module_count != (uint32_t)graph->spec_count || !checked || !canonical || !scratch || !checked->checked_effects ||
         checked->module.stage != XR_XIR_CHECKED || checked->context.resources != graph->resources ||
         !checked->module.declarations || graph->spec_count <= 0 || !module_count ||
         module_count > (size_t)graph->spec_count || (!dependencies && module_count != 1))
@@ -498,55 +581,51 @@ XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
     XrCompileRequestControl *control = xr_compile_session_request(graph->compiler_session);
     XrXirStatus status = xir_receive_poll(control);
     if (status != XR_XIR_OK) return status;
-    ModuleInterface context = {.tree = tree, .checked = checked, .declarations = declarations, .control = control};
+    ModuleInterface context = {.tree = tree, .source = source, .checked = checked,
+        .declarations = declarations, .control = control};
     const XirEffectInput input = {.module = &checked->module, .construction = checked->construction,
         .control = control};
-    InterfaceRow single = {0};
-    InterfaceRow *rows = NULL;
-    int ordinal = -1;
+    InterfaceExports exports = {.ordinal = -1, .count = graph->spec_count};
     uint32_t total = 0;
     if (dependencies) {
-        rows = xir_compile_calloc(&checked->context, (size_t)graph->spec_count, sizeof(*rows), &status);
-        if (!rows) return status;
-        status = interface_select(&context, graph, canonical, module_count, rows, &total);
+        exports.rows = xir_compile_calloc(&checked->context, (size_t)graph->spec_count, sizeof(*exports.rows), &status);
+        if (!exports.rows) return status;
+        status = interface_select(&context, graph, canonical, module_count, exports.rows, &total);
     } else {
         if (!*canonical || !**canonical ||
-            xr_compile_module_graph_find(graph, *canonical, &ordinal) != XR_MODULE_OK) return XR_XIR_BAD_STRUCTURE;
-        if (ordinal < 0) return XR_XIR_UNRESOLVED;
-        if (ordinal >= graph->spec_count) return XR_XIR_BAD_STRUCTURE;
-        status = interface_inventory(&context, &graph->specs[ordinal], (uint32_t)ordinal, &single, &total);
+            xr_compile_module_graph_find(graph, *canonical, &exports.ordinal) != XR_MODULE_OK) return XR_XIR_BAD_STRUCTURE;
+        if (exports.ordinal < 0) return XR_XIR_UNRESOLVED;
+        if (exports.ordinal >= graph->spec_count) return XR_XIR_BAD_STRUCTURE;
+        status = interface_inventory(&context, &graph->specs[exports.ordinal], (uint32_t)exports.ordinal, &exports.single, &total);
     }
 
     if (status == XR_XIR_OK) status = xir_effects_source_body_match_input(&checked->context, input, checked->checked_effects);
-    XrFingerprint *entries = NULL;
     if (status == XR_XIR_OK && total)
-        entries = xir_compile_calloc(&checked->context, total, sizeof(*entries), &status);
+        exports.entries = xir_compile_calloc(&checked->context, total, sizeof(*exports.entries), &status);
+    if (status == XR_XIR_OK && context.exports_enums) status = interface_enums(&context, &exports);
     for (uint32_t f = 0; status == XR_XIR_OK && f < checked->module.function_count; ++f) {
         status = interface_step(&context);
         if (status != XR_XIR_OK) break;
         const XrXirFunctionIdentity *identity = &declarations->functions[f];
         if (!identity->exported) continue;
-        uint32_t owner = identity->module;
-        InterfaceRow *row = rows && owner < (uint32_t)graph->spec_count ? &rows[owner] :
-            ordinal >= 0 && owner == (uint32_t)ordinal ? &single : NULL;
-        if (!row || !row->selected) continue;
-        if (row->written == row->count) { status = XR_XIR_BAD_STRUCTURE; break; }
-        status = interface_function(&context, f, &entries[row->begin + row->written++]);
+        XrFingerprint *entry;
+        status = interface_entry(&exports, identity->module, &entry);
+        if (status == XR_XIR_OK && entry) status = interface_function(&context, f, entry);
     }
-    if (status == XR_XIR_OK && !rows)
-        status = interface_surface(&context, &single, (uint32_t)ordinal, entries, &scratch->surface);
-    if (rows) {
+    if (status == XR_XIR_OK && !exports.rows)
+        status = interface_surface(&context, &exports.single, (uint32_t)exports.ordinal, exports.entries, &scratch->surface);
+    if (exports.rows) {
         for (int i = 0; status == XR_XIR_OK && i < graph->spec_count; ++i) {
             status = interface_step(&context);
-            if (status == XR_XIR_OK && rows[i].selected)
-                status = interface_surface(&context, &rows[i], (uint32_t)i, entries, &rows[i].surface);
+            if (status == XR_XIR_OK && exports.rows[i].selected)
+                status = interface_surface(&context, &exports.rows[i], (uint32_t)i, exports.entries, &exports.rows[i].surface);
         }
-        if (status == XR_XIR_OK) status = interface_inputs(&context, graph, rows, scratch);
+        if (status == XR_XIR_OK) status = interface_inputs(&context, graph, exports.rows, scratch);
     }
-    xr_compile_resources_free(entries);
+    xr_compile_resources_free(exports.entries);
     xr_compile_resources_free(context.view_flags);
     xr_compile_resources_free(context.types);
-    xr_compile_resources_free(rows);
+    xr_compile_resources_free(exports.rows);
     if (status == XR_XIR_OK) status = xir_effects_source_body_match_input(&checked->context, input, checked->checked_effects);
     if (status == XR_XIR_OK) status = xir_receive_poll(control);
     return status;

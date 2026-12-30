@@ -77,6 +77,27 @@ static void bounds(const XrXirTypedConversionContext *context) {
     node=checked(context,input);
     CHECK(node.yes.root==XR_XIR_TYPED_CONVERSION_ROOT_ARGUMENT && node.no.root==node.yes.root);
 }
+static void callback_join(XrXirTypedConversionContext context) {
+    XrXirTypeNode nodes[] = {
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_ERROR,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE}
+    };
+    XrXirTypes types={.nodes=nodes,.count=2};
+    context.types=&types;
+    XrXirType narrow=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
+    XrXirType wide=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+1);
+    XrXirTypedConditionalInput input={.yes=narrow,.no=wide,.expected=wide,.has_expected=true,.argument_bound=true};
+    XrXirTypedConditional result=checked(&context,input);
+    CHECK(result.result==wide && result.yes.target==wide && result.no.target==wide);
+    CHECK(result.yes.kind==XR_XIR_TYPED_CONVERSION_CALLABLE && result.no.kind==XR_XIR_TYPED_CONVERSION_COPY);
+    CHECK(result.yes.root==XR_XIR_TYPED_CONVERSION_ROOT_INFERRED && result.no.root==result.yes.root);
+    input.expected=narrow;
+    refused(&context,input,XR_XIR_BAD_TYPE,"the function may throw an error that this place does not accept");
+    input.no=narrow;
+    input.expected=wide;
+    result=checked(&context,input);
+    CHECK(result.result==narrow && result.yes.root==XR_XIR_TYPED_CONVERSION_ROOT_ARGUMENT);
+}
 static XrXirStatus fail_intern(void *owner,const XrXirTypeNode *node,XrXirType *output) {
     CHECK(node->kind==XR_XIR_TYPE_NULLABLE && node->element==XR_XIR_I64);
     *output=XR_XIR_I64;
@@ -132,6 +153,7 @@ int main(void) {
     XrXirTypes types={.nodes=nodes,.count=3};
     XrXirTypedConversionContext context={.compile=&owner,.types=&types};
     relations(&context);bounds(&context);null_defaults(&types);controls(context);
+    callback_join(context);
     CHECK(xr_compile_resources_stats(owner.resources,&after)==XR_COMPILE_RESOURCE_OK && before.held_bytes==after.held_bytes);
     xr_compile_resources_release(owner.resources);
     return 0;

@@ -1,0 +1,32 @@
+enum Fault { Bad }
+fn one() -> i64 { return 1 }
+fn two() -> i64 { return 2 }
+fn choose() throws(Fault) -> bool { return false }
+fn fixed() -> fn() -> i64 { return one }
+fn identity<T: Copyable>(v: T) -> T { return copy v }
+fn apply(cb: fn() throws(Fault) -> i64 = true ? one : two) throws(Fault) -> i64 {
+    return cb()
+}
+fn call() -> i64 {
+    try { return apply() } catch(e) { return -1 }
+}
+fn fail() throws(Fault) -> i64 { throw Fault.Bad }
+nosuspend fn mixed() -> i64 {
+    try { return apply(false ? one : fail) } catch(e) { return 17 }
+}
+fn nested(cb: fn() throws(Error) -> i64 = identity<fn() -> i64>(one)) throws(Error) -> i64 {
+    return cb()
+}
+fn generic() -> i64 {
+    try { return nested() } catch(e) { return -1 }
+}
+fn hidden(cb: fn() throws(Fault) -> i64 = choose() ? two : fixed()) throws(Fault) -> i64 {
+    return cb()
+}
+fn opaque() -> i64 {
+    try { return hidden() } catch(e) { return -1 }
+}
+print(call())
+print(mixed())
+print(generic())
+print(opaque())

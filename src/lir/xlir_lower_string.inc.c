@@ -201,17 +201,8 @@ static bool lower_string_append(LowerFunction *f, uint32_t b, uint32_t i, bool *
     if (!lower_value(f, op->args[1], &arguments[1])) return false;
     if (update == LOWER_STRING_KEEP && op->immediate) {
         XrXirType source = xr_xir_operand_type(f->source, op->args[1]);
-        XrLirType type = lower_type(c, source);
-        if (lower_widen_for_text(source)) {
-            if (!lower_widen_integer(f, b, &arguments[1])) return false;
-            type = XR_LIR_I64;
-        }
-        if (type == XR_LIR_I64 || type == XR_LIR_F64) {
-            XrLirValue input = arguments[1];
-            XrLirInstruction format = {.op=type == XR_LIR_I64 ? XR_LIR_STRING_I64 : XR_LIR_STRING_F64,
-                .type=XR_LIR_STRING, .operands=&input, .operand_count=1, .source=lower_source(c)};
-            if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &format, &arguments[1]))) return false;
-        } else if (!lower_display(f, b, arguments[1], &arguments[1])) return false;
+        if (lower_widen_for_text(source) && !lower_widen_integer(f, b, &arguments[1])) return false;
+        if (!lower_formatted_value(f, b, arguments[1], &arguments[1])) return false;
     }
     const XrXirInstruction *write = update == LOWER_STRING_APPEND ?
         &f->source->instructions[xr_xir_next_operation(f->source, i + 1)] : op;

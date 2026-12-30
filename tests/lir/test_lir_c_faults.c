@@ -62,11 +62,18 @@ static XiCgenVerifyStatus publication_verify(XrCompileResources *r, const char *
     }
     return xr_compile_cgen_verify_output_or_ice(r, text, length, name);
 }
+static size_t callable_checks;
+static bool counted_accepts(const XrLirModule *m, XrLirType expected, XrLirType actual) {
+    ++callable_checks;
+    return xr_lir_callable_accepts(m, expected, actual);
+}
+#define xr_lir_callable_accepts counted_accepts
 #define xr_compile_resources_calloc facts_allocate
 #define xr_compile_resources_alloc workspace_allocate
 #define xr_compile_resources_resize text_resize
 #define xr_compile_cgen_verify_output_or_ice publication_verify
 #include "lir/xlir_c.c"
+#undef xr_lir_callable_accepts
 #undef xr_compile_resources_calloc
 #undef xr_compile_resources_alloc
 #undef xr_compile_resources_resize
@@ -312,6 +319,115 @@ static void called_wait_boundary(void) {
     uint8_t used[] = {1, 0, 0};
     c.callable_used = used;
     CHECK(c_has_called_wait(&c));
+}
+
+/* A waiting sendable target can also supply an ordinary callback. The
+ * first receiving type in module order selects the C union member. */
+static size_t callable_step_checks(uint32_t unrelated, uint32_t references, bool strong_first) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    XrLirType forms[2], unused;
+    for (uint32_t i = 0; i < unrelated; ++i)
+        OK(xr_lir_fixed_array_type(m, XR_LIR_I64, i + 1, &unused));
+    for (uint32_t i = 0; i < 2; ++i) {
+        uint32_t index = strong_first ? 1 - i : i;
+        OK(xr_lir_callable_type(m, &(XrLirCallableType){.result=XR_LIR_UNIT,
+            .flags=index ? XR_LIR_CALLABLE_SENDABLE : 0}, &forms[index]));
+    }
+    XrLirFunction target, root;
+    XrLirBlock body, entry;
+    OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="wait", .name_length=4,
+        .result=XR_LIR_UNIT, .may_suspend=true}, &target));
+    OK(xr_lir_set_closure_target(m, target, (XrLirClosureTarget){.callable=forms[1]}));
+    OK(xr_lir_define_function(m, target));
+    OK(xr_lir_add_block(m, target, NULL, 0, &body));
+    OK(xr_lir_set_entry(m, target, body));
+    OK(xr_lir_emit_effect(m, body, &(XrLirInstruction){.op=XR_LIR_SLEEP, .bits=1, .type=XR_LIR_UNIT}));
+    const XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT};
+    OK(xr_lir_set_terminator(m, body, &ret));
+    OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="root", .name_length=4, .result=XR_LIR_UNIT}, &root));
+    OK(xr_lir_define_function(m, root));
+    OK(xr_lir_add_block(m, root, NULL, 0, &entry));
+    OK(xr_lir_set_entry(m, root, entry));
+    for (uint32_t i = 0; i < references; ++i) {
+        XrLirValue value;
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_FUNCTION_REF,
+            .type=forms[i % 2], .callee=target}, &value));
+    }
+    OK(xr_lir_set_terminator(m, entry, &ret));
+    OK(xr_lir_module_finish(m, NULL));
+    XrCompileResources *resources = sdk_ledger(&sdk_unlimited);
+    uint64_t held = sdk_stats(resources).held_bytes;
+    XrLirCRequest request = {m, root, resources, "step-forms.xr", NULL};
+    XrLirCOutput output = {0};
+    XrLirCDiagnostic diagnostic = {0};
+    callable_checks = 0;
+    CHECK(xr_lir_emit_c(&request, &output, &diagnostic) == XR_LIR_C_OK);
+    char member[64];
+    snprintf(member, sizeof(member), "{.k%u=xrl_step_thunk_%u}", forms[strong_first], target.id);
+    CHECK(strstr(output.bytes, member));
+    xr_lir_c_output_free(&output);
+    CHECK(sdk_stats(resources).held_bytes == held);
+    xr_compile_resources_release(resources);
+    xr_lir_module_destroy(m);
+    return callable_checks;
+}
+static void callable_step_boundaries(void) {
+    size_t one = callable_step_checks(0, 1, true);
+    size_t types = callable_step_checks(64, 1, true);
+    size_t repeated = callable_step_checks(64, 32, false);
+    printf("Callable checks with one reference, unrelated types, repeated references: %zu %zu %zu\n", one, types, repeated);
+    CHECK(one == types && types == repeated);
+}
+
+/* The index must select exactly the same directed conversions as the
+ * verifier, including sparse families and unrelated physical signatures. */
+static void callable_step_receivers(void) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    const uint32_t flags[] = {XR_LIR_CALLABLE_SENDABLE, XR_LIR_CALLABLE_NO_SUSPEND,
+        XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_SENDABLE, 0,
+        XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_C_ABI};
+    XrLirCRequest request = {.module=m};
+    LirC c = {.request=&request};
+    XrLirType types[12];
+    XrLirCallableType signature = {.result=XR_LIR_I64};
+    for (uint32_t n = 0; n < 12; ++n) {
+        XrLirCallableParameter parameter = {.type=XR_LIR_STRING};
+        signature.flags = n < 5 ? flags[n] : 0;
+        if (n >= 5) {
+            signature.parameters = &parameter;
+            signature.parameter_count = 1;
+            if (n == 6) parameter.mode = XR_PARAM_MOVE;
+            if (n == 7 || n == 8) {
+                parameter.type = types[0];
+                parameter.escaping = n == 8;
+            }
+            if (n == 9 || n == 10) {
+                parameter.type = XR_LIR_ARRAY;
+                parameter.array_element = n == 9 ? XR_LIR_I64 : XR_LIR_U8;
+            }
+            if (n == 11) {
+                signature.throws = true;
+                signature.error_type = XR_LIR_ERASED_ERROR;
+            }
+        }
+        OK(xr_lir_callable_type(m, &signature, &types[n]));
+        CHECK(m->type_count == n + 1);
+        for (uint32_t a = 0; a <= n; ++a) {
+            XrLirCallableForms forms = c_step_receivers(&c, types[a]);
+            uint32_t accepted = 0;
+            for (uint32_t e = 0; e <= n; ++e) {
+                bool found = false;
+                for (uint32_t i = 0; i < forms.count; ++i) found |= types[e] == forms.types[i];
+                CHECK(found == xr_lir_callable_accepts(m, types[e], types[a]));
+                accepted += found;
+            }
+            CHECK(accepted == forms.count);
+        }
+        CHECK(m->type_count == n + 1);
+    }
+    xr_lir_module_destroy(m);
 }
 
 /* Forming a reference does not suspend the caller. Its target still has
@@ -603,6 +719,8 @@ int main(int argc, char **argv) {
     if (argc == 1) edge_control_boundaries();
     if (argc == 1) record_memory_boundaries();
     if (argc == 1) synchronous_capture_boundary();
+    if (argc == 1) callable_step_boundaries();
+    if (argc == 1) callable_step_receivers();
     if (argc == 1) declared_payload_step();
     if (argc == 1) generator_creation_boundary();
     if (argc == 1) called_wait_boundary();

@@ -405,10 +405,62 @@ static void indirect_default_conversion(void) {
     xr_xir_compile_artifact_free(checked);
 }
 
+/* Rebuild from both physical forms, independently of the solver that
+ * admitted the source. An opaque arm still contributes its upper bound. */
+static void indirect_default_joins(const XrXirArtifact *artifact) {
+    XrXirEffects *effects = NULL;
+    EffectMark before = effect_mark();
+    attempts = 0;
+    CHECK(xr_xir_compile_effects_analyze(artifact, &effects) == XR_XIR_OK && effects);
+    size_t sites = attempts;
+    XrXirEffectFacts call = xr_xir_effects_read(effects, root_find(&artifact->module, "call"));
+    XrXirEffectFacts mixed = xr_xir_effects_read(effects, root_find(&artifact->module, "mixed"));
+    XrXirEffectFacts generic = xr_xir_effects_read(effects, root_find(&artifact->module, "generic"));
+    XrXirEffectFacts opaque = xr_xir_effects_read(effects, root_find(&artifact->module, "opaque"));
+    CHECK(call.status == XR_XIR_OK && !call.root.requires_root && !call.root.unresolved &&
+        !call.root.requires_pinned && call.control.suspend == XR_XIR_EFFECT_NONE);
+    CHECK(mixed.status == XR_XIR_OK && !mixed.root.requires_root && !mixed.root.unresolved &&
+        !mixed.root.requires_pinned && mixed.control.suspend == XR_XIR_EFFECT_NONE);
+    CHECK(generic.status == XR_XIR_OK && !generic.root.requires_root &&
+        !generic.root.unresolved && !generic.root.requires_pinned);
+    CHECK(opaque.status == XR_XIR_OK && opaque.root.unresolved);
+    xr_xir_compile_effects_free(effects);
+    effect_mark_check(before);
+    for (size_t site = 0; site < sites; ++site) {
+        effects = NULL;
+        attempts = 0;
+        injected = false;
+        fail_at = site;
+        XrXirStatus status = xr_xir_compile_effects_analyze(artifact, &effects);
+        fail_at = SIZE_MAX;
+        if (status != XR_XIR_OUT_OF_MEMORY || !injected || effects)
+            fprintf(stderr, "callback site %zu/%zu status %u injected %d\n", site, sites, (unsigned)status, injected);
+        CHECK(status == XR_XIR_OUT_OF_MEMORY && injected && !effects);
+        effect_mark_check(before);
+    }
+    printf("Fresh default callback joins: %zu allocation failures PASS\n", sites);
+}
+
+static void indirect_default_roundtrip(void) {
+    XrXirArtifact *source = root_source("default_callback_joins.xr", XR_XIR_OK);
+    XrXirCheckedPacket packet = {0};
+    CHECK(xr_xir_compile_checked_write(source, &packet, NULL) == XR_XIR_OK);
+    xr_xir_compile_artifact_free(source);
+    XrXirArtifact *decoded = NULL, *instance = NULL;
+    CHECK(xr_xir_compile_checked_read(&effect_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
+    xr_xir_compile_checked_packet_free(&packet);
+    indirect_default_joins(decoded);
+    CHECK(xr_xir_compile_specialize(decoded, &instance, NULL, NULL) == XR_XIR_OK);
+    xr_xir_compile_artifact_free(decoded);
+    indirect_default_joins(instance);
+    xr_xir_compile_artifact_free(instance);
+}
+
 static void indirect_callable_binding_cases(void) {
     EffectMark baseline=effect_mark();
     indirect_returned_nosuspend();
     indirect_default_conversion();
+    indirect_default_roundtrip();
     XrXirArtifact *opaque=root_source("indirect_binding_opaque.xr",XR_XIR_OK);
     IndirectBindingSite opaque_site=indirect_binding_site(opaque,XR_XIR_CALL_INDIRECT);
     indirect_binding_cfg_order(opaque,opaque_site);xr_xir_compile_artifact_free(opaque);

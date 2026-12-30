@@ -1,0 +1,9 @@
+enum Fault { Bad }
+fn answer() -> i64 { return 42 }
+fn apply(cb: escaping fn() throws(Fault) -> i64 = answer) throws(Fault) -> i64 {
+    return cb()
+}
+fn worker() -> i64 {
+    try { return apply() } catch(e) { return 17 }
+}
+const task = go worker()

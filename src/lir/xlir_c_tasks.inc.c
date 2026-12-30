@@ -554,13 +554,17 @@ static void c_task_calls(LirC *c) {
                                 c_task_call_refusal(c, id, b, i, "suspending callable cannot keep this capture or parameter");
                                 return;
                             }
-                        for (uint32_t t = 0; t < c->constructed_count; ++t)
-                            if (!c->constructed_types[t].step_callable &&
-                                xr_lir_callable_accepts(c->request->module, XR_LIR_TYPE_COUNT + t, target->closure.callable)) {
-                                c->constructed_types[t].step_callable = true;
+                        /* A previously marked signature has already marked
+                         * every weaker receiver. Capture checks above still
+                         * apply to each individual target. */
+                        if (!c_callable_can_step(c, target->closure.callable)) {
+                            XrLirCallableForms receivers = c_step_receivers(c, target->closure.callable);
+                            for (uint32_t t = 0; t < receivers.count; ++t) {
+                                c->constructed_types[receivers.types[t] - XR_LIR_TYPE_COUNT].step_callable = true;
                                 c->step_callables = true;
                                 revisit = true;
                             }
+                        }
                         continue;
                     }
                     if ((v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) && (v->bits & XR_LIR_GO_MAY_SUSPEND)) continue;

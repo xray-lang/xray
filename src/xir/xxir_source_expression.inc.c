@@ -84,8 +84,18 @@ static bool source_expression_finish(SourceContext *ctx, SourceNode *node,
     /* The written text has one type. A node without syntax of its own, such as
      * a link inside an optional chain, must not give it a second one. */
     const bool written = !(node->row.flags & XR_HIR_FLAG_SYNTHESIZED);
-    if (written && (!source_query_expression(ctx, node, value->type) || (source_root_type(ctx, value->type) &&
-            !source_root_query_record(ctx, value->id, ctx->query.expression_count - 1, true)))) return false;
+    if (written) {
+        /* A conditional and its arms have the common signature of their
+         * place. A more precise callback used to solve the call belongs to
+         * the execution value, not to the written conditional. */
+        const SourceExpression *argument = ctx->effect_argument;
+        bool joined = conversion->root == XR_XIR_TYPED_CONVERSION_ROOT_ARGUMENT &&
+            argument && argument->syntax == node && (source_is(node, XR_HIR_NODE_CONDITIONAL) ||
+                (argument->parent && source_is(argument->parent->syntax, XR_HIR_NODE_CONDITIONAL)));
+        if (!source_query_expression(ctx, node, joined ? conversion->declared_bound : value->type)) return false;
+        if (!joined && source_root_type(ctx, value->type) &&
+            !source_root_query_record(ctx, value->id, ctx->query.expression_count - 1, true)) return false;
+    }
     value->static_type = own;
     return ctx->diagnostic.status == XR_XIR_OK;
 }

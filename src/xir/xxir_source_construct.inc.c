@@ -307,6 +307,9 @@ static bool source_type_names_own(SourceContext *ctx) {
         if (row->module >= view->module_count) continue;
         const XrModuleSpec *spec = &ctx->graph->specs[row->module];
         if (spec->authority.kind == XR_MODULE_IDENTITY_STDLIB || spec->host) continue;
+        /* A published module has no resolver authority. The checked prelude
+         * was identified by its canonical name and verified inventory. */
+        if (spec->representation == XR_MODULE_CHECKED_HISTORY && row->module + 1 == ctx->prelude_module) continue;
         const bool renamed = row->kind == XR_HIR_DEF_IMPORT && row->flags & XR_HIR_DEF_RENAMED && row->target;
         switch (renamed ? view->definitions[row->target - 1].kind : row->kind) {
         case XR_HIR_DEF_CLASS: case XR_HIR_DEF_STRUCT: case XR_HIR_DEF_UNION: case XR_HIR_DEF_ENUM:

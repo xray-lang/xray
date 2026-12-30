@@ -34,6 +34,47 @@ static void source_history_spec_free(XrModuleSpec *spec) {
     xr_compile_resources_free(spec->canonical);
     xr_compile_resources_free(spec->dep_indices);
 }
+
+/* Expose only the names in the published lexical environment. The program
+ * tree needs their receiver types to discover native signature dependencies.
+ * Access to the values still requires their checked birth-module accessors. */
+static bool source_tree_outer(SourceContext *ctx, XrHirTreeInput *input) {
+    const SourceHistoryUnit *unit = ctx->history_input;
+    if (!unit) return true;
+    const SourceSemanticEnvironment *environment = unit->semantic;
+    const bool implicit = ctx->interactive && environment->implicit_result;
+    if (implicit && environment->latest_count == UINT32_MAX)
+        return source_fail(ctx, NULL, XR_XIR_OVERFLOW, "outer name count overflow");
+    const uint32_t count = environment->latest_count + (implicit ? 1u : 0u);
+    if (!count) return true;
+    const XrXirDeclarations *declared = xr_xir_compile_artifact_module(unit->checked)->declarations;
+    const uint32_t first = source_history_target(ctx, 0);
+    if (first == UINT32_MAX) return false;
+    XrHirOuterValue *outer = source_alloc(ctx, count, sizeof(*outer));
+    if (!outer) return false;
+    input->reader = (uint32_t)ctx->graph->entry_index;
+    input->outer = outer;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!source_request_poll(ctx, NULL)) return false;
+        bool result = i == environment->latest_count;
+        const SourceName *binding = result ? environment->implicit_result : environment->latest[i];
+        if (binding->kind != SOURCE_SLOT && binding->kind != SOURCE_UNIT_SLOT) continue;
+        if (ctx->interactive && !result && source_text_same(ctx, NULL, binding->name, "it")) continue;
+        if (binding->index >= declared->slot_count || binding->module >= input->module_count - first)
+            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "outer value has no checked slot");
+        const XrXirSlot *slot = &declared->slots[binding->index];
+        uint32_t module = first + binding->module;
+        const XrModuleSpec *spec = &ctx->graph->specs[module];
+        if (spec->history != unit || spec->history_module != binding->module || slot->module != binding->module ||
+            slot->type != binding->type || slot->mutable != (uint32_t)binding->mutable)
+            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "outer value does not match its checked slot");
+        const char *name = result ? "it" : binding->name;
+        outer[input->outer_count++] = (XrHirOuterValue){{name, (uint32_t)source_text_size(ctx, name)},
+            module, slot->type, slot->mutable != 0};
+    }
+    return ctx->diagnostic.status == XR_XIR_OK;
+}
+
 static bool source_history_input(SourceContext *ctx) {
     if (!ctx->history_input) return true;
     const SourceHistoryUnit *unit=ctx->history_input;

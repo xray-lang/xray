@@ -13,10 +13,10 @@ struct XrXirViewLiveEvent;
 
 /* The existing whole-module liveness visit observes an admitted immutable
  * body. Actual nonescaping formal receivers and live readonly Slice values
- * produce body seeds in the same unpublished ROOT owner. Its existing ORIGIN
- * equations project them to entry pairs during the ordinary close, including
- * derived views whose original formal is no longer live. This records a
- * condition; neither it nor completion grants an entry or call. */
+ * identify entry pairs directly for live parameters. Captures and derived
+ * views still use ORIGIN during the ordinary close, including views whose
+ * original formal is no longer live. These facts remain unpublished until
+ * closure and convey no permission to enter or call. */
 XR_FUNC XrXirStatus xir_effects_callback_loan_observe(const XrXirCompileContext *,
     const XrXirModule *,const XrXirEffects *,const struct XrXirViewLiveEvent *);
 XR_FUNC XrXirStatus xir_effects_callback_loan_observed(const XrXirCompileContext *,

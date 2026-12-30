@@ -1447,6 +1447,30 @@ XR_FUNC XrLirStatus xr_lir_callable_type(XrLirModule *m, const XrLirCallableType
         signature->result, signature->parameter_count}, signature, 0, 0, NULL, (LirNominalType){0}, NULL, output);
 }
 
+/* NoSuspend and Sendable leave the physical entry unchanged. Query only
+ * resident forms, preserving the entire signature including its ABI. */
+XR_FUNC XrLirCallableForms xr_lir_internal_callable_forms(const XrLirModule *m, XrLirType type) {
+    XrLirCallableForms result = {0};
+    XrLirCallableType signature;
+    if (xr_lir_callable_type_view(m, type, &signature) != XR_LIR_OK || !m->type_index_capacity) return result;
+    const XrLirTypeView shape = m->types[type - XR_LIR_TYPE_COUNT].shape;
+    const uint32_t forms[] = {0, XR_LIR_CALLABLE_NO_SUSPEND, XR_LIR_CALLABLE_SENDABLE,
+        XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_SENDABLE};
+    _Static_assert(sizeof(forms) / sizeof(*forms) == sizeof(result.types) / sizeof(*result.types),
+        "one slot for each physical callable form");
+    const uint32_t actual = signature.flags;
+    const uint32_t fixed = actual & ~(XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_SENDABLE);
+    for (size_t i = 0; i < sizeof(forms) / sizeof(*forms); ++i) {
+        signature.flags = fixed | forms[i];
+        if (signature.flags == actual) result.types[result.count++] = type;
+        else {
+            uint32_t found = m->type_index[lir_type_slot(m, shape, &signature, 0, NULL, NULL, NULL)];
+            if (found) result.types[result.count++] = XR_LIR_TYPE_COUNT + found - 1;
+        }
+    }
+    return result;
+}
+
 XR_FUNC XrLirStatus xr_lir_cell_type(XrLirModule *m, XrLirCellType cell, XrLirType *output) {
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_CELL, cell.payload, 0}, NULL, cell.array_element, 0, NULL, (LirNominalType){0}, NULL, output);
 }

@@ -123,6 +123,16 @@ int main(int argc, char **argv) {
         "export fn flip()->bool{flag.store(false);ratioBox.store(3.5);return flag.load()}\n"
         "export fn flagValue()->bool{return flag.load()}\n"
         "export fn ratioValue()->f64{return ratioBox.load()}\n"
+        "export fn atomicSteps()->bool{\n"
+        "    const counter=Atomic(10)\n"
+        "    counter.add(2)\n"
+        "    counter.sub(1)\n"
+        "    if(counter.fetchSub(2,Ordering.Relaxed)!=11){return false}\n"
+        "    if(counter.swap(15)!=9){return false}\n"
+        "    var (old,changed)=counter.compareExchange(15,3)\n"
+        "    const ready=Atomic(false)\n"
+        "    return old==15 && changed && counter.toString()==\"3\" && !ready.toggle() && ready.load()\n"
+        "}\n"
         "fn makeString()->string{return \"passed\"}\n"
         "fn makeBool()->bool{return true}\n"
         "const ticket=go makeString()\n"
@@ -193,6 +203,7 @@ int main(int argc, char **argv) {
         CHECK(!source.checked && !source.snapshot);
     }
     static const char consumer[] =
+        "import { atomicSteps } from \"./library\"\n"
         "import { flip, flagValue, ratioValue } from \"./library\"\n"
         "import { delivered, checkedTicket } from \"./library\"\n"
         "import { recordValue, replaceRecords } from \"./library\"\n"
@@ -211,6 +222,7 @@ int main(int argc, char **argv) {
         "assert(flagValue() && ratioValue()==1.25)\n"
         "assert(!flip())\n"
         "assert(!flagValue() && ratioValue()==3.5)\n"
+        "assert(atomicSteps())\n"
         "assert(delivered()==\"passed\")\n"
         "assert(checkedTicket())\n"
         "assert(recordValue()==\"two\")\n"

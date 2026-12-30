@@ -41,10 +41,6 @@ static bool library_catalog_local_instruction(const XrXirInstruction *op) {
     case XR_XIR_CHANNEL_SEND_TIMEOUT: case XR_XIR_CHANNEL_RECV_TIMEOUT: case XR_XIR_CHANNEL_SELECT:
     case XR_XIR_CHANNEL_NEW: case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
     case XR_XIR_CHANNEL_PRODUCE: case XR_XIR_CHANNEL_MERGE:
-    case XR_XIR_ATOMIC_NEW:
-    case XR_XIR_ATOMIC_LOAD:
-    case XR_XIR_ATOMIC_STORE:
-    case XR_XIR_ATOMIC_FETCH_ADD:
     /* Suspension has only local body state; common verification retains
      * control obligations and the copied function preserves its effects. */
     case XR_XIR_TASK_YIELD:
@@ -163,7 +159,9 @@ static bool library_catalog_local_instruction(const XrXirInstruction *op) {
     case XR_XIR_MAP_VALUE_AT:
     case XR_XIR_SET_NEW: case XR_XIR_SET_ADD:
         return true;
-    default: return false;
+    /* Atomic receivers, values and optional ordering are all local SSA
+     * operands. The common verifier checks their constraints and ordering. */
+    default: return xr_xir_op_is_atomic(op->op);
     }
 }
 static bool library_catalog_builtin(XrXirType type) {

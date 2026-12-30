@@ -68,32 +68,59 @@ static bool lir_slice_effects_valid(const XrLirModule *m, XrLirSliceFactsView vi
     }
     return true;
 }
-static XrLirStatus lir_slice_facts_copy(XrLirSliceFactsView view, XrLirSliceFacts **empty) {
-    size_t count = (size_t)view.function_count + 1;
-    if (count <= view.function_count || count > SIZE_MAX / sizeof(*view.functions) ||
-        view.term_count > SIZE_MAX / sizeof(*view.terms) ||
-        view.callback_loan_count > SIZE_MAX / sizeof(*view.callback_loans)) return XR_LIR_OUT_OF_MEMORY;
-    XrLirSliceFacts *copy = xr_calloc(1, sizeof(*copy));
-    if (!copy) return XR_LIR_OUT_OF_MEMORY;
-    copy->view = view;
-    copy->view.functions = xr_malloc(count * sizeof(*view.functions));
-    copy->view.terms = view.term_count ? xr_malloc(view.term_count * sizeof(*view.terms)) : NULL;
-    copy->view.callback_loans=view.callback_loan_count ?
-        xr_malloc(view.callback_loan_count*sizeof(*view.callback_loans)) : NULL;
-    if (!copy->view.functions || (view.term_count && !copy->view.terms) ||
-        (view.callback_loan_count && !copy->view.callback_loans)) {
-        xr_lir_slice_facts_destroy(copy); return XR_LIR_OUT_OF_MEMORY;
+XR_FUNC XrLirStatus xr_lir_internal_slice_prepare(uint32_t functions, size_t terms, size_t loans,
+    bool complete, XrLirSliceWriter *empty) {
+    if (!empty || empty->owner || empty->functions || empty->terms || empty->callback_loans ||
+        (loans && !complete)) return XR_LIR_INVALID_ARGUMENT;
+    size_t count = (size_t)functions + 1;
+    if (count <= functions || count > SIZE_MAX / sizeof(*empty->functions) ||
+        terms > SIZE_MAX / sizeof(*empty->terms) || loans > SIZE_MAX / sizeof(*empty->callback_loans))
+        return XR_LIR_OUT_OF_MEMORY;
+    XrLirSliceFacts *owner = xr_malloc(sizeof(*owner));
+    if (!owner) return XR_LIR_OUT_OF_MEMORY;
+    XrLirSliceFunctionFact *rows = xr_calloc(count, sizeof(*rows));
+    XrLirSliceEffect *effects = terms ? xr_malloc(terms * sizeof(*effects)) : NULL;
+    XrLirSliceCallbackLoan *relations = loans ? xr_malloc(loans * sizeof(*relations)) : NULL;
+    owner->view = (XrLirSliceFactsView){.functions=rows, .terms=effects, .callback_loans=relations,
+        .function_count=functions, .term_count=terms, .callback_loan_count=loans, .callback_loans_complete=complete};
+    if (!rows || (terms && !effects) || (loans && !relations)) {
+        xr_lir_slice_facts_destroy(owner);
+        return XR_LIR_OUT_OF_MEMORY;
     }
-    memcpy((void *)copy->view.functions, view.functions, count * sizeof(*view.functions));
-    if (view.term_count) memcpy((void *)copy->view.terms, view.terms, view.term_count * sizeof(*view.terms));
-    if (view.callback_loan_count) memcpy((void *)copy->view.callback_loans,view.callback_loans,
-        view.callback_loan_count*sizeof(*view.callback_loans));
-    *empty = copy; return XR_LIR_OK;
+    *empty = (XrLirSliceWriter){owner, rows, effects, relations};
+    return XR_LIR_OK;
 }
-XR_FUNC XrLirStatus xr_lir_internal_slice_effects_set(XrLirModule *m, XrLirSliceFactsView view) {
+
+static XrLirStatus lir_slice_facts_copy(XrLirSliceFactsView view, XrLirSliceFacts **empty) {
+    XrLirSliceWriter copy = {0};
+    XrLirStatus status = xr_lir_internal_slice_prepare(view.function_count, view.term_count,
+        view.callback_loan_count, view.callback_loans_complete, &copy);
+    if (status != XR_LIR_OK) return status;
+    memcpy(copy.functions, view.functions, ((size_t)view.function_count + 1) * sizeof(*copy.functions));
+    if (view.term_count) memcpy(copy.terms, view.terms, view.term_count * sizeof(*copy.terms));
+    if (view.callback_loan_count)
+        memcpy(copy.callback_loans, view.callback_loans, view.callback_loan_count * sizeof(*copy.callback_loans));
+    *empty = copy.owner;
+    return XR_LIR_OK;
+}
+
+static XrLirStatus lir_slice_receiver(const XrLirModule *m, XrLirSliceFactsView view) {
     if (!m || m->finished || m->slice_facts || !lir_slice_effects_valid(m, view)) return XR_LIR_INVALID_ARGUMENT;
-    if (m->failure != XR_LIR_OK) return m->failure;
-    return lir_slice_facts_copy(view, &m->slice_facts);
+    return m->failure;
+}
+
+XR_FUNC XrLirStatus xr_lir_internal_slice_publish(XrLirModule *m, XrLirSliceWriter *write) {
+    if (!write || !write->owner) return XR_LIR_INVALID_ARGUMENT;
+    XrLirStatus status = lir_slice_receiver(m, write->owner->view);
+    if (status != XR_LIR_OK) return status;
+    m->slice_facts = write->owner;
+    *write = (XrLirSliceWriter){0};
+    return XR_LIR_OK;
+}
+
+XR_FUNC XrLirStatus xr_lir_internal_slice_effects_set(XrLirModule *m, XrLirSliceFactsView view) {
+    XrLirStatus status = lir_slice_receiver(m, view);
+    return status == XR_LIR_OK ? lir_slice_facts_copy(view, &m->slice_facts) : status;
 }
 /* The facts are taken before the bodies, because a call that returns a Slice
  * needs them. A helper that a body declares later adds its own row here. */

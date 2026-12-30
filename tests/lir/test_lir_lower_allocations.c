@@ -680,6 +680,12 @@ int main(void) {
     supported_length();
     callback_loan_lowering_failures();
     all_workspace_failures(
+        "fn use(part:Slice<i64>,read:fn()->i64)->i64{return read()+part[0]}\n"
+        "fn marker()->i64{return 4}\n"
+        "fn sample()->i64{var values=[1,2,3]\nconst part:Slice<i64>=values[1:]\nconst f=use\n"
+        "return f(part,marker)+f(part,marker)}\nprint(sample())\n");
+    CHECK(observed_callback_loans);
+    all_workspace_failures(
         "fn numbers()->Iterator<i64>{Task.yieldNow();yield 42}\n"
         "fn labels()->Iterator<string>{yield \"value-${numbers().next()}\"}\n"
         "fn ready()->Iterator<bool>{yield labels().next()==\"value-42\"}\n"
@@ -697,6 +703,7 @@ int main(void) {
         "fn same(a:Color?,b:Color?)->bool{return a==b}\n"
         "print(same(null,Color.Blue))\n");
     all_workspace_failures("const n=6*7\nconst f=(n as f64)/2.0\nconst b=f>20.0\nprint(n)\n");
+    all_workspace_failures("print(Atomic(42).toString(),Atomic(true).toString(),Atomic(1.25).toString())\n");
     all_workspace_failures(
         "fn render(value:i64)->string{return value.toHex()}\n"
         "print(render(-42))\n");

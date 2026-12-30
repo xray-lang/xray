@@ -219,6 +219,17 @@ struct XrLirModule {
 /* Only Lower receives these numeric contracts from the exact completed Source
  * artifact. Rebuilding copies them with actual function relocation; neither
  * backend supplies summaries or treats absent terms as an empty WRITE set. */
+/* Lower fills the receiver's tables in place. Publication validates every
+ * span and takes the owner only on success. Destroy an unpublished owner. */
+typedef struct XrLirSliceWriter {
+    XrLirSliceFacts *owner;
+    XrLirSliceFunctionFact *functions;
+    XrLirSliceEffect *terms;
+    XrLirSliceCallbackLoan *callback_loans;
+} XrLirSliceWriter;
+XR_FUNC XrLirStatus xr_lir_internal_slice_prepare(uint32_t functions, size_t terms, size_t loans,
+    bool complete, XrLirSliceWriter *empty);
+XR_FUNC XrLirStatus xr_lir_internal_slice_publish(XrLirModule *, XrLirSliceWriter *);
 XR_FUNC XrLirStatus xr_lir_internal_slice_effects_set(XrLirModule *, XrLirSliceFactsView);
 /* FUNCTION is the last one of the module. It only reads its arguments and gives
  * back a value of its own. */
@@ -447,6 +458,13 @@ XR_FUNC bool xr_lir_internal_callable_parameters_valid(const XrLirModule *, cons
     const XrLirFunctionCallableParameter *, uint32_t, bool);
 XR_FUNC bool xr_lir_internal_callable_instruction(const XrLirModule *,
     const XrLirFunctionData *, const XrLirInstructionView *);
+/* Physical variants in promise order. Use xr_lir_callable_accepts to
+ * check the direction of an actual conversion. */
+typedef struct XrLirCallableForms {
+    XrLirType types[4];
+    uint32_t count;
+} XrLirCallableForms;
+XR_FUNC XrLirCallableForms xr_lir_internal_callable_forms(const XrLirModule *, XrLirType);
 /* A value that its function reads without owning it. */
 XR_FUNC bool xr_lir_internal_unowned_value(const XrLirFunctionData *, uint32_t);
 /* The constructor receives facts from the same scope-verification pass. This

@@ -572,6 +572,13 @@ static bool effect_check_type_masks(EffectCheckedRoots *roots, uint32_t f,
             if (node->type_mask == masks[n]) continue;
             node->type_mask = (uint8_t)masks[n];
             node->refined_type_mask = refining;
+            /* A known value follows its sources. Only a seed, a formal bound
+             * or the result of an opaque call can feed this mask back into
+             * the equations. Instances can have different seeds. */
+            if (refining && !node->type_bound && v >= row.parameters && !row.generic_parameters) {
+                XrXirOp op = body->instructions[v - row.parameters].op;
+                if (n || (op != XR_XIR_CALL_INDIRECT && op != XR_XIR_INVOKE_INDIRECT)) continue;
+            }
             changed = true;
         }
     }
@@ -616,6 +623,7 @@ static EffectCheckNode effect_check_empty_node(uint32_t function) {
 }
 
 #include "xxir_effect_module_access.inc.c"
+#include "xxir_effect_default_callback.inc.c"
 
 static bool effect_check_view_module_access(EffectCheckBuild *build, bool *needed) {
     uint8_t *flags = NULL;
@@ -714,18 +722,7 @@ static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
             roots->node[n] = empty;
         }
     }
-    for (uint32_t d = 0; build->module->defaults && d < build->module->defaults->count; ++d) {
-        const XrXirDefaultBinding *binding = &build->module->defaults->records[d];
-        if (binding->owner_kind != XR_XIR_DEFAULT_PARAMETER || binding->function >= roots->functions ||
-            binding->owner >= roots->functions) continue;
-        const XrXirFunction *owner = &build->module->functions[binding->owner];
-        if (binding->ordinal < owner->parameter_count &&
-            xr_xir_type_is_callable(build->module->types, owner->parameters[binding->ordinal]) &&
-            !xr_xir_type_is_c_callable(build->module->types, owner->parameters[binding->ordinal]) &&
-            !xr_xir_function_parameter_escaping(owner, binding->ordinal))
-            roots->function[binding->function].default_callback = true;
-    }
-    return XR_XIR_OK;
+    return effect_check_default_callbacks(build);
 }
 
 static bool effect_check_type_arguments(EffectCheckBuild *build, uint32_t function,
@@ -1065,7 +1062,7 @@ static bool effect_check_call(EffectCheckBuild *build, uint32_t output,
         result == EFFECT_CHECK_OUTPUT_VALUE ? roots->function[target].result : roots->function[target].root;
     EffectCheckCall call = {.target = callee, .first = first, .count = argument_count,
         .instruction = instruction, .protocol = protocol,
-        .default_result = result && (op->op == XR_XIR_CALL_DEFAULT || op->op == XR_XIR_INVOKE_DEFAULT)};
+        .default_result = result && effect_check_default_result(build, function, op)};
     if (result == EFFECT_CHECK_OUTPUT_ROOT)
         call.protected_callback = effect_check_protected_application(build, function, op, target);
     if (build->status != XR_XIR_OK ||
@@ -1201,23 +1198,23 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     default: break;
     }
     if (constant) build->roots->node[value].storable_value = true;
-    if (callable) {
+    bool default_result = callable && effect_check_default_result(build, function, op);
+    if (callable && !default_result) {
         switch (constant ? XR_XIR_INVALID : op->op) {
         case XR_XIR_FUNCTION_REF: case XR_XIR_CLASS_METHOD_REF:
         case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
         case XR_XIR_PLACE_TAKE: case XR_XIR_PLACE_READ:
         case XR_XIR_VALUE_TAKE: case XR_XIR_PHI: case XR_XIR_FUNCTION_WEAKEN:
-        case XR_XIR_TUPLE_FIELD: case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT: break;
+        case XR_XIR_TUPLE_FIELD: break;
         default: build->roots->node[value].callable_opaque = true; break;
         }
     }
-    if (callable && !(suspend_signature->flags & XR_XIR_CALLABLE_NO_SUSPEND)) {
+    if (callable && !default_result && !(suspend_signature->flags & XR_XIR_CALLABLE_NO_SUSPEND)) {
         switch (op->op) {
         case XR_XIR_FUNCTION_REF: case XR_XIR_CLASS_METHOD_REF:
         case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
         case XR_XIR_PLACE_TAKE: case XR_XIR_VALUE_TAKE:
-        case XR_XIR_PHI: case XR_XIR_FUNCTION_WEAKEN:
-        case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT: break;
+        case XR_XIR_PHI: case XR_XIR_FUNCTION_WEAKEN: break;
         default:
             if (constant || !xr_xir_op_reads_binding(function, op)) effect_check_suspend_seed(build->roots, value, 1, i);
             break;
@@ -1390,8 +1387,11 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     case XR_XIR_PHI:
         if (op->args[0] > function->operand_count || op->args[1] > function->operand_count - op->args[0] ||
             op->args[1] % 2) return false;
-        for (uint32_t p = 1; p < op->args[1]; p += 2)
-            if (!effect_check_copy(build, f, value, function->operands[op->args[0] + p])) return false;
+        for (uint32_t p = 1; p < op->args[1]; p += 2) {
+            uint32_t input = function->operands[op->args[0] + p];
+            if (!effect_check_copy(build, f, value, input) ||
+                (callable && !effect_check_join_suspension(build, f, value, input))) return false;
+        }
         return true;
     case XR_XIR_RETURN:
         if (effect_check_callable_result(build->module->types, function->result) &&
@@ -1476,7 +1476,6 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
         }
         if (error == XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
         build->roots->function[f].throws = error == XR_XIR_NEVER ? XR_XIR_EFFECT_NONE : XR_XIR_EFFECT_MAY;
-        row.default_callback = build->roots->function[f].default_callback;
         if (identity && identity->functions && xir_native_suspends(identity->functions[f].native_callable))
             effect_check_suspend_seed(build->roots, row.root, 2, UINT32_MAX);
         for (uint32_t p = 0; p < body->parameter_count; ++p) {
@@ -1498,8 +1497,9 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
                 effect_check_bits(build->roots, row.contents + p)[bit / 64] |= UINT64_C(1) << (bit % 64);
                 build->roots->node[row.contents + p].parameter_seed = bit;
             }
-            uint32_t parameter_type = (uint32_t)body->parameters[p];
-            if (parameter_type >= XR_XIR_TYPE_PARAMETER_BASE && parameter_type < XR_XIR_TYPE_PARAMETER_LIMIT) {
+            bool generic = xr_xir_type_is_parameter(body->parameters[p]) ||
+                (parameter_node->callable_input && effect_check_substituted_parameter(build->module, f, p));
+            if (generic) {
                 uint32_t bit = p + EFFECT_ROOT_FACTS;
                 effect_check_bits(build->roots, row.first + p)[bit / 64] |= UINT64_C(1) << (bit % 64);
                 parameter_node->parameter_seed = bit;
@@ -1534,7 +1534,10 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
             uint32_t mask = effect_check_type_mask(build->module->types, body->parameters[p]);
             build->roots->node[row.first + p].bound = (uint8_t)mask;
             uint32_t kind = build->contracts ? build->contracts[f].parameters[p].kind : XR_XIR_EFFECT_PARAMETER_FIXED;
-            if (callable && kind != XR_XIR_EFFECT_PARAMETER_FIXED) {
+            if (callable && generic) {
+                /* A stored T carries a ROOT term, but no callable identity. */
+                parameter_node->erased = true;
+            } else if (callable && kind != XR_XIR_EFFECT_PARAMETER_FIXED) {
                 uint32_t bit = p + EFFECT_ROOT_FACTS;
                 effect_check_bits(build->roots, row.first + p)[bit / 64] |= UINT64_C(1) << (bit % 64);
                 parameter_node->parameter_seed = bit;
@@ -1588,6 +1591,7 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
             if (!effect_check_instruction(build, f, i))
                 return effect_check_failure_site(build,f,i,build->status == XR_XIR_OK ? XR_XIR_BAD_STRUCTURE : build->status);
         }
+        if (row.default_callback && !effect_check_default_return(build, f)) return build->status;
         if (build->iterator_bindings && !effect_iterator_escape_seed(build, f)) return build->status;
         if (build->roots->node[row.result_contents].aliases == UINT32_MAX) {
             uint32_t bound = effect_check_type_mask(build->module->types,

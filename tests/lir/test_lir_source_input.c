@@ -1236,6 +1236,9 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "struct Box { n: i64 }\nexport fn value(input:Array<i64> | Array<Box>)->bool{return true}\n",
         "struct Box { n: i64 }\nexport fn value(input:Array<Array<Box>>)->bool{return true}\n",
         "struct Cell { n: i64 }\nexport fn value(input:(string,Cell))->bool{return true}\n",
+        "export enum Failure { Bad { code:i64 } }\n",
+        "export enum Failure { Bad\ncode()->i64{return 1} }\n",
+        "export enum Failure<T> { Bad { code:T } }\n",
         "enum Failure { Bad }\nexport fn value(input:Task<i64, Failure>)->bool{return true}\n",
         "enum Failure { Bad }\nexport fn value() throws(Failure)->bool{return true}\n",
         "enum Failure { Bad }\nexport fn value() throws(Failure | Never)->bool{return true}\n",
@@ -1475,8 +1478,47 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
         SLICE_ONLY, SLICE_FIRST, SLICE_SECOND, SLICE_BYTES, SLICE_THROWING,
         CALLBACK_READ, CALLBACK_MOVE, CALLBACK_MOVE_SYNC, CALLBACK_MOVE_ESCAPE, CALLBACK_MOVE_ESCAPE_SYNC,
         UNION_INPUT, UNION_NUMERIC, UNION_OPTIONAL_MEMBER, UNION_OPTIONAL, UNION_RESULT, UNION_RESULT_NUMERIC,
-        UNION_ARRAYS, UNION_ARRAYS_CHANGED, UNION_CALLBACK };
+        UNION_ARRAYS, UNION_ARRAYS_CHANGED, UNION_CALLBACK,
+        TAGS, TAGS_ORDER, TAGS_MORE, TAGS_LABEL, TAGS_MOVE, TAGS_NAME, TAGS_BOTH, TAGS_LEFT, TAGS_RIGHT,
+        TAGS_VALUE, TAGS_NESTED, TAGS_THROWS, TAGS_CALLBACK, TAGS_ITERATOR, TAGS_TASK, TAGS_NEVER, TAGS_UNION,
+        LOAN_NONE, LOAN_X, LOAN_Y, LOAN_A, LOAN_B, LOAN_ALL };
     const struct { int signature; const char *source; } probes[] = {
+        /* Same signature and calls. Only the set of loans live at each call changes. */
+#define LOAN_PROBE(expr) "export fn probe(x:Slice<i64>,y:Slice<i64>,a:nosuspend fn()->i64," \
+                         "b:nosuspend fn()->i64)->i64{return " expr "}"
+        {LOAN_NONE, LOAN_PROBE("x[0]+y[0]+a()+b()")},
+        {LOAN_X, LOAN_PROBE("y[0]+a()+b()+x[0]")},
+        {LOAN_X, LOAN_PROBE("y[0]+b()+a()+x[0]")},
+        {LOAN_Y, LOAN_PROBE("x[0]+a()+b()+y[0]")},
+        {LOAN_A, LOAN_PROBE("a()+x[0]+y[0]+b()")},
+        {LOAN_B, LOAN_PROBE("b()+x[0]+y[0]+a()")},
+        {LOAN_ALL, LOAN_PROBE("a()+b()+x[0]+y[0]")},
+        {LOAN_ALL, LOAN_PROBE("b()+a()+y[0]+x[0]")},
+        {LOAN_X, "fn relay(p:nosuspend fn()->i64,q:nosuspend fn()->i64,s:Slice<i64>)->i64{return p()+q()+s[0]}\n"
+            LOAN_PROBE("y[0]+relay(a,b,x)")},
+#undef LOAN_PROBE
+        /* Every public tag has an ordinal, even without a function mentioning the enum. */
+        {TAGS, "export enum Failure { Bad, Empty }"},
+        {TAGS, "enum Private { Empty }\nexport enum Failure { Bad, Empty }"},
+        {TAGS_ORDER, "export enum Failure { Empty, Bad }"},
+        {TAGS_MORE, "export enum Failure { Bad, Empty, Full }"},
+        {TAGS_LABEL, "export enum Failure { Bad, Full }"},
+        {TAGS_MOVE, "export move enum Failure { Bad, Empty }"},
+        {TAGS_NAME, "export enum Other { Bad, Empty }"},
+        {TAGS_BOTH, "export enum A { Bad }\nexport enum B { Bad }"},
+        {TAGS_BOTH, "export enum B { Bad }\nexport enum A { Bad }"},
+        {TAGS_LEFT, "export enum A { Bad }\nexport enum B { Bad }\nexport fn probe() throws(A){}"},
+        {TAGS_LEFT, "export enum B { Bad }\nexport enum A { Bad }\nexport fn probe() throws(A|Never){throw A.Bad}"},
+        {TAGS_RIGHT, "export enum A { Bad }\nexport enum B { Bad }\nexport fn probe() throws(B){}"},
+        {TAGS_UNION, "export enum A { Bad }\nexport enum B { Bad }\nexport fn probe() throws(A|B){}"},
+        {TAGS_UNION, "export enum B { Bad }\nexport enum A { Bad }\nexport fn probe() throws(B|A){}"},
+        {TAGS_VALUE, "export enum Failure { Bad }\nexport fn probe(arg:Failure)->Failure{return arg}"},
+        {TAGS_NESTED, "export enum Failure { Bad }\nexport fn probe(arg:Array<Failure>)->Failure{return arg[0]}"},
+        {TAGS_THROWS, "export enum Failure { Bad }\nexport fn probe() throws(Failure){}"},
+        {TAGS_CALLBACK, "export enum Failure { Bad }\nexport fn probe(arg:fn() throws(Failure)->i64){}"},
+        {TAGS_ITERATOR, "export enum Failure { Bad }\nexport fn probe(arg:Iterator<i64,Failure>){}"},
+        {TAGS_TASK, "export enum Failure { Bad }\nexport fn probe(arg:Task<i64,Failure>){}"},
+        {TAGS_NEVER, "export enum Failure { Bad }\nexport fn probe(arg:Task<i64>){}"},
         {CALLBACK_READ, "export fn consume(input:fn()->i64)->i64{return input()}"},
         {CALLBACK_MOVE, "export fn consume(input:move fn()->i64)->i64{return input()}"},
         {CALLBACK_MOVE_SYNC, "export fn consume(input:move nosuspend fn()->i64)->i64{return input()}"},
@@ -1576,7 +1618,8 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
         XrFingerprint direct = {0};
         XIR_OK(xir_source_module_interface(request, &leaf, 1, order[1], &direct, NULL));
         CHECK(!memcmp(&seen[i][1].surface, &direct, sizeof(direct)));
-        if (probes[i].signature == UNION_ARRAYS_CHANGED)
+        if (probes[i].signature == UNION_ARRAYS_CHANGED || probes[i].signature == TAGS_UNION ||
+            probes[i].signature == LOAN_ALL)
             module_input_cancellation(*request, order, seen[i], &leaf);
         for (size_t j = 0; j < i; ++j) {
             bool same = probes[i].signature == probes[j].signature;
@@ -1746,6 +1789,76 @@ static void module_comptime_inputs(const XrXirSourceRequest *request, const char
     CHECK(!memcmp(&before[2], &after[2], sizeof(XirModuleInputs)));
 }
 
+/* A publicly named result carries the provider's actual enum across
+ * another module. A private edit stops at the provider. */
+static void module_enum_inputs(const XrXirSourceRequest *request, const char *const *order,
+    const char *leaf, const char *adapter, const char *other, const char *other_id) {
+    const char base[] = "export enum State { Ready, Empty }\n";
+    const char private_edit[] = "enum Local { Idle }\nexport enum State { Ready, Empty }\n";
+    const char reorder[] = "export enum State { Empty, Ready }\n";
+    const char forward[] = "import {State} from \"./leaf\"\nexport fn get()->State{return State.Ready}\n";
+    const char replace[] = "import {State} from \"./unsupported\"\nexport fn get()->State{return State.Ready}\n";
+    const char client[] = "import {get} from \"./adapter\"\nconst state=get()\n";
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, base, sizeof(base) - 1},
+        {*request->authority, "adapter.xr", adapter, forward, sizeof(forward) - 1},
+        {*request->authority, "main.xr", request->entry_path, client, sizeof(client) - 1},
+    };
+    XirModuleInputs before[3], after[3];
+    XIR_OK(xir_source_module_inputs(request, edits, 3, order, 3, before, NULL));
+    edits[0].text = private_edit;
+    edits[0].length = sizeof(private_edit) - 1;
+    XIR_OK(xir_source_module_inputs(request, edits, 3, order, 3, after, NULL));
+    CHECK(memcmp(&before[1].input, &after[1].input, sizeof(XrFingerprint)));
+    CHECK(!memcmp(&before[1].surface, &after[1].surface, sizeof(XrFingerprint)));
+    CHECK(!memcmp(&before[2], &after[2], sizeof(XirModuleInputs)));
+    CHECK(!memcmp(&before[0], &after[0], sizeof(XirModuleInputs)));
+    edits[0].text = reorder;
+    edits[0].length = sizeof(reorder) - 1;
+    XIR_OK(xir_source_module_inputs(request, edits, 3, order, 3, after, NULL));
+    CHECK(memcmp(&before[2].surface, &after[2].surface, sizeof(XrFingerprint)));
+    CHECK(memcmp(&before[0].input, &after[0].input, sizeof(XrFingerprint)));
+    CHECK(!memcmp(&before[0].surface, &after[0].surface, sizeof(XrFingerprint)));
+    XrFingerprint direct;
+    XIR_OK(xir_source_module_interface(request, edits, 3, order[2], &direct, NULL));
+    CHECK(!memcmp(&direct, &after[2].surface, sizeof(direct)));
+
+    const char *switched[] = {order[0], other_id, order[2]};
+    edits[0] = (XrModuleOverlayInput){*request->authority, "unsupported.xr", other, base, sizeof(base) - 1};
+    edits[1].text = replace;
+    edits[1].length = sizeof(replace) - 1;
+    XIR_OK(xir_source_module_inputs(request, edits, 3, switched, 3, after, NULL));
+    CHECK(memcmp(&before[2].surface, &after[2].surface, sizeof(XrFingerprint)));
+    CHECK(memcmp(&before[0].input, &after[0].input, sizeof(XrFingerprint)));
+}
+
+static void module_callback_loan_inputs(const XrXirSourceRequest *request, const char *const *order,
+    const char *leaf, const char *adapter) {
+    const char provider[] = "export fn invoke(part:Slice<i64>,cb:nosuspend fn()->i64)->i64{return cb()+part[0]}\n";
+    const char relay[] = "import {invoke} from \"./leaf\"\n"
+        "export fn relay(cb:nosuspend fn()->i64,part:Slice<i64>)->i64{return invoke(part,cb)}\n";
+    const char client[] = "import {relay} from \"./adapter\"\nvar values=[1,2,3]\nvar other=[4,5,6]\n"
+        "nosuspend fn change()->i64{values[0]=9;return 30}\nprint(relay(change,other[0:2]))\n";
+    const char conflict[] = "import {relay} from \"./adapter\"\nvar values=[1,2,3]\nvar other=[4,5,6]\n"
+        "nosuspend fn change()->i64{values[0]=9;return 30}\nprint(relay(change,values[0:2]))\n";
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, provider, sizeof(provider) - 1},
+        {*request->authority, "adapter.xr", adapter, relay, sizeof(relay) - 1},
+        {*request->authority, "main.xr", request->entry_path, client, sizeof(client) - 1},
+    };
+    XirModuleInputs before[3], after[3];
+    XIR_OK(xir_source_module_inputs(request, edits, 3, order, 3, before, NULL));
+    memcpy(after, before, sizeof(before));
+    edits[2].text = conflict;
+    edits[2].length = sizeof(conflict) - 1;
+    XrXirSourceDiagnostic diagnostic = {0};
+    CHECK(xir_source_module_inputs(request, edits, 3, order, 3, after, &diagnostic) == XR_XIR_BAD_TYPE);
+    CHECK(diagnostic.line == 5 && diagnostic.column == 1 &&
+        !strcmp(diagnostic.message, "E0382: the Slice of the module variable `values` conflicts with the call of "
+            "`relay`, which changes it in `change`"));
+    CHECK(!memcmp(before, after, sizeof(before)));
+}
+
 static void module_interface_fingerprints(const char *stdlib_path) {
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
     XrXirCompileContext context = {.limits = xr_xir_compile_default_limits()};
@@ -1806,6 +1919,8 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     module_rest_labels(&request, leaf, main_id);
     char *adapter_path = NULL;
     CHECK(xr_path_join_owned(&policy, root, "adapter.xr", &adapter_path) == XR_OS_IO_OK);
+    module_enum_inputs(&request, order, leaf, adapter_path, unsupported, unsupported_id);
+    module_callback_loan_inputs(&request, order, leaf, adapter_path);
     module_comptime_inputs(&request, order, leaf, adapter_path);
     module_moved_callback_inputs(&request, order, leaf, adapter_path);
     xr_compile_resources_free(adapter_path);

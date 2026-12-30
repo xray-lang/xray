@@ -1,0 +1,13 @@
+enum Fault { Bad }
+fn answer() -> i64 { return 42 }
+fn wait() throws(Fault) -> i64 {
+    Task.yieldNow()
+    return 23
+}
+fn apply(cb: fn() throws(Fault) -> i64 = answer) throws(Fault) -> i64 {
+    return cb()
+}
+nosuspend fn worker() -> i64 {
+    try { return apply(true ? answer : wait) } catch(e) { return 17 }
+}
+print(worker())

@@ -1,7 +1,9 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
 #include "xir/xxir_source.h"
+#include "xir/xxir_source_query.h"
 #include "xir/xxir_checked.h"
 #include "types/xcompile_memory.h"
+#include "types/xty_pool.h"
 #include "toolchain/xcompiler_session.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -65,6 +67,44 @@ static void failures(void) {
     release_result(&result,true);
     printf("Conditional Source allocation failures=%zu exact budget=%llu\n",sites,(unsigned long long)peak);
 }
+/* A direct loan keeps the actual signature. A conditional has a common
+ * source type, including its error, even if execution can use a narrower one. */
+static void callback_types(void) {
+    const char *source =
+        "enum Fault { Bad }\n"
+        "fn answer() -> i64 { return 42 }\n"
+        "fn fail() throws(Fault) -> i64 { throw Fault.Bad }\n"
+        "fn apply(cb: fn() throws(Error) -> i64) throws(Error) -> i64 { return cb() }\n"
+        "fn worker() -> i64 {\n"
+        "    try {\n"
+        "        const a = apply(answer)\n"
+        "        const b = apply(true ? answer : fail)\n"
+        "        return apply(false ? (true ? answer : answer) : fail) + a + b\n"
+        "    } catch(e) { return 17 }\n"
+        "}\n"
+        "print(worker())\n";
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, true};
+    XrXirSourceResult result = {0};
+    uint64_t peak = 0;
+    CHECK(check_text(source, limits, &result, &peak) == XR_XIR_OK);
+    xr_xir_compile_artifact_free(result.checked);
+    result.checked = NULL;
+    const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(result.snapshot);
+    CHECK(view && view->complete);
+    unsigned found[3] = {0};
+    for (uint32_t i = 0; i < view->expression_count; ++i) {
+        const XrXirSourceExpression *e = &view->expressions[i];
+        if (e->range.module || e->range.line < 7 || e->range.line > 9 || !e->type.known) continue;
+        const XrXirTypeNode *type = xr_xir_type_node(view->types, e->type.type);
+        if (!type || type->kind != XR_XIR_TYPE_CALLABLE || type->parameter_count) continue;
+        CHECK(type->element == (e->range.line == 7 ? XR_XIR_NEVER : XR_XIR_ERROR));
+        ++found[e->range.line - 7];
+    }
+    CHECK(found[0] == 1 && found[1] == 3 && found[2] == 5);
+    xr_xir_compile_source_result_free(&result);
+    CHECK(!source_fixture_compile_live && !source_fixture_compile_bytes);
+}
+
 int main(int argc,char **argv) {
     CHECK(argc==1 || argc==2);
     char source[4096];
@@ -94,6 +134,7 @@ int main(int argc,char **argv) {
     xr_xir_compile_artifact_free(artifact);
     xr_compile_resources_release(reader.resources);
     CHECK(!source_fixture_compile_live && !source_fixture_compile_bytes);
+    callback_types();
     failures();
     return 0;
 }

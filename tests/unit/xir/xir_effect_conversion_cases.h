@@ -78,6 +78,28 @@ static void conversion_access(const ConversionPreparation *preparation, const Xr
     }
     CHECK(valid);
 }
+/* A known reference and its copy follow their source. Changing just the
+ * upper bound of their type must not schedule the entire graph again. */
+static void conversion_known_source(const ConversionPreparation *preparation, const XrXirEffects *effects) {
+    const XrXirModule *module = preparation->module;
+    const EffectCheckedRoots *roots = effects->checked_roots;
+    uint32_t first = roots->function[1].first;
+    XrXirTypeNode pure = module->types->nodes[0];
+    pure.flags = 0;
+    XrXirTypes narrowed = {.nodes = &pure, .count = 1};
+    const XrXirTypes *types[] = {&narrowed, module->types};
+    for (uint32_t i = 0; i < 2; ++i) {
+        size_t allocations = attempts;
+        CHECK(xir_effects_construction_types(&effect_context, effects, 1, types[i], &module->functions[1]) == XR_XIR_OK);
+        CHECK(roots->node[first].type_mask == (i ? EFFECT_ROOT_UNRESOLVED : 0));
+        CHECK(roots->node[first + 1].type_mask == roots->node[first].type_mask);
+        CHECK(!roots->refinement_dirty);
+        CHECK(xir_effects_construction_close(&effect_context, effects, NULL) == XR_XIR_OK && attempts == allocations);
+        conversion_reference_read(effects);
+        conversion_access(preparation, effects, XR_XIR_OK);
+        CHECK(!conversion_call_waits(preparation, effects));
+    }
+}
 static XrXirStatus conversion_refine(void *context,const XrXirEffects *effects,bool *changed) {
     ConversionPreparation *preparation = context;
     XrXirInstruction *copy = preparation->copy;
@@ -99,6 +121,7 @@ static XrXirStatus conversion_refine(void *context,const XrXirEffects *effects,b
     CHECK(!roots->alias[receiver].module_transfer);
     uint32_t dependencies = roots->dependencies;
     CHECK(!(effect_check_suspend_bits(roots,caller)[0] & 1u));
+    conversion_known_source(preparation, effects);
     copy->op = XR_XIR_FUNCTION_WEAKEN;
     XirEffectConversion conversion = {XR_XIR_FUNCTION_WEAKEN,XR_XIR_CALLABLE_ROOT_UNRESOLVED,true};
     status = xir_effects_construction_conversion(&effect_context,effects,1,1,&conversion);

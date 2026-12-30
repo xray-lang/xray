@@ -221,11 +221,8 @@ static bool source_math_interface_matches(const XrXirArtifact *checked, uint32_t
             !labels->names[p].bytes ||
             !xr_lir_internal_name_bytes_equal(label.bytes, labels->names[p].bytes, label.length)) return false;
     }
-    const XrXirEffectFacts facts = xr_xir_checked_effects_read(checked, index);
-    return facts.status == XR_XIR_OK && facts.control.suspend == exported->control.suspend &&
-        facts.control.suspend_conditional == exported->control.suspend_conditional &&
-        facts.control.throws == exported->control.throws && facts.root.requires_root == exported->root.requires_root &&
-        facts.root.unresolved == exported->root.unresolved && facts.root.requires_pinned == exported->root.requires_pinned;
+    bool suspends;
+    return xr_xir_builtin_suspension(checked, index, &suspends) && suspends == exported->suspends;
 }
 
 /* Find the function that the archive supplies as compiled code; NULL when the

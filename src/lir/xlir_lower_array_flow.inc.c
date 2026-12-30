@@ -267,7 +267,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
                 /* A caught error is a boxed owner when its exact enum owns a field. */
                 XrXirType type = parameter ? source->parameters[value] : lower_error_operand(c, source, value);
                 if (!lower_managed_type(f->owner, lower_stored_type(f, value, type)) || lower_borrowed_callable(f, value) ||
-                    lower_text_binding(c, source, value) || (definition &&
+                    lower_direct_binding(c, source, value) || (definition &&
                     (definition->op == XR_XIR_SLOT_PLACE ||
                      definition->op == XR_XIR_OBJECT_PLACE || xr_xir_op_is_projection(definition->op) ||
                      definition->op == XR_XIR_LOCAL_UNINIT ||

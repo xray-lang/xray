@@ -211,6 +211,7 @@ def bundle_cases(args, root):
 
     if args.interface:
         unrepresented_exports(args, root, stdlib, math_source, stock, pending)
+        interface_suspension(args, root, stdlib, math_source, stock)
         helper = math_source.with_name("_bundle_helper.xr")
         helper.write_text("export fn blend(a: f64, b: f64, t: f64) -> f64 { return a * (b + t) }\n",
                           encoding="utf-8")
@@ -224,6 +225,26 @@ def bundle_cases(args, root):
         failure = run([args.producer, stdlib, "--bundle", *pending], cwd=root, expected_exit=1)
         assert b"cannot project the complete Checked interface" in failure.stderr
         assert [path.read_bytes() for path in pending] == before
+
+
+def interface_suspension(args, root, stdlib, math_source, stock):
+    # The module source fingerprint changes with every body. The exported
+    # declaration row carries only the suspension bit for this scalar signature.
+    pending = [root / f"probe-{name}.c" for name in ("lerp", "abs", "interface")]
+
+    def probe(body):
+        math_source.write_text(
+            stock + "\nnosuspend fn probeHelper() -> f64 { return 42.0 }\n"
+            "export fn probe() -> f64 {\n" + body + "\n}\n", encoding="utf-8")
+        run([args.producer, stdlib, "--bundle", *pending], cwd=root)
+        rows = [line for line in pending[2].read_bytes().splitlines() if b'"probe"' in line]
+        assert len(rows) == 1
+        return rows[0]
+
+    sync = probe("return probeHelper()")
+    for domain in ("main", "pinned"):
+        assert probe(f"const g: {domain} nosuspend fn() -> f64 = probeHelper\nreturn g()") == sync
+    assert probe("Task.checkpoint()\nreturn probeHelper()") != sync
 
 
 def unrepresented_exports(args, root, stdlib, math_source, stock, pending):
@@ -338,8 +359,7 @@ static void load_bindings(Unary *absolute, Ternary *blend) {
         const XrXirBuiltinFunction *function = &module->functions[binding->function_row];
         assert(function->parameter_count == (uint32_t)binding->abi &&
             function->result.scalar == XR_XIR_F64 && !function->result.array &&
-            function->control.suspend == XR_XIR_EFFECT_NONE && function->control.throws == XR_XIR_EFFECT_NONE &&
-            !function->root.requires_root && !function->root.unresolved);
+            !function->suspends && function->error == XR_XIR_NEVER);
         for (uint32_t p = 0; p < function->parameter_count; ++p)
             assert(function->parameters[p].mode == XR_PARAM_READ &&
                 function->parameters[p].type.scalar == XR_XIR_F64 && !function->parameters[p].type.array);
@@ -356,7 +376,7 @@ static void load_bindings(Unary *absolute, Ternary *blend) {
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const XrXirBuiltinFunction *function = &module->functions[i];
         assert(function->error == XR_XIR_NEVER && !function->result.array);
-        assert(!(function->promises & XR_XIR_FUNCTION_REST));
+        assert(!function->suspends && !(function->promises & XR_XIR_FUNCTION_REST));
         printf("fn %.*s(", (int)function->name.length, function->name.bytes);
         for (uint32_t p = 0; p < function->parameter_count; ++p) {
             const XrXirBuiltinParameter *parameter = &function->parameters[p];

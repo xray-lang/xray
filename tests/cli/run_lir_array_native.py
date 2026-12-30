@@ -73,7 +73,7 @@ def main() -> None:
              "nullable_inferred_conditional",
              "nullable_default", "nullable_imports", "panic_nullable_unwrap", "panic_nullable_inner", "panic_nullable_unit",
              "display_nullable", "display_nullable_values", "display_nullable_array", "display_values", "display_strings", "display_imports", "display_loop", "display_tuples", "panic_display_unpublished",
-             "view_local", "view_display", "view_copy_wide",
+             "view_local", "view_display", "view_copy_wide", "check_view_state_indirect_callback_read",
              "mutable_i64_view", "mutable_byte_view", "mutable_byte_view_formal", "mutable_u32_view", "mutable_u64_view",
              "panic_mutable_byte_view_bounds",
              "view_late_callable", "view_scalar_callable_write", "view_scalar_branch_cells", "view_state_callback_read", "view_callback_relay", "view_callback_scalar_context", "view_call", "view_return", "view_loop", "view_copy", "view_module_alias",
@@ -198,7 +198,7 @@ def main() -> None:
         "reject_nullable_array_cfn": b"nullable Array callable requires the Xray ABI",
         "reject_nullable_unit_elements": b"an Array element of this type",
     }
-    callback_names = ("check_view_state_indirect_callback_read", "check_view_callback_declaration", "check_view_callback_derived")
+    callback_names = ("check_view_callback_declaration", "check_view_callback_derived")
     cases = ([("ordinary", name, None) for name in cases if name not in rejected_sources]
              + [("lower", name, diagnostic) for name, diagnostic in lower_refusals.items()]
              + [("callback", name, None) for name in callback_names]
@@ -306,7 +306,9 @@ def main() -> None:
                 return err == diagnostic
             return diagnostic in err and panic_location in err
 
-        status, _, _ = run(name + "-check", [binary, "check", source], 0)
+        status, out, err = run(name + "-check", [binary, "check", source], 0)
+        if name == "check_view_state_indirect_callback_read" and (out or err):
+            failures.append((name, "Source callback borrowing control", out, err))
         if status:
             return
         reference = None

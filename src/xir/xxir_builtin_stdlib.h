@@ -34,9 +34,17 @@ typedef struct XrXirBuiltinFunction {
     XrXirBuiltinType result;
     XrXirType error;
     uint32_t promises;
-    XrXirFunctionEffects control;
-    XrXirRootEffects root;
+    bool suspends;
 } XrXirBuiltinFunction;
+
+/* This signature family has no callback parameters. Keep the suspension
+ * bit, and reject a contract that would require parameter terms. */
+static inline bool xr_xir_builtin_suspension(const XrXirArtifact *checked, uint32_t function, bool *suspends) {
+    const XrXirEffectFacts facts = xr_xir_checked_effects_read(checked, function);
+    if (facts.status != XR_XIR_OK || facts.control.suspend_conditional) return false;
+    *suspends = facts.control.suspend != XR_XIR_EFFECT_NONE;
+    return true;
+}
 
 typedef struct XrXirBuiltinSlot {
     XrXirLiteral name;

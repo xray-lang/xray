@@ -28,6 +28,7 @@
 #include "lir/xlir_callable.h"
 #include "lir/xlir_value_image.h"
 #include "runtime/native/xnative_value_image.h"
+#include "shared/xr_atomic_order.h"
 #include "vm/register/xrbc_lir.h"
 #include "vm/register/xrbc_code_owner.h"
 #include "vm/register/xrbc_value_code.h"
@@ -2390,6 +2391,31 @@ static void throwing_callable_source(void) {
     xr_lir_lowered_free(&output);
 }
 
+static void atomic_text_snapshots(void) {
+    XrLirLowered output = lower_checked_text(
+        "print(Atomic(42).toString(),Atomic(true).toString(),Atomic(1.25).toString())\n");
+    unsigned number = 0, boolean = 0, real = 0;
+    for (uint32_t f = 0; f < output.module->function_count; ++f) {
+        const XrLirFunctionData *body = &output.module->functions[f];
+        for (uint32_t b = 0; b < body->block_count; ++b) {
+            const XrLirBlockData *block = &body->blocks[b];
+            for (uint32_t i = 0; i < block->instruction_count; ++i) {
+                const XrLirInstructionView *load = &block->instructions[i].view;
+                if (load->op != XR_LIR_ATOMIC_LOAD) continue;
+                CHECK(load->bits == XR_ORDER_SEQ_CST && i + 1 < block->instruction_count);
+                const XrLirInstructionView *text = &block->instructions[i + 1].view;
+                CHECK(text->type == XR_LIR_STRING && text->operand_count == 1 && text->operands[0] == load->result);
+                if (load->type == XR_LIR_I64 && text->op == XR_LIR_STRING_I64) ++number;
+                else if (load->type == XR_LIR_I1 && text->op == XR_LIR_CALL_INTRINSIC) ++boolean;
+                else if (load->type == XR_LIR_F64 && text->op == XR_LIR_STRING_F64) ++real;
+                else CHECK(false);
+            }
+        }
+    }
+    CHECK(number == 1 && boolean == 1 && real == 1);
+    xr_lir_lowered_free(&output);
+}
+
 static void cancel_checkpoint(void) {
     XrLirLowered output = lower_checked_text(
         "fn checkpoint() { Task.checkpoint() }\n"
@@ -2421,6 +2447,7 @@ static void cancel_checkpoint(void) {
 
 int main(int argc, char **argv) {
     CHECK(argc == 3);
+    atomic_text_snapshots();
     cancel_checkpoint();
     task_options_print();
     cold_task_scope();
