@@ -393,16 +393,13 @@ RBC_VALUE_STEP(function_alias) {
 RBC_VALUE_STEP(call) {
     return rbc_value_call(module, stack, activation, *access, pc, source);
 }
-RBC_VALUE_STEP(call_i64_reference) {
-    return rbc_value_call_i64_reference(module, stack, activation, *access, pc, source);
-}
 RBC_VALUE_STEP(return) {
     return rbc_value_return(module, stack, activation, *access, source);
 }
 /* An INVOKE's caller resumes at its mark and never reads the status the
  * leave writes. */
 RBC_VALUE_STEP(fail_return) {
-    if (rbc_guard_armed(activation->guard) || xrt_exec_current()->status != XRT_STATUS_CANCEL) return XR_RBC_INVALID;
+    if (xrt_exec_current()->status != XRT_STATUS_CANCEL) return XR_RBC_INVALID;
     XrRbcFrame frame = stack->frames[stack->depth - 1];
     XrRbcStatus result = rbc_value_leave(stack, activation, &frame, true, source);
     return result == XR_RBC_OK ? rbc_failure_pending : result;
@@ -708,54 +705,9 @@ RBC_VALUE_STEP(generator_yield) {
     return rbc_value_step_done(stack, status, pc, source);
 }
 
-/* Atomics, protected slots and Buffer pointers. */
+/* Atomics and Buffer pointers. */
 RBC_VALUE_STEP(atomic) {
     return rbc_value_step_done(stack, rbc_value_atomic(module, stack, activation, *access, source), pc, source);
-}
-RBC_VALUE_STEP(protected_slot_read) {
-    const XrtManagedHeader *owner = NULL;
-    XrtManagedStatus status = rbc_value_header(activation, access->source, &owner);
-    if (status != XRT_MANAGED_OK) return rbc_value_step_done(stack, status, pc, source);
-    XrtValueKind kind = rbc_value_type_kind(activation, access->result);
-    if (kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64) {
-        XrtManagedHeader *made = NULL;
-        status = xrt_protected_owner_snapshot((XrtManagedHeader *)owner, kind, &made);
-        status = rbc_value_store_owner(activation, rbc_value_home(activation->code, access->result)->first_owner,
-            status, made);
-        return rbc_value_step_done(stack, status, pc, source);
-    }
-    XrRbcRegister *result = rbc_value_register(stack, activation, access->result);
-    if (!result) return XR_RBC_INVALID;
-    int64_t value = xrt_native_protected_i64_read((XrtManagedHeader *)owner, source);
-    if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-    memcpy(&result->bits, &value, sizeof(value));
-    return rbc_value_step_done(stack, XRT_MANAGED_OK, pc, source);
-}
-RBC_VALUE_STEP(protected_slot_new) {
-    const XrLirValueHome *home = rbc_value_home(activation->code, access->result);
-    if (!home) return XR_RBC_INVALID;
-    XrtBoundClass binding = {0};
-    XrtManagedStatus status = stack->layout ? xrt_module_layout_class(stack->layout, home->type, &binding) :
-        xrt_value_image_class(rbc_value_plan_owner(stack)->plans, home->type, &binding);
-    if (status != XRT_MANAGED_OK) return rbc_value_step_done(stack, status, pc, source);
-    XrtValueKind kind = rbc_value_type_kind(activation, access->source);
-    XrtManagedHeader *made = NULL;
-    if (kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64) {
-        const XrtManagedHeader *initial = NULL;
-        if (kind == XRT_VALUE_STRING) {
-            const XrtStringBacking *string = NULL;
-            status = rbc_value_string_borrow(activation, access->source, &string);
-            if (status == XRT_MANAGED_OK) initial = &string->managed;
-        } else status = rbc_value_array_borrow(stack, activation, access->source, &initial);
-        if (status == XRT_MANAGED_OK)
-            status = xrt_protected_owner_create(binding.ops, kind, (XrtManagedHeader *)initial, &made);
-    } else {
-        const XrRbcRegister *input = rbc_value_register(stack, activation, access->source);
-        if (!input) return XR_RBC_INVALID;
-        status = xrt_protected_i64_create(binding.ops, xr_rbc_signed(input->bits), &made);
-    }
-    status = rbc_value_store_owner(activation, home->first_owner, status, made);
-    return rbc_value_step_done(stack, status, pc, source);
 }
 /* Borrows the Buffer pointer in source with the byte offset in other. */
 static XrtManagedStatus rbc_value_buffer_pointer(XrRbcStack *stack, RbcValueActivation *activation,

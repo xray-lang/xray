@@ -1,0 +1,21 @@
+// A function value takes a ref to containers of every element type.
+struct P {
+    x: i64
+    s: string
+}
+fn a(f: fn(ref Array<P>) -> i64) -> i64 { var v = [P{x: 1, s: "a"}]; const n = f(ref v); print(v[0].x, v[0].s, len(v)); return n }
+print(a((v) => { v.push(P{x: 2, s: "b"}); v[0].x = 7; v[0].s += "q"; return len(v) }))
+fn b(f: fn(ref Map<string, Array<string>>) -> i64) -> i64 { var v: Map<string, Array<string>> = {"a": ["1"]}; const n = f(ref v); print(v); return n }
+print(b((v) => { v["a"].push("2"); v["b"] = []; return len(v) }))
+fn c(f: fn(ref Array<string>?) -> i64) -> i64 { var v: Array<string>? = null; const n = f(ref v); print(v); return n }
+print(c((v) => { v = ["1"]; return 1 }))
+fn d(f: fn(ref Array<i64?>) -> i64) -> i64 { var v: Array<i64?> = [1, null]; const n = f(ref v); print(v); return n }
+print(d((v) => { v.push(null); v[1] = 4; return len(v) }))
+fn e(f: fn(ref Set<string>) -> i64) -> i64 { var v = Set<string>(); const n = f(ref v); print(len(v)); return n }
+print(e((v) => { v.add("a"); return len(v) }))
+fn g(f: fn(ref (string, Array<i64>)) -> i64) -> i64 { var v = ("a", [1]); const n = f(ref v); print(v); return n }
+print(g((v) => { v = ("b", [2, 3]); return 1 }))
+fn h(f: fn(ref Array<f64>, ref bool, ref u8) -> i64) -> i64 { var v = [1.5]; var b = false; var c: u8 = 1; const n = f(ref v, ref b, ref c); print(v, b, c); return n }
+print(h((v, b, c) => { v.push(2.5); b = true; c = 9; return 1 }))
+fn nested(f: nosuspend fn(ref Array<Array<string>>) -> i64) -> i64 { var a = [["x"]]; return f(ref a) }
+print(nested((v) => { v[0].push("z"); return len(v[0]) }))

@@ -92,7 +92,7 @@ static bool lir_frame_construction_lingers(const XrLirFunctionData *f, uint32_t 
                 if (!used) continue;
                 switch (v->op) {
                 case XR_LIR_CALL: case XR_LIR_INVOKE: case XR_LIR_CALL_INDIRECT: case XR_LIR_INVOKE_INDIRECT:
-                case XR_LIR_PROTECTED_I64_CALL: case XR_LIR_CELL_READ:
+                case XR_LIR_CELL_READ:
                     continue;
                 case XR_LIR_CELL_WRITE:
                     if (v->operands[1] == alias[n]) return true;

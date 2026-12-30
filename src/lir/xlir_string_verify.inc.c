@@ -30,7 +30,7 @@ static XrLirStatus lir_string_references(const XrLirModule *m, const XrLirFuncti
                 if (f->values[id - 1].type != XR_LIR_STRING_REF) continue;
                 uint32_t role = xr_lir_string_role(m, v);
                 const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
-                if (v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && role != XR_LIR_STRING_OP_READ_REF &&
+                if (!lir_cfg_call_argument(v, a) && role != XR_LIR_STRING_OP_READ_REF &&
                     role != XR_LIR_STRING_OP_WRITE_REF && role != XR_LIR_STRING_OP_APPEND_REF)
                     return xr_lir_internal_error(d, "String reference cannot escape its synchronous call",
                         function, b + 1, i + 1, &v->source);

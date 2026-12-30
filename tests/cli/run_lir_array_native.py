@@ -44,7 +44,7 @@ def main() -> None:
              "array_move_parameter", "array_move_lengths",
              "array_move_return", "array_move_discard", "array_move_observed_target", "array_move_observed_source",
              "array_local_branches", "array_local_update", "array_local_return", "collection_local_return", "panic_array_move_parameter_bounds",
-             "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
+             "callable_local_class_ref", "scalar_ref_indirect_capture", "scalar_ref_indirect_suspend", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
              "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_edited", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
              "class_recursive_read", "class_recursive_store", "class_recursive_ref", "enum_dynamic_read_aggregate",
@@ -188,8 +188,6 @@ def main() -> None:
     }
 
     lower_refusals = {
-        "reject_scalar_ref_indirect_suspend": b"scalar reference callback requires a synchronous integer leaf",
-        "reject_scalar_ref_indirect_capture": b"function reference with a scalar ref parameter",
         "reject_function_alias": b"captured variable that a function value in it could keep alive",
         "reject_function_written_by_forwarded_closure": b"captured variable that holds a function of a caller",
         "reject_function_owns_its_class": b"class without a proven acyclic allocation layout",

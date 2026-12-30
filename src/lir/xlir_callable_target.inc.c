@@ -46,8 +46,7 @@ XR_FUNC bool xr_lir_internal_callable_parameters_valid(const XrLirModule *module
 XR_FUNC bool xr_lir_internal_closure_target_valid(const XrLirModule *m,
     const XrLirFunctionData *function) {
     XrLirClosureTarget target = function->closure;
-    if (!target.callable) return !target.capture_count && !target.state_capture && !target.scoped_class_ref;
-    if (target.scoped_class_ref && !xr_lir_scoped_class_ref_target(m, function)) return false;
+    if (!target.callable) return !target.capture_count && !target.state_capture;
     XrLirCallableType signature;
     bool assertion = function->kind == XR_LIR_FUNCTION_EXTERNAL &&
         function->extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION;
@@ -59,17 +58,14 @@ XR_FUNC bool xr_lir_internal_closure_target_valid(const XrLirModule *m,
         signature.parameter_count != function->parameter_count - target.capture_count - target.state_capture ||
         signature.result != function->result || signature.result_element != function->array_result)
         return false;
-    if (signature.parameter_count == 1 && signature.parameters[0].type == XR_LIR_I64_REF &&
-        (target.capture_count || target.state_capture || function->generator || function->initializer_module))
-        return false;
-    if (signature.throws && function->initializer_module) return false;
+    if (function->initializer_module) return false;
     if (assertion && (target.capture_count || target.state_capture ||
         !xr_lir_assertion_entry_signature(function->parameter_types, function->parameter_count, function->result) ||
         !xr_lir_callable_invocation_source(&signature))) return false;
     if (target.state_capture && function->parameter_types[function->parameter_count - 1] != XR_LIR_STATE)
         return false;
     for (uint32_t p = 0; p < target.capture_count; ++p)
-        if (xr_lir_class_ref_payload(m, function->parameter_types[p]) ||
+        if (xr_lir_value_ref_payload(m, function->parameter_types[p]) ||
             function->parameter_types[p] == XR_LIR_I64_REF || function->parameter_types[p] == XR_LIR_MAP_STRING_I64_CELL ||
             function->parameter_types[p] == XR_LIR_MAP_STRING_I64_REF) return false;
     /* Whoever calls through the signature hands over exactly the owners that

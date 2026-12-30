@@ -287,7 +287,7 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_try_append_exclusive(XrtStringBac
         return XRT_MANAGED_OVERFLOW;
     size_t length = text->length + suffix->length, runes = text->runes + suffix->runes;
     if (length == SIZE_MAX) return XRT_MANAGED_OVERFLOW;
-    if (length >= text->capacity || !xr_signed_rc_unique(&text->managed.references)) {
+    if (length >= text->capacity || !xrt_managed_sole(&text->managed)) {
         *appended = false;
         return XRT_MANAGED_OK;
     }

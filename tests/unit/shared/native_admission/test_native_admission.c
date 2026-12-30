@@ -12,7 +12,7 @@
 #include <string.h>
 #define CHECK(test) do { if (!(test)) { fprintf(stderr,"check failed at %d: %s\n",__LINE__,#test); abort(); } } while (0)
 static const char *const native_names[]={"Array","string","Atomic","Ordering","Task","Channel","Recv","SendResult","Iterator","Map","Set","i64","f64","bool","rune","Sender","Receiver","TrySendResult"};
-static const uint32_t native_ids[]={1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,25,26,32};
+static const uint32_t native_ids[]={1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,25,26,31};
 static const uint32_t native_members[]={37,31,10,5,12,0,4,2,5,13,15,25,4,3,6,6,7,3};
 static const uint32_t native_parameters[]={1,0,1,0,2,1,1,1,2,2,1,0,0,0,0,1,1,1};
 static void complete_declarations(void) {
@@ -94,11 +94,7 @@ int main(void) {
     lookup_boundaries();
     complete_lookup_boundaries();
     file_storage_boundary();
-    const XrNativeTypeDeclaration *slot = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE);
-    CHECK(slot && xr_native_declaration_validate(slot));
-    CHECK(slot->kind == XR_NATIVE_DECLARATION_STORAGE && !slot->member_count && !slot->parameter_count);
-    CHECK(xr_native_declaration_by_name(XR_NATIVE_PROTECTED_SLOT_NAME) == slot);
-    XrNativeTypeDeclaration forged = *slot;
+    XrNativeTypeDeclaration forged = *xr_native_declaration_by_id(XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE);
     forged.id = XR_NATIVE_DECLARATION_FILE_STORAGE;
     CHECK(!xr_native_declaration_validate(&forged));
     return 0;

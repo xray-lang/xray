@@ -415,9 +415,12 @@ XR_FUNCDEF XrtManagedStatus xrt_map_backing_try_update(XrtMapBacking *map,
     XrtStringBacking *owned = NULL;
     if (update->operation == XRT_MAP_UPDATE_SET && !edit.probe.entry_id) {
         owned = (XrtStringBacking *)update->key;
+        if (xrt_managed_guarded(&map->managed))
+            status = xrt_managed_publish(map->managed.ops->billing, &owned->managed);
+        if (status != XRT_MANAGED_OK) return status;
         if (!xrt_managed_retain(&owned->managed)) return XRT_MANAGED_REFCOUNT;
     }
-    if (!xr_signed_rc_unique(&map->managed.references)) {
+    if (!xrt_managed_sole(&map->managed)) {
         if (owned) xrt_managed_drop(&owned->managed);
         return XRT_MANAGED_OK;
     }

@@ -248,7 +248,8 @@ static inline bool xrt_value_image_ordinary_class(const XrtValueImage *image, ui
         type->owned_count == 1 && !type->dynamic_owners;
 }
 
-/* An instance no task can change: no base class and no assignable field. The
+/* An instance that tasks may share: no base class, and no assignable field but
+ * a guarded one. The
  * fields' own types were admitted with the class that the compiler emitted. */
 static inline bool xrt_value_image_shared_class(const XrtValueImage *image, uint32_t id) {
     if (!image || !image->types || !id || id > image->type_count || !xrt_value_image_ordinary_class(image, id) ||
@@ -257,7 +258,7 @@ static inline bool xrt_value_image_shared_class(const XrtValueImage *image, uint
     if (row->field_count && (!image->slots || row->first_field >= image->slot_count ||
         row->field_count > image->slot_count - row->first_field)) return false;
     for (uint32_t i = 0; i < row->field_count; ++i)
-        if (image->slots[row->first_field + i].flags & XRT_VALUE_FIELD_MUTABLE) return false;
+        if (image->slots[row->first_field + i].flags == XRT_VALUE_FIELD_MUTABLE) return false;
     return true;
 }
 

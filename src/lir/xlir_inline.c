@@ -399,17 +399,6 @@ static bool inline_block_in_loop(const XrLirLoopReads *loops, uint32_t block) {
         if (loops->inside[(size_t)l * (loops->block_count + 1) + block]) return true;
     return false;
 }
-/* Whether the call takes the borrow of a module's class binding. Only that
- * call may use it, and right after it is made, so the call stays. */
-static bool inline_takes_class_borrow(const Inliner *c, uint32_t caller, const XrLirInstructionView *call) {
-    const XrLirFunctionData *f = &c->input->functions[caller - 1];
-    for (uint32_t p = 0; p < call->operand_count; ++p) {
-        const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, call->operands[p]);
-        if (definition && definition->op == XR_LIR_VALUE_REF_STATE && xr_lir_class_ref_payload(c->input, definition->type))
-            return true;
-    }
-    return false;
-}
 /* Finds the functions with a loop whose calls this pass expands. A copy of such
  * a function would have those calls as they were before, and would pay for them
  * in every round of the loop to save the one call of the function. A call of
@@ -433,7 +422,7 @@ static XrLirStatus inline_loop_expansions(Inliner *c) {
             for (uint32_t i = 0; i < view.instruction_count; ++i) {
                 const XrLirInstructionView v = inline_view(c, c->finished[n], block + 1, i);
                 info->expands_in_loop |= v.op == XR_LIR_CALL && c->info[v.callee].eligible &&
-                    !c->info[v.callee].expands_in_loop && !inline_takes_class_borrow(c, c->finished[n], &v);
+                    !c->info[v.callee].expands_in_loop;
             }
         }
         xr_lir_loop_reads_free(&loops);
@@ -468,7 +457,6 @@ static XrLirStatus inline_plan(InlineBody *b) {
             if (v.op != XR_LIR_CALL || !looped) continue;
             const InlineFunction *callee = &b->owner->info[v.callee];
             if (!callee->eligible || inline_caller_blocked(b->owner, &b->owner->info[b->source])) continue;
-            if (inline_takes_class_borrow(b->owner, b->source, &v)) continue;
             if (b->owner->managed && callee->expands_in_loop) continue;
             /* Without threads nothing would release owners the edge carries. */
             if (!b->owner->managed && n + 2 < view.instruction_count &&

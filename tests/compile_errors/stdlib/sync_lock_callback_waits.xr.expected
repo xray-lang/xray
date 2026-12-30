@@ -1,0 +1,4 @@
+--> 6:23
+a nosuspend function must not suspend: the closure at line 6 -> `sleep` -> `__sleep`, which may suspend
+--> 7:24
+a nosuspend function must not suspend: the closure at line 7 -> `lock` -> `acquire`

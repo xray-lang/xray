@@ -61,6 +61,8 @@ XR_FUNC XrLirValueLayoutStatus xr_lir_value_layouts_at(const XrLirValueLayouts *
     XrLirValueLayoutKey *, const XrtValuePlan **);
 XR_FUNC XrLirValueLayoutStatus xr_lir_value_layouts_get(const XrLirValueLayouts *,
     XrLirValueLayoutKey, const XrtValuePlan **);
+/* What a `ref` formal names, or invalid for a formal that takes a value. */
+XR_FUNC XrLirType xr_lir_lent_payload(const XrLirModule *, XrLirType);
 /* The same primary row supplies its one-based image id in constant time. Both
  * outputs remain unchanged on rejection; consumers never search enumeration. */
 XR_FUNC XrLirValueLayoutStatus xr_lir_value_layouts_lookup(const XrLirValueLayouts *,

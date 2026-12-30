@@ -1,0 +1,75 @@
+// A function value that waits keeps the places that its caller lent, also
+// when the task goes on with another thread, ends early or is cancelled.
+import time
+
+struct Mark {
+    n: i64
+    text: string
+}
+class Node {
+    name: string
+    init(name: string) { this.name = name }
+}
+enum Refused { Late }
+
+fn apply<T>(change: fn(ref T), place: ref T) {
+    change(ref place)
+    time.sleep(1)
+    change(ref place)
+}
+fn attempt<T>(change: fn(ref T, i64, ref T) throws(Refused) -> string, a: ref T, b: ref T, n: i64) throws(Refused) -> string {
+    return change(ref a, n, ref b)
+}
+
+fn changes() {
+    var n = 1
+    apply((x: ref i64) => { x *= 10; time.sleep(1); x += 1 }, ref n)
+    var text = "a"
+    apply((x: ref string) => { x += "b"; time.sleep(1); x += "c" }, ref text)
+    var list = [1]
+    apply((x: ref Array<i64>) => { x.push(2); time.sleep(1); x.push(3) }, ref list)
+    var mark = Mark{n: 1, text: "m"}
+    apply((x: ref Mark) => { x.n += 1; time.sleep(1); x.text += "${x.n}" }, ref mark)
+    var node = Node("n")
+    apply((x: ref Node) => { x = Node(x.name + "o"); time.sleep(1); x = Node(x.name + "p") }, ref node)
+    var maybe: i64? = null
+    apply((x: ref i64?) => { time.sleep(1); x = (x ?? 0) + 1 }, ref maybe)
+    print(n, text, list, mark.n, mark.text, node.name, maybe)
+}
+fn failures() {
+    var a = Node("a")
+    var b = Node("b")
+    const change = fn(x: ref Node, n: i64, y: ref Node) throws(Refused) -> string {
+        x = Node(x.name + "${n}")
+        time.sleep(1)
+        y = Node(y.name + x.name)
+        if (n > 1) { throw Refused.Late }
+        return y.name
+    }
+    print(try? attempt(change, ref a, ref b, 1))
+    print(try? attempt(change, ref a, ref b, 2))
+    print(a.name, b.name)
+}
+fn stopped(started: Sender<i64>, never: Receiver<i64>) -> string {
+    var node = Node("kept")
+    defer { print("cleanup sees", node.name) }
+    apply((x: ref Node) => {
+        x = Node("changed")
+        _ = started.send(1)
+        never.recv()
+        x = Node("never")
+    }, ref node)
+    return node.name
+}
+fn cancellation() {
+    const (started, seen) = Channel<i64>(1)
+    const (never, held) = Channel<i64>(1)
+    var task = go stopped(started, held)
+    seen.recv()
+    task.cancel()
+    print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
+    _ = never.send(1)
+}
+changes()
+failures()
+cancellation()

@@ -187,6 +187,11 @@ static bool lir_constant_valid(XrLirType type, uint64_t bits) {
     return false;
 }
 
+/* Storage of an integer that a call can lend without an operation of its own. */
+static bool lir_integer_place(const XrLirValueData *value) {
+    return value->type == XR_LIR_I64_CELL || (value->type == XR_LIR_STATE_REF &&
+        value->state_reference.payload == XR_LIR_I64 && value->state_reference.mutable);
+}
 static bool lir_signature_matches(const XrLirModule *m, const XrLirFunctionData *f, const XrLirInstructionView *v,
                                   const XrLirType *parameters, uint32_t count, XrLirType result) {
     if (v->operand_count != count || v->type != result)
@@ -194,8 +199,7 @@ static bool lir_signature_matches(const XrLirModule *m, const XrLirFunctionData 
     for (uint32_t i = 0; i < count; ++i) {
         const XrLirValueData *actual = &f->values[v->operands[i] - 1];
         if (parameters[i] == XR_LIR_I64_REF && (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) &&
-            (actual->type == XR_LIR_I64_CELL || (actual->type == XR_LIR_STATE_REF &&
-                actual->state_reference.payload == XR_LIR_I64 && actual->state_reference.mutable))) continue;
+            lir_integer_place(actual)) continue;
         if (actual->type != parameters[i] && !xr_lir_callable_accepts(m, parameters[i], actual->type))
             return false;
     }
@@ -228,15 +232,6 @@ static bool lir_slice_source(const XrLirModule *m, const XrLirFunctionData *f, u
     if (slice.binding_type == XR_LIR_STRING) return slice.element == XR_LIR_U8 && !binding->array_element;
     return binding->array_element == slice.element;
 }
-static bool lir_protected_i64_callback(const XrLirModule *m, XrLirType type, XrLirType result) {
-    XrLirCallableType signature;
-    return xr_lir_callable_type_view(m, type, &signature) == XR_LIR_OK &&
-        !(signature.flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature.throws &&
-        (result == XR_LIR_I64 || result == XR_LIR_I1) && signature.result == result &&
-        signature.parameter_count == 1 && signature.parameters[0].mode == XR_PARAM_REF &&
-        signature.parameters[0].type == XR_LIR_I64_REF && !signature.parameters[0].escaping;
-}
-
 /* The callback of a batch takes the item, or its lane and the item. Any worker
  * may run it. */
 static bool lir_parallel_callback(const XrLirModule *m, XrLirType type, XrLirType result, XrLirType element) {
@@ -480,18 +475,6 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 xr_lir_internal_array_element(m, (XrLirType)v->bits) : !v->bits);
         case XR_LIR_VALUE_DROP:
             return v->type == XR_LIR_UNIT && lir_counted_value(m, a);
-        case XR_LIR_PROTECTED_I64_CALL:
-            return !v->callee && !v->bits && !v->edge_count &&
-                v->source.path && v->source.line && v->source.column && lir_protected_i64_callback(m, a, v->type) &&
-                xr_lir_class_storage(m, b) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
-        case XR_LIR_PROTECTED_SLOT_NEW: case XR_LIR_PROTECTED_SLOT_READ: {
-            bool create = v->op == XR_LIR_PROTECTED_SLOT_NEW;
-            XrLirType payload = create ? a : v->type;
-            return !v->callee && !v->bits && !v->edge_count &&
-                xr_lir_class_storage(m, create ? v->type : a) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
-                (payload == XR_LIR_I64 || payload == XR_LIR_STRING || (payload == XR_LIR_ARRAY &&
-                    (!create || f->values[v->operands[0] - 1].array_element == XR_LIR_I64)));
-        }
         case XR_LIR_RECORD_NEW: case XR_LIR_CLASS_NEW: {
             XrLirType target = v->type;
             if (v->op == XR_LIR_CLASS_NEW &&
@@ -652,8 +635,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 return (cell.payload == XR_LIR_I64 || cell.payload == XR_LIR_MAP_STRING_I64) &&
                     b == cell.payload && v->type == XR_LIR_UNIT;
             XrLirType stored = xr_lir_value_ref_payload(m, a);
-            if (stored) return b == stored && v->type == XR_LIR_UNIT && (!xr_lir_class_ref_payload(m, a) ||
-                !f->values[v->operands[1] - 1].parameter || f->values[v->operands[1] - 1].block);
+            if (stored) return b == stored && v->type == XR_LIR_UNIT;
             return v->type == XR_LIR_UNIT && (((a == XR_LIR_I64_CELL || a == XR_LIR_I64_REF) && b == XR_LIR_I64) ||
                 (a == XR_LIR_STRING_CELL && b == XR_LIR_STRING) ||
                 (a == XR_LIR_MAP_STRING_I64_CELL && b == XR_LIR_MAP_STRING_I64) ||
@@ -1821,12 +1803,6 @@ static bool lir_dominates_use(const XrLirFunctionData *f, const LirGraph *g, uin
     return block == definition;
 }
 
-/* An overflow check reads integers and either returns or ends the process, so
- * it needs no exit of its own and cannot reach a reference. */
-static bool lir_overflow_check(const XrLirModule *m, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_CALL && m->functions[v->callee - 1].extern_kind == XR_LIR_EXTERN_OVERFLOW_CHECK;
-}
-
 /* SCOPE_BEGIN creates the one owner of a task group and SCOPE_JOIN consumes it
  * on every path that leaves the scope. At a join every incoming path must bring
  * the same live set, including backedges to a previously visited block. Only
@@ -1993,16 +1969,11 @@ static bool lir_test_deadline_paths(const XrLirFunctionData *f, const LirGraph *
     return cycle || (returned && !unguarded_return);
 }
 
-enum { LIR_BORROW_REF = 1, LIR_BORROW_BUFFER = 2, LIR_BORROW_SEEN = 4 };
+enum { LIR_BORROW_BUFFER = 1, LIR_BORROW_SEEN = 2 };
 typedef struct LirBorrowPaths {
     uint8_t *marks;
     uint8_t entries;
-    bool blocks;
 } LirBorrowPaths;
-
-static bool lir_scalar_ref_callback(const XrLirFunctionData *f) {
-    return f->closure.callable && f->parameter_count == 1 && f->parameter_types[0] == XR_LIR_I64_REF;
-}
 
 /* Closure validation matched the exact formal types between the capture
  * prefix and the optional trailing state. */
@@ -2049,7 +2020,6 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f,
     if (f->generator && (!xr_lir_iterator_handle(m, f->generator) || f->kind != XR_LIR_FUNCTION_DEFINITION ||
         f->result != XR_LIR_UNIT || !f->may_suspend || f->initializer_module || startup ||
         m->state_entry == function || f->closure.callable || f->test_error_boundary)) return false;
-    uint32_t class_refs = 0;
     for (uint32_t p = 0; p < f->parameter_count; ++p) {
         XrLirType type = f->parameter_types[p];
         if (!xr_lir_internal_type_valid(m, type, false) ||
@@ -2057,9 +2027,6 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f,
             return false;
         if (xr_lir_inline_ref_payload(m, type) && (f->kind != XR_LIR_FUNCTION_DEFINITION ||
             f->generator || f->initializer_module || m->state_entry == function)) return false;
-        if (xr_lir_class_ref_payload(m, type) &&
-            (++class_refs > 1 || f->kind != XR_LIR_FUNCTION_DEFINITION || f->error ||
-             f->generator || f->initializer_module || m->state_entry == function)) return false;
     }
     if ((f->package_pinned || f->package_blocks) &&
         (f->kind != XR_LIR_FUNCTION_EXTERNAL || f->extern_kind != XR_LIR_EXTERN_PACKAGE_C_I64)) return false;
@@ -2069,8 +2036,7 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f,
         return xr_lir_external_signature(f->extern_kind, f->native_entry, f->name, f->name_length,
             f->parameter_types, f->parameter_count, f->result);
     }
-    if ((class_refs && !f->closure.scoped_class_ref) || lir_scalar_ref_callback(f)) *borrow = LIR_BORROW_REF;
-    else if (lir_buffer_scope_formal(m, f)) *borrow = LIR_BORROW_BUFFER;
+    if (lir_buffer_scope_formal(m, f)) *borrow = LIR_BORROW_BUFFER;
     return f->kind == XR_LIR_FUNCTION_DEFINITION && f->extern_kind == XR_LIR_EXTERN_NONE && !f->native_entry &&
            f->defined && f->entry && f->entry <= f->block_count && f->blocks &&
            f->block_count <= f->block_capacity && !f->blocks[f->entry - 1].parameter_count;
@@ -2667,47 +2633,20 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
     return lir_startup_inventory(m,d);
 }
 
-/* Only the callee's own ref parameter can access storage. Control flow can
- * branch around scalar arithmetic; calls, escaping refs and waits are excluded. */
-static bool lir_scalar_ref_leaf_op(const XrLirModule *m, const XrLirFunctionData *body, const XrLirInstructionView *v) {
-    if (lir_overflow_check(m, v)) return true;
-    if (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE)
-        return v->operands[0] == body->parameters[0];
-    /* A synchronous leaf can return the status of an access or arithmetic
-     * point without transferring the exclusive reference to its landing. */
-    if (body->may_suspend && v->op == XR_LIR_FAIL_STATUS) return v->type == XR_LIR_U8;
-    if (body->may_suspend && (v->op == XR_LIR_FAIL_BR || v->op == XR_LIR_FAIL_RETURN))
-        return v->type == XR_LIR_UNIT;
-    switch (v->op) {
-    case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL: case XR_LIR_NEG:
-    case XR_LIR_DIV: case XR_LIR_REM: case XR_LIR_ICMP: case XR_LIR_BIT_AND: case XR_LIR_BIT_OR:
-    case XR_LIR_BIT_XOR: case XR_LIR_SHL: case XR_LIR_SHR: case XR_LIR_BR: case XR_LIR_CONDBR:
-    case XR_LIR_RET:
-        return v->type == XR_LIR_I64 || v->type == XR_LIR_I1 || v->type == XR_LIR_UNIT;
-    default: return false;
-    }
-}
-
-/* Class paths admit no indirect calls or waits. Their entire reachable
- * subgraph is therefore safe for Buffer too, unless it includes a blocking
- * package call. In that case replay Buffer in its own diagnostic order. */
-static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagnostic *d,
-    LirBorrowPaths *paths, uint32_t *work, uint8_t entry, bool control_valid) {
-    if (!(paths->entries & entry)) return XR_LIR_OK;
-    bool buffer = entry == LIR_BORROW_BUFFER;
+/* A function value that fills a Buffer window runs to its end without a wait
+ * or a blocking package call, whatever it calls. */
+static XrLirStatus lir_verify_buffer_callbacks(const XrLirModule *m, XrLirDiagnostic *d,
+    LirBorrowPaths *paths, uint32_t *work, bool control_valid) {
     uint8_t *marks = paths->marks;
     uint32_t count = 0;
-    for (uint32_t f = 0; f < m->function_count; ++f) {
-        if (paths->blocks) marks[f] &= ~LIR_BORROW_SEEN;
-        if ((marks[f] & entry) && !(marks[f] & LIR_BORROW_SEEN)) {
+    for (uint32_t f = 0; f < m->function_count; ++f)
+        if (marks[f] & LIR_BORROW_BUFFER) {
             marks[f] |= LIR_BORROW_SEEN;
             work[count++] = f;
         }
-    }
     for (uint32_t next = 0; next < count; ++next) {
         uint32_t f = work[next];
         const XrLirFunctionData *body = &m->functions[f];
-        bool scalar = lir_scalar_ref_callback(body);
         /* A verified synchronous declaration already excludes physical
          * waits. An invalid module still needs the earlier loan diagnostic. */
         bool check_waits = body->may_suspend || !control_valid;
@@ -2715,17 +2654,11 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
             const XrLirBlockData *block = &body->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
-                if (scalar && !lir_scalar_ref_leaf_op(m, body, v))
-                    return xr_lir_internal_error(d, "scalar reference callback requires a synchronous integer leaf",
-                        f + 1, b + 1, i + 1, &v->source);
-                bool indirect = v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT ||
-                    v->op == XR_LIR_PROTECTED_I64_CALL;
-                uint32_t callee = indirect && !buffer ? 0 : lir_known_call_target(body, v);
-                bool blocks = callee && m->functions[callee - 1].package_blocks;
-                if ((check_waits && xr_lir_internal_suspends(v)) || (indirect && !callee) || (buffer && blocks))
-                    return xr_lir_internal_error(d, buffer ? "Buffer callback may suspend" :
-                        "Class ref reaches a potentially suspending operation", f + 1, b + 1, i + 1, &v->source);
-                if (blocks) paths->blocks = true;
+                bool indirect = v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT;
+                uint32_t callee = lir_known_call_target(body, v);
+                if ((check_waits && xr_lir_internal_suspends(v)) || (indirect && !callee) ||
+                    (callee && m->functions[callee - 1].package_blocks))
+                    return xr_lir_internal_error(d, "Buffer callback may suspend", f + 1, b + 1, i + 1, &v->source);
                 if (callee && !(marks[callee - 1] & LIR_BORROW_SEEN)) {
                     marks[callee - 1] |= LIR_BORROW_SEEN;
                     work[count++] = callee - 1;
@@ -2745,8 +2678,7 @@ static XrLirStatus lir_verify(const XrLirModule *m, XrLirDiagnostic *d,
         bool valid = pending.status == XR_LIR_OK;
         uint32_t *work = xr_calloc(m->function_count, sizeof(*work));
         if (!work) status = lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cannot verify activation borrow call paths");
-        if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m, d, &paths, work, LIR_BORROW_REF, valid);
-        if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m, d, &paths, work, LIR_BORROW_BUFFER, valid);
+        if (status == XR_LIR_OK) status = lir_verify_buffer_callbacks(m, d, &paths, work, valid);
         xr_free(work);
     }
     xr_free(paths.marks);

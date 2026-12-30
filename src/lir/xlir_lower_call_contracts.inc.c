@@ -129,13 +129,11 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     for (uint32_t a = 0; a < count; ++a) {
         uint32_t argument = lower_invoke_argument(f, call, method, a);
         XrXirType type = indirect ? signature->parameters[a].type : callee->parameters[a];
-        if (indirect && (signature->parameters[a].mode == XR_PARAM_REF ||
-            !lower_argument_fits(c, xr_xir_operand_type(f, argument), type))) return false;
+        if (indirect && !lower_argument_fits(c, xr_xir_operand_type(f, argument), type)) return false;
         XrLirType carrier = lower_type(c, type);
         if (lir_pod_scalar(carrier) < XR_POD_SCALAR_COUNT) continue;
         /* A lent place goes to the callee as in an ordinary call. */
-        if (!indirect && xr_xir_type_is_cell(c->source->types, type) && !xr_xir_type_is_class(c->source->types,
-            xr_xir_cell_element(c->source->types, type))) {
+        if (xr_xir_type_is_cell(c->source->types, type)) {
             if (!lower_receive_type(c, type) || xr_xir_operand_type(f, argument) != type) return false;
             continue;
         }
@@ -434,11 +432,6 @@ static bool lower_direct_slice_reference(Lower *c, const XrXirFunction *f,
 }
 
 #include "xlir_lower_boxes.inc.c"
-/* The runtime keeps these payloads behind the private storage of a standard module. */
-static bool lower_private_payload(Lower *c, XrXirType storage, XrXirType payload) {
-    return (payload == XR_XIR_I64 || payload == XR_XIR_STRING || lower_array_element(c, payload) == XR_LIR_I64) &&
-        xr_lir_class_storage(c->module, lower_type(c, storage)) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
-}
 /* The one signature that the references of CALLEE share. */
 static bool lower_closure_type(Lower *c, uint32_t callee, XrLirType type) {
     if (!c->closure_types) {

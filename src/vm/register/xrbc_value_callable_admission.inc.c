@@ -99,14 +99,7 @@ static bool rbc_callable_spill_formal(const XrRbcModule *module, const XrRbcValu
 
 static bool rbc_value_callable_argument(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,uint32_t value,XrRbcCallableValue expected) {
-    if (expected.kind == XR_RBC_CALLABLE_I64_REF) {
-        return rbc_value_i64_ref(module, code, value) || rbc_value_scalar(code, function, value, XR_RBC_I64_BINDING);
-    }
-    if (expected.kind == XR_RBC_CALLABLE_CLASS_REF) {
-        const XrLirHomeBinding *binding = rbc_value_binding(code, value);
-        return binding && binding->kind == XR_LIR_HOME_BINDING_LOCAL &&
-            binding->type == expected.type && rbc_value_binding_valid(module, code, function, value);
-    }
+    if (expected.kind == XR_RBC_CALLABLE_LENT) return rbc_value_lent_argument(module, code, function, value, expected.type);
     if (expected.kind==XR_RBC_CALLABLE_CELL)
         return rbc_value_cell(module,code,value,false) && rbc_value_home(code,value)->type==expected.type;
     if (expected.kind==XR_RBC_CALLABLE_FUNCTION)

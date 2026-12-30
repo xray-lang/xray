@@ -181,9 +181,6 @@ XR_RBC_VALUE_OP(REPLACED_ERROR, replaced_error)
 /* The activation leaves with its failure still pending; the landing
  * released its owners. */
 XR_RBC_VALUE_OP(FAIL_RETURN, fail_return)
-XR_RBC_VALUE_OP(PROTECTED_SLOT_NEW, protected_slot_new)
-XR_RBC_VALUE_OP(PROTECTED_SLOT_READ, protected_slot_read)
-XR_RBC_VALUE_OP(PROTECTED_I64_CALL, call_i64_reference)
 /* Bind every key of the Context in source as one group; TASK_LOCAL_POP removes it. */
 XR_RBC_VALUE_OP(CONTEXT_SPREAD, task_binding)
 /* One scalar element of the fixed array lent through source, at the index

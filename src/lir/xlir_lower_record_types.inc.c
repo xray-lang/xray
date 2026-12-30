@@ -109,6 +109,11 @@ static bool lower_record_member(Lower *c, const XrXirTypeDescription *descriptio
         return lower_unsupported(c, "record field has no resolved Checked description");
     return true;
 }
+/* The flags of a field of the struct or class TYPE. */
+static uint32_t lower_field_flags(const Lower *c, XrXirType type, uint32_t flags) {
+    const bool guarded = lower_shared_class(c->source->types, type) && xr_xir_field_guarded(XR_XIR_NOMINAL_SENDABLE, flags);
+    return guarded ? flags | XR_LIR_RECORD_GUARDED : flags;
+}
 #include "xlir_lower_recursive_types.inc.c"
 static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescription *description,
     bool class_type, XrXirType base) {
@@ -121,7 +126,8 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
         good = lower_record_member(c, description, n, &member);
         XrLirType field = good ? lower_type(c, member.type) : XR_LIR_TYPE_INVALID;
         XrLirType element = good && field == XR_LIR_ARRAY ? lower_array_element(c, member.type) : XR_LIR_TYPE_INVALID;
-        fields[n] = (XrLirRecordField){member.name.bytes, member.name.length, field, member.flags, element};
+        fields[n] = (XrLirRecordField){member.name.bytes, member.name.length, field,
+            lower_field_flags(c, type, member.flags), element};
         if (good && !xr_lir_record_field_type(c->module, &fields[n], class_type))
             good = lower_unsupported(c, "record field has no canonical physical carrier");
     }
@@ -131,7 +137,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
     uint32_t native = description->definition ? description->definition->native.native_id : description->identity->native.native_id;
     uint32_t storage = native == XR_NATIVE_DECLARATION_FILE_STORAGE ? native : 0;
     if (native == XR_NATIVE_DECLARATION_NET_CONN_STORAGE || native == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
-        native == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE || native == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE)
+        native == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE)
         storage = native;
     if (good && storage && (!class_type || base || count))
         good = lower_unsupported(c, "invalid host storage class");

@@ -1111,7 +1111,7 @@ Let view `v` borrow owner `o`. Borrow liveness ends at last use, not at the end 
 3. Rebinding, destruction, consumption, or other invalidation of a live borrow is rejected (`E0382`). Operation effects must account for COW detachment and relocation; Array element replacement is not unconditionally address-stable.
 4. Views are allowed only in locals, parameters, returns, and tuple / Optional wrappers. Wrappers inherit every borrow restriction. Views cannot enter ordinary collections, user aggregates, module storage, or execution boundaries such as `go`, and `as` cannot erase these restrictions (`E0383`).
 5. A variable captured by an ordinary closure through a shared cell cannot produce a view. A closure capturing a view may be called immediately. Passing it as a parameter requires an explicit, frozen borrowing-call contract that prevents saving or returning it and guarantees completion before the call ends. Inference from the callee body cannot replace that public contract; a closure literal in argument position does not by itself prove no escape.
-6. A borrow whose root is in the current frame may survive suspension only while the owner remains alive and access permissions hold; frame address stability is not such a proof. When the root is not in the current frame (a class field, a module variable, a variable captured by a shared cell, or an element or field reached through one), the borrow may not stay live across a call or `await` that may suspend, and such a place may not be passed by `ref` or as a view to a function that may suspend. Borrows a synchronization primitive hands to its callback, such as the body of `Mutex.lock`, are exempt. Generators initially must not save borrowed parameters.
+6. A borrow whose root is in the current frame may survive suspension only while the owner remains alive and access permissions hold; frame address stability is not such a proof. When the root is not in the current frame (a class field, a module variable, a variable captured by a shared cell, or an element or field reached through one), the borrow may not stay live across a call or `await` that may suspend, and such a place may not be passed by `ref` or as a view to a function that may suspend. Generators initially must not save borrowed parameters.
 
 Current implementation qualification of complete type and operation families is specified in §17.
 
@@ -3965,6 +3965,13 @@ Rules:
 
 In the standard library, every function whose caller must guarantee a valid address should be declared `unsafe fn`. A function that can check its own precondition is not marked.
 
+#### `unsafe` Fields: the Class Keeps Them to One Task
+
+Several tasks may use an object of a Sendable class at the same time, so its fields cannot be assigned after construction (§10.12). A lock is the exception: its methods first make sure that a single task uses a field and then change it. The compiler cannot check that, so such a field is marked `unsafe`, like `private unsafe _value: T` in `sync.Mutex<T>`.
+
+- Only the standard library can declare an `unsafe` field. It must be `private` and neither `const` nor `static`, its class must implement `Sendable`, and its type must be `Sendable`.
+- The methods of the class use it without `unsafe { }`. They have to make sure that no other task uses the field while it changes, and that whoever uses it later sees the change.
+
 #### `main fn` and `pinned fn`: Functions That Ask for a Thread
 
 Some functions work only on the main thread, such as those that change a window. Others keep state on the thread of their caller, which therefore must not change under them. A declaration says so. The compiler reads the declaration only and infers nothing from the body.
@@ -4075,7 +4082,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               '{' ClassMember* '}'
 ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
-FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
+FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
 UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Block
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block
@@ -4162,6 +4169,7 @@ class Dog extends Animal {
 | `static` | field/method | Class-level, not part of an instance; called as `ClassName.method()` |
 | `const` | field | Immutable field—assignable once via `this` in the declaring class's constructor; later writes report `E0378` |
 | `open` | exported class declaration prefix | Allows subclasses in other files |
+| `unsafe` | method; private field of a standard library class | A method is written `unsafe fn` and its caller keeps the promise. For fields see unsafe fields in §5.2 |
 
 **Modifiers may combine**: `private const secret: string = "key123"`, `protected static counter: i64 = 0`.
 
@@ -6756,13 +6764,20 @@ Copyable Sendable values crossing tasks preserve logical copies. Noncopyable Sen
 |--|--|
 | `Sender<T>`, `Receiver<T>` | Synchronized sending or receiving of Sendable values |
 | `Atomic<T>` | Internal mutation through controlled atomic methods |
-| `sync.Mutex<T>` | `lock<U>(body: fn(ref T) -> U) -> U`, `tryLock<U>(body: fn(ref T) -> U) -> U?` |
-| `sync.RwLock<T>` | `read<U>(body: fn(T) -> U) -> U`, `write<U>(body: fn(ref T) -> U) -> U` |
+| `sync.Mutex<T>` | `lock<U>(body: nosuspend fn(ref T) -> U) -> U`; `tryLock` is the same but returns `U?`; `snapshot() -> T where T: Copyable`; `exchange(next: move T) -> T` |
+| `sync.RwLock<T>` | `read<U>(body: nosuspend fn(T) -> U) -> U`; `write<U>(body: nosuspend fn(ref T) -> U) -> U`; `tryRead` and `tryWrite` are the same but return `U?`; `snapshot` and `exchange` are those of `Mutex` |
 | `sys.OsMutex` | `withLock(body: nosuspend fn())`, `tryWithLock(body: nosuspend fn()) -> bool` |
 | `sys.OsRwLock` | `read(body: nosuspend fn())`, `write(body: nosuspend fn())` |
 | `sys.OsCondvar` / `sys.OsBarrier` / `sys.OsOnce` | Waiting and one-time execution that block an OS thread |
 
-Mutex and RwLock callbacks are nonescaping by default. A writing callback's `ref T` refers to the actual locked value and cannot be stored or escape. After exclusive locking, the value follows the exclusive demotion or COW rules of §16.3.1, with reachable objects re-promoted before unlock. Reading callbacks use the ordinary READ value contract. Coroutine-domain callbacks may suspend, and waiting leaves the worker available. Cancellation releases the lock through cleanup, completed modifications remain, and locking introduces no poisoning state. A callback of a `sys.Os*` lock cannot suspend. These locks hold no data, and a waiter keeps its OS thread. The lock is released when the callback returns; there is no separate lock or unlock operation. Current entry-point qualification is specified in §17.
+`Mutex<T>` and `RwLock<T>` guard one `Sendable` value, and only the methods in the table can use it:
+
+- The `ref T` of a writing callback is the value in the lock. The callback can edit it in place or replace it whole. A reading callback can only read. Both borrows end when the callback returns and cannot be stored or returned. To take content away, write `copy` in the callback or call `snapshot`, which returns a copy; `exchange` puts a new value in and returns the one that was there.
+- The callback cannot suspend. It therefore cannot `await`, `sleep`, wait for a Channel or take another `sync` lock, which is a compile-time error. To wait, first take what you need out of the lock, let the callback return, and then wait. The lock is released when the callback returns; there is no separate lock or unlock operation.
+- A task that waits for a lock is suspended and leaves its worker available. It can be cancelled while it waits, which affects neither the lock nor other waiters. The lock goes to whichever task takes it first, not in order of arrival. While a writer waits, later readers queue behind it.
+- `tryLock`, `tryRead` and `tryWrite` do not wait. When they cannot have the lock, they do not run the callback and return null. They may also fail while another task is just taking or releasing the lock.
+
+A callback of a `sys.Os*` lock cannot suspend either. These locks hold no data, a waiter keeps its OS thread, and the lock is released when the callback returns. Current entry-point qualification is specified in §17.
 
 A thread that holds an OS lock must not wait for another thread, because the two could wait for each other and neither would go on. The callbacks of `OsMutex` and `OsRwLock`, the reading one included, and the callback of `OsOnce.call` hold a lock. These callbacks cannot suspend, so they cannot call `parallel` (§15.10) either, which is a compile-time error. While a lock is held, these operations panic (`E0445`), whether or not they would have to wait this time:
 
@@ -6904,7 +6919,7 @@ A program has one logical root task: the top-level code of its entry module. A f
 - While a non-background task has not reached a terminal state, and every remaining task is waiting with no external event able to wake any of them, the program ends with an error instead of hanging. When only background tasks are left waiting, the program ends as the previous rule says, without an error.
 - While the program waits for tasks after the root task ended, SIGINT (Ctrl-C) first lists the tasks keeping the program running (number, name, start, and where each waits or that it runs), then takes SIGINT's own action; a process that inherited SIGINT as ignored keeps ignoring it. When the environment variable `XRAY_ALIVE_REPORT_MS` is a positive number, the same list is also written once the wait has lasted that many milliseconds, and the program goes on.
 - The complete terminal outcome published across a Task boundary must satisfy the owned and Sendable rules, not only the success value `T`: a business error is checked across the payloads of every variant of its enum, not only the variant actually thrown; a generic error type must be constrained to both `Error` and `Sendable` at its definition.
-- A `class` is not Sendable by default. A class that explicitly writes `implements Sendable` must have only Sendable fields, and those fields cannot be rebound after construction; copying such an object preserves its identity. An ordinary interface with the same name cannot stand in for Sendable.
+- A `class` is not Sendable by default. A class that explicitly writes `implements Sendable` must have only Sendable fields, and those fields cannot be rebound after construction, except for the `unsafe` fields of the standard library (§5.2); copying such an object preserves its identity. An ordinary interface with the same name cannot stand in for Sendable.
 
 Runtime capabilities propagate only from final artifact roots such as the executable entry and manifest-selected C exports. An unreachable helper containing `go`, `await`, or Channel operations does not force the artifact to link a scheduler, timer, netpoll, or hosted runtime.
 
@@ -8030,7 +8045,7 @@ Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` 
 | `log` | `debug` / `info` / `warn` / `error`, `enabled(level)`; the context keys `log.level` (default `LogLevel.Info`), `log.format` (default `LogFormat.Text`), `log.sink` (default `log.Sink.stderr()`, with `Sink.stdout()` and `Sink.file(path)`) and `log.fields` (default none), set by `provide` for a block and the tasks that start in it (§10.13); each record is written synchronously as one line with its time in UTC, and the module has no global setting to change; `Logger(fields)` binds fields only and takes the rest where a record is written; `with(fields)` of a `Logger` or `Fields` gives a new value with more fields. A name that occurs again has the later value: first `log.fields`, then the `Logger`, then the call |
 | `runtime` | `liveBytes()` `liveObjects()` `liveHandles()` `sharedBytes()` |
 | `mem` | `Buffer(size, align = 0)` owns bytes that start at zero, bytes added by `resize(size)` are zero too, and a negative `size` panics; `pageAlloc()` / `pageFree()`; `copy()` / `move()` / `set()` / `compare()` are `unsafe fn`, because the caller guarantees that `count` bytes are valid; `volatileLoad()` / `volatileStore()`; `fence()` |
-| `sync` | coroutine-domain synchronization: `Mutex.lock(fn(ref T))` / `tryLock(fn(ref T))`, `RwLock.read(fn(T))` / `write(fn(ref T))`, `Once` `Barrier` `Condvar` `CachePadded` `fence()`, with explicit `import sync`, with lock callbacks, unlock publication and qualification specified in §10.9 and §17 |
+| `sync` | coroutine-domain synchronization: `lock` / `tryLock` / `snapshot` / `exchange` of `Mutex<T>`, `read` / `write` / `tryRead` / `tryWrite` / `snapshot` / `exchange` of `RwLock<T>`, `Once` `Barrier` `Condvar` `CachePadded` `fence()`, with explicit `import sync`, with the rules of locks specified in §10.9 |
 | `sys` | low-level OS/thread surface: compiler-defined `sys.Thread.spawn(body)`, plus `ThreadLocal`, `OsMutex`, `OsRwLock`, `OsCondvar`, `OsBarrier`, `OsOnce`, `Dylib`, `threadYield()`, `pinToCpu()`, and `onSignal()`; child processes and pipes belong to `os`; use `os.cpuCount()` for host CPU topology and `time.sleep(ms)` for coroutine-friendly delays |
 
 ### 15.10 Parallelism
@@ -8205,7 +8220,7 @@ A signed object count distinguishes local and shared bands. Positive counts enco
 
 The count also reserves an immortal value band for publication of module constants and literals under §16.9.4. Retain and release return immediately for immortal objects. An immortal object always follows the nonexclusive value rules. A write first creates a copy, which uses ordinary counting.
 
-Before another task can observe a value, the publisher promotes reachable local objects, stopping at already-shared subgraphs. Publication follows completed promotion. Shared value objects are immutable. An exclusively owned value object with count −1 may be demoted to +1 for mutation, leaving its children in their existing bands. Other mutations first create a local COW copy. A child still publicly owned by a shared parent gains no exclusive mutation permission solely from a count of −1.
+Before another task can observe a value, the publisher promotes reachable local objects, stopping at already-shared subgraphs. Publication follows completed promotion. Shared value objects are immutable. An exclusively owned value object with count −1 may be demoted to +1 for mutation, leaving its children in their existing bands. Other mutations first create a local COW copy. A child still publicly owned by a shared parent gains no exclusive mutation permission solely from a count of −1. The writing callback of a lock is an exception: only one task can reach the value in the lock while the callback runs, so a value object with count −1 may be mutated in place and stay in the shared band, and a value is promoted before it is put in.
 
 Identity objects, intern caches and weak handles obey the same publication invariant. Weak handles are promoted before crossing tasks, and shared weak operations use atomic synchronization. Shared objects may be released on any thread. An implementation may copy identity-free small values or keep a wholly exclusive transferred graph local, while preserving the observable language contract. Promotion points are specified in §16.9.4, and current qualification in §17.
 
@@ -8322,7 +8337,7 @@ The publisher promotes reachable local objects before another task can observe t
 | `go` arguments and captures | Before the task begins execution |
 | Channel sends, including `select` send arms | Before the receiver can observe the value |
 | Task / scope results | Before publication of the terminal result |
-| Synchronized containers | Before another task can observe the new value, with Mutex / RwLock re-promotion before unlock |
+| Synchronized containers | Before another task can observe the new value; for Mutex / RwLock, before the lock is released |
 | Module `const` and literals | Mark the value-semantics portion immortal for this execution at publication |
 | Values provided to a ContextKey by `provide` | Before provision to the task |
 | Bindings inherited by a child on another OS thread (a pinned task, a `sys.Thread`, or a child of either) | Before the child starts |
@@ -10214,7 +10229,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               '{' ClassMember* '}'
 ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
-FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
+FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
 UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Block
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block

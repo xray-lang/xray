@@ -100,28 +100,6 @@ static bool rbc_value_widen_valid(const XrRbcModule *module,const XrRbcValueCode
     return !type->dynamic_owners || xrt_value_image_type_owner_free(from) || rbc_value_moved_owner(code,a.source);
 }
 
-static bool rbc_field_ref_leaf(const XrRbcModule *module, const XrRbcFunction *body, const XrRbcValueCode *code) {
-    if (!body->code || !body->code_count) return false;
-    for (size_t pc = 0; pc < body->code_count; ++pc) {
-        uint32_t word = body->code[pc];
-        XrRbcOp op = xr_rbc_word_op(word);
-        if ((op >= XR_RBC_MOV && op <= XR_RBC_JMP) || op == XR_RBC_RET ||
-            op == XR_RBC_SPILL || op == XR_RBC_RELOAD || (op >= XR_RBC_FNEG && op <= XR_RBC_LEU) ||
-            (op >= XR_RBC_F32_TO_F64 && op <= XR_RBC_F64_TO_F32)) continue;
-        /* The check reads integers and either returns or ends the process. */
-        if (op == XR_RBC_CALLN && (word >> 16) < module->native_count &&
-            module->natives[word >> 16] == XR_RBC_NATIVE_OVERFLOW_CHECK) continue;
-        if ((op != XR_RBC_VALUE_ACCESS && op != XR_RBC_OWNER_RETURN && op != XR_RBC_OWNER_EDGE &&
-                op != XR_RBC_VALUE_BYTE_EDGE) || (word >> 16) >= code->access_count || !code->accesses) return false;
-        XrRbcValueOperation access = code->accesses[word >> 16].operation;
-        if (access == XR_RBC_VALUE_BINDING_READ || access == XR_RBC_VALUE_BINDING_WRITE) {
-            if (!code->parameter_count || !code->parameters || code->accesses[word >> 16].source != code->parameters[0])
-                return false;
-        } else if (access != XR_RBC_VALUE_RETURN && access != XR_RBC_VALUE_EDGE) return false;
-    }
-    return true;
-}
-
 static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess a) {
     bool class_new=a.operation==XR_RBC_VALUE_CLASS_NEW, class_field=a.operation==XR_RBC_VALUE_CLASS_FIELD;
@@ -229,7 +207,7 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
         const XrtValueImageSlot *field=&image->slots[type->first_field+a.index];
         if (!field->type || field->type > image->type_count) return false;
         const bool string = image->types[field->type - 1].kind == XRT_VALUE_STRING;
-        if ((class_take || class_write) && field->flags != XRT_VALUE_FIELD_MUTABLE) return false;
+        if ((class_take || class_write) && !(field->flags & XRT_VALUE_FIELD_MUTABLE)) return false;
         if (class_write && a.window > (rbc_value_moved_owner(code, a.other) && rbc_value_home(code, a.other)->owner_count == 1))
             return false;
         if (class_write) return !a.result && (string ? rbc_value_string_borrow_operand(module, code, a.other) :

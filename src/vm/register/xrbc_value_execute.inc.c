@@ -49,20 +49,6 @@ typedef struct RbcValuePublication {
     const uint8_t *snapshot;
 } RbcValuePublication;
 
-/* The protected slot that a synchronous call of this activation borrows. */
-typedef struct RbcGuardedCall {
-    XrtManagedFrame *boundary;
-    XrtProtectedI64Write write;
-} RbcGuardedCall;
-
-static bool rbc_guard_armed(const RbcGuardedCall *guard) {
-    return guard && guard->write.owner;
-}
-
-static void rbc_guard_finish(RbcGuardedCall *guard) {
-    xrt_protected_i64_end_write(&guard->write);
-}
-
 struct RbcValueActivation {
     RbcValueActivation *previous;
     /* What an awaited task delivered, a word or an owner. The edge behind the
@@ -90,7 +76,6 @@ struct RbcValueActivation {
     XrtManagedHeader **literals;
     uint32_t invoke_error, invoke_status;
     const XrLirHomeCall *receiving_slice_call;
-    RbcGuardedCall *guard;
 };
 /* Store a producer's new owner into one of this activation's owner fields;
  * the field's previous owner retires. A rejected producer leaves it as is. */
@@ -126,7 +111,6 @@ static XrtManagedStatus rbc_value_store_nullable(RbcValueActivation *activation,
  * value image and code owner, so an execution computes it once per function. */
 typedef struct RbcValueLayout {
     size_t bytes, leaves, rows, snapshots, snapshot_alignment, payload_alignment;
-    bool guarded_call;
 } RbcValueLayout;
 /* Per function of the running module: its activation layout, the places of its
  * values, the module facts every activation records, and one retired
@@ -315,7 +299,7 @@ static bool rbc_hash_snapshot(const XrtValueImage *image, const XrRbcValueCode *
     return true;
 }
 static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage *image,
-    size_t *leaves, size_t *rows, size_t *snapshots, size_t *alignment, bool *guarded_call) {
+    size_t *leaves, size_t *rows, size_t *snapshots, size_t *alignment) {
     *alignment = 8;
     *leaves = 0; *rows = 1; *snapshots = 8;
     const XrLirValueHomes *homes = code->homes;
@@ -331,7 +315,6 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
     }
     for (size_t n = 0; n < code->access_count; ++n) {
         XrRbcValueAccess access = code->accesses[n];
-        *guarded_call |= access.operation == XR_RBC_VALUE_PROTECTED_I64_CALL;
         if (access.operation == XR_RBC_VALUE_CLASS_NEW) {
             const XrLirValueHome *home=rbc_value_home(code,access.result);
             if (!image || !image->types || !home || !home->type || home->type>image->type_count) return false;
@@ -423,9 +406,7 @@ static XrtManagedStatus rbc_value_layout(const XrRbcValueCode *code,
         code->homes->frame.payload_size : 0;
     if (payload_bytes && !rbc_value_extent(&payload_bytes,layout.payload_alignment - 1,1))
         return XRT_MANAGED_OVERFLOW;
-    if (!rbc_value_capacities(code,image,&layout.leaves,&layout.rows,&layout.snapshots,&layout.snapshot_alignment,
-            &layout.guarded_call) ||
-        (layout.guarded_call && !rbc_value_extent(&layout.bytes, 1, sizeof(RbcGuardedCall))) ||
+    if (!rbc_value_capacities(code,image,&layout.leaves,&layout.rows,&layout.snapshots,&layout.snapshot_alignment) ||
         layout.snapshots > SIZE_MAX - (layout.snapshot_alignment - 8) ||
         !rbc_value_extent(&layout.bytes,code->parameter_count,sizeof(RbcFormal)) ||
         !rbc_value_extent(&layout.bytes,layout.leaves,sizeof(XrtPlaceEdge)) ||
@@ -492,8 +473,6 @@ static XR_AINLINE void rbc_value_activation_restart(RbcValueActivation *activati
     activation->backings_ready = activation->receiving_call = false;
     activation->invoke_error = activation->invoke_status = 0;
     activation->receiving_slice_call = NULL;
-    XR_DCHECK(!rbc_guard_armed(activation->guard),
-        "reused activations own no guarded invocation");
     activation->payload = NULL;
 #if XR_DCHECK_IS_ON()
     /* A caller that writes every record itself skips the loop below. A record
@@ -586,10 +565,6 @@ static XrRbcStatus xr_rbc_values_begin(const XrRbcModule *module, XrRbcStack *st
     size_t offset = sizeof(*activation);
 #define RBC_VALUE_PART(field,n,t) do { offset=(offset+7u)&~(size_t)7u; \
     activation->field=(t *)((uint8_t *)memory+offset); offset+=(n)*sizeof(t); } while(0)
-    if (layout.guarded_call) {
-        RBC_VALUE_PART(guard, 1, RbcGuardedCall);
-        *activation->guard = (RbcGuardedCall){0};
-    }
     RBC_VALUE_PART(formals,code->parameter_count,RbcFormal);
     RBC_VALUE_PART(edges,leaves,XrtPlaceEdge);
     RBC_VALUE_PART(publications,rows,RbcValuePublication);
@@ -1392,13 +1367,6 @@ static XR_AINLINE XrRbcStatus rbc_value_leave(XrRbcStack *stack, RbcValueActivat
         stack->slots[base + activation->invoke_status].bits = failed ? 1u : 0u;
     }
     RbcValueActivation *caller = activation->previous;
-    if (caller && rbc_guard_armed(caller->guard) &&
-        caller->depth == stack->depth - 1) {
-        XR_CHECK(xrt_managed_frame_boundary(stack->values->root) == caller->guard->boundary,
-            "a returning callback retires its own managed frames");
-        rbc_guard_finish(caller->guard);
-        --stack->guarded_calls;
-    }
     stack->values->top = caller;
     rbc_value_retire_activation(stack->values, activation);
     stack->cell_count = frame->cell_base; stack->spill_count = frame->spill_base; --stack->depth;
@@ -1431,8 +1399,6 @@ static XR_AINLINE void rbc_value_lend(XrRbcStack *stack, RbcValueActivation *chi
     const XrRbcValuePlace *at = from ? &from->places[origin.value] : NULL;
     uint8_t *bytes = NULL;
     if (at && (at->kind == XR_RBC_PLACE_FRAME || at->kind == XR_RBC_PLACE_FORMAL)) {
-        /* A guarded integer is the only formal here that is read through its
-         * own check, never through its address. */
         if (!(at->flags & XR_RBC_PLACE_I64_REF)) bytes = rbc_value_bytes(from, origin.value);
     } else if (at && at->kind == XR_RBC_PLACE_FIELD) {
         bytes = (uint8_t *)(uintptr_t)rbc_value_register(stack, from, origin.value)->bits;
@@ -1601,88 +1567,6 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
         }
     }
     return xr_rbc_callable_arguments_valid(module,callee,stack->slots+base) ? XR_RBC_OK : XR_RBC_INVALID;
-}
-
-static XrRbcStatus rbc_value_call_i64_reference(const XrRbcModule *module, XrRbcStack *stack,
-    RbcValueActivation *caller, XrRbcValueAccess access, size_t pc, uint32_t source) {
-    XrRbcFrame *frame = &stack->frames[stack->depth - 1];
-    XR_CHECK(caller->guard && !rbc_guard_armed(caller->guard),
-        "the caller owns its exclusive synchronous reference invocation");
-    uint32_t operand = access.other;
-    XrtFunction function;
-    RbcFunctionCall invoked = {0};
-    XrtManagedStatus status = rbc_value_function_read(module, stack, caller, access.source, &function);
-    if (status == XRT_MANAGED_OK) status = rbc_value_function_target(module, stack, &function, access.index, &invoked);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    if (invoked.entry->kind != XR_RBC_CALLABLE_ENTRY_CODE) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
-    uint32_t target = invoked.entry->physical_function;
-    if (module->functions[target].capture_count || module->functions[target].state_capture)
-        xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
-    size_t count = module->functions[frame->function].register_count;
-    if (frame->base > SIZE_MAX - count) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_OOM, source);
-    size_t base = frame->base + count;
-    if (!xr_rbc_call_reserve(module, stack, base, &module->functions[target])) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_OOM, source);
-    const XrtManagedHeader *receiver = NULL;
-    status = rbc_value_header(caller, operand, &receiver);
-    if (status == XRT_MANAGED_OK)
-        status = xrt_protected_i64_begin_write((XrtManagedHeader *)receiver, &caller->guard->write);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    caller->guard->boundary = xrt_managed_frame_boundary(stack->values->root);
-    ++stack->guarded_calls;
-    XrRbcStatus entered = rbc_value_enter(module, stack, target, base, access.result, pc, source);
-    if (entered == XR_RBC_OUT_OF_MEMORY) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_OOM, source);
-    if (entered != XR_RBC_OK) return entered;
-    RbcValueActivation *child = stack->values->top;
-    child->receiving_call = true;
-    child->formals[0] = (RbcFormal){.bytes = (uint8_t *)caller->guard->write.value};
-    return XR_RBC_OK;
-}
-
-/* Retire the call's managed frames before their VM homes. The borrowed caller
- * keeps its frame, register window and call progress. */
-static void rbc_value_unwind_to_caller(XrRbcStack *stack, RbcValueActivation *caller,
-    XrtManagedFrame *boundary) {
-    XrRbcValueRuntime *runtime = stack->values;
-    XR_CHECK(xrt_managed_frame_unwind(runtime->root, boundary) == XRT_MANAGED_OK,
-        "a failed call only unwinds its own managed frames");
-    while (runtime->top != caller) {
-        RbcValueActivation *child = runtime->top;
-        runtime->top = child->previous;
-        xrt_managed_drop(child->awaited_owner);
-        xrt_managed_metadata_free(runtime->billing, child, child->bytes);
-    }
-    if (stack->depth > caller->depth) {
-        const XrRbcFrame *first_child = &stack->frames[caller->depth];
-        stack->depth = caller->depth;
-        stack->cell_count = first_child->cell_base;
-        stack->spill_count = first_child->spill_base;
-    }
-}
-
-/* A scalar callback or a call that failed before entering its callee has
- * no typed callee return to retire the mark. The guard belongs to this
- * landing only when the caller itself is the current register frame. */
-static void rbc_guard_failed_at_landing(XrRbcStack *stack) {
-    RbcValueActivation *caller = stack->values->top;
-    if (!caller || caller->depth != stack->depth || !rbc_guard_armed(caller->guard)) return;
-    XR_CHECK(xrt_managed_frame_boundary(stack->values->root) == caller->guard->boundary,
-        "a failed callback leaves only its caller's managed frames");
-    rbc_guard_finish(caller->guard);
-    --stack->guarded_calls;
-}
-
-/* The whole execution is leaving; every borrow it still holds ends. */
-static void rbc_value_unwind_guarded_calls(XrRbcStack *stack) {
-    if (!stack->guarded_calls) return;
-    for (RbcValueActivation *caller = stack->values->top;
-         caller && stack->guarded_calls; caller = caller->previous) {
-        RbcGuardedCall *guard = caller->guard;
-        if (!rbc_guard_armed(guard)) continue;
-        rbc_value_unwind_to_caller(stack, caller, guard->boundary);
-        rbc_guard_finish(guard);
-        --stack->guarded_calls;
-    }
-    XR_CHECK(!stack->guarded_calls, "every armed guarded invocation has an activation");
 }
 
 static void rbc_task_error_tag(uint8_t *address,size_t width,uint32_t ordinal) {

@@ -1,0 +1,15 @@
+// What a callback under a lock can do with the value that it borrows.
+import sync
+
+const m = sync.Mutex<Array<i64>>([1, 2, 3])
+nosuspend fn wait(v: ref Array<i64>) -> i64 { v.push(1); return len(v) }
+print(m.lock(wait))
+const twice: nosuspend fn(ref Array<i64>) -> bool = (v: ref Array<i64>) => { v.push(9); return m.tryLock((w: ref Array<i64>) => len(w)) == null }
+print(m.lock(twice), m.snapshot())
+const text = sync.Mutex<string>("a")
+_ = text.lock((v: ref string) => { v += "b"; return len(v) })
+print(text.snapshot(), text.exchange("new"), text.snapshot())
+const pair = sync.RwLock<(string, i64)>(("a", 1))
+_ = pair.write((v: ref (string, i64)) => { v = ("b", 2); return 0 })
+print(pair.snapshot(), pair.read((v: (string, i64)) => { const (_, n) = v; return n }))
+print(m.lock((v: ref Array<i64>) => { const old = exchange(ref v, []); return len(old) }), m.snapshot())

@@ -133,12 +133,20 @@ static bool rbc_value_flow_binding(RbcStringAdmission *state,const XrRbcValueCod
     if (!binding) return false;
     if (binding->kind!=XR_LIR_HOME_BINDING_STATE_BORROW) return true;
     XrtValueKind kind = rbc_value_kind(state->module, code, value);
-    if (kind == XRT_VALUE_CLASS || binding->inline_value) {
+    if (binding->inline_value) {
         RbcValueEdgeState source;
         return rbc_value_flow_read(state, code, binding->source, &source) && source.value.state == RBC_STATE_REFERENCE &&
             source.value.origin == ((binding->type << 1) | 1u);
     }
     return rbc_value_flow_reference(state,code,binding->source,kind,write);
+}
+/* The storage that a call lends for a `ref` formal of row TYPE. */
+static bool rbc_value_flow_lent(RbcStringAdmission *state, const XrRbcValueCode *code, uint32_t value, uint32_t type) {
+    RbcValueEdgeState incoming;
+    if (xr_rbc_module_value_image(state->module)->types[type - 1].kind != XRT_VALUE_I64 || rbc_value_binding(code, value))
+        return rbc_value_flow_binding(state, code, value, true);
+    return rbc_value_flow_read(state, code, value, &incoming) && (incoming.value.state == RBC_CELL_BORROWED ||
+        rbc_value_flow_reference(state, code, value, XRT_VALUE_I64, true));
 }
 /* What a field or an element belongs to: a value here, or one lent to it. */
 static bool rbc_value_flow_host(RbcStringAdmission *state, const XrRbcValueCode *code, uint32_t value) {
@@ -389,12 +397,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         for (uint32_t p=0;p<access.count;++p) {
             uint32_t actual = code->arguments[access.first+p];
             if (!rbc_value_flow_read(state,code,actual,&incoming)) return false;
-            const XrRbcCallableType *signature = &state->module->callable_types[access.index - 1];
-            if (signature->parameters[p].value.kind == XR_RBC_CALLABLE_I64_REF &&
-                !rbc_value_i64_ref(state->module, code, actual) && incoming.value.state != RBC_CELL_BORROWED)
-                return false;
-            if (rbc_value_binding(code, actual) && rbc_value_kind(state->module, code, actual) == XRT_VALUE_CLASS &&
-                !rbc_value_flow_binding(state, code, actual, true)) return false;
+            const XrRbcCallableValue formal = state->module->callable_types[access.index - 1].parameters[p].value;
+            if (formal.kind == XR_RBC_CALLABLE_LENT && !rbc_value_flow_lent(state, code, actual, formal.type)) return false;
         }
         if (!access.result) return true;
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS},
@@ -479,15 +483,16 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_CALL: case XR_RBC_VALUE_INVOKE: case XR_RBC_VALUE_INVOKE_INDIRECT: {
         bool indirect=access.operation==XR_RBC_VALUE_INVOKE_INDIRECT;
         const XrRbcValueCode *callee=indirect ? NULL : xr_rbc_module_value_code(state->module,access.index);
+        const XrRbcCallableType *signature=indirect ? &state->module->callable_types[access.index-1] : NULL;
         for (uint32_t p=0;p<access.count;++p) {
-            uint32_t actual=code->arguments[access.first+p];
+            uint32_t actual=code->arguments[access.first+p], lent=0;
             if (!rbc_value_flow_read(state,code,actual,&incoming)) return false;
-            if (callee && rbc_value_binding(callee, callee->parameters[p]) &&
-                rbc_value_kind(state->module, callee, callee->parameters[p]) == XRT_VALUE_CLASS &&
-                !rbc_value_flow_binding(state, code, actual, true)) return false;
-            if (callee && rbc_value_i64_ref(state->module,callee,callee->parameters[p]) &&
-                !rbc_value_i64_ref(state->module,code,actual) && incoming.value.state!=RBC_CELL_BORROWED &&
-                !rbc_value_flow_reference(state,code,actual,XRT_VALUE_I64,true)) return false;
+            if (callee) {
+                const XrLirHomeBinding *binding=rbc_value_binding(callee,callee->parameters[p]);
+                if (binding && !rbc_value_binding_state_cap(callee,callee->parameters[p])) lent=binding->type;
+            } else if (signature && p && signature->parameters[p-1].value.kind==XR_RBC_CALLABLE_LENT)
+                lent=signature->parameters[p-1].value.type;
+            if (lent && !rbc_value_flow_lent(state,code,actual,lent)) return false;
         }
         if (access.operation==XR_RBC_VALUE_INVOKE || indirect) {
             if (access.window>=state->function->register_count ||
@@ -580,7 +585,6 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_BOOL_TRY_PARSE:
     case XR_RBC_VALUE_I64_TRY_PARSE:
     case XR_RBC_VALUE_F64_TRY_PARSE:
-    case XR_RBC_VALUE_PROTECTED_SLOT_READ: case XR_RBC_VALUE_PROTECTED_SLOT_NEW:
     case XR_RBC_VALUE_NULLABLE_IS_SOME:
         return rbc_value_flow_read(state,code,access.source,&incoming) &&
             rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
@@ -605,10 +609,6 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     }
     case XR_RBC_VALUE_NULLABLE_UNWRAP:
         return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_taken(state,code,access.result);
-    case XR_RBC_VALUE_PROTECTED_I64_CALL:
-        return rbc_value_flow_read(state, code, access.source, &incoming) &&
-            rbc_value_flow_read(state, code, access.other, &incoming) &&
-            rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_CLASS_WRITE:
         return rbc_value_flow_host(state,code,access.source) && rbc_value_flow_kept(state,code,access.other);
     case XR_RBC_VALUE_NULLABLE_NONE:

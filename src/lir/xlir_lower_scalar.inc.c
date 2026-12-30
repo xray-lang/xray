@@ -609,8 +609,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         bool good = true;
         for (uint32_t n = 0; n < count && good; ++n)
             good = lower_value(f, aggregate_new ? f->source->operands[op->args[0] + n] : op->args[0], &arguments[n]);
-        XrLirInstruction value = {.op=class_new ? lower_private_storage(c, op->type) ? XR_LIR_PROTECTED_SLOT_NEW :
-            XR_LIR_CLASS_NEW : class_field ? XR_LIR_CLASS_FIELD :
+        XrLirInstruction value = {.op=class_new ? XR_LIR_CLASS_NEW : class_field ? XR_LIR_CLASS_FIELD :
             aggregate_new ? XR_LIR_RECORD_NEW : XR_LIR_RECORD_FIELD,
             .type=lower_type(c, op->type), .operands=arguments, .operand_count=count,
             .bits=aggregate_new ? 0 : (uint64_t)op->immediate, .source=lower_source(c)};

@@ -222,13 +222,14 @@ static SliceCallbackLoanFixture slice_callback_loan_fixture(XrLirType element,Sl
 static inline XrLirModule *slice_callback_loan_ref_fixture(XrLirType element,unsigned kind) {
     XrLirModule *m=NULL;OK(xr_lir_module_create(NULL,&m));OK(xr_lir_slice_catalog_install(m));
     XrLirType slice=0,callback=0;OK(xr_lir_slice_type(m,element,&slice));
-    bool array=kind==1;XrLirType owned_cell=0;
-    if (kind==2) OK(xr_lir_cell_type(m,(XrLirCellType){XR_LIR_I64,0},&owned_cell));
-    XrLirCallableParameter parameter={.type=array?XR_LIR_ARRAY_REF:XR_LIR_I64_CELL,
-        .array_element=array?element:0,.mode=XR_PARAM_REF};
-    if (owned_cell) parameter=(XrLirCallableParameter){.type=owned_cell,.mode=XR_PARAM_REF};
+    bool array=kind==1;XrLirType lent=array?XR_LIR_ARRAY_REF:XR_LIR_I64_REF;
+    if (kind==2) {
+        OK(xr_lir_nullable_type(m,XR_LIR_I64,&lent));
+        OK(xr_lir_value_ref_type(m,lent,&lent));
+    }
+    XrLirCallableParameter parameter={.type=lent,.array_element=array?element:0,.mode=XR_PARAM_REF};
     OK(xr_lir_callable_type(m,&(XrLirCallableType){.parameters=&parameter,.parameter_count=1,.result=XR_LIR_I64},&callback));
-    XrLirType types[]={slice,callback,owned_cell?owned_cell:array?XR_LIR_ARRAY_REF:XR_LIR_I64_CELL};XrLirFunction function={0};
+    XrLirType types[]={slice,callback,lent};XrLirFunction function={0};
     XrLirBlock block=callback_loan_function(m,"loan_reference",types,3,&function);
     XrLirValue part={0},cb={0},reference={0};OK(xr_lir_function_parameter(m,function,0,&part));
     OK(xr_lir_function_parameter(m,function,1,&cb));OK(xr_lir_function_parameter(m,function,2,&reference));

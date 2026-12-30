@@ -111,17 +111,3 @@ ownership = "none"
 effect = "nothrow"
 provider = "an immutable private handle whose native body owns one OpenSSL SSL_CTX; server ALPN preference storage is attached to the SSL_CTX lifetime, and source TlsClientContext and TlsServerContext values retain the handle without exposing provider state"
 deletion_trigger = "when the language has a generic opaque-provider resource declaration that can bind a native destroy hook without a module-specific native class"
-
-# ============================================================================
-# sync
-# ============================================================================
-
-[[leaf]]
-module = "sync"
-symbol = "__ProtectedSlotStorage"
-class = "runtime_leaf"
-abi = "none; one value cell whose readers and writers are checked by the runtime"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_protected_slot.inc.c, shared by both engines; stdlib/sync/sync.xr is the only owner of this private storage"
-deletion_trigger = "when Xray source can declare a cell that tasks share under a lock it proves it holds"

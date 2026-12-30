@@ -1612,6 +1612,7 @@ static bool run_one(XrtScheduler *s, XrtTask *t) {
         "ordinary task steps do not nest the scheduler drive");
     XR_CHECK(!xrt_sched_lock_depth(s), "a step starts outside every scheduler operation");
     XrtTaskStep next=invoke(t);
+    XRT_PROVEN(xrt_managed_guard_idle(), "a task does not suspend while a guarded field is empty");
     /* No branch hint here: with one, clang moves the rest of every step into
      * a cold section. */
     if (exec->status != XRT_STATUS_OK) return true;
@@ -2669,6 +2670,7 @@ static void root_body(void *context) {
         XrtExec *exec=xrt_exec_current();
         xrt_cleanup_move(exec,r->exec);
         XrtTaskStep next=step.resume(step.frame,ready);
+        XRT_PROVEN(xrt_managed_guard_idle(), "a task does not suspend while a guarded field is empty");
         if (root_step_failed()) return;
         if (next.wait_for) xrt_execution_edits_wait();
         xrt_cleanup_move(r->exec,exec);

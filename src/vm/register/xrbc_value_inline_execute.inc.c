@@ -65,8 +65,7 @@ static XrtManagedStatus rbc_class_field_write(const XrRbcModule *module, XrRbcSt
     if (access.window) {
         XrtManagedHeader **home = rbc_value_owner_home(activation, access.other);
         if (!home) return XRT_MANAGED_ARGUMENT;
-        xrt_class_field_give(instance, class_plan, access.index, home);
-        return XRT_MANAGED_OK;
+        return xrt_class_field_give(instance, class_plan, access.index, home);
     }
     if (row->kind == XRT_VALUE_STRING) {
         const XrtStringBacking *string = NULL;

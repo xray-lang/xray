@@ -62,8 +62,7 @@ static void c_value_ref_instruction(LirC *c, const XrLirInstructionView *v, uint
 static bool c_record_point(const LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_CALL_NATIVE || v->op == XR_LIR_RECORD_NEW || v->op == XR_LIR_RECORD_FIELD ||
         (v->op == XR_LIR_FIXED_ARRAY_NEW && xr_lir_fixed_record_array(c->request->module, v->type)) ||
-        v->op == XR_LIR_CLASS_NEW || v->op == XR_LIR_PROTECTED_SLOT_NEW || v->op == XR_LIR_PROTECTED_SLOT_READ ||
-        v->op == XR_LIR_CLASS_FIELD || v->op == XR_LIR_CLASS_TAKE || v->op == XR_LIR_CLASS_WRITE ||
+        v->op == XR_LIR_CLASS_NEW || v->op == XR_LIR_CLASS_FIELD || v->op == XR_LIR_CLASS_TAKE || v->op == XR_LIR_CLASS_WRITE ||
         v->op == XR_LIR_CLASS_ADOPT || v->op == XR_LIR_VALUE_RETAIN || v->op == XR_LIR_VALUE_DROP;
 }
 
@@ -185,9 +184,7 @@ static void c_field_address(LirC *c, const XrLirInstructionView *v) {
     c_format(c, "%s + %zu", row_offset ? "" : ")", row_offset + image->slots[row->first_field + v->bits].offset);
 }
 
-/* Reads, empties or replaces one field of an instance or of a lent record. The
- * checker keeps every other way to the field out while it is empty. */
-static void c_class_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+static void c_field_access(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (c_in_field(c, v)) return;
     const bool write = v->op == XR_LIR_CLASS_WRITE;
     XrLirType type = write ? c_value_type(c, v->operands[1]) : v->type;
@@ -236,6 +233,21 @@ static void c_class_field(LirC *c, const XrLirInstructionView *v, uint32_t sourc
             c_values_replace_end(c, source);
         }
         c_text(c, "    }\n");
+    }
+}
+
+/* Reads, empties or replaces one field of an instance or of a lent record. The
+ * checker keeps every other way to the field out while it is empty. A guarded
+ * field tells the runtime when it is emptied and when it is full again, also
+ * when its value is edited in place. */
+static void c_class_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    const bool guarded = xr_lir_guarded_field(c->request->module, c_value_type(c, v->operands[0]), v->bits);
+    if (guarded && v->op == XR_LIR_CLASS_TAKE) c_text(c, "    xrt_native_guard_enter();\n");
+    c_field_access(c, v, source);
+    if (guarded && v->op == XR_LIR_CLASS_WRITE) {
+        c_text(c, "    xrt_native_guard_leave((XrtManagedHeader *)");
+        c_value(c, v->operands[0]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
     }
 }
 
@@ -294,31 +306,6 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_text(c, "NULL");
             c_values_replace_end(c, source);
         }
-        return;
-    }
-    if (v->op == XR_LIR_PROTECTED_SLOT_READ || v->op == XR_LIR_PROTECTED_SLOT_NEW) {
-        bool create = v->op == XR_LIR_PROTECTED_SLOT_NEW;
-        XrLirType payload = create ? c_value_type(c, v->operands[0]) : v->type;
-        const char *kind = payload == XR_LIR_STRING ? "XRT_VALUE_STRING" : "XRT_VALUE_ARRAY_I64";
-        if (!create && payload == XR_LIR_I64) {
-            c_format(c, "    v%" PRIu32 " = xrt_native_protected_i64_read(", v->result);
-            c_value(c, v->operands[0]);
-            c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-            return;
-        }
-        const XrLirValueHome *home = &c->homes->values[v->result];
-        c_values_ensure(c, source);
-        c_frame_home_store(c, home->first_owner);
-        if (create) {
-            c_format(c, "xrt_native_protected_%s_create(&xrl_value_image, UINT32_C(%" PRIu32 "), ",
-                payload == XR_LIR_I64 ? "i64" : "owner", home->type);
-            if (payload != XR_LIR_I64) c_format(c, "%s, (XrtManagedHeader *)", kind);
-        } else {
-            c_text(c, "xrt_native_protected_owner_read(");
-        }
-        c_value(c, v->operands[0]);
-        if (!create) c_format(c, ", %s", kind);
-        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
         return;
     }
     bool class_new = v->op == XR_LIR_CLASS_NEW;

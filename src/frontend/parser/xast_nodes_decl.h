@@ -204,6 +204,9 @@ typedef struct FieldDeclNode {
     // there is no Weak<T> in the type table and no second unwrap at the use
     // site. The only mechanism that breaks a reference cycle (spec 16.8).
     bool is_weak;
+    // `unsafe value: T` in a Sendable class: the field changes while tasks share
+    // the object, and the class itself keeps every two uses apart.
+    bool is_unsafe;
     AstNode *initializer;
 } FieldDeclNode;
 

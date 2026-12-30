@@ -832,7 +832,7 @@ static SourceFieldDeclForm source_field_decl_form(const SourceContext *ctx, cons
         .is_protected = flags & XR_HIR_DEF_PROTECTED, .is_static = flags & XR_HIR_DEF_STATIC,
         .is_const = !(flags & XR_HIR_DEF_MUTABLE),
         .is_flexible = flags & XR_HIR_DEF_FLEXIBLE, .is_weak = flags & XR_HIR_DEF_WEAK,
-        .initializer = source_only(ctx, node)};
+        .is_unsafe = flags & XR_HIR_DEF_UNSAFE, .initializer = source_only(ctx, node)};
 }
 static SourceEnumMemberForm source_enum_member_form(const SourceContext *ctx, const SourceNode *node) {
     const XrHirDefinition *variant = source_definition(ctx, node);

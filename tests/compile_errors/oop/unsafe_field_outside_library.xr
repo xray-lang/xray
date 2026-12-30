@@ -1,0 +1,4 @@
+class Cell implements Sendable {
+    private unsafe value: i64
+    init() { this.value = 1 }
+}

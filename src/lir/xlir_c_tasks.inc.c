@@ -567,11 +567,11 @@ static void c_task_calls(LirC *c) {
                             c_task_call_refusal(c, id, b, i, "suspending callable requires a resumable owned result");
                             return;
                         }
-                        const bool class_ref = xr_lir_scoped_class_ref_target(c->request->module, target);
                         const uint32_t argument_count = target->parameter_count - target->closure.state_capture;
                         for (uint32_t p = 0; p < argument_count; ++p)
                             if (!c_step_formal(c, target->parameter_types[p]) &&
-                                !(class_ref && p == target->closure.capture_count)) {
+                                (p < target->closure.capture_count ||
+                                 !xr_lir_lent_payload(c->request->module, target->parameter_types[p]))) {
                                 c_task_call_refusal(c, id, b, i, "suspending callable cannot keep this capture or parameter");
                                 return;
                             }
@@ -901,7 +901,6 @@ static bool c_step_struct_arguments(LirC *c, uint32_t function) {
     uint32_t count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
     if (f->consumed_parameter_count || c_typed_class_step(c, function) || c_typed_pair_step(c,function) || c_step_implicit_result_arg(c, function) ||
         c_step_class_receiver(c, function) ||
-        xr_lir_scoped_class_ref_target(c->request->module, f) ||
         c_step_typed_arguments(c, count, f->parameter_types)) return true;
     if (!c_direct_read_step(c, function)) return false;
     /* The entry of a stored function has no packet to read tagged words from. */
@@ -921,12 +920,6 @@ static bool c_task_consumed_formal(const LirC *c, uint32_t value) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     const XrLirValueData *data = &f->values[value - 1];
     return data->parameter && !data->block && xr_lir_internal_consumes(f, data->instruction);
-}
-
-static bool c_task_local_class_ref(const LirC *c, uint32_t value) {
-    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
-    return xr_lir_class_ref_payload(c->request->module, f->values[value - 1].type) && f->values[value - 1].parameter &&
-        xr_lir_scoped_class_ref_target(c->request->module, f);
 }
 
 static bool c_task_class_formal(const LirC *c, uint32_t value) {
@@ -1044,18 +1037,15 @@ static uint32_t c_task_local_borrow(LirC *c, uint32_t id, XrLirType type);
 /* The value that WAIT still needs when it completes, although no later
  * instruction may name it: a fallback, a joined scope, or the cell behind the
  * place of a suspending callee's ref Array formal. The last names a slot of
- * the activation that owns the cell; a place outside every activation would
- * be the address of a turn's record. */
+ * the activation that owns the cell. A module variable is lent only to a call
+ * that returns in the same turn, so its place is not kept. */
 static uint32_t c_task_held_operand(LirC *c, const XrLirInstructionView *wait, uint32_t argument) {
     uint32_t id = wait->operands[argument];
     if (wait->op == XR_LIR_CHANNEL_RECV_OR) return argument == 1 ? id : 0;
     if (wait->op == XR_LIR_SCOPE_JOIN) return argument == 0 ? id : 0;
     if (c_value_type(c, id) != XR_LIR_ARRAY_REF) return 0;
     if (!c_task_call_site(c, wait)) return 0;
-    uint32_t cell = c_task_local_borrow(c, id, XR_LIR_ARRAY_REF);
-    if (!cell && (!c->homes || !c->homes->bindings || c->homes->bindings[id].kind != XR_LIR_HOME_BINDING_PARAMETER))
-        c_error(c, XR_LIR_C_UNSUPPORTED, "suspending call borrows an Array outside every activation");
-    return cell;
+    return c_task_local_borrow(c, id, XR_LIR_ARRAY_REF);
 }
 
 /* A formal that a spawned body reads but does not take over, and whose release
@@ -1183,7 +1173,7 @@ static void c_task_frame(LirC *c) {
         if (!xr_lir_word_scalar(f->parameter_types[p]) &&
             !(accepts_ref && (f->parameter_types[p] == XR_LIR_ARRAY_REF || f->parameter_types[p] == XR_LIR_STRING_REF ||
                 f->parameter_types[p] == XR_LIR_I64_REF || xr_lir_collection_ref(c->request->module, f->parameter_types[p]) ||
-                xr_lir_inline_ref_payload(c->request->module, f->parameter_types[p]))) && !c_task_local_class_ref(c, f->parameters[p]) &&
+                xr_lir_inline_ref_payload(c->request->module, f->parameter_types[p]))) &&
             !(direct_read && c_step_value_formal(c, f->parameter_types[p])) &&
             !c_task_callable_parameter(c, f->parameters[p]) && !xr_lir_internal_consumes(f, p) &&
             !c_task_borrowed_parameter(c, f->parameters[p]) &&
@@ -1355,10 +1345,6 @@ static void c_task_frame(LirC *c) {
          * from the caller's activation. */
         bool local_view = c->homes && c->homes->values[id].view_storage == XR_LIR_SLICE_STORAGE_LOCAL_KEEPER &&
             c_slice_type(c, type) && c_view_value_valid(c, c->homes, id);
-        if (c_task_local_class_ref(c, id)) {
-            if (c->task_live[id].spilled) c_format(c, "    XrtScopedFrameSlot v%u;\n", id);
-            continue;
-        }
         if (c->task_live[id].spilled && (local_cell || local_value_cell || aggregate_home || local_view ||
             c_task_local_borrow(c, id, type))) {
             c->task_live[id].parked_aggregate = true;
@@ -1440,16 +1426,6 @@ static void c_task_dispatch(LirC *c) {
     if (!c->task_live) return;
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c_format(c, "    XrlTaskFrame%" PRIu32 " *frame = saved;\n", c->function.id);
-    if (xr_lir_scoped_class_ref_target(c->request->module, f)) {
-        uint32_t p = f->closure.capture_count;
-        c_text(c, "    XrtScopedFrameSlot xrl_class_ref = {0}; XrtExternalOwner xrl_ref_turn;\n");
-        c_format(c, "    if (!saved) { XrtManagedStatus s = xrt_native_local_class_ref(&xrl_value_image, %u, p%u, &xrl_class_ref);\n",
-            c->homes->bindings[f->parameters[p]].type, p);
-        c_format(c, "        if (s == XRT_MANAGED_OK) s = xrt_native_local_class_ref_place(&xrl_class_ref, &xrl_ref_turn, &p%u);\n", p);
-        c_text(c, "        if (s != XRT_MANAGED_OK)");
-        c_managed_leave(c, "s", 0);
-        c_text(c, "    }\n");
-    }
     if (c_direct_step_result_target(c, c->function.id))
         c_text(c, "    XrlDirectStepResult *xrl_result_out = frame ? frame->result_out : args ? args->result_out : NULL;\n"
             "    XrlDirectStepResult ***xrl_result_pending = !frame && args ? args->result_pending : NULL;\n");
@@ -1468,12 +1444,7 @@ static void c_task_dispatch(LirC *c) {
             for (uint32_t id = 1; id <= f->value_count; ++id)
                 if (c_task_spilled(c, id, pc) && !c->task_live[id].parked_aggregate && !c_task_managed_leaf(c,id) &&
                     !c_task_moved_ends(c, id)) {
-                    if (c_task_local_class_ref(c, id)) {
-                        c_format(c, "            xrl_class_ref = frame->v%u;\n"
-                            "            XrtManagedStatus placed = xrt_native_local_class_ref_place(&xrl_class_ref, &xrl_ref_turn, &p%u);\n"
-                            "            if (placed != XRT_MANAGED_OK)", id, f->closure.capture_count);
-                        c_managed_leave(c, "placed", 0);
-                    } else if (f->values[id - 1].type == XR_LIR_I64_CELL) {
+                    if (f->values[id - 1].type == XR_LIR_I64_CELL) {
                         c_format(c, "            xrl_cell_%u = frame->v%u; v%u = &xrl_cell_%u;\n", id, id, id, id);
                     } else {
                         c_text(c, "            ");
@@ -1734,8 +1705,7 @@ static void c_task_save_result_target(LirC *c) {
 /* Assign first, then clear the old field before another capture can fail. */
 static void c_task_save_field(LirC *c, uint32_t id, const char *previous) {
     c_format(c, "        frame->v%" PRIu32 " = ", id);
-    if (c_task_local_class_ref(c, id)) c_text(c, "xrl_class_ref");
-    else if (c_value_type(c, id) == XR_LIR_I64_CELL) c_format(c, "xrl_cell_%u", id);
+    if (c_value_type(c, id) == XR_LIR_I64_CELL) c_format(c, "xrl_cell_%u", id);
     else c_value(c, id);
     c_text(c, ";\n");
     if (previous && c_value_type(c, id) == XR_LIR_TASK_GROUP)

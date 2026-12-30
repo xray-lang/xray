@@ -64,7 +64,7 @@ static XrXirStatus sendable_nominal_shape(const XrXirConstraintEnvironment *envi
     if (shared_class) for (uint32_t f=0;f<count;++f) {
 
         uint32_t field_flags=d?d->fields[f].flags:identity->fields[f].flags;
-        if (field_flags & XR_XIR_FIELD_MUTABLE) return XR_XIR_BAD_TYPE;
+        if ((field_flags & XR_XIR_FIELD_MUTABLE) && !xr_xir_field_guarded(flags, field_flags)) return XR_XIR_BAD_TYPE;
     }
     if (d && node->nominal.field_count) {
         if (!d->fields) return XR_XIR_BAD_STRUCTURE;

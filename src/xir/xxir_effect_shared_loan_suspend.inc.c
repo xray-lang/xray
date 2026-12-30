@@ -24,15 +24,14 @@ typedef struct EffectSharedLoan {
     uint8_t *facts;
 } EffectSharedLoan;
 
-/* Whether another task can write what ROOT keeps while the lender waits. An
- * object without fields lets one task at a time at the thing it keeps. */
+/* Whether another task can write what ROOT keeps while the lender waits. */
 static bool effect_shared_root(const XrXirModule *module, uint32_t function, uint32_t root) {
     const XrXirFunction *body = &module->functions[function];
     switch (xr_xir_root_lifetime(module->types, body, root)) {
     case XR_XIR_LIFETIME_STATIC:
         return module->declarations->slots[body->instructions[root - body->parameter_count].immediate].mutable;
     case XR_XIR_LIFETIME_LONG:
-        return !xr_xir_place_is_contents(body, root);
+        return true;
     default: return false;
     }
 }

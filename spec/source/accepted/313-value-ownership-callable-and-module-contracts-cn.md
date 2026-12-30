@@ -21,15 +21,15 @@
 ### 2.2 Sendable 是完整类型性质
 
 1. 可复制值按所有字段/元素的 Sendable 性质推导；普通可变 class 不成立。
-2. class 显式 implements Sendable，构造后字段不能重新赋值且字段类型必须 Sendable；同步字段允许内部受保护状态变化。
+2. class 显式 implements Sendable，构造后字段不能重新赋值且字段类型必须 Sendable；标准库可以把由 class 自己保证独占的字段声明为 `unsafe`，这样的字段可以改变。
 3. Sendable 基类的所有派生类必须继续满足该约束；上转型不能隐藏新增的可变字段。
 4. Mutex<T>/RwLock<T>/Channel<T> 的公开载荷要求 T: Sendable；Atomic 还受其可原子操作类型集合约束。
 5. `Mutex(Counter())` 不能自动使已有别名安全；首版不提供包住非 Sendable class 后跨协程的特例。
 6. 同步类型自身的 unsafe 实现须有独立审计 owner；“原语可信”不等于任意泛型实参可信。
 7. go 的参数与捕获必须 Sendable；禁止捕获 var。scope 缩短生命周期不能免除并发安全条件。
 8. sendable fn 只能安全捕获 Sendable 值；可转换为普通 fn，反向转换不得靠运行时猜测。
-9. 跨任务边界不要求唯一性证据（2026-11-13 决定，[决策记录](../../../../xray-docs/analysis/313-decision-cross-task-boundary-2026-11-13-cn.md)）。引用计数分本地带与共享带，本地带对象只被一个任务可达。值在 `go` 实参与捕获、Channel 发送、Task／scope 结果、存入同步句柄、模块 const 发布、`provide` 为 ContextKey 提供的值、继承到另一条 OS 线程的绑定、`Context` 快照（连同链上的 key 与值）等提升点由发布方提升到共享带，遇到已共享的对象即停。共享带的对象不写：值类型对象需要独占修改时，计数为 −1 先降回本地带，否则写时复制。实现可以对不含身份的值改用复制，身份类型必须共享。
-10. `Mutex<T>` 只有 `lock<U>(body: fn(ref T) -> U) -> U` 与 `tryLock<U>(body: fn(ref T) -> U) -> U?`；`RwLock<T>` 有 `read<U>(body: fn(T) -> U) -> U` 与 `write<U>(body: fn(ref T) -> U) -> U`；两者删除 `replace`。body 是不逃逸参数，原地修改槽里的值，不标记中毒（2026-11-13 决定，[决策记录](../../../../xray-docs/analysis/313-decision-mutex-in-place-2026-11-13-cn.md)）。
+9. 跨任务边界不要求唯一性证据（2026-11-13 决定，[决策记录](../../../../xray-docs/analysis/313-decision-cross-task-boundary-2026-11-13-cn.md)）。引用计数分本地带与共享带，本地带对象只被一个任务可达。值在 `go` 实参与捕获、Channel 发送、Task／scope 结果、存入同步句柄、模块 const 发布、`provide` 为 ContextKey 提供的值、继承到另一条 OS 线程的绑定、`Context` 快照（连同链上的 key 与值）等提升点由发布方提升到共享带，遇到已共享的对象即停。共享带的对象不写：值类型对象需要独占修改时，计数为 −1 先降回本地带，否则写时复制。锁的写回调独占锁里的值，所以值对象计数为 −1 时可以留在共享带内修改，放进去的值先提升。实现可以对不含身份的值改用复制，身份类型必须共享。
+10. `Mutex<T>` 有 `lock`、`tryLock`、`snapshot`、`exchange`，`RwLock<T>` 有 `read`、`write`、`tryRead`、`tryWrite`、`snapshot`、`exchange`，签名见规范 §10.9。写回调借到锁里的值 `ref T`，就地修改；读回调只读。回调不逃逸，也不能挂起，锁在回调返回时释放，不标记中毒。`replace` 和公开的 `value` 已删除。锁里的值存放在 class 的 `unsafe` 字段里（规范 §5.2）。
 
 ### 2.3 noncopyable、move 与析构责任
 

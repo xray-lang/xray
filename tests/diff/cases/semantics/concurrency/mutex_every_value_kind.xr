@@ -1,0 +1,32 @@
+// A lock guards a value of any Sendable type, also another lock, an object and
+// a function value, and lends it by reference.
+import sync
+
+enum Shape { Dot, Word { text: string }, Many { items: Array<string> } }
+class Fixed implements Sendable { const name: string; init(name: string) { this.name = name } }
+const maybe = sync.Mutex<Array<string>?>(null)
+print(maybe.lock((v) => { v = ["a"]; return 1 }), maybe.snapshot())
+print(maybe.lock((v) => { if (v != null) { v!.push("b"); return len(v!) }; return 0 }), maybe.snapshot())
+const shape = sync.Mutex<Shape>(Shape.Dot)
+for (var i = 0; i < 3; i++) {
+    print(shape.lock((v) => {
+        const text = match (v) { Shape.Dot => "dot", Shape.Word { text: t } => t, Shape.Many { items: xs } => "${len(xs)}" }
+        v = i == 0 ? Shape.Word { text: "w${i}" } : Shape.Many { items: ["x${i}", "y"] }
+        return text
+    }))
+}
+const fixed = sync.Mutex<Fixed>(Fixed("one"))
+print(fixed.exchange(Fixed("two")).name, fixed.lock((v) => v.name))
+const call = sync.Mutex<nosuspend sendable fn(i64) -> i64>((x: i64) => x + 1)
+print(call.lock((v) => v(4)))
+_ = call.exchange((x: i64) => x * 10)
+print(call.lock((v) => v(4)))
+const inner = sync.Mutex<sync.Mutex<string>>(sync.Mutex<string>("deep"))
+print(inner.lock((v) => { const own = v.tryLock((w) => { w += "er"; return copy w }); return own ?? "none" }))
+const nested = sync.Mutex<Array<Array<string>>>([["a"], []])
+_ = nested.lock((v) => { v[1].push("z"); v[0][0] = "changed"; v.push(["new"]); v[2].push("er"); return 0 })
+const seen = nested.snapshot()
+_ = nested.lock((v) => { v[1].push("later"); return 0 })
+print(seen, nested.snapshot())
+const small = sync.Mutex<f64>(1.5)
+print(small.lock((v) => { v *= 2.0; return v }), small.snapshot())

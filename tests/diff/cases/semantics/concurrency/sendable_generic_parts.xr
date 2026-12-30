@@ -1,0 +1,40 @@
+// A Sendable class can hold a lock, or any other applied generic type whose own
+// fields are Sendable, and an applied type can be the argument of another.
+import { Mutex } from sync
+
+class Hub implements Sendable {
+    private const _names: Mutex<Array<string>>
+    init() { this._names = Mutex<Array<string>>([]) }
+    add(name: string) -> i64 { return this._names.lock((v) => { v.push(copy name); return len(v) }) }
+    names() -> Array<string> { return this._names.snapshot() }
+}
+
+class Kept<T: Sendable> implements Sendable {
+    const value: T
+    init(value: move T) { this.value = move value }
+}
+
+struct Pair<T> {
+    a: T
+    b: i64
+}
+
+class Both implements Sendable {
+    const kept: Kept<i64>
+    const pair: Pair<string>
+    init() {
+        this.kept = Kept<i64>(3)
+        this.pair = Pair<string>{a: "p", b: 4}
+    }
+}
+
+fn count<T: Sendable>(values: Array<T>) -> i64 { return len(values) }
+
+const hub = Hub()
+var first = go hub.add("a")
+var second = go hub.add("b")
+print(await first + await second, len(hub.names()))
+const both = Both()
+print(both.kept.value, both.pair.a, both.pair.b)
+print(count([Kept<i64>(1), Kept<i64>(2)]))
+print(Kept<Kept<string>>(Kept<string>("deep")).value.value)

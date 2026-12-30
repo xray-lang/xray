@@ -49,7 +49,7 @@ static XrtManagedStatus rbc_value_binding_place(const XrRbcModule *module,XrRbcS
     const XrtValueImage *image=origin.activation->image;
     if (!reference || !reference->state_ref || !image || !binding->type || binding->type>image->type_count ||
         reference->state_ref->kind!=image->types[binding->type-1].kind) return XRT_MANAGED_ARGUMENT;
-    if ((reference->state_ref->kind == XRT_VALUE_CLASS || reference->state_ref->kind == XRT_VALUE_ARRAY_INLINE) &&
+    if (reference->state_ref->kind == XRT_VALUE_ARRAY_INLINE &&
         reference->state_ref->type != binding->type)
         return XRT_MANAGED_ARGUMENT;
     /* An initializer can reach a later State member through a call; updating
@@ -91,16 +91,6 @@ static XrtManagedStatus rbc_value_array_new(XrRbcStack *stack,RbcValueActivation
 static XrtManagedStatus rbc_value_i64_ref_storage(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueOrigin origin, void **storage) {
     if (!origin.activation) return XRT_MANAGED_ARGUMENT;
-    if (origin.activation->places[origin.value].flags & XR_RBC_PLACE_I64_REF) {
-        RbcValueActivation *parent = origin.activation->previous;
-        int64_t *address = parent && rbc_guard_armed(parent->guard) ? parent->guard->write.value : NULL;
-        if (address && origin.activation->code->parameters[0] == origin.value &&
-            !origin.activation->formals[0].lender.activation &&
-            origin.activation->formals[0].bytes == (const uint8_t *)address) {
-            *storage = address;
-            return XRT_MANAGED_OK;
-        }
-    }
     XrRbcRegister *reference=rbc_value_register(stack,origin.activation,origin.value);
     if (!reference) return XRT_MANAGED_ARGUMENT;
     const XrRbcFunction *function=&module->functions[origin.activation->function];

@@ -154,7 +154,7 @@ static bool lower_frame_bindings(LowerFunction *f) {
             continue;
         }
         bool call = op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE;
-        bool indirect = op->op == XR_XIR_CALL_INDIRECT;
+        bool indirect = op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT;
         if (!call && !indirect && op->op != XR_XIR_FUNCTION_REF) continue;
         uint32_t target = call ? c->functions[(uint32_t)op->immediate].id : 0;
         if (call && !target) continue;
@@ -163,16 +163,9 @@ static bool lower_frame_bindings(LowerFunction *f) {
             uint32_t value = xr_xir_borrowed_binding(source, source->operands[op->args[0] + p]);
             if (lower_boxed(c, source, value)) continue;
             XrLirType carrier = lower_type(c, xr_xir_operand_type(source, source->operands[op->args[0] + p]));
-            bool class_ref = (call && xr_lir_class_ref_payload(c->module, callee->parameter_types[p])) ||
-                (indirect && xr_lir_class_ref_payload(c->module, carrier));
-            if (indirect && ((!class_ref && carrier != XR_LIR_I64_CELL) ||
+            if ((call || indirect) && ((call ? callee->parameter_types[p] != XR_LIR_I64_REF : carrier != XR_LIR_I64_CELL) ||
                 lower_module_slot(c, c->function, value) != UINT32_MAX)) continue;
-            if (call && ((!class_ref && callee->parameter_types[p] != XR_LIR_I64_REF) ||
-                lower_module_slot(c,c->function,value) != UINT32_MAX)) continue;
-            if (!class_ref && carrier != XR_LIR_I64_CELL &&
-                !(value < f->value_count && lower_owned_cell(c, c->function, value))) continue;
-            if (indirect && i && value == source->parameter_count + i - 1 &&
-                lower_borrows_contents(source, value)) continue;
+            if (carrier != XR_LIR_I64_CELL && !(value < f->value_count && lower_owned_cell(c, c->function, value))) continue;
             /* A part, or a field of an unfinished object, is lent from a Cell of its own. */
             if (lower_part(c, source, op, p) != UINT32_MAX || lower_unfinished_field(source, value)) continue;
             bool found = false;

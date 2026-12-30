@@ -1,0 +1,7 @@
+// The body of a lock does not wait, also not for another lock.
+import sync
+import time
+const m = sync.Mutex<i64>(1)
+const rw = sync.RwLock<i64>(1)
+print(m.lock((v) => { time.sleep(1); v = 2; return v }))
+print(rw.read((v) => m.lock((w) => w)))

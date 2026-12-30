@@ -25,7 +25,7 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
     bool inline_array = kind == XRT_VALUE_ARRAY_INLINE;
     bool table = xrt_value_kind_is_hash(kind);
     bool owned_shape = inline_array || kind == XRT_VALUE_STRING ||
-        kind == XRT_VALUE_MAP_STRING_I64 || table || kind == XRT_VALUE_CLASS;
+        kind == XRT_VALUE_MAP_STRING_I64 || table;
     if (!binding || (!owned_shape && !xrt_value_kind_is_scalar_array(kind))) return false;
     if (owned_shape) {
         const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
@@ -51,7 +51,7 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
          (binding->kind != XR_LIR_HOME_BINDING_PARAMETER && binding->kind != XR_LIR_HOME_BINDING_CELL_BORROW &&
           !(binding->kind == XR_LIR_HOME_BINDING_STATE_BORROW && !state_cap))))
         return false;
-    if ((table || kind == XRT_VALUE_CLASS) && (binding->kind != XR_LIR_HOME_BINDING_LOCAL &&
+    if (table && (binding->kind != XR_LIR_HOME_BINDING_LOCAL &&
         binding->kind != XR_LIR_HOME_BINDING_STATE_BORROW &&
         binding->kind != XR_LIR_HOME_BINDING_PARAMETER)) return false;
     if (state_cap) {
@@ -79,6 +79,16 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
     const XrLirHomeBinding *source=rbc_value_binding(code,binding->source);
     return binding->kind==XR_LIR_HOME_BINDING_CELL_BORROW && source && source->type==binding->type &&
         (source->kind==XR_LIR_HOME_BINDING_LOCAL || source->kind==XR_LIR_HOME_BINDING_PARAMETER);
+}
+/* Storage of the row TYPE that a call can lend to a `ref` formal. An integer
+ * can lie in a register or a module slot, which need no binding. */
+static bool rbc_value_lent_argument(const XrRbcModule *module, const XrRbcValueCode *code,
+    const XrRbcFunction *function, uint32_t value, uint32_t type) {
+    if (xr_rbc_module_value_image(module)->types[type - 1].kind == XRT_VALUE_I64)
+        return rbc_value_i64_ref(module, code, value) || rbc_value_scalar(code, function, value, XR_RBC_I64_BINDING) ||
+            rbc_value_scalar(code, function, value, XR_RBC_STATE_REF);
+    const XrLirHomeBinding *binding = rbc_value_binding(code, value);
+    return binding && binding->type == type && rbc_value_binding_valid(module, code, function, value);
 }
 static bool rbc_value_binding_event(const XrRbcModule *module,const XrRbcValueCode *code,
     XrRbcValueAccess access,uint32_t receiver,uint32_t target,XrLirOwnershipFactKind kind) {
@@ -236,22 +246,6 @@ static bool rbc_value_binding_access_valid(const XrRbcModule *module,const XrRbc
     if (!rbc_value_binding_valid(module,code,function,value)) return false;
     XrtValueKind type = rbc_value_kind(module,code,value);
     bool string = type == XRT_VALUE_STRING;
-    if (type == XRT_VALUE_CLASS) {
-        bool read = a.operation == XR_RBC_VALUE_BINDING_READ;
-        bool create = a.operation == XR_RBC_VALUE_BINDING_NEW;
-        bool drop = a.operation == XR_RBC_VALUE_BINDING_DROP;
-        if (create || drop) {
-            if (binding->kind != XR_LIR_HOME_BINDING_LOCAL || a.other) return false;
-            if (drop) return !a.result && rbc_value_binding_event(module, code, a, value, 0,
-                XR_LIR_OWNERSHIP_BINDING_RELEASE);
-        } else if (!read && a.operation != XR_RBC_VALUE_BINDING_WRITE) return false;
-        uint32_t operand = create ? a.source : read ? a.result : a.other;
-        const XrLirValueHome *home = rbc_value_home(code, operand);
-        return (create || (read ? !a.other : !a.result)) && home && !home->parameter &&
-            home->type == binding->type && rbc_value_inline(module, code, operand, read) &&
-            rbc_value_binding_event(module, code, a, value, operand, create ? XR_LIR_OWNERSHIP_BINDING_NEW :
-                read ? XR_LIR_OWNERSHIP_BINDING_READ : XR_LIR_OWNERSHIP_BINDING_WRITE);
-    }
     if (string || xrt_value_kind_is_map_or_set(type)) {
         uint32_t target=a.operation==XR_RBC_VALUE_BINDING_DROP ? 0 : a.operation==XR_RBC_VALUE_BINDING_NEW ? a.source :
             a.operation==XR_RBC_VALUE_BINDING_READ ? a.result : a.other;

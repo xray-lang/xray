@@ -398,7 +398,7 @@ main()
 3. 重新绑定、销毁、消费或其他使借用失效的操作被拒绝（`E0382`）。操作效应必须反映 COW 分离与重定位；不得把 Array 元素替换一概标为地址稳定。
 4. 视图仅可用于局部、参数、返回及 tuple / Optional 包装；包装继承全部借用限制。视图不得进入普通集合、用户聚合、模块存储或 `go` 等跨执行边界，不得借 `as` 擦除限制（`E0383`）。
 5. 被普通闭包以共享 cell 捕获的变量不能产生视图。捕获视图的闭包可以立即调用；跨参数传递要求显式、已冻结的借用调用合同，保证不保存、不返回且调用结束前完成。被调方实现推断不能代替该公开合同，也不因闭包字面量写在实参位置就认定不逃逸。
-6. 根在当前帧内的借用可以跨挂起，但须始终保活 owner 并维持访问权限；帧地址稳定不能代替这些证明。根不在当前帧时（class 字段、模块变量、被闭包以共享 cell 捕获的变量，以及经它们到达的元素与字段），借用存活期间不得经过可能挂起的调用或 `await`，也不得把这类位置的 `ref` 或视图传给可能挂起的函数；同步原语交给回调的借用除外，例如 `Mutex.lock` 的 body。生成器首版不得保存借用参数。
+6. 根在当前帧内的借用可以跨挂起，但须始终保活 owner 并维持访问权限；帧地址稳定不能代替这些证明。根不在当前帧时（class 字段、模块变量、被闭包以共享 cell 捕获的变量，以及经它们到达的元素与字段），借用存活期间不得经过可能挂起的调用或 `await`，也不得把这类位置的 `ref` 或视图传给可能挂起的函数。生成器首版不得保存借用参数。
 
 完整类型及操作族的当前实现资格见 §17。
 
@@ -1705,7 +1705,7 @@ Let view `v` borrow owner `o`. Borrow liveness ends at last use, not at the end 
 3. Rebinding, destruction, consumption, or other invalidation of a live borrow is rejected (`E0382`). Operation effects must account for COW detachment and relocation; Array element replacement is not unconditionally address-stable.
 4. Views are allowed only in locals, parameters, returns, and tuple / Optional wrappers. Wrappers inherit every borrow restriction. Views cannot enter ordinary collections, user aggregates, module storage, or execution boundaries such as `go`, and `as` cannot erase these restrictions (`E0383`).
 5. A variable captured by an ordinary closure through a shared cell cannot produce a view. A closure capturing a view may be called immediately. Passing it as a parameter requires an explicit, frozen borrowing-call contract that prevents saving or returning it and guarantees completion before the call ends. Inference from the callee body cannot replace that public contract; a closure literal in argument position does not by itself prove no escape.
-6. A borrow whose root is in the current frame may survive suspension only while the owner remains alive and access permissions hold; frame address stability is not such a proof. When the root is not in the current frame (a class field, a module variable, a variable captured by a shared cell, or an element or field reached through one), the borrow may not stay live across a call or `await` that may suspend, and such a place may not be passed by `ref` or as a view to a function that may suspend. Borrows a synchronization primitive hands to its callback, such as the body of `Mutex.lock`, are exempt. Generators initially must not save borrowed parameters.
+6. A borrow whose root is in the current frame may survive suspension only while the owner remains alive and access permissions hold; frame address stability is not such a proof. When the root is not in the current frame (a class field, a module variable, a variable captured by a shared cell, or an element or field reached through one), the borrow may not stay live across a call or `await` that may suspend, and such a place may not be passed by `ref` or as a view to a function that may suspend. Generators initially must not save borrowed parameters.
 
 Current implementation qualification of complete type and operation families is specified in §17.
 

@@ -97,7 +97,15 @@ static inline int xrt_value_kind_is_handle(XrtValueKind kind) {
 }
 /* Mutability received from the Checked field for the admitted Class Array
  * path. A flag describes the field and leaves access to the checked operation. */
-enum { XRT_VALUE_FIELD_MUTABLE = 1u };
+enum {
+    XRT_VALUE_FIELD_MUTABLE = 1u,
+    /* A mutable field that a shared object changes only while it is locked. */
+    XRT_VALUE_FIELD_GUARDED = 2u
+};
+/* A field is fixed, mutable, or mutable and guarded. */
+static inline int xrt_value_field_flags_valid(uint32_t flags) {
+    return !(flags & ~(uint32_t)(XRT_VALUE_FIELD_MUTABLE | XRT_VALUE_FIELD_GUARDED)) && flags != XRT_VALUE_FIELD_GUARDED;
+}
 static inline int xrt_value_kind_has_fields(XrtValueKind kind) {
     return kind == XRT_VALUE_RECORD || kind == XRT_VALUE_TUPLE;
 }

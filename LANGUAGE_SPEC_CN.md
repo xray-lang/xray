@@ -1099,7 +1099,7 @@ main()
 3. 重新绑定、销毁、消费或其他使借用失效的操作被拒绝（`E0382`）。操作效应必须反映 COW 分离与重定位；不得把 Array 元素替换一概标为地址稳定。
 4. 视图仅可用于局部、参数、返回及 tuple / Optional 包装；包装继承全部借用限制。视图不得进入普通集合、用户聚合、模块存储或 `go` 等跨执行边界，不得借 `as` 擦除限制（`E0383`）。
 5. 被普通闭包以共享 cell 捕获的变量不能产生视图。捕获视图的闭包可以立即调用；跨参数传递要求显式、已冻结的借用调用合同，保证不保存、不返回且调用结束前完成。被调方实现推断不能代替该公开合同，也不因闭包字面量写在实参位置就认定不逃逸。
-6. 根在当前帧内的借用可以跨挂起，但须始终保活 owner 并维持访问权限；帧地址稳定不能代替这些证明。根不在当前帧时（class 字段、模块变量、被闭包以共享 cell 捕获的变量，以及经它们到达的元素与字段），借用存活期间不得经过可能挂起的调用或 `await`，也不得把这类位置的 `ref` 或视图传给可能挂起的函数；同步原语交给回调的借用除外，例如 `Mutex.lock` 的 body。生成器首版不得保存借用参数。
+6. 根在当前帧内的借用可以跨挂起，但须始终保活 owner 并维持访问权限；帧地址稳定不能代替这些证明。根不在当前帧时（class 字段、模块变量、被闭包以共享 cell 捕获的变量，以及经它们到达的元素与字段），借用存活期间不得经过可能挂起的调用或 `await`，也不得把这类位置的 `ref` 或视图传给可能挂起的函数。生成器首版不得保存借用参数。
 
 完整类型及操作族的当前实现资格见 §17。
 
@@ -3942,6 +3942,13 @@ main()
 
 标准库中，凡是由调用者保证地址有效的函数都应声明为 `unsafe fn`。能自己检查清楚的函数不标记。
 
+#### `unsafe` 字段：由 class 自己保证独占的字段
+
+多个任务可以同时使用一个 Sendable class 的对象，所以它的字段在构造后不能再赋值（§10.12）。锁是例外：它的方法先保证只有一个任务使用某个字段，再修改这个字段。编译器查不了这个前提，因此这样的字段用 `unsafe` 标出，例如 `sync.Mutex<T>` 里的 `private unsafe _value: T`。
+
+- 只有标准库可以声明 `unsafe` 字段。它必须是 `private`，不能是 `const` 或 `static`，所在的 class 必须实现 `Sendable`，字段的类型也必须是 `Sendable`。
+- class 的方法使用它时不写 `unsafe { }`，但要自己保证：修改期间没有别的任务使用它，之后使用它的任务能看到修改后的值。
+
 #### `main fn` 与 `pinned fn`：要求线程的函数
 
 有的函数只能在主线程上运行，例如操作窗口的函数；有的把状态存在调用者所在的线程上，因此线程不能中途改变。这种要求写在声明上，编译器只看声明，不从函数体推断。
@@ -4052,7 +4059,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               '{' ClassMember* '}'
 ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
-FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
+FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
 UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Block
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block
@@ -4139,6 +4146,7 @@ class Dog extends Animal {
 | `static` | 字段/方法 | 类级别，不属于实例；调用为 `ClassName.method()` |
 | `const` | 字段 | 不可变字段——只能在声明类的构造器中经 `this` 赋值一次，之后重写报 `E0378` |
 | `open` | 已导出类的声明前缀 | 允许在其他文件里继承 |
+| `unsafe` | 方法；标准库类的私有字段 | 方法写 `unsafe fn`，前提由调用者保证。字段见 §5.2 的 `unsafe` 字段 |
 
 **修饰符可组合**：`private const secret: string = "key123"`、`protected static counter: i64 = 0`。
 
@@ -6704,13 +6712,20 @@ MoveExpr ::= 'move' Identifier
 |--|--|
 | `Sender<T>`、`Receiver<T>` | 同步发送或接收 Sendable 值 |
 | `Atomic<T>` | 经受控原子方法修改内部值 |
-| `sync.Mutex<T>` | `lock<U>(body: fn(ref T) -> U) -> U`，`tryLock<U>(body: fn(ref T) -> U) -> U?` |
-| `sync.RwLock<T>` | `read<U>(body: fn(T) -> U) -> U`，`write<U>(body: fn(ref T) -> U) -> U` |
+| `sync.Mutex<T>` | `lock<U>(body: nosuspend fn(ref T) -> U) -> U`；`tryLock` 相同，但返回 `U?`；`snapshot() -> T where T: Copyable`；`exchange(next: move T) -> T` |
+| `sync.RwLock<T>` | `read<U>(body: nosuspend fn(T) -> U) -> U`；`write<U>(body: nosuspend fn(ref T) -> U) -> U`；`tryRead`、`tryWrite` 相同，但返回 `U?`；`snapshot` 和 `exchange` 与 `Mutex` 相同 |
 | `sys.OsMutex` | `withLock(body: nosuspend fn())`，`tryWithLock(body: nosuspend fn()) -> bool` |
 | `sys.OsRwLock` | `read(body: nosuspend fn())`，`write(body: nosuspend fn())` |
 | `sys.OsCondvar` / `sys.OsBarrier` / `sys.OsOnce` | 阻塞 OS 线程的等待与一次性执行 |
 
-Mutex 与 RwLock 的回调默认不逃逸。写回调的 `ref T` 指向锁内实际值，不能存储或逃逸。获得独占锁后，值遵循 §16.3.1 的独占降带或 COW 规则，在解锁前重新提升可达对象。读回调使用普通 READ 值合同。协程域回调允许挂起，等待者不阻塞 worker。取消通过清理释放锁，已经完成的修改保留，锁不引入 poisoning 状态。`sys.Os*` 锁的回调不能挂起，锁不持有数据，等待者占用所在的 OS 线程；锁在回调返回时释放，没有单独的加锁或解锁操作。具体入口的当前实现资格见 §17。
+`Mutex<T>` 与 `RwLock<T>` 保护一个 `Sendable` 值，只能用上表的方法使用它：
+
+- 写回调的 `ref T` 就是锁里的值，可以就地修改，也可以整个换掉。读回调只能读。两种借用都在回调返回时结束，不能保存或返回。要带走内容，在回调里写 `copy`，或者用 `snapshot` 取一份副本；`exchange` 放进新值，返回原来的值。
+- 回调不能挂起，所以里面不能 `await`、`sleep`、等待 Channel 或再取一把 `sync` 锁，否则编译时报错。需要等待时，先从锁里取出要用的内容，回调返回后再等。锁在回调返回时释放，没有单独的加锁或解锁操作。
+- 等锁的任务会挂起，不占用 worker，等待时可以取消；取消不影响锁和其他等待者。锁归先取到的任务，不按到达的先后。有写者在等待时，后来的读者排在它后面。
+- `tryLock`、`tryRead`、`tryWrite` 不等待，取不到时不运行回调，返回 null。另一个任务正在取锁或放锁时，它们也可能取不到。
+
+`sys.Os*` 锁的回调同样不能挂起。这些锁不持有数据，等待者占用所在的 OS 线程，锁也在回调返回时释放。具体入口的当前实现资格见 §17。
 
 持有 OS 锁的线程不能再等待别的线程，否则两个线程可能互相等待，都无法继续。`OsMutex`、`OsRwLock` 的回调（包括读回调）和 `OsOnce.call` 的回调都算持锁。这些回调不能挂起，因此里面也不能调用 `parallel`（§15.10），编译时报错。持锁时调用下列操作触发 panic（`E0445`），不论这一次是否真的需要等待：
 
@@ -6852,7 +6867,7 @@ for (i in 0..1000) {
 - 仍有非后台任务未到达终态，而剩余任务全部在等待、且没有任何外部事件能唤醒它们时，程序以错误结束，不会无限挂起。只剩后台任务在等待时按上一条结束，不是错误。
 - 根任务结束后程序仍在等待任务时，收到 SIGINT（Ctrl-C）会先列出让程序继续运行的任务（编号、名字、启动处，以及挂起处或正在运行），再按 SIGINT 原有的处置结束；继承了忽略 SIGINT 的进程照旧忽略。环境变量 `XRAY_ALIVE_REPORT_MS` 为正数时，等待达到该毫秒数也列出一次，程序继续运行。
 - 跨 Task 边界发布的完整终态都必须满足拥有式与 Sendable 规则，不只检查成功值 `T`：业务错误按其 enum 全部变体的载荷检查，而不是只看实际抛出的变体；泛型错误类型须在定义处同时约束为 `Error` 与 `Sendable`。
-- `class` 默认不是 Sendable。显式写 `implements Sendable` 的 class，其全部字段都须是 Sendable，构造后字段不可重新绑定；复制这样的对象保留其身份。普通的同名接口不能冒充 Sendable。
+- `class` 默认不是 Sendable。显式写 `implements Sendable` 的 class，其全部字段都须是 Sendable，构造后字段不可重新绑定（标准库的 `unsafe` 字段除外，见 §5.2）；复制这样的对象保留其身份。普通的同名接口不能冒充 Sendable。
 
 runtime capability 只从 executable entry、manifest C export 等最终 artifact roots 传播。不可达的 `go` / `await` / Channel helper 不会迫使产物链接 scheduler、timer、netpoll 或 hosted runtime。
 
@@ -7980,7 +7995,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 | `log` | `debug` / `info` / `warn` / `error`、`enabled(level)`；上下文键 `log.level`（默认 `LogLevel.Info`）、`log.format`（默认 `LogFormat.Text`）、`log.sink`（默认 `log.Sink.stderr()`，另有 `Sink.stdout()` 与 `Sink.file(path)`）、`log.fields`（默认没有字段），用 `provide` 为一个块和其中启动的任务设定，见 §10.13；一条记录同步写成一行，带 UTC 时间，模块没有可改的全局设置；`Logger(fields)` 只绑定字段，其余取写记录处的设置；`Logger` 与 `Fields` 的 `with(fields)` 得到字段更多的新值。同名字段后写的生效，次序是 `log.fields`、`Logger`、这次调用 |
 | `runtime` | `liveBytes()` `liveObjects()` `liveHandles()` `sharedBytes()` |
 | `mem` | `Buffer(size, align = 0)` 拥有一段从零开始的字节，`resize(size)` 新增的部分同样为零，`size` 为负时 panic；`pageAlloc()` / `pageFree()`；`unsafe fn` 形式的 `copy()` / `move()` / `set()` / `compare()`，`count` 个字节的有效性由调用者保证；`volatileLoad()` / `volatileStore()`；`fence()` |
-| `sync` | 协程域同步：`Mutex.lock(fn(ref T))` / `tryLock(fn(ref T))`、`RwLock.read(fn(T))` / `write(fn(ref T))`、`Once` `Barrier` `Condvar` `CachePadded` `fence()` 等，需显式 `import sync`；锁回调、解锁发布与实现资格见 §10.9、§17 |
+| `sync` | 协程域同步：`Mutex<T>` 的 `lock` / `tryLock` / `snapshot` / `exchange`，`RwLock<T>` 的 `read` / `write` / `tryRead` / `tryWrite` / `snapshot` / `exchange`，`Once` `Barrier` `Condvar` `CachePadded` `fence()` 等，需显式 `import sync`；锁的规则见 §10.9 |
 | `sys` | OS / 线程底层接口：编译器定义的 `sys.Thread.spawn(body)`，以及 `ThreadLocal`、`OsMutex` `OsRwLock` `OsCondvar` `OsBarrier` `OsOnce`、`Dylib`、`threadYield()`、`pinToCpu()`、`onSignal()`；子进程和管道在 `os` 中；主机 CPU 拓扑统一使用 `os.cpuCount()`，协程友好延时统一使用 `time.sleep(ms)` |
 
 ### 15.10 并行
@@ -8155,7 +8170,7 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 
 计数另保留一个永生值段，由 §16.9.4 的模块常量与字面量发布使用。永生对象的 retain 和 release 立即返回。永生对象始终按非独占值处理，写入须先建立副本，派生副本使用普通计数。
 
-其他任务可观察一个值之前，发布方提升其可达的本地对象，并在已共享子图处停止。提升完成后才能发布。共享值对象不可原地修改。独占拥有一个计数为 −1 的值对象时，可仅将该对象降为 +1 后修改，子对象保持原带。其余修改先建立本地 COW 副本。仍由共享父对象公开持有的子对象不因计数为 −1 自动取得独占修改资格。
+其他任务可观察一个值之前，发布方提升其可达的本地对象，并在已共享子图处停止。提升完成后才能发布。共享值对象不可原地修改。独占拥有一个计数为 −1 的值对象时，可仅将该对象降为 +1 后修改，子对象保持原带。其余修改先建立本地 COW 副本。仍由共享父对象公开持有的子对象不因计数为 −1 自动取得独占修改资格。锁的写回调是例外：回调期间只有一个任务能到达锁里的值，计数为 −1 的值对象可以留在共享带内原地修改，放进去的值先完成提升。
 
 身份对象、驻留缓存和 weak 句柄遵循同一发布不变量。weak 句柄在跨任务前提升，共享 weak 操作使用原子同步。共享对象可由任意线程释放。实现可以复制无身份的小值，或将整体独占移交的对象图保持本地，但可观察行为与语言合同一致。提升点见 §16.9.4，当前实现资格见 §17。
 
@@ -8272,7 +8287,7 @@ child.wait()
 | `go` 实参与捕获 | 任务开始执行前 |
 | Channel 发送，包括 `select` 发送分支 | 接收方可观察前 |
 | Task / scope 结果 | 终态结果发布前 |
-| 同步容器 | 新值对其他任务可见前，Mutex / RwLock 在解锁前重新提升 |
+| 同步容器 | 新值对其他任务可见前；Mutex / RwLock 在释放锁之前 |
 | 模块 `const` 与字面量 | 发布时把值语义部分标为本次执行内永生 |
 | `provide` 提供给 ContextKey 的值 | 提供给任务前 |
 | 继承到另一条 OS 线程的绑定（钉住任务、`sys.Thread` 及其子任务） | 子方启动前 |
@@ -9994,7 +10009,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               '{' ClassMember* '}'
 ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
-FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
+FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
 UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Block
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block

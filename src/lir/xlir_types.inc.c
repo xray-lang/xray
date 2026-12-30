@@ -372,7 +372,8 @@ XR_FUNC bool xr_lir_inline_payload(const XrLirModule *m, XrLirType type) {
     if (!row) return false;
     switch (row->shape.kind) {
         case XR_LIR_TYPE_RECORD: return !row->class_payload_only;
-        case XR_LIR_TYPE_TUPLE: case XR_LIR_TYPE_NULLABLE: case XR_LIR_TYPE_SUM: case XR_LIR_TYPE_FIXED_ARRAY: return true;
+        case XR_LIR_TYPE_TUPLE: case XR_LIR_TYPE_NULLABLE: case XR_LIR_TYPE_SUM: case XR_LIR_TYPE_FIXED_ARRAY:
+        case XR_LIR_TYPE_CLASS: return true;
         case XR_LIR_TYPE_CALLABLE: return xr_lir_function_owner_type(m, type);
         default: return false;
     }
@@ -430,7 +431,6 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
             m->types[shape.element - XR_LIR_TYPE_COUNT].shape.kind != XR_LIR_TYPE_RECORD) return false;
         const XrLirTypeData *row = &m->types[shape.element - XR_LIR_TYPE_COUNT];
         if ((row->record.native_id == XR_NATIVE_DECLARATION_FILE_STORAGE ||
-             row->record.native_id == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE ||
              row->record.native_id == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ||
              row->record.native_id == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
              row->record.native_id == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE ||
@@ -455,8 +455,7 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
     }
     if (shape.kind == XR_LIR_TYPE_VALUE_REF) {
         if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
-            (!xr_lir_class_payload(m, shape.element, NULL) && !xr_lir_inline_payload(m, shape.element) &&
-                !xr_lir_hash_table_type(m, shape.element))) return false;
+            (!xr_lir_inline_payload(m, shape.element) && !xr_lir_hash_table_type(m, shape.element))) return false;
         *output = (XrLirTypeLayout){0, 1, 0, false};
         return true;
     }
@@ -539,7 +538,9 @@ static bool lir_record_names_valid(const XrLirRecordField *fields, uint32_t coun
     for (uint32_t f = 0; f < count; ++f) {
         const uint32_t hidden = fields[f].flags & (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED);
         if (!lir_record_text_valid(fields[f].name,fields[f].name_length) ||
-            (fields[f].flags & ~(XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED|XR_LIR_RECORD_MUTABLE)) ||
+            (fields[f].flags & ~(XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED|XR_LIR_RECORD_MUTABLE|XR_LIR_RECORD_GUARDED)) ||
+            ((fields[f].flags & XR_LIR_RECORD_GUARDED) && fields[f].flags !=
+                (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_MUTABLE|XR_LIR_RECORD_GUARDED)) ||
             hidden == (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) return false;
     }
     return true;
@@ -1260,6 +1261,7 @@ static const XrLirRecordField *lir_role_field(const XrLirModule *m, XrLirType ty
 XR_FUNC uint32_t xr_lir_net_argument_storage(const XrLirModule *m, XrLirType type) {
     XrLirRecordIdentity identity;
     const XrLirRecordField *handle = lir_role_field(m, type, XR_LIR_TYPE_ROLE_NONE, &identity);
+    if (!handle) handle = lir_role_field(m, type, XR_LIR_TYPE_ROLE_SHARED, &identity);
     if (!handle || !identity.exported || identity.argument_count || handle->flags != XR_LIR_RECORD_PRIVATE) return 0;
     uint32_t storage = xr_lir_class_storage(m, handle->type);
     return storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
@@ -1280,31 +1282,19 @@ XR_FUNC bool xr_lir_context_class(const XrLirModule *m,XrLirType type) {
     const XrLirRecordField *chain = lir_role_field(m, type, XR_LIR_TYPE_ROLE_CONTEXT, &identity);
     return chain && chain->type == XR_LIR_I64 && chain->flags == XR_LIR_RECORD_PRIVATE;
 }
-static bool lir_shared_class(const XrLirModule *, XrLirType, uint32_t);
-/* An Atomic or a channel endpoint in a field is a handle that tasks may share;
- * the field itself is as fixed as the others. An Array or Map in a field is a
- * value: a task that edits what it read edits a copy of its own. */
-static bool lir_shared_field(const XrLirModule *m, XrLirType field, uint32_t depth) {
-    XrLirTypeView shape;
-    if (xr_lir_type_view(m, field, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_NULLABLE) field = shape.element;
-    return (field >= XR_LIR_I1 && field <= XR_LIR_F64) || field == XR_LIR_RUNE || field == XR_LIR_STRING ||
-        field == XR_LIR_ARRAY || xr_lir_map_value_type(m, field) ||
-        (xr_lir_runtime_handle(m, field) && !xr_lir_iterator_handle(m, field)) || lir_shared_class(m, field, depth);
-}
-static bool lir_shared_class(const XrLirModule *m, XrLirType type, uint32_t depth) {
-    enum { SHARED_CLASS_DEPTH = 8 };
+XR_FUNC bool xr_lir_shared_class(const XrLirModule *m, XrLirType type) {
+    XrLirRecordIdentity identity;
     XrLirType payload;
+    return type >= XR_LIR_TYPE_COUNT && xr_lir_class_payload(m, type, &payload) && !xr_lir_class_parent(m, type) &&
+        !xr_lir_class_storage(m, type) && xr_lir_record_identity(m, payload, &identity) == XR_LIR_OK &&
+        identity.role == XR_LIR_TYPE_ROLE_SHARED && !xr_lir_net_argument_storage(m, type);
+}
+XR_FUNC bool xr_lir_guarded_field(const XrLirModule *m, XrLirType type, uint64_t index) {
     const XrLirRecordField *fields = NULL;
     uint32_t count = 0;
-    if (depth == SHARED_CLASS_DEPTH || type < XR_LIR_TYPE_COUNT || !xr_lir_class_payload(m, type, &payload) ||
-        xr_lir_class_parent(m, type) || xr_lir_class_storage(m, type) ||
-        xr_lir_aggregate_fields(m, payload, &fields, &count) != XR_LIR_OK) return false;
-    for (uint32_t i = 0; i < count; ++i)
-        if ((fields[i].flags & XR_LIR_RECORD_MUTABLE) || !lir_shared_field(m, fields[i].type, depth + 1)) return false;
-    return true;
-}
-XR_FUNC bool xr_lir_shared_class(const XrLirModule *m, XrLirType type) {
-    return lir_shared_class(m, type, 0);
+    const XrLirType payload = xr_lir_field_host(m, type);
+    return payload && xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK && index < count &&
+        (fields[index].flags & XR_LIR_RECORD_GUARDED) && xr_lir_block_owner_type(m, fields[index].type);
 }
 XR_FUNC XrLirType xr_lir_class_parent(const XrLirModule *m, XrLirType type) {
     return xr_lir_class_payload(m, type, NULL) ? m->types[type - XR_LIR_TYPE_COUNT].class_parent : XR_LIR_TYPE_INVALID;
@@ -1388,21 +1378,6 @@ XR_FUNC XrLirType xr_lir_map_value_array(const XrLirModule *m, XrLirType type) {
     return data && data->shape.kind == XR_LIR_TYPE_MAP ? data->cell_element : XR_LIR_TYPE_INVALID;
 }
 
-static XrLirType lir_class_fixed_field(const XrLirModule *m, XrLirType type, uint32_t index) {
-    XrLirType payload;
-    const XrLirRecordField *fields;
-    uint32_t count;
-    return xr_lir_class_payload(m, type, &payload) && !xr_lir_class_storage(m, type) &&
-        xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK &&
-        index < count && (fields[index].flags & XR_LIR_RECORD_PRIVATE) &&
-        !(fields[index].flags & XR_LIR_RECORD_MUTABLE) ? fields[index].type : XR_LIR_TYPE_INVALID;
-}
-
-XR_FUNC bool xr_lir_class_protected_slot_field(const XrLirModule *m, XrLirType receiver, uint64_t field) {
-    return field <= UINT32_MAX && xr_lir_class_storage(m, lir_class_fixed_field(m, receiver, (uint32_t)field)) ==
-        XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
-}
-
 XR_FUNC bool xr_lir_task_owner_argument(const XrLirModule *m, XrLirType type) {
     return (xr_lir_runtime_handle(m, type) && !xr_lir_iterator_handle(m, type)) || type == XR_LIR_STRING ||
         type == XR_LIR_ARRAY || xr_lir_hash_type(m, type) || xr_lir_task_class_argument(m, type);
@@ -1484,14 +1459,9 @@ XR_FUNC XrLirType xr_lir_value_ref_payload(const XrLirModule *m, XrLirType type)
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
     return row && row->shape.kind == XR_LIR_TYPE_VALUE_REF ? row->shape.element : XR_LIR_TYPE_INVALID;
 }
-XR_FUNC XrLirType xr_lir_class_ref_payload(const XrLirModule *m, XrLirType type) {
-    XrLirType payload = xr_lir_value_ref_payload(m, type);
-    return payload && xr_lir_class_payload(m, payload, NULL) ? payload : XR_LIR_TYPE_INVALID;
-}
 XR_FUNC XrLirType xr_lir_inline_ref_payload(const XrLirModule *m, XrLirType type) {
     XrLirType payload = xr_lir_value_ref_payload(m, type);
-    return payload && !xr_lir_class_payload(m, payload, NULL) && !xr_lir_hash_type(m, payload) ?
-        payload : XR_LIR_TYPE_INVALID;
+    return payload && !xr_lir_hash_type(m, payload) ? payload : XR_LIR_TYPE_INVALID;
 }
 XR_FUNC XrLirType xr_lir_field_host(const XrLirModule *m, XrLirType type) {
     XrLirType row;

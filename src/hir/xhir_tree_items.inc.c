@@ -71,7 +71,8 @@ static void declare_fields(HirBuilder *b, XrHirDefId owner, const ClassDeclNode 
         def_at(b, member)->flags = (field->is_private ? XR_HIR_DEF_PRIVATE : 0u) |
             (field->is_protected ? XR_HIR_DEF_PROTECTED : 0u) | (field->is_static ? XR_HIR_DEF_STATIC : 0u) |
             (field->is_const ? 0u : XR_HIR_DEF_MUTABLE) |
-            (field->is_flexible ? XR_HIR_DEF_FLEXIBLE : 0u) | (field->is_weak ? XR_HIR_DEF_WEAK : 0u);
+            (field->is_flexible ? XR_HIR_DEF_FLEXIBLE : 0u) | (field->is_weak ? XR_HIR_DEF_WEAK : 0u) |
+            (field->is_unsafe ? XR_HIR_DEF_UNSAFE : 0u);
         declare_member(b, owner, member);
     }
 }

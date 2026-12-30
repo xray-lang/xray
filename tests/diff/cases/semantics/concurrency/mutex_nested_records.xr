@@ -1,0 +1,53 @@
+// Every kind of change inside a locked struct: scalars, texts, sets, rows of an
+// array and the containers in those rows.
+import sync
+
+struct Row {
+    name: string
+    tags: Array<string>
+    hits: Array<i64>
+    near: Map<string, Array<string>>
+}
+struct Table {
+    rows: Array<Row>
+    names: Set<string>
+    last: string?
+    count: i64
+}
+const table = sync.Mutex<Table>(Table{rows: [], names: Set<string>(), last: null, count: 0})
+fn work(who: i64) -> i64 {
+    for (var i = 0; i < 100; i++) {
+        const kept = table.lock((t: ref Table) => {
+            t.count += 1
+            t.last = "l${who}${i}"
+            t.names.add("n${i % 11}")
+            if (len(t.rows) < 20) {
+                t.rows.push(Row{name: "r${len(t.rows)}", tags: ["t${i}"], hits: [], near: {}})
+            }
+            const at = (who * 31 + i) % len(t.rows)
+            t.rows[at].tags.push("x${i}")
+            t.rows[at].hits.push(i)
+            t.rows[at].name = "r${at}-${i % 3}"
+            t.rows[at].near["m${i % 5}"] = ["one"]
+            t.rows[at].near["m${i % 5}"].push("two${i}")
+            if (i % 10 == 3) { t.rows[at].tags = ["reset"] }
+            return len(t.rows)
+        })
+        if (kept < 1) { return -1 }
+        if (i % 25 == 0) {
+            const seen = table.snapshot()
+            var tags = 0
+            for (row in seen.rows) { tags += len(row.tags) + len(row.hits) + len(row.near) }
+            if (tags <= 0) { return -2 }
+        }
+    }
+    return 100
+}
+var tasks: Array<Task<i64>> = []
+for (var i = 0; i < 8; i++) { tasks.push(go work(i)) }
+var total = 0
+for (t in tasks) { total += await t }
+const seen = table.snapshot()
+print(total, seen.count, len(seen.names), len(seen.rows))
+const before = table.exchange(Table{rows: [], names: Set<string>(), last: "none", count: 1})
+print(before.count, table.snapshot().last)

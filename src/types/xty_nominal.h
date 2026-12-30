@@ -39,9 +39,16 @@ typedef struct XrXirNominalField {
  * Calls retain their own constructor permissions; this flag grants none. */
 #define XR_XIR_NOMINAL_MODULE_LITERAL 2u
 
-/* An explicit class promise: every field is immutable after construction and
- * proves Sendable in its declaration environment. Ordinary classes infer none. */
+/* An explicit class promise: every field proves Sendable in its declaration
+ * environment and is immutable after construction, except for a guarded one.
+ * Ordinary classes infer none. */
 #define XR_XIR_NOMINAL_SENDABLE 2u
+/* A private field of a Sendable class that changes while tasks share the
+ * object. A library class declares it `unsafe` and keeps its uses apart. */
+static inline bool xr_xir_field_guarded(uint32_t class_flags, uint32_t field_flags) {
+    return (class_flags & XR_XIR_NOMINAL_SENDABLE) && (field_flags & XR_XIR_FIELD_MUTABLE) &&
+        (field_flags & XR_XIR_FIELD_PRIVATE);
+}
 /* Equal flag bits are interpreted only within the declared nominal kind. */
 
 /* An explicit struct alignment is a declaration fact, so it rides in the same

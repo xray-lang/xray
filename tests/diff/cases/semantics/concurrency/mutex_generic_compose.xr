@@ -13,9 +13,9 @@ class Mutex<T> {
     _sem: Semaphore
     value: T
 
-    init(v: T) {
+    init(v: move T) {
         this._sem = Semaphore(1)
-        this.value = v
+        this.value = move v
     }
 
     lock<U>(body: fn(T) -> U) -> U {
@@ -24,11 +24,11 @@ class Mutex<T> {
         return body(this.value)
     }
 
-    ref replace(body: fn(T) -> T) -> T {
+    replace(body: fn(T) -> T) -> T where T: Copyable {
         this._sem.acquire()
         defer { this._sem.release() }
         this.value = body(this.value)
-        return this.value
+        return copy this.value
     }
 }
 

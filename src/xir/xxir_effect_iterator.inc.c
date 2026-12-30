@@ -50,7 +50,7 @@ static bool effect_iterator_seed(EffectCheckBuild *build, uint32_t f, uint32_t i
     }
     switch (op->op) {
     case XR_XIR_PLACE_READ: case XR_XIR_PLACE_TAKE:
-        if (xr_xir_op_reads_constant(build->module->declarations, body, op) || xr_xir_op_reads_object(body, op)) break;
+        if (xr_xir_op_reads_constant(build->module->declarations, body, op)) break;
         return false;
     case XR_XIR_STRING_RUNES: case XR_XIR_GENERATOR_NEW:
     case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_VALUE_TAKE: case XR_XIR_PHI: return false;

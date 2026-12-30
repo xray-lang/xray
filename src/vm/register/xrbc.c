@@ -174,7 +174,6 @@ typedef struct RbcStack {
     bool cancel_masked; // The task's cleanup mask where the last dispatch stopped.
     bool resuming_wait;
     bool guarded_wait;
-    size_t guarded_calls;
     XrtTaskResult guarded_dependency;
     XrRbcRegister *slots;
     size_t slot_capacity;
@@ -367,7 +366,6 @@ static bool rbc_state_worker(const XrRbcModule *module, uint32_t target) {
 
 #include "xrbc_state_admission.inc.c"
 static bool rbc_value_i64_ref(const XrRbcModule *, const XrRbcValueCode *, uint32_t);
-static bool rbc_field_ref_leaf(const XrRbcModule *, const XrRbcFunction *, const XrRbcValueCode *);
 #include "xrbc_callable_admission.inc.c"
 #include "xrbc_aggregate_admission.inc.c"
 #include "xrbc_value_admission.inc.c"
@@ -1015,7 +1013,6 @@ static bool rbc_fail_resume(const XrRbcModule *module, XrRbcStack *stack) {
         xrt_exec_current()->status != XRT_STATUS_CANCEL) return false;
     const RbcValueActivation *top = stack->values ? stack->values->top : NULL;
     if (top && top->depth > stack->depth) return false;
-    if (stack->guarded_calls) rbc_guard_failed_at_landing(stack);
     caller->pc = caller->landing;
     caller->landing = 0;
     return true;
@@ -1593,8 +1590,6 @@ static void xr_rbc_dispatch_task(void *context) {
      * with, so the wait's own mask is read here. */
     if (stack->task_wait) stack->cancel_masked = stack->group_wait || xrt_native_task_cancel_masked() ||
         (stack->guarded_wait && stack->native_wait.cancel_masked);
-    if (stack->guarded_calls && execution->pending->status == XR_RBC_OK && !stack->task_wait)
-        xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, 0);
 }
 
 /* A parked operation retains the same landing as one cancelled immediately. */
@@ -1709,7 +1704,6 @@ static void xr_rbc_root(void *context) {
     rbc_drop_waits(&execution->stack);
     XR_CHECK(completed || !execution->stack.group, "a failure lands in every scope that it leaves");
     while (execution->stack.group) rbc_scope_pop(&execution->stack);
-    rbc_value_unwind_guarded_calls(&execution->stack);
     /* The root returns with its failure pending. */
     if (!completed) (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
 }
@@ -1982,11 +1976,6 @@ static XrtTaskStep rbc_worker_step(XrRbcExecution *child, const XrtTaskResult *d
             .wait_source=child->stack.task_wait_source};
     XrtTaskStep done = {.result.kind=XRT_TASK_VALUE};
 
-    if (child->stack.guarded_calls) {
-        rbc_drop_waits(&child->stack);
-        while (child->stack.group) rbc_scope_pop(&child->stack);
-        rbc_value_unwind_guarded_calls(&child->stack);
-    }
     /* After a suspension the scheduler already owns this frame and drops
      * it once the callback returns or unwinds to the task landing pad. */
     XrOsIoStatus retired = xrt_value_root_drain(&child->values);
@@ -2224,7 +2213,6 @@ static void rbc_generator_construct(XrRbcStack *stack, RbcValueActivation *activ
 static void xr_rbc_stack_free(XrRbcStack *stack) {
     rbc_drop_waits(stack);
     while (stack->group) rbc_scope_pop(stack);
-    rbc_value_unwind_guarded_calls(stack);
     xr_rbc_values_free(stack);
     xrt_value_image_drop(&stack->plans);
     xr_free(stack->spills);

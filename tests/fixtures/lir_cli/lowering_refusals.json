@@ -39,16 +39,6 @@
     "entry": "tests/fixtures/lir_cli/array_lower/reject_returned_function_owns_its_class.xr",
     "origin": "entry"
   },
-  "test_lir_cli_array_native/reject_scalar_ref_indirect_capture": {
-    "diagnostic": ":3:40: function reference with a scalar ref parameter is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/array_lower/reject_scalar_ref_indirect_capture.xr",
-    "origin": "entry"
-  },
-  "test_lir_cli_array_native/reject_scalar_ref_indirect_suspend": {
-    "diagnostic": ":2:41: scalar reference callback requires a synchronous integer leaf",
-    "entry": "tests/fixtures/lir_cli/array_lower/reject_scalar_ref_indirect_suspend.xr",
-    "origin": "entry"
-  },
   "test_lir_cli_array_native/reject_tuple_unit": {
     "diagnostic": ":2:5: Tuple field has no canonical inline value carrier is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_tuple_unit.xr",

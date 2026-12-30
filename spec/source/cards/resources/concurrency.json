@@ -67,7 +67,7 @@
     {
       "heading_level": 2,
       "heading": "Locks — explicit execution domain",
-      "markdown": "`sync.*` locks are coroutine-domain primitives: they may suspend and require `import sync`. `sys.Os*` locks are OS-thread-domain primitives: they block the current OS thread and require `import sys`. Name synchronization handles with `const`; their audited methods provide synchronized interior mutation.\n\n```xray\nimport sync\nimport sys\n\nconst m = sync.Mutex<i64>(0)\nconst os_m = sys.OsMutex()\n```"
+      "markdown": "`sync.*` locks are coroutine-domain primitives: they may suspend and require `import sync`. `sys.Os*` locks are OS-thread-domain primitives: they block the current OS thread and require `import sys`. Name synchronization handles with `const`; their audited methods provide synchronized interior mutation. The callback of a lock cannot suspend: take out what you need, let it return, then wait.\n\n```xray\nimport sync\nimport sys\n\nconst m = sync.Mutex<Array<i64>>([])\nconst count = m.lock((items) => { items.push(1); return len(items) })\nconst copied = m.snapshot()\nconst taken = m.exchange([])\nconst os_m = sys.OsMutex()\n```"
     }
   ]
 }

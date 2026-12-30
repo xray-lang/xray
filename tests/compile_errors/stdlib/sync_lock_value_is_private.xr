@@ -1,0 +1,3 @@
+import sync
+const m = sync.Mutex<i64>(1)
+print(m._value)

@@ -176,7 +176,7 @@ typedef struct SourceInterfaceDeclForm {
 typedef struct SourceFieldDeclForm {
     const char *name;
     SourceTypeRef *field_type;
-    bool is_private, is_protected, is_static, is_const, is_flexible, is_weak;
+    bool is_private, is_protected, is_static, is_const, is_flexible, is_weak, is_unsafe;
     SourceNode *initializer;
 } SourceFieldDeclForm;
 typedef struct SourceMethodDeclForm {

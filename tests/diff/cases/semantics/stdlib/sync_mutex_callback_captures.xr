@@ -5,7 +5,7 @@ const m = sync.Mutex<i64>(3)
 const texts = sync.Mutex<string>("a")
 fn both(x: i64, s: string) -> string {
     const n = m.lock(fn(v) { return v + x })
-    const t = texts.replace(fn(v) { return v + s })
+    const t = texts.lock(fn(v) { v += s; return copy v })
     return "${n} ${t}"
 }
 fn main() {

@@ -23,26 +23,24 @@ print(m.lock((v) => {
     if (nested == null) { return -7 }
     return nested!
 }))                               // -7
-print(m.replace((v) => v + 5))    // 15
+print(m.lock((v) => { v += 5; return v })) // 15
 
 var rw = RwLock<string>("a")
 print(rw.read((s) => s + "!"))    // a!
-print(rw.replace((s) => s + "b")) // ab
+print(rw.write((s) => { s += "b"; return copy s })) // ab
 print(rw.write((s) => s + "c"))   // abc
 
-// A shared imported RwLock<T> must be mutated only through its audited public
-// methods; direct writes to its fields remain rejected by the shared deep
-// readonly gate.
+// Tasks change the value of a shared RwLock<T> only through its methods.
 const fair = RwLock<i64>(0)
 const fairDone = CountdownLatch(2)
 
 go fn() {
-    fair.replace((v) => v + 1)
+    _ = fair.write((v) => { v += 1; return v })
     fairDone.done()
 }()
 
 go fn() {
-    fair.replace((v) => v + 10)
+    _ = fair.write((v) => { v += 10; return v })
     fairDone.done()
 }()
 
@@ -66,7 +64,7 @@ const shared_m = Mutex<i64>(0)
 const done = CountdownLatch(1)
 
 go fn() {
-    shared_m.replace((v) => v + 100)
+    _ = shared_m.lock((v) => { v += 100; return v })
     done.done()
 }()
 

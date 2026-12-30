@@ -34,7 +34,7 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 
 计数另保留一个永生值段，由 §16.9.4 的模块常量与字面量发布使用。永生对象的 retain 和 release 立即返回。永生对象始终按非独占值处理，写入须先建立副本，派生副本使用普通计数。
 
-其他任务可观察一个值之前，发布方提升其可达的本地对象，并在已共享子图处停止。提升完成后才能发布。共享值对象不可原地修改。独占拥有一个计数为 −1 的值对象时，可仅将该对象降为 +1 后修改，子对象保持原带。其余修改先建立本地 COW 副本。仍由共享父对象公开持有的子对象不因计数为 −1 自动取得独占修改资格。
+其他任务可观察一个值之前，发布方提升其可达的本地对象，并在已共享子图处停止。提升完成后才能发布。共享值对象不可原地修改。独占拥有一个计数为 −1 的值对象时，可仅将该对象降为 +1 后修改，子对象保持原带。其余修改先建立本地 COW 副本。仍由共享父对象公开持有的子对象不因计数为 −1 自动取得独占修改资格。锁的写回调是例外：回调期间只有一个任务能到达锁里的值，计数为 −1 的值对象可以留在共享带内原地修改，放进去的值先完成提升。
 
 身份对象、驻留缓存和 weak 句柄遵循同一发布不变量。weak 句柄在跨任务前提升，共享 weak 操作使用原子同步。共享对象可由任意线程释放。实现可以复制无身份的小值，或将整体独占移交的对象图保持本地，但可观察行为与语言合同一致。提升点见 §16.9.4，当前实现资格见 §17。
 
@@ -151,7 +151,7 @@ child.wait()
 | `go` 实参与捕获 | 任务开始执行前 |
 | Channel 发送，包括 `select` 发送分支 | 接收方可观察前 |
 | Task / scope 结果 | 终态结果发布前 |
-| 同步容器 | 新值对其他任务可见前，Mutex / RwLock 在解锁前重新提升 |
+| 同步容器 | 新值对其他任务可见前；Mutex / RwLock 在释放锁之前 |
 | 模块 `const` 与字面量 | 发布时把值语义部分标为本次执行内永生 |
 | `provide` 提供给 ContextKey 的值 | 提供给任务前 |
 | 继承到另一条 OS 线程的绑定（钉住任务、`sys.Thread` 及其子任务） | 子方启动前 |
@@ -214,7 +214,7 @@ A signed object count distinguishes local and shared bands. Positive counts enco
 
 The count also reserves an immortal value band for publication of module constants and literals under §16.9.4. Retain and release return immediately for immortal objects. An immortal object always follows the nonexclusive value rules. A write first creates a copy, which uses ordinary counting.
 
-Before another task can observe a value, the publisher promotes reachable local objects, stopping at already-shared subgraphs. Publication follows completed promotion. Shared value objects are immutable. An exclusively owned value object with count −1 may be demoted to +1 for mutation, leaving its children in their existing bands. Other mutations first create a local COW copy. A child still publicly owned by a shared parent gains no exclusive mutation permission solely from a count of −1.
+Before another task can observe a value, the publisher promotes reachable local objects, stopping at already-shared subgraphs. Publication follows completed promotion. Shared value objects are immutable. An exclusively owned value object with count −1 may be demoted to +1 for mutation, leaving its children in their existing bands. Other mutations first create a local COW copy. A child still publicly owned by a shared parent gains no exclusive mutation permission solely from a count of −1. The writing callback of a lock is an exception: only one task can reach the value in the lock while the callback runs, so a value object with count −1 may be mutated in place and stay in the shared band, and a value is promoted before it is put in.
 
 Identity objects, intern caches and weak handles obey the same publication invariant. Weak handles are promoted before crossing tasks, and shared weak operations use atomic synchronization. Shared objects may be released on any thread. An implementation may copy identity-free small values or keep a wholly exclusive transferred graph local, while preserving the observable language contract. Promotion points are specified in §16.9.4, and current qualification in §17.
 
@@ -331,7 +331,7 @@ The publisher promotes reachable local objects before another task can observe t
 | `go` arguments and captures | Before the task begins execution |
 | Channel sends, including `select` send arms | Before the receiver can observe the value |
 | Task / scope results | Before publication of the terminal result |
-| Synchronized containers | Before another task can observe the new value, with Mutex / RwLock re-promotion before unlock |
+| Synchronized containers | Before another task can observe the new value; for Mutex / RwLock, before the lock is released |
 | Module `const` and literals | Mark the value-semantics portion immortal for this execution at publication |
 | Values provided to a ContextKey by `provide` | Before provision to the task |
 | Bindings inherited by a child on another OS thread (a pinned task, a `sys.Thread`, or a child of either) | Before the child starts |

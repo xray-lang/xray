@@ -173,6 +173,27 @@ XR_FUNC XrtManagedStatus xrt_managed_reach_slot(void *publication, XrtManagedHea
 XR_FUNC XrtManagedHeader **xrt_managed_reach_nodes(XrtManagedPublication *);
 XR_FUNC XrtManagedStatus xrt_managed_publish(XrtBillingOwner *, XrtManagedHeader *);
 
+/* What an object holds is published whenever the object is. Storage with one
+ * holder normally becomes local again before a change, and the next
+ * publication then visits all of it. Code that holds the lock of a shared
+ * object leaves the containers in there published instead, and publishes each
+ * value before it stores one, so an unlock visits only new storage.
+ *
+ * ENTER runs when the value of a guarded field is taken out, and LEAVE when
+ * OBJECT has one there again. The code between them does not suspend. */
+XR_FUNC void xrt_managed_guard_enter(void);
+XR_FUNC XrtManagedStatus xrt_managed_guard_leave(XrtManagedHeader *object);
+XR_FUNC bool xrt_managed_guard_idle(void);
+/* Whether a change of the container leaves it published. A value that enters
+ * it is published first. */
+XR_FUNC bool xrt_managed_guarded(const XrtManagedHeader *);
+/* Whether the caller is the only holder of storage it may change. */
+XR_FUNC bool xrt_managed_sole_shared(XrtManagedHeader *);
+static inline bool xrt_managed_sole(XrtManagedHeader *owner) {
+    const int32_t count = xr_signed_rc_read(&owner->references);
+    return count == 1 || (count == -1 && xrt_managed_sole_shared(owner));
+}
+
 /* Execution-lifetime marking of the value graph under one or more roots.
  * Marking stops at objects whose identity matters (class objects, cells,
  * channels, atomics): they and everything they reach are published with

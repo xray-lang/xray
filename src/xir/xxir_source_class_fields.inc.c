@@ -144,10 +144,13 @@ static bool source_field_build_rows(SourceContext *ctx,SourceFieldBuild *build) 
         if(source_type_holds_pointer(ctx,build->types[f]))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a field that holds a pointer is not supported yet");
         const XrXirNominalDeclaration *record=&ctx->nominals.declarations[symbol->index];
+        const bool shared=record->kind==XR_XIR_NOMINAL_CLASS && (record->flags&XR_XIR_NOMINAL_SENDABLE);
+        if(field.is_unsafe && (!shared || !field.is_private || field.is_const ||
+            ctx->graph->specs[ctx->module].authority.kind!=XR_MODULE_IDENTITY_STDLIB))
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"unsafe marks a private field that changes, in a Sendable class of the standard library");
         build->fields[f]=(XrXirNominalField){{field.name,(uint32_t)source_text_size(ctx,field.name)},build->types[f],
             (field.is_private?XR_XIR_FIELD_PRIVATE:0)|(field.is_protected?XR_XIR_FIELD_PROTECTED:0)|
-            (field.is_const || (record->kind==XR_XIR_NOMINAL_CLASS &&
-             (record->flags&XR_XIR_NOMINAL_SENDABLE))?0:XR_XIR_FIELD_MUTABLE)};
+            (field.is_const || (shared && !field.is_unsafe)?0:XR_XIR_FIELD_MUTABLE)};
         for(uint32_t prior=0;prior<build->prefix;++prior)
             if(build->fields[f].name.length==build->fields[prior].name.length &&
                 source_span_same(ctx,node,field.name,build->fields[prior].name.bytes,

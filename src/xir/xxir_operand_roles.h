@@ -142,15 +142,6 @@ static inline uint32_t xr_xir_place_loan(const XrXirFunction *function, uint32_t
     return UINT32_MAX;
 }
 
-/* An object that declares no fields keeps one thing. Its place has the type of
- * that thing and is read or lent whole. The place of any other object has the
- * type of the object and only starts a path to a field. */
-static inline bool xr_xir_place_is_contents(const XrXirFunction *function, uint32_t value) {
-    if (xr_xir_place_kind(function, value) != XR_XIR_PLACE_OBJECT) return false;
-    const XrXirInstruction *op = &function->instructions[value - function->parameter_count];
-    return op->type != xr_xir_operand_type(function, op->args[0]);
-}
-
 /* A Cell value is itself the root of the places in its contents. */
 static inline bool xr_xir_is_cell_root(const XrXirTypes *types, const XrXirFunction *function, uint32_t value) {
     return xr_xir_place_kind(function, value) == XR_XIR_PLACE_NONE &&
@@ -187,10 +178,6 @@ static inline bool xr_xir_op_reads_local(const XrXirFunction *function, const Xr
 }
 static inline bool xr_xir_op_reads_slot(const XrXirFunction *function, const XrXirInstruction *op) {
     return op->op == XR_XIR_PLACE_READ && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_SLOT;
-}
-/* The object does not say what it was given, and another task can replace it. */
-static inline bool xr_xir_op_reads_object(const XrXirFunction *function, const XrXirInstruction *op) {
-    return op->op == XR_XIR_PLACE_READ && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_OBJECT;
 }
 /* A read of a module constant. The binding got its one value from the
  * initializer of its module, so nothing can write it or lend it for writing. */

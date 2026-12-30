@@ -186,6 +186,19 @@ static bool effect_module_first_operand(const XrXirFunction *body, const XrXirIn
     return true;
 }
 
+/* The class keeps every two uses of a guarded field apart, so a loan of one
+ * conflicts with no call. */
+static bool effect_module_field_guarded(const XrXirTypes *types, const XrXirFunction *body, const XrXirInstruction *op) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, xr_xir_place_type(types, body, op->args[0]));
+    const XrXirNominalTable *table = types->nominals;
+    if (!node || node->kind != XR_XIR_TYPE_NOMINAL || !table || node->nominal.declaration >= table->count) return false;
+    const XrXirNominalDeclaration *d = table->declarations ? &table->declarations[node->nominal.declaration] : NULL;
+    const XrXirNominalIdentity *identity = d || !table->identities ? NULL : &table->identities[node->nominal.declaration];
+    if (d) return op->immediate < d->field_count && xr_xir_field_guarded(d->flags, d->fields[op->immediate].flags);
+    return identity && op->immediate < identity->field_count &&
+        xr_xir_field_guarded(identity->flags, identity->fields[op->immediate].flags);
+}
+
 /* A path crosses at most the class object at its root, so the first class
  * field met walking back from a place or a view is the one with the storage. */
 XR_FUNC bool xir_class_field_root(const XrXirTypes *types, const XrXirFunction *body,
@@ -194,7 +207,8 @@ XR_FUNC bool xir_class_field_root(const XrXirTypes *types, const XrXirFunction *
         if (value < body->parameter_count || value - body->parameter_count >= body->instruction_count)
             return false;
         const XrXirInstruction *op = &body->instructions[value - body->parameter_count];
-        if (xir_class_field_access(types, body, op, field)) return op->op == XR_XIR_FIELD_PLACE;
+        if (xir_class_field_access(types, body, op, field))
+            return op->op == XR_XIR_FIELD_PLACE && !effect_module_field_guarded(types, body, op);
         switch (op->op) {
         case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_UNWRAP_PLACE: case XR_XIR_PLACE_BORROW:
         case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_RANGE_BORROW:

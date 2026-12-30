@@ -18,9 +18,7 @@ static bool source_internal_storage_module(SourceContext *ctx, uint32_t module,
     const XrInternalStorageType *storage) {
     const XrModuleSpec *spec = &ctx->graph->specs[module];
     return spec->authority.kind == XR_MODULE_IDENTITY_STDLIB && spec->authority.namespace_id &&
-        source_text_same(ctx, NULL, spec->authority.namespace_id, storage->module) && spec->logical_path &&
-        (storage->native_id != XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE ||
-            source_text_same(ctx, NULL, spec->logical_path, "sync/sync.xr"));
+        source_text_same(ctx, NULL, spec->authority.namespace_id, storage->module) && spec->logical_path;
 }
 static bool source_internal_storage_nominal(SourceContext *ctx, const XrNativeTypeDeclaration *native) {
     if (!source_nominal_reserve(ctx)) return false;

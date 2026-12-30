@@ -115,7 +115,8 @@ static bool source_sendable_nominal(SourceSendableSearch *search, XrXirType type
     uint32_t count = node->nominal.field_count ? node->nominal.field_count : d->parameter_count ? 0 : d->field_count;
     for (uint32_t f = 0; f < count && d->fields && f < d->field_count; ++f) {
         XrXirType field = node->nominal.field_count ? node->nominal.fields[f] : d->fields[f].type;
-        bool mutable_field = d->kind == XR_XIR_NOMINAL_CLASS && (d->fields[f].flags & XR_XIR_FIELD_MUTABLE);
+        bool mutable_field = d->kind == XR_XIR_NOMINAL_CLASS && (d->fields[f].flags & XR_XIR_FIELD_MUTABLE) &&
+            !xr_xir_field_guarded(d->flags, d->fields[f].flags);
         if (!mutable_field && source_obligation_holds(ctx, search->proof, field, XR_XIR_CONSTRAINT_SENDABLE)) continue;
         if (mutable_field) {
             source_obligation_text(sink, "class ");

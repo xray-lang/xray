@@ -1076,53 +1076,6 @@ static void buffer_pointer_copy_control(XrtManagedFrame *frame, XrtBoundClass bu
     OK(xrt_managed_slot_drop(frame, 3));
 }
 
-/* A normal owned class field must retain the exact protected slot from this
- * receiving image while the private factory alone can construct its backing. */
-static void protected_slot_field(void) {
-    const XrtValueImageType types[] = {
-        {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
-        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,
-            .element=1,.class_storage=XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE},
-        {.kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.field_count=1},
-        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=3}
-    };
-    const XrtValueImageSlot fields[] = {{.type=2,.name_length=5}};
-    const XrtValueImage storage = {.types=types,.type_count=4,.slots=fields,.slot_count=1,
-        .owned_offsets=class_owned,.owned_count=1,.names="_slot",.name_bytes=5};
-    XrtBillingOwner *billing = NULL;
-    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
-    XrtValueImagePlans *first = NULL, *second = NULL;
-    OK(xrt_value_image_bind(billing, &storage, (XrtManagedLease){0}, &first));
-    OK(xrt_value_image_bind(billing, &storage, (XrtManagedLease){0}, &second));
-    XrtBoundClass slot = {0}, wrapper = {0}, foreign = {0};
-    OK(xrt_value_image_class(first, 2, &slot));
-    OK(xrt_value_image_class(first, 4, &wrapper));
-    OK(xrt_value_image_class(second, 4, &foreign));
-    XrtManagedRoot *root = NULL;
-    XrtManagedFrame *frame = NULL;
-    OK(xrt_managed_root_new(billing, &root));
-    OK(xrt_managed_frame_enter(root, 2, &frame));
-    OK(SLOT_INTO(frame, 0, xrt_protected_i64_create(slot.ops, 21, &slot_out)));
-    XrtManagedHeader *owner = slot_owner(frame, 0);
-    /* A row for another class plan is proven away by the caller. */
-    (void)foreign.ops;
-    OK(class_into(frame, 1, wrapper.ops, &owner));
-    xrt_value_image_drop(&first);
-    xrt_value_image_drop(&second);
-    OK(xrt_managed_slot_drop(frame, 0));
-    OK(xrt_managed_publish(billing, slot_owner(frame, 1)));
-    CHECK(xr_signed_rc_read(&owner->references) == -1);
-    XrtProtectedI64Write write = {0};
-    OK(xrt_protected_i64_begin_write(owner, &write));
-    OK(xrt_managed_slot_drop(frame, 1));
-    *write.value *= 2;
-    CHECK(*write.value == 42);
-    xrt_protected_i64_end_write(&write);
-    OK(xrt_managed_frame_leave(root, frame));
-    OK(xrt_managed_root_destroy(&root));
-    xrt_billing_owner_drop(billing);
-}
-
 /* Freshly allocated memory is never zero here, so a byte that reads as zero was
  * cleared by the storage itself. */
 static bool poison_allocator_retain(void *context) {
@@ -1421,6 +1374,82 @@ static void buffer_storage_ownership(void) {
     xrt_billing_owner_drop(billing);
 }
 
+/* The value of a guarded field changes while tasks share its object. What owns
+ * references stays published during the edit, and so is all that goes in. */
+static void guarded_field_edits(void) {
+    enum { STRING_ROW = 1, MATRIX, PAYLOAD, CLASS };
+    const size_t owned = 0;
+    const XrtValueImageType shapes[] = {
+        {.kind=XRT_VALUE_ARRAY_STRING,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=STRING_ROW},
+        {.kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.field_count=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=PAYLOAD},
+    };
+    const XrtValueImageSlot fields[] = {{.type=MATRIX,.flags=XRT_VALUE_FIELD_MUTABLE | XRT_VALUE_FIELD_GUARDED,.name_length=4}};
+    const XrtValueImage guarded = {.types=shapes,.type_count=CLASS,.slots=fields,.slot_count=1,
+        .owned_offsets=&owned,.owned_count=1,.names="rows",.name_bytes=4};
+
+    enum { FIRST, SECOND, INPUT, INSTANCE, OLD, TEMPORARY, COUNT };
+    XrtBillingOwner *billing = NULL;
+    XrtValueImagePlans *plans = NULL;
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    XrtBackingTypes backings = {0};
+    XrtBoundClass type = {0};
+    XrtBoundInlineArray array = {0};
+    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
+    const XrtBillingStats empty = xrt_billing_owner_stats(billing);
+    OK(xrt_value_image_bind(billing, &guarded, (XrtManagedLease){0}, &plans));
+    OK(xrt_value_image_class(plans, CLASS, &type));
+    OK(xrt_value_image_inline_array(plans, MATRIX, &array));
+    OK(xrt_backing_types_init(billing, &backings));
+    OK(xrt_managed_root_new(billing, &root));
+    OK(xrt_managed_frame_enter(root, COUNT, &frame));
+    OK(SLOT_INTO(frame, FIRST, xrt_array_backing_string_create(&backings, NULL, 0, 1, &slot_out)));
+    OK(SLOT_INTO(frame, SECOND, xrt_array_backing_string_create(&backings, NULL, 0, 2, &slot_out)));
+    XrtManagedHeader *first = slot_owner(frame, FIRST);
+    XrtManagedHeader *second = slot_owner(frame, SECOND);
+    OK(SLOT_INTO(frame, INPUT, xrt_array_backing_inline_create(array.ops, &first, 1, 2, &slot_out)));
+    XrtManagedHeader *input = slot_owner(frame, INPUT);
+    OK(SLOT_INTO(frame, INSTANCE, xrt_class_create(type.ops, &input, &slot_out)));
+    OK(xrt_managed_slot_drop(frame, INPUT));
+    const ClassField access = {slot_owner(frame, INSTANCE), type.plan, 0};
+    OK(xrt_managed_publish(billing, access.instance));
+    CHECK(xr_signed_rc_read(&input->references) == -1 && xr_signed_rc_read(&first->references) == -2);
+    CHECK(xrt_managed_guard_idle() && !xrt_managed_guarded(input));
+
+    /* The only holder edits in place, and the row is published as it goes in. */
+    XrtPlace edited = field_take_out(&access, frame, TEMPORARY);
+    CHECK(!xrt_managed_guard_idle() && xrt_managed_guarded(input));
+    CHECK(xr_signed_rc_read(&second->references) == 1);
+    OK(xrt_array_backing_inline_aggregate_append(edited, array.ops, array.element, &second));
+    CHECK(xr_signed_rc_read(&second->references) == -2);
+    field_put_back(&access, edited);
+    XrtArrayBacking *current = (XrtArrayBacking *)field_owner(&access);
+    CHECK(xrt_managed_guard_idle() && &current->managed == input && current->length == 2);
+    CHECK(xr_signed_rc_read(&input->references) == -1);
+
+    /* Another holder keeps what it has, and the copy is published on return. */
+    CHECK(xrt_managed_retain(input));
+    slot_keep(frame, OLD, input);
+    edited = field_take_out(&access, frame, TEMPORARY);
+    CHECK(!xrt_managed_guarded(input));
+    OK(xrt_array_backing_inline_aggregate_append(edited, array.ops, array.element, &second));
+    field_put_back(&access, edited);
+    current = (XrtArrayBacking *)field_owner(&access);
+    CHECK(&current->managed != input && current->length == 3 && ((XrtArrayBacking *)input)->length == 2);
+    CHECK(xr_signed_rc_read(&current->managed.references) == -1 && xr_signed_rc_read(&input->references) == -1);
+    CHECK(xrt_managed_guard_idle());
+
+    OK(xrt_managed_frame_leave(root, frame));
+    OK(xrt_managed_root_destroy(&root));
+    xrt_backing_types_drop(&backings);
+    xrt_value_image_drop(&plans);
+    CHECK(xrt_billing_owner_stats(billing).bytes == empty.bytes &&
+        xrt_billing_owner_stats(billing).blocks == empty.blocks);
+    xrt_billing_owner_drop(billing);
+}
+
 int main(int argc, char **argv) {
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (argc == 2 && rejection_probe(argv[1])) {
@@ -1431,10 +1460,10 @@ int main(int argc, char **argv) {
 #endif
     (void)argv;
     CHECK(argc == 1);
-    protected_slot_field();
     buffer_storage_ownership();
     class_string_matrix_edits(false);
     class_string_matrix_edits(true);
+    guarded_field_edits();
     inline_class_append();
     string_field_transactions();
     error_field_transactions();

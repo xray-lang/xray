@@ -17,7 +17,7 @@ print(gate.write((v) => v + 1))
 // Cross-coroutine mutation through a namespace-imported Mutex.
 const latch = CountdownLatch(1)
 go fn() {
-    counter.replace((v) => v + 42)
+    _ = counter.lock((v) => { v += 42; return v })
     latch.done()
 }()
 latch.wait()

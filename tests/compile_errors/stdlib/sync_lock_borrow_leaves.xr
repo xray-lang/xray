@@ -1,0 +1,6 @@
+// What a body borrows from a lock stays there.
+import sync
+const m = sync.Mutex<Array<i64>>([1])
+const rw = sync.RwLock<Array<i64>>([1])
+print(m.lock((v) => v))
+print(rw.read((v) => v))

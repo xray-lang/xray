@@ -609,8 +609,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     uint32_t string_role = xr_lir_string_role(input,i);
     if (string_role >= XR_LIR_STRING_OP_END) return false;
     if (i->op == XR_LIR_PART || i->op == XR_LIR_RECORD_NEW || i->op == XR_LIR_RECORD_FIELD ||
-        i->op == XR_LIR_CLASS_NEW || i->op == XR_LIR_PROTECTED_SLOT_NEW || i->op == XR_LIR_PROTECTED_SLOT_READ ||
-        i->op == XR_LIR_PROTECTED_I64_CALL || i->op == XR_LIR_CLASS_FIELD || i->op == XR_LIR_CLASS_TAKE ||
+        i->op == XR_LIR_CLASS_NEW || i->op == XR_LIR_CLASS_FIELD || i->op == XR_LIR_CLASS_TAKE ||
         i->op == XR_LIR_CLASS_WRITE || i->op == XR_LIR_VALUE_RETAIN || i->op == XR_LIR_VALUE_DROP ||
         i->op == XR_LIR_OWNER_EMPTY ||
         i->op == XR_LIR_PARAMETER_ADOPT || i->op == XR_LIR_CLASS_ADOPT || i->op == XR_LIR_CLASS_IS ||
@@ -2434,7 +2433,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         .register_callables=c->register_callables,
         .register_callable_count=c->register_callables ? c->register_count : 0,
         .captures=c->captures, .capture_count=target.capture_count,
-        .capture_aggregate_count=c->capture_aggregate_count, .state_capture=target.state_capture, .scoped_class_ref=target.scoped_class_ref,
+        .capture_aggregate_count=c->capture_aggregate_count, .state_capture=target.state_capture,
         .environments=c->environments, .environment_count=(uint32_t)c->environment_count,
         .environment_size=c->environment_size,
         .unit_result=c->view.result==XR_LIR_UNIT, .bool_result=c->view.result==XR_LIR_I1, .main_only=c->view.main_only,

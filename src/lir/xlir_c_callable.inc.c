@@ -89,17 +89,13 @@ static bool c_i64_ref_point(LirC *c, const XrLirInstructionView *v) {
 }
 static bool c_callable_point(LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_FUNCTION_REF || v->op == XR_LIR_CALL_INDIRECT ||
-        v->op == XR_LIR_INVOKE_INDIRECT || v->op == XR_LIR_PROTECTED_I64_CALL || v->op == XR_LIR_FUNCTION_WEAKEN ||
+        v->op == XR_LIR_INVOKE_INDIRECT || v->op == XR_LIR_FUNCTION_WEAKEN ||
         (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_I64_CELL) ||
         ((v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) &&
          c_value_type(c, v->operands[0]) == XR_LIR_I64_CELL) || c_i64_ref_point(c,v);
 }
 static const char *c_callable_parameter_type(LirC *c, XrLirCallableParameter parameter) {
-    if (parameter.mode != XR_PARAM_REF) return c_type(c, parameter.type);
-    if (xr_lir_value_ref_payload(c->request->module, parameter.type)) return c_type(c, parameter.type);
-    if (parameter.type == XR_LIR_I64_REF) return "XrlI64Ref";
-    if (parameter.type == XR_LIR_ARRAY || parameter.type == XR_LIR_MAP_STRING_I64) return "XrtPlace";
-    return NULL;
+    return c_type(c, parameter.type);
 }
 static bool c_callable_signature_admit(LirC *c, XrLirCallableType signature) {
     if (signature.throws && !c_type(c, signature.error_type)) {
@@ -168,14 +164,12 @@ static bool c_callable_admit(LirC *c, const XrLirInstructionView *v) {
         }
         c->callable_used[v->callee - 1] = 1;
         c_visit(c, v->callee);
-    } else if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT ||
-        v->op == XR_LIR_PROTECTED_I64_CALL) {
+    } else if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
         XrLirCallableType signature;
         if (!c_callable_type(c,c_value_type(c,v->operands[0]),&signature)) {
             c_error(c,XR_LIR_C_INVALID_LIR,"indirect call has no verified value signature"); return false;
         }
         if (!c_callable_signature_admit(c,signature)) return false;
-        if (v->op == XR_LIR_PROTECTED_I64_CALL) c->runtime = true;
     }
     return c_request_poll(c);
 }
@@ -529,8 +523,7 @@ static void c_callable_entries(LirC *c) {
             if (result != LIR_C_STEP_WORD) {
                 c_callable_result_step_thunk(c, function, target, closure, signature, result == LIR_C_STEP_PLACED);
             } else {
-                LirCCallableGuard guard = xr_lir_scoped_class_ref_target(c->request->module, f) ?
-                    (LirCCallableGuard){0} : c_callable_step_guard(c, f);
+                LirCCallableGuard guard = c_callable_step_guard(c, f);
                 if (guard.test) c_callable_step_thunk(c,function,target,closure,signature,guard,true);
                 c_callable_step_thunk(c,function,target,closure,signature,guard,false);
             }
@@ -704,16 +697,6 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         } else if (v->operand_count) c_format(c, "(uintptr_t)&xrl_env_%" PRIu32, v->result);
         else c_text(c, "0");
         c_text(c,", NULL};\n");
-    } else if (v->op == XR_LIR_PROTECTED_I64_CALL) {
-        c->leave_edge = c_failure_status(c);
-        c_format(c, "    v%" PRIu32 " = xrt_native_protected_i64_call(", v->result);
-        c_value(c, v->operands[1]);
-        c_text(c, ", ((const XrlFnEntry *)");
-        c_value(c, v->operands[0]);
-        c_format(c, ".entry)->s%" PRIu32 ", ", c_value_type(c, v->operands[0]));
-        c_value(c, v->operands[0]);
-        c_format(c, ".environment, UINT32_C(%" PRIu32 "))%s;\n", source, v->type == XR_LIR_I1 ? " != 0" : "");
-        c_status_leave(c, "    ");
     } else if (v->op == XR_LIR_CALL_INDIRECT) {
         if (v->result && c_values_owned_type(c, v->type)) c_values_ensure(c, source);
         const bool moved = c_consumed_arguments_begin(c, v);

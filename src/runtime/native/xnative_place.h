@@ -32,7 +32,4 @@ static inline XrtManagedHeader *xrt_place_update_owner(const XrtPlaceUpdate *upd
 /* Swap in a committed owner and retire the old one. */
 XR_FUNC void xrt_place_update_publish(XrtPlaceUpdate *, XrtManagedHeader *owned);
 XR_FUNC void xrt_place_update_end(XrtPlaceUpdate *);
-
-/* Reject an expired or foreign class binding before touching its slot guard. */
-XR_FUNC XrtManagedStatus xrt_scoped_frame_slot_access(void *, XrtPlaceAction);
 #endif // XNATIVE_PLACE_H

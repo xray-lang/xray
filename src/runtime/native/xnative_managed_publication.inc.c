@@ -153,12 +153,16 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_publication_commit(XrtManagedPublication
     return status;
 }
 
+/* Whether publishing an object with PLAN reaches only the object itself. */
+static bool publication_flat(const XrtRuntimeTypePlan *plan) {
+    return plan->synchronized || (!plan->spec.drop_payload && !plan->spec.child_count && !plan->spec.tail_child_count);
+}
 XR_FUNCDEF XrtManagedStatus xrt_managed_publish(XrtBillingOwner *billing, XrtManagedHeader *owner) {
     if (!owner) return XRT_MANAGED_OK;
     int32_t count = xr_signed_rc_read(&owner->references);
     if (count <= 0) return count < 0 ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;
     const XrtRuntimeTypePlan *plan = owner->ops->plan;
-    if (plan->synchronized || (!plan->spec.drop_payload && !plan->spec.child_count && !plan->spec.tail_child_count)) {
+    if (publication_flat(plan)) {
         atomic_store_explicit(&owner->references, -count, memory_order_release);
         return XRT_MANAGED_OK;
     }
@@ -169,4 +173,45 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_publish(XrtBillingOwner *billing, XrtMan
         return status;
     }
     return xrt_managed_publication_commit(&publication);
+}
+
+/* How many guarded fields the code on this thread has taken the value out of.
+ * It returns all of them before it suspends. */
+static XR_THREAD_LOCAL uint32_t guard_depth;
+XR_FUNCDEF bool xrt_managed_guard_idle(void) {
+    return !guard_depth;
+}
+XR_FUNCDEF bool xrt_managed_guarded(const XrtManagedHeader *owner) {
+    return guard_depth && xr_signed_rc_read(&owner->references) == -1 && !publication_flat(owner->ops->plan);
+}
+XR_FUNCDEF bool xrt_managed_sole_shared(XrtManagedHeader *owner) {
+    if (!xrt_managed_guarded(owner)) return xr_signed_rc_unique(&owner->references);
+    /* Pairs with the release of the last other holder. */
+    return atomic_load_explicit(&owner->references, memory_order_acquire) == -1;
+}
+XR_FUNCDEF void xrt_managed_guard_enter(void) {
+    ++guard_depth;
+}
+/* Whether another task may use everything that OBJECT reaches. */
+XR_UNUSED static bool publication_complete(XrtManagedHeader *object) {
+    XrtManagedPublication walk = {.billing=object->ops->billing};
+    bool complete = xrt_managed_reach_slot(&walk, &object) == XRT_MANAGED_OK;
+    for (size_t index = 0; complete && index < walk.count; ++index)
+        complete = xr_signed_rc_read(&publication_nodes(&walk)[index]->references) < 0;
+    complete = complete || walk.status != XRT_MANAGED_OK;
+    xrt_managed_publication_discard(&walk);
+    return complete;
+}
+XR_FUNCDEF XrtManagedStatus xrt_managed_guard_leave(XrtManagedHeader *object) {
+    XRT_PROVEN(guard_depth, "a guarded field gets a value back on the thread that took one out");
+    --guard_depth;
+    /* An object that no other task has seen publishes its fields with itself. */
+    if (xr_signed_rc_read(&object->references) > 0) return XRT_MANAGED_OK;
+    XrtManagedPublication publication = {.billing=object->ops->billing};
+    publication.status = publication_expand(&publication, object);
+    for (size_t index = 0; publication.status == XRT_MANAGED_OK && index < publication.count; ++index)
+        publication.status = publication_expand(&publication, publication_nodes(&publication)[index]);
+    const XrtManagedStatus status = xrt_managed_publication_commit(&publication);
+    XRT_PROVEN(status != XRT_MANAGED_OK || publication_complete(object), "whoever locks the object next may use all of it");
+    return status;
 }

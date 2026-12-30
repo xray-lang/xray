@@ -61,25 +61,11 @@ static bool lower_declare_function(Lower *c, uint32_t index, LowerForm form, XrL
         const bool shared = p < identity->capture_count || (form == LOWER_BODY && lower_ref_captured(c, index, p));
         if (shared && lower_owned_cell(c, index, p))
             parameters[p] = lower_owned_cell_type(c, f->parameters[p]);
-        if (parameters[p] == XR_LIR_I64_CELL && !shared) {
-            if (c->closure_types && c->closure_types[index] && (p || count != 1 || identity->capture_count)) {
-                xr_free(name);
-                xr_free(parameters);
-                return lower_unsupported(c, "function reference with a scalar ref parameter");
-            }
-            parameters[p] = XR_LIR_I64_REF;
+        if ((parameters[p] != XR_LIR_I64_CELL || !shared) && !lower_lent_formal(c, f->parameters[p], &parameters[p])) {
+            xr_free(name);
+            xr_free(parameters);
+            return false;
         }
-        if (parameters[p] == XR_LIR_ARRAY_CELL) {
-            XrLirType element = lower_array_element(c, xr_xir_cell_element(c->source->types, f->parameters[p]));
-            if (!xr_lir_internal_array_carrier(c->module, XR_LIR_ARRAY_REF, element)) {
-                xr_free(name);
-                xr_free(parameters);
-                return lower_unsupported(c, "ref Array parameter for this element type");
-            }
-            parameters[p] = XR_LIR_ARRAY_REF;
-        }
-        if (parameters[p] == XR_LIR_MAP_STRING_I64_CELL) parameters[p] = XR_LIR_MAP_STRING_I64_REF;
-        if (parameters[p] == XR_LIR_STRING_CELL) { parameters[p] = XR_LIR_STRING_REF; c->string_appends = true; }
         XrLirCallableType callable;
         contract_count += parameters[p] >= XR_LIR_TYPE_COUNT &&
             xr_lir_callable_type_view(c->module, parameters[p], &callable) == XR_LIR_OK;
@@ -151,10 +137,6 @@ static bool lower_declare_function(Lower *c, uint32_t index, LowerForm form, XrL
                 if (signature.parameters[p].mode == XR_PARAM_MOVE &&
                     !lower_formal_adopted(c, index, false, closure.capture_count + p))
                     good = lower_unsupported(c, "function value that owns an argument across a wait");
-        if (good && f->parameter_count && xr_lir_class_ref_payload(c->module, parameters[f->parameter_count - 1])) {
-            if (!has_control) good = lower_unsupported(c, "unresolved class ref callback suspension effect");
-            else closure.scoped_class_ref = spec.may_suspend;
-        }
         if (good) good = lower_build(c, xr_lir_set_closure_target(c->module, *output, closure));
     }
     xr_free(name);

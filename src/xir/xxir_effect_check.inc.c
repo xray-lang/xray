@@ -824,10 +824,8 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     uint32_t value = row.first + function->parameter_count + i;
     /* A binding is no value. Reads and writes work on its contents node. */
     bool binding = xr_xir_place_is_binding(xr_xir_place_op_kind(op->op));
-    /* All that this function knows of a module constant, or of what an object
-     * without fields keeps, is its type. */
-    bool constant = xr_xir_op_reads_constant(build->module->declarations, function, op) ||
-        xr_xir_op_reads_object(function, op);
+    /* All that this function knows of a module constant is its type. */
+    bool constant = xr_xir_op_reads_constant(build->module->declarations, function, op);
     build->roots->node[value].type = binding ? XR_XIR_UNIT : op->type;
     build->roots->node[value].binding = binding;
     build->roots->node[value].cell = binding || xr_xir_type_is_cell(build->module->types, op->type);
@@ -996,7 +994,7 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     case XR_XIR_PLACE_BORROW: case XR_XIR_VALUE_TAKE:
         return effect_check_copy(build, f, value, op->args[0]);
     case XR_XIR_PLACE_TAKE: case XR_XIR_PLACE_READ: {
-        if (xr_xir_op_reads_constant(build->module->declarations, function, op) || xr_xir_op_reads_object(function, op)) break;
+        if (xr_xir_op_reads_constant(build->module->declarations, function, op)) break;
         uint32_t cell = effect_check_value(build, f, op->args[0]);
         if (cell == UINT32_MAX || !effect_check_alias(build, row.root, cell) ||
             !effect_check_alias(build, value, effect_check_contents(build, f, op->args[0]))) return false;

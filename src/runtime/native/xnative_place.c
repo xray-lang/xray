@@ -25,11 +25,6 @@ typedef struct PlaceLocation {
      * destination, held between publication and retirement. */
     XrtManagedHeader *held;
 } PlaceLocation;
-XR_FUNCDEF XrtManagedStatus xrt_scoped_frame_slot_access(void *context, XrtPlaceAction action) {
-    const XrtScopedFrameSlot *slot = context;
-    return slot && slot->root && slot->current && slot->current() == slot->root && action != XRT_PLACE_MOVE_FROM ?
-        XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
-}
 /* Generated code and the VM name a place from a verified plan: one frame
  * slot or one external field with its guard, never both. */
 static void place_location(XrtPlace place, PlaceLocation *output) {
@@ -48,19 +43,8 @@ static void place_location(XrtPlace place, PlaceLocation *output) {
     XRT_PROVEN(xrt_managed_domain_valid(location.slot), "a place selects at most one domain");
     *output = location;
 }
-/* A parked task's busy flag is single-executor storage. A foreign executor
- * is rejected before any attempt to acquire that flag. */
-static XrtManagedStatus place_admit(const PlaceLocation *location) {
-    if (location->external && location->external->preflight == xrt_scoped_frame_slot_access &&
-        xrt_scoped_frame_slot_access(location->external->context, XRT_PLACE_BORROW) != XRT_MANAGED_OK)
-        return XRT_MANAGED_ARGUMENT;
-    return XRT_MANAGED_OK;
-}
 static XrtManagedStatus place_check(PlaceLocation location, XrtPlaceAction action) {
-    /* A scoped frame slot is the executing task's own storage: its preflight
-     * checks the executor and refuses moves, so a callback may replace it. */
     XRT_PROVEN(!location.external || !xrt_managed_domain_unguarded(location.slot) ||
-        location.external->preflight == xrt_scoped_frame_slot_access ||
         (action != XRT_PLACE_MOVE_FROM && action != XRT_PLACE_REPLACE), "an unguarded external field is frozen: only reads reach it");
     if (location.external) {
         XrtManagedStatus status = location.external->preflight(location.external->context, action);
@@ -88,8 +72,7 @@ XR_FUNCDEF XrtManagedStatus xrt_place_update_begin(XrtPlace binding, XrtPlaceUpd
     XRT_PROVEN(output && !output->domain.owner, "an update begins into an empty record");
     PlaceLocation location;
     place_location(binding, &location);
-    XrtManagedStatus status = place_admit(&location);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(location.slot);
+    XrtManagedStatus status = xrt_managed_domain_enter(location.slot);
     if (status != XRT_MANAGED_OK) return status;
     status = place_check(location, XRT_PLACE_REPLACE);
     XRT_PROVEN(status != XRT_MANAGED_OK || (*location.slot.owner && xrt_managed_domain_held(location.slot)),
@@ -117,8 +100,7 @@ XRAY_API XrtManagedStatus xrt_place_borrow(XrtPlace place, const XrtManagedHeade
     XRT_PROVEN(output, "a place lends into an output");
     PlaceLocation location;
     place_location(place, &location);
-    XrtManagedStatus status = place_admit(&location);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(location.slot);
+    XrtManagedStatus status = xrt_managed_domain_enter(location.slot);
     if (status != XRT_MANAGED_OK) return status;
     status = place_check(location, XRT_PLACE_BORROW);
     if (status == XRT_MANAGED_OK) *output = *location.slot.owner;
@@ -129,8 +111,7 @@ XRAY_API XrtManagedStatus xrt_place_copy_borrowed(XrtPlace destination, const Xr
     XRT_PROVEN(borrowed, "a borrowed formal names a live owner");
     PlaceLocation to;
     place_location(destination, &to);
-    XrtManagedStatus status = place_admit(&to);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(to.slot);
+    XrtManagedStatus status = xrt_managed_domain_enter(to.slot);
     if (status != XRT_MANAGED_OK) return status;
     status = place_check(to, XRT_PLACE_REPLACE);
     if (status == XRT_MANAGED_OK) {
@@ -151,9 +132,7 @@ static XrtManagedStatus place_replace(XrtPlace destination, XrtPlace source, boo
     PlaceLocation to = {0}, from = {0};
     place_location(destination, &to);
     place_location(source, &from);
-    XrtManagedStatus status = place_admit(&to);
-    if (status == XRT_MANAGED_OK) status = place_admit(&from);
-    if (status == XRT_MANAGED_OK) status = place_lock_pair(to, from);
+    XrtManagedStatus status = place_lock_pair(to, from);
     if (status != XRT_MANAGED_OK) return status;
     status = place_check(from, copy ? XRT_PLACE_COPY_FROM : XRT_PLACE_MOVE_FROM);
     if (status == XRT_MANAGED_OK) status = place_check(to, XRT_PLACE_REPLACE);
@@ -228,8 +207,6 @@ static XrtManagedStatus edge_transfer(const XrtPlaceEdge *edges, size_t count, P
     bool one_domain = true;
     for (size_t i = 0; i < nodes; ++i) {
         place_location(edge_place(edges, i), &locations[i]);
-        XrtManagedStatus admitted = place_admit(&locations[i]);
-        if (admitted != XRT_MANAGED_OK) { edge_unlock(locations, i); return admitted; }
         /* Generated loop edges often move every owner within one guarded
          * frame. Aliases in that prefix already have the same domain. */
         XrtManagedSlotLocation slot = locations[i].slot;

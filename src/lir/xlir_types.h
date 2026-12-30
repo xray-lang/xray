@@ -80,6 +80,9 @@ enum {
     XR_LIR_RECORD_PRIVATE = 1u,
     XR_LIR_RECORD_PROTECTED = 2u,
     XR_LIR_RECORD_MUTABLE = 4u,
+    /* A private mutable field of a shared class. Whoever takes the value out
+     * holds the lock of the object until the field has a value again. */
+    XR_LIR_RECORD_GUARDED = 8u,
     XR_LIR_RECORD_MODULE_LITERAL = 2u
 };
 /* A declaration's explicit alignment keeps the Checked encoding: one plus its
@@ -116,6 +119,7 @@ typedef enum XrLirTypeRole {
     XR_LIR_TYPE_ROLE_CONTEXT,        /* Owns a snapshot of task-local bindings. */
     XR_LIR_TYPE_ROLE_TASK_LOCAL_KEY, /* Selects one task-local binding. */
     XR_LIR_TYPE_ROLE_TEST_FAILURE,   /* The error of a failed test. */
+    XR_LIR_TYPE_ROLE_SHARED,         /* A declared Sendable class: tasks may share an instance. */
     XR_LIR_TYPE_ROLE_COUNT
 } XrLirTypeRole;
 
@@ -206,20 +210,18 @@ static inline bool xr_lir_tuple_field_type(const XrLirModule *module, XrLirType 
 /* A class owns one Header and uses a fixed nominal Field payload plan. The
  * payload type describes the allocation's fields, not the class value ABI. */
 XR_FUNC bool xr_lir_class_payload(const XrLirModule *, XrLirType, XrLirType *);
-/* The storage of a class value or of an inline value, and the capability of a
- * call over the storage of its caller. Integers, Strings, Arrays, Maps and Sets
+/* The storage of an inline value, and the capability of a call over the
+ * storage of its caller. Integers, Strings, Arrays, Maps and Sets
  * have carriers of their own. */
 XR_FUNC bool xr_lir_inline_payload(const XrLirModule *, XrLirType);
 XR_FUNC XrLirStatus xr_lir_value_ref_type(XrLirModule *, XrLirType payload, XrLirType *);
 XR_FUNC XrLirType xr_lir_value_ref_payload(const XrLirModule *, XrLirType);
-/* The payload only if it is a class value, which is one counted reference. */
-XR_FUNC XrLirType xr_lir_class_ref_payload(const XrLirModule *, XrLirType);
-/* The payload only if it lies in the storage itself. */
+/* The payload only if it lies in the storage itself. Of an object that is the
+ * counted reference to it. */
 XR_FUNC XrLirType xr_lir_inline_ref_payload(const XrLirModule *, XrLirType);
 /* The row of fields behind an object, or behind a reference to a record. */
 XR_FUNC XrLirType xr_lir_field_host(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_class_storage(const XrLirModule *, XrLirType);
-XR_FUNC bool xr_lir_class_protected_slot_field(const XrLirModule *, XrLirType receiver, uint64_t field);
 /* Zero means a root class. This fact grants no implicit upcast or dispatch. */
 XR_FUNC XrLirType xr_lir_class_parent(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_boxed_type(const XrLirModule *, XrLirType);
@@ -269,12 +271,14 @@ static inline bool xr_lir_task_callable_argument(const XrLirModule *module, XrLi
     XrLirTypeView shape;
     return xr_lir_type_view(module, type, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_CALLABLE;
 }
-/* A class without a base class or native storage whose fields are scalars,
- * Strings, Arrays, Maps, other such classes and nullable values of these, none
- * of them assignable. Nothing can change an instance, so tasks share one by
- * retaining it. The source rules already allow only Sendable arguments, and a
- * Sendable class has no subclass that could add a field. */
+/* A declared Sendable class that is no network handle wrapper. Tasks share an
+ * instance by retaining it: no field changes after construction, except for a
+ * guarded one, and the source rules proved each field Sendable. Such a class
+ * has no subclass that could add a field. */
 XR_FUNC bool xr_lir_shared_class(const XrLirModule *, XrLirType);
+/* Whether field INDEX of the class TYPE is guarded and owns heap storage, so
+ * taking its value out and putting one back brackets a change of the storage. */
+XR_FUNC bool xr_lir_guarded_field(const XrLirModule *, XrLirType type, uint64_t index);
 /* A class a task may take as an argument: a shared class, or a network
  * handle wrapper whose storage family the runtime checks against the
  * actual backing. */

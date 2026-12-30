@@ -245,10 +245,10 @@ static XrLirStatus type_pool_build(XrLirModule **module) {
     return status;
 }
 
-typedef enum ImportRows { IMPORT_FN, IMPORT_FN_AND_CELL, IMPORT_RECORD, IMPORT_RECURSIVE, IMPORT_COUNT } ImportRows;
+typedef enum ImportRows { IMPORT_FN, IMPORT_FN_AND_REF, IMPORT_RECORD, IMPORT_RECURSIVE, IMPORT_COUNT } ImportRows;
 static void callable_import_failures(ImportRows rows) {
-    static const char *const titles[IMPORT_COUNT] = {"Fn", "Fn/Cell", "Record/Nullable", "Recursive struct and enum"};
-    const bool cells = rows == IMPORT_FN_AND_CELL, records = rows == IMPORT_RECORD;
+    static const char *const titles[IMPORT_COUNT] = {"Fn", "Fn/reference", "Record/Nullable", "Recursive struct and enum"};
+    const bool lent = rows == IMPORT_FN_AND_REF, records = rows == IMPORT_RECORD;
     fail_at = SIZE_MAX;
     XrLirModule *source = NULL;
     REQUIRE(xr_lir_module_create(NULL, &source) == XR_LIR_OK);
@@ -271,8 +271,10 @@ static void callable_import_failures(ImportRows rows) {
             REQUIRE(xr_lir_nullable_type(source, type, &type) == XR_LIR_OK);
             continue;
         }
-        if (cells) REQUIRE(xr_lir_cell_type(source, (XrLirCellType){type, 0}, &type) == XR_LIR_OK);
-        XrLirCallableParameter parameter = {.type=type, .mode=cells ? XR_PARAM_REF : XR_PARAM_READ};
+        XrLirCallableParameter parameter = {.type=type, .mode=lent ? XR_PARAM_REF : XR_PARAM_READ};
+        /* A function value is inline storage, a plain integer has a reference of its own. */
+        if (lent && !i) parameter.type = XR_LIR_I64_REF;
+        else if (lent) REQUIRE(xr_lir_value_ref_type(source, type, &parameter.type) == XR_LIR_OK);
         XrLirCallableType signature = {.parameters=&parameter, .parameter_count=1, .result=type};
         REQUIRE(xr_lir_callable_type(source, &signature, &type) == XR_LIR_OK);
     }

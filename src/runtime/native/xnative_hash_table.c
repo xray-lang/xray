@@ -624,8 +624,15 @@ static XrtManagedStatus hash_try_edit(XrtManagedHeader *owner, void *context) {
         } else edit->applied = !layout->value_size && !update->value;
     }
     if (edit->applied) return XRT_MANAGED_OK;
-    if (edit->capacity > table->capacity || !xr_signed_rc_unique(&owner->references)) return XRT_MANAGED_OK;
+    if (edit->capacity > table->capacity || !xrt_managed_sole(owner)) return XRT_MANAGED_OK;
     XrtManagedStatus status = XRT_MANAGED_OK;
+    if (update->operation == XRT_MAP_UPDATE_SET && xrt_managed_guarded(owner)) {
+        if (!row && layout->key == XRT_VALUE_STRING)
+            status = xrt_managed_publish(owner->ops->billing, &hash_key_text(update->key)->managed);
+        if (status == XRT_MANAGED_OK && layout->value)
+            status = xrt_value_publish(layout->value, update->value, owner->ops->billing);
+        if (status != XRT_MANAGED_OK) return status;
+    }
     if (update->operation == XRT_MAP_UPDATE_CLEAR) hash_clear(table, layout);
     else if (update->operation == XRT_MAP_UPDATE_REMOVE) {
         hash_remove(table, layout, &edit->probe);

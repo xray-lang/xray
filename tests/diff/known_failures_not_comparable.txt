@@ -91,7 +91,6 @@ tests/diff/cases/semantics/ffi/rawptr_static_null.xr  # error: E0383: cannot sto
 tests/diff/cases/semantics/functions/bare_lambda_expression_positions.xr  # error: E0352: a value of this type has no default: give the first value
 tests/diff/cases/semantics/functions/higher_order_closures.xr  # error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)
 tests/diff/cases/semantics/functions/lambda_forms.xr  # error: generic anonymous function syntax is not yet supported by the compiler
-tests/diff/cases/semantics/functions/lambda_inference_sources.xr  # nested or reference callable parameter transport is not supported by LIR lowering yet
 tests/diff/cases/semantics/generic_container_type_args.xr  # error: a value of this type cannot be shown as text
 tests/diff/cases/semantics/generic_iterable_constraint.xr  # error: E0351: there is no interface with this name here: `Iterable`
 tests/diff/cases/semantics/int/enum_ordinal_conversion.xr  # error: E0352: only a number can be converted to a number type

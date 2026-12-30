@@ -173,139 +173,6 @@ static int64_t map_value(const XrtMapBacking *map) {
     for (size_t i=0;i<map->capacity;++i) if (map->rows[i].key) return map->rows[i].value;
     CHECK(false); return 0;
 }
-typedef struct CellReadRace {
-    XrtManagedHeader *cell;
-    _Atomic(unsigned) entered;
-    _Atomic(bool) finish;
-} CellReadRace;
-static void *protected_reader(void *context) {
-    CellReadRace *race = context;
-    XrtProtectedI64Read reader = {0};
-    OK(xrt_protected_i64_begin_read(race->cell, &reader));
-    atomic_fetch_add_explicit(&race->entered, 1, memory_order_release);
-    while (!atomic_load_explicit(&race->finish, memory_order_acquire)) xr_thread_yield();
-    CHECK(*reader.value == 19);
-    xrt_protected_i64_end_read(&reader);
-    CHECK(!reader.owner && !reader.value);
-    return NULL;
-}
-static void protected_owner_snapshots(Fixture *f, XrtManagedOps *ops) {
-    const int64_t sample = 42;
-    OK(SLOT_INTO(f->frame, 3, xrt_array_backing_i64_create(&f->types, &sample, 1, 1, &slot_out)));
-    XrtManagedHeader *array = borrow(f, 3), *empty = NULL;
-    REJECT_PROVEN("a protected slot constructor has an empty destination",
-        xrt_protected_i64_create(ops, 19, &array));
-    STATUS(SLOT_INTO(f->frame, 4, xrt_protected_owner_create(ops, XRT_VALUE_STRING, array, &slot_out)), XRT_MANAGED_ARGUMENT);
-    STATUS(SLOT_INTO(f->frame, 4, xrt_protected_owner_create(f->types.string, XRT_VALUE_ARRAY_I64, array, &slot_out)), XRT_MANAGED_ARGUMENT);
-    atomic_store(&f->audit.remaining, 0);
-    STATUS(SLOT_INTO(f->frame, 3, xrt_protected_owner_create(ops, XRT_VALUE_ARRAY_I64, array, &slot_out)), XRT_MANAGED_OOM);
-    atomic_store(&f->audit.remaining, SIZE_MAX);
-    CHECK(borrow(f, 3) == array && xr_signed_rc_read(&array->references) == 1);
-    OK(SLOT_INTO(f->frame, 3, xrt_protected_owner_create(ops, XRT_VALUE_ARRAY_I64, array, &slot_out)));
-    XrtManagedHeader *slot = borrow(f, 3);
-    CHECK(xr_signed_rc_read(&array->references) == -1);
-    OK(xrt_managed_publish(f->billing, slot));
-    REJECT_PROVEN("a protected snapshot has an empty destination",
-        xrt_protected_owner_snapshot(slot, XRT_VALUE_ARRAY_I64, &array));
-    XrtProtectedI64Write denied = {0};
-    STATUS(xrt_protected_i64_begin_write(slot, &denied), XRT_MANAGED_ARGUMENT);
-    STATUS(xrt_protected_owner_snapshot(slot, XRT_VALUE_STRING, &empty), XRT_MANAGED_ARGUMENT);
-    STATUS(xrt_protected_owner_snapshot(borrow(f, 0), XRT_VALUE_ARRAY_I64, &empty), XRT_MANAGED_ARGUMENT);
-    CHECK(!empty && !denied.owner && !denied.value);
-    OK(xrt_protected_owner_snapshot(slot, XRT_VALUE_ARRAY_I64, &empty));
-    CHECK(empty == array && xr_signed_rc_read(&array->references) == -2);
-    OK(xrt_managed_slot_drop(f->frame, 3));
-    CHECK(((XrtArrayBacking *)empty)->length == 1 && xr_signed_rc_read(&empty->references) == -1);
-    xrt_managed_drop(empty);
-
-    /* An executor may retire its immortal literal while its protected slot
-     * escapes. The private child must thaw into an independently counted value. */
-    OK(SLOT_INTO(f->frame, 3, xrt_string_backing_create(&f->types, "text", 4, 0, &slot_out)));
-    XrtManagedHeader *text = borrow(f, 3), *literal[1] = {NULL};
-    XrtManagedImmortal marking = {.marked={.billing=f->billing}, .shared={.billing=f->billing}};
-    OK(xrt_managed_immortal_add(&marking, text));
-    OK(xrt_managed_immortal_commit(&marking, literal));
-    CHECK(literal[0] == text && xr_signed_rc_immortal(&text->references));
-    OK(SLOT_INTO(f->frame, 3, xrt_protected_owner_create(ops, XRT_VALUE_STRING, text, &slot_out)));
-    slot = borrow(f, 3);
-    OK(xrt_managed_thaw_shared(&slot));
-    empty = NULL;
-    OK(xrt_protected_owner_snapshot(slot, XRT_VALUE_STRING, &empty));
-    CHECK(empty != text && xr_signed_rc_read(&empty->references) == -2);
-    xrt_managed_immortal_release(literal, 1);
-    OK(xrt_managed_slot_drop(f->frame, 3));
-    CHECK(((XrtStringBacking *)empty)->length == 4 && memcmp(((XrtStringBacking *)empty)->bytes, "text", 4) == 0);
-    xrt_managed_drop(empty);
-}
-static void overlapping_cell_reads(void) {
-    Fixture f;
-    fixture_init(&f, SIZE_MAX, true);
-    XrtValuePlan *integer = integer_plan(&f), *cell = cell_plan(&f, integer);
-    XrtManagedOps *ops = NULL;
-    size_t zero = 0;
-    XrtValuePlan *row = plan_new(&f, (XrtValuePlanSpec){.kind=XRT_VALUE_RECORD,.size=1,.alignment=1});
-    XrtValuePlanSpec hidden = {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),
-        .owned_offsets=&zero,.owned_count=1,.element=row,.class_storage=XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE};
-    XrtValuePlan *slot = plan_new(&f, hidden), *other_slot = plan_new(&f, hidden);
-    OK(xrt_class_backing_bind(f.billing, slot, &ops));
-    CHECK(xrt_class_ops_match(ops, slot) && !xrt_class_ops_match(ops, other_slot));
-    OK(SLOT_INTO(f.frame, 0, xrt_protected_i64_create(ops, 19, &slot_out)));
-    protected_owner_snapshots(&f, ops);
-    xrt_managed_ops_drop(ops);
-    XrtManagedHeader *number = borrow(&f, 0);
-    CHECK(xrt_class_backing_matches(number, slot) && !xrt_class_backing_matches(number, other_slot));
-    CHECK(xrt_class_backing_storage(number, XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE));
-    xrt_value_plan_drop(other_slot);
-    xrt_value_plan_drop(slot);
-    xrt_value_plan_drop(row);
-    XrtCaptureType *ordinary = type_new(&f, cell);
-    OK(SLOT_INTO(f.frame, 1, xrt_i64_cell_create(ordinary, 20, &slot_out)));
-    XrtProtectedI64Write wrong = {0};
-    XrtManagedHeader *other = borrow(&f, 1);
-    STATUS(SLOT_INTO(f.frame, 2, xrt_protected_i64_create(f.types.string, 20, &slot_out)), XRT_MANAGED_ARGUMENT);
-    STATUS(xrt_protected_i64_begin_write(other, &wrong), XRT_MANAGED_ARGUMENT);
-    CHECK(!wrong.owner && !wrong.value);
-    atomic_store(&number->references, INT32_MAX);
-    STATUS(xrt_protected_i64_begin_write(number, &wrong), XRT_MANAGED_REFCOUNT);
-    CHECK(!wrong.owner && !wrong.value);
-    atomic_store(&number->references, 1);
-    OK(xrt_managed_publish(f.billing, number));
-    CellReadRace race = {.cell=number};
-    xr_thread_t readers[2];
-    CHECK(xr_thread_create(&readers[0], protected_reader, &race));
-    CHECK(xr_thread_create(&readers[1], protected_reader, &race));
-    while (atomic_load_explicit(&race.entered, memory_order_acquire) != 2) xr_thread_yield();
-    XrtProtectedI64Read third = {0};
-    OK(xrt_protected_i64_begin_read(number, &third));
-    CHECK(*third.value == 19);
-    REJECT_PROVEN("a protected read starts with an empty claim",
-        xrt_protected_i64_begin_read(number, &third));
-    xrt_protected_i64_end_read(&third);
-    XrtProtectedI64Write writer = {0};
-    STATUS(xrt_protected_i64_begin_write(number, &writer), XRT_MANAGED_ARGUMENT);
-    CHECK(!writer.owner && !writer.value);
-    atomic_store_explicit(&race.finish, true, memory_order_release);
-    CHECK(!xr_thread_join(readers[0], NULL) && !xr_thread_join(readers[1], NULL));
-    OK(xrt_protected_i64_begin_write(number, &writer));
-    CHECK(writer.owner == number);
-    XrtProtectedI64Read denied = {0};
-    STATUS(xrt_protected_i64_begin_read(number, &denied), XRT_MANAGED_ARGUMENT);
-    REJECT_PROVEN("a protected write starts with an empty claim",
-        xrt_protected_i64_begin_write(number, &writer));
-    CHECK(!denied.owner && !denied.value);
-    *writer.value += 4;
-    xrt_protected_i64_end_write(&writer);
-    CHECK(!writer.owner && !writer.value);
-    OK(xrt_protected_i64_begin_read(number, &denied));
-    OK(xrt_managed_slot_drop(f.frame, 0));
-    CHECK(*denied.value == 23);
-    xrt_protected_i64_end_read(&denied);
-    xrt_capture_type_drop(&ordinary);
-    xrt_value_plan_drop(cell);
-    xrt_value_plan_drop(integer);
-    fixture_done(&f);
-}
-
 static void identity_cells(void) {
     Fixture f; fixture_init(&f,SIZE_MAX,true);
     XrtValuePlan *integer=integer_plan(&f),*map=map_plan(&f),*i64=cell_plan(&f,integer),*maps=cell_plan(&f,map);
@@ -818,15 +685,8 @@ static void captured_error_owners(void) {
 }
 
 int main(int argc, char **argv) {
-#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
-    if (argc == 2 && rejection_probe(argv[1])) {
-        overlapping_cell_reads();
-        return 1;
-    }
-#endif
     (void)argv;
     CHECK(argc == 1);
-    overlapping_cell_reads();
     identity_cells(); cross_root_cell_guard(); creator_retirement(); owned_environment_context(); failures_and_pending(); actual_payload_quota(); empty_and_deep_environments();
     tagged_json_captures();
     captured_error_owners();

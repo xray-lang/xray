@@ -28,7 +28,7 @@ typedef struct LirCCalls {
 /* Operations that run a function value, a callback or a generator body on
  * the stack of the function that holds them. */
 static bool c_calls_value(XrLirOp op) {
-    return op == XR_LIR_CALL_INDIRECT || op == XR_LIR_INVOKE_INDIRECT || op == XR_LIR_PROTECTED_I64_CALL ||
+    return op == XR_LIR_CALL_INDIRECT || op == XR_LIR_INVOKE_INDIRECT ||
         xr_lir_parallel_batch(op) || op == XR_LIR_ITERATOR_ADVANCE || op == XR_LIR_ITERATOR_CLOSE;
 }
 

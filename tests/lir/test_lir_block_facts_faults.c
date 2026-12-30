@@ -122,15 +122,12 @@ static void slice_publication(void) {
     printf("Slice receiver: %zu allocation failures, publication without copying\n", sites);
 }
 
-/* Both borrowed entries reach the same helper, with the Buffer entry first.
- * Neither an upper bound nor a successful Class check proves Buffer safety. */
+/* A Buffer lends its window to a helper that may wait only for some
+ * callbacks. The declared upper bound alone does not refuse the call. */
 static void borrow_paths(void) {
     XrLirModule *m=NULL;
     REQUIRE(xr_lir_module_create(NULL,&m)==XR_LIR_OK);
-    XrLirType window,callback,object,ref,callable,number=XR_LIR_I64;
-    const XrLirRecordIdentity name={.module="test",.module_length=4,.name="Box",.name_length=3};
-    REQUIRE(xr_lir_internal_named_class_type(m,&name,NULL,0,0,&object)==XR_LIR_OK);
-    REQUIRE(xr_lir_value_ref_type(m,object,&ref)==XR_LIR_OK);
+    XrLirType window,callback,callable,number=XR_LIR_I64;
     REQUIRE(xr_lir_mutable_window_type(m,XR_LIR_U8,&window)==XR_LIR_OK);
     XrLirCallableParameter parameter={.type=window};
     REQUIRE(xr_lir_callable_type(m,&(XrLirCallableType){.parameters=&parameter,.parameter_count=1,
@@ -138,7 +135,7 @@ static void borrow_paths(void) {
     parameter.type=number;
     REQUIRE(xr_lir_callable_type(m,&(XrLirCallableType){.parameters=&parameter,.parameter_count=1,
         .result=XR_LIR_UNIT},&callable)==XR_LIR_OK);
-    XrLirFunction package,helper,roots[2];
+    XrLirFunction package,helper,root;
     REQUIRE(xr_lir_declare_function(m,&(XrLirFunctionSpec){.name="package",.name_length=7,.parameters=&number,
         .parameter_count=1,.result=number,.kind=XR_LIR_FUNCTION_EXTERNAL,
         .extern_kind=XR_LIR_EXTERN_PACKAGE_C_I64},&package)==XR_LIR_OK);
@@ -156,69 +153,50 @@ static void borrow_paths(void) {
     REQUIRE(xr_lir_emit_value(m,body,&(XrLirInstruction){.op=XR_LIR_CALL,.type=number,
         .callee=package,.operands=&argument,.operand_count=1},&result)==XR_LIR_OK);
     REQUIRE(xr_lir_set_terminator(m,body,&ret)==XR_LIR_OK);
-    for (uint32_t i=0;i<2;++i) {
-        XrLirType parameters[]={callable,i?ref:window};
-        REQUIRE(xr_lir_declare_function(m,&(XrLirFunctionSpec){.name=i?"object":"window",.name_length=6,
-            .parameters=parameters,.parameter_count=2,.result=XR_LIR_UNIT},&roots[i])==XR_LIR_OK);
-        REQUIRE(xr_lir_define_function(m,roots[i])==XR_LIR_OK);
-        REQUIRE(xr_lir_add_block(m,roots[i],NULL,0,&body)==XR_LIR_OK);
-        REQUIRE(xr_lir_set_entry(m,roots[i],body)==XR_LIR_OK);
-        XrLirValue args[2];
-        REQUIRE(xr_lir_emit_value(m,body,&(XrLirInstruction){.op=XR_LIR_FUNCTION_REF,.type=callable,
-            .callee=helper},&args[0])==XR_LIR_OK);
-        REQUIRE(xr_lir_emit_value(m,body,&(XrLirInstruction){.op=XR_LIR_CONST,.type=number},&args[1])==XR_LIR_OK);
-        REQUIRE(xr_lir_emit_effect(m,body,&(XrLirInstruction){.op=i?XR_LIR_CALL:XR_LIR_CALL_INDIRECT,.type=XR_LIR_UNIT,
-            .callee=i?helper:(XrLirFunction){0},.operands=args+i,.operand_count=2-i})==XR_LIR_OK);
-        REQUIRE(xr_lir_set_terminator(m,body,&ret)==XR_LIR_OK);
-    }
-    XrLirSliceFunctionFact facts[5]={{0}};
-    for (uint32_t i=1;i<=4;++i) facts[i]=(XrLirSliceFunctionFact){.function=i,.parameter_count=m->functions[i-1].parameter_count,
+    XrLirType parameters[]={callable,window};
+    XrLirValue args[2];
+    REQUIRE(xr_lir_declare_function(m,&(XrLirFunctionSpec){.name="window",.name_length=6,
+        .parameters=parameters,.parameter_count=2,.result=XR_LIR_UNIT},&root)==XR_LIR_OK);
+    REQUIRE(xr_lir_define_function(m,root)==XR_LIR_OK);
+    REQUIRE(xr_lir_add_block(m,root,NULL,0,&body)==XR_LIR_OK);
+    REQUIRE(xr_lir_set_entry(m,root,body)==XR_LIR_OK);
+    REQUIRE(xr_lir_emit_value(m,body,&(XrLirInstruction){.op=XR_LIR_FUNCTION_REF,.type=callable,
+        .callee=helper},&args[0])==XR_LIR_OK);
+    REQUIRE(xr_lir_emit_value(m,body,&(XrLirInstruction){.op=XR_LIR_CONST,.type=number},&args[1])==XR_LIR_OK);
+    REQUIRE(xr_lir_emit_effect(m,body,&(XrLirInstruction){.op=XR_LIR_CALL_INDIRECT,.type=XR_LIR_UNIT,
+        .operands=args,.operand_count=2})==XR_LIR_OK);
+    REQUIRE(xr_lir_set_terminator(m,body,&ret)==XR_LIR_OK);
+    XrLirSliceFunctionFact facts[4]={{0}};
+    for (uint32_t i=1;i<=3;++i) facts[i]=(XrLirSliceFunctionFact){.function=i,.parameter_count=m->functions[i-1].parameter_count,
         .available=true,.result_parameter=UINT32_MAX};
-    REQUIRE(xr_lir_internal_slice_effects_set(m,(XrLirSliceFactsView){.functions=facts,.function_count=4})==XR_LIR_OK);
+    REQUIRE(xr_lir_internal_slice_effects_set(m,(XrLirSliceFactsView){.functions=facts,.function_count=3})==XR_LIR_OK);
     XrLirDiagnostic d;
     size_t live=fact_live,bytes=fact_bytes;
-    fact_attempts=0;
     REQUIRE(xr_lir_verify(m,&d)==XR_LIR_OK);
-    size_t sites=fact_attempts;
     m->functions[package.id-1].package_blocks=true;
     REQUIRE(xr_lir_verify(m,&d)==XR_LIR_OK);
-    REQUIRE(xr_lir_set_closure_target(m,roots[0],(XrLirClosureTarget){.callable=callback,.capture_count=1})==XR_LIR_OK);
+    REQUIRE(xr_lir_set_closure_target(m,root,(XrLirClosureTarget){.callable=callback,.capture_count=1})==XR_LIR_OK);
     REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==helper.id && d.block==1 && d.instruction==1 &&
         !strcmp(d.message,"Buffer callback may suspend"));
     m->functions[package.id-1].package_blocks=false;
-    XrLirInstructionView *window_call=&m->functions[roots[0].id-1].blocks[0].instructions[2].view;
-    XrLirInstructionView *object_call=&m->functions[roots[1].id-1].blocks[0].instructions[2].view;
-    XrLirInstructionView direct=*object_call,known=*window_call;
-    uint32_t unknown[]={m->functions[roots[0].id-1].parameters[0],known.operands[1]};
+    XrLirInstructionView *window_call=&m->functions[root.id-1].blocks[0].instructions[2].view;
+    const XrLirInstructionView known=*window_call;
+    uint32_t unknown[]={m->functions[root.id-1].parameters[0],known.operands[1]};
     window_call->operands=unknown;
-    /* Identical SSA numbering lets both bodies use the same known target.
-     * Even a known indirect call is forbidden under the later Class root. */
-    *object_call=known;
-    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==roots[1].id && d.instruction==3 &&
-        !strcmp(d.message,"Class ref reaches a potentially suspending operation"));
-    *object_call=(XrLirInstructionView){.op=XR_LIR_SLEEP,.type=XR_LIR_UNIT};
-    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==roots[1].id && d.instruction==3 &&
-        !strcmp(d.message,"Class ref reaches a potentially suspending operation"));
-    /* A declaration error in an earlier body must not hide the broken loan. */
-    m->functions[roots[0].id-1].may_error=true;
-    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==roots[1].id && d.instruction==3 &&
-        !strcmp(d.message,"Class ref reaches a potentially suspending operation"));
-    m->functions[roots[0].id-1].may_error=false;
-    *object_call=direct;
-    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==roots[0].id && d.instruction==3 &&
+    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==root.id && d.instruction==3 &&
         !strcmp(d.message,"Buffer callback may suspend"));
     *window_call=known;
     /* An unconditional declaration still constrains the caller even when
      * the loan walk found no physical wait in the helper. */
     m->functions[helper.id-1].suspend_conditional=false;
-    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==roots[0].id && d.instruction==3 &&
+    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==root.id && d.instruction==3 &&
         !strcmp(d.message,"synchronous function calls a suspending target"));
     REQUIRE(xr_lir_verify(m,NULL)==XR_LIR_VERIFY_ERROR);
     m->functions[helper.id-1].suspend_conditional=true;
     fact_attempts=0;
     suspension_reads=0;
     REQUIRE(xr_lir_verify(m,&d)==XR_LIR_OK);
-    /* All three bodies are reachable. Each instruction needs at most one
+    /* Both bodies are reachable. Each instruction needs at most one
      * physical wait check across declaration and loan verification. */
     size_t instructions=0;
     for (uint32_t f=0;f<m->function_count;++f)
@@ -226,9 +204,8 @@ static void borrow_paths(void) {
             instructions+=m->functions[f].blocks[b].instruction_count;
     printf("Physical wait checks: %zu in %zu instructions\n",suspension_reads,instructions);
     REQUIRE(suspension_reads && suspension_reads<=instructions);
-    printf("Activation borrow workspace: %zu verification allocations with one root kind, %zu with both\n",
-        sites,fact_attempts);
-    REQUIRE(fact_attempts==sites);
+    const size_t sites=fact_attempts;
+    printf("Activation borrow workspace: %zu verification allocations\n",sites);
     for (size_t point=0;point<sites;++point) {
         fact_attempts=0;fact_fail_at=point;
         REQUIRE(xr_lir_verify(m,&d)==XR_LIR_OUT_OF_MEMORY);

@@ -47,8 +47,7 @@ typedef enum XrNativeDeclarationId { XR_NATIVE_DECLARATION_ARRAY = 1, XR_NATIVE_
     XR_NATIVE_DECLARATION_BUFFER_STORAGE = 28,
     XR_NATIVE_DECLARATION_BUFFER_MUT_PTR = 29,
     XR_NATIVE_DECLARATION_BUFFER_PTR = 30,
-    XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE = 31,
-    XR_NATIVE_DECLARATION_TRY_SEND_RESULT = 32 } XrNativeDeclarationId;
+    XR_NATIVE_DECLARATION_TRY_SEND_RESULT = 31 } XrNativeDeclarationId;
 /* The answer to a channel operation has one type parameter, the message type.
  * Each of its variants carries one message or nothing. */
 typedef struct XrNativeChannelResult {
@@ -64,8 +63,6 @@ static inline XrNativeChannelResult xr_native_channel_result(uint32_t id) {
     default: return (XrNativeChannelResult){0};
     }
 }
-#define XR_NATIVE_PROTECTED_SLOT_MODULE "stdlib-module-v1:module=4:sync:path=12:sync/sync.xr"
-#define XR_NATIVE_PROTECTED_SLOT_NAME "__ProtectedSlotStorage"
 /* A type as a declaration writes it. */
 typedef enum XrNativeShapeKind {
     XR_NATIVE_SHAPE_NONE,

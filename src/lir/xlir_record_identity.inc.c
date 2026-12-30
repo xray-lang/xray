@@ -35,7 +35,7 @@ static bool lir_record_argument_valid(const XrLirModule *m, XrLirRecordArgument 
 /* The types whose physical payload the runtime defines. */
 static bool lir_native_type(uint32_t native_id) {
     switch (native_id) {
-    case XR_NATIVE_DECLARATION_FILE_STORAGE: case XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE:
+    case XR_NATIVE_DECLARATION_FILE_STORAGE:
     case XR_NATIVE_DECLARATION_NET_CONN_STORAGE: case XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE:
     case XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE:
     case XR_NATIVE_DECLARATION_BUFFER_STORAGE: case XR_NATIVE_DECLARATION_BUFFER_MUT_PTR:
@@ -59,8 +59,7 @@ static bool lir_record_identity_valid(const XrLirModule *m, const XrLirRecordIde
 }
 
 static bool lir_record_payload_identity_valid(const XrLirRecordIdentity *identity, uint32_t count, bool class_only) {
-    if (identity->native_id == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE ||
-        identity->native_id == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE) return !count && !class_only;
+    if (identity->native_id == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE) return !count && !class_only;
     return !class_only || (!identity->native_id && !identity->flags);
 }
 

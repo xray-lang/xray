@@ -840,6 +840,7 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
     bool is_const = false;
     bool is_flexible = false;
     bool is_weak = false;
+    bool is_unsafe = false;
     bool is_override = false;
     XrParamMode receiver_mode = XR_PARAM_READ;
     XrNameSpan receiver_mode_span = {0};
@@ -911,9 +912,11 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
         return reject_removed_member_modifier(parser, is_method_out, removed);
 
     XrFunctionModifiers modifiers = {0};
+    Token unsafe_token = parser->current;
     if (xr_parser_check(parser, TK_UNSAFE) && !xr_parser_check_modified_fn(parser)) {
-        xr_parser_error_at_current(parser, "write an unsafe method as 'unsafe fn name(...)'");
-        return NULL;
+        is_unsafe = true;
+        xr_parser_advance(parser);
+        if (!xr_parser_healthy(parser)) return NULL;
     }
     if ((class_member || !xr_parser_check_name(parser, "nosuspend")) && xr_parser_check_modified_fn(parser)) {
         if (!xr_parser_take_modified_fn(parser, &modifiers)) return NULL;
@@ -1013,6 +1016,10 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
         xr_parser_error_at_current(parser, modifiers.unsafe.span.line ?
             "unsafe fn requires a method parameter list" : modifiers.nosuspend.span.line ?
             "nosuspend fn requires a method parameter list" : "main fn and pinned fn require a method parameter list");
+        return NULL;
+    }
+    if (method_start && is_unsafe) {
+        xr_parser_error_at(parser, &unsafe_token, "write an unsafe method as 'unsafe fn name(...)'");
         return NULL;
     }
     if (method_start) {
@@ -1121,6 +1128,7 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
             field->as.field_decl.is_protected = is_protected;
             field->as.field_decl.is_const = is_const;
             field->as.field_decl.is_weak = is_weak;
+            field->as.field_decl.is_unsafe = is_unsafe;
             field->column = name_column;
             // End span: to end of initializer if present, else just the name.
             if (initializer && initializer->end_line > 0) {

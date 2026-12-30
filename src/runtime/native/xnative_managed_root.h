@@ -90,9 +90,6 @@ XR_FUNC XrtManagedStatus xrt_managed_construct(XrtManagedOps *, size_t bytes,
 /* Borrow the actual Root of a live frame for a nested ordinary temporary
  * frame. This neither extends its lifetime nor authorizes a guest operation. */
 XR_FUNC XrtManagedRoot *xrt_managed_frame_root(XrtManagedFrame *);
-/* Compare addresses on the current activation chain before touching a proposed
- * caller frame. Another task may be parking its distinct frame concurrently. */
-XR_FUNC bool xrt_managed_root_has_active_frame(const XrtManagedRoot *, const XrtManagedFrame *);
 XR_FUNC bool xrt_managed_frame_uses_billing(const XrtManagedFrame *, const XrtBillingOwner *);
 
 /* A Cell domain pins its real owner before entering its atomic Header guard.

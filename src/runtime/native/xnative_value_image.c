@@ -77,7 +77,7 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
         return false;
     for (uint32_t i = 0; i < image->slot_count; ++i) {
         const XrtValueImageSlot *slot = &image->slots[i];
-        if (!slot->type || slot->type > image->type_count || (slot->flags & ~(uint32_t)XRT_VALUE_FIELD_MUTABLE) ||
+        if (!slot->type || slot->type > image->type_count || !xrt_value_field_flags_valid(slot->flags) ||
             !image_name(image, slot->name_offset, slot->name_length)) return false;
     }
     for (uint32_t i = 0; i < image->parameter_count; ++i) {

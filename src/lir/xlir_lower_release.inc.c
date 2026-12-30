@@ -116,8 +116,7 @@ static XrLirType lower_storage_type(const LowerFunction *f, const XrXirInstructi
     if (lower_managed_storage(f, op)) return lower_array_element(c, contents) ? XR_LIR_ARRAY_CELL : type;
     if (!lower_binding_storage(f, op)) return XR_LIR_TYPE_INVALID;
     if (xr_xir_type_is_fixed_array(c->source->types, contents)) return type;
-    return xr_lir_class_ref_payload(c->module, type) ? type :
-        lower_owned_cell(c, c->function, value) ? lower_owned_cell_type(c, op->type) : XR_LIR_I64_CELL;
+    return lower_owned_cell(c, c->function, value) ? lower_owned_cell_type(c, op->type) : XR_LIR_I64_CELL;
 }
 
 /* A release can stand where some way in made no storage for its binding. The

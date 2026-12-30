@@ -50,7 +50,6 @@ typedef struct XrLirClosureTarget {
     uint32_t capture_count;
     bool state_capture;
     /* Its final ref borrows an actual local slot through same-task suspension. */
-    bool scoped_class_ref;
 } XrLirClosureTarget;
 
 /* A function value is an owner like any other managed value. A formal is the

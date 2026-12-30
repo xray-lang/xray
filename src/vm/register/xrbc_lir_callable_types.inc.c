@@ -23,17 +23,13 @@ static bool rbc_lir_inline_signature_home_type(const XrLirModule *input, XrLirTy
 
 static bool rbc_lir_callable_value(const XrLirModule *input, const XrRbcProgram *program,
     const XrLirValueLayouts *layouts, XrLirType type, XrLirType element, XrRbcCallableValue *output) {
-    if (type == XR_LIR_I64_REF) {
-        *output = (XrRbcCallableValue){XR_RBC_CALLABLE_I64_REF, XR_POD_I64};
-        return true;
-    }
-    XrLirType payload = xr_lir_class_ref_payload(input, type);
+    XrLirType payload = xr_lir_lent_payload(input, type);
     if (payload) {
         const XrtValuePlan *plan = NULL;
         uint32_t id;
-        if (xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){payload,0,0}, &plan, &id) != XR_LIR_VALUE_LAYOUT_OK)
+        if (xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){payload,element,0}, &plan, &id) != XR_LIR_VALUE_LAYOUT_OK)
             return false;
-        *output = (XrRbcCallableValue){XR_RBC_CALLABLE_CLASS_REF, id};
+        *output = (XrRbcCallableValue){XR_RBC_CALLABLE_LENT, id};
         return true;
     }
     XrPodScalar scalar = lir_pod_scalar(type);

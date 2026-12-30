@@ -2,7 +2,7 @@ import { Mutex } from sync
 
 fn run() {
     const guarded = Mutex<i64>(1)
-    guarded.value = 5
+    _ = guarded.exchange(5)
     print(guarded.lock((value) => value))
 }
 

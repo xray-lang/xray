@@ -130,12 +130,8 @@ static bool lower_owned_cell_mark(Lower *c, uint32_t function, uint32_t value, b
     const XrXirFunction *body = &c->source->functions[function];
     uint32_t cell = lower_captured_cell(body, value);
     const XrXirInstruction *made = lower_place_definition(body, cell);
-    /* A function that is lent an object of a class calls no function value yet. */
-    const bool object = lower_ref_captured(c, function, cell) &&
-        xr_lir_class_ref_payload(c->module, lower_type(c, xr_xir_operand_type(body, cell)));
-    if (object || (made && made->op != XR_XIR_LOCAL_NEW))
-        return lower_unsupported(c, object ? "captured `ref` parameter of a class" :
-            "owned captured binding requires its actual local Cell constructor");
+    if (made && made->op != XR_XIR_LOCAL_NEW)
+        return lower_unsupported(c, "owned captured binding requires its actual local Cell constructor");
     for (;; value = lower_place_definition(body, value)->args[0]) {
         if (!lower_closure_mark(c, function, value, LOWER_CELL_OWNED, changed)) return false;
         if (value == cell) return true;

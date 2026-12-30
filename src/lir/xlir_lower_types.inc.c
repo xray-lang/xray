@@ -24,15 +24,6 @@ static bool lower_unfinished_field(const XrXirFunction *f, uint32_t value) {
     const XrXirInstruction *made = lower_place_definition(f, value);
     return made && made->op == XR_XIR_LOCAL_UNINIT;
 }
-/* A reference that the object lends to the call that follows. */
-static bool lower_borrows_contents(const XrXirFunction *f, uint32_t value) {
-    const XrXirInstruction *borrow = lower_place_definition(f, value);
-    return borrow && borrow->op == XR_XIR_PLACE_BORROW && xr_xir_place_is_contents(f, borrow->args[0]);
-}
-/* A class whose one content the runtime keeps under a lock. */
-static bool lower_private_storage(const Lower *c, XrXirType type) {
-    return xir_native_nominal_identity(c->source->types, type, XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE);
-}
 /* What the binding or the Cell VALUE holds, or NEVER for any other value. A
  * field of an unfinished record has states and no storage of its own. */
 static XrXirType lower_binding_contents(const Lower *c, const XrXirFunction *f, uint32_t value) {

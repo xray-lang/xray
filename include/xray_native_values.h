@@ -43,11 +43,6 @@ XRAY_API XrtManagedStatus xrt_native_buffer_mutable_window(const XrtInlineValueH
  * scalar and POD-only code does not call this function or allocate a root.
  * The execution owns all frames before entering fallible generated code. */
 XRAY_API XrtManagedRoot *xrt_native_managed_root(uint32_t source_id);
-/* The caller lends one live local class slot until its synchronous or parked
- * child activation finishes. Its registered frame owns the slot throughout.
- * This descriptor can be copied within that activation, never to another task. */
-XRAY_API XrtManagedStatus xrt_native_local_class_ref(const XrtValueImage *, uint32_t type, XrtPlace, XrtScopedFrameSlot *empty);
-XRAY_API XrtManagedStatus xrt_native_local_class_ref_place(const XrtScopedFrameSlot *, XrtExternalOwner *turn, XrtPlace *output);
 /* Borrow the root of the active, explicit execution. Failure preserves the
  * null receiver and returns the original preparation status to its caller. */
 XRAY_API XrtManagedStatus xrt_native_managed_root_checked(XrtManagedRoot **empty);
@@ -59,13 +54,6 @@ XRT_API_NORET void xrt_fatal_managed(XrtExec *exec, XrtManagedStatus, uint32_t s
 /* Generated callers supply an exact type id from their own receiving image.
  * The constructor row is complete and borrowed until the call returns. A
  * field read is a synchronous borrow under the caller's live class owner. */
-XRAY_API XrtManagedHeader *xrt_native_protected_owner_create(const XrtValueImage *,
-    uint32_t type, XrtValueKind, XrtManagedHeader *initial, uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_protected_owner_read(XrtManagedHeader *,
-    XrtValueKind, uint32_t source_id);
-XRAY_API int64_t xrt_native_protected_i64_read(XrtManagedHeader *, uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_protected_i64_create(const XrtValueImage *,
-    uint32_t type, int64_t initial, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_class_create(const XrtValueImage *, uint32_t type, const void *row,
     uint32_t source_id);
 /* Tests one live class handle against the nominal identity named by `type` and
@@ -76,6 +64,10 @@ XRAY_API bool xrt_native_class_is(const XrtManagedHeader *, const XrtValueImage 
 /* The field row of a live instance whose class has a subclass that keeps the
  * row further from the header. */
 XRAY_API unsigned char *xrt_native_class_fields(const XrtManagedHeader *);
+/* The value of a guarded field leaves INSTANCE, which the caller has locked,
+ * and one is there again. The code in between does not suspend. */
+XRAY_API void xrt_native_guard_enter(void);
+XRAY_API void xrt_native_guard_leave(XrtManagedHeader *instance, uint32_t source_id);
 /* Runs a batch from the length of the Array at output on and adds one row per
  * finished item. The library has reserved count rows. The items form blocks as
  * in xrt_native_parallel_range. */

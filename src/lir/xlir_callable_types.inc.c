@@ -14,7 +14,7 @@ static bool lir_callable_array_shape(const XrLirModule *m, XrLirType type, XrLir
     if (!xr_lir_internal_array_type(type)) return !element;
     return element < XR_LIR_TYPE_COUNT + ordinal &&
         xr_lir_internal_array_element(m, element) &&
-        (type == XR_LIR_ARRAY || !xr_lir_inline_array_ordinal(m, element));
+        (type != XR_LIR_ARRAY_CELL || !xr_lir_inline_array_ordinal(m, element));
 }
 XR_FUNC bool xr_lir_assertion_entry_signature(const XrLirType *parameters, uint32_t count,
     XrLirType result) {
@@ -30,21 +30,6 @@ XR_FUNC bool xr_lir_callable_invocation_source(const XrLirCallableType *signatur
         if (signature->parameters[p].mode != XR_PARAM_READ || signature->parameters[p].escaping ||
             signature->parameters[p].array_element) return false;
     return xr_lir_assertion_entry_signature(parameters, 2, signature->result);
-}
-
-XR_FUNC bool xr_lir_scoped_class_ref_target(const XrLirModule *m, const XrLirFunctionData *f) {
-    XrLirCallableType signature;
-    if (!f->closure.scoped_class_ref || !f->closure.callable || f->closure.state_capture || f->generator ||
-        f->initializer_module || f->error || f->result != XR_LIR_UNIT ||
-        f->parameter_count != f->closure.capture_count + 1 ||
-        xr_lir_callable_type_view(m, f->closure.callable, &signature) != XR_LIR_OK || signature.throws ||
-        (signature.flags & (XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND)) || signature.parameter_count != 1 ||
-        signature.parameters[0].mode != XR_PARAM_REF) return false;
-    XrLirType payload = xr_lir_class_ref_payload(m, signature.parameters[0].type);
-    if (!payload || xr_lir_class_storage(m, payload)) return false;
-    for (uint32_t p = 0; p < f->closure.capture_count; ++p)
-        if (f->parameter_types[p] != XR_LIR_I64) return false;
-    return true;
 }
 
 /* A signature carries an object as one counted reference. The runtime governs
@@ -74,11 +59,10 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
     for (uint32_t p = 0; p < type->parameter_count; ++p) {
         XrLirCallableParameter parameter = type->parameters[p];
         if (!xr_lir_internal_type_valid(m, parameter.type, false) ||
-            (xr_lir_value_ref_payload(m, parameter.type) && !xr_lir_class_ref_payload(m, parameter.type)) ||
             parameter.type >= XR_LIR_TYPE_COUNT + ordinal ||
             !lir_callable_class_shape(m, parameter.type) ||
             !xr_param_mode_is_valid(parameter.mode) ||
-            ((c_abi || parameter.mode == XR_PARAM_REF) && (xr_lir_inline_array_ordinal(m, parameter.array_element) ||
+            (c_abi && (xr_lir_inline_array_ordinal(m, parameter.array_element) ||
                 xr_lir_nullable_array_element(m, parameter.type))) ||
             (parameter.mode == XR_PARAM_MOVE && (c_abi || !xr_lir_block_owner_type(m, parameter.type))) ||
             !lir_callable_array_shape(m, parameter.type, parameter.array_element, ordinal)) return false;
@@ -89,18 +73,11 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
                 parameter.mode != XR_PARAM_READ || parameter.escaping)) return false;
         if (parameter.escaping && (parameter.type < XR_LIR_TYPE_COUNT ||
             m->types[parameter.type - XR_LIR_TYPE_COUNT].shape.kind != XR_LIR_TYPE_CALLABLE)) return false;
-        bool class_ref = xr_lir_class_ref_payload(m, parameter.type) != XR_LIR_TYPE_INVALID;
-        if (class_ref && (c_abi || type->throws || type->result != XR_LIR_UNIT || type->parameter_count != 1))
-            return false;
-        bool integer_ref = parameter.type == XR_LIR_I64_REF;
-        if (integer_ref && (c_abi || type->throws || type->parameter_count != 1 ||
-            (type->result != XR_LIR_I64 && type->result != XR_LIR_I1)))
-            return false;
-        bool reference = integer_ref || class_ref || parameter.type == XR_LIR_I64_CELL || parameter.type == XR_LIR_STRING_CELL ||
-            parameter.type == XR_LIR_ARRAY_CELL || parameter.type == XR_LIR_ARRAY_REF ||
-            parameter.type == XR_LIR_STRING_REF ||
-            (parameter.type >= XR_LIR_TYPE_COUNT &&
-                m->types[parameter.type - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_CELL);
+        /* What a call lends is a reference to its storage, never the storage. */
+        const bool reference = parameter.type == XR_LIR_I64_REF || parameter.type == XR_LIR_STRING_REF ||
+            parameter.type == XR_LIR_ARRAY_REF || xr_lir_collection_ref(m, parameter.type) ||
+            xr_lir_value_ref_payload(m, parameter.type);
+        if (reference && c_abi) return false;
         if ((parameter.mode == XR_PARAM_REF) != reference) return false;
     }
     return true;

@@ -73,11 +73,17 @@ static void lir_array_cell_transfer(LirArrayCellFlow *flow, uint32_t block) {
         }
     }
 }
+/* Whether operand ARGUMENT of a call goes to a formal; the first operand of an
+ * indirect call is the function value itself. */
+static bool lir_cfg_call_argument(const XrLirInstructionView *v, uint32_t argument) {
+    return v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE ||
+        ((v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) && argument);
+}
 static bool lir_cfg_string_use(const XrLirModule *m, const XrLirInstructionView *v,
     uint32_t argument, XrLirType type) {
     XrLirStringOperation role = xr_lir_string_role(m, v);
     if (type == XR_LIR_STRING_REF)
-        return v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE || role == XR_LIR_STRING_OP_READ_REF ||
+        return lir_cfg_call_argument(v, argument) || role == XR_LIR_STRING_OP_READ_REF ||
             role == XR_LIR_STRING_OP_WRITE_REF || role == XR_LIR_STRING_OP_APPEND_REF;
     if (xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CALL ||
         v->op == XR_LIR_STRING_CELL_DROP || role == XR_LIR_STRING_OP_APPEND_CELL || role == XR_LIR_STRING_OP_BORROW_CELL)
@@ -100,8 +106,7 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
             slice.operation == XR_LIR_SLICE_OP_NEW && slice.binding_type == type;
     }
     if (xr_lir_value_ref_payload(m, type))
-        return v->op == XR_LIR_CALL || (v->op == XR_LIR_CALL_INDIRECT && argument > 0) ||
-            (v->op == XR_LIR_INVOKE && !xr_lir_class_ref_payload(m, type)) || (argument == 0 &&
+        return lir_cfg_call_argument(v, argument) || (argument == 0 &&
             (xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_VALUE_CELL_DROP ||
                 (xr_lir_hash_ref_payload(m, type) && xr_lir_internal_map_role(m, v)) ||
                 xr_lir_field_access(v->op) || v->op == XR_LIR_PART || v->op == XR_LIR_FIXED_ARRAY_GET || v->op == XR_LIR_FIXED_ARRAY_UPDATE));
@@ -109,30 +114,11 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
         return v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE || v->op == XR_LIR_ARRAY_CUT ||
             v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
             (v->op == XR_LIR_PARALLEL_FILL && type == XR_LIR_ARRAY_REF) ||
-            v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE || v->op == XR_LIR_CALL_INTRINSIC;
+            lir_cfg_call_argument(v, argument) || v->op == XR_LIR_CALL_INTRINSIC;
     return xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CALL ||
         v->op == XR_LIR_CALL_INTRINSIC || v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_ARRAY_BORROW ||
         v->op == XR_LIR_ARRAY_CUT || v->op == XR_LIR_MAP_CELL_DROP ||
         v->op == XR_LIR_MAP_BORROW;
-}
-
-/* A checked State borrow is adjacent to its consumer across the success
- * edge only. No join, intervening use or alternate input may carry it. */
-static bool lir_class_borrow_adjacent(const LirArrayCellFlow *flow, uint32_t id, uint32_t block, uint32_t i) {
-    const XrLirFunctionData *f = flow->function;
-    if (i) return f->values[id - 1].block == block + 1 && f->blocks[block].instructions[i - 1].view.result == id;
-    const LirGraph *g = flow->graph;
-    if (block == g->entry || g->offsets[block + 1] - g->offsets[block] != 1) return false;
-    uint32_t pred = g->predecessors[g->offsets[block]];
-    const XrLirBlockData *source = &f->blocks[pred];
-    uint32_t count = source->instruction_count;
-    if (f->values[id - 1].block != pred + 1 || count < 3) return false;
-    const XrLirInstructionView *borrow = &source->instructions[count - 3].view;
-    const XrLirInstructionView *status = &source->instructions[count - 2].view;
-    const XrLirInstructionView *branch = &source->instructions[count - 1].view;
-    return borrow->op == XR_LIR_VALUE_REF_STATE && borrow->result == id &&
-        status->op == XR_LIR_FAIL_STATUS && branch->op == XR_LIR_FAIL_BR &&
-        branch->operands[0] == status->result && branch->edges[0].target == block + 1;
 }
 
 static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t function,
@@ -159,19 +145,6 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                     function, block + 1, i + 1, &v->source);
             if (!lir_cfg_cell_use(flow->module, v, a, value))
                 return xr_lir_internal_error(d, "Managed Cell handle cannot escape its activation",
-                    function, block + 1, i + 1, &v->source);
-            if (xr_lir_class_ref_payload(flow->module, type) && !owner) {
-                if (v->op == XR_LIR_CALL_INDIRECT)
-                    return xr_lir_internal_error(d, "indirect Class borrow requires its local owning binding",
-                        function, block + 1, i + 1, &v->source);
-                if (v->op == XR_LIR_CALL && v->callee &&
-                    xr_lir_scoped_class_ref_target(flow->module, &flow->module->functions[v->callee - 1]))
-                    return xr_lir_internal_error(d, "suspending Class ref requires its local owning binding",
-                        function, block + 1, i + 1, &v->source);
-            }
-            if (xr_lir_class_ref_payload(flow->module, type) && !value->parameter && !owner &&
-                (v->op != XR_LIR_CALL || !lir_class_borrow_adjacent(flow, id, block, i)))
-                return xr_lir_internal_error(d, "Class State borrow requires its immediate direct call",
                     function, block + 1, i + 1, &v->source);
             if (xr_lir_internal_cell_release(v->op) || v->op == XR_LIR_CELL_TAKE) {
                 if (!owner)

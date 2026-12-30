@@ -295,7 +295,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
             enum_fields |= sum;
         }
         dynamic |= type->dynamic_owners;
-        if (field.flags && (!named || field.flags != XRT_VALUE_FIELD_MUTABLE)) return false;
+        if (field.flags && (!named || !xrt_value_field_flags_valid(field.flags))) return false;
         if (type->alignment > alignment) alignment = type->alignment;
         if (end > SIZE_MAX - (type->alignment - 1)) return false;
         size_t offset = (end + type->alignment - 1) & ~(type->alignment - 1);
@@ -340,12 +340,8 @@ static bool signature_valid(const XrtValueSignatureSpec *signature, const XrtVal
                 (signature->flags & XRT_VALUE_C_ABI) || parameter.mode != XR_PARAM_READ || parameter.escaping)) ||
             !xr_param_mode_is_valid(parameter.mode) ||
             (parameter.escaping && parameter.type->view.kind != XRT_VALUE_FUNCTION) ||
-            (parameter.mode == XR_PARAM_REF && parameter.type->view.kind != XRT_VALUE_CELL &&
-                !(signature->parameter_count == 1 && !error && !(signature->flags & XRT_VALUE_C_ABI) &&
-                    ((parameter.type->view.kind == XRT_VALUE_CLASS && signature->result->view.kind == XRT_VALUE_UNIT) ||
-                     (parameter.type->view.kind == XRT_VALUE_I64 &&
-                        (signature->result->view.kind == XRT_VALUE_I64 || signature->result->view.kind == XRT_VALUE_BOOL))))) ||
-            (parameter.type->view.kind == XRT_VALUE_CELL && parameter.mode != XR_PARAM_REF)) return false;
+            (parameter.mode == XR_PARAM_REF && (signature->flags & XRT_VALUE_C_ABI)) ||
+            parameter.type->view.kind == XRT_VALUE_CELL) return false;
     }
     return true;
 }
@@ -395,8 +391,7 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
         spec->element->view.record_array_rows || spec->element->view.record_enum_fields)
         return false;
     if (spec->class_storage) {
-        bool storage = spec->class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE ||
-            spec->class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE ||
+        bool storage = spec->class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE ||
             spec->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ||
             spec->class_storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
             spec->class_storage == XR_NATIVE_DECLARATION_BUFFER_STORAGE ||
@@ -940,7 +935,6 @@ static bool class_plan_retain(void *plan) {
     return plan && ((XrtValuePlan *)plan)->view.kind == XRT_VALUE_CLASS && xrt_value_plan_retain(plan);
 }
 static void class_plan_drop(void *plan) { xrt_value_plan_drop(plan); }
-#include "xnative_protected_slot.inc.c"
 static XrtManagedLease tls_context_storage_lease(const XrtValuePlan *plan) {
     if (!plan || plan->view.kind != XRT_VALUE_CLASS ||
             plan->view.class_storage != XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE)
@@ -1030,8 +1024,6 @@ XR_FUNCDEF XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *billing,
     XrtManagedLease identity = {(void *)class_plan, class_plan_retain, class_plan_drop};
     if (class_plan->view.context_snapshot)
         return context_backing_bind(billing, &class_plan->view.element->view, identity, empty);
-    if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE)
-        return protected_slot_bind(billing, identity, empty);
     if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE)
         return xrt_host_file_bind(billing, identity, empty);
     if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE)
@@ -1310,14 +1302,14 @@ XR_FUNCDEF uint32_t xrt_class_net_backing_storage(const XrtManagedHeader *owner)
     const XrtValuePlan *actual = class_backing_plan(owner);
     return actual ? actual->view.net_wrapper_storage : 0;
 }
-/* An instance no task can change: no base class, no native storage and no
- * assignable field. */
+/* An instance that tasks may share: no base class, no native storage and no
+ * assignable field but a guarded one. */
 XR_FUNCDEF bool xrt_class_shared_backing(const XrtManagedHeader *owner) {
     const XrtValuePlan *actual = class_backing_plan(owner);
     if (!actual || actual->view.class_parent || actual->view.class_storage || !actual->view.element) return false;
     const XrtValuePlanSpec *row = &actual->view.element->view;
     for (size_t i = 0; i < row->field_count; ++i)
-        if (row->fields[i].flags & XRT_VALUE_FIELD_MUTABLE) return false;
+        if (row->fields[i].flags == XRT_VALUE_FIELD_MUTABLE) return false;
     return true;
 }
 XR_FUNCDEF bool xrt_class_backing_matches(const XrtManagedHeader *owner, const XrtValuePlan *expected) {
@@ -1351,14 +1343,22 @@ XR_FUNCDEF const void *xrt_class_field_borrow(const XrtManagedHeader *owner, con
         "a stored field holds a value of its declared type");
     return bytes;
 }
+/* A field that owns nothing is read and written, but never taken out. */
+static bool class_field_guarded(const XrtValueSlotSpec *slot) {
+    return (slot->flags & XRT_VALUE_FIELD_GUARDED) && !xrt_value_spec_owner_free(&slot->type->view);
+}
+static XrtManagedStatus class_field_filled(XrtManagedHeader *owner, const XrtValueSlotSpec *slot) {
+    return class_field_guarded(slot) ? xrt_managed_guard_leave(owner) : XRT_MANAGED_OK;
+}
 XR_FUNCDEF void xrt_class_field_take(XrtManagedHeader *owner, const XrtValuePlan *expected, size_t index, void *empty) {
     const XrtValueSlotSpec *slot = class_field_slot(owner, expected, index);
     XRT_PROVEN(slot->flags & XRT_VALUE_FIELD_MUTABLE, "only a mutable field is taken out");
     unsigned char *bytes = xrt_class_payload(owner) + slot->offset;
     memcpy(empty, bytes, slot->type->view.size);
     memset(bytes, 0, slot->type->view.size);
+    if (class_field_guarded(slot)) xrt_managed_guard_enter();
 }
-XR_FUNCDEF void xrt_class_field_give(XrtManagedHeader *owner, const XrtValuePlan *expected, size_t index,
+XR_FUNCDEF XrtManagedStatus xrt_class_field_give(XrtManagedHeader *owner, const XrtValuePlan *expected, size_t index,
     XrtManagedHeader **home) {
     const XrtValueSlotSpec *slot = class_field_slot(owner, expected, index);
     XRT_PROVEN((slot->flags & XRT_VALUE_FIELD_MUTABLE) && slot->type->view.size == sizeof(*home) &&
@@ -1367,6 +1367,7 @@ XR_FUNCDEF void xrt_class_field_give(XrtManagedHeader *owner, const XrtValuePlan
         "a field receives a value of its declared type");
     xrt_managed_home_store((XrtManagedHeader **)(void *)(xrt_class_payload(owner) + slot->offset),
         xrt_managed_home_take(home));
+    return class_field_filled(owner, slot);
 }
 XR_FUNCDEF XrtManagedStatus xrt_class_field_write(XrtManagedHeader *owner, const XrtValuePlan *expected, size_t index,
     const void *value) {
@@ -1386,7 +1387,7 @@ XR_FUNCDEF XrtManagedStatus xrt_class_field_write(XrtManagedHeader *owner, const
      * field's own value back cannot free it. */
     xrt_value_drop(slot->type, bytes);
     memcpy(bytes, value, slot->type->view.size);
-    return XRT_MANAGED_OK;
+    return class_field_filled(owner, slot);
 }
 static bool payload_valid(const XrtValuePlan *plan, const void *payload) {
     return plan && (!plan->view.size || (payload && (uintptr_t)payload % plan->view.alignment == 0));

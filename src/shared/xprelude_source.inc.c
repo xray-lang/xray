@@ -30,7 +30,7 @@ static const XirPreludeEnum xir_prelude_enums[] = {
     {"CryptoError", 0, 1, 0, 0, xir_prelude_variants_2},
     {"Recv", 7, 4, 1, 1, xir_prelude_variants_3},
     {"SendResult", 8, 2, 1, 1, xir_prelude_variants_4},
-    {"TrySendResult", 32, 3, 1, 2, xir_prelude_variants_5},
+    {"TrySendResult", 31, 3, 1, 2, xir_prelude_variants_5},
     {"Cancelled", 18, 1, 0, 0, xir_prelude_variants_6},
     {"Timeout", 0, 1, 0, 0, xir_prelude_variants_7},
     {"TaskResult", 19, 3, 2, 2, xir_prelude_variants_8},

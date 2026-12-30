@@ -24,12 +24,23 @@ static XrXirType lower_nested_array_element(const Lower *c, XrXirType type) {
     const XrXirType inner = xr_xir_array_element(c->source->types, type);
     return xr_xir_type_is_array(c->source->types, inner) ? inner : XR_XIR_UNIT;
 }
+/* A Sendable class. The runtime itself makes the instances of a native one. */
+static bool lower_shared_class(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    const XrXirNominalTable *table = types->nominals;
+    if (!xr_xir_type_is_class(types, type) || !table || node->nominal.declaration >= table->count) return false;
+    const XrXirNominalDeclaration *d = table->declarations ? &table->declarations[node->nominal.declaration] : NULL;
+    const XrXirNominalIdentity *identity = d ? NULL : &table->identities[node->nominal.declaration];
+    return ((d ? d->flags : identity->flags) & XR_XIR_NOMINAL_SENDABLE) &&
+        !(d ? d->native.native_id : identity->native.native_id);
+}
 /* The declared types the runtime itself acts on. */
 static XrLirTypeRole lower_type_role(const Lower *c, XrXirType type) {
     const XrXirTypes *types = c->source->types;
     return xir_context_type(types, type) ? XR_LIR_TYPE_ROLE_CONTEXT :
         xir_task_local_key_type(types, type) ? XR_LIR_TYPE_ROLE_TASK_LOCAL_KEY :
-        xir_test_failure_type(types, type) ? XR_LIR_TYPE_ROLE_TEST_FAILURE : XR_LIR_TYPE_ROLE_NONE;
+        xir_test_failure_type(types, type) ? XR_LIR_TYPE_ROLE_TEST_FAILURE :
+        lower_shared_class(types, type) ? XR_LIR_TYPE_ROLE_SHARED : XR_LIR_TYPE_ROLE_NONE;
 }
 #include "xlir_lower_record_types.inc.c"
 
@@ -217,8 +228,7 @@ static bool lower_receive_cell(Lower *c, XrXirType contents) {
     if (!lower_receive_type(c, contents)) return false;
     XrLirType payload = lower_type(c, contents);
     uint32_t id = (uint32_t)contents;
-    if (!lower_hash_type(c, contents) && !xr_xir_type_is_class(c->source->types, contents) &&
-        !xr_lir_inline_payload(c->module, payload)) return true;
+    if (!lower_hash_type(c, contents) && !xr_lir_inline_payload(c->module, payload)) return true;
     XrLirType *cell = &c->plain_cells[id < XR_XIR_CONSTRUCTED_TYPE_BASE ? id : 0];
     if (id >= XR_XIR_CONSTRUCTED_TYPE_BASE) {
         if (!c->constructed_cells) c->constructed_cells = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_cells));

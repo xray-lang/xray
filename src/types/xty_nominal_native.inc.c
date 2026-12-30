@@ -44,10 +44,6 @@ static XrXirStatus nominal_native_verify(
                 identity->flags != 0) ||
             memcmp(record->source_fingerprint,storage->source_fingerprint.bytes,
                 sizeof(record->source_fingerprint))) return XR_XIR_BAD_STRUCTURE;
-        if (record->native_id == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
-            (nominal_native_name(identity->module, XR_NATIVE_PROTECTED_SLOT_MODULE) != XR_XIR_OK ||
-             nominal_native_name(identity->name, XR_NATIVE_PROTECTED_SLOT_NAME) != XR_XIR_OK))
-            return XR_XIR_BAD_STRUCTURE;
         return XR_XIR_OK;
     }
     const XrNativeChannelResult channel=xr_native_channel_result(record->native_id);

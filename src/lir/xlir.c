@@ -427,8 +427,7 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
     for (uint32_t p = 0; p < spec->parameter_count; ++p)
         if (spec->parameters[p] == XR_LIR_VIEW_FRAME || spec->parameters[p] == XR_LIR_STATE_REF ||
             (xr_lir_value_ref_payload(m, spec->parameters[p]) &&
-                (spec->kind != XR_LIR_FUNCTION_DEFINITION || spec->generator || spec->initializer_module ||
-                 (spec->error && xr_lir_class_ref_payload(m, spec->parameters[p])))) ||
+                (spec->kind != XR_LIR_FUNCTION_DEFINITION || spec->generator || spec->initializer_module)) ||
             (spec->parameters[p] == XR_LIR_STATE &&
             (spec->kind != XR_LIR_FUNCTION_DEFINITION || p != spec->parameter_count - 1))) return false;
     if (spec->kind == XR_LIR_FUNCTION_DEFINITION)

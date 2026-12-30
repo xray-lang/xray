@@ -455,13 +455,20 @@ MoveExpr ::= 'move' Identifier
 |--|--|
 | `Sender<T>`、`Receiver<T>` | 同步发送或接收 Sendable 值 |
 | `Atomic<T>` | 经受控原子方法修改内部值 |
-| `sync.Mutex<T>` | `lock<U>(body: fn(ref T) -> U) -> U`，`tryLock<U>(body: fn(ref T) -> U) -> U?` |
-| `sync.RwLock<T>` | `read<U>(body: fn(T) -> U) -> U`，`write<U>(body: fn(ref T) -> U) -> U` |
+| `sync.Mutex<T>` | `lock<U>(body: nosuspend fn(ref T) -> U) -> U`；`tryLock` 相同，但返回 `U?`；`snapshot() -> T where T: Copyable`；`exchange(next: move T) -> T` |
+| `sync.RwLock<T>` | `read<U>(body: nosuspend fn(T) -> U) -> U`；`write<U>(body: nosuspend fn(ref T) -> U) -> U`；`tryRead`、`tryWrite` 相同，但返回 `U?`；`snapshot` 和 `exchange` 与 `Mutex` 相同 |
 | `sys.OsMutex` | `withLock(body: nosuspend fn())`，`tryWithLock(body: nosuspend fn()) -> bool` |
 | `sys.OsRwLock` | `read(body: nosuspend fn())`，`write(body: nosuspend fn())` |
 | `sys.OsCondvar` / `sys.OsBarrier` / `sys.OsOnce` | 阻塞 OS 线程的等待与一次性执行 |
 
-Mutex 与 RwLock 的回调默认不逃逸。写回调的 `ref T` 指向锁内实际值，不能存储或逃逸。获得独占锁后，值遵循 §16.3.1 的独占降带或 COW 规则，在解锁前重新提升可达对象。读回调使用普通 READ 值合同。协程域回调允许挂起，等待者不阻塞 worker。取消通过清理释放锁，已经完成的修改保留，锁不引入 poisoning 状态。`sys.Os*` 锁的回调不能挂起，锁不持有数据，等待者占用所在的 OS 线程；锁在回调返回时释放，没有单独的加锁或解锁操作。具体入口的当前实现资格见 §17。
+`Mutex<T>` 与 `RwLock<T>` 保护一个 `Sendable` 值，只能用上表的方法使用它：
+
+- 写回调的 `ref T` 就是锁里的值，可以就地修改，也可以整个换掉。读回调只能读。两种借用都在回调返回时结束，不能保存或返回。要带走内容，在回调里写 `copy`，或者用 `snapshot` 取一份副本；`exchange` 放进新值，返回原来的值。
+- 回调不能挂起，所以里面不能 `await`、`sleep`、等待 Channel 或再取一把 `sync` 锁，否则编译时报错。需要等待时，先从锁里取出要用的内容，回调返回后再等。锁在回调返回时释放，没有单独的加锁或解锁操作。
+- 等锁的任务会挂起，不占用 worker，等待时可以取消；取消不影响锁和其他等待者。锁归先取到的任务，不按到达的先后。有写者在等待时，后来的读者排在它后面。
+- `tryLock`、`tryRead`、`tryWrite` 不等待，取不到时不运行回调，返回 null。另一个任务正在取锁或放锁时，它们也可能取不到。
+
+`sys.Os*` 锁的回调同样不能挂起。这些锁不持有数据，等待者占用所在的 OS 线程，锁也在回调返回时释放。具体入口的当前实现资格见 §17。
 
 持有 OS 锁的线程不能再等待别的线程，否则两个线程可能互相等待，都无法继续。`OsMutex`、`OsRwLock` 的回调（包括读回调）和 `OsOnce.call` 的回调都算持锁。这些回调不能挂起，因此里面也不能调用 `parallel`（§15.10），编译时报错。持锁时调用下列操作触发 panic（`E0445`），不论这一次是否真的需要等待：
 
@@ -603,7 +610,7 @@ for (i in 0..1000) {
 - 仍有非后台任务未到达终态，而剩余任务全部在等待、且没有任何外部事件能唤醒它们时，程序以错误结束，不会无限挂起。只剩后台任务在等待时按上一条结束，不是错误。
 - 根任务结束后程序仍在等待任务时，收到 SIGINT（Ctrl-C）会先列出让程序继续运行的任务（编号、名字、启动处，以及挂起处或正在运行），再按 SIGINT 原有的处置结束；继承了忽略 SIGINT 的进程照旧忽略。环境变量 `XRAY_ALIVE_REPORT_MS` 为正数时，等待达到该毫秒数也列出一次，程序继续运行。
 - 跨 Task 边界发布的完整终态都必须满足拥有式与 Sendable 规则，不只检查成功值 `T`：业务错误按其 enum 全部变体的载荷检查，而不是只看实际抛出的变体；泛型错误类型须在定义处同时约束为 `Error` 与 `Sendable`。
-- `class` 默认不是 Sendable。显式写 `implements Sendable` 的 class，其全部字段都须是 Sendable，构造后字段不可重新绑定；复制这样的对象保留其身份。普通的同名接口不能冒充 Sendable。
+- `class` 默认不是 Sendable。显式写 `implements Sendable` 的 class，其全部字段都须是 Sendable，构造后字段不可重新绑定（标准库的 `unsafe` 字段除外，见 §5.2）；复制这样的对象保留其身份。普通的同名接口不能冒充 Sendable。
 
 runtime capability 只从 executable entry、manifest C export 等最终 artifact roots 传播。不可达的 `go` / `await` / Channel helper 不会迫使产物链接 scheduler、timer、netpoll 或 hosted runtime。
 
@@ -1147,13 +1154,20 @@ Copyable Sendable values crossing tasks preserve logical copies. Noncopyable Sen
 |--|--|
 | `Sender<T>`, `Receiver<T>` | Synchronized sending or receiving of Sendable values |
 | `Atomic<T>` | Internal mutation through controlled atomic methods |
-| `sync.Mutex<T>` | `lock<U>(body: fn(ref T) -> U) -> U`, `tryLock<U>(body: fn(ref T) -> U) -> U?` |
-| `sync.RwLock<T>` | `read<U>(body: fn(T) -> U) -> U`, `write<U>(body: fn(ref T) -> U) -> U` |
+| `sync.Mutex<T>` | `lock<U>(body: nosuspend fn(ref T) -> U) -> U`; `tryLock` is the same but returns `U?`; `snapshot() -> T where T: Copyable`; `exchange(next: move T) -> T` |
+| `sync.RwLock<T>` | `read<U>(body: nosuspend fn(T) -> U) -> U`; `write<U>(body: nosuspend fn(ref T) -> U) -> U`; `tryRead` and `tryWrite` are the same but return `U?`; `snapshot` and `exchange` are those of `Mutex` |
 | `sys.OsMutex` | `withLock(body: nosuspend fn())`, `tryWithLock(body: nosuspend fn()) -> bool` |
 | `sys.OsRwLock` | `read(body: nosuspend fn())`, `write(body: nosuspend fn())` |
 | `sys.OsCondvar` / `sys.OsBarrier` / `sys.OsOnce` | Waiting and one-time execution that block an OS thread |
 
-Mutex and RwLock callbacks are nonescaping by default. A writing callback's `ref T` refers to the actual locked value and cannot be stored or escape. After exclusive locking, the value follows the exclusive demotion or COW rules of §16.3.1, with reachable objects re-promoted before unlock. Reading callbacks use the ordinary READ value contract. Coroutine-domain callbacks may suspend, and waiting leaves the worker available. Cancellation releases the lock through cleanup, completed modifications remain, and locking introduces no poisoning state. A callback of a `sys.Os*` lock cannot suspend. These locks hold no data, and a waiter keeps its OS thread. The lock is released when the callback returns; there is no separate lock or unlock operation. Current entry-point qualification is specified in §17.
+`Mutex<T>` and `RwLock<T>` guard one `Sendable` value, and only the methods in the table can use it:
+
+- The `ref T` of a writing callback is the value in the lock. The callback can edit it in place or replace it whole. A reading callback can only read. Both borrows end when the callback returns and cannot be stored or returned. To take content away, write `copy` in the callback or call `snapshot`, which returns a copy; `exchange` puts a new value in and returns the one that was there.
+- The callback cannot suspend. It therefore cannot `await`, `sleep`, wait for a Channel or take another `sync` lock, which is a compile-time error. To wait, first take what you need out of the lock, let the callback return, and then wait. The lock is released when the callback returns; there is no separate lock or unlock operation.
+- A task that waits for a lock is suspended and leaves its worker available. It can be cancelled while it waits, which affects neither the lock nor other waiters. The lock goes to whichever task takes it first, not in order of arrival. While a writer waits, later readers queue behind it.
+- `tryLock`, `tryRead` and `tryWrite` do not wait. When they cannot have the lock, they do not run the callback and return null. They may also fail while another task is just taking or releasing the lock.
+
+A callback of a `sys.Os*` lock cannot suspend either. These locks hold no data, a waiter keeps its OS thread, and the lock is released when the callback returns. Current entry-point qualification is specified in §17.
 
 A thread that holds an OS lock must not wait for another thread, because the two could wait for each other and neither would go on. The callbacks of `OsMutex` and `OsRwLock`, the reading one included, and the callback of `OsOnce.call` hold a lock. These callbacks cannot suspend, so they cannot call `parallel` (§15.10) either, which is a compile-time error. While a lock is held, these operations panic (`E0445`), whether or not they would have to wait this time:
 
@@ -1295,7 +1309,7 @@ A program has one logical root task: the top-level code of its entry module. A f
 - While a non-background task has not reached a terminal state, and every remaining task is waiting with no external event able to wake any of them, the program ends with an error instead of hanging. When only background tasks are left waiting, the program ends as the previous rule says, without an error.
 - While the program waits for tasks after the root task ended, SIGINT (Ctrl-C) first lists the tasks keeping the program running (number, name, start, and where each waits or that it runs), then takes SIGINT's own action; a process that inherited SIGINT as ignored keeps ignoring it. When the environment variable `XRAY_ALIVE_REPORT_MS` is a positive number, the same list is also written once the wait has lasted that many milliseconds, and the program goes on.
 - The complete terminal outcome published across a Task boundary must satisfy the owned and Sendable rules, not only the success value `T`: a business error is checked across the payloads of every variant of its enum, not only the variant actually thrown; a generic error type must be constrained to both `Error` and `Sendable` at its definition.
-- A `class` is not Sendable by default. A class that explicitly writes `implements Sendable` must have only Sendable fields, and those fields cannot be rebound after construction; copying such an object preserves its identity. An ordinary interface with the same name cannot stand in for Sendable.
+- A `class` is not Sendable by default. A class that explicitly writes `implements Sendable` must have only Sendable fields, and those fields cannot be rebound after construction, except for the `unsafe` fields of the standard library (§5.2); copying such an object preserves its identity. An ordinary interface with the same name cannot stand in for Sendable.
 
 Runtime capabilities propagate only from final artifact roots such as the executable entry and manifest-selected C exports. An unreachable helper containing `go`, `await`, or Channel operations does not force the artifact to link a scheduler, timer, netpoll, or hosted runtime.
 

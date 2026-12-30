@@ -1,0 +1,4 @@
+--> 5:21 E0383
+`v` is only borrowed here, so it cannot be returned; return a `copy`, or take the parameter over with `move`
+--> 6:22 E0383
+`v` is only borrowed here, so it cannot be returned; return a `copy`, or take the parameter over with `move`

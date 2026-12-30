@@ -471,7 +471,7 @@ static bool rbc_lir_fixed_binding(RbcLirCompiler *c,uint32_t value) {
     const XrtValueImage *image=xr_lir_value_image_view(c->literals->program->value_image);
     if (!binding || !image || !binding->type || binding->type>image->type_count) return false;
     switch (image->types[binding->type-1].kind) {
-    case XRT_VALUE_STRING: case XRT_VALUE_MAP_STRING_I64: case XRT_VALUE_CLASS:
+    case XRT_VALUE_STRING: case XRT_VALUE_MAP_STRING_I64:
     case XRT_VALUE_MAP: case XRT_VALUE_SET:
         return true;
     default: return false;
@@ -659,10 +659,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
                 *handled=true; return true;
             }
         }
-        break;
-    case XR_LIR_PROTECTED_I64_CALL:
-        access.operation = XR_RBC_VALUE_PROTECTED_I64_CALL;
-        access.index = rbc_lir_callable_ordinal(c, rbc_lir_value_type(c, i->operands[0])) + 1;
         break;
     case XR_LIR_FUNCTION_REF: case XR_LIR_FUNCTION_WEAKEN: case XR_LIR_CALL_INDIRECT:
         if (!rbc_lir_function_access(c,i,&access)) return false;
@@ -1005,9 +1001,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         }
         break;
     }
-    case XR_LIR_PROTECTED_SLOT_READ: case XR_LIR_PROTECTED_SLOT_NEW:
-        access.operation = i->op == XR_LIR_PROTECTED_SLOT_READ ? XR_RBC_VALUE_PROTECTED_SLOT_READ : XR_RBC_VALUE_PROTECTED_SLOT_NEW;
-        break;
     case XR_LIR_FIXED_ARRAY_NEW: case XR_LIR_RECORD_NEW: case XR_LIR_CLASS_NEW:
         if (i->op==XR_LIR_FIXED_ARRAY_NEW && !xr_lir_fixed_record_array(c->input,i->type)) return true;
         access.operation=i->op==XR_LIR_CLASS_NEW ? XR_RBC_VALUE_CLASS_NEW : XR_RBC_VALUE_RECORD_NEW;

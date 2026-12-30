@@ -9,7 +9,7 @@ const m = Mutex<i64>(0)
 const done = CountdownLatch(1)
 
 go fn() {
-    m.replace((v) => v + 100)
+    _ = m.lock((v) => { v += 100; return v })
     done.done()
 }()
 

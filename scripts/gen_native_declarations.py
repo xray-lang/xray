@@ -537,7 +537,7 @@ def channel_result_rows(root):
             ('CryptoError', 'CRYPTO_ERROR', [('InvalidLength','NONE')], 0, 0),
             ('Recv', 'RECV', [('Value','TYPE_PARAM_0'),('Empty','NONE'),('Timeout','NONE'),('Closed','NONE')], 7, 1),
             ('SendResult', 'SEND_RESULT', [('Sent','NONE'),('Closed','TYPE_PARAM_0')], 8, 1),
-            ('TrySendResult', 'TRY_SEND_RESULT', [('Sent','NONE'),('Closed','TYPE_PARAM_0'),('Full','TYPE_PARAM_0')], 32, 1),
+            ('TrySendResult', 'TRY_SEND_RESULT', [('Sent','NONE'),('Closed','TYPE_PARAM_0'),('Full','TYPE_PARAM_0')], 31, 1),
             ('Cancelled', 'CANCELLED', [('Cancelled','NONE')], 18, 0),
             ('Timeout', 'TASK_TIMEOUT', [('Timeout','NONE')], 0, 0),
             ('TaskResult', 'TASK_RESULT', [('Success','TYPE_PARAM_0'),('Error','ERROR'),('Cancelled','NONE')], 19, 2),
@@ -741,12 +741,11 @@ def storage_classes(root):
                   '__NetConnStorage': ('net', 'XR_NATIVE_DECLARATION_NET_CONN_STORAGE'),
                   '__NetListenerStorage': ('net', 'XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE'),
                   '__TlsContextStorage': ('net', 'XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE'),
-                  '__FileStorage': ('io', 'XR_NATIVE_DECLARATION_FILE_STORAGE'),
-                  '__ProtectedSlotStorage': ('sync', 'XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE')}
+                  '__FileStorage': ('io', 'XR_NATIVE_DECLARATION_FILE_STORAGE')}
     if entries.keys() != identities.keys():
         raise ValueError('the storage classes of the library differ from the ones with an identity')
     for name, entry in entries.items():
-        hosted = name in ('__FileStorage', '__ProtectedSlotStorage')
+        hosted = name == '__FileStorage'
         if entry.module != identities[name][0] or entry.source_wrapper is None or entry.host_storage != hosted:
             raise ValueError('a storage class differs from its declaration: ' + name)
     lines = ['static const XrInternalStorageType native_storage_types[] = {']

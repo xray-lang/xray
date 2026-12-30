@@ -876,10 +876,6 @@ static XrXirStatus value_use(const XrXirFunction *function, const Graph *graph,
     if (function->instructions[definition].type != expected)
         return XR_XIR_BAD_TYPE;
     uint32_t from = graph->owner[definition], to = graph->owner[instruction];
-    if (function->instructions[definition].op == XR_XIR_PLACE_BORROW &&
-        xr_xir_place_is_contents(function, function->instructions[definition].args[0]) &&
-        (from != to || instruction != definition + 1 || function->instructions[instruction].op != XR_XIR_CALL_INDIRECT))
-        return XR_XIR_BAD_VALUE;
     if (from == to)
         return definition < instruction ? XR_XIR_OK : XR_XIR_BAD_DOMINANCE;
     uint64_t bits = graph->dominators[(size_t) to * graph->words + from / 64];
@@ -969,10 +965,10 @@ static XrXirStatus role_operand(const XrXirFunction *function, const Graph *grap
     if ((role == XR_XIR_OPERAND_VALUE && place != XR_XIR_PLACE_NONE) ||
         (role == XR_XIR_OPERAND_WRITE && place == XR_XIR_PLACE_NONE && !cell))
         return XR_XIR_BAD_VALUE;
-    /* An object place only starts a path. The identity itself cannot be read
-     * or assigned, and what an object without fields keeps has no path. */
-    if (place == XR_XIR_PLACE_OBJECT && xr_xir_place_is_contents(function, id) !=
-        (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_BORROW)) return XR_XIR_BAD_VALUE;
+    /* An object place only starts a path. The identity itself cannot be read,
+     * assigned or lent. */
+    if (place == XR_XIR_PLACE_OBJECT && (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_BORROW))
+        return XR_XIR_BAD_VALUE;
     /* The first write to a binding needs no right to assign it again. */
     if (role == XR_XIR_OPERAND_WRITE && op->op != XR_XIR_PLACE_INIT) {
         XrXirStatus status = place_write_authority(function, context, id);
@@ -1067,37 +1063,9 @@ static XrXirStatus struct_uses(const Graph *graph, const XrXirFunction *function
     return XR_XIR_OK;
 }
 
-/* Only the module that declares the private storage can build it or reach what
- * it keeps. The storage has forgotten the type, so that module repeats it. */
-static XrXirStatus private_storage_access(const XrXirFunction *function, VerifyContext *context,
-    XrXirType storage, XrXirType payload) {
-    const XrXirModule *module = context->module;
-    const XrXirDeclarations *decls = module->declarations;
-    uint32_t caller = (uint32_t)(function - module->functions);
-    if (storage == payload || !decls || !decls->functions || !decls->modules ||
-        decls->functions[caller].module >= decls->module_count ||
-        !xir_native_nominal_identity(module->types, storage, XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE))
-        return XR_XIR_BAD_TYPE;
-    const XrXirSourceModule *owner = &decls->modules[decls->functions[caller].module];
-    if (owner->lexical_scope || !owner->name || owner->name_length != sizeof(XR_NATIVE_PROTECTED_SLOT_MODULE) - 1 ||
-        memcmp(owner->name, XR_NATIVE_PROTECTED_SLOT_MODULE, owner->name_length)) return XR_XIR_BAD_TYPE;
-    return xr_xir_compile_type_constraints(&context->remaining, module, context->location.function, payload,
-        (XrXirConstraint){.markers=XR_XIR_CONSTRAINT_SENDABLE});
-}
-static XrXirStatus private_storage_new(const Graph *graph, const XrXirFunction *function,
-    VerifyContext *context, uint32_t instruction) {
-    const XrXirInstruction *op = &function->instructions[instruction];
-    if (op->args[1] != 1) return XR_XIR_BAD_STRUCTURE;
-    XrXirType payload = xr_xir_operand_type(function, function->operands[op->args[0]]);
-    XrXirStatus status = private_storage_access(function, context, op->type, payload);
-    return status == XR_XIR_OK ? role_operand(function, graph, context, instruction, 0, payload) : status;
-}
-
 static XrXirStatus class_uses(const Graph *graph, const XrXirFunction *function,
                               VerifyContext *context, uint32_t instruction) {
     const XrXirInstruction *op = &function->instructions[instruction];
-    if (op->op == XR_XIR_CLASS_NEW && xir_native_nominal_identity(context->module->types, op->type,
-        XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE)) return private_storage_new(graph, function, context, instruction);
     bool construct = op->op == XR_XIR_CLASS_NEW, write = op->op == XR_XIR_CLASS_SET;
     XrXirType type = construct ? op->type : xr_xir_operand_type(function, op->args[0]);
     const XrXirTypes *types = context->module->types;
@@ -1212,12 +1180,8 @@ static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction
     }
     if (op->op == XR_XIR_OBJECT_PLACE) {
         XrXirType object = xr_xir_operand_type(function, op->args[0]);
-        if (!xr_xir_type_is_class(context->module->types, object)) return XR_XIR_BAD_TYPE;
-        XrXirStatus status = op->type == object ? XR_XIR_OK :
-            private_storage_access(function, context, object, op->type);
-        if (status == XR_XIR_OK) status = role_operand(function, graph, context, i, 0, object);
-        if (status != XR_XIR_OK) return status;
-        return XR_XIR_OK;
+        if (op->type != object || !xr_xir_type_is_class(context->module->types, object)) return XR_XIR_BAD_TYPE;
+        return role_operand(function, graph, context, i, 0, object);
     }
     if (op->op == XR_XIR_ERROR_IS || op->op == XR_XIR_ERROR_NARROW) {
         XrXirStatus status = error_filter_uses(graph, function, context, i);

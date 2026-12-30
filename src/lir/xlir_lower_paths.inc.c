@@ -60,7 +60,7 @@ static bool lower_path_field(const Lower *c, const XrXirFunction *f, const XrXir
 
 /* The class of the object whose field STEP names, or NEVER. */
 static XrXirType lower_path_class(const Lower *c, const XrXirFunction *f, const XrXirInstruction *step) {
-    if (step->op != XR_XIR_FIELD_PLACE || xr_xir_place_is_contents(f, step->args[0])) return XR_XIR_NEVER;
+    if (step->op != XR_XIR_FIELD_PLACE) return XR_XIR_NEVER;
     XrXirType type = xr_xir_place_type(c->source->types, f, step->args[0]);
     return xr_xir_type_is_class(c->source->types, type) ? type : XR_XIR_NEVER;
 }
@@ -580,9 +580,15 @@ static bool lower_path_instruction(LowerFunction *f, uint32_t b, uint32_t i, boo
     LowerPathRoot place;
     /* The part that the new value replaces ends while its container is apart. */
     const bool marked = lower_path_cell(f, &path) == UINT32_MAX && lower_edit_closes(c, lower_path_contents(&path));
-    return lower_value(f, op->args[1], &value) && lower_path_start(f, &path, &place) &&
-        lower_edit_mark(f, f->blocks[b], marked, true) &&
-        lower_path_exchange(f, f->blocks[b], &path, place, NULL, &value) &&
+    if (!lower_value(f, op->args[1], &value) || !lower_path_start(f, &path, &place) ||
+        !lower_edit_mark(f, f->blocks[b], marked, true)) return false;
+    /* Taking the value of a guarded field out opens the change that putting
+     * the next one back ends. */
+    XrLirValue replaced = {0};
+    const bool guarded = path.object && !path.depth &&
+        xr_lir_guarded_field(c->module, lower_value_type(f, place.object), path.slot);
+    return lower_path_exchange(f, f->blocks[b], &path, place, guarded ? &replaced : NULL, &value) &&
+        (!guarded || lower_block_drop(f, f->blocks[b], &replaced)) &&
         lower_edit_mark(f, f->blocks[b], marked, false);
 }
 

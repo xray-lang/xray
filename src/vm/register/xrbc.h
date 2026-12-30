@@ -462,7 +462,7 @@ typedef struct {
     const struct XrRbcCallableValue *captures;
     /* Aggregate captures have no register; they lead the aggregate formals. */
     uint32_t capture_count, capture_aggregate_count;
-    bool state_capture, scoped_class_ref;
+    bool state_capture;
     const XrRbcEnvironment *environments;
     uint32_t environment_count, environment_size;
     /* Unit workers complete without defining a result register in their waiter. */
@@ -520,11 +520,11 @@ typedef struct {
 typedef enum XrRbcCallableValueKind {
     XR_RBC_CALLABLE_SCALAR, XR_RBC_CALLABLE_REFERENCE,
     XR_RBC_CALLABLE_AGGREGATE, XR_RBC_CALLABLE_FUNCTION, XR_RBC_CALLABLE_BINDING, XR_RBC_CALLABLE_CELL,
-    XR_RBC_CALLABLE_HOME, XR_RBC_CALLABLE_CLASS_REF, XR_RBC_CALLABLE_I64_REF
+    XR_RBC_CALLABLE_HOME, XR_RBC_CALLABLE_LENT
 } XrRbcCallableValueKind;
 /* Hidden CELL captures and typed HOME signatures name exact ValueImage rows.
  * HOME is used for inline-element Arrays with ordinary typed call homes.
- * CLASS_REF names the class payload of a borrowed activation binding. */
+ * LENT names the row of what a `ref` formal refers to, which its caller keeps. */
 typedef struct XrRbcCallableValue { XrRbcCallableValueKind kind; uint32_t type; } XrRbcCallableValue;
 typedef struct XrRbcCallableParameter {
     XrRbcCallableValue value;

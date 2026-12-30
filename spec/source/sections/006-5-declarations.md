@@ -676,6 +676,13 @@ main()
 
 标准库中，凡是由调用者保证地址有效的函数都应声明为 `unsafe fn`。能自己检查清楚的函数不标记。
 
+#### `unsafe` 字段：由 class 自己保证独占的字段
+
+多个任务可以同时使用一个 Sendable class 的对象，所以它的字段在构造后不能再赋值（§10.12）。锁是例外：它的方法先保证只有一个任务使用某个字段，再修改这个字段。编译器查不了这个前提，因此这样的字段用 `unsafe` 标出，例如 `sync.Mutex<T>` 里的 `private unsafe _value: T`。
+
+- 只有标准库可以声明 `unsafe` 字段。它必须是 `private`，不能是 `const` 或 `static`，所在的 class 必须实现 `Sendable`，字段的类型也必须是 `Sendable`。
+- class 的方法使用它时不写 `unsafe { }`，但要自己保证：修改期间没有别的任务使用它，之后使用它的任务能看到修改后的值。
+
 #### `main fn` 与 `pinned fn`：要求线程的函数
 
 有的函数只能在主线程上运行，例如操作窗口的函数；有的把状态存在调用者所在的线程上，因此线程不能中途改变。这种要求写在声明上，编译器只看声明，不从函数体推断。
@@ -786,7 +793,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               '{' ClassMember* '}'
 ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
-FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
+FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
 UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Block
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block
@@ -873,6 +880,7 @@ class Dog extends Animal {
 | `static` | 字段/方法 | 类级别，不属于实例；调用为 `ClassName.method()` |
 | `const` | 字段 | 不可变字段——只能在声明类的构造器中经 `this` 赋值一次，之后重写报 `E0378` |
 | `open` | 已导出类的声明前缀 | 允许在其他文件里继承 |
+| `unsafe` | 方法；标准库类的私有字段 | 方法写 `unsafe fn`，前提由调用者保证。字段见 §5.2 的 `unsafe` 字段 |
 
 **修饰符可组合**：`private const secret: string = "key123"`、`protected static counter: i64 = 0`。
 
@@ -2263,6 +2271,13 @@ Rules:
 
 In the standard library, every function whose caller must guarantee a valid address should be declared `unsafe fn`. A function that can check its own precondition is not marked.
 
+#### `unsafe` Fields: the Class Keeps Them to One Task
+
+Several tasks may use an object of a Sendable class at the same time, so its fields cannot be assigned after construction (§10.12). A lock is the exception: its methods first make sure that a single task uses a field and then change it. The compiler cannot check that, so such a field is marked `unsafe`, like `private unsafe _value: T` in `sync.Mutex<T>`.
+
+- Only the standard library can declare an `unsafe` field. It must be `private` and neither `const` nor `static`, its class must implement `Sendable`, and its type must be `Sendable`.
+- The methods of the class use it without `unsafe { }`. They have to make sure that no other task uses the field while it changes, and that whoever uses it later sees the change.
+
 #### `main fn` and `pinned fn`: Functions That Ask for a Thread
 
 Some functions work only on the main thread, such as those that change a window. Others keep state on the thread of their caller, which therefore must not change under them. A declaration says so. The compiler reads the declaration only and infers nothing from the body.
@@ -2373,7 +2388,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               '{' ClassMember* '}'
 ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
-FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
+FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
 UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Block
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block
@@ -2460,6 +2475,7 @@ class Dog extends Animal {
 | `static` | field/method | Class-level, not part of an instance; called as `ClassName.method()` |
 | `const` | field | Immutable field—assignable once via `this` in the declaring class's constructor; later writes report `E0378` |
 | `open` | exported class declaration prefix | Allows subclasses in other files |
+| `unsafe` | method; private field of a standard library class | A method is written `unsafe fn` and its caller keeps the promise. For fields see unsafe fields in §5.2 |
 
 **Modifiers may combine**: `private const secret: string = "key123"`, `protected static counter: i64 = 0`.
 

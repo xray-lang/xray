@@ -1,0 +1,21 @@
+// Tasks that are cancelled while they wait leave both locks usable.
+import sync
+import time
+const m = sync.Mutex<i64>(0)
+const rw = sync.RwLock<i64>(0)
+fn slowRead() -> i64 { for (var i = 0; i < 50; i++) { _ = rw.read((v: i64) => v); time.sleep(1) }; return 1 }
+fn grab(n: i64) -> i64 {
+    for (var i = 0; i < 200; i++) {
+        _ = m.lock((v: ref i64) => { v += 1; return v })
+        if (n % 2 == 0) { _ = rw.write((v: ref i64) => { v += 1; return v }) } else { _ = rw.read((v: i64) => v) }
+        time.sleep(0)
+    }
+    return n
+}
+var tasks: Array<Task<i64>> = []
+for (var i = 0; i < 12; i++) { tasks.push(go grab(i)) }
+time.sleep(3)
+for (var i = 0; i < 12; i += 3) { tasks[i].cancel() }
+var done = 0
+for (var i = 0; i < 12; i++) { done += match (tasks[i].awaitResult()) { TaskResult.Cancelled => 0, _ => 1 } }
+print(done >= 8, m.lock((v: ref i64) => { v = 1; return v }), rw.write((v: ref i64) => { v = 2; return v }), rw.snapshot())

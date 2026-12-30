@@ -120,7 +120,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_try_update(XrtArrayBacking *array,
     XrtManagedStatus status = array_update_check(array, update, &length);
     if (status != XRT_MANAGED_OK) return status;
     if (update->operation == XRT_ARRAY_UPDATE_UNSHARE) {
-        *applied = xr_signed_rc_unique(&array->managed.references);
+        *applied = xrt_managed_sole(&array->managed);
         return XRT_MANAGED_OK;
     }
     if (update->operation == XRT_ARRAY_UPDATE_REPEAT_BYTES || update->operation == XRT_ARRAY_UPDATE_APPEND_BYTES) {
@@ -128,7 +128,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_try_update(XrtArrayBacking *array,
             *applied = true;
             return XRT_MANAGED_OK;
         }
-        if (length <= array->capacity && xr_signed_rc_unique(&array->managed.references)) {
+        if (length <= array->capacity && xrt_managed_sole(&array->managed)) {
             if (update->operation == XRT_ARRAY_UPDATE_APPEND_BYTES) array_append_bytes(array, array->length, update);
             else array_repeat_bytes(array, array->length, update);
             array->length = length;
@@ -139,8 +139,11 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_try_update(XrtArrayBacking *array,
     int32_t references = xr_signed_rc_read(&array->managed.references);
     if ((references != 1 && references != -1) || length > array->capacity) return XRT_MANAGED_OK;
     XrtManagedHeader *child = update->item.kind == XRT_BACKING_ARRAY_STRING ? &update->item.value.string->managed : NULL;
+    if (child && xrt_managed_guarded(&array->managed))
+        status = xrt_managed_publish(array->managed.ops->billing, child);
+    if (status != XRT_MANAGED_OK) return status;
     if (child && !xrt_managed_retain(child)) return XRT_MANAGED_REFCOUNT;
-    if (!xr_signed_rc_unique(&array->managed.references)) { xrt_managed_drop(child); return XRT_MANAGED_OK; }
+    if (!xrt_managed_sole(&array->managed)) { xrt_managed_drop(child); return XRT_MANAGED_OK; }
     size_t index = update->operation == XRT_ARRAY_UPDATE_PUSH ? array->length : (size_t)update->index;
     size_t stride = xrt_backing_array_stride(update->item.kind);
     XrtManagedHeader *old = child && update->operation == XRT_ARRAY_UPDATE_SET ? array_owned_child(array, index) : NULL;

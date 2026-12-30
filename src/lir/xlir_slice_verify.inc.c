@@ -414,7 +414,8 @@ static bool lir_slice_instruction_conflict(const XrLirModule *m, const XrLirFunc
     const XrLirInstructionView *v, const LirSliceFlow *flow) {
     if (v->op == XR_LIR_INVOKE || (v->op == XR_LIR_CALL && m->slice_facts))
         return lir_slice_call_conflict(m, v, flow);
-    if (v->op == XR_LIR_CALL || v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_FUNCTION_REF) {
+    if (v->op == XR_LIR_CALL || v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT ||
+        v->op == XR_LIR_FUNCTION_REF) {
         for (uint32_t a = 0; a < v->operand_count; ++a) {
             uint32_t value = v->operands[a];
             LirSliceRoot root = f->values[value - 1].type == XR_LIR_STATE ?

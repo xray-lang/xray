@@ -573,15 +573,6 @@ static XrtValueRoot *native_place_execution(XrtPlace place, uint32_t source) {
     native_place_check(place);
     return owner;
 }
-/* The same admission as a status for an entry that reports one: NULL when the
- * frame does not belong to the active, admitted root. */
-static XrtValueRoot *native_frame_execution_status(XrtManagedFrame *frame) {
-    XrtValueRoot *owner = xrt_value_root_active();
-    if (!owner || owner->implicit || !native_values_accepts_work(owner)) return NULL;
-    XrtManagedRoot *root = xrt_native_values_existing_root(owner);
-    return root && xrt_managed_frame_root(frame) == root ? owner : NULL;
-}
-
 XR_FUNCDEF XrtManagedStatus xrt_parallel_fill(const XrtPlace *output, XrtBackingArrayKind kind,
     XrtBatchRequest *request, XrtBatchRows *rows) {
     XRT_PROVEN(output && output->nulls == XRT_PLACE_NONNULL && request && rows,
@@ -791,53 +782,6 @@ static XrtManagedStatus native_class_lookup(struct XrtNativeValues *values, cons
     return status == XRT_MANAGED_OK ? xrt_value_image_class(plans, type, binding) : status;
 }
 
-/* A resumed callback uses the same task's frame root, even on another worker.
- * The parent may have unlinked its frame; its owning continuation still holds
- * both the original stable slot and the root's mutation domain. */
-static XrtManagedRoot *native_current_frame_root(void) {
-    XrtManagedRoot **current = native_frame_root_slot(xrt_value_root_active());
-    return current ? *current : NULL;
-}
-
-XRAY_API XrtManagedStatus xrt_native_local_class_ref(const XrtValueImage *image, uint32_t type,
-    XrtPlace place, XrtScopedFrameSlot *empty) {
-    XRT_PROVEN(empty && image && image->types && type && type <= image->type_count &&
-        image->types[type - 1].kind == XRT_VALUE_CLASS && !image->types[type - 1].class_storage,
-        "a local class loan names a plain class and its destination");
-    if (empty->owner || empty->root || empty->current || empty->busy ||
-        !place.frame || place.external || place.nulls != XRT_PLACE_NONNULL) return XRT_MANAGED_ARGUMENT;
-    XrtManagedRoot *root = native_current_frame_root();
-    if (!xrt_managed_root_has_active_frame(root, place.frame)) return XRT_MANAGED_ARGUMENT;
-    XrtManagedSlotLocation slot = {0};
-    XrtManagedStatus status = xrt_managed_slot_location(place.frame, place.slot, &slot);
-    if (status != XRT_MANAGED_OK) return status;
-    if (!slot.owner || !*slot.owner) return XRT_MANAGED_ARGUMENT;
-    XrtValueRoot *execution = native_frame_execution_status(place.frame);
-    if (!execution) return XRT_MANAGED_ARGUMENT;
-    status = xrt_managed_domain_enter(slot);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtBoundClass class = {0};
-    status = native_class_lookup(execution->managed, image, type, &class);
-    if (status == XRT_MANAGED_OK && !xrt_class_backing_assignable(*slot.owner, class.plan))
-        status = XRT_MANAGED_ARGUMENT;
-    xrt_managed_domain_leave(slot);
-    if (status != XRT_MANAGED_OK) return status;
-    *empty = (XrtScopedFrameSlot){.owner=slot.owner, .busy=slot.busy, .root=root, .current=native_current_frame_root};
-    return XRT_MANAGED_OK;
-}
-
-XRAY_API XrtManagedStatus xrt_native_local_class_ref_place(const XrtScopedFrameSlot *binding,
-    XrtExternalOwner *turn, XrtPlace *output) {
-    XRT_PROVEN(output && turn && binding, "a local class loan has binding and place addresses");
-    if (binding->current != native_current_frame_root ||
-        !binding->owner || !binding->root || binding->root != native_current_frame_root())
-        return XRT_MANAGED_ARGUMENT;
-    *turn = (XrtExternalOwner){.owner=binding->owner, .busy=binding->busy,
-        .context=(void *)binding, .preflight=xrt_scoped_frame_slot_access};
-    *output = (XrtPlace){.external=turn, .nulls=XRT_PLACE_NONNULL};
-    return XRT_MANAGED_OK;
-}
-
 #include "xnative_connect.h"
 #include "xnative_net_listener.h"
 #include "xnative_buffer_storage.h"
@@ -1031,23 +975,6 @@ XRAY_API double xrt_os_uptime(uint32_t source) {
     return seconds;
 }
 
-XRAY_API XrtManagedHeader *xrt_native_protected_owner_create(const XrtValueImage *image, uint32_t type,
-    XrtValueKind kind, XrtManagedHeader *initial, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass binding = native_class(exec, image, type, source);
-    XrtManagedHeader *made = NULL;
-    XrtManagedStatus status = xrt_protected_owner_create(binding.ops, kind, initial, &made);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return made;
-}
-XRAY_API XrtManagedHeader *xrt_native_protected_owner_read(XrtManagedHeader *storage,
-    XrtValueKind kind, uint32_t source) {
-    XrtManagedHeader *value = NULL;
-    XrtManagedStatus status = xrt_protected_owner_snapshot(storage, kind, &value);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    return value;
-}
-
 XRAY_API XrtManagedHeader *xrt_native_class_create(const XrtValueImage *image, uint32_t type, const void *row,
     uint32_t source) {
     XrtExec *exec = xrt_exec_current();
@@ -1060,54 +987,15 @@ XRAY_API XrtManagedHeader *xrt_native_class_create(const XrtValueImage *image, u
     return instance;
 }
 
-XRAY_API XrtManagedHeader *xrt_native_protected_i64_create(const XrtValueImage *image, uint32_t type,
-    int64_t initial, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundClass binding = native_class(exec, image, type, source);
-    XrtManagedHeader *made = NULL;
-    XrtManagedStatus status = xrt_protected_i64_create(binding.ops, initial, &made);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
-    return made;
-}
-
-XRAY_API int64_t xrt_native_protected_i64_read(XrtManagedHeader *owner, uint32_t source) {
-    XrtProtectedI64Read claim = {0};
-    XrtManagedStatus status = xrt_protected_i64_begin_read(owner, &claim);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    int64_t result = *claim.value;
-    xrt_protected_i64_end_read(&claim);
-    return result;
-}
-
-typedef struct NativeProtectedI64Call {
-    int64_t (*entry)(uintptr_t, XrtNativeI64Ref);
-    uintptr_t environment;
-    XrtProtectedI64Write write;
-    int64_t result;
-} NativeProtectedI64Call;
-
-static void native_protected_i64_invoke(void *context) {
-    NativeProtectedI64Call *call = context;
-    call->result = call->entry(call->environment, (XrtNativeI64Ref){.address=call->write.value});
-}
-
-XRAY_API int64_t xrt_native_protected_i64_call(XrtManagedHeader *slot,
-    int64_t (*entry)(uintptr_t, XrtNativeI64Ref), uintptr_t environment, uint32_t source) {
-    XR_CHECK(entry, "a protected edit has a verified entry");
-    const XrtExecutionFrameBoundary caller = xrt_execution_frame_boundary(xrt_value_root_current(source));
-    NativeProtectedI64Call call = {.entry=entry, .environment=environment};
-    XrtManagedStatus status = xrt_protected_i64_begin_write(slot, &call.write);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-    XrtExecutionFailure failure = {0};
-    bool completed = xrt_execution_task_guard(native_protected_i64_invoke, &call, &failure);
-    xrt_execution_finish_frames(caller, completed);
-    xrt_protected_i64_end_write(&call.write);
-    if (!completed) (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
-    return call.result;
-}
-
 XRAY_API unsigned char *xrt_native_class_fields(const XrtManagedHeader *instance) {
     return xrt_class_payload(instance);
+}
+XRAY_API void xrt_native_guard_enter(void) {
+    xrt_managed_guard_enter();
+}
+XRAY_API void xrt_native_guard_leave(XrtManagedHeader *instance, uint32_t source) {
+    const XrtManagedStatus status = xrt_managed_guard_leave(instance);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 }
 
 /* A Class-identity union has no stored tag. The live instance header keeps its

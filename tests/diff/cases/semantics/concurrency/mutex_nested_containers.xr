@@ -1,0 +1,27 @@
+// Several tasks change the containers inside a locked value. The storage stays
+// usable by whoever locks it next, and a snapshot keeps what it saw.
+import sync
+const words = sync.Mutex<Map<string, Array<string>>>({})
+fn add(who: i64) -> i64 {
+    for (var i = 0; i < 200; i++) {
+        _ = words.lock((v: ref Map<string, Array<string>>) => {
+            const key = "k${i % 7}"
+            if (!v.containsKey(key)) { v[key] = [] }
+            v[key].push("w${who}-${i}")
+            return len(v)
+        })
+    }
+    return who
+}
+var tasks: Array<Task<i64>> = []
+for (var i = 0; i < 8; i++) { tasks.push(go add(i)) }
+var total = 0
+for (t in tasks) { total += await t }
+const seen = words.snapshot()
+var count = 0
+for (k, v in seen) { count += len(v) }
+print(total, len(seen), count)
+const old = words.exchange({"a": ["b"]})
+print(len(old), words.snapshot())
+_ = words.lock((v: ref Map<string, Array<string>>) => { v["a"].push("c"); v["z"] = ["y"]; return 0 })
+print(words.snapshot(), len(seen))

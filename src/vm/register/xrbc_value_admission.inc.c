@@ -103,16 +103,6 @@ static bool rbc_value_array(const XrRbcModule *module,const XrRbcValueCode *code
         (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
             home->first_owner<code->homes->frame.slot_count));
 }
-static bool rbc_protected_payload(const XrRbcModule *module, const XrRbcValueCode *code,
-    const XrRbcFunction *function, uint32_t value, bool create) {
-    XrtValueKind kind = rbc_value_kind(module, code, value);
-    return ((kind == XRT_VALUE_UNIT || kind == XRT_VALUE_I64) &&
-            rbc_value_scalar(code, function, value, XR_RBC_BITS)) ||
-        (kind == XRT_VALUE_STRING && (create ? rbc_value_string_borrow_operand(module, code, value) :
-            rbc_value_string_destination(module, code, value))) ||
-        (kind == XRT_VALUE_ARRAY_I64 && rbc_value_array(module, code, value, !create) &&
-            (create || rbc_value_leaf_destination(module, code, value)));
-}
 static bool rbc_value_module_array(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, uint32_t value) {
     const XrLirValueHome *home = rbc_value_home(code, value);
@@ -1580,18 +1570,14 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             }
             const XrLirHomeBinding *binding=rbc_value_binding(callee,callee ? callee->parameters[p] : 0);
             if (rbc_value_i64_ref(module,callee,callee ? callee->parameters[p] : 0)) {
-                if (binding->parameter != p+1 || (!rbc_value_i64_ref(module,code,source) &&
-                    !rbc_value_scalar(code,function,source,XR_RBC_I64_BINDING) &&
-                    !rbc_value_scalar(code,function,source,XR_RBC_STATE_REF))) return false;
+                if (binding->parameter != p+1 ||
+                    !rbc_value_lent_argument(module,code,function,source,binding->type)) return false;
             } else if (binding && !rbc_value_binding_state_cap(callee,callee->parameters[p])) {
-                const XrLirHomeBinding *actual=rbc_value_binding(code,source);
-                if (!actual || binding->kind!=XR_LIR_HOME_BINDING_PARAMETER || binding->parameter!=p+1 ||
-                    binding->type!=actual->type || !rbc_value_binding_valid(module,code,function,source)) return false;
+                if (binding->kind!=XR_LIR_HOME_BINDING_PARAMETER || binding->parameter!=p+1 ||
+                    !rbc_value_lent_argument(module,code,function,source,binding->type)) return false;
                 XrtValueKind formal_kind = rbc_value_kind(module,callee,callee->parameters[p]);
                 if (xrt_value_kind_is_compact_array(formal_kind) &&
                     !rbc_value_binding_valid(module,callee,target,callee->parameters[p])) return false;
-                if (rbc_value_kind(module, callee, callee->parameters[p]) == XRT_VALUE_CLASS &&
-                    (invoke || (target->scoped_class_ref && actual->kind != XR_LIR_HOME_BINDING_LOCAL))) return false;
             } else if (formal && formal->type) {
                 if (!rbc_value_formal_accepts(module,callee,callee->parameters[p],code,source) ||
                     formal->parameter!=p+1) return false;
@@ -1676,38 +1662,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.result && home && rbc_error_home(module, code, a.source, home->type, false) &&
             (rbc_value_kind(module, code, a.source) == XRT_VALUE_ERASED_ERROR ? !a.other && !a.index :
                 rbc_error_literal_type(module, a.index, a.other, true) == home->type);
-    }
-    case XR_RBC_VALUE_PROTECTED_I64_CALL: {
-        if (!xr_rbc_module_code_owner(module) || !function->source_ids || function->source_id_count != function->code_count ||
-            !function->source_ids[pc] || !a.index || a.index > module->callable_type_count ||
-            !module->callable_types || a.index != rbc_value_signature(module, code, a.source) || a.first || a.count || a.window ||
-            !rbc_value_scalar(code, function, a.result, XR_RBC_BITS) || !rbc_value_inline(module, code, a.other, false))
-            return false;
-        const XrLirValueHome *slot = rbc_value_home(code, a.other);
-        const XrtValueImage *image = xr_rbc_module_value_image(module);
-        const XrRbcCallableType *signature = &module->callable_types[a.index - 1];
-        uint32_t type = slot ? slot->type : 0;
-        return image && image->types && type && type <= image->type_count &&
-            image->types[type - 1].kind == XRT_VALUE_CLASS &&
-            image->types[type - 1].class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
-            !(signature->flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature->error_type &&
-            signature->result.kind == XR_RBC_CALLABLE_SCALAR &&
-            (signature->result.type == XR_POD_I64 || signature->result.type == XR_POD_BOOL) &&
-            signature->parameter_count == 1 && signature->parameters && !signature->parameters[0].escaping &&
-            signature->parameters[0].mode == XR_PARAM_REF && signature->parameters[0].value.kind == XR_RBC_CALLABLE_I64_REF &&
-            signature->parameters[0].value.type == XR_POD_I64;
-    }
-    case XR_RBC_VALUE_PROTECTED_SLOT_NEW: case XR_RBC_VALUE_PROTECTED_SLOT_READ: {
-        bool create = a.operation == XR_RBC_VALUE_PROTECTED_SLOT_NEW;
-        uint32_t storage = create ? a.result : a.source;
-        const XrtValueImage *image = xr_rbc_module_value_image(module);
-        const XrLirValueHome *slot = rbc_value_home(code, storage);
-        uint32_t value = create ? a.source : a.result;
-        return xr_rbc_module_code_owner(module) && !a.index && !a.other && !a.first && !a.count && !a.window &&
-            rbc_protected_payload(module, code, function, value, create) &&
-            rbc_value_inline(module, code, storage, create) && slot && image && image->types &&
-            slot->type && slot->type <= image->type_count && image->types[slot->type - 1].kind == XRT_VALUE_CLASS &&
-            image->types[slot->type - 1].class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
     }
     case XR_RBC_VALUE_RECORD_NEW: case XR_RBC_VALUE_RECORD_FIELD: case XR_RBC_VALUE_CLASS_NEW: case XR_RBC_VALUE_CLASS_FIELD:
     case XR_RBC_VALUE_CLASS_TAKE: case XR_RBC_VALUE_CLASS_WRITE:

@@ -262,50 +262,12 @@ static XrtTaskStep unexpected_worker(void *arguments) {
     return (XrtTaskStep){0};
 }
 
-typedef struct ProtectedEditTrial {
-    XrtManagedHeader *slot;
-    unsigned entries;
-    bool panic, cancel;
-} ProtectedEditTrial;
-
-static int64_t protected_edit(uintptr_t environment, XrtNativeI64Ref reference) {
-    ProtectedEditTrial *trial = (ProtectedEditTrial *)environment;
-    CHECK(reference.address && !reference.module);
-    XrtProtectedI64Read contested = {0};
-    CHECK(xrt_protected_i64_begin_read(trial->slot, &contested) == XRT_MANAGED_ARGUMENT && !contested.owner);
-    ++trial->entries;
-    *reference.address += 2;
-    if (trial->panic) {
-        if (!trial->cancel)
-            xrt_fatal_typed(xrt_exec_current(), 420, 1);
-        (void)xrt_fail_cancel(xrt_exec_current(), 1);
-        return 0;
-    }
-    return *reference.address + 10;
-}
-
-static void protected_edit_trial(void *data) {
-    ProtectedEditTrial *trial = data;
-    (void)xrt_native_protected_i64_call(trial->slot, protected_edit, (uintptr_t)trial, 1);
-}
-
-static void protected_slots(void) {
-    enum { SLOT_TYPE = 2 };
-    static const size_t owned[] = {0};
-    static const XrtValueImageType types[] = {
-        {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
-        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=1,
-            .class_storage=XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE}
-    };
-    static const XrtValueImage image = {.types=types,.type_count=2,.owned_offsets=owned,.owned_count=1};
+static void argument_checks(void) {
     XrtManagedFrame *frame = NULL;
-    if (!managed_ok(xrt_managed_frame_enter(xrt_native_managed_root(1), 3, &frame))) return;
-    slot_keep(frame, 0, xrt_native_protected_i64_create(&image, SLOT_TYPE, 41, 1));
-    slot_keep(frame, 1, xrt_native_atomic_i64_new(2, 1));
+    if (!managed_ok(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame))) return;
+    slot_keep(frame, 0, xrt_native_atomic_i64_new(2, 1));
     XrtManagedHeader *atomic = NULL;
-    ProtectedEditTrial trial = {0};
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &trial.slot))) return;
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &atomic))) return;
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &atomic))) return;
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     XrtTaskArgument malformed = {.kind=XRT_TASK_ARGUMENT_BOOL, .as.scalar=2};
     REJECT_PROVEN("a Bool task argument has a canonical representation",
@@ -313,44 +275,12 @@ static void protected_slots(void) {
 #endif
     REJECT_PROVEN("an Atomic i64 update names a verified operation",
         xrt_native_atomic_i64_rmw(atomic, 1, (XrtAtomicI64Rmw)99, XR_ORDER_SEQ_CST, 1));
-    XrtProtectedI64Write writer = {0};
-    if (!managed_ok(xrt_protected_i64_begin_write(trial.slot, &writer))) return;
-    VM_FATAL(xrt_native_protected_i64_read(trial.slot, 1), VALUE_AT(1, "protected-slot.xr"));
-    *writer.value = 42;
-    xrt_protected_i64_end_write(&writer);
-    CHECK(xrt_native_protected_i64_read(trial.slot, 1) == 42);
-    XrtExecutionFailure failure = {0};
-    XrtProtectedI64Read reader = {0};
-    if (!managed_ok(xrt_protected_i64_begin_read(trial.slot, &reader))) return;
-    VM_FATAL(xrt_execution_task_guard(protected_edit_trial, &trial, &failure), VALUE_AT(1, "protected-slot.xr"));
-    CHECK(!trial.entries);
-    xrt_protected_i64_end_read(&reader);
-    CHECK(xrt_native_protected_i64_call(trial.slot, protected_edit, (uintptr_t)&trial, 1) == 54);
-    trial.panic = true;
-    VM_FATAL(xrt_execution_task_guard(protected_edit_trial, &trial, &failure), VM_DIV_ZERO);
-    trial.cancel = true;
-    CHECK(!xrt_execution_task_guard(protected_edit_trial, &trial, &failure) && trial.entries == 2);
-    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
-    xrt_execution_failure_drop(&failure);
-    CHECK(xrt_native_protected_i64_read(trial.slot, 1) == 46);
-
-    if (!slot_text(frame, 0, "held", 4)) return;
-    XrtManagedHeader *text = NULL, *slot = NULL;
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &text))) return;
-    slot_keep(frame, 1, xrt_native_protected_owner_create(&image, SLOT_TYPE, XRT_VALUE_STRING, text, 1));
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &slot))) return;
-    VM_FATAL(xrt_native_protected_owner_read(slot, XRT_VALUE_ARRAY_U8, 1), VALUE_AT(1, "protected-slot.xr"));
-    int32_t held = xr_signed_rc_read(&text->references);
-    slot_keep(frame, 2, xrt_native_protected_owner_read(slot, XRT_VALUE_STRING, 1));
-    XrtManagedHeader *snapshot = NULL;
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 2, &snapshot))) return;
-    /* Protected storage shares its value, and a shared count grows downwards. */
-    CHECK(snapshot == text && xr_signed_rc_read(&text->references) == held - 1);
     if (!managed_ok(xrt_managed_frame_leave(xrt_native_managed_root(1), frame))) return;
 }
 
 static void class_storage_root(void *data) {
-    protected_slots();
+    (void)data;
+    argument_checks();
     static const size_t owned[] = {0};
     static const XrtValueImageSlot field[] = {{.type=1,.name_length=4}};
     static const XrtValueImageType types[] = {
@@ -360,7 +290,6 @@ static void class_storage_root(void *data) {
     };
     static const XrtValueImage image = {.types=types,.type_count=3,.owned_offsets=owned,.owned_count=1,
         .slots=field,.slot_count=1,.names="held",.name_bytes=4};
-    XrtBillingOwner *billing = data;
     XrtManagedRoot *root = test_root();
     if (!root) return;
     XrtManagedFrame *frame = NULL;
@@ -370,46 +299,17 @@ static void class_storage_root(void *data) {
     if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &held))) return;
     slot_keep(frame, 1, xrt_native_class_create(&image, 3, &held, 1));
     if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &instance))) return;
-    XrtPlace local = {.frame=frame, .slot=1, .nulls=XRT_PLACE_NONNULL}, through = {0};
-    XrtScopedFrameSlot lent = {0}, rejected = {0};
-    XrtExternalOwner turn = {0};
-    CHECK(xrt_native_local_class_ref(&image, 3, (XrtPlace){.frame=frame, .slot=0, .nulls=XRT_PLACE_NONNULL},
-        &rejected) == XRT_MANAGED_ARGUMENT && !rejected.owner);
-    if (!managed_ok(xrt_native_local_class_ref(&image, 3, local, &lent))) return;
-    XrtManagedFrame *parked = NULL;
-    if (!managed_ok(xrt_managed_frame_park(root, frame, &parked))) return;
-    if (!managed_ok(xrt_native_local_class_ref_place(&lent, &turn, &through))) return;
-    const XrtManagedHeader *borrowed = NULL;
-    if (!managed_ok(xrt_place_borrow(through, &borrowed))) return;
-    CHECK(borrowed == instance);
-    /* Another task's frame root can share the entire billing owner. It still
-     * cannot bind the suspended caller's slot, or obtain a place to it. */
-    XrtManagedRoot *foreign = NULL;
-    if (!managed_ok(xrt_managed_root_new(billing, &foreign))) return;
-    XrtManagedRoot **previous = xrt_value_frame_root_bind(&foreign);
-    XrtPlace unchanged = local;
-    CHECK(xrt_native_local_class_ref(&image, 3, local, &rejected) == XRT_MANAGED_ARGUMENT && !rejected.owner);
-    XrtExternalOwner other_turn = {0};
-    CHECK(xrt_native_local_class_ref_place(&lent, &other_turn, &unchanged) == XRT_MANAGED_ARGUMENT &&
-        unchanged.frame == frame && !unchanged.external && !other_turn.owner);
-    borrowed = NULL;
-    CHECK(xrt_place_borrow(through, &borrowed) == XRT_MANAGED_ARGUMENT && !borrowed);
-    CHECK(xrt_value_frame_root_bind(previous) == &foreign);
-    if (!managed_ok(xrt_managed_root_destroy(&foreign))) return;
-    XrtManagedFrameLocations restored = {0};
-    xrt_managed_frame_resume(root, &parked, &restored);
-    CHECK(restored.frame == frame && !parked);
     if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
 static void class_storage(void) {
-    XrtLocationOwner *map = locations("protected-slot.xr");
+    XrtLocationOwner *map = locations("class-storage.xr");
     XrtValueRoot owner = {0};
     XrtBillingOwner *billing = NULL;
     if (!managed_ok(xrt_native_values_prepare(&owner, &billing))) return;
     CHECK(xrt_billing_owner_retain(billing));
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded_owned(map, &failure, class_storage_root, billing, &owner) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded_owned(map, &failure, class_storage_root, NULL, &owner) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&owner) && xrt_billing_owner_stats(billing).blocks == 1);
     xrt_billing_owner_drop(billing);
     xrt_locations_release(map);
@@ -3383,7 +3283,7 @@ int main(int argc, char **argv) {
 #endif
     if (vm_death_child(argc, argv)) {
         if (!strcmp(vm_death_name, "boundary_root")) frame_boundary_guard();
-        if (!strcmp(vm_death_name, "protected_slots")) class_storage();
+        if (!strcmp(vm_death_name, "argument_checks")) class_storage();
         if (!strcmp(vm_death_name, "synchronous_root")) synchronous_guards();
         if (!strcmp(vm_death_name, "host_bytes_queries") ||
             !strcmp(vm_death_name, "managed_host_environment_edit")) managed_host_environment();
@@ -3441,10 +3341,6 @@ int main(int argc, char **argv) {
             xrt_os_process_spawn(NULL, NULL, NULL, NULL, NULL, 0, 0, 0, XRT_PROCESS_PROGRAM, 1));
         REJECT_PROVEN("a temporary creation has both output addresses",
             xrt_host_temp_publish(NULL, false, NULL, NULL, 1, NULL, NULL));
-        REJECT_PROVEN("a local class loan names a plain class and its destination",
-            xrt_native_local_class_ref(NULL, 0, (XrtPlace){0}, &(XrtScopedFrameSlot){0}));
-        REJECT_PROVEN("a local class loan has binding and place addresses",
-            xrt_native_local_class_ref_place(NULL, NULL, NULL));
         REJECT_PROVEN("a parallel range has a body, blocks and a count that Range keeps inside i64",
             (void)xrt_native_parallel_range(0, 1, 0, 1, 0, 0, (XrtFunction){0}, NULL, 1));
         XrtManagedHeader *made = NULL;

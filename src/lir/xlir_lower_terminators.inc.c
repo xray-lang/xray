@@ -196,17 +196,14 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
         XrLirValue *output = &arguments[a + indirect];
         const XrXirType parameter = indirect ? xr_xir_operand_type(f->source, argument) :
             c->source->functions[callee].parameters[a];
-        if (!indirect && lower_type(c, parameter) == XR_LIR_ARRAY_CELL) {
-            good = lower_value(f, argument, output) && lower_array_borrow(f, b, output);
-        } else if (lower_invoke_borrows_formal(c, f->source, argument, parameter)) {
+        if (lower_invoke_borrows_formal(c, f->source, argument, parameter)) {
             good = lower_build(c, xr_lir_function_parameter(c->module, f->function, argument, output));
-        } else if (!indirect && lower_type(c, parameter) == XR_LIR_STRING_CELL) {
-            good = lower_value(f, argument, output) && lower_string_borrow(f, b, output);
-        } else if (!indirect && lower_type(c, parameter) == XR_LIR_MAP_STRING_I64_CELL) {
-            good = lower_value(f, argument, output) && lower_map_borrow(f, b, output);
-        } else if (!indirect && xr_lir_value_ref_payload(c->module, lower_type(c, parameter))) {
-            good = lower_value(f, argument, output) &&
-                lower_value_ref_borrow(f, b, lower_type(c, parameter), output, arguments, a);
+        } else if (xr_xir_type_is_cell(c->source->types, parameter)) {
+            const XrLirType formal = lower_call_formal(c, selected,
+                indirect ? lower_value_type(f, arguments[0]) : XR_LIR_TYPE_INVALID, a);
+            good = lower_value(f, argument, output) && lower_borrow(f, b, formal, output) &&
+                (!xr_lir_value_ref_payload(c->module, formal) ||
+                    lower_value_ref_borrow(f, b, formal, output, arguments, a + indirect));
         } else if (lower_invoke_owner_parameter(c, parameter)) {
             good = lower_value(f, argument, output);
         } else {

@@ -6,6 +6,21 @@
  *
  * xlir_lower_callable_types.inc.c - Receive existing exact callable contracts
  */
+/* The storage that a call lends reaches its callee under the same type whether
+ * the call names the function or goes through a function value. */
+static bool lower_lent_formal(Lower *c, XrXirType type, XrLirType *carrier) {
+    switch (*carrier) {
+    case XR_LIR_I64_CELL: *carrier = XR_LIR_I64_REF; return true;
+    case XR_LIR_MAP_STRING_I64_CELL: *carrier = XR_LIR_MAP_STRING_I64_REF; return true;
+    case XR_LIR_STRING_CELL: *carrier = XR_LIR_STRING_REF; c->string_appends = true; return true;
+    case XR_LIR_ARRAY_CELL:
+        *carrier = XR_LIR_ARRAY_REF;
+        return xr_lir_internal_array_carrier(c->module, XR_LIR_ARRAY_REF,
+            lower_array_element(c, xr_xir_cell_element(c->source->types, type))) ||
+            lower_unsupported(c, "ref Array parameter for this element type");
+    default: return true;
+    }
+}
 static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode *node) {
     if (!c->constructed_types) {
         c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
@@ -32,19 +47,16 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
     bool good = true;
     for (uint32_t p = 0; p < node->parameter_count && good; ++p) {
         XrXirCallableParameter source = node->parameters[p];
-        bool class_ref = source.mode == XR_PARAM_REF && !c_abi &&
-            xr_xir_type_is_class(c->source->types, xr_xir_cell_element(c->source->types, source.type));
-        bool integer_ref = source.mode == XR_PARAM_REF && !source.escaping && !c_abi && !throws &&
-            node->parameter_count == 1 && (node->result == XR_XIR_I64 || node->result == XR_XIR_BOOL) &&
-            xr_xir_cell_element(c->source->types, source.type) == XR_XIR_I64;
-        if (source.mode == XR_PARAM_REF && !class_ref && !integer_ref) {
-            good = lower_unsupported(c, "reference callable parameter transport");
+        const bool lent = source.mode == XR_PARAM_REF;
+        if (lent && c_abi) {
+            good = lower_unsupported(c, "ref callable parameter requires the Xray ABI");
             break;
         }
         good = lower_receive_type(c, source.type);
-        parameters[p] = (XrLirCallableParameter){.type=integer_ref ? XR_LIR_I64_REF : lower_type(c, source.type),
-            .array_element=lower_array_element(c, source.type), .mode=(XrParamMode)source.mode,
-            .escaping=source.escaping != 0};
+        parameters[p] = (XrLirCallableParameter){.type=lower_type(c, source.type),
+            .array_element=lower_array_element(c, lent ? xr_xir_cell_element(c->source->types, source.type) : source.type),
+            .mode=(XrParamMode)source.mode, .escaping=source.escaping != 0};
+        if (good && lent) good = lower_lent_formal(c, source.type, &parameters[p].type);
         /* Moving a value without an owner copies it. */
         if (source.mode == XR_PARAM_MOVE && !xr_lir_block_owner_type(c->module, parameters[p].type))
             parameters[p].mode = XR_PARAM_READ;

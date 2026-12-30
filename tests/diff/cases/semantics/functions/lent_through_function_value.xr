@@ -1,0 +1,111 @@
+// A function value takes `ref` parameters of every kind of type: what it
+// writes is in the variable that the caller lent.
+struct Mark {
+    n: i64
+    text: string
+}
+class Node {
+    name: string
+    init(name: string) { this.name = name }
+}
+enum Color { Red, Blue }
+enum Shape { Dot, Line { n: i64 } }
+enum Refused { Late }
+
+fn apply<T>(change: fn(ref T), place: ref T) { change(ref place) }
+fn count<T>(change: fn(ref T) -> i64, place: ref T) -> i64 { return change(ref place) }
+fn label<T>(change: fn(ref T, i64) -> string, place: ref T, n: i64) -> string { return change(ref place, n) }
+fn attempt<T>(change: fn(ref T, bool) throws(Refused) -> i64, place: ref T, late: bool) throws(Refused) -> i64 {
+    return change(ref place, late)
+}
+fn both<T>(change: fn(ref T, i64, ref T), a: ref T, b: ref T) { change(ref a, 1, ref b) }
+
+fn one() -> i64 { return 1 }
+fn two() -> i64 { return 2 }
+
+var shared: Array<string> = ["module"]
+struct Holder {
+    n: i64
+    items: Array<i64>
+}
+
+fn scalars() {
+    var flag = false
+    apply((x: ref bool) => { x = true }, ref flag)
+    var small: u8 = 7
+    apply((x: ref u8) => { x = 9 }, ref small)
+    var real = 1.5
+    apply((x: ref f64) => { x += 1.0 }, ref real)
+    var n = 40
+    print(flag, small, real, count((x: ref i64) => { x += 2; return x * 10 }, ref n), n)
+    var color = Color.Red
+    apply((x: ref Color) => { x = Color.Blue }, ref color)
+    print(color == Color.Blue)
+}
+fn owners() {
+    var text = "a"
+    print(label((x: ref string, n: i64) => { x += "b${n}"; return "was ${n}" }, ref text, 3), text)
+    var list = [1]
+    apply((x: ref Array<i64>) => { x.push(2) }, ref list)
+    var table = {"a": 1}
+    apply((x: ref Map<string, i64>) => { x["b"] = 2 }, ref table)
+    var names = {1: "a"}
+    apply((x: ref Map<i64, string>) => { x = {2: "b"} }, ref names)
+    var seen = Set<i64>([1])
+    apply((x: ref Set<i64>) => { x.add(2) }, ref seen)
+    print(list, table, names, seen.contains(2))
+}
+fn values() {
+    var mark = Mark{n: 1, text: "a"}
+    apply((x: ref Mark) => { x.n = 2; x.text += "b" }, ref mark)
+    var node = Node("old")
+    apply((x: ref Node) => { x = Node("new") }, ref node)
+    var pair = (1, "a")
+    apply((x: ref (i64, string)) => { x = (2, "b") }, ref pair)
+    var maybe: string? = null
+    apply((x: ref string?) => { x = "some" }, ref maybe)
+    var shape = Shape.Dot
+    apply((x: ref Shape) => { x = Shape.Line{n: 4} }, ref shape)
+    var held: fn() -> i64 = one
+    apply((x: ref fn() -> i64) => { x = two }, ref held)
+    print(mark.n, mark.text, node.name, pair[0], pair[1], maybe, held())
+    print(match (shape) { Shape.Dot => 0, Shape.Line { n } => n })
+}
+fn places() {
+    var holder = Holder{n: 1, items: [1]}
+    apply((x: ref Array<i64>) => { x.push(2) }, ref holder.items)
+    apply((x: ref Array<string>) => { x.push("lent") }, ref shared)
+    var a = "a"
+    var b = "b"
+    both((x: ref string, n: i64, y: ref string) => { x += "${n}"; y += x }, ref a, ref b)
+    print(holder.items, shared, a, b)
+}
+fn failures() {
+    var node = Node("start")
+    const change = fn(x: ref Node, late: bool) throws(Refused) -> i64 {
+        x = Node(late ? "late" : "on time")
+        if (late) { throw Refused.Late }
+        return 1
+    }
+    print(try? attempt(change, ref node, false), node.name)
+    print(try? attempt(change, ref node, true), node.name)
+}
+// A closure that changes a `ref` parameter of an object, and one that adds
+// what it captured.
+fn rename(node: ref Node, suffix: string) {
+    const extend = fn(x: ref Node) { x = Node(x.name + suffix) }
+    extend(ref node)
+    const replace = fn() { node = Node(node.name + "!") }
+    replace()
+}
+fn captures() {
+    var node = Node("a")
+    rename(ref node, "b")
+    print(node.name)
+}
+scalars()
+owners()
+values()
+places()
+failures()
+captures()

@@ -127,6 +127,15 @@ static XrLirValueLayoutStatus array_dependency(const XrLirModule *module, const 
     return inner ? shaped_row(set, XR_LIR_ARRAY, inner, index) :
         shaped_row(set, xr_lir_array_item_type(module, element), 0, index);
 }
+XR_FUNC XrLirType xr_lir_lent_payload(const XrLirModule *module, XrLirType type) {
+    switch (type) {
+    case XR_LIR_I64_REF: return XR_LIR_I64;
+    case XR_LIR_STRING_REF: return XR_LIR_STRING;
+    case XR_LIR_ARRAY_REF: return XR_LIR_ARRAY;
+    case XR_LIR_MAP_STRING_I64_REF: return XR_LIR_MAP_STRING_I64;
+    default: return xr_lir_value_ref_payload(module, type);
+    }
+}
 static XrLirValueLayoutStatus callable_dependency(const XrLirModule *module, const XrLirValueLayouts *set,
     XrLirType type, uint32_t n, size_t *index) {
     XrLirCallableType signature;
@@ -136,7 +145,7 @@ static XrLirValueLayoutStatus callable_dependency(const XrLirModule *module, con
     n -= signature.throws ? 2 : 1;
     if (n >= signature.parameter_count) return XR_LIR_VALUE_LAYOUT_OK;
     XrLirCallableParameter parameter = signature.parameters[n];
-    XrLirType payload = parameter.type == XR_LIR_I64_REF ? XR_LIR_I64 : xr_lir_class_ref_payload(module, parameter.type);
+    XrLirType payload = xr_lir_lent_payload(module, parameter.type);
     return shaped_row(set, payload ? payload : parameter.type, parameter.array_element, index);
 }
 /* The N-th row that ROW names, or none after the last one. */
@@ -573,7 +582,7 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
         spec->signature.parameters = signature.parameter_count ? parameters : NULL;
         for (uint32_t p = 0; p < signature.parameter_count; ++p) {
             XrLirCallableParameter parameter = signature.parameters[p];
-            XrLirType payload = parameter.type == XR_LIR_I64_REF ? XR_LIR_I64 : xr_lir_class_ref_payload(module, parameter.type);
+            XrLirType payload = xr_lir_lent_payload(module, parameter.type);
             parameters[p] = (XrtValueParameterSpec){
                 .type=indirect_dependency(set, payload ? payload : parameter.type, parameter.array_element),
                 .mode=parameter.mode, .escaping=parameter.escaping};
@@ -634,6 +643,7 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
         XR_CHECK(xrt_value_plan_view(plan, &child) == XRT_MANAGED_OK && align_size(&offset, child.alignment),
             "record offsets were checked before scratch allocation");
         uint32_t flags = row->class_row && (field->flags & XR_LIR_RECORD_MUTABLE) ? XRT_VALUE_FIELD_MUTABLE : 0;
+        if (flags && (field->flags & XR_LIR_RECORD_GUARDED)) flags |= XRT_VALUE_FIELD_GUARDED;
         slots[f] = (XrtValueSlotSpec){plan, offset, field->name, field->name_length, flags};
         for (size_t i = 0; i < child.owned_count; ++i) owned[leaves++] = offset + child.owned_offsets[i];
         offset += child.size;

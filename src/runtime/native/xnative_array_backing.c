@@ -565,6 +565,11 @@ static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *con
     int32_t references = xr_signed_rc_read(&owner->references);
     if ((references != 1 && references != -1) || (!edit->setting && array->length == array->capacity))
         return XRT_MANAGED_OK;
+    const XrtValuePlan *element = edit->layout->code.context;
+    if (edit->row && xrt_managed_guarded(owner)) {
+        const XrtManagedStatus published = xrt_value_publish(element, edit->row, owner->ops->billing);
+        if (published != XRT_MANAGED_OK) return published;
+    }
     unsigned char *tail = (unsigned char *)array + edit->layout->fixed_size;
     size_t index = edit->setting ? (size_t)edit->index : array->length;
     unsigned char *slot = tail + index * edit->layout->stride;
@@ -572,18 +577,17 @@ static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *con
         if (edit->tag_only) {
             /* An authenticated, owner-free tag cannot invalidate uniqueness.
              * Even a completely full Array permits an aliased replacement. */
-            if (!xr_signed_rc_unique(&owner->references)) return XRT_MANAGED_OK;
+            if (!xrt_managed_sole(owner)) return XRT_MANAGED_OK;
             memmove(slot, edit->row, layout->stride);
             edit->applied = true;
             return XRT_MANAGED_OK;
         }
-        const XrtValuePlan *element = edit->layout->code.context;
         if (edit->setting) {
             /* The new owners are held before the old ones retire. One of them
              * may be the Array itself, which then needs a copy after all. */
             size_t pinned = 0;
             XrtManagedStatus status = xrt_value_pin_owners(element, edit->row, &pinned);
-            const bool replace = status == XRT_MANAGED_OK && xr_signed_rc_unique(&owner->references);
+            const bool replace = status == XRT_MANAGED_OK && xrt_managed_sole(owner);
             edit->applied = replace;
             if (!replace || edit->row == slot) {
                 xrt_value_unpin_prefix(element, edit->row, &pinned);
@@ -595,7 +599,7 @@ static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *con
         }
         XrtManagedStatus status = xrt_value_copy_empty(element, edit->row, slot);
         if (status != XRT_MANAGED_OK) return status;
-        if (!xr_signed_rc_unique(&owner->references)) {
+        if (!xrt_managed_sole(owner)) {
             xrt_value_drop(element, slot);
             return XRT_MANAGED_OK;
         }
@@ -604,7 +608,7 @@ static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *con
         return XRT_MANAGED_OK;
     }
     if (edit->row_owner && !xrt_managed_retain(edit->row_owner)) return XRT_MANAGED_REFCOUNT;
-    if (!xr_signed_rc_unique(&owner->references)) {
+    if (!xrt_managed_sole(owner)) {
         xrt_managed_drop(edit->row_owner);
         return XRT_MANAGED_OK;
     }
@@ -729,7 +733,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_copy_create(const XrtArrayB
  * a copy that OPS make. The layout is NULL without inline rows. */
 static XrtManagedStatus array_place_own(XrtPlaceUpdate *place, XrtManagedOps *ops, XrtBackingArrayKind kind,
     const XrtRuntimeTypeSpec *layout, XrtArrayBacking **array) {
-    if (xr_signed_rc_unique(&(*array)->managed.references)) return XRT_MANAGED_OK;
+    if (xrt_managed_sole(&(*array)->managed)) return XRT_MANAGED_OK;
     XrtManagedHeader *made = NULL;
     XrtBackingTypes types = {0};
     if (!layout) types.arrays[kind] = ops;

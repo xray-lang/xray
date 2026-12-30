@@ -301,6 +301,8 @@ static bool source_implementations_bind(SourceContext *ctx) {
     XrXirImplementation *records = (XrXirImplementation *)ctx->implementations.records;
     for (uint32_t i = 0; i < ctx->implementations.count; ++i)
         if (!source_implementation_bindings(ctx,&records[i])) return false;
+    /* Whether a declaration may hold `Box<i64>` can depend on its fields. */
+    if (!source_applied_fields_all(ctx)) return false;
     module = source_module_view(ctx,&declarations);
     status = xr_xir_compile_types_structure_verify(&ctx->compile, module.types);
     if (status == XR_XIR_OK) status = xr_xir_compile_generics_structure_verify(&ctx->compile, &module);

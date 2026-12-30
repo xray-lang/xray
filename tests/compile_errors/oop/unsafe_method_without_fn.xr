@@ -1,0 +1,3 @@
+class Cell {
+    unsafe grow() -> i64 { return 1 }
+}

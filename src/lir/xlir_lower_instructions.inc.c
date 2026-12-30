@@ -48,6 +48,25 @@ static bool lower_map_borrow(LowerFunction *f, uint32_t b, XrLirValue *value) {
     *value = output; return true;
 }
 
+/* The type that argument A of a call reaches: of the function CALLEE, or of a
+ * function value of type SIGNATURE. */
+static XrLirType lower_call_formal(const Lower *c, XrLirFunction callee, XrLirType signature, uint32_t a) {
+    if (!signature) return c->module->functions[callee.id - 1].parameter_types[a];
+    XrLirCallableType type;
+    XR_CHECK(xr_lir_callable_type_view(c->module, signature, &type) == XR_LIR_OK && a < type.parameter_count,
+        "a call through a value passes what its signature names");
+    return type.parameters[a].type;
+}
+/* A binding with a carrier of its own lends that carrier's reference. */
+static bool lower_borrow(LowerFunction *f, uint32_t b, XrLirType formal, XrLirValue *argument) {
+    switch (formal) {
+    case XR_LIR_ARRAY_REF: return lower_array_borrow(f, b, argument);
+    case XR_LIR_MAP_STRING_I64_REF: return lower_map_borrow(f, b, argument);
+    case XR_LIR_STRING_REF: return lower_string_borrow(f, b, argument);
+    default: return true;
+    }
+}
+
 /* A function of no parameters whose whole body returns one String literal,
  * which is the shape of a literal parameter default. Its result is a fresh
  * owner of that literal, exactly what the literal itself produces. */
@@ -134,19 +153,6 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked call argument range");
         return false;
     }
-    if (op->op == XR_XIR_CALL_INDIRECT && i > f->source->blocks[b].first && op->args[1] == 1 &&
-        f->source->operands[op->args[0]] == f->source->parameter_count + i - 1 &&
-        lower_borrows_contents(f->source, f->source->operands[op->args[0]])) {
-        if (op->type != XR_XIR_I64 && op->type != XR_XIR_BOOL)
-            return lower_unsupported(c, "protected scalar write callback result");
-        XrLirValue operands[2];
-        if (!lower_value(f, (uint32_t)op->immediate, &operands[0]) ||
-            !lower_value(f, lower_place_definition(f->source, op[-1].args[0])->args[0], &operands[1])) return false;
-        XrLirInstruction call = {.op=XR_LIR_PROTECTED_I64_CALL, .type=lower_type(c, op->type),
-            .operands=operands, .operand_count=2, .source=lower_source(c)};
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call,
-            &f->values[f->source->parameter_count + i]));
-    }
     XrLirTaskGather gather;
     if (lower_task_gather(c, op, &gather)) {
         XrLirValue tasks={0};
@@ -192,16 +198,9 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     else if (indirect) good = lower_value(f, (uint32_t)op->immediate, &arguments[0]);
     for (uint32_t a = 0; good && a < op->args[1]; ++a)
         good = lower_value(f, lower_operand_at(f->source, op, a), &arguments[a + (indirect || method)]);
-    if (good && direct && !spawn) {
-        const XrLirFunctionData *callee = &c->module->functions[selected.id - 1];
-        for (uint32_t a = 0; a < parameters && good; ++a)
-            if (callee->parameter_types[a] == XR_LIR_ARRAY_REF)
-                good = lower_array_borrow(f, b, &arguments[a]);
-            else if (callee->parameter_types[a] == XR_LIR_MAP_STRING_I64_REF)
-                good = lower_map_borrow(f, b, &arguments[a]);
-            else if (callee->parameter_types[a] == XR_LIR_STRING_REF)
-                good = lower_string_borrow(f, b, &arguments[a]);
-    }
+    const XrLirType signature = good && indirect ? lower_value_type(f, arguments[0]) : XR_LIR_TYPE_INVALID;
+    for (uint32_t a = 0; !spawn && a < parameters && good; ++a)
+        good = lower_borrow(f, b, lower_call_formal(c, selected, signature, a), &arguments[a + indirect]);
     if (good && (method || indirect || spawn || lower_direct_call(c, c->function, i)))
         good = lower_consuming_call(f, b, op, method, arguments, count, &selected);
     if (hidden && good) {
@@ -211,12 +210,10 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
             good = false;
         }
     }
-    if (good && direct && !spawn) {
-        for (uint32_t a = 0; a < parameters && good; ++a) {
-            XrLirType formal = c->module->functions[selected.id - 1].parameter_types[a];
-            if (xr_lir_value_ref_payload(c->module, formal))
-                good = lower_value_ref_borrow(f, b, formal, &arguments[a], arguments, count);
-        }
+    for (uint32_t a = 0; !spawn && a < parameters && good; ++a) {
+        const XrLirType formal = lower_call_formal(c, selected, signature, a);
+        if (xr_lir_value_ref_payload(c->module, formal))
+            good = lower_value_ref_borrow(f, b, formal, &arguments[a + indirect], arguments, count);
     }
     if (good && spawn && lower_task_adapts(c, op)) {
         good = lower_task_arguments(f, b, op, arguments);
@@ -317,9 +314,6 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
         if (!lower_value(f, op->args[0], &arguments[0]) ||
             (!read && !lower_value(f, op->args[1], &arguments[1]))) return false;
         if (lower_fixed_stays(f, i, arguments[0], arguments[1])) return true;
-        if (!read && op->args[1] < f->source->parameter_count &&
-            xr_lir_class_payload(c->module, lower_value_type(f, arguments[1]), NULL) &&
-            !lower_managed_copy(f, b, arguments[1], &arguments[1])) return false;
         XrLirInstruction access = {.op=read ? XR_LIR_CELL_READ : XR_LIR_CELL_WRITE,
             .type=lower_type(c, op->type), .operands=arguments, .operand_count=read ? 1u : 2u,
             .source=lower_source(c)};

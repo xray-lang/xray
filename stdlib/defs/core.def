@@ -46,10 +46,3 @@ module net {
     flags: "XR_CLASS_BUILTIN | XR_CLASS_HAS_NATIVE_BODY"
   }
 }
-
-module sync {
-  native_class __ProtectedSlotStorage {
-    visibility: "internal"
-    host_storage: true
-  }
-}

@@ -69,7 +69,7 @@ static XrXirStatus nominal_identities_verify(const XrXirNominalTable *table, XrX
         for (uint32_t f = 0; f < d->field_count; ++f) {
             uint32_t flags = d->fields[f].flags;
             if (d->kind == XR_XIR_NOMINAL_CLASS && (d->flags & XR_XIR_NOMINAL_SENDABLE) &&
-                (flags & XR_XIR_FIELD_MUTABLE))
+                (flags & XR_XIR_FIELD_MUTABLE) && !xr_xir_field_guarded(d->flags, flags))
                 return XR_XIR_BAD_TYPE;
             if (d->kind == XR_XIR_NOMINAL_ENUM && flags) return XR_XIR_BAD_STRUCTURE;
             if ((flags & ~7u) || (flags & 3u) == 3u) return XR_XIR_BAD_STRUCTURE;

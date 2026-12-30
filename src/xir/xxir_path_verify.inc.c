@@ -30,23 +30,6 @@ static XrXirStatus path_initializes(const XrXirFunction *function, const VerifyC
     if (slot < 0 || (uint64_t)slot >= d->slot_count) return XR_XIR_BAD_STRUCTURE;
     return d->modules[d->slots[slot].module].initializer == context->location.function ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
 }
-/* An object lends what it keeps to the call that follows. No other instruction
- * sees the reference, so the loan ends with that call. */
-static XrXirStatus path_lends_contents(const Graph *graph, const XrXirFunction *function,
-    const XrXirTypes *types, uint32_t index) {
-    uint32_t result = function->parameter_count + index;
-    if (index + 1 >= function->instruction_count || graph->owner[index] != graph->owner[index + 1]) return XR_XIR_BAD_VALUE;
-    const XrXirInstruction *use = &function->instructions[index + 1];
-    if (use->op != XR_XIR_CALL_INDIRECT || use->args[1] != 1 || !function->operands ||
-        use->args[0] >= function->operand_count || function->operands[use->args[0]] != result ||
-        use->immediate < 0 || (uint64_t)use->immediate >= result) return XR_XIR_BAD_STRUCTURE;
-    XrXirType reference = function->instructions[index].type;
-    const XrXirTypeNode *signature = xr_xir_callable_signature(types, xr_xir_operand_type(function, (uint32_t)use->immediate));
-    return signature && signature->parameter_count == 1 && signature->parameters &&
-        signature->parameters[0].mode == XR_PARAM_REF && !signature->parameters[0].escaping &&
-        signature->parameters[0].type == reference && signature->element == XR_XIR_NEVER &&
-        !(signature->flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST)) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
-}
 /* A loan is a view of one value. Whoever may write through it had to have the
  * right to write the place. */
 static XrXirStatus path_loan_type(const XrXirFunction *function, VerifyContext *context,
@@ -76,7 +59,6 @@ static XrXirStatus path_uses(const Graph *graph, const XrXirFunction *function,
             xr_xir_type_is_cell(types, parent)) return XR_XIR_BAD_TYPE;
         /* A binding lends itself whole, so a capture and a `ref` argument name it. */
         if (xr_xir_place_is_binding(xr_xir_place_kind(function, xr_xir_lent_place(function, op->args[0])))) return XR_XIR_OK;
-        if (xr_xir_place_is_contents(function, op->args[0])) return path_lends_contents(graph, function, types, index);
         if (parent == XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
         /* Each step passed its own check, so only the root is left to find. */
         uint32_t id = op->args[0], depth = 0;

@@ -546,7 +546,6 @@ static inline bool xr_lir_array_of_rows(const XrLirModule *m, XrLirType element)
  * field of a class keeps. */
 XR_FUNC bool xr_lir_record_field_type(const XrLirModule *, const XrLirRecordField *, bool class_row);
 /* The caller consumes Checked's allocation-cycle result before admitting this shape. */
-XR_FUNC bool xr_lir_scoped_class_ref_target(const XrLirModule *, const XrLirFunctionData *);
 XR_FUNC XrLirStatus xr_lir_internal_class_type(XrLirModule *, XrLirType payload, XrLirType parent, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_internal_named_class_type(XrLirModule *, const XrLirRecordIdentity *,
     const XrLirRecordField *, uint32_t count, XrLirType parent, XrLirType *);

@@ -391,7 +391,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
 
 ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
 
-FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
+FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 
 MethodDecl ::= Modifier* MethodSignature Block
 

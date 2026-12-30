@@ -14,12 +14,12 @@ class RwLock<T> {
     _readers: i64
     value: T
 
-    init(v: T) {
+    init(v: move T) {
         this._entry = Semaphore(1)
         this._gate = Semaphore(1)
         this._rflag = Atomic<bool>(false)
         this._readers = 0
-        this.value = v
+        this.value = move v
     }
 
     _lockCounter() {
@@ -29,7 +29,7 @@ class RwLock<T> {
         }
     }
 
-    ref read<U>(body: fn(T) -> U) -> U {
+    read<U>(body: fn(T) -> U) -> U {
         this._entry.acquire()
         this._lockCounter()
         this._readers = this._readers + 1
@@ -55,13 +55,13 @@ class RwLock<T> {
         return body(this.value)
     }
 
-    ref replace(body: fn(T) -> T) -> T {
+    replace(body: fn(T) -> T) -> T where T: Copyable {
         this._entry.acquire()
         this._gate.acquire()
         this._entry.release()
         defer { this._gate.release() }
         this.value = body(this.value)
-        return this.value
+        return copy this.value
     }
 }
 

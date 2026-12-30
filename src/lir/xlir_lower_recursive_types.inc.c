@@ -143,7 +143,7 @@ static bool lower_declare_recursive(Lower *c, XrXirType type) {
         XrXirFieldDescription member = {0};
         good = lower_record_member(c, &description, f, &member);
         fields[f] = (XrLirRecordField){.name=member.name.bytes, .name_length=member.name.length,
-            .flags=enumeration ? 0 : member.flags};
+            .flags=enumeration ? 0 : lower_field_flags(c, type, member.flags)};
     }
     for (uint32_t v = 0; v < variant_count && good; ++v)
         variants[v] = (XrLirSumVariant){.field_begin=description.variants[v].field_begin,
@@ -166,7 +166,7 @@ static bool lower_define_recursive(Lower *c, XrXirType type) {
         XrXirFieldDescription member = {0};
         good = lower_record_member(c, &description, f, &member) && lower_receive_type(c, member.type);
         if (!good) break;
-        fields[f] = (XrLirRecordField){.type=lower_type(c, member.type), .flags=enumeration ? 0 : member.flags};
+        fields[f] = (XrLirRecordField){.type=lower_type(c, member.type), .flags=enumeration ? 0 : lower_field_flags(c, type, member.flags)};
         if (fields[f].type == XR_LIR_ARRAY) fields[f].array_element = lower_array_element(c, member.type);
         if (enumeration ? !xr_lir_member_type(c->module, fields[f].type, fields[f].array_element) :
                 !xr_lir_record_field_type(c->module, &fields[f], xr_xir_type_is_class(c->source->types, type)))

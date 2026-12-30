@@ -44,13 +44,8 @@ static bool lower_object_instruction(LowerFunction *f, uint32_t b, uint32_t i, b
             lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &write)) &&
             lower_edit_mark(f, f->blocks[b], marked, false);
     }
-    *handled = xr_xir_op_reads_object(f->source, op);
-    if (!*handled) return true;
-    if (!lower_value(f, lower_place_definition(f->source, op->args[0])->args[0], &operands[0])) return false;
-    XrLirInstruction read = {.op=XR_LIR_PROTECTED_SLOT_READ, .type=lower_type(c, op->type),
-        .operands=operands, .operand_count=1, .source=lower_source(c)};
-    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &read,
-        &f->values[f->source->parameter_count + i]));
+    *handled = false;
+    return true;
 }
 
 /* A private owner stays held throughout the update. The chain pass can

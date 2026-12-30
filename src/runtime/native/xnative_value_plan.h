@@ -325,20 +325,6 @@ XR_FUNC bool xrt_value_handle_matches(const XrtManagedHeader *owner, XrtValueKin
  * own reference when it receives the lease; ValuePlan never owns that plan. */
 XR_FUNC XrtManagedLease xrt_value_plan_lease(XrtValuePlan *);
 
-/* Each protected slot has an immutable element kind and a distinct provider
- * identity. Claims pin its actual payload through return or unwind. */
-typedef struct XrtProtectedI64Read { XrtManagedHeader *owner; const int64_t *value; } XrtProtectedI64Read;
-typedef struct XrtProtectedI64Write { XrtManagedHeader *owner; int64_t *value; } XrtProtectedI64Write;
-XR_FUNC XrtManagedStatus xrt_protected_i64_create(XrtManagedOps *, int64_t initial, XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_protected_i64_begin_read(XrtManagedHeader *, XrtProtectedI64Read *empty);
-XR_FUNC void xrt_protected_i64_end_read(XrtProtectedI64Read *);
-XR_FUNC XrtManagedStatus xrt_protected_i64_begin_write(XrtManagedHeader *, XrtProtectedI64Write *empty);
-XR_FUNC void xrt_protected_i64_end_write(XrtProtectedI64Write *);
-XR_FUNC XrtManagedStatus xrt_protected_owner_create(XrtManagedOps *, XrtValueKind,
-    XrtManagedHeader *borrowed_initial, XrtManagedHeader **empty);
-/* On success the caller owns one reference acquired while the reader held its claim. */
-XR_FUNC XrtManagedStatus xrt_protected_owner_snapshot(XrtManagedHeader *, XrtValueKind, XrtManagedHeader **empty);
-
 /* Fixed-size object backing for an inline payload that follows its Header at
  * the payload's own alignment, see xrt_class_payload_offset.
  * Shifted offsets borrow scratch through binding, then belong to Ops. */
@@ -371,10 +357,13 @@ XR_FUNC unsigned char *xrt_class_payload(const XrtManagedHeader *instance);
  * which own nothing; the checker keeps every other way to the field out until
  * it is written again. A write copies its borrowed value, which lies outside
  * the field, and releases what the field held. A give moves the one owner in a
- * home into the field instead, and leaves the home empty. */
+ * home into the field instead, and leaves the home empty.
+ *
+ * Between the take and the next write or give of a guarded field the caller
+ * holds the lock of the instance. */
 XR_FUNC const void *xrt_class_field_borrow(const XrtManagedHeader *, const XrtValuePlan *expected, size_t index);
 XR_FUNC void xrt_class_field_take(XrtManagedHeader *, const XrtValuePlan *expected, size_t index, void *empty);
-XR_FUNC void xrt_class_field_give(XrtManagedHeader *, const XrtValuePlan *expected, size_t index,
+XR_FUNC XrtManagedStatus xrt_class_field_give(XrtManagedHeader *, const XrtValuePlan *expected, size_t index,
     XrtManagedHeader **home);
 XR_FUNC XrtManagedStatus xrt_class_field_write(XrtManagedHeader *, const XrtValuePlan *expected, size_t index,
     const void *value);

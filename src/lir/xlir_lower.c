@@ -899,13 +899,6 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     uint32_t buffer_receiver;
     if (lower_buffer_receiver_call(c, f, op, XR_NATIVE_VALUE_BYTE_VIEW, &buffer_receiver))
         return lower_buffer_bytes_admit(c, xr_xir_operand_type(f, buffer_receiver), op->type);
-    if (op->op == XR_XIR_CLASS_NEW && lower_private_storage(c, op->type))
-        return lower_private_payload(c, op->type, xr_xir_operand_type(f, f->operands[op->args[0]]));
-    if (op->op == XR_XIR_OBJECT_PLACE && op->type != xr_xir_operand_type(f, op->args[0]))
-        return lower_private_payload(c, xr_xir_operand_type(f, op->args[0]), op->type);
-    if (xr_xir_op_reads_object(f, op)) return true;
-    if (op->op == XR_XIR_PLACE_BORROW && xr_xir_place_is_contents(f, op->args[0]))
-        return xr_xir_cell_element(c->source->types, op->type) == XR_XIR_I64;
     if (op->op == XR_XIR_STRING_RUNES) return lower_receive_type(c, op->type);
     if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD || lower_iterator_pull(op->op)) return lower_generator_admit(c, f, op);
     if (op->op == XR_XIR_CLASS_METHOD_REF) {
@@ -1330,22 +1323,9 @@ static bool lower_admit_function(Lower *c, uint32_t function, uint8_t *direct) {
     c->views |= slice_result;
     c->arrays |= lower_array_element(c, f->result) != XR_LIR_TYPE_INVALID;
     c->maps |= xr_lir_hash_type(c->module, lower_type(c, f->result));
-    bool class_ref = false;
     for (uint32_t p = 0; p < f->parameter_count; ++p) {
         if (lower_boxed_formal(c, f, p)) continue;
         if (!lower_receive_type(c, f->parameters[p])) return false;
-        if (xr_lir_class_ref_payload(c->module, lower_type(c, f->parameters[p]))) {
-            uint8_t control = lower_control(c, function);
-            const XrXirFunctionIdentity *identity = &c->source->declarations->functions[function];
-            if (p < identity->capture_count || lower_function_error(c, function) ||
-                !(control & LOWER_HAS_CONTROL) ||
-                ((control & LOWER_MAY_SUSPEND) && (!c->closure_types || !c->closure_types[function] ||
-                    lower_type(c, f->result) != XR_LIR_UNIT ||
-                    p != identity->capture_count || p + 1 != f->parameter_count)))
-                return lower_unsupported(c, "Class ref requires an ordinary synchronous direct entry");
-            if (class_ref) return lower_unsupported(c, "multiple Class refs in one call");
-            class_ref = true;
-        }
         bool slice_parameter = xr_lir_internal_slice_type(c->module, lower_type(c, f->parameters[p]));
         c->views |= slice_parameter;
         c->string_appends |= lower_type(c, f->parameters[p]) == XR_LIR_STRING_CELL;
@@ -1354,8 +1334,7 @@ static bool lower_admit_function(Lower *c, uint32_t function, uint8_t *direct) {
         c->maps |= xr_lir_hash_type(c->module, lower_type(c, f->parameters[p])) ||
             lower_type(c, f->parameters[p]) == XR_LIR_MAP_STRING_I64_CELL ||
             xr_lir_hash_ref_payload(c->module, lower_type(c, f->parameters[p]));
-        c->scalar_bindings |= lower_type(c, f->parameters[p]) == XR_LIR_I64_CELL ||
-            xr_lir_class_ref_payload(c->module, lower_type(c, f->parameters[p]));
+        c->scalar_bindings |= lower_type(c, f->parameters[p]) == XR_LIR_I64_CELL;
         bool lent = xr_lir_inline_ref_payload(c->module, lower_type(c, f->parameters[p])) != XR_LIR_TYPE_INVALID;
         if (lower_type(c, f->parameters[p]) <= XR_LIR_UNIT ||
             (lent && (!f->block_count || lower_generator_body(c, function))))
