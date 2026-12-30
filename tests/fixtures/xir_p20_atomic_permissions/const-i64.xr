@@ -1,2 +1,0 @@
-import "./state" as state
-export fn run()->i64 {return await go state.fixedI64Read()}

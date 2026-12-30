@@ -1,4 +1,6 @@
 // go(name:) names a task for reports. Without it a task has the name of its function.
+@entry(main)
+
 enum Broken { Now, Bad { code: i64 } }
 fn work(n: i64) throws(Broken) -> i64 {
     if (n == 1) { throw Broken.Now }
@@ -6,7 +8,7 @@ fn work(n: i64) throws(Broken) -> i64 {
     return n
 }
 fn text(s: string) throws(Broken) { if (s == "x") { throw Broken.Now } }
-fn run() {
+main fn run() {
     try {
         scope(isolated) {
             go(name: "first") work(1)

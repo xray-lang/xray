@@ -506,13 +506,13 @@ fn _lockPeerTransport() {
     }
 }
 
-fn _clearPeerDirectoryLocked() {
+main fn _clearPeerDirectoryLocked() {
     _lockPeerDirectory()
     _peerDirectory = []
     _peerDirectoryLock.store(false)
 }
 
-fn _peerNameConflict(name: string) -> bool {
+main fn _peerNameConflict(name: string) -> bool {
     _lockPeerDirectory()
     var found = false
     for (var i = 0; i < len(_peerDirectory); i++) {
@@ -522,7 +522,7 @@ fn _peerNameConflict(name: string) -> bool {
     return found
 }
 
-fn _reservePeer(runtimeToken: i64, name: string, endpoint: Endpoint?,
+main fn _reservePeer(runtimeToken: i64, name: string, endpoint: Endpoint?,
                 flags: i64) -> _PeerReservation? {
     var reservation: _PeerReservation? = null
     _lockRuntimeDecision()
@@ -558,7 +558,7 @@ fn _reservePeer(runtimeToken: i64, name: string, endpoint: Endpoint?,
 // Directory visibility and transport admission are one transition. The ready
 // channel remains closed until both registries agree, so no observer can see a
 // directory-only ghost and no reader can dispatch a pre-admission frame.
-fn _commitPeer(reservation: _PeerReservation) -> bool {
+main fn _commitPeer(reservation: _PeerReservation) -> bool {
     _lockRuntimeDecision()
     if (_runtimeActiveToken.load() != reservation.runtimeToken) {
         _runtimeDecisionLock.store(false)
@@ -600,7 +600,7 @@ fn _commitPeer(reservation: _PeerReservation) -> bool {
     return committed
 }
 
-fn _removePeerDirectoryEntry(runtimeToken: i64, generation: i64) {
+main fn _removePeerDirectoryEntry(runtimeToken: i64, generation: i64) {
     _lockPeerDirectory()
     var retained: Array<_PeerDirectoryEntry> = []
     for (var i = 0; i < len(_peerDirectory); i++) {
@@ -613,7 +613,7 @@ fn _removePeerDirectoryEntry(runtimeToken: i64, generation: i64) {
     _peerDirectoryLock.store(false)
 }
 
-fn _beginPeerDeparture(runtimeToken: i64,
+main fn _beginPeerDeparture(runtimeToken: i64,
                        generation: i64) -> _PeerDirectoryEntry? {
     _lockPeerDirectory()
     var departing: _PeerDirectoryEntry? = null
@@ -630,7 +630,7 @@ fn _beginPeerDeparture(runtimeToken: i64,
     return departing
 }
 
-fn _peerDirectorySnapshot(runtimeToken: i64) -> Array<_PeerDirectoryEntry> {
+main fn _peerDirectorySnapshot(runtimeToken: i64) -> Array<_PeerDirectoryEntry> {
     _lockPeerDirectory()
     var peers: Array<_PeerDirectoryEntry> = []
     for (var i = 0; i < len(_peerDirectory); i++) {
@@ -643,7 +643,7 @@ fn _peerDirectorySnapshot(runtimeToken: i64) -> Array<_PeerDirectoryEntry> {
     return peers
 }
 
-fn _peerName(generation: i64) -> string? {
+main fn _peerName(generation: i64) -> string? {
     _lockPeerDirectory()
     var name: string? = null
     for (var i = 0; i < len(_peerDirectory); i++) {
@@ -656,7 +656,7 @@ fn _peerName(generation: i64) -> string? {
     return name
 }
 
-fn _peerGeneration(name: string) -> i64 {
+main fn _peerGeneration(name: string) -> i64 {
     _lockPeerDirectory()
     var generation = 0
     for (var i = 0; i < len(_peerDirectory); i++) {
@@ -671,7 +671,7 @@ fn _peerGeneration(name: string) -> i64 {
 // Retirement first makes new registrations fail their locked token recheck.
 // Detaching only the retired generation keeps a concurrent restart intact;
 // closing the detached channels afterwards keeps wakeups out of the spinlock.
-fn _closeTopicSubscriptions(runtimeToken: i64) {
+main fn _closeTopicSubscriptions(runtimeToken: i64) {
     _lockTopicState()
     if (_topicSubscriptionCount == 0) {
         _topicStateLock.store(false)
@@ -692,20 +692,20 @@ fn _closeTopicSubscriptions(runtimeToken: i64) {
     }
 }
 
-fn _admitMessage(origin: Array<u8>, sequence: i64, hopLimit: i64) -> _Arrival {
+main fn _admitMessage(origin: Array<u8>, sequence: i64, hopLimit: i64) -> _Arrival {
     _lockMessageLedger()
     const arrival = _messageLedger.admit(origin, sequence, hopLimit)
     _messageLedgerLock.store(false)
     return arrival
 }
 
-fn _clearMessageLedger() {
+main fn _clearMessageLedger() {
     _lockMessageLedger()
     _messageLedger.clear()
     _messageLedgerLock.store(false)
 }
 
-fn _clearPhiPeerStates(runtimeToken: i64) {
+main fn _clearPhiPeerStates(runtimeToken: i64) {
     var retained: Array<_PhiPeerState> = []
     _lockPhiState()
     for (var i = 0; i < len(_phiPeerStates); i++) {
@@ -716,7 +716,7 @@ fn _clearPhiPeerStates(runtimeToken: i64) {
     _phiStateLock.store(false)
 }
 
-fn _clearMonitorStateLocked(token: i64) {
+main fn _clearMonitorStateLocked(token: i64) {
     _lockMonitorState()
     if (_monitorRuntimeToken != token) {
         _monitorStateLock.store(false)
@@ -734,7 +734,7 @@ fn _clearMonitorStateLocked(token: i64) {
     for (var i = 0; i < len(remotes); i++) { remotes[i].notifications.close() }
 }
 
-fn _activateRuntimeGeneration(token: i64) -> bool {
+main fn _activateRuntimeGeneration(token: i64) -> bool {
     _lockRuntimeDecision()
     if (_runtimeActiveToken.load() != 0) {
         _runtimeDecisionLock.store(false)
@@ -761,7 +761,7 @@ fn _activateRuntimeGeneration(token: i64) -> bool {
     return true
 }
 
-fn _retireRuntimeGeneration(token: i64) -> bool {
+main fn _retireRuntimeGeneration(token: i64) -> bool {
     _lockRuntimeDecision()
     if (_runtimeActiveToken.load() != token) {
         _runtimeDecisionLock.store(false)
@@ -774,7 +774,7 @@ fn _retireRuntimeGeneration(token: i64) -> bool {
     return true
 }
 
-fn _retireCurrentRuntimeGeneration() -> i64 {
+main fn _retireCurrentRuntimeGeneration() -> i64 {
     _lockRuntimeDecision()
     var token = _runtimeActiveToken.load()
     _runtimeActiveToken.store(0)
@@ -784,7 +784,7 @@ fn _retireCurrentRuntimeGeneration() -> i64 {
     return token
 }
 
-fn _pruneRecentDeparturesLocked(nowMs: i64) {
+main fn _pruneRecentDeparturesLocked(nowMs: i64) {
     var retained: Array<_RecentDeparture> = []
     for (var i = 0; i < len(_recentDepartures); i++) {
         var entry = _recentDepartures[i]
@@ -793,7 +793,7 @@ fn _pruneRecentDeparturesLocked(nowMs: i64) {
     _recentDepartures = retained
 }
 
-fn _recordRecentDepartureLocked(name: string, markedAtMs: i64) {
+main fn _recordRecentDepartureLocked(name: string, markedAtMs: i64) {
     _pruneRecentDeparturesLocked(markedAtMs)
     var retained: Array<_RecentDeparture> = []
     for (var i = 0; i < len(_recentDepartures); i++) {
@@ -804,7 +804,7 @@ fn _recordRecentDepartureLocked(name: string, markedAtMs: i64) {
     _recentDepartures = retained
 }
 
-fn _recentlyDeparted(name: string) -> bool {
+main fn _recentlyDeparted(name: string) -> bool {
     _lockMonitorState()
     if (_monitorRuntimeToken == 0) {
         _monitorStateLock.store(false)
@@ -819,7 +819,7 @@ fn _recentlyDeparted(name: string) -> bool {
     return found
 }
 
-fn _recentDepartureSnapshot(runtimeToken: i64, nowMs: i64) -> Array<string>? {
+main fn _recentDepartureSnapshot(runtimeToken: i64, nowMs: i64) -> Array<string>? {
     _lockMonitorState()
     if (_monitorRuntimeToken != runtimeToken ||
         _runtimeActiveToken.load() != runtimeToken) {
@@ -835,7 +835,7 @@ fn _recentDepartureSnapshot(runtimeToken: i64, nowMs: i64) -> Array<string>? {
     return names
 }
 
-fn _recentDepartureCount(runtimeToken: i64, nowMs: i64) -> i64 {
+main fn _recentDepartureCount(runtimeToken: i64, nowMs: i64) -> i64 {
     _lockMonitorState()
     if (_monitorRuntimeToken != runtimeToken ||
         _runtimeActiveToken.load() != runtimeToken) {
@@ -853,7 +853,7 @@ fn _publishOneShot(channel: Sender<string>, result: string) {
     channel.close()
 }
 
-fn _notifyNodeDownIfCurrent(token: i64, peerGeneration: i64,
+main fn _notifyNodeDownIfCurrent(token: i64, peerGeneration: i64,
                             name: string, markedAtMs: i64) {
     _lockRuntimeDecision()
     if (_runtimeActiveToken.load() != token) {
@@ -906,7 +906,7 @@ fn _notifyNodeDownIfCurrent(token: i64, peerGeneration: i64,
     }
 }
 
-fn _registerNodeMonitor(token: i64, monitorTarget: string,
+main fn _registerNodeMonitor(token: i64, monitorTarget: string,
                         notifications: Sender<string>) -> bool {
     _lockMonitorState()
     if (_monitorRuntimeToken != token) {
@@ -920,7 +920,7 @@ fn _registerNodeMonitor(token: i64, monitorTarget: string,
 
 // The wire identifies an exit by generation and name. Keep one outstanding
 // request per pair, and install all subscribers before a reply can drain them.
-fn _registerRemoteMonitor(token: i64, peerGeneration: i64, coroutineName: string,
+main fn _registerRemoteMonitor(token: i64, peerGeneration: i64, coroutineName: string,
                           notifications: Sender<string>, request: Array<u8>) -> i64 {
     _lockMonitorState()
     if (_monitorRuntimeToken != token) {
@@ -948,7 +948,7 @@ fn _registerRemoteMonitor(token: i64, peerGeneration: i64, coroutineName: string
     return admission
 }
 
-fn _takeRemoteExitMonitors(token: i64, peerGeneration: i64,
+main fn _takeRemoteExitMonitors(token: i64, peerGeneration: i64,
                            coroutineName: string) -> Array<_RemoteMonitor> {
     _lockMonitorState()
     var matched: Array<_RemoteMonitor> = []
@@ -970,14 +970,14 @@ fn _takeRemoteExitMonitors(token: i64, peerGeneration: i64,
     return matched
 }
 
-fn _notifyRemoteExit(peerGeneration: i64, coroutineName: string, reason: string) {
+main fn _notifyRemoteExit(peerGeneration: i64, coroutineName: string, reason: string) {
     var token = _runtimeActiveToken.load()
     if (token == 0 || _peerName(peerGeneration) == null) { return }
     var matched = _takeRemoteExitMonitors(token, peerGeneration, coroutineName)
     for (var i = 0; i < len(matched); i++) { _publishOneShot(matched[i].notifications, reason) }
 }
 
-fn _sourceStateSnapshot(runtimeToken: i64) -> _ClusterSourceState? {
+main fn _sourceStateSnapshot(runtimeToken: i64) -> _ClusterSourceState? {
     _lockSourceState()
     var state: _ClusterSourceState? = null
     if (_runtimeActiveToken.load() == runtimeToken && _sourceState != null &&
@@ -988,14 +988,14 @@ fn _sourceStateSnapshot(runtimeToken: i64) -> _ClusterSourceState? {
     return state
 }
 
-fn _currentSourceStateSnapshot() -> _ClusterSourceState? {
+main fn _currentSourceStateSnapshot() -> _ClusterSourceState? {
     var runtimeToken = _runtimeActiveToken.load()
     var state: _ClusterSourceState? = null
     if (runtimeToken != 0) { state = _sourceStateSnapshot(runtimeToken) }
     return state
 }
 
-fn _installSourceState(state: move _ClusterSourceState, tls: _ClusterTlsResources?) -> bool {
+main fn _installSourceState(state: move _ClusterSourceState, tls: _ClusterTlsResources?) -> bool {
     _lockSourceState()
     var tlsMatches = tls == null || tls!.runtimeToken == state.runtimeToken
     if (_sourceState != null || _sourceTlsResources != null || !tlsMatches ||
@@ -1009,7 +1009,7 @@ fn _installSourceState(state: move _ClusterSourceState, tls: _ClusterTlsResource
     return true
 }
 
-fn _clearSourceState(runtimeToken: i64) {
+main fn _clearSourceState(runtimeToken: i64) {
     _lockSourceState()
     if (_sourceState != null && _sourceState!.runtimeToken == runtimeToken) {
         _sourceState = null
@@ -1021,7 +1021,7 @@ fn _clearSourceState(runtimeToken: i64) {
     _sourceStateLock.store(false)
 }
 
-fn _tlsClientContextSnapshot(runtimeToken: i64) -> TlsClientContext? {
+main fn _tlsClientContextSnapshot(runtimeToken: i64) -> TlsClientContext? {
     _lockSourceState()
     var context: TlsClientContext? = null
     if (_runtimeActiveToken.load() == runtimeToken && _sourceTlsResources != null &&
@@ -1032,7 +1032,7 @@ fn _tlsClientContextSnapshot(runtimeToken: i64) -> TlsClientContext? {
     return context
 }
 
-fn _tlsServerContextSnapshot(runtimeToken: i64) -> TlsServerContext? {
+main fn _tlsServerContextSnapshot(runtimeToken: i64) -> TlsServerContext? {
     _lockSourceState()
     var context: TlsServerContext? = null
     if (_runtimeActiveToken.load() == runtimeToken && _sourceTlsResources != null &&
@@ -1043,7 +1043,7 @@ fn _tlsServerContextSnapshot(runtimeToken: i64) -> TlsServerContext? {
     return context
 }
 
-fn _installSourceListener(runtimeToken: i64, listener: NetListener) -> bool {
+main fn _installSourceListener(runtimeToken: i64, listener: NetListener) -> bool {
     _lockSourceState()
     var installed = _sourceListener == null && _runtimeActiveToken.load() == runtimeToken
     if (installed) {
@@ -1053,7 +1053,7 @@ fn _installSourceListener(runtimeToken: i64, listener: NetListener) -> bool {
     return installed
 }
 
-fn _takeSourceListener(runtimeToken: i64) -> NetListener? {
+main fn _takeSourceListener(runtimeToken: i64) -> NetListener? {
     _lockSourceState()
     var listener: NetListener? = null
     if (_sourceListener != null && _sourceListener!.runtimeToken == runtimeToken) {
@@ -1064,7 +1064,7 @@ fn _takeSourceListener(runtimeToken: i64) -> NetListener? {
     return listener
 }
 
-fn _closeSourceListener(runtimeToken: i64) {
+main fn _closeSourceListener(runtimeToken: i64) {
     var listener = _takeSourceListener(runtimeToken)
     if (listener != null) { net.close(listener!) }
 }
@@ -1381,7 +1381,7 @@ export fn decodeCoroExit(payload: Array<u8>) -> ClusterCoroExit? {
     return result
 }
 
-fn _peerTransportCurrent(runtimeToken: i64, peerGeneration: i64) -> bool {
+main fn _peerTransportCurrent(runtimeToken: i64, peerGeneration: i64) -> bool {
     _lockPeerTransport()
     var current = false
     if (_runtimeActiveToken.load() == runtimeToken) {
@@ -1398,7 +1398,7 @@ fn _peerTransportCurrent(runtimeToken: i64, peerGeneration: i64) -> bool {
     return current
 }
 
-fn _peerTransportHealthSnapshots(runtimeToken: i64) -> Array<_PeerTransportHealthSnapshot>? {
+main fn _peerTransportHealthSnapshots(runtimeToken: i64) -> Array<_PeerTransportHealthSnapshot>? {
     _lockPeerTransport()
     if (_runtimeActiveToken.load() != runtimeToken) {
         _peerTransportLock.store(false)
@@ -1418,7 +1418,7 @@ fn _peerTransportHealthSnapshots(runtimeToken: i64) -> Array<_PeerTransportHealt
     return snapshots
 }
 
-fn _peerTransportSnapshots(runtimeToken: i64) -> Array<_PeerTransportSnapshot>? {
+main fn _peerTransportSnapshots(runtimeToken: i64) -> Array<_PeerTransportSnapshot>? {
     _lockPeerTransport()
     if (_runtimeActiveToken.load() != runtimeToken) {
         _peerTransportLock.store(false)
@@ -1448,7 +1448,7 @@ fn _peerTransportSnapshots(runtimeToken: i64) -> Array<_PeerTransportSnapshot>? 
     return snapshots
 }
 
-fn _recordPeerRead(peerGeneration: i64, bytes: i64, completeFrame: bool) {
+main fn _recordPeerRead(peerGeneration: i64, bytes: i64, completeFrame: bool) {
     _lockPeerTransport()
     for (var i = 0; i < len(_peerTransports); i++) {
         var peer = _peerTransports[i]
@@ -1461,7 +1461,7 @@ fn _recordPeerRead(peerGeneration: i64, bytes: i64, completeFrame: bool) {
     _peerTransportLock.store(false)
 }
 
-fn _recordPeerWrite(peerGeneration: i64, bytes: i64, completeFrame: bool,
+main fn _recordPeerWrite(peerGeneration: i64, bytes: i64, completeFrame: bool,
                     failed: bool) {
     _lockPeerTransport()
     for (var i = 0; i < len(_peerTransports); i++) {
@@ -1476,7 +1476,7 @@ fn _recordPeerWrite(peerGeneration: i64, bytes: i64, completeFrame: bool,
     _peerTransportLock.store(false)
 }
 
-fn _enqueuePeerFrame(peerGeneration: i64, wire: Array<u8>) -> i64 {
+main fn _enqueuePeerFrame(peerGeneration: i64, wire: Array<u8>) -> i64 {
     if (len(wire) < FRAME_HEADER_SIZE + 1 ||
         len(wire) > FRAME_HEADER_SIZE + FRAME_MAX_PAYLOAD) {
         return _PEER_QUEUE_INVALID
@@ -1505,7 +1505,7 @@ fn _enqueuePeerFrame(peerGeneration: i64, wire: Array<u8>) -> i64 {
     return outcome
 }
 
-fn _takePeerFrame(peerGeneration: i64) -> _PeerTake {
+main fn _takePeerFrame(peerGeneration: i64) -> _PeerTake {
     _lockPeerTransport()
     for (var i = 0; i < len(_peerTransports); i++) {
         var peer = _peerTransports[i]
@@ -1534,7 +1534,7 @@ fn _takePeerFrame(peerGeneration: i64) -> _PeerTake {
     return _PeerTake{ status: _PEER_QUEUE_STOPPED, wire: null }
 }
 
-fn _peerQueueStatus(peerGeneration: i64) -> i64 {
+main fn _peerQueueStatus(peerGeneration: i64) -> i64 {
     _lockPeerTransport()
     for (var i = 0; i < len(_peerTransports); i++) {
         var peer = _peerTransports[i]
@@ -1550,7 +1550,7 @@ fn _peerQueueStatus(peerGeneration: i64) -> i64 {
     return _PEER_QUEUE_STOPPED
 }
 
-fn _detachPeerTransport(peerGeneration: i64) -> _PeerEndpoint? {
+main fn _detachPeerTransport(peerGeneration: i64) -> _PeerEndpoint? {
     _lockPeerTransport()
     var endpoint: _PeerEndpoint? = null
     var retained: Array<_PeerTransportState> = []
@@ -1572,7 +1572,7 @@ fn _detachPeerTransport(peerGeneration: i64) -> _PeerEndpoint? {
     return endpoint
 }
 
-fn _detachPeerTransportIfCurrent(runtimeToken: i64, peerGeneration: i64,
+main fn _detachPeerTransportIfCurrent(runtimeToken: i64, peerGeneration: i64,
                                  expectedLastReceivedAtMs: i64) -> bool {
     _lockPeerTransport()
     var endpoint: _PeerEndpoint? = null
@@ -1596,7 +1596,7 @@ fn _detachPeerTransportIfCurrent(runtimeToken: i64, peerGeneration: i64,
     return false
 }
 
-fn _stopPeerTransports(runtimeToken: i64) {
+main fn _stopPeerTransports(runtimeToken: i64) {
     var endpoints: Array<_PeerEndpoint> = []
     var retained: Array<_PeerTransportState> = []
     _lockPeerTransport()
@@ -1618,17 +1618,17 @@ fn _stopPeerTransports(runtimeToken: i64) {
 }
 
 // Register a live Task in the current generation for remote name-based monitoring.
-export fn registerTask<T: Sendable, E: Error & Sendable>(name: string, task: Task<T, E>) -> bool {
+export main fn registerTask<T: Sendable, E: Error & Sendable>(name: string, task: Task<T, E>) -> bool {
     const token = _runtimeActiveToken.load()
     return token != 0 && validCoroutineName(name) && _taskDirectory.register(token, name, task)
 }
 
-fn _sendRemoteExit(peerGeneration: i64, name: string, reason: string) {
+main fn _sendRemoteExit(peerGeneration: i64, name: string, reason: string) {
     const response = encodeCoroExit(ClusterCoroExit{ name: name, reason: reason })
     if (response != null) { _enqueueControlFrame(peerGeneration, response!) }
 }
 
-fn _forwardRemoteMonitor(peerGeneration: i64, name: string, state: Atomic<i64>, wake: Sender<i64>) {
+main fn _forwardRemoteMonitor(peerGeneration: i64, name: string, state: Atomic<i64>, wake: Sender<i64>) {
     var status = state.load()
     while (status == taskWatch.LIVE) {
         if (_peerName(peerGeneration) == null) { return }
@@ -1642,7 +1642,7 @@ fn _forwardRemoteMonitor(peerGeneration: i64, name: string, state: Atomic<i64>, 
     if (status != taskWatch.RETIRED) { _sendRemoteExit(peerGeneration, name, taskWatch.exitReason(status)) }
 }
 
-fn _finishPeerDeparture(token: i64, peerGeneration: i64,
+main fn _finishPeerDeparture(token: i64, peerGeneration: i64,
                         departed: _PeerDirectoryEntry, markedAtMs: i64) {
     _removePhiPeerState(token, peerGeneration)
     if (departed.state == _PEER_COMMITTED) {
@@ -1651,7 +1651,7 @@ fn _finishPeerDeparture(token: i64, peerGeneration: i64,
     _removePeerDirectoryEntry(token, peerGeneration)
 }
 
-fn _completePeerDeparture(token: i64, peerGeneration: i64, markedAtMs: i64) {
+main fn _completePeerDeparture(token: i64, peerGeneration: i64, markedAtMs: i64) {
     var departed = _beginPeerDeparture(token, peerGeneration)
     if (departed != null) {
         _finishPeerDeparture(token, peerGeneration, departed!, markedAtMs)
@@ -1661,7 +1661,7 @@ fn _completePeerDeparture(token: i64, peerGeneration: i64, markedAtMs: i64) {
 // Transport detachment is generation-keyed source resource manipulation. The
 // directory entry remains in a departing state until tombstone and monitor effects
 // have completed, so the same name cannot be admitted through that window.
-fn _disconnectPeer(peerGeneration: i64) {
+main fn _disconnectPeer(peerGeneration: i64) {
     var token = _runtimeActiveToken.load()
     if (token == 0) { return }
     var departed = _beginPeerDeparture(token, peerGeneration)
@@ -1670,14 +1670,14 @@ fn _disconnectPeer(peerGeneration: i64) {
     _finishPeerDeparture(token, peerGeneration, departed!, time.monotonic())
 }
 
-fn _enqueueControlFrame(peerGeneration: i64, wire: Array<u8>) {
+main fn _enqueueControlFrame(peerGeneration: i64, wire: Array<u8>) {
     var admission = _enqueuePeerFrame(peerGeneration, wire)
     if (admission == _PEER_QUEUE_FULL || admission == _PEER_QUEUE_INVALID) {
         _disconnectPeer(peerGeneration)
     }
 }
 
-fn _broadcastPeersForRuntime(runtimeToken: i64, excludedGeneration: i64,
+main fn _broadcastPeersForRuntime(runtimeToken: i64, excludedGeneration: i64,
                              wire: Array<u8>) -> _DeliveryStats? {
     var result: _DeliveryStats? = null
     if (runtimeToken != 0) {
@@ -1769,7 +1769,7 @@ main fn _dispatchInboundFrame(runtimeToken: i64, peerGeneration: i64, receivedAt
     return false
 }
 
-fn _readPeerExact(runtimeToken: i64, peerGeneration: i64,
+main fn _readPeerExact(runtimeToken: i64, peerGeneration: i64,
                   conn: NetConn, count: i64) -> Array<u8>? {
     if (count <= 0) { return null }
     var out: Array<u8> = []
@@ -1785,7 +1785,7 @@ fn _readPeerExact(runtimeToken: i64, peerGeneration: i64,
     return out
 }
 
-fn _readPeerFrame(runtimeToken: i64, peerGeneration: i64,
+main fn _readPeerFrame(runtimeToken: i64, peerGeneration: i64,
                   conn: NetConn) -> Array<u8>? {
     var header = _readPeerExact(runtimeToken, peerGeneration, conn, FRAME_HEADER_SIZE)
     if (header == null) { return null }
@@ -1810,7 +1810,7 @@ main fn _peerReadLoop(runtimeToken: i64, peerGeneration: i64, conn: NetConn) {
     }
 }
 
-fn _peerWriteLoop(runtimeToken: i64, peerGeneration: i64,
+main fn _peerWriteLoop(runtimeToken: i64, peerGeneration: i64,
                   conn: NetConn, wake: Receiver<i64>, rearm: Sender<i64>) {
     while (_peerTransportCurrent(runtimeToken, peerGeneration)) {
         if (wake.recvOr(0) == 0) { return }
@@ -2019,7 +2019,7 @@ export class PhiDetector {
     }
 }
 
-fn _removePhiPeerState(runtimeToken: i64, peerGeneration: i64) {
+main fn _removePhiPeerState(runtimeToken: i64, peerGeneration: i64) {
     var retained: Array<_PhiPeerState> = []
     _lockPhiState()
     for (var i = 0; i < len(_phiPeerStates); i++) {
@@ -2032,7 +2032,7 @@ fn _removePhiPeerState(runtimeToken: i64, peerGeneration: i64) {
     _phiStateLock.store(false)
 }
 
-fn _registerPhiPeerState(runtimeToken: i64, peerGeneration: i64,
+main fn _registerPhiPeerState(runtimeToken: i64, peerGeneration: i64,
                          adoptedAtMs: i64, expectedIntervalMs: i64) -> bool {
     if (peerGeneration == 0) { return false }
     _lockPhiState()
@@ -2067,7 +2067,7 @@ fn _registerPhiPeerState(runtimeToken: i64, peerGeneration: i64,
 // validates the active runtime token and exact peer generation; health joins
 // only a detector snapshot whose timestamp matches the peer fact, so a partial
 // observation cannot trigger a disconnect decision.
-fn _recordPhiHeartbeat(runtimeToken: i64, peerGeneration: i64,
+main fn _recordPhiHeartbeat(runtimeToken: i64, peerGeneration: i64,
                        receivedAtMs: i64, expectedIntervalMs: i64) -> bool {
     _lockPhiState()
     if (_runtimeActiveToken.load() != runtimeToken) {
@@ -2102,7 +2102,7 @@ fn _recordPhiHeartbeat(runtimeToken: i64, peerGeneration: i64,
     return true
 }
 
-fn _recordPeerHeartbeat(runtimeToken: i64, peerGeneration: i64,
+main fn _recordPeerHeartbeat(runtimeToken: i64, peerGeneration: i64,
                         receivedAtMs: i64) -> bool {
     _lockPeerTransport()
     var observed = false
@@ -2123,7 +2123,7 @@ fn _recordPeerHeartbeat(runtimeToken: i64, peerGeneration: i64,
     return observed
 }
 
-fn _recordPeerRoundTrip(runtimeToken: i64, peerGeneration: i64, rttMs: i64) {
+main fn _recordPeerRoundTrip(runtimeToken: i64, peerGeneration: i64, rttMs: i64) {
     _lockPeerTransport()
     if (_runtimeActiveToken.load() == runtimeToken) {
         for (var i = 0; i < len(_peerTransports); i++) {
@@ -2138,7 +2138,7 @@ fn _recordPeerRoundTrip(runtimeToken: i64, peerGeneration: i64, rttMs: i64) {
     _peerTransportLock.store(false)
 }
 
-fn _observeHeartbeat(peerGeneration: i64, receivedAtMs: i64) {
+main fn _observeHeartbeat(peerGeneration: i64, receivedAtMs: i64) {
     var runtimeToken = _runtimeActiveToken.load()
     if (runtimeToken == 0) { return }
     var source = _sourceStateSnapshot(runtimeToken)
@@ -2153,7 +2153,7 @@ fn _observeHeartbeat(peerGeneration: i64, receivedAtMs: i64) {
     }
 }
 
-fn _phiPeerSnapshot(runtimeToken: i64, peerGeneration: i64) -> _PhiPeerSnapshot {
+main fn _phiPeerSnapshot(runtimeToken: i64, peerGeneration: i64) -> _PhiPeerSnapshot {
     var snapshot: _PhiPeerSnapshot = _PhiPeerSnapshot{
         recorded: false,
         adoptedAtMs: 0,
@@ -2182,7 +2182,7 @@ fn _phiPeerSnapshot(runtimeToken: i64, peerGeneration: i64) -> _PhiPeerSnapshot 
     return snapshot
 }
 
-fn _advanceMissedHeartbeat(runtimeToken: i64, peerGeneration: i64,
+main fn _advanceMissedHeartbeat(runtimeToken: i64, peerGeneration: i64,
                            expectedLastReceivedAtMs: i64,
                            expectedMissedHeartbeats: i64) -> i64 {
     var nextMissedHeartbeats: i64 = -1
@@ -2285,7 +2285,7 @@ export fn shouldJoinDiscoveredNode(selfName: string, connectedNames: Array<strin
     return true
 }
 
-fn _claimDiscovery(runtimeToken: i64, discoveryToken: i64) -> bool {
+main fn _claimDiscovery(runtimeToken: i64, discoveryToken: i64) -> bool {
     _lockDiscoveryState()
     var claimed = _discoveryGeneration == null &&
                   _runtimeActiveToken.load() == runtimeToken
@@ -2300,7 +2300,7 @@ fn _claimDiscovery(runtimeToken: i64, discoveryToken: i64) -> bool {
     return claimed
 }
 
-fn _discoveryIsActive(runtimeToken: i64, discoveryToken: i64) -> bool {
+main fn _discoveryIsActive(runtimeToken: i64, discoveryToken: i64) -> bool {
     _lockDiscoveryState()
     var active = _discoveryGeneration != null &&
                  _discoveryGeneration!.runtimeToken == runtimeToken &&
@@ -2310,7 +2310,7 @@ fn _discoveryIsActive(runtimeToken: i64, discoveryToken: i64) -> bool {
     return active
 }
 
-fn _installDiscoverySocket(runtimeToken: i64, discoveryToken: i64,
+main fn _installDiscoverySocket(runtimeToken: i64, discoveryToken: i64,
                            socket: NetConn) -> bool {
     _lockDiscoveryState()
     var installed = _discoveryGeneration != null &&
@@ -2327,7 +2327,7 @@ fn _installDiscoverySocket(runtimeToken: i64, discoveryToken: i64,
     return installed
 }
 
-fn _releaseDiscovery(runtimeToken: i64, discoveryToken: i64) {
+main fn _releaseDiscovery(runtimeToken: i64, discoveryToken: i64) {
     _lockDiscoveryState()
     var socket: NetConn? = null
     if (_discoveryGeneration != null &&
@@ -2340,7 +2340,7 @@ fn _releaseDiscovery(runtimeToken: i64, discoveryToken: i64) {
     if (socket != null) { net.close(socket!) }
 }
 
-fn _stopDiscovery(runtimeToken: i64) {
+main fn _stopDiscovery(runtimeToken: i64) {
     _lockDiscoveryState()
     var socket: NetConn? = null
     if (_discoveryGeneration != null &&
@@ -2398,7 +2398,7 @@ fn _readHandshakeFrame(conn: NetConn) -> ClusterFrame? {
     return decodeFrame(wire)
 }
 
-fn _mayPublishPeer(runtimeToken: i64, name: string) -> bool {
+main fn _mayPublishPeer(runtimeToken: i64, name: string) -> bool {
     var source = _sourceStateSnapshot(runtimeToken)
     return source != null && name != source!.selfName && !_recentlyDeparted(name) &&
            !_peerNameConflict(name) && _runtimeActiveToken.load() == runtimeToken
@@ -2651,7 +2651,7 @@ main fn _acceptLoop(listener: NetListener, token: i64, selfName: string, secret:
            _acceptOne(live, token, selfName, secret, tlsEnabled)) {}
 }
 
-fn _stopFailedHealthGeneration(token: i64) {
+main fn _stopFailedHealthGeneration(token: i64) {
     if (!_retireRuntimeGeneration(token)) { return }
     _stopDiscovery(token)
     _closeSourceListener(token)
@@ -2662,7 +2662,7 @@ fn _stopFailedHealthGeneration(token: i64) {
     _clearSourceState(token)
 }
 
-fn _healthLoop(token: i64, tickMs: i64, heartbeatTimeoutMs: i64,
+main fn _healthLoop(token: i64, tickMs: i64, heartbeatTimeoutMs: i64,
                maxMissedHeartbeats: i64) {
     while (_runtimeActiveToken.load() == token) {
         time.sleep(tickMs)
@@ -3055,7 +3055,7 @@ export fn topicMatches(pattern: string, topic: string) -> bool {
     return ti == len(t)
 }
 
-fn _registerTopicSubscription(pattern: string, capacity: i64) -> Receiver<Array<u8>>? {
+main fn _registerTopicSubscription(pattern: string, capacity: i64) -> Receiver<Array<u8>>? {
     var token = _runtimeActiveToken.load()
     if (token == 0) { return null }
     const (notifications, receiver) = Channel<Array<u8>>(capacity)
@@ -3085,7 +3085,7 @@ fn _offerTopic(destination: Sender<Array<u8>>, envelope: move Array<u8>) -> i64 
     }
 }
 
-fn _deliverTopicForRuntime(runtimeToken: i64, topic: string,
+main fn _deliverTopicForRuntime(runtimeToken: i64, topic: string,
                            envelope: move Array<u8>) -> _DeliveryStats? {
     if (runtimeToken == 0) { return null }
     var full = 0
@@ -3145,7 +3145,7 @@ fn _deliverTopicForRuntime(runtimeToken: i64, topic: string,
     return stats
 }
 
-fn _topicListenerCount(token: i64) -> i64 {
+main fn _topicListenerCount(token: i64) -> i64 {
     if (token == 0) { return -1 }
     var retained: Array<_TopicSubscription> = []
     var count = 0
@@ -3180,12 +3180,12 @@ fn _topicListenerCount(token: i64) -> i64 {
 // Identity and authenticated membership live in the source directory. Public
 // queries join it with generation-keyed raw transport counters and never expose
 // reserved or departing entries.
-export fn self() -> string {
+export main fn self() -> string {
     var state = _currentSourceStateSnapshot()
     return state == null ? "" : state!.selfName
 }
 
-fn _nodesForRuntime(runtimeToken: i64) -> Array<string>? {
+main fn _nodesForRuntime(runtimeToken: i64) -> Array<string>? {
     if (runtimeToken == 0 || _sourceStateSnapshot(runtimeToken) == null) { return null }
     var peers = _peerDirectorySnapshot(runtimeToken)
     if (_runtimeActiveToken.load() != runtimeToken) { return null }
@@ -3196,7 +3196,7 @@ fn _nodesForRuntime(runtimeToken: i64) -> Array<string>? {
 
 // A node that has not joined a cluster has no membership to report, which is a
 // different answer from an empty cluster and is reported as one.
-export fn nodes() -> Array<string>? {
+export main fn nodes() -> Array<string>? {
     return _nodesForRuntime(_runtimeActiveToken.load())
 }
 
@@ -3240,7 +3240,7 @@ export main fn discover() -> bool {
     return true
 }
 
-export fn info() -> ClusterInfo? {
+export main fn info() -> ClusterInfo? {
     var runtimeToken = _runtimeActiveToken.load()
     if (runtimeToken == 0) { return null }
     var maybeState = _sourceStateSnapshot(runtimeToken)
@@ -3309,7 +3309,7 @@ export fn info() -> ClusterInfo? {
 // termination reason for a remote coroutine; both are published as strings.
 // Source registries own target validation and encoded control-frame dispatch,
 // so the native boundary has no monitor or optional-argument policy.
-export fn monitor(name: string, coroName: string? = null) -> Receiver<string>? {
+export main fn monitor(name: string, coroName: string? = null) -> Receiver<string>? {
     var token = _runtimeActiveToken.load()
     if (token == 0) { return null }
     if (coroName == null) {
@@ -3444,7 +3444,7 @@ export main fn join(addr: string) throws(AddressError) -> bool {
     return _joinPeer(parsed.host, parsed.port)
 }
 
-export fn stop() {
+export main fn stop() {
     var retiredToken = _retireCurrentRuntimeGeneration()
     if (retiredToken != 0) { _stopDiscovery(retiredToken) }
     if (retiredToken != 0) { _closeSourceListener(retiredToken) }
@@ -3461,7 +3461,7 @@ export fn stop() {
 // bounded channel can hold, has no subscription to create. Both were checked
 // three times before -- twice in the VM path, once in the AOT one -- and are
 // checked once here.
-export fn listen(pattern: string, capacity: i64 = 1024) -> Receiver<Array<u8>>? {
+export main fn listen(pattern: string, capacity: i64 = 1024) -> Receiver<Array<u8>>? {
     if (!validTopicPattern(pattern)) { return null }
     if (capacity <= 0 || capacity > SUBSCRIPTION_CAPACITY_MAX) { return null }
     return _registerTopicSubscription(pattern, capacity)
@@ -3502,7 +3502,7 @@ fn _combinePublicationDelivery(local: ClusterDelivery,
     return ClusterDelivery.Disconnected
 }
 
-export fn send(topic: string, envelope: move Buffer,
+export main fn send(topic: string, envelope: move Buffer,
                hopLimit: i64 = TOPIC_DEFAULT_HOP_LIMIT) -> ClusterDelivery {
     if (!validTopicName(topic)) { return ClusterDelivery.InvalidTopic }
     if (hopLimit < 0 || hopLimit > TOPIC_MAX_HOP_LIMIT) { return ClusterDelivery.InvalidHopLimit }

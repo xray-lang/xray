@@ -1,15 +1,15 @@
-// One method changes a variable of its module, and the override does not.
-var total = 0
+// One method changes a counter of its module, and the override does not.
+const total = Atomic<i64>(0)
 export class Counter {
     n: i64
     init(n: i64) { this.n = n }
     add(k: i64) -> i64 {
-        total += k
-        return this.n + total
+        total.fetchAdd(k)
+        return this.n + total.load()
     }
 }
 export class Other extends Counter {
     init(n: i64) { super(n) }
     override add(k: i64) -> i64 { return this.n - k }
 }
-export fn changed() -> i64 { return total }
+export fn changed() -> i64 { return total.load() }

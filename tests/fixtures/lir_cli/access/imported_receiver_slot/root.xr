@@ -1,2 +1,2 @@
 import {shared} from "./lib"
-export fn storage_receiver()->i64{var text="abc";const sink=shared();sink.take(text.bytes());return 0}
+export main fn storage_receiver()->i64{var text="abc";const sink=shared();sink.take(text.bytes());return 0}

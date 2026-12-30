@@ -1,3 +1,5 @@
+@entry(main)
+
 import cluster
 
 var info = cluster.info()!

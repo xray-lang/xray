@@ -3,6 +3,8 @@
 // hold when the program ends closes behind its last statement, each body once
 // and in the order of the variables.
 
+@entry(main)
+
 import { feed, refill, report } from "./_kept_iterator_lib"
 
 fn count(name: string, n: i64) -> Iterator<i64> {

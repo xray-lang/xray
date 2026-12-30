@@ -1,4 +1,4 @@
-// One of the methods uses a variable of its module, which only a type outside of
+// One of the methods uses a counter of its module, which only a type outside of
 // the script can do.
 import "./_method_value_places_lib" as lib
 lib.run()

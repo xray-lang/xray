@@ -161,7 +161,8 @@ def main() -> None:
                            "imported_ordinary/root.xr", "imported_receiver/root.xr",
                            "nominal_equality.xr", "string_equality.xr",
                            # Only a caller can lend a view of the object that it also passes.
-                           "bound_method_owner_parameter.xr", "imported_receiver_slot/root.xr")
+                           "bound_method_owner_parameter.xr", "imported_receiver_slot/root.xr",
+                           "imported_slot/root.xr")
         for name in accepted_access:
             checked = run("access-" + name.replace("/", "-") + "-check",
                           [binary, "check", access / name], 0)
@@ -170,7 +171,6 @@ def main() -> None:
             ("default_class_existing_alias.xr", b":5:48: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
             ("default_class_existing_alias_read.xr", b":5:48: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
             ("default_class_wrong_type.xr", b"E0352: this value has another type than this place needs"),
-            ("imported_slot/root.xr", b":2:82: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
             ("cleanup_hidden.xr", b":5:82: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
             ("mutable_scalar.xr", b":4:82: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
             ("immutable_reference.xr", b":4:82: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
@@ -263,7 +263,7 @@ def main() -> None:
             ("root_default_callback_throws_invalid", b":5:58: error: the function may throw an error that this place does not accept"),
             ("root_default_callback_throws_suspend", b":11:11: error: a nosuspend function must not suspend: `worker` -> parameter `cb` of `apply` -> `wait`, which may suspend"),
             ("root_default_callback_throws_stored", b":9:11: error: a nosuspend function must not suspend: `worker` -> parameter `cb` of `apply` -> `worker`, which calls a function value that may suspend"),
-            ("root_import", b"`go` cannot start a function that uses module variables only the main program may use"),
+            ("root_import", b":2:33: error: E0338: `left` runs only on the main thread, and the code here can run on any thread; declare `worker` as 'main fn'"),
             ("root_parameter_escape", b"`go` cannot start this function: what it runs is not known, and it may use variables of the main program"),
             ("root_factory_alias", ":9:14: error: E0363: a task cannot capture the `var` `state` (worker → mk → leaf → state); pass its value as an argument".encode()),
             ("root_factory_parameter", ":9:14: error: E0363: a task cannot capture the `var` `state` (worker → mk → leaf → state); pass its value as an argument".encode()),

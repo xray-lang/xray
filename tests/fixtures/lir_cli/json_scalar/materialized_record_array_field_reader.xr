@@ -1,8 +1,8 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn nextRank() -> i64 {
-    defaults += 1
-    return defaults
+    defaults.fetchAdd(1)
+    return defaults.load()
 }
 
 export struct Item {
@@ -11,7 +11,7 @@ export struct Item {
 }
 
 fn defaultItems() -> Array<Item> {
-    defaults += 10
+    defaults.fetchAdd(10)
     return [Item{title: "default", rank: 42}]
 }
 
@@ -22,7 +22,7 @@ export struct Batch {
     tail: i64
 }
 
-export fn defaultsRun() -> i64 { return defaults }
+export fn defaultsRun() -> i64 { return defaults.load() }
 export fn readBatch(value: JSON.Value) -> Batch? { return JSON.decode<Batch>(value) }
 export fn findBatch(value: JSON.Value, path: JSON.Path) -> Batch? { return JSON.get<Batch>(value, path) }
 

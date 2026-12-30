@@ -29,7 +29,7 @@ fn receive_bytes(ch: Receiver<Array<u8>>) -> Array<u8> {
 }
 
 @test
-fn test_cluster_transports_only_opaque_envelopes() {
+main fn test_cluster_transports_only_opaque_envelopes() {
     var config: ClusterConfig = ClusterConfig{
         name: "opaque-transport-test",
         port: 0,

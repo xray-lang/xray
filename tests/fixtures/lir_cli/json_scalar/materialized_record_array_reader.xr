@@ -1,8 +1,8 @@
-var defaults = 0
-var constructions = 0
+const defaults = Atomic<i64>(0)
+const constructions = Atomic<i64>(0)
 
 fn defaultNote() -> string {
-    defaults += 1
+    defaults.fetchAdd(1)
     return "leaf"
 }
 
@@ -12,7 +12,7 @@ export struct Child {
 }
 
 fn defaultChild() -> Child {
-    defaults += 10
+    defaults.fetchAdd(10)
     return Child{required: 88, note: "fallback"}
 }
 
@@ -20,7 +20,7 @@ fn defaultChild() -> Child {
 export class Animal {
     age: i64
     init(age: i64) {
-        constructions += 1
+        constructions.fetchAdd(1)
         this.age = age
     }
 }
@@ -32,8 +32,8 @@ export struct Entry {
     animal: Animal?
 }
 
-export fn defaultsUsed() -> i64 { return defaults }
-export fn animalsBuilt() -> i64 { return constructions }
+export fn defaultsUsed() -> i64 { return defaults.load() }
+export fn animalsBuilt() -> i64 { return constructions.load() }
 
 export fn readRows(input: JSON.Value, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> Array<Entry>? {
     return JSON.decode<Array<Entry>>(unknown: policy, value: input)

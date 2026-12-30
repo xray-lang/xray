@@ -1,2 +1,0 @@
-var serial:i64=40
-export fn read()->i64 { return serial }

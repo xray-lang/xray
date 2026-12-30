@@ -7,7 +7,7 @@ import {
     ClusterTlsOptions,
 } from cluster
 
-fn startError(config: ClusterConfig) -> string {
+main fn startError(config: ClusterConfig) -> string {
     try {
         cluster.start(config)
     } catch (error: ClusterStartError) {
@@ -51,7 +51,7 @@ fn test_xray_owned_discovery_protocol_and_admission() {
 }
 
 @test
-fn test_xray_owned_admission_policy() {
+main fn test_xray_owned_admission_policy() {
     expect(cluster.validNodeName("node-a"))
     expect(!cluster.validNodeName("bad\nnode"))
     expect(cluster.validCoroutineName("worker-1"))
@@ -128,7 +128,7 @@ fn test_xray_owned_health_and_tombstone_policy() {
 }
 
 @test
-fn test_typed_start_and_info() {
+main fn test_typed_start_and_info() {
     var config: ClusterConfig = ClusterConfig{
         name: "typed-control-test",
         port: 0,

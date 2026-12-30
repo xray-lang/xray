@@ -9,15 +9,15 @@ export class Parcel {
     index: i64
 
     init(index: i64, label: string) {
-        constructions += 1
+        constructions.fetchAdd(1)
         this.label = label + "!"
         this.index = index
     }
 }
 
-var constructions = 0
+const constructions = Atomic<i64>(0)
 
-export fn constructionCount() -> i64 { return constructions }
+export fn constructionCount() -> i64 { return constructions.load() }
 
 export fn counter(index: i64) throws(SelectionError) -> Counter? {
     if (index < 0) { throw SelectionError.Invalid }

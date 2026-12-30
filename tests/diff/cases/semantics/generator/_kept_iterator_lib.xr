@@ -10,15 +10,15 @@ fn letters(name: string) -> Iterator<string> {
 var source = letters("library")
 var kept: Array<Iterator<string>> = []
 
-export fn feed() -> string {
+export main fn feed() -> string {
     return source.next()
 }
 
-export fn refill() {
+export main fn refill() {
     source = letters("library again")
     kept.push(letters("kept in the library"))
 }
 
-export fn report() {
+export main fn report() {
     print("library", source.hasNext(), kept[0].next())
 }

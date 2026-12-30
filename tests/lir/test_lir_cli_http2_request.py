@@ -134,7 +134,7 @@ def main():
         ctx.set_alpn_protocols(["h2"])
         ctx.maximum_version = ssl.TLSVersion.TLSv1_2
         program = workspace / "client.xr"
-        program.write_text(f"const peerPort = {listen(peer, 30)}\nconst controlPort = {listen(control, 8)}\n" + fixture,
+        program.write_text(f"@entry(main)\nconst peerPort = {listen(peer, 30)}\nconst controlPort = {listen(control, 8)}\n" + fixture,
                            encoding="utf-8")
         exe = workspace / ("client.exe" if os.name == "nt" else "client")
         run_product([cli, "build", "--native", program, "-o", exe], workspace, env)

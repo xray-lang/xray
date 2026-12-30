@@ -1,6 +1,6 @@
 var value: i64? = null
-export fn current() -> i64? { return value }
-export fn replace(next: i64?) -> i64? {
+export main fn current() -> i64? { return value }
+export main fn replace(next: i64?) -> i64? {
     const previous = value
     value = next
     return previous

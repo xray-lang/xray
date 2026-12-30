@@ -2,7 +2,7 @@
 // it, borrows its receiver. One that something keeps owns the receiver, so it
 // still finds the object when the variable names another one or is gone.
 
-var total = 100
+const total = Atomic<i64>(100)
 
 class Counter {
     n: i64
@@ -16,10 +16,10 @@ class Counter {
         return this.n
     }
 
-    // Uses a variable of the module, which the override below does not.
+    // Uses a counter of the module, which the override below does not.
     book(k: i64) -> i64 {
-        total += k
-        return this.n + total
+        total.fetchAdd(k)
+        return this.n + total.load()
     }
 }
 
@@ -102,7 +102,7 @@ fn replaced() -> i64 {
 }
 
 export fn run() {
-    print(called(Counter(1), 5), called(Negative(1), 5), total)
+    print(called(Counter(1), 5), called(Negative(1), 5), total.load())
     print(lent(Counter(0)), lent(Negative(0)))
     print(repeated(Counter(10)), repeated(Negative(10)))
     const back = returned(40)

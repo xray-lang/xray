@@ -1,7 +1,7 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn defaultLabel() -> string {
-    defaults += 1
+    defaults.fetchAdd(1)
     return "default"
 }
 
@@ -10,7 +10,7 @@ export struct Packet {
     const matrix: Array<Array<i64>>
 }
 
-export fn defaultsUsed() -> i64 { return defaults }
+export fn defaultsUsed() -> i64 { return defaults.load() }
 
 export fn decodePacket(value: JSON.Value, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject) -> Packet? {
     return JSON.decode<Packet>(value: value, unknown: unknown)

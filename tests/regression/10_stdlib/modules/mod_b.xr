@@ -8,8 +8,8 @@
 ** 这里故意使用与 mod_a 相同的内部变量名和函数名
 */
 
-/* 私有变量（与 mod_a 同名）*/
-var _internal = "B"
+/* 私有常量（与 mod_a 同名）*/
+const _internal = "B"
 const _VERSION = "2.0"
 
 /* 私有函数（与 mod_a 同名）*/

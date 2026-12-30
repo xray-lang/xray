@@ -35,6 +35,8 @@ static void source_thread_remedy(const SourceContext *ctx, const XrHirThreadFaul
     else if (around)
         snprintf(text, size, "%s", main_thread ? "give the function around it a 'main fn' type" :
             "give the function around it a 'pinned fn' type");
+    else if (ctx->module != (uint32_t)ctx->graph->entry_index)
+        snprintf(text, size, "a library file can start on any thread, so call it from a '%s fn'", main_thread ? "main" : "pinned");
     else
         snprintf(text, size, "%s", main_thread ? "write '@entry(main)' at the top of the file the program starts with" :
             "call it from a 'pinned fn' that 'go(pinned)' starts");

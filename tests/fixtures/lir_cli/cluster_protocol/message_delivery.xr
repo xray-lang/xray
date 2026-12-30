@@ -27,11 +27,11 @@ fn received(label: string, inbox: Receiver<Array<u8>>) {
     print(out)
 }
 
-fn arrive(first: i64, hops: i64, sequence: i64) {
+main fn arrive(first: i64, hops: i64, sequence: i64) {
     assert(_dispatchInboundFrame(_runtimeActiveToken.load(), 1, 1000, wire(first, hops, sequence)))
 }
 
-export fn probe() {
+export main fn probe() {
     try! start(ClusterConfig{ name: "node", port: 0, secret: null, tls: null })
     const (notifications, inbox) = Channel<Array<u8>>(16)
     var subscriptions: Array<_TopicSubscription> = []

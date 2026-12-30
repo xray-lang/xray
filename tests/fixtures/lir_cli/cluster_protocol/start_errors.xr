@@ -1,3 +1,5 @@
+@entry(main)
+
 import cluster
 import mem
 import net
@@ -7,7 +9,7 @@ fn config(name: string, port: i64) -> ClusterConfig {
     return ClusterConfig{ name: name, port: port, secret: null, tls: null }
 }
 
-fn starting(label: string, given: ClusterConfig) {
+main fn starting(label: string, given: ClusterConfig) {
     try {
         cluster.start(given)
         print(label + ": started")

@@ -5,7 +5,7 @@ fn _queued(rx: Receiver<string>) -> string {
     }
 }
 
-export fn probe() {
+export main fn probe() {
     assert(_activateRuntimeGeneration(41))
     _peerDirectory.push(_PeerDirectoryEntry{
         runtimeToken: 41, generation: 31, name: "left", endpoint: null, flags: 0, state: _PEER_COMMITTED,

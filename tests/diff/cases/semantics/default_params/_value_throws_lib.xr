@@ -2,11 +2,11 @@
 // out, and a call that gives the argument does not run it.
 enum Missing { Name }
 
-var asked = 0
+const asked = Atomic<i64>(0)
 fn ask(found: bool) throws(Missing) -> i64 {
-    asked += 1
+    asked.fetchAdd(1)
     if (!found) { throw Missing.Name }
-    return asked
+    return asked.load()
 }
 
 fn plain(n: i64 = ask(false)) -> i64 { return n }
@@ -38,16 +38,16 @@ fn halfPair() throws(Missing) -> i64 { return Pair{right: 1}.left }
 
 export fn run() {
     print(plain(4))
-    print(asked)
+    print(asked.load())
     try { print(handsOn()) } catch (e) { print("caught ${e}") }
     try { print(handsOnSecond()) } catch (e) { print("caught ${e}") }
-    print(asked)
+    print(asked.load())
     const reader = Reader(10)
     try { print(handsOnMethod(reader)) } catch (e) { print("caught ${e}") }
     try { print(handsOnUnion()) } catch (e) { print("caught an error") }
     print(try! makes())
     try { print(after()) } catch (e) { print("caught ${e}") }
-    print(asked)
+    print(asked.load())
 
     try { print(counter()) } catch (e) { print("caught ${e}") }
     try { print(pair()) } catch (e) { print("caught ${e}") }
@@ -55,5 +55,5 @@ export fn run() {
     try { print(plain()) } catch (e) { print("caught ${e}") }
     const direct = () => plain()
     try { print(direct()) } catch (e) { print("caught ${e}") }
-    print(asked)
+    print(asked.load())
 }

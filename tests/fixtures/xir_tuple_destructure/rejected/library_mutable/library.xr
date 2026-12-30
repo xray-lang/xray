@@ -1,2 +1,0 @@
-var (first,second)=(1,2)
-export fn answer()->i64 {return first+second}

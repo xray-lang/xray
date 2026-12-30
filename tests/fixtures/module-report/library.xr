@@ -1,10 +1,8 @@
-var count: i64 = 40
-var label: string = "ready"
+const count: Atomic<i64> = Atomic(40)
 
 export fn next(tag: string) -> string {
-    count = count + 1
-    label = tag
-    return "${label}:${count}"
+    count.fetchAdd(1)
+    return "${tag}:${count.load()}"
 }
 
-export fn total() -> i64 { return count }
+export fn total() -> i64 { return count.load() }

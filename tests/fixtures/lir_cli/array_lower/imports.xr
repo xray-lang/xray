@@ -1,3 +1,5 @@
+@entry(main)
+
 import "./library" as library
 const saved=library.current()
 library.append(6)

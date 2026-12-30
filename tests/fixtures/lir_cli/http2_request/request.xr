@@ -1,5 +1,3 @@
-@entry(main)
-
 import http2
 import net
 import runtime

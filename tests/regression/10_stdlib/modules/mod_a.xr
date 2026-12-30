@@ -7,8 +7,8 @@
 ** 测试：模块内部函数和变量不会与其他模块冲突
 */
 
-/* 私有变量 */
-var _internal = "A"
+/* 私有常量 */
+const _internal = "A"
 const _VERSION = "1.0"
 
 /* 私有函数 */

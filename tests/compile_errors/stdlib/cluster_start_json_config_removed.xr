@@ -1,3 +1,5 @@
+@entry(main)
+
 import cluster
 
 var legacy: JSON.Object = JSON.parseObject("{\"name\":\"node\",\"port\":0}")

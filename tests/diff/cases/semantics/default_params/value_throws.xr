@@ -1,4 +1,4 @@
-// The defaults count in a variable, also those of types, so all of it stands in a
+// The defaults count in a shared counter, also those of types, so all of it stands in a
 // module of its own.
 import "./_value_throws_lib" as lib
 lib.run()

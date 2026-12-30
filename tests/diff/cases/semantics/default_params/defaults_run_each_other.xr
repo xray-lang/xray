@@ -1,4 +1,4 @@
-// The types that run one another's defaults count in a variable, so they stand in a
+// The types that run one another's defaults count in a shared counter, so they stand in a
 // module of their own.
 import "./_defaults_run_each_other_lib" as lib
 lib.run()

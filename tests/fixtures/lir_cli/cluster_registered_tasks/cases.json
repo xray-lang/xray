@@ -21,7 +21,7 @@
     "stderr": ""
   },
   "worker_start": {
-    "source_error": ":7:5: error: `go` cannot start a function that uses module variables only the main program may use"
+    "source_error": ":5:18: error: E0338: `start` runs only on the main thread, and the code here can run on any thread; declare `startNode` as 'main fn'"
   },
   "incoming_monitors": {
     "stdlib_module": "cluster",

@@ -1,3 +1,5 @@
+@entry(main)
+
 import parallel
 
 nosuspend fn visit(i: i64) {}

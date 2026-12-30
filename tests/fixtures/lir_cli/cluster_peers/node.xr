@@ -1,5 +1,7 @@
 // One cluster node that the test drives over a control connection: every byte
 // asks for one thing, and every answer is one line.
+@entry(main)
+
 import cluster
 import mem
 import net
@@ -20,7 +22,7 @@ fn answer(control: NetConn, line: string) {
     assert(net.writeBytes(control, bytes) == len(bytes))
 }
 
-fn serve() {
+main fn serve() {
     const control = try! net.dial("127.0.0.1", controlPort)
     try! cluster.start(ClusterConfig{
         name: "node", port: 0, secret: "a shared secret", tls: null,
