@@ -77,7 +77,7 @@ static XrXirStatus path_uses(const Graph *graph, const XrXirFunction *function,
         /* A binding lends itself whole, so a capture and a `ref` argument name it. */
         if (xr_xir_place_is_binding(xr_xir_place_kind(function, xr_xir_lent_place(function, op->args[0])))) return XR_XIR_OK;
         if (xr_xir_place_is_contents(function, op->args[0])) return path_lends_contents(graph, function, types, index);
-        if (parent == XR_XIR_UNIT || xr_xir_type_is_class(types, parent)) return XR_XIR_BAD_TYPE;
+        if (parent == XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
         /* Each step passed its own check, so only the root is left to find. */
         uint32_t id = op->args[0], depth = 0;
         for (; xr_xir_place_is_projection(xr_xir_place_kind(function, id));

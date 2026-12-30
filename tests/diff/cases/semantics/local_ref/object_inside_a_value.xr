@@ -1,0 +1,45 @@
+// A ref can name an object that a field, an element or a nullable value holds.
+class Box {
+    name: string
+    init(name: string) { this.name = name }
+}
+struct Pair {
+    box: Box
+    n: i64
+}
+class Holder {
+    box: Box
+    init() { this.box = Box("held") }
+}
+
+fn put(x: ref Box) { x = Box("new ${x.name}") }
+fn rename(x: ref Box) { x.name = "renamed" }
+fn swap<T>(x: ref T, next: move T) -> T { return exchange(ref x, move next) }
+fn clear(x: ref Box?) { x = null }
+
+var pair = Pair{box: Box("one"), n: 1}
+const kept = pair.box
+put(ref pair.box)
+print(pair.box.name, kept.name)
+print(swap(ref pair.box, Box("two")).name, pair.box.name, pair.n)
+
+const holder = Holder()
+put(ref holder.box)
+rename(ref holder.box)
+print(holder.box.name)
+
+var list = [Box("x"), Box("y")]
+put(ref list[1])
+print(list[1].name, exchange(ref list[0], Box("z")).name, list[0].name)
+
+var table: Map<string, Box> = {"k": Box("v")}
+put(ref table["k"])
+print(table["k"].name)
+
+var rows = [Pair{box: Box("q"), n: 2}]
+put(ref rows[0].box)
+print(rows[0].box.name, rows[0].n)
+
+var maybe: Box? = Box("m")
+clear(ref maybe)
+print(maybe == null)

@@ -159,9 +159,8 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
         action.type=XR_XIR_UNIT;action.field=row.field;action.location=row.value;action.immediate=row.identity?row.field:0;
         action.operation=row.constructor?XR_XIR_INVALID:row.identity?XR_XIR_CLASS_SET:XR_XIR_PLACE_WRITE;break;
     case XR_XIR_TYPED_PLACE_REF_LEAF:case XR_XIR_TYPED_PLACE_REFERENCE:
-        if(row.type==XR_XIR_UNIT){status=body_place_failure(input,reason,"a ref cannot name a place of this type");break;}
-        if(xr_xir_type_is_class(body->types,row.type)||xr_xir_type_is_cell(body->types,row.type)) {
-            status=body_place_failure(input,reason,"a ref cannot name a class object inside another value");break;
+        if(row.type==XR_XIR_UNIT||xr_xir_type_is_cell(body->types,row.type)) {
+            status=body_place_failure(input,reason,"a ref cannot name a place of this type");break;
         }
         if(input->kind==XR_XIR_TYPED_PLACE_REF_LEAF){action.type=row.type;break;}
         if(!xr_xir_type_is_cell(body->types,input->type)||xr_xir_cell_element(body->types,input->type)!=row.type)return XR_XIR_BAD_STRUCTURE;
