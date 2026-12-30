@@ -200,7 +200,6 @@ static bool source_library_group_inventory(SourceContext *ctx,uint32_t *function
 }
 
 typedef struct SourceLibraryMap {
-    const SourceHistoryUnit *history;
     SourceLibraryUnit *unit;
     uint32_t *modules;
     uint32_t module_count;
@@ -229,8 +228,6 @@ static bool source_library_map(SourceContext *ctx, const XrXirModule *library,
     if (d->literal_count > UINT32_MAX - ctx->literal_count)
         return source_fail(ctx,NULL,XR_XIR_BUDGET,"library literal inventory exhausted");
     SourceLibraryMap map = {0};
-    map.history=ctx->graph->specs[module].representation==XR_MODULE_CHECKED_HISTORY ?
-        ctx->graph->specs[module].history : NULL;
     map.unit = source_library_unit(ctx,library);
     if (!map.unit)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library declaration map is missing");
@@ -341,10 +338,6 @@ static bool source_library_instruction(SourceContext *ctx, const SourceLibraryMa
         if (status != XR_XIR_OK) return source_fail(ctx, NULL, status, "library text conversion body is not admitted");
         break;
     }
-    case XR_XIR_PRINT: case XR_XIR_OUTPUT:
-        if (!map->history)
-            return source_fail(ctx,NULL,XR_XIR_BAD_STAGE,"program output requires a history owner");
-        break;
     case XR_XIR_ASSERT_CONDITION: case XR_XIR_INVOKE_INDIRECT:
     case XR_XIR_INVOKE_DISCARD:
         /* Values and invoke coordinates stay within the copied body. Literal

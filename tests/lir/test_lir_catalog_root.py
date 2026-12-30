@@ -1236,7 +1236,7 @@ def run_json_generic_rest(args, work):
                                  expected, accepted=((fixtures / "rest-generic-unowned.xr", b"3\n"),))
     instrumented = provider.read_text(encoding="utf-8")
     for indent, field in (("    ", "defaults"), ("        ", "constructors")):
-        increment = f"{indent}{field} += 1"
+        increment = f"{indent}_ = {field}.fetchAdd(1)"
         require(instrumented.count(increment) == 1, (field, provider))
         instrumented = instrumented.replace(increment, f'{increment}\n{indent}print("{field}")')
     for shape in ("record", "class"):

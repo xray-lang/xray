@@ -325,20 +325,20 @@ static void floating_conversion_source(void) {
 }
 
 static void unsupported(void) {
-    /* A fresh local Array next to a shared loan cannot prove that a
-     * synchronous callback leaves both alone. Check both loan orders. */
-    rejected("class Box { data:Array<i64> = [1] }\n"
+    /* The callback may change the shared storage that a view shows. Check both
+     * orders of the shared view and a view of a local Array. */
+    source_fixture_rejected("class Box { data:Array<i64> = [1] }\n"
              "fn make(x:Box) -> nosuspend fn() { return fn() { x.data[0] = 42 } }\n"
              "fn probe() { const box = Box()\nconst run = make(box)\nconst a = [3]\n"
              "const local:Slice<i64> = a[:]\nconst shared:Slice<i64> = box.data[:]\n"
              "run()\nprint(local[0] + shared[0]) }\nprobe()\n",
-             "indirect call with a live Slice requires captured binding effect facts");
-    rejected("var data:Array<i64> = [1]\n"
+             "the Slice of the class field `Box.data` conflicts with the call of a function value");
+    source_fixture_rejected("var data:Array<i64> = [1]\n"
              "fn make() -> nosuspend fn() { return fn() { data[0] = 42 } }\n"
              "fn probe() { const run = make()\nconst a = [3]\n"
              "const shared:Slice<i64> = data[:]\nconst local:Slice<i64> = a[:]\n"
              "run()\nprint(local[0] + shared[0]) }\nprobe()\n",
-             "indirect call with a live Slice requires captured binding effect facts");
+             "the Slice of the module variable `data` conflicts with the call of a function value");
     /* A join cannot make the field arm count as a local constructor. */
     rejected("class Box { data:Array<i64> = [1] }\n"
              "fn make(x:Box) -> nosuspend fn() { return fn() { x.data[0] = 42 } }\n"

@@ -32,6 +32,7 @@ static XrXirStatus library_catalog_to_string(const XrXirModule *module, uint32_t
  * the copied body. Calls, references, literals and requirements map separately. */
 static bool library_catalog_local_instruction(const XrXirInstruction *op) {
     switch (op->op) {
+    case XR_XIR_PRINT:
     case XR_XIR_ASSERT_CONDITION:case XR_XIR_INVOKE_INDIRECT:
     case XR_XIR_INVOKE_DISCARD:
     case XR_XIR_PTR_NULL:case XR_XIR_PTR_READONLY:case XR_XIR_PTR_OFFSET:
