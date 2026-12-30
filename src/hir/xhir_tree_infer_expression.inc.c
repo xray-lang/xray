@@ -189,6 +189,8 @@ static XrHirTypeId infer_closure(HirTyper *t, XrHirId node, XrHirTypeId wanted) 
     for (uint32_t i = 0; i < parameters.count && i < place.parameter_count; ++i) {
         XrHirDefinition *row = def_at(t, node_at(t, parameters_of(t, definition).nodes[i])->data);
         XrHirTypeId type = xr_hir_type_id(place.parameters[i].type);
+        if (row->mode == XR_PARAM_READ)
+            row->mode = (uint8_t)place.parameters[i].mode;
         if (!row->type)
             row->value = place.parameters[i].mode == XR_PARAM_REF ? xr_hir_pool_element(t->tree, type) : type;
     }

@@ -18,7 +18,7 @@ static bool closure_parameters(SourceContext *ctx, SourceNode *node, const Sourc
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"closure parameter scope was not reserved");
     SourceFunction *body = &ctx->bodies[ctx->function];
     SourceFunctionDeclForm decl = source_function_decl_form(ctx, node);
-    if(!source_move_parameters(ctx,ctx->function,decl.params,(uint32_t)decl.param_count,scan->count,context))return false;
+    if(!source_move_parameters(ctx,ctx->function,decl.params,(uint32_t)decl.param_count,scan->count))return false;
     for (int i = 0; i < decl.param_count; ++i) {
         SourceParameter *param = decl.params[i];
         XrXirType type;
@@ -28,7 +28,7 @@ static bool closure_parameters(SourceContext *ctx, SourceNode *node, const Sourc
             (source_parameter_form(ctx, param).is_rest && (source_item(ctx, node) != XR_HIR_DEF_FUNCTION || i+1!=decl.param_count ||
                 source_parameter_form(ctx, param).passing_mode!=XR_PARAM_READ || !source_parameter_form(ctx, param).type)))
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this parameter form is not available in a function value");
-        XrParamMode mode = source_parameter_mode(ctx, param, context, (uint32_t)i);
+        XrParamMode mode = source_parameter_form(ctx, param).passing_mode;
         if (context && (uint32_t)mode != context->parameters[i].mode)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "closure parameter mode differs from its callable context");
         bool by_reference = mode == XR_PARAM_REF;
@@ -60,7 +60,9 @@ static bool closure_parameters(SourceContext *ctx, SourceNode *node, const Sourc
         if (source_parameter_form(ctx, param).column > 0 && source_text_size(ctx, source_parameter_form(ctx, param).name) <= (size_t)(INT_MAX - source_parameter_form(ctx, param).column))
             range.end_column = source_parameter_form(ctx, param).column + (int)source_text_size(ctx, source_parameter_form(ctx, param).name);
         if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_PARAMETER, body->declaration, range) ||
-            !source_query_mode(ctx, symbol->declaration, source_parameter_form(ctx, param).passing_mode, source_parameter_form(ctx, param).mode_span)) return false;
+            /* A mode that comes from the place has no word in the source. */
+            (source_parameter_form(ctx, param).mode_span.line > 0 &&
+                !source_query_mode(ctx, symbol->declaration, mode, source_parameter_form(ctx, param).mode_span))) return false;
         if(!source_hir_parameter_declared(ctx,symbol))return false;
         source_query_binding_type(ctx, symbol);
         parameters[i] = (XrXirCallableParameter){physical, mode,

@@ -1,0 +1,24 @@
+// A function literal that writes no mode for a parameter takes the mode of its
+// place, whether or not it writes the type. A named function declares its own.
+var change: fn(ref i64) = fn(x: i64) { x += 1 }
+var n = 5
+change(ref n)
+print(n)
+change = (x) => { x *= 2 }
+change(ref n)
+print(n)
+change = (x: ref i64) => { x -= 2 }
+change(ref n)
+print(n)
+
+fn apply(f: fn(ref Array<string>), values: ref Array<string>) { f(ref values) }
+var names = ["a"]
+apply((v) => { v.push("b") }, ref names)
+apply((v: Array<string>) => { v.push("c") }, ref names)
+print(names)
+
+const joined = ["x", "y"].reduce((all: Array<string>, one) => {
+    all.push(one)
+    return all
+}, ["start"])
+print(joined)

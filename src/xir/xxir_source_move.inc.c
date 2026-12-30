@@ -10,22 +10,17 @@
  *   Hidden captures shift physical ordinals but never acquire consumption modes.
  *   The complete common receiver independently verifies every declaration.
  */
-/* A parameter that names no mode takes the one its place asks for. */
-static XrParamMode source_parameter_mode(const SourceContext *ctx, const SourceParameter *parameter,const XrXirTypeNode *context,uint32_t p) {
-    return context&&source_parameter_form(ctx, parameter).passing_mode==XR_PARAM_READ?(XrParamMode)context->parameters[p].mode:source_parameter_form(ctx, parameter).passing_mode;
-}
 static bool source_move_parameters(SourceContext *ctx,uint32_t index,
-    SourceParameter *const *parameters,uint32_t count,uint32_t offset,const XrXirTypeNode *context) {
+    SourceParameter *const *parameters,uint32_t count,uint32_t offset) {
     if(index>=ctx->function_count || (count&&!parameters) ||
-        offset>ctx->functions[index].parameter_count || count!=ctx->functions[index].parameter_count-offset ||
-        (context&&context->parameter_count!=count))
+        offset>ctx->functions[index].parameter_count || count!=ctx->functions[index].parameter_count-offset)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"consuming parameters have no exact declaration span");
     uint32_t consumes=0, escapes=0;
     for(uint32_t p=0;p<count;++p) {
         if(!(p&63u)&&!source_request_poll(ctx,NULL))return false;
         if(!parameters[p] || !xr_param_mode_is_valid(source_parameter_form(ctx, parameters[p]).passing_mode))
             return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"parameter passing mode is invalid");
-        consumes+=source_parameter_mode(ctx, parameters[p],context,p)==XR_PARAM_MOVE;
+        consumes+=source_parameter_form(ctx, parameters[p]).passing_mode==XR_PARAM_MOVE;
         escapes+=source_parameter_form(ctx, parameters[p]).type && source_type_ref_form(ctx, source_parameter_form(ctx, parameters[p]).type).parameter_escaping;
     }
     uint32_t *ordinals=consumes?source_alloc(ctx,consumes,sizeof(*ordinals)):NULL;
@@ -35,7 +30,7 @@ static bool source_move_parameters(SourceContext *ctx,uint32_t index,
     uint32_t at=0, escape_at=0;
     for(uint32_t p=0;p<count;++p) {
         if(!(p&63u)&&!source_request_poll(ctx,NULL))return false;
-        if(source_parameter_mode(ctx, parameters[p],context,p)==XR_PARAM_MOVE)ordinals[at++]=offset+p;
+        if(source_parameter_form(ctx, parameters[p]).passing_mode==XR_PARAM_MOVE)ordinals[at++]=offset+p;
         if(source_parameter_form(ctx, parameters[p]).type && source_type_ref_form(ctx, source_parameter_form(ctx, parameters[p]).type).parameter_escaping)escaping[escape_at++]=offset+p;
     }
     ctx->functions[index].consume_parameters=ordinals;
