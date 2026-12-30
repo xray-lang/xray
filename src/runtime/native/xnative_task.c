@@ -76,12 +76,15 @@ static XrtManagedStatus sched_main_dedicate(XrtScheduler *);
 static XrtManagedStatus task_domain_create(XrtScheduler *);
 static XrtManagedStatus record_take(XrtScheduler *, XrtTask **);
 static void record_put(XrtScheduler *, XrtTask *);
-/* A scheduler gets its billing owner on first use. */
+/* A scheduler gets its billing owner, and what the handles of its tasks share,
+ * on first use. That is before it lends work to another thread, so the threads
+ * that make the first tasks together only read them. */
 static XrtManagedStatus prepare(XrtScheduler *s) {
     XRT_PROVEN(s && s->values && !s->disposing, "only a live scheduler of an execution prepares its billing");
     XR_CHECK(s->core, "xrt_sched_init precedes every use of a scheduler");
     if (s->fault != XRT_MANAGED_OK) return s->fault;
     XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
+    if (status == XRT_MANAGED_OK && !s->task_domain) status = task_domain_create(s);
     if (status != XRT_MANAGED_OK || s->values_shared) return status;
     status = xrt_native_values_share(s->values);
     s->values_shared = status == XRT_MANAGED_OK;

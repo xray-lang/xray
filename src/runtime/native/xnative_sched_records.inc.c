@@ -52,8 +52,8 @@ static XrtTask *record_take_shared(XrtScheduler *s, XrtProc *p) {
  * the rest where the caller would put a free record. */
 static XrtManagedStatus record_slab(XrtScheduler *s, XrtProc *p, XrtTask **out) {
     void *block = NULL;
-    XrtManagedStatus status = s->task_domain ? XRT_MANAGED_OK : task_domain_create(s);
-    if (status == XRT_MANAGED_OK) status = xrt_metadata_parked_allocate(s->billing, XRT_TASK_SLAB_BYTES, &block);
+    XR_DCHECK(s->task_domain, "a scheduler is prepared before its first record");
+    XrtManagedStatus status = xrt_metadata_parked_allocate(s->billing, XRT_TASK_SLAB_BYTES, &block);
     if (status != XRT_MANAGED_OK) return status;
     XrtTaskSlab *slab = block;
     XrtTask *first = NULL, *last = xrt_task_slab_record(slab, XRT_TASK_SLAB_RECORDS - 1u);

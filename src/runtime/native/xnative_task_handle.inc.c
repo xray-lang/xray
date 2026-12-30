@@ -174,7 +174,6 @@ static void drain_foreign_releases(XrtScheduler *s) {
     }
 }
 
-/* Before the first record: no task runs yet, so only the entry gets here. */
 static XrtManagedStatus task_domain_create(XrtScheduler *s) {
     if (!xrt_billing_owner_retain(s->billing)) return XRT_MANAGED_REFCOUNT;
     void *block = NULL;

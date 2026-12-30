@@ -98,7 +98,7 @@ struct XrtScheduler {
     size_t main_producers;
     struct XrtProducer *closing, *closing_last;
     bool closing_drains;
-    /* What the handles share, made before the first record. */
+    /* What the handles share, made on first use of the scheduler. */
     struct XrtTaskDomain *task_domain;
     /* The records whose last handle another thread released, newest first.
      * The entry retires them, so that locally counted results stay on their
