@@ -24,11 +24,11 @@ static bool source_effect_argument_bound(SourceContext *ctx, SourceValue value,
     if (producer->note.argument == XR_XIR_UNIT) return true;
     if (producer->instruction.op != XR_XIR_COPY || producer->instruction.type != value.type)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"callback argument lost its actual COPY producer");
-    XrXirTypedConversionInput input={.actual=value.type,.expected=declared,.has_expected=true,.argument_bound=true};
+    XrXirTypedConversionInput input={.actual=value.type,.expected=declared,.has_expected=true,.argument=XR_XIR_TYPED_ARGUMENT_BOUND};
     XrXirTypedConversionContext context={.compile=&ctx->compile,.types=&ctx->types,.control=ctx->request};
     XrXirTypedConversion conversion={0};const char *reason=NULL;
     XrXirStatus status=xr_xir_typed_conversion_check(&context,&input,&conversion,&reason);
-    if(status==XR_XIR_OK && !conversion.argument)status=XR_XIR_BAD_TYPE;
+    if(status==XR_XIR_OK && conversion.argument!=XR_XIR_TYPED_ARGUMENT_BOUND)status=XR_XIR_BAD_TYPE;
     if (status != XR_XIR_OK) return source_fail(ctx,NULL,status,
         "callback argument no longer satisfies the final declaration shape");
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -37,7 +37,8 @@ static bool source_effect_argument_bound(SourceContext *ctx, SourceValue value,
 }
 
 static uint32_t source_effect_value_mode(const XrXirInstruction *op, const SourceValueNote *note) {
-    if (op->op == XR_XIR_FUNCTION_WEAKEN) return XR_XIR_EFFECT_VALUE_FIXED;
+    if (op->op == XR_XIR_FUNCTION_WEAKEN)
+        return xr_xir_weaken_forgets(op->op, op->immediate) ? XR_XIR_EFFECT_VALUE_FIXED : XR_XIR_EFFECT_VALUE_PROPAGATE;
     if (op->op == XR_XIR_FUNCTION_REF || op->op==XR_XIR_CLASS_METHOD_REF) return XR_XIR_EFFECT_VALUE_AUTHENTIC_REF;
     if (op->op == XR_XIR_COPY && note && note->argument != XR_XIR_UNIT) return XR_XIR_EFFECT_VALUE_CALL_BIND;
     switch (op->op) {

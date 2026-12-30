@@ -35,7 +35,7 @@ static bool source_binary_check(SourceContext *ctx,SourceNode *site,uint32_t ope
     XrXirSourceRange range=source_query_range(ctx,site,NULL);
     XrXirTypedBinaryInput input={.origin={site?source_origin(ctx, site):0,range.module,range.line,range.column,range.end_line,range.end_column},
         .operation=logical,.left=left,.right=right,
-        .argument_bound=ctx->effect_argument && ctx->effect_argument->owner==ctx->function && ctx->effect_argument->syntax==site};
+        .argument=source_expression_argument(ctx,site)};
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
     XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     XrXirTypedConversionContext context={&ctx->compile,&ctx->types,&proof,ctx->request};

@@ -100,16 +100,16 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
         .declared_bound=input->actual};
     XrXirType expected=input->expected;
     if(input->has_expected) {
-        if(input->argument_bound && xr_xir_callable_signature(context->types,input->actual) &&
+        if(input->argument==XR_XIR_TYPED_ARGUMENT_BOUND && xr_xir_callable_signature(context->types,input->actual) &&
             xr_xir_callable_signature(context->types,expected)) {
             status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);
             if(status!=XR_XIR_OK)return conversion_failure(reason,status,xr_xir_callable_mismatch(context->types,input->actual,expected,false));
-            node.kind=XR_XIR_TYPED_CONVERSION_COPY;node.argument=true;node.declared_bound=expected;
+            node.kind=XR_XIR_TYPED_CONVERSION_COPY;node.argument=XR_XIR_TYPED_ARGUMENT_BOUND;node.declared_bound=expected;
         } else if(input->actual==expected) {
             if(!input->inferred && xr_xir_callable_signature(context->types,input->actual)) {
                 status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);
                 if(status!=XR_XIR_OK)return conversion_failure(reason,status,xr_xir_callable_mismatch(context->types,input->actual,expected,false));
-                node.kind=XR_XIR_TYPED_CONVERSION_CALLABLE;
+                node.kind=XR_XIR_TYPED_CONVERSION_CALLABLE;node.argument=input->argument;
             }
         } else {
             node.target=expected;
@@ -149,7 +149,7 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
             } else if(xr_xir_type_is_callable(context->types,expected) && xr_xir_type_is_callable(context->types,input->actual)) {
                 status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);
                 if(status!=XR_XIR_OK)return conversion_failure(reason,status,xr_xir_callable_mismatch(context->types,input->actual,expected,false));
-                node.kind=XR_XIR_TYPED_CONVERSION_CALLABLE;
+                node.kind=XR_XIR_TYPED_CONVERSION_CALLABLE;node.argument=input->argument;
             } else if(xr_xir_pointer_writable(context->types,input->actual) &&
                 xr_xir_type_is_pointer(context->types,expected) && !xr_xir_pointer_writable(context->types,expected)) {
                 node.kind=XR_XIR_TYPED_CONVERSION_POINTER;
@@ -180,7 +180,9 @@ XR_FUNC XrXirInstruction xr_xir_typed_conversion_instruction(const XrXirTypedCon
     static const XrXirOp operations[]={XR_XIR_INVALID,XR_XIR_COPY,XR_XIR_NULLABLE_SOME,
         XR_XIR_FUNCTION_WEAKEN,XR_XIR_ERROR_ERASE,XR_XIR_CONVERT_NUMBER,XR_XIR_PTR_READONLY,XR_XIR_DATA_UNION_INJECT,XR_XIR_JSON_VALUE_INJECT};
     uint32_t payload=node->kind==XR_XIR_TYPED_CONVERSION_NULLABLE && node->source==XR_XIR_UNIT?0:operand;
-    return (XrXirInstruction){operations[node->kind],node->target,{payload,0},{0},0,{0}};
+    int64_t immediate=node->kind==XR_XIR_TYPED_CONVERSION_CALLABLE && node->argument==XR_XIR_TYPED_ARGUMENT_CONVERTED?
+        XR_XIR_WEAKEN_ARGUMENT:0;
+    return (XrXirInstruction){operations[node->kind],node->target,{payload,0},{0},immediate,{0}};
 }
 
 XR_FUNC XrXirStatus xr_xir_typed_json_null_check(XrXirTypedConversionOrigin origin,bool expected,

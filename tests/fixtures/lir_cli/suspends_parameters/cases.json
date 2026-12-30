@@ -1,0 +1,102 @@
+{
+  "cfn_carrier": {
+    "exit": 0,
+    "stdout": "true\n",
+    "stderr": ""
+  },
+  "default_callback": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  },
+  "default_callback_suspending": {
+    "source_error": ":3:54: error: a nosuspend function must not suspend: the closure at line 3 -> parameter `callback` of `apply` -> `apply` -> the closure at line 2, which may suspend"
+  },
+  "defer_pure": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  },
+  "defer_suspending": {
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "definition_upper": {
+    "source_error": ":1:74: error: a nosuspend function must not suspend: the closure at line 1 -> parameter `callback` of the closure at line 1, which calls a function value that may suspend"
+  },
+  "escaping_upper": {
+    "source_error": ":2:54: error: a nosuspend function must not suspend: the closure at line 2 -> `apply`, which calls a function value that may suspend"
+  },
+  "forward_recursive": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  },
+  "generic_higher_order": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  },
+  "generic_higher_order_suspending": {
+    "source_error": ":3:54: error: a nosuspend function must not suspend: the closure at line 3 -> parameter `callback` of `outer` -> the closure at line 3, which may suspend"
+  },
+  "latent_reference": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  },
+  "local_capture": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  },
+  "local_mutable_alias": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  },
+  "local_mutable_capture": {
+    "source_error": ":2:54: error: a nosuspend function must not suspend: the closure at line 2 -> `apply` -> the closure at line 1, which calls a function value that may suspend"
+  },
+  "nosuspend_pure": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  },
+  "nosuspend_suspending": {
+    "source_error": ":3:54: error: a nosuspend function must not suspend: the closure at line 3 -> parameter `callback` of `apply` -> the closure at line 3, which may suspend"
+  },
+  "requirement_callback": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  },
+  "requirement_callback_suspending": {
+    "source_error": ":5:54: error: a nosuspend function must not suspend: the closure at line 5 -> parameter `callback` of `call` -> the closure at line 5, which may suspend"
+  },
+  "requirement_scalar": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  },
+  "through_value": {
+    "exit": 0,
+    "stdout": "14 35 3 15\n",
+    "stderr": ""
+  },
+  "through_value_suspending": {
+    "source_error": ":5:5: error: a nosuspend function must not suspend: `limited` -> parameter `f` of the closure at line 4 -> `slow` -> `sleep` -> `__sleep`, which may suspend"
+  },
+  "through_value_written_type": {
+    "source_error": ":6:5: error: a nosuspend function must not suspend: `limited` -> parameter `f` of the closure at line 5 -> `limited`, which calls a function value that may suspend"
+  },
+  "unused_parameter_pure": {
+    "exit": 0,
+    "stdout": "7\n",
+    "stderr": ""
+  },
+  "unused_parameter_suspending": {
+    "source_error": ":3:54: error: a nosuspend function must not suspend: the closure at line 3 -> parameter `callback` of `ignore` -> the closure at line 3, which may suspend"
+  }
+}

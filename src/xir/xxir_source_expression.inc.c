@@ -89,7 +89,7 @@ static bool source_expression_finish(SourceContext *ctx, SourceNode *node,
          * place. A more precise callback used to solve the call belongs to
          * the execution value, not to the written conditional. */
         const SourceExpression *argument = ctx->effect_argument;
-        bool joined = conversion->argument &&
+        bool joined = conversion->argument == XR_XIR_TYPED_ARGUMENT_BOUND &&
             argument && argument->syntax == node && (source_is(node, XR_HIR_NODE_CONDITIONAL) ||
                 (argument->parent && source_is(argument->parent->syntax, XR_HIR_NODE_CONDITIONAL)));
         if (!source_query_expression(ctx, node, joined ? conversion->declared_bound : value->type)) return false;
@@ -122,7 +122,7 @@ static bool source_element_convert(SourceContext *ctx, SourceNode *node, SourceE
     SourceValue *value) {
     XrXirTypedConversion conversion = {0};
     const char *reason = NULL;
-    const XrXirStatus status = source_conversion_check_bound(ctx, node, value->type, expected, false, false,
+    const XrXirStatus status = source_conversion_check_bound(ctx, node, value->type, expected, XR_XIR_TYPED_ARGUMENT_NONE, false,
         &conversion, &reason);
     if (status == XR_XIR_BAD_TYPE && value->type != expected.type)
         conversion = (XrXirTypedConversion){.source = value->type, .target = value->type};
@@ -144,7 +144,7 @@ static bool source_element_context(SourceContext *ctx, SourceNode *node, SourceE
     if (!known.present || known.type == expected.type) return true;
     XrXirTypedConversion conversion;
     const char *reason = NULL;
-    const XrXirStatus status = source_conversion_check_bound(ctx, node, known.type, expected, false, false,
+    const XrXirStatus status = source_conversion_check_bound(ctx, node, known.type, expected, XR_XIR_TYPED_ARGUMENT_NONE, false,
         &conversion, &reason);
     if (status == XR_XIR_BAD_TYPE) *context = (SourceExpectedType){0};
     return status == XR_XIR_OK || status == XR_XIR_BAD_TYPE || source_fail(ctx, node, status, reason);

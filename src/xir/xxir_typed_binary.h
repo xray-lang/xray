@@ -25,7 +25,7 @@ typedef struct XrXirTypedBinaryInput {
     XrXirTypedConversionOrigin origin;
     XrXirTypedBinaryOperator operation;
     XrXirType left,right;
-    bool argument_bound;
+    XrXirTypedArgument argument;
 } XrXirTypedBinaryInput;
 
 typedef struct XrXirTypedBinary {

@@ -1,0 +1,18 @@
+// A call through a function value takes the type that the value declares, and
+// the argument still stands for the function that was written.
+fn seven() -> i64 { return 7 }
+fn eight() -> i64 { return 8 }
+fn run(f: fn() -> i64) -> i64 { return f() }
+nosuspend fn closures(on: bool) -> i64 {
+    const apply = on ? fn(f: fn() -> i64) -> i64 { return f() } : fn(f: fn() -> i64) -> i64 { return f() + 10 }
+    return apply(seven) + apply(on ? seven : eight)
+}
+nosuspend fn named() -> i64 {
+    const apply = run
+    return apply(fn() -> i64 { return 3 })
+}
+nosuspend fn omitted() -> i64 {
+    fn apply(f: fn() -> i64 = seven) -> i64 { return f() }
+    return apply() + apply(eight)
+}
+print(closures(true), closures(false), named(), omitted())

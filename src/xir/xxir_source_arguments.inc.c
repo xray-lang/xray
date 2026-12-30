@@ -101,7 +101,8 @@ static bool source_argument_default(SourceContext *ctx, SourceNode *node, uint32
         !source_recipe_record(ctx, op, value)) return false;
     if (fixed || !source_default_callback(ctx,declarer,parameter)) return true;
     XrXirTypedConversion conversion;
-    return source_conversion_plan_bound(ctx,node,value->type,(SourceExpectedType){true,op.type,false},true,&conversion) &&
+    return source_conversion_plan_bound(ctx,node,value->type,(SourceExpectedType){true,op.type,false},
+            XR_XIR_TYPED_ARGUMENT_BOUND,&conversion) &&
         source_conversion_emit(ctx,&conversion,value);
 }
 static bool source_owner_argument_functions(SourceContext *ctx,uint32_t f,SourceParameter **parameters,

@@ -1143,6 +1143,16 @@ add_test(NAME test_lir_cli_declared_threads
 set_tests_properties(test_lir_cli_declared_threads PROPERTIES TIMEOUT 180 COST 40 PROCESSORS 2
     LABELS "cli;lir;native;coroutine;concurrency")
 
+# Whether a call may suspend follows from the callbacks it is given, also when
+# the callee is a function value.
+add_test(NAME test_lir_cli_suspends_parameters
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/suspends_parameters --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-suspends-parameters)
+set_tests_properties(test_lir_cli_suspends_parameters PROPERTIES TIMEOUT 180 COST 40 PROCESSORS 2
+    LABELS "cli;lir;native")
+
 # Pinned tasks: each runs on a thread of its own and keeps it; pinned
 # functions are called only from such a task or the main thread.
 add_test(NAME test_lir_cli_task_pinned

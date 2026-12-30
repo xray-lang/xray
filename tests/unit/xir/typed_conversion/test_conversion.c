@@ -28,8 +28,8 @@ static uint64_t held(XrCompileResources *resources) {
     XrCompileResourceStats stats={0};CHECK(xr_compile_resources_stats(resources,&stats)==XR_COMPILE_RESOURCE_OK);return stats.held_bytes;
 }
 static XrXirTypedConversion checked(const XrXirTypedConversionContext *context,XrXirType actual,XrXirType expected,
-    bool inferred,bool argument,XrXirStatus wanted) {
-    XrXirTypedConversionInput input={.actual=actual,.expected=expected,.has_expected=true,.inferred=inferred,.argument_bound=argument};
+    bool inferred,XrXirTypedArgument argument,XrXirStatus wanted) {
+    XrXirTypedConversionInput input={.actual=actual,.expected=expected,.has_expected=true,.inferred=inferred,.argument=argument};
     XrXirTypedConversion output={0};memset(&output,0xa5,sizeof(output));XrXirTypedConversion untouched=output;const char *reason=NULL;
     CHECK(xr_xir_typed_conversion_check(context,&input,&output,&reason)==wanted);
     if(wanted!=XR_XIR_OK)CHECK(reason && !memcmp(&output,&untouched,sizeof(output)));else CHECK(!reason);
@@ -46,27 +46,37 @@ static void relations(void) {
         {.kind=XR_XIR_TYPE_NULLABLE,.element=(XrXirType)257},
         {.kind=XR_XIR_TYPE_TUPLE,.parameters=&field,.parameter_count=1}};
     XrXirTypes types={.nodes=nodes,.count=5};XrXirTypedConversionContext context={.compile=&owner,.types=&types};
-    XrXirTypedConversion node=checked(&context,XR_XIR_I8,XR_XIR_I64,false,false,XR_XIR_OK);
+    XrXirTypedConversion node=checked(&context,XR_XIR_I8,XR_XIR_I64,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_OK);
     CHECK(node.kind==XR_XIR_TYPED_CONVERSION_NUMBER && node.source==XR_XIR_I8 && node.target==XR_XIR_I64);
     CHECK(xr_xir_typed_conversion_instruction(&node,7).op==XR_XIR_CONVERT_NUMBER);
-    node=checked(&context,XR_XIR_F32,XR_XIR_F64,false,false,XR_XIR_OK);CHECK(node.kind==XR_XIR_TYPED_CONVERSION_NUMBER);
-    (void)checked(&context,XR_XIR_I64,XR_XIR_I8,false,false,XR_XIR_BAD_TYPE);
-    (void)checked(&context,XR_XIR_I8,XR_XIR_U16,false,false,XR_XIR_BAD_TYPE);
-    (void)checked(&context,XR_XIR_I64,XR_XIR_F64,false,false,XR_XIR_BAD_TYPE);
-    node=checked(&context,XR_XIR_I64,(XrXirType)256,false,false,XR_XIR_OK);
+    node=checked(&context,XR_XIR_F32,XR_XIR_F64,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_OK);CHECK(node.kind==XR_XIR_TYPED_CONVERSION_NUMBER);
+    (void)checked(&context,XR_XIR_I64,XR_XIR_I8,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_BAD_TYPE);
+    (void)checked(&context,XR_XIR_I8,XR_XIR_U16,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_BAD_TYPE);
+    (void)checked(&context,XR_XIR_I64,XR_XIR_F64,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_BAD_TYPE);
+    node=checked(&context,XR_XIR_I64,(XrXirType)256,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_OK);
     CHECK(node.kind==XR_XIR_TYPED_CONVERSION_NULLABLE && node.source==XR_XIR_I64);
-    node=checked(&context,(XrXirType)257,(XrXirType)259,false,false,XR_XIR_OK);
+    node=checked(&context,(XrXirType)257,(XrXirType)259,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_OK);
     CHECK(node.kind==XR_XIR_TYPED_CONVERSION_NULLABLE && node.source==(XrXirType)257 && !node.argument);
-    node=checked(&context,(XrXirType)257,(XrXirType)257,false,false,XR_XIR_OK);
+    node=checked(&context,(XrXirType)257,(XrXirType)257,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_OK);
     CHECK(node.kind==XR_XIR_TYPED_CONVERSION_CALLABLE && !node.argument);
-    node=checked(&context,(XrXirType)257,(XrXirType)257,true,false,XR_XIR_OK);
+    node=checked(&context,(XrXirType)257,(XrXirType)257,true,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_OK);
     CHECK(node.kind==XR_XIR_TYPED_CONVERSION_IDENTITY && node.target==(XrXirType)257);
-    node=checked(&context,(XrXirType)260,(XrXirType)260,false,false,XR_XIR_OK);
+    node=checked(&context,(XrXirType)260,(XrXirType)260,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_OK);
     CHECK(node.kind==XR_XIR_TYPED_CONVERSION_IDENTITY && node.target==(XrXirType)260);
-    node=checked(&context,(XrXirType)257,(XrXirType)258,false,false,XR_XIR_OK);
+    node=checked(&context,(XrXirType)257,(XrXirType)258,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_OK);
     CHECK(node.kind==XR_XIR_TYPED_CONVERSION_CALLABLE && node.target==(XrXirType)258);
-    (void)checked(&context,(XrXirType)258,(XrXirType)257,false,false,XR_XIR_BAD_TYPE);
-    node=checked(&context,(XrXirType)257,(XrXirType)258,false,true,XR_XIR_OK);
+    CHECK(xr_xir_typed_conversion_instruction(&node,7).immediate==XR_XIR_WEAKEN_WRITTEN);
+    /* The argument of a call through a function value takes the declared type and is still that function. */
+    for (uint32_t own=257;own<=258;++own) {
+        node=checked(&context,(XrXirType)own,(XrXirType)258,false,XR_XIR_TYPED_ARGUMENT_CONVERTED,XR_XIR_OK);
+        CHECK(node.kind==XR_XIR_TYPED_CONVERSION_CALLABLE && node.target==(XrXirType)258);
+        const XrXirInstruction made=xr_xir_typed_conversion_instruction(&node,7);
+        CHECK(made.op==XR_XIR_FUNCTION_WEAKEN && made.immediate==XR_XIR_WEAKEN_ARGUMENT && made.args[0]==7);
+    }
+    node=checked(&context,XR_XIR_I8,XR_XIR_I64,false,XR_XIR_TYPED_ARGUMENT_CONVERTED,XR_XIR_OK);
+    CHECK(!node.argument && !xr_xir_typed_conversion_instruction(&node,7).immediate);
+    (void)checked(&context,(XrXirType)258,(XrXirType)257,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_BAD_TYPE);
+    node=checked(&context,(XrXirType)257,(XrXirType)258,false,XR_XIR_TYPED_ARGUMENT_BOUND,XR_XIR_OK);
     CHECK(node.kind==XR_XIR_TYPED_CONVERSION_COPY && node.source==node.target && node.target==(XrXirType)257 &&
         node.argument && node.declared_bound==(XrXirType)258);
     CHECK(held(owner.resources)==before);xr_compile_resources_release(owner.resources);
@@ -110,17 +120,17 @@ static void nullable_ancestor(void) {
         {.kind=XR_XIR_TYPE_NULLABLE,.element=leaf}};
     XrXirTypes types={.nodes=nodes,.count=7,.nominals=&nominals};
     XrXirTypedConversionContext context={.compile=&owner,.types=&types};
-    XrXirTypedConversion node=checked(&context,leaf,optional,false,false,XR_XIR_OK);
+    XrXirTypedConversion node=checked(&context,leaf,optional,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_OK);
     CHECK(node.kind==XR_XIR_TYPED_CONVERSION_NULLABLE && node.source==leaf && node.target==optional &&
         node.declared_bound==base && !node.argument);
-    node=checked(&context,mid,optional,true,false,XR_XIR_OK);
+    node=checked(&context,mid,optional,true,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_OK);
     CHECK(node.kind==XR_XIR_TYPED_CONVERSION_NULLABLE && node.declared_bound==base);
-    node=checked(&context,base,optional,false,false,XR_XIR_OK);
+    node=checked(&context,base,optional,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_OK);
     CHECK(node.kind==XR_XIR_TYPED_CONVERSION_NULLABLE && node.source==node.declared_bound);
-    (void)checked(&context,peer,optional,false,false,XR_XIR_BAD_TYPE);
-    (void)checked(&context,base,child_optional,false,false,XR_XIR_BAD_TYPE);
-    (void)checked(&context,leaf,nested,false,false,XR_XIR_BAD_TYPE);
-    (void)checked(&context,child_optional,optional,false,false,XR_XIR_BAD_TYPE);
+    (void)checked(&context,peer,optional,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_BAD_TYPE);
+    (void)checked(&context,base,child_optional,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_BAD_TYPE);
+    (void)checked(&context,leaf,nested,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_BAD_TYPE);
+    (void)checked(&context,child_optional,optional,false,XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_BAD_TYPE);
     xr_compile_resources_release(owner.resources);
 }
 static void closed_interface(void) {

@@ -1,0 +1,8 @@
+fn seven() -> i64 { return 7 }
+nosuspend fn limited() -> i64 {
+    // A written function type is all that is known of the function from here on.
+    const f: fn() -> i64 = seven
+    const apply = fn(f: fn() -> i64) -> i64 { return f() }
+    return apply(f)
+}
+print(limited())

@@ -165,6 +165,7 @@ typedef struct SourceExpression {
     const struct SourceExpression *parent;
     SourceNode *syntax;
     uint32_t owner;
+    XrXirTypedArgument argument; /* How the call of the owner takes this value. */
     bool statement; /* Nothing takes the value. The arms of a match then give none. */
     const struct SourceTuplePrefix *tuple_prefix; /* What a spread Tuple literal is to supply. */
     const struct SourceCallProjection *projection; /* The field that a spread supplies. */
@@ -1824,7 +1825,7 @@ static bool source_json_carrier(SourceContext *ctx, SourceNode *site, SourceValu
     XrXirTypedConversion conversion;
     const SourceExpectedType expected = {.present=true,.type=XR_XIR_JSON_VALUE};
     const char *reason = NULL;
-    XrXirStatus status = source_conversion_check_bound(ctx, site, input->type, expected, false, true,
+    XrXirStatus status = source_conversion_check_bound(ctx, site, input->type, expected, XR_XIR_TYPED_ARGUMENT_NONE, true,
         &conversion, &reason);
     return status == XR_XIR_OK ? source_conversion_emit(ctx, &conversion, input) :
         source_fail(ctx, site, status, reason);
@@ -2445,7 +2446,7 @@ static bool source_conditional_check(SourceContext *ctx,SourceNode *node,XrXirTy
     XrXirSourceRange range=source_query_range(ctx,node,NULL);
     XrXirTypedConditionalInput input={.origin={source_origin(ctx, node),range.module,range.line,range.column,range.end_line,range.end_column},
         .yes=yes,.no=no,.expected=hint.type,.has_expected=hint.present,.inferred=hint.inferred,
-        .argument_bound=ctx->effect_argument && ctx->effect_argument->owner==ctx->function && ctx->effect_argument->syntax==node,
+        .argument=source_expression_argument(ctx,node),
         .interface_view=ctx->interface_values && hint.present && (yes!=hint.type || no!=hint.type)?
             source_interface_value(ctx,hint.type):NULL};
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
@@ -2463,6 +2464,7 @@ static bool source_conditional_arm(SourceContext *ctx, const SourceNode *node, S
     SourceExpression self = {.syntax = arm};
     if (argument && argument->owner == ctx->function && argument->syntax == node) {
         self.owner = ctx->function;
+        self.argument = argument->argument;
         ctx->effect_argument = &self;
     }
     const bool built = source_expression_in(ctx, &self, expected, value);

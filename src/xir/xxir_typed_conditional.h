@@ -13,7 +13,8 @@
 typedef struct XrXirTypedConditionalInput {
     XrXirTypedConversionOrigin origin;
     XrXirType yes,no,expected;
-    bool has_expected,inferred,argument_bound;
+    bool has_expected,inferred;
+    XrXirTypedArgument argument;
     /* The caller authenticates the expected interface for this expression. */
     const XrXirTypedInterfaceView *interface_view;
 } XrXirTypedConditionalInput;

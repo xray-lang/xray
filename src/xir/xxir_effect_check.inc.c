@@ -834,7 +834,7 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     if (build->roots->node[value].cell)
         build->roots->node[value].payload = xr_xir_contents(build->module->types, op->type);
     build->roots->node[value].weaken = op->op == XR_XIR_FUNCTION_WEAKEN;
-    build->roots->node[value].erased = op->op == XR_XIR_FUNCTION_WEAKEN;
+    build->roots->node[value].erased = xr_xir_weaken_forgets(op->op, op->immediate);
     EffectCheckNode *contents = &build->roots->node[row.contents + function->parameter_count + i];
     contents->type = binding ? XR_XIR_UNIT : op->type;
     contents->contents_value = true;
@@ -905,10 +905,10 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     if (op->op == XR_XIR_FUNCTION_WEAKEN) {
         uint32_t origin = effect_check_value(build, f, op->args[0]);
         if (origin == UINT32_MAX || !effect_check_alias(build, value, origin)) return false;
-        /* The conversion keeps one value edge. A restricted or default
-         * callback also carries suspension along that edge. */
+        /* The conversion keeps one value edge. An argument, and a restricted
+         * or default callback, also carry suspension along that edge. */
         EffectCheckAlias *edge = &build->roots->alias[build->roots->node[value].aliases];
-        edge->suspension = row.default_callback ||
+        edge->suspension = !build->roots->node[value].erased || row.default_callback ||
             (op->args[0] < row.values && build->roots->node[row.first + op->args[0]].restricted);
         if (!edge->suspension && callable && !(suspend_signature->flags & XR_XIR_CALLABLE_NO_SUSPEND)) {
             effect_check_suspend_seed(build->roots, value, 1, i);

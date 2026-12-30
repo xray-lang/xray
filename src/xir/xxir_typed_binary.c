@@ -112,7 +112,7 @@ XR_FUNC XrXirStatus xr_xir_typed_binary_check(const XrXirTypedConversionContext 
     XrXirStatus status=binary_operation(context,input,&node,&target,reason);
     if(status!=XR_XIR_OK)return status;
     XrXirTypedConversionInput conversion={.origin=input->origin,.actual=input->left,.expected=target,
-        .has_expected=true,.argument_bound=input->argument_bound};
+        .has_expected=true,.argument=input->argument};
     status=xr_xir_typed_conversion_check(context,&conversion,&node.left,reason);
     if(status!=XR_XIR_OK)return status;
     bool shift=input->operation==XR_XIR_TYPED_BINARY_SHL || input->operation==XR_XIR_TYPED_BINARY_SHR;

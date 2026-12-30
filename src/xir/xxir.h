@@ -83,6 +83,13 @@ enum {
  * share nothing with the ones they came from, however deep they lie. Every
  * other copy is another owner of the same containers. */
 enum { XR_XIR_COPY_SHARED, XR_XIR_COPY_SEPARATE };
+/* The immediate of a FUNCTION_WEAKEN. A type that the source wrote is all that
+ * is known of the function from there on. The conversion that a call through a
+ * function value makes of its argument still stands for that very function. */
+enum { XR_XIR_WEAKEN_WRITTEN, XR_XIR_WEAKEN_ARGUMENT };
+static inline bool xr_xir_weaken_forgets(XrXirOp op, int64_t immediate) {
+    return op == XR_XIR_FUNCTION_WEAKEN && immediate != XR_XIR_WEAKEN_ARGUMENT;
+}
 static inline bool xr_xir_op_can_overflow(XrXirOp op) {
     return op == XR_XIR_ADD_INT || op == XR_XIR_SUB_INT || op == XR_XIR_MUL_INT || op == XR_XIR_DIV_INT ||
         op == XR_XIR_SHL_INT || op == XR_XIR_SHR_INT || op == XR_XIR_CONVERT_NUMBER;

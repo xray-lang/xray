@@ -27,13 +27,19 @@ typedef enum XrXirTypedConversionKind {
     XR_XIR_TYPED_CONVERSION_POINTER,XR_XIR_TYPED_CONVERSION_DATA_UNION,XR_XIR_TYPED_CONVERSION_JSON,
     XR_XIR_TYPED_CONVERSION_INTERFACE
 } XrXirTypedConversionKind;
+/* How a call takes the function it is given. A declared callee keeps the type
+ * that the function has, under the bound of the parameter. A callee known only
+ * by its function type takes the type that this one declares. */
+typedef enum XrXirTypedArgument {
+    XR_XIR_TYPED_ARGUMENT_NONE,XR_XIR_TYPED_ARGUMENT_BOUND,XR_XIR_TYPED_ARGUMENT_CONVERTED
+} XrXirTypedArgument;
 typedef struct XrXirTypedConversion {
     XrXirTypedConversionOrigin origin;
     /* For nullable injection the bound is the exact inner type. A distinct
      * bound records the one checked ancestor view to form before SOME. */
     XrXirType source,target,declared_bound;
     XrXirTypedConversionKind kind;
-    bool argument; /* The copy of a function that a call passes; it keeps the type that the function has. */
+    XrXirTypedArgument argument; /* Set for a function only. */
     union {
         /* Exact active member after any numeric widening, before union injection. */
         XrXirType selected_member;
@@ -48,7 +54,8 @@ typedef struct XrXirTypedInterfaceView {
 typedef struct XrXirTypedConversionInput {
     XrXirTypedConversionOrigin origin;
     XrXirType actual,expected;
-    bool has_expected,inferred,argument_bound;
+    bool has_expected,inferred;
+    XrXirTypedArgument argument;
     /* Only an authenticated prelude JSON.value call may select a container. */
     bool explicit_json_value;
     /* Borrowed only during checking. Never infer this authority from an enum shape. */

@@ -74,7 +74,7 @@ static void bounds(const XrXirTypedConversionContext *context) {
     input.has_expected=input.inferred=false;
     node=checked(context,input);
     CHECK(node.yes.kind==XR_XIR_TYPED_CONVERSION_IDENTITY && node.no.kind==node.yes.kind);
-    input.argument_bound=true;
+    input.argument=XR_XIR_TYPED_ARGUMENT_BOUND;
     node=checked(context,input);
     CHECK(node.yes.kind==XR_XIR_TYPED_CONVERSION_COPY && node.no.kind==node.yes.kind);
     CHECK(node.yes.argument && node.no.argument && node.yes.declared_bound==callable);
@@ -88,7 +88,7 @@ static void callback_join(XrXirTypedConversionContext context) {
     context.types=&types;
     XrXirType narrow=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
     XrXirType wide=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+1);
-    XrXirTypedConditionalInput input={.yes=narrow,.no=wide,.expected=wide,.has_expected=true,.argument_bound=true};
+    XrXirTypedConditionalInput input={.yes=narrow,.no=wide,.expected=wide,.has_expected=true,.argument=XR_XIR_TYPED_ARGUMENT_BOUND};
     XrXirTypedConditional result=checked(&context,input);
     CHECK(result.result==wide && result.yes.target==wide && result.no.target==wide);
     CHECK(result.yes.kind==XR_XIR_TYPED_CONVERSION_CALLABLE && result.no.kind==XR_XIR_TYPED_CONVERSION_IDENTITY);
@@ -99,6 +99,12 @@ static void callback_join(XrXirTypedConversionContext context) {
     input.expected=wide;
     result=checked(&context,input);
     CHECK(result.result==narrow && result.yes.argument && result.yes.declared_bound==wide);
+    /* A callee known by its type alone takes both branches as the type it declares. */
+    input.no=wide;
+    input.argument=XR_XIR_TYPED_ARGUMENT_CONVERTED;
+    result=checked(&context,input);
+    CHECK(result.result==wide && result.yes.target==wide && result.no.target==wide);
+    CHECK(result.yes.argument==XR_XIR_TYPED_ARGUMENT_CONVERTED && result.no.argument==result.yes.argument);
 }
 static XrXirStatus fail_intern(void *owner,const XrXirTypeNode *node,XrXirType *output) {
     CHECK(node->kind==XR_XIR_TYPE_NULLABLE && node->element==XR_XIR_I64);

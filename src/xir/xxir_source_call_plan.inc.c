@@ -343,13 +343,20 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
     const SourceExpression *previous_argument = ctx->effect_argument;
     /* Escaping parameters receive their fixed bound before shared checking.
      * So do those of a native member, which keeps the function in a container
-     * or hands it to a task, and those of a function value, whose own type
-     * already says what a call of it may do. */
-    bool callback_context=plan->family!=SOURCE_CALL_INDIRECT && plan->family!=SOURCE_CALL_NATIVE;
-    bool callback = callback_context && !escaping && !plan->fixed_arguments && expected.present &&
+     * or hands it to a task. A function value takes the type that its own type
+     * declares. */
+    const bool through_value=plan->family==SOURCE_CALL_INDIRECT;
+    if (through_value) {
+        const XrXirTypeNode *signature=xr_xir_callable_signature(&ctx->types,plan->declaration.callable);
+        if (!signature || parameter>=signature->parameter_count || !signature->parameters)
+            return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"the called function value has no such parameter");
+        escaping=signature->parameters[parameter].escaping;
+    }
+    bool callback = plan->family!=SOURCE_CALL_NATIVE && !escaping && !plan->fixed_arguments && expected.present &&
         xr_xir_callable_signature(&ctx->types,expected.type);
     if (callback) {
         argument.owner = ctx->function;
+        argument.argument = through_value ? XR_XIR_TYPED_ARGUMENT_CONVERTED : XR_XIR_TYPED_ARGUMENT_BOUND;
         ctx->effect_argument = &argument;
     }
     bool completed = source_expression_in(ctx,&argument,expected,value);
@@ -445,7 +452,7 @@ static bool source_call_conversions(SourceContext *ctx, SourceNode *node, const 
         bool generic_value=!request->fixed_generic_values && request->family==SOURCE_CALL_FUNCTION &&
             xir_effect_parameter_identity(request->formals[p],XR_XIR_EFFECT_PARAMETER_FIXED);
         if (!source_conversion_plan_bound(ctx,node,request->values[p+request->value_offset].type,
-            (SourceExpectedType){true,expected, false},generic_value,&recipe)) goto done;
+            (SourceExpectedType){true,expected, false},generic_value?XR_XIR_TYPED_ARGUMENT_BOUND:XR_XIR_TYPED_ARGUMENT_NONE,&recipe)) goto done;
         if (!recipes && recipe.kind!=XR_XIR_TYPED_CONVERSION_IDENTITY) {
             recipes=source_scratch(ctx,request->count-p,sizeof(*recipes),true);
             if (!recipes) goto done;

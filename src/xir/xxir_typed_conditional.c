@@ -30,17 +30,17 @@ XR_FUNC XrXirStatus xr_xir_typed_conditional_check(const XrXirTypedConversionCon
     }
     XrXirTypedConditional node={.result=common};
     /* Distinct callback inputs must first form one typed join. Only the joined result is the actual argument. */
-    bool join=input->argument_bound && yes!=no && xr_xir_type_is_callable(context->types,yes) &&
+    bool join=input->argument==XR_XIR_TYPED_ARGUMENT_BOUND && yes!=no && xr_xir_type_is_callable(context->types,yes) &&
         xr_xir_type_is_callable(context->types,no) && xr_xir_type_is_callable(context->types,common);
     XrXirTypedConversionInput conversion={.origin=input->origin,.actual=yes,.expected=common,
         .has_expected=true,.inferred=join || !input->has_expected || input->inferred,
-        .argument_bound=input->argument_bound && !join,.interface_view=input->has_expected?input->interface_view:NULL};
+        .argument=join?XR_XIR_TYPED_ARGUMENT_NONE:input->argument,.interface_view=input->has_expected?input->interface_view:NULL};
     XrXirStatus status=xr_xir_typed_conversion_check(context,&conversion,&node.yes,reason);
     if(status!=XR_XIR_OK)return status;
     conversion.actual=no;
     status=xr_xir_typed_conversion_check(context,&conversion,&node.no,reason);
     if(status==XR_XIR_OK) {
-        if (node.yes.argument) node.result=node.yes.target;
+        if (node.yes.argument==XR_XIR_TYPED_ARGUMENT_BOUND) node.result=node.yes.target;
         *output=node;
     }
     return status;
