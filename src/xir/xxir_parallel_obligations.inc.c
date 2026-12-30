@@ -123,14 +123,17 @@ static XrXirStatus xir_parallel_value(const XrXirCompileContext *remaining,
     const XrXirTypeNode *signature = xr_xir_callable_signature(module->types, xr_xir_operand_type(caller, operand));
     const uint32_t callee = (uint32_t)reference->immediate;
     XrXirEffect task = XR_XIR_EFFECT_UNKNOWN;
-    XrXirEffectFacts body = xir_effects_declaration_read(remaining, effects, callee, &task);
+    XrXirFunctionEffects control;
+    XrXirRootEffects root;
     *reason = XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT;
-    if (body.status != XR_XIR_OK) return body.status;
+    XrXirStatus read = xir_effects_declaration_read(remaining, effects, callee,
+        (XirEffectOutputs){.control=&control, .root=&root, .task_creation=&task});
+    if (read != XR_XIR_OK) return read;
     if (!signature || !(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND) || signature->element != XR_XIR_NEVER ||
         (signature->flags & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)) ||
-        body.control.suspend != XR_XIR_EFFECT_NONE || xr_xir_function_body_error(module, callee) != XR_XIR_NEVER ||
+        control.suspend != XR_XIR_EFFECT_NONE || xr_xir_function_body_error(module, callee) != XR_XIR_NEVER ||
         task != XR_XIR_EFFECT_NONE ||
-        body.root.requires_root || body.root.requires_pinned || body.root.unresolved) return XR_XIR_BAD_TYPE;
+        root.requires_root || root.requires_pinned || root.unresolved) return XR_XIR_BAD_TYPE;
     if (combine) {
         *reason = XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE;
         XrXirStatus status = xir_parallel_pure_combine(remaining, module, callee);

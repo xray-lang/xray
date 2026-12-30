@@ -4,6 +4,12 @@
     "stdout": "10\n3\n12\n1\n",
     "stderr": ""
   },
+  "callable_chain_long": {
+    "source_error": ":23:7: error: this task needs a thread of its own: `work` -> ... -> `call` calls a pinned function value; start it with go(pinned)"
+  },
+  "callable_name_utf8": {
+    "source_error": ":9:7: error: this task needs a thread of its own: `work` -> `这是一个在专属线程上运行并用于验证诊断中的超长中文函数名不会被意外截断成无效字符的回调入口函数测试用例...` calls a pinned function value; start it with go(pinned)"
+  },
   "callable_required": {
     "source_error": ":15:7: error: this task needs a thread of its own: `work` -> `call` calls a pinned function value; start it with go(pinned)"
   },

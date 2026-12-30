@@ -153,6 +153,8 @@ static void cleanup_waits(const char *root, const XrModuleIdentityAuthority *aut
 #define TIMED "fn take(d: move Array<i64>) {}\n@test(timeout: 9)\nfn work() {\n"
 #define PLAIN "fn take(d: move Array<i64>) {}\n\nfn work() {\n"
 #define DATA " var data = [1]\n defer { print(len(data)) }\n"
+#define WAITING_EXIT VALUES " defer { Task.yieldNow() }\n yield 1\n yield 2\n}\n"
+#define WAITING_PROBE "nosuspend fn probe() {\n var cb = quick\n defer { print(cb()) }\n cb = slow\n}\n"
 #define E0392 "E0392: a deferred call must not suspend or start a task"
 #define E0396 "E0396: 'data' used after move, on at least one path (moved at line 4)"
 #define E0396_TIMED "E0396: 'data' used after move, on at least one path (moved at line 6)"
@@ -162,7 +164,7 @@ static void cleanup_waits(const char *root, const XrModuleIdentityAuthority *aut
         int line, column;
         const char *message; /* NULL for a program that is accepted. */
     } cases[] = {
-        {VALUES " defer { Task.yieldNow() }\n yield 1\n yield 2\n}\n", 2, 2, E0392},
+        {WAITING_EXIT, 2, 2, E0392},
         {VALUES " { defer { Task.yieldNow() }; print(1) }\n yield 1\n}\n", 2, 4, E0392},
         {VALUES " var n = 0\n defer { Task.yieldNow() }\n while (true) { n = n + 1; yield n }\n}\n", 3, 2, E0392},
         {"enum Bad { No }\nfn values() -> Iterator<i64, Bad> {\n yield 1\n { defer { Task.yieldNow() }; throw Bad.No }\n}\n",
@@ -182,7 +184,11 @@ static void cleanup_waits(const char *root, const XrModuleIdentityAuthority *aut
         {"fn work(cb: fn(move Array<i64>)) {\n var data = [1]\n defer { print(len(data)) }\n cb(move data)\n"
             " data = [2]\n}\n", 3, 10, E0396},
         {TIMED DATA " take(move data)\n for (i in 0..3) { print(i) }\n data = [2]\n}\n", 5, 10, E0396_TIMED},
-        {KINDS "nosuspend fn probe() {\n var cb = quick\n defer { print(cb()) }\n cb = slow\n}\n", 6, 10, PROMISE},
+        {KINDS WAITING_PROBE, 6, 10, PROMISE},
+        /* Following a call in the failed promise must neither replace a
+         * prior generator failure nor lose the original defer location. */
+        {KINDS WAITING_PROBE WAITING_EXIT, 6, 10, PROMISE},
+        {KINDS WAITING_EXIT WAITING_PROBE, 5, 2, E0392},
         {KINDS "nosuspend fn probe(flag: bool) {\n var cb = quick\n defer { print(cb()) }\n"
             " defer { if (flag) { cb = slow; assert(false, \"stop\") }; cb = quick }\n}\n", 0, 0, NULL},
         {KINDS "nosuspend fn probe(flag: bool) {\n var cb = quick\n defer { print(call(cb)) }\n"
@@ -212,6 +218,8 @@ static void cleanup_waits(const char *root, const XrModuleIdentityAuthority *aut
 #undef TIMED
 #undef PLAIN
 #undef DATA
+#undef WAITING_EXIT
+#undef WAITING_PROBE
 #undef E0392
 #undef E0396
 #undef E0396_TIMED

@@ -55,18 +55,17 @@ static void slice_boundary_contracts_for_root(SliceBoundaryFixture *c, XrLirFunc
     XrLirFunction functions[] = {c->leaf,c->relay,c->fanout,c->read};
     for (size_t n = 0; n < 4; ++n) rows[functions[n].id] = (XrLirSliceFunctionFact){.function=functions[n].id,
         .parameter_count=n == 1 ? 2u : 1u,.result_parameter=UINT32_MAX,.available=true};
-    const XrLirSliceEffect terms[] = {{XR_LIR_SLICE_EFFECT_PARAMETER,0},{XR_LIR_SLICE_EFFECT_PARAMETER,1},
-        {XR_LIR_SLICE_EFFECT_UNKNOWN,0},{XR_LIR_SLICE_EFFECT_FIELD,17}};
-    rows[c->leaf.id].result_parameter = 0; rows[c->leaf.id].result_origin = (XrLirSliceEffectSpan){0,1};
-    rows[c->relay.id].result_parameter = 1; rows[c->relay.id].result_origin = (XrLirSliceEffectSpan){1,1};
+    const XrLirSliceEffect terms[] = {{XR_LIR_SLICE_EFFECT_UNKNOWN,0},{XR_LIR_SLICE_EFFECT_FIELD,17}};
+    rows[c->leaf.id].result_parameter = 0;
+    rows[c->relay.id].result_parameter = 1;
     /* The original metadata fixture keeps conservative symbolic facts on an
      * unused helper. The executable root instead calls its actual pure body. */
     if (!root.id) {
-        rows[c->read.id].write = (XrLirSliceEffectSpan){2,2};
+        rows[c->read.id].write = (XrLirSliceEffectSpan){0,2};
     }
     if (root.id) rows[root.id]=(XrLirSliceFunctionFact){.function=root.id,.result_parameter=UINT32_MAX,.available=true};
     OK(xr_lir_internal_slice_effects_set(c->module,(XrLirSliceFactsView){.functions=rows,
-        .function_count=root.id ? 5u : 4u,.terms=terms,.term_count=root.id ? 2u : 4u}));
+        .function_count=root.id ? 5u : 4u,.terms=root.id ? NULL : terms,.term_count=root.id ? 0u : 2u}));
     /* Only the contract of the callee says that its result is a loan to end. */
     OK(xr_lir_internal_slice_cleanup_insert(c->module,c->call_block,3,c->call_result,NULL));
 }

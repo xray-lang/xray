@@ -1195,6 +1195,15 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "export enum Failure { Bad { code:i64 } }\n",
         "export enum Failure { Bad\ncode()->i64{return 1} }\n",
         "export struct Box { value:i64=3 }\n",
+        "export struct Box { value:i64\ninit(n:i64=3){this.value=n} }\n",
+        "export struct Box { value:i64\nread(n:i64=3)->i64{return n} }\n",
+        "export struct Box { value:i64\nstatic read(n:i64=3)->i64{return n} }\n",
+        "export enum Failure { Bad\ncode(n:i64=1)->i64{return n} }\n",
+        "export fn value(initial:i64=0,...items:i64)->i64{return initial}\n",
+        "export fn value(input: i64=42) -> i64 { return input }\n",
+        "fn f()->i64{return 1}\nexport fn value(cb:fn()->i64=f)->i64{return cb()}\n",
+        "nosuspend fn f()->i64{return 1}\nexport fn value(cb:nosuspend fn()->i64=f)->i64{return cb()}\n",
+        "fn f()->i64{return 1}\nexport fn value(cb:fn() throws(Error)->i64=f) throws(Error)->i64{return cb()}\n",
         "export fn value(input:ref Array<string>)->bool{return true}\n",
         "export fn value(input:ref Array<i64>)->bool{return true}\n",
         "export fn value(input:move Array<i64>)->bool{return true}\n",
@@ -1251,10 +1260,7 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "export struct Box { value:i64=3\ninit(n:i64){this.value=n} }\n",
         "enum Failure { Bad }\nfn other() throws(Failure)->i64{throw Failure.Bad}\n"
             "export struct Box { value:i64=other() }\n",
-        "export struct Box { value:i64\ninit(n:i64=3){this.value=n} }\n",
-        "export struct Box { value:i64\nread(n:i64=3)->i64{return n} }\n",
         "export enum Failure { Bad { children:Array<Failure> } }\n",
-        "export enum Failure { Bad\ncode(n:i64=1)->i64{return n} }\n",
         "export enum Failure { Bad\ncode<T>(value:T)->i64{return 1} }\n",
         "struct Local { code:i64 }\nexport enum Failure { Bad\nstatic code(input:Local)->i64{return input.code} }\n",
         "export enum Failure { Bad\ncode(input:ref fn()->i64)->i64{return input()} }\n",
@@ -1272,8 +1278,11 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "struct Box { n: i64 }\nexport fn value(input:move Array<Box>)->bool{return true}\n",
         "struct Box { n: i64 }\nexport fn value(...input:Box)->bool{return true}\n",
         "struct Box { n: i64 }\nexport fn value(input:fn(...Box)->bool)->bool{return true}\n",
-        "export fn value(initial:i64=0,...items:i64)->i64{return initial}\n",
-        "export const value: i64 = 42\n", "export fn value(input: i64=42) -> i64 { return input }\n"};
+        "enum Failure { Bad }\nfn fail() throws(Failure)->i64{throw Failure.Bad}\n"
+            "export fn value(input:i64=fail())->i64{return input}\n",
+        "enum Hidden { Bad }\nfn f()->i64{return 1}\n"
+            "export fn value(cb:fn() throws(Hidden)->i64=f) throws(Hidden)->i64{return cb()}\n",
+        "export const value: i64 = 42\n"};
     for (size_t i = 0; i < sizeof(unsupported_exports) / sizeof(*unsupported_exports); ++i) {
         const char *text = unsupported_exports[i];
         XrModuleOverlayInput edit = {authority, "unsupported.xr", unsupported, text, strlen(text)};
@@ -1415,6 +1424,45 @@ static void module_callback_inputs(const XrXirSourceRequest *request, XrModuleOv
             CHECK((!memcmp(&seen[i][0].surface, &seen[j][0].surface, sizeof(XrFingerprint))) == same);
             CHECK((!memcmp(&seen[i][1].input, &seen[j][1].input, sizeof(XrFingerprint))) == same);
             CHECK(!memcmp(&seen[i][1].surface, &seen[j][1].surface, sizeof(XrFingerprint)));
+        }
+    }
+}
+
+/* A wait in a private helper changes the diagnostic path, but the caller
+ * receives only the same unconditional wait. A callback stays conditional
+ * through the middle module and is bound by the entry's actual argument. */
+static void module_forwarded_waits(const XrXirSourceRequest *request, const char *const *order,
+    const char *leaf, const char *adapter) {
+    const char bridge[] = "import {apply} from \"./leaf\"\n"
+        "export fn bridge(f:fn(i64)->i64,x:i64)->i64{return apply(f,x)}\n";
+    const char *providers[] = {
+        "export fn apply(cb:fn(i64)->i64,x:i64)->i64{return cb(x)}\n",
+        "fn relay(cb:fn(i64)->i64,x:i64)->i64{return cb(x)}\n"
+        "export fn apply(cb:fn(i64)->i64,x:i64)->i64{return relay(cb,x)}\n",
+        "export fn apply(cb:fn(i64)->i64,x:i64)->i64{Task.yieldNow();return cb(x)}\n",
+        "fn pause(){Task.yieldNow()}\n"
+        "export fn apply(cb:fn(i64)->i64,x:i64)->i64{pause();return cb(x)}\n",
+    };
+    const char start[] = "import {bridge} from \"./adapter\"\n"
+        "fn work(x:i64)->i64{return x+2}\nfn start()->i64{return bridge(work,40)}\nprint(start())\n";
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, NULL, 0},
+        {*request->authority, "adapter.xr", adapter, bridge, sizeof(bridge) - 1},
+        {*request->authority, "main.xr", request->entry_path, start, sizeof(start) - 1},
+    };
+    XirModuleInputs seen[4][3];
+    for (size_t i = 0; i < 4; ++i) {
+        edits[0].text = providers[i];
+        edits[0].length = strlen(providers[i]);
+        XIR_OK(xir_source_module_inputs(request, edits, 3, order, 3, seen[i], NULL));
+        for (size_t j = 0; j < i; ++j) {
+            bool same = i / 2 == j / 2;
+            CHECK(memcmp(&seen[i][1].input, &seen[j][1].input, sizeof(XrFingerprint)));
+            CHECK((!memcmp(&seen[i][1].surface, &seen[j][1].surface, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][2].input, &seen[j][2].input, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][2].surface, &seen[j][2].surface, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][0].input, &seen[j][0].input, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][0].surface, &seen[j][0].surface, sizeof(XrFingerprint))) == same);
         }
     }
 }
@@ -2244,6 +2292,146 @@ static void module_field_inputs(const XrXirSourceRequest *request, const char *c
     puts("Only omitted field defaults pass their suspension and error obligations to the caller");
 }
 
+static void module_argument_inputs(const XrXirSourceRequest *request, const char *const *order,
+    const char *leaf, const char *adapter) {
+    enum { BASE, BODY, REQUIRED, SUPPLIED, OMITTED, OMITTED_BODY, THROWS };
+    const char *providers[] = {
+        "export fn add(x:i64=1,y:i64=2)->i64{return x+y}\n",
+        "fn f(a:i64=3)->i64{return a}\nexport fn add(x:i64=f(),y:i64=4)->i64{return x+y}\n",
+        "export fn add(x:i64,y:i64=2)->i64{return x+y}\n",
+        "fn f()->i64{Task.yieldNow()\nreturn 1}\nexport fn add(x:i64=f(),y:i64=2)->i64{return x+y}\n",
+        "fn f()->i64{Task.yieldNow()\nreturn 2}\nexport fn add(x:i64=1,y:i64=f())->i64{return x+y}\n",
+        "fn wait(n:i64=5)->i64{Task.yieldNow()\nreturn n}\nexport fn add(x:i64=5,y:i64=wait())->i64{return x+y}\n",
+        "enum Failure { Bad }\nfn f() throws(Error)->i64{throw Failure.Bad}\n"
+            "export fn add(x:i64=f(),y:i64=2)->i64{return x+y}\n",
+    };
+    const char relay[] = "import {add} from \"./leaf\"\nexport fn call()->i64{return add(7)}\n";
+    const char client[] = "import {call} from \"./adapter\"\nprint(call())\n";
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, NULL, 0},
+        {*request->authority, "adapter.xr", adapter, relay, sizeof(relay) - 1},
+        {*request->authority, "main.xr", request->entry_path, client, sizeof(client) - 1},
+    };
+    XirModuleInputs seen[sizeof(providers) / sizeof(*providers)][3];
+    for (size_t i = 0; i < sizeof(providers) / sizeof(*providers); ++i) {
+        edits[0].text = providers[i];
+        edits[0].length = strlen(providers[i]);
+        XrXirSourceDiagnostic diagnostic = {0};
+        XrXirStatus status = xir_source_module_inputs(request, edits, 3, order, 3, seen[i], &diagnostic);
+        if (status != XR_XIR_OK) fprintf(stderr, "parameter defaults %zu: %u: %s\n", i, status, diagnostic.message);
+        XIR_OK(status);
+        XrFingerprint direct;
+        XIR_OK(xir_source_module_interface(request, edits, 3, order[1], &direct, NULL));
+        CHECK(!memcmp(&direct, &seen[i][1].surface, sizeof(direct)));
+        for (size_t j = 0; j < i; ++j) {
+            /* The first argument is always supplied. Only the second
+             * default's wait can change the relay's suspension contract. */
+            const bool same = (i == BODY && j == BASE) || (i == OMITTED_BODY && j == OMITTED);
+            const bool propagates = (i == OMITTED || i == OMITTED_BODY) != (j == OMITTED || j == OMITTED_BODY);
+            CHECK(memcmp(&seen[i][1].input, &seen[j][1].input, sizeof(XrFingerprint)));
+            CHECK((!memcmp(&seen[i][1].surface, &seen[j][1].surface, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][2].input, &seen[j][2].input, sizeof(XrFingerprint))) == same);
+            CHECK((memcmp(&seen[i][2].surface, &seen[j][2].surface, sizeof(XrFingerprint)) != 0) == propagates);
+            CHECK((memcmp(&seen[i][0].input, &seen[j][0].input, sizeof(XrFingerprint)) != 0) == propagates);
+            CHECK((memcmp(&seen[i][0].surface, &seen[j][0].surface, sizeof(XrFingerprint)) != 0) == propagates);
+        }
+    }
+    const char omitted_error[] = "import {add} from \"./leaf\"\nexport fn call()->i64{return add()}\n";
+    edits[0].text = providers[THROWS];
+    edits[0].length = strlen(providers[THROWS]);
+    edits[1].text = omitted_error;
+    edits[1].length = sizeof(omitted_error) - 1;
+    XirModuleInputs out[3];
+    memcpy(out, seen[THROWS], sizeof(out));
+    XrXirSourceDiagnostic diagnostic = {0};
+    CHECK(xir_source_module_inputs(request, edits, 3, order, 3, out, &diagnostic) == XR_XIR_BAD_TYPE);
+    CHECK(!strcmp(diagnostic.message,
+        "E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Error`)"));
+    CHECK(!memcmp(out, seen[THROWS], sizeof(out)));
+    puts("Default argument effects belong to the omitted parameter and its callers");
+}
+
+/* Choosing a callback and invoking it are separate operations. An opaque
+ * function result keeps the suspension bound of its declared signature. */
+static void module_default_callback_inputs(const XrXirSourceRequest *request, const char *const *order,
+    const char *leaf, const char *adapter) {
+    enum { CHOOSE = 1, INVOKE = 2 };
+    static const struct { const char *code, *expression; unsigned waits; } cases[] = {
+        {"fn f()->i64{return 1}", "f", 0},
+        {"fn answer()->i64{return 2}", "answer", 0},
+        {"fn f()->i64{Task.yieldNow();return 3}", "f", INVOKE},
+        {"fn f()->i64{return 4}\nfn pick()->bool{Task.yieldNow();return true}", "pick() ? f : other", CHOOSE},
+        {"fn f()->i64{Task.yieldNow();return 5}\nfn pick()->bool{Task.yieldNow();return true}",
+            "pick() ? f : other", CHOOSE | INVOKE},
+        {"fn f()->i64{return 6}\nfn fixed()->fn()->i64{return f}", "fixed()", INVOKE},
+        {"fn f()->i64{return 7}", "true ? f : other", 0},
+        {"fn f()->i64{Task.yieldNow();return 8}", "true ? other : f", INVOKE},
+        {"fn f()->i64{return 1}\nfn pick()->bool{return true}", "(comptime pick()) ? f : other", 0},
+        {"fn f()->i64{Task.yieldNow();return 3}\nfn pick()->bool{return true}",
+            "(comptime pick()) ? other : f", INVOKE},
+    };
+    const char *relay[] = {
+        "import {value} from \"./leaf\"\nexport fn call()->i64{return value()}\n",
+        "import {value} from \"./leaf\"\nfn given()->i64{return 42}\nexport fn call()->i64{return value(given)}\n",
+    };
+    const char client[] = "import {call} from \"./adapter\"\nprint(call())\n";
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, NULL, 0},
+        {*request->authority, "adapter.xr", adapter, NULL, 0},
+        {*request->authority, "main.xr", request->entry_path, client, sizeof(client) - 1},
+    };
+    enum { COUNT = sizeof(cases) / sizeof(*cases) };
+    XirModuleInputs seen[COUNT][3];
+    for (unsigned supplied = 0; supplied < 2; ++supplied) {
+        edits[1].text = relay[supplied];
+        edits[1].length = strlen(edits[1].text);
+        for (unsigned i = 0; i < COUNT; ++i) {
+            char source[512];
+            int length = snprintf(source, sizeof(source), "fn other()->i64{return 9}\n%s\n"
+                "export fn value(cb:fn()->i64=%s)->i64{return cb()}\n", cases[i].code, cases[i].expression);
+            CHECK(length > 0 && (size_t)length < sizeof(source));
+            edits[0].text = source;
+            edits[0].length = (size_t)length;
+            XrXirSourceDiagnostic diagnostic = {0};
+            XrXirStatus status = xir_source_module_inputs(request, edits, 3, order, 3, seen[i], &diagnostic);
+            if (status != XR_XIR_OK)
+                fprintf(stderr, "callback default %u: %u: %s\n", i, status, diagnostic.message);
+            XIR_OK(status);
+            for (unsigned j = 0; j < i; ++j) {
+                bool same = cases[i].waits == cases[j].waits;
+                bool propagates = !supplied && (!cases[i].waits != !cases[j].waits);
+                CHECK(memcmp(&seen[i][1].input, &seen[j][1].input, sizeof(XrFingerprint)));
+                CHECK((!memcmp(&seen[i][1].surface, &seen[j][1].surface, sizeof(XrFingerprint))) == same);
+                CHECK((!memcmp(&seen[i][2].input, &seen[j][2].input, sizeof(XrFingerprint))) == same);
+                CHECK((memcmp(&seen[i][2].surface, &seen[j][2].surface, sizeof(XrFingerprint)) != 0) == propagates);
+                CHECK((memcmp(&seen[i][0].input, &seen[j][0].input, sizeof(XrFingerprint)) != 0) == propagates);
+            }
+        }
+    }
+    /* A fixed argument uses the written bound even for a synchronous
+     * function reference. Its implementation cannot narrow that bound. */
+    static const char *const qualifiers[] = {"escaping", "sendable", "main", "pinned"};
+    edits[1].text = relay[0];
+    edits[1].length = strlen(edits[1].text);
+    for (size_t q = 0; q < sizeof(qualifiers) / sizeof(*qualifiers); ++q) {
+        for (unsigned wait = 0; wait < 2; ++wait) {
+            char source[256];
+            int length = snprintf(source, sizeof(source), "fn f()->i64{%sreturn 1}\n"
+                "export fn value(cb:%s fn()->i64=f)->i64{return cb()}\n",
+                wait ? "Task.yieldNow();" : "", qualifiers[q]);
+            CHECK(length > 0 && (size_t)length < sizeof(source));
+            edits[0].text = source;
+            edits[0].length = (size_t)length;
+            XIR_OK(xir_source_module_inputs(request, edits, 3, order, 3, seen[wait], NULL));
+        }
+        CHECK(memcmp(&seen[0][1].input, &seen[1][1].input, sizeof(XrFingerprint)));
+        CHECK(!memcmp(&seen[0][1].surface, &seen[1][1].surface, sizeof(XrFingerprint)));
+        CHECK(!memcmp(&seen[0][2], &seen[1][2], sizeof(XirModuleInputs)));
+        CHECK(!memcmp(&seen[0][0], &seen[1][0], sizeof(XirModuleInputs)));
+    }
+    puts("A default callback carries separate evaluation and invocation contracts");
+}
+
 static void module_callback_loan_inputs(const XrXirSourceRequest *request, const char *const *order,
     const char *leaf, const char *adapter) {
     const char provider[] = "export fn invoke(part:Slice<i64>,cb:nosuspend fn()->i64)->i64{return cb()+part[0]}\n";
@@ -2336,8 +2524,11 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     module_method_inputs(&request, order, leaf, adapter_path);
     module_struct_inputs(&request, order, leaf, adapter_path);
     module_field_inputs(&request, order, leaf, adapter_path);
+    module_argument_inputs(&request, order, leaf, adapter_path);
+    module_default_callback_inputs(&request, order, leaf, adapter_path);
     module_callback_loan_inputs(&request, order, leaf, adapter_path);
     module_comptime_inputs(&request, order, leaf, adapter_path);
+    module_forwarded_waits(&request, order, leaf, adapter_path);
     module_moved_callback_inputs(&request, order, leaf, adapter_path);
     xr_compile_resources_free(adapter_path);
     module_scalar_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
@@ -2371,12 +2562,22 @@ static void module_interface_fingerprints(const char *stdlib_path) {
         CHECK((memcmp(&text_before[i].input, &text_after[i].input, sizeof(XrFingerprint)) != 0)
             == (strcmp(order[i], leaf_id) == 0));
     }
-    /* A default expression is additional interface information. Keep the
-     * valid String export and prove its sibling prevents partial publication. */
+    /* A value default is part of the declaration. A sibling that requires
+     * a private error type must still prevent partial publication. */
     const char with_default[] = "export fn combine(left:i64,right:i64)->i64{return left+right}\n"
         "export fn other()->string{return \"text\"}\n"
         "export fn additional(arg:string=\"a\")->string{return arg}\n";
-    XrModuleOverlayInput incomplete = {authority, "leaf.xr", leaf, with_default, sizeof(with_default) - 1};
+    XrModuleOverlayInput complete = {authority, "leaf.xr", leaf, with_default, sizeof(with_default) - 1};
+    XIR_OK(xir_source_module_inputs(&request, &complete, 1, order, 3, group, NULL));
+    CHECK(!memcmp(&adapter, &group[2].surface, sizeof(adapter)));
+    CHECK(memcmp(&adapter_inputs.input, &group[2].input, sizeof(group[2].input)));
+    module_input_cancellation(request, order, group, &complete);
+    const char private_error[] = "export fn combine(left:i64,right:i64)->i64{return left+right}\n"
+        "export fn other()->string{return \"text\"}\n"
+        "enum Failure { Bad }\nfn fail() throws(Failure)->string{throw Failure.Bad}\n"
+        "export fn additional(arg:string=fail())->string{return arg}\n";
+    XrModuleOverlayInput incomplete = {authority, "leaf.xr", leaf, private_error, sizeof(private_error) - 1};
+    changed = main_inputs;
     XIR_OK(xir_source_module_interface(&request, &incomplete, 1, adapter_id, &direct, NULL));
     CHECK(!memcmp(&adapter, &direct, sizeof(adapter)));
     CHECK(one_module_input(&request, &incomplete, 1, adapter_id, &changed, NULL) == XR_XIR_UNSUPPORTED);

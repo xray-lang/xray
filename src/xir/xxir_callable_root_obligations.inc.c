@@ -80,10 +80,10 @@ XR_FUNC XrXirStatus xir_effects_verify_callable_roots_input(XirEffectInput input
             const XrXirTypeNode *signature = xr_xir_callable_signature(module->types, method->signature);
             XrXirStatus status=callable_root_begin_read(input,effects,remaining,&reading);
             if (status!=XR_XIR_OK) return status;
-            XrXirEffectFacts actual_read=xir_effects_declaration_read(remaining,effects,binding->function,NULL);
-            const XrXirRootEffects *actual=(actual_read.status==XR_XIR_OK?&actual_read.root:NULL);
-            if (!signature || !actual) return XR_XIR_BAD_STRUCTURE;
-            if (!xr_xir_callable_root_accepts(actual->requires_root, actual->unresolved, actual->requires_pinned,
+            XrXirRootEffects actual;
+            if (!signature || xir_effects_declaration_read(remaining, effects, binding->function,
+                    (XirEffectOutputs){.root=&actual}) != XR_XIR_OK) return XR_XIR_BAD_STRUCTURE;
+            if (!xr_xir_callable_root_accepts(actual.requires_root, actual.unresolved, actual.requires_pinned,
                     signature->flags)) {
                 *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, binding->function, UINT32_MAX, UINT32_MAX,
                     XR_XIR_DIAGNOSTIC_NONE,0};

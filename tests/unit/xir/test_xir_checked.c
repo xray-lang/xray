@@ -1650,23 +1650,27 @@ int main(int argc,char **argv) {
     consumer_context=consumer_context_default();
     callable_contracts(); function_ir_rejections();
     XrXirArtifact *checked = checked_fixture(suite_context), *decoded = NULL;
-    CHECK(xr_xir_checked_effects_read(NULL, 0).status == XR_XIR_BAD_STRUCTURE);
+    XrXirFunctionEffects control = {XR_XIR_EFFECT_UNKNOWN, true};
+    CHECK(xr_xir_checked_control(NULL, 0, &control) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xr_xir_checked_control(checked, 0, NULL) == XR_XIR_BAD_STRUCTURE);
     const uint32_t last = checked->module.function_count - 1;
-    CHECK(xr_xir_checked_effects_read(checked, last + 1).status == XR_XIR_BAD_VALUE);
-    CHECK(xr_xir_checked_effects_read(checked, UINT32_MAX).status == XR_XIR_BAD_VALUE);
-    CHECK(xr_xir_checked_effects_read(checked, last).status == XR_XIR_OK);
-    const XrXirEffectFacts original = xr_xir_checked_effects_read(checked, 3);
+    CHECK(xr_xir_checked_control(checked, last + 1, &control) == XR_XIR_BAD_VALUE);
+    CHECK(xr_xir_checked_control(checked, UINT32_MAX, &control) == XR_XIR_BAD_VALUE);
+    CHECK(control.suspend == XR_XIR_EFFECT_UNKNOWN && control.suspend_conditional);
+    CHECK(xr_xir_checked_control(checked, last, &control) == XR_XIR_OK);
+    CHECK(xr_xir_checked_control(checked, 3, &control) == XR_XIR_OK);
+    const XrXirEffectFacts original = xr_xir_effects_read(checked->checked_effects, 3);
     CHECK(original.status == XR_XIR_OK);
     {
         XrXirArtifact unavailable = *checked;
         unavailable.checked_effects = NULL;
-        CHECK(xr_xir_checked_effects_read(&unavailable, last).status == XR_XIR_BAD_STRUCTURE);
+        CHECK(xr_xir_checked_control(&unavailable, last, &control) == XR_XIR_BAD_STRUCTURE);
         unavailable = *checked;
         ++unavailable.module.function_count;
-        CHECK(xr_xir_checked_effects_read(&unavailable, last).status == XR_XIR_BAD_STRUCTURE);
+        CHECK(xr_xir_checked_control(&unavailable, last, &control) == XR_XIR_BAD_STRUCTURE);
         unavailable = *checked;
         unavailable.evaluation_only = 1;
-        CHECK(xr_xir_checked_effects_read(&unavailable, last).status == XR_XIR_BAD_STAGE);
+        CHECK(xr_xir_checked_control(&unavailable, last, &control) == XR_XIR_BAD_STAGE);
     }
     XrXirCheckedPacket packet = {0}, second = {0};
     CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
@@ -1674,10 +1678,10 @@ int main(int argc,char **argv) {
     CHECK(packet.length == second.length && !memcmp(packet.bytes, second.bytes, packet.length));
     xr_xir_compile_checked_packet_free(&second);
     checked->module.stage = XR_XIR_BUILT;
-    CHECK(xr_xir_checked_effects_read(checked, last).status == XR_XIR_BAD_STAGE);
+    CHECK(xr_xir_checked_control(checked, last, &control) == XR_XIR_BAD_STAGE);
     CHECK(xr_xir_compile_checked_write(checked, &second, NULL) == XR_XIR_BAD_STAGE && !second.bytes);
     checked->module.stage = XR_XIR_LOWERED;
-    CHECK(xr_xir_checked_effects_read(checked, last).status == XR_XIR_BAD_STAGE);
+    CHECK(xr_xir_checked_control(checked, last, &control) == XR_XIR_BAD_STAGE);
     CHECK(xr_xir_compile_checked_write(checked, &second, NULL) == XR_XIR_BAD_STAGE && !second.bytes);
     checked->module.stage = XR_XIR_CHECKED;
     checked->target.architecture = XR_XIR_HOST_ARCHITECTURE;
@@ -1694,6 +1698,8 @@ int main(int argc,char **argv) {
     /* main writes the root module's mutable string. The copied facts outlive its producer. */
     CHECK(original.root.requires_root && !original.root.unresolved && !original.root.requires_pinned &&
         original.control.suspend == XR_XIR_EFFECT_NONE);
+    CHECK(control.suspend == original.control.suspend &&
+        control.suspend_conditional == original.control.suspend_conditional);
     CHECK(xr_xir_compile_artifact_module(decoded)->functions[3].error_type == XR_XIR_NEVER);
     const XrXirDeclarations *d = xr_xir_compile_artifact_module(decoded)->declarations;
     CHECK(d->literal_count == 5 && d->literals[0].length == 5 && d->literals[0].bytes[1] == 0);

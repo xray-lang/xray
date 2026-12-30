@@ -13,16 +13,12 @@
 #include "xxir_metadata_domain_internal.h"
 
 struct XrXirRootCauseTrace {
-    XrXirRootEffects facts;
-    uint32_t counts[3];
+    uint32_t counts[EFFECT_ROOT_FACTS];
 };
 _Static_assert(sizeof(XrXirRootCauseTrace) % _Alignof(XrXirRootCauseStep) == 0,
     "Trailing owned cause records must remain aligned");
 static XrXirRootCauseStep *effect_root_trace_storage(XrXirRootCauseTrace *trace) {
     return (XrXirRootCauseStep *)(trace + 1);
-}
-XR_FUNC const XrXirRootEffects *xr_xir_root_cause_trace_facts(const XrXirRootCauseTrace *trace) {
-    return trace ? &trace->facts : NULL;
 }
 XR_FUNC const XrXirRootCauseStep *xr_xir_root_cause_trace_steps(
     const XrXirRootCauseTrace *trace, XrXirRootChain chain, uint32_t *count) {
@@ -34,10 +30,6 @@ XR_FUNC const XrXirRootCauseStep *xr_xir_root_cause_trace_steps(
 }
 XR_FUNC void xr_xir_compile_root_cause_trace_free(XrXirRootCauseTrace *trace) {
     xr_compile_resources_free(trace);
-}
-XR_FUNC XrXirStatus xr_xir_compile_root_cause_trace_copy(const XrXirCompileContext *context,
-    const XrXirEffects *effects,uint32_t function,XrXirRootCauseTrace **output) {
-    return effect_checked_trace_copy(context,effects,function,output);
 }
 
 /* A sendable constant can be read outside the root execution. Grow the

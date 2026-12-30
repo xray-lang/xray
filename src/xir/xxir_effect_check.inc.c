@@ -50,13 +50,13 @@ static XrXirRootEffects effect_root_facts(uint64_t mask) {
 
 enum { EFFECT_CHECK_SHAPE_UNKNOWN, EFFECT_CHECK_SHAPE_REJECTED, EFFECT_CHECK_SHAPE_VERIFIED };
 typedef struct EffectCheckFunction {
-    uint32_t first, values, contents, parameters, words, root, result, result_contents, last, module, generic_parameters;
+    uint32_t first, values, contents, parameters, stride, root, result, result_contents, last, module, generic_parameters;
     uint32_t declaration, type_first, type_count, pending_first, pending_count;
     uint32_t native_callable, capture_count;
     /* One-based links in the same ROOT owner; zero means no relation. */
     uint32_t callback_loans;
     uint32_t callback_loan_revision, callback_loan_seen;
-    /* Each node owns two adjacent vectors of words, ROOT followed by suspension. */
+    /* Each node owns adjacent permission and suspension vectors, each at its own width. */
     uint64_t *bits;
     uint8_t protected_slot_formal, scalar_ref_body;
     bool default_callback;
@@ -197,6 +197,11 @@ typedef struct EffectCheckRestrictions {
     uint32_t *intrinsic, *owners;
     XrXirValueFlow *flows;
 } EffectCheckRestrictions;
+
+typedef struct XrXirRootEffectWitness {
+    XrXirRootEffectCause cause;
+    uint32_t instruction, callee, slot, distance;
+} XrXirRootEffectWitness;
 
 typedef struct EffectCheckCause {
     uint32_t function;
@@ -348,18 +353,26 @@ static bool effect_check_poll(EffectCheckBuild *build) {
     return build->status == XR_XIR_OK;
 }
 
-static uint32_t effect_equation_words(uint32_t parameters) {
-    /* Three terms per parameter plus the constant ROOT facts. Suspension
-     * uses a subset of this width. The quotient always fits in uint32_t. */
+static uint32_t effect_root_words(uint32_t parameters) {
+    /* Three terms per parameter plus the constant ROOT facts. */
     return (uint32_t)(((uint64_t)parameters * 3 + EFFECT_ROOT_FACTS + 63) / 64);
 }
 
+/* Two constants followed by one bit per formal and one per formal's contents. */
+static uint32_t effect_suspend_words(uint32_t parameters) {
+    return parameters / 32 + 1;
+}
+
+static uint32_t effect_equation_stride(uint32_t parameters) {
+    return effect_root_words(parameters) + effect_suspend_words(parameters);
+}
+
 static bool effect_equation_storage_valid(const EffectCheckFunction *function) {
-    return function->bits && function->words == effect_equation_words(function->parameters);
+    return function->bits && function->stride == effect_equation_stride(function->parameters);
 }
 
 static uint64_t *effect_equation_row(const EffectCheckFunction *function, uint32_t node) {
-    return function->bits + (size_t)(node - function->first) * 2 * function->words;
+    return function->bits + (size_t)(node - function->first) * function->stride;
 }
 
 static uint64_t *effect_check_bits(const EffectCheckedRoots *roots, uint32_t node) {
@@ -368,7 +381,7 @@ static uint64_t *effect_check_bits(const EffectCheckedRoots *roots, uint32_t nod
 
 static uint64_t *effect_check_suspend_bits(const EffectCheckedRoots *roots, uint32_t node) {
     const EffectCheckFunction *function = &roots->function[roots->node[node].function];
-    return effect_equation_row(function, node) + function->words;
+    return effect_equation_row(function, node) + effect_root_words(function->parameters);
 }
 
 /* The cleanups of a cancelled wait run in a function that has suspended
@@ -676,14 +689,14 @@ static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
         if (!effect_check_poll(build)) return build->status;
         const XrXirFunction *source = &build->module->functions[f];
         uint64_t values = (uint64_t)source->parameter_count + source->instruction_count;
-        uint32_t words = effect_equation_words(source->parameter_count);
+        uint32_t stride = effect_equation_stride(source->parameter_count);
         uint64_t expressions = values * 2 + 3;
         if (expressions > UINT32_MAX - nodes ||
-            expressions > SIZE_MAX / sizeof(uint64_t) / 2 / words) return XR_XIR_OVERFLOW;
+            expressions > SIZE_MAX / sizeof(uint64_t) / stride) return XR_XIR_OVERFLOW;
         EffectCheckFunction *function = &roots->function[f];
         *function = (EffectCheckFunction){.first = (uint32_t)nodes, .values = (uint32_t)values,
             .contents = (uint32_t)(nodes + values),
-            .parameters = source->parameter_count, .words = words,
+            .parameters = source->parameter_count, .stride = stride,
             .result_contents = (uint32_t)(nodes + values * 2),
             .root = (uint32_t)(nodes + values * 2 + 1), .result = (uint32_t)(nodes + values * 2 + 2),
             .last = (uint32_t)(nodes + expressions - 1),
@@ -698,7 +711,7 @@ static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
         ++roots->module_offsets[function->module + 1];
         if (build->module->generics)
             function->generic_parameters = build->module->generics[f].parameter_count;
-        function->bits = xir_compile_calloc(build->memory, (size_t)expressions * 2 * words,
+        function->bits = xir_compile_calloc(build->memory, (size_t)expressions * stride,
             sizeof(*function->bits), &build->status);
         if (!function->bits) return build->status;
         nodes += expressions;
@@ -1881,7 +1894,7 @@ static uint32_t effect_check_instance(EffectCheckBuild *build,
     row.bits = NULL;
     roots->function[index] = row;
     roots->function[index].bits = xir_compile_copy(build->memory, source.bits,
-        (size_t)expressions * 2 * source.words * sizeof(*source.bits), &build->status);
+        (size_t)expressions * source.stride * sizeof(*source.bits), &build->status);
     if (!roots->function[index].bits) return UINT32_MAX;
     for (uint32_t n = 0; n < expressions; ++n) {
         EffectCheckNode node = roots->node[source.first + n];
@@ -2907,7 +2920,7 @@ static XrXirStatus effect_checked_root_mask(const EffectCheckedRoots *roots, uin
     }
     const uint64_t *bits = effect_check_bits(roots, node);
     uint32_t mask = effect_root_callable_bits(bits[0]);
-    for (uint32_t w = 0; w < function->words; ++w) {
+    for (uint32_t w = 0; w < effect_root_words(function->parameters); ++w) {
         uint64_t terms = bits[w];
         if (!w) terms &= ~(uint64_t)EFFECT_ROOT_MASK;
         while (terms) {

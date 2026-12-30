@@ -1,0 +1,24 @@
+nosuspend fn three() -> i64 { return 3 }
+fn call(cb: pinned fn() -> i64) -> i64 { return cb() }
+
+fn dispatch_to_the_callback_that_requires_a_dedicated_thread() -> i64 {
+    return call(three)
+}
+fn finish_the_operation_with_the_requested_callback() -> i64 {
+    return dispatch_to_the_callback_that_requires_a_dedicated_thread()
+}
+fn forward_the_pending_operation_to_its_completion_handler() -> i64 {
+    return finish_the_operation_with_the_requested_callback()
+}
+fn read_the_next_operation_from_the_pending_queue() -> i64 {
+    return forward_the_pending_operation_to_its_completion_handler()
+}
+fn run_the_requested_operations_on_the_worker() -> i64 {
+    return read_the_next_operation_from_the_pending_queue()
+}
+fn work() -> i64 {
+    return run_the_requested_operations_on_the_worker()
+}
+
+const t = go work()
+print(await t)

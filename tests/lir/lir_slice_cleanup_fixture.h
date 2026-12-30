@@ -72,10 +72,8 @@ static SliceCleanupFixture slice_cleanup_fixture(XrLirType element,SliceCleanupC
         XrLirSliceFunctionFact rows[5]={{0}};
         for (uint32_t f=1;f<=4;++f) rows[f]=(XrLirSliceFunctionFact){.function=f,
             .parameter_count=m->functions[f-1].parameter_count,.result_parameter=UINT32_MAX,.available=true};
-        XrLirSliceEffect origin={XR_LIR_SLICE_EFFECT_PARAMETER,0};
-        rows[c.relay.id].result_parameter=0;rows[c.relay.id].result_origin=(XrLirSliceEffectSpan){0,1};
-        OK(xr_lir_internal_slice_effects_set(m,(XrLirSliceFactsView){.functions=rows,.function_count=4,
-            .terms=&origin,.term_count=1}));
+        rows[c.relay.id].result_parameter=0;
+        OK(xr_lir_internal_slice_effects_set(m,(XrLirSliceFactsView){.functions=rows,.function_count=4}));
     }
     OK(xr_lir_define_function(m,c.root));OK(xr_lir_define_function(m,c.worker));
     XrLirValue input={0};OK(xr_lir_function_parameter(m,c.worker,0,&input));

@@ -84,8 +84,34 @@ static void slice_boundary_rejections(XrLirType element) {
     XrLirSliceFactsView view; OK(xr_lir_slice_facts_view(c.module->slice_facts,&view));
     XrLirSliceFunctionFact *row = &((XrLirSliceFunctionFact *)view.functions)[c.leaf.id];
     row->available = false; CHECK(xr_lir_verify(c.module,NULL) == XR_LIR_UNSUPPORTED); row->available = true;
-    size_t count = row->result_origin.count; row->result_origin.count = SIZE_MAX;
-    CHECK(xr_lir_verify(c.module,NULL) == XR_LIR_VERIFY_ERROR); row->result_origin.count = count;
+    row->write.count = SIZE_MAX;
+    CHECK(xr_lir_verify(c.module,NULL) == XR_LIR_VERIFY_ERROR); row->write.count = 0;
+    row->result_parameter = row->parameter_count;
+    CHECK(xr_lir_verify(c.module,NULL) == XR_LIR_VERIFY_ERROR); row->result_parameter = 0;
+    OK(xr_lir_verify(c.module,NULL)); xr_lir_module_destroy(c.module);
+
+    /* Equal types do not make lenders interchangeable. The returned view
+     * must still be traced to the physical input the contract names. */
+    c = (SliceBoundaryFixture){.element=element};
+    OK(xr_lir_module_create(NULL,&c.module)); OK(xr_lir_slice_catalog_install(c.module));
+    OK(xr_lir_slice_type(c.module,element,&c.slice));
+    XrLirType inputs[] = {c.slice,c.slice};
+    XrLirBlock block = slice_boundary_function(&c,&c.leaf,inputs,2,c.slice);
+    XrLirValue first = slice_boundary_parameter(&c,c.leaf,0);
+    XrLirValue second = slice_boundary_parameter(&c,c.leaf,1);
+    XrLirValue kept = slice_boundary_role(&c,block,XR_LIR_SLICE_OP_BIND,c.slice,first);
+    slice_boundary_cleanup(&c,block,first); slice_boundary_cleanup(&c,block,second);
+    slice_boundary_return(&c,block,kept);
+    XrLirSliceFunctionFact facts[] = {{0},{.function=c.leaf.id,.parameter_count=2,.result_parameter=0,.available=true}};
+    OK(xr_lir_internal_slice_effects_set(c.module,(XrLirSliceFactsView){.functions=facts,.function_count=1}));
+    OK(xr_lir_module_finish(c.module,NULL));
+    OK(xr_lir_slice_facts_view(c.module->slice_facts,&view));
+    CHECK(!view.term_count && !view.terms);
+    row = &((XrLirSliceFunctionFact *)view.functions)[c.leaf.id];
+    row->result_parameter = 1;
+    CHECK(xr_lir_verify(c.module,&diagnostic) == XR_LIR_VERIFY_ERROR &&
+        !strcmp(diagnostic.message,"Slice return is not the verified borrowed input origin"));
+    row->result_parameter = 0;
     OK(xr_lir_verify(c.module,NULL)); xr_lir_module_destroy(c.module);
 }
 static void slice_boundary_copy(XrLirType element) {
@@ -95,7 +121,9 @@ static void slice_boundary_copy(XrLirType element) {
     XrLirFunction map[] = {{0},dest.leaf,dest.relay,dest.fanout,dest.read};
     XrLirSliceFactsView original, received;
     OK(xr_lir_slice_facts_view(source.module->slice_facts,&original));
-    CHECK(original.function_count == 4 && original.term_count == 4);
+    CHECK(original.function_count == 4 && original.term_count == 2);
+    CHECK(original.functions[source.leaf.id].result_parameter == 0 &&
+        original.functions[source.relay.id].result_parameter == 1);
     map[dest.leaf.id] = dest.relay;
     CHECK(xr_lir_internal_slice_effects_copy(dest.module,source.module,map,4) == XR_LIR_INVALID_ARGUMENT);
     CHECK(!dest.module->slice_facts);
@@ -109,8 +137,11 @@ static void slice_boundary_copy(XrLirType element) {
     OK(xr_lir_slice_facts_view(dest.module->slice_facts,&received));
     CHECK(received.functions != original.functions && received.terms != original.terms);
     xr_lir_module_destroy(source.module);
-    CHECK(received.functions[dest.read.id].write.count == 2 &&
-        received.terms[3].kind == XR_LIR_SLICE_EFFECT_FIELD && received.terms[3].identity == 17);
+    CHECK(received.functions[dest.leaf.id].result_parameter == 0 &&
+        received.functions[dest.relay.id].result_parameter == 1);
+    CHECK(received.functions[dest.read.id].write.count == 2 && received.term_count == 2 &&
+        received.terms[0].kind == XR_LIR_SLICE_EFFECT_UNKNOWN &&
+        received.terms[1].kind == XR_LIR_SLICE_EFFECT_FIELD && received.terms[1].identity == 17);
     OK(xr_lir_internal_slice_cleanup_insert(dest.module,dest.call_block,3,dest.call_result,NULL));
     OK(xr_lir_module_finish(dest.module,NULL));
     xr_lir_module_destroy(dest.module);

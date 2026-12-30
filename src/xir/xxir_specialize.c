@@ -996,11 +996,6 @@ XR_FUNC XrXirStatus xr_xir_compile_specialization_control(const XrXirArtifact *a
     else if (provenance && provenance->kind == XR_XIR_EVIDENCE_INSTANCE)
         effects = provenance->source->checked_effects;
     if (!effects) return XR_XIR_BAD_STAGE;
-    XrXirEffectFacts facts = xr_xir_effects_read(effects, origin);
-    if (facts.status == XR_XIR_OK) {
-        *output = facts.control;
-        if (root) *root = facts.root;
-    }
-    return facts.status;
+    return xir_effects_control(effects, origin, output, root);
 }
 #include "xxir_comptime_pending.inc.c"

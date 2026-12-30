@@ -75,6 +75,9 @@ static bool effect_check_schedule_input(EffectCheckBuild *build, uint32_t source
  * for substitution and witnesses, sharing only its scheduling edges. */
 static XrXirStatus effect_check_schedule_calls(EffectCheckBuild *build, uint32_t output) {
     EffectCheckedRoots *roots = build->roots;
+    uint32_t function = roots->node[output].function;
+    if (function >= roots->functions) return XR_XIR_BAD_STRUCTURE;
+    const EffectCheckFunction *caller = &roots->function[function];
     uint32_t count = 0;
     for (uint32_t c = roots->node[output].calls; c != UINT32_MAX; c = roots->call[c].next) {
         if (!effect_check_poll(build)) return build->status;
@@ -89,11 +92,9 @@ static XrXirStatus effect_check_schedule_calls(EffectCheckBuild *build, uint32_t
         for (uint32_t p = 0; p < call->count; ++p) {
             if (!effect_check_poll(build)) return build->status;
             uint32_t actual = roots->argument[call->first + p];
-            if (actual >= roots->nodes || roots->node[actual].function >= roots->functions)
-                return XR_XIR_BAD_STRUCTURE;
-            const EffectCheckFunction *row = &roots->function[roots->node[actual].function];
-            if (actual < row->first || actual - row->first >= row->values ||
-                row->contents >= roots->nodes || actual - row->first >= roots->nodes - row->contents)
+            if (actual >= roots->nodes || roots->node[actual].function != function ||
+                actual < caller->first || actual - caller->first >= caller->values ||
+                caller->contents >= roots->nodes || actual - caller->first >= roots->nodes - caller->contents)
                 return XR_XIR_BAD_STRUCTURE;
             if (!effect_check_schedule_input(build, actual, output) ||
                 !effect_check_schedule_input(build, effect_check_actual_contents(roots, actual), output))

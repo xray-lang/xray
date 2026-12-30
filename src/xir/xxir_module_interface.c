@@ -44,6 +44,7 @@ typedef struct ModuleInterface {
     XrCompileRequestControl *control;
     InterfaceType *types;
     uint8_t *view_flags;
+    uint32_t next_default;
     uint32_t progress;
 } ModuleInterface;
 
@@ -406,7 +407,7 @@ static XrXirStatus interface_declared_function(ModuleInterface *context, const X
         /* Checked resolves a constructor's unannotated parameter from
          * the corresponding field in the declaring type. */
         if (!parameter->name || (!parameter->type && function->kind != XR_HIR_DEF_CONSTRUCTOR) ||
-            interface_child(tree, row, 0) || interface_child(tree, row, 1) ||
+            interface_child(tree, row, 1) ||
             !xr_param_mode_is_valid((XrParamMode)parameter->mode))
             return XR_XIR_UNSUPPORTED;
     }
@@ -468,6 +469,48 @@ static XrXirStatus interface_effects(ModuleInterface *context, uint32_t function
     }
     xr_compile_resources_free(loans.items);
     return status;
+}
+
+/* A default runs only on omission. Its checked result is already the
+ * declared field or parameter type. Neither helper identity nor the
+ * expression's implementation is visible in the calling module. */
+static XrXirStatus interface_default_effects(ModuleInterface *context, XrSHA256Context *hash, uint32_t function) {
+    const XrXirModule *module = &context->checked->module;
+    if (function >= module->function_count) return XR_XIR_BAD_STRUCTURE;
+    XrXirStatus status = interface_signature_type(context, hash, module->functions[function].error_type, false);
+    return status == XR_XIR_OK ? interface_effects(context, function, UINT32_MAX, hash) : status;
+}
+
+/* The checked table and the function traversal both use physical argument
+ * order. Skip private and unselected declarations once for the entire batch. */
+static XrXirStatus interface_argument_default(ModuleInterface *context, XrSHA256Context *hash,
+    uint32_t function, uint32_t ordinal, uint32_t offset) {
+    const XrXirModule *module = &context->checked->module;
+    const XrXirDefaultTable *table = module->defaults;
+    const XrXirDefaultBinding *binding = NULL;
+    while (table && context->next_default < table->count) {
+        XrXirStatus status = interface_step(context);
+        if (status != XR_XIR_OK) return status;
+        const XrXirDefaultBinding *row = &table->records[context->next_default];
+        if (row->owner > function || (row->owner == function && row->ordinal > ordinal)) break;
+        ++context->next_default;
+        if (row->owner < function) continue;
+        if (row->ordinal != ordinal || row->owner_kind != XR_XIR_DEFAULT_PARAMETER) return XR_XIR_BAD_STRUCTURE;
+        binding = row;
+        break;
+    }
+    bool binds_callback;
+    if (!xir_source_interface_argument(context->source, function, ordinal - offset, binding, &binds_callback))
+        return XR_XIR_BAD_STRUCTURE;
+    interface_integer(hash, binding != NULL);
+    if (!binding) return XR_XIR_OK;
+    if (binds_callback) {
+        bool may_suspend;
+        XrXirStatus status = xir_effects_interface_default_callback(context->checked, binding->function, &may_suspend);
+        if (status != XR_XIR_OK) return status;
+        interface_integer(hash, may_suspend);
+    }
+    return interface_default_effects(context, hash, binding->function);
 }
 
 static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index,
@@ -545,8 +588,11 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
         }
         /* Source packs the final read-only rest into an Array. Its name
          * is local to the body because callers pass these values by position. */
-        if (p >= offset && (!(identity->promises & XR_XIR_FUNCTION_REST) || p + 1 < function->parameter_count))
+        if (p >= offset && (!(identity->promises & XR_XIR_FUNCTION_REST) || p + 1 < function->parameter_count)) {
             interface_text(&hash, labels->names[p - offset].bytes, labels->names[p - offset].length);
+            step = interface_argument_default(interface, &hash, index, p, offset);
+            if (step != XR_XIR_OK) return step;
+        }
     }
     if (returns_slice && lender == UINT32_MAX) return XR_XIR_UNSUPPORTED;
     status = interface_signature_type(interface, &hash, function->result, true);
@@ -593,12 +639,8 @@ static XrXirStatus interface_initializers(ModuleInterface *context, XrSHA256Cont
         if (status != XR_XIR_OK) return status;
         const uint32_t encoded = i ? row->field_initializers[i - 1] : row->default_initializer;
         if (encoded) {
-            if (encoded > context->checked->module.function_count) return XR_XIR_BAD_STRUCTURE;
-            const uint32_t f = encoded - 1;
-            const XrXirFunction *function = &context->checked->module.functions[f];
             interface_integer(hash, i);
-            status = interface_signature_type(context, hash, function->error_type, false);
-            if (status == XR_XIR_OK) status = interface_effects(context, f, UINT32_MAX, hash);
+            status = interface_default_effects(context, hash, encoded - 1);
             if (status != XR_XIR_OK) return status;
         }
         if (i == row->field_count) return XR_XIR_OK;
@@ -682,7 +724,7 @@ static XrXirStatus interface_surface(ModuleInterface *context, const InterfaceRo
     uint32_t ordinal, XrFingerprint *entries, XrFingerprint *output) {
     if (row->written != row->count) return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceModule *module = &context->declarations->modules[ordinal];
-    static const uint8_t domain[] = "xray-source-interface-v15";
+    static const uint8_t domain[] = "xray-source-interface-v17";
     XrSHA256Context hash;
     xr_sha256_init(&hash);
     xr_sha256_update(&hash, domain, sizeof(domain));

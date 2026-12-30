@@ -206,7 +206,9 @@ static XrXirStatus conversion_owner_case(bool nested) {
     CHECK(!pending);
     if (status == XR_XIR_OK) {
         XrXirEffectFacts final = xr_xir_effects_read(effects, 1);
-        CHECK(final.status == XR_XIR_OK && !final.root.unresolved && !final.unresolved_witness.cause);
+        CHECK(final.status == XR_XIR_OK && !final.root.unresolved);
+        const EffectCheckedRoots *roots = effects->checked_roots;
+        CHECK(!roots->root_witnesses[roots->function[1].root][XR_XIR_ROOT_CHAIN_UNRESOLVED].cause);
     }
     xr_xir_compile_effects_free(effects);
     xr_xir_escape_builder_free(preparation.lifetime.builder);

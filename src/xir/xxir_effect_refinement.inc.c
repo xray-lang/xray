@@ -95,7 +95,7 @@ static void effect_suspend_reset(EffectCheckedRoots *roots) {
         for (uint32_t id = row.first; id <= row.last; ++id) {
             EffectCheckNode *node = &roots->node[id];
             uint64_t *suspension = effect_check_suspend_bits(roots,id);
-            memset(suspension,0,(size_t)row.words*sizeof(*suspension));
+            memset(suspension, 0, (size_t)effect_suspend_words(row.parameters) * sizeof(*suspension));
             suspension[0] = node->suspend_seed;
             uint32_t bit = node->suspend_parameter_seed;
             if (bit) suspension[bit/64] |= UINT64_C(1) << (bit%64);
@@ -121,7 +121,7 @@ static void effect_refinement_reset(EffectCheckedRoots *roots) {
         for (uint32_t id = row.first; id <= row.last; ++id) {
             EffectCheckNode *node = &roots->node[id];
             uint64_t *bits = effect_check_bits(roots,id);
-            memset(bits,0,(size_t)row.words*sizeof(*bits));
+            memset(bits,0,(size_t)effect_root_words(row.parameters)*sizeof(*bits));
             bits[0] = node->root_seed;
             uint32_t bit = node->parameter_seed;
             if (bit) bits[bit/64] |= UINT64_C(1) << (bit%64);

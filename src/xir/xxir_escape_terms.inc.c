@@ -20,7 +20,7 @@ typedef struct XirRestrictionEdge {
     bool dependency;
 } XirRestrictionEdge;
 typedef struct XirRestrictionCarrier { uint32_t function, source, observation; } XirRestrictionCarrier;
-typedef struct XirRestrictionCheck { uint32_t use, carrier, exposure; } XirRestrictionCheck;
+typedef struct XirRestrictionCheck { uint32_t use, observation, exposure; } XirRestrictionCheck;
 typedef struct XirClosureOccurrence { XirClosurePlacement placement; uint32_t observation; } XirClosureOccurrence;
 
 typedef struct XirRestrictionSolver {
@@ -728,30 +728,26 @@ static bool restriction_close(XirRestrictionSolver *solver) {
     return owner->status == XR_XIR_OK;
 }
 
-static uint32_t restriction_use_carrier(XirRestrictionSolver *solver, XirEscapeUse use) {
-    uint32_t first = 0, end = solver->builder->observation_count;
-    XirEscapeObservation key = {use.function, use.instruction, use.value, XIR_STORAGE_BEFORE};
+/* Each use keeps the index in the final, sorted observation table. The
+ * same point identifies the carrier and the lifetime of a publication. */
+static uint32_t restriction_use_observation(const XrXirEscapeBuilder *builder, XirEscapeUse use) {
+    uint32_t first = 0, end = builder->observation_count;
+    XirEscapeObservation key = {use.function, use.instruction, use.value, use.point};
     while (first < end) {
         uint32_t middle = first + (end - first) / 2;
-        if (restriction_observation_compare(&solver->builder->observations[middle], &key) < 0) first = middle + 1;
+        if (restriction_observation_compare(&builder->observations[middle], &key) < 0) first = middle + 1;
         else end = middle;
     }
-    if (first < solver->builder->observation_count &&
-        !restriction_observation_compare(&solver->builder->observations[first], &key))
-        return restriction_node(solver, use.function, solver->point_values[first], false);
-    return restriction_node(solver, use.function, use.value, false);
+    return first < builder->observation_count &&
+        !restriction_observation_compare(&builder->observations[first], &key) ? first : UINT32_MAX;
+}
+
+static uint32_t restriction_carrier(XirRestrictionSolver *solver, XirEscapeUse use, uint32_t observation) {
+    uint32_t value = observation == UINT32_MAX ? use.value : solver->point_values[observation];
+    return restriction_node(solver, use.function, value, false);
 }
 
 #include "xxir_escape_constraints.inc.c"
-
-static int restriction_point_compare(const void *left, const void *right) {
-    const XirRestrictionPoint *a = left, *b = right;
-    if (a->function != b->function) return a->function < b->function ? -1 : 1;
-    if (a->instruction != b->instruction) return a->instruction < b->instruction ? -1 : 1;
-    if (a->value != b->value) return a->value < b->value ? -1 : 1;
-    return 0;
-}
-
 #include "xxir_escape_placement.inc.c"
 
 static bool restriction_publish(XirRestrictionSolver *solver, XrXirEscapeFacts **output) {
@@ -808,14 +804,14 @@ static bool restriction_publish(XirRestrictionSolver *solver, XrXirEscapeFacts *
                     flows[at++] = (XrXirValueFlow){edge.source - first, edge.target - first};
             }
     }
+    /* The projection preserves the unique (function, instruction, value)
+     * keys and their order from restriction_observe_storage. */
     for (uint32_t p = 0; p < solver->builder->observation_count && escape_poll(owner); ++p) {
         XirEscapeObservation point = solver->builder->observations[p];
         uint32_t carrier = solver->point_values[p];
         points[p] = (XirRestrictionPoint){point.function, point.instruction, point.value,
             solver->offsets[point.function] + carrier, carrier};
     }
-    if (owner->status == XR_XIR_OK && solver->builder->observation_count)
-        qsort(points, solver->builder->observation_count, sizeof(*points), restriction_point_compare);
     if (owner->status == XR_XIR_OK) closure_placements_publish(solver, facts);
     if (owner->status != XR_XIR_OK) {xr_xir_escape_facts_free(facts); return false;}
     *output = facts;

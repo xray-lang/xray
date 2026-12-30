@@ -1,0 +1,4 @@
+// Folding the regex helper shortens its body without changing the Slice lender.
+fn tail(part: Slice<i64>) -> Slice<i64> { return part[1:] }
+var values = [10, 40]
+print(tail(values[:])[0] + len("a1b".findAll(re"[a-z]")))

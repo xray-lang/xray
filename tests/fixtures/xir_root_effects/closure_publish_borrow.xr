@@ -1,0 +1,7 @@
+fn keep(first: escaping fn() -> i64, second: escaping fn() -> i64) -> i64 {
+    return first() + second()
+}
+
+fn publish(first: fn() -> i64, second: fn() -> i64) -> i64 {
+    return keep(second, first)
+}

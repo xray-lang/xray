@@ -418,6 +418,13 @@ static const char *source_physical_name(SourceContext *ctx, uint32_t function, u
 
 /* What a report calls a function: its quoted name, or the line of code that has none. */
 typedef struct SourceFunctionLabel { char text[160]; } SourceFunctionLabel;
+/* A partial name must still end on a UTF-8 boundary and close its quote. */
+static void source_shorten_label(SourceFunctionLabel *label, size_t capacity) {
+    XR_DCHECK(capacity >= sizeof("`...`") && capacity <= sizeof(label->text), "Invalid label capacity");
+    size_t end = capacity - sizeof("...`");
+    while (end && ((unsigned char)label->text[end] & 0xc0u) == 0x80u) --end;
+    memcpy(label->text + end, "...`", sizeof("...`"));
+}
 static SourceFunctionLabel source_function_label(const SourceContext *ctx, uint32_t function) {
     SourceFunctionLabel label = {"a function value"};
     if (function >= ctx->function_count) return label;
@@ -427,12 +434,14 @@ static SourceFunctionLabel source_function_label(const SourceContext *ctx, uint3
     /* The body of a generator has a name of its own, which nobody wrote. */
     const char *written = !node ? NULL : source_item(ctx, node) == XR_HIR_DEF_FUNCTION ? source_function_decl_form(ctx, node).name :
         source_is_method(ctx, node) ? source_method_decl_form(ctx, node).name : NULL;
+    int size = 0;
     if (body->name_length && body->name[0] != '$')
-        snprintf(label.text, sizeof(label.text), "`%.*s`", (int)body->name_length, body->name);
+        size = snprintf(label.text, sizeof(label.text), "`%.*s`", (int)body->name_length, body->name);
     else if (written && *written)
-        snprintf(label.text, sizeof(label.text), "`%s`", written);
+        size = snprintf(label.text, sizeof(label.text), "`%s`", written);
     else if (line > 0)
         snprintf(label.text, sizeof(label.text), "the closure at line %d", line);
+    if (size >= (int)sizeof(label.text)) source_shorten_label(&label, sizeof(label.text));
     return label;
 }
 #include "xxir_source_generic_growth.inc.c"
@@ -573,26 +582,45 @@ static void source_pinned_explain(SourceContext *ctx, const XrXirModule *module,
     if (xr_xir_compile_root_cause_trace_copy(&ctx->compile, effects, (uint32_t)target, &trace) != XR_XIR_OK) return;
     uint32_t count = 0;
     const XrXirRootCauseStep *steps = xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_PINNED, &count);
-    char message[512];
-    size_t used = 0;
-    bool fits = steps && count &&
-        source_format(ctx, message, sizeof(message), "this task needs a thread of its own: ") == XR_DIAG_OK;
-    if (fits) used = strlen(message);
+    if (!steps || !count) {
+        xr_xir_compile_root_cause_trace_free(trace);
+        return;
+    }
+    const char *prefix = "this task needs a thread of its own: ";
+    const char *tail = steps[count - 1].cause == XR_XIR_ROOT_CAUSE_NATIVE ?
+        " is a pinned foreign function; start it with go(pinned)" :
+        " calls a pinned function value; start it with go(pinned)";
+    char message[sizeof(ctx->diagnostic.message)];
+    bool fits = source_format(ctx, message, sizeof(message), "%s", prefix) == XR_DIAG_OK;
+    size_t used = strlen(prefix);
     uint32_t previous = UINT32_MAX;
     for (uint32_t s = 0; fits && s < count; ++s) {
         uint32_t f = steps[s].function;
         if (f == previous) continue;
-        if (f >= module->function_count) { fits = false; break; }
+        if (f >= module->function_count) {
+            xr_xir_compile_root_cause_trace_free(trace);
+            return;
+        }
         fits = source_format(ctx, message + used, sizeof(message) - used, "%s%s",
             previous == UINT32_MAX ? "" : " -> ", source_function_label(ctx, f).text) == XR_DIAG_OK;
         if (fits) used += strlen(message + used);
         previous = f;
     }
-    bool native = fits && steps[count - 1].cause == XR_XIR_ROOT_CAUSE_NATIVE;
-    if (fits)
-        fits = source_format(ctx, message + used, sizeof(message) - used, native ?
-            " is a pinned foreign function; start it with go(pinned)" :
-            " calls a pinned function value; start it with go(pinned)") == XR_DIAG_OK;
+    if (fits) fits = source_format(ctx, message + used, sizeof(message) - used, "%s", tail) == XR_DIAG_OK;
+    /* Preserve the start, the reason and the remedy in the receiver's
+     * actual buffer. An incomplete call chain alone is not actionable. */
+    if (!fits) {
+        SourceFunctionLabel first = source_function_label(ctx, steps[0].function);
+        const SourceFunctionLabel last = source_function_label(ctx, steps[count - 1].function);
+        const char *gap = count > 2 ? " -> ... -> " : " -> ";
+        size_t reserved = strlen(prefix) + strlen(gap) + strlen(last.text) + strlen(tail);
+        if (reserved + sizeof("`...`") <= sizeof(message)) {
+            if (strlen(first.text) >= sizeof(message) - reserved)
+                source_shorten_label(&first, sizeof(message) - reserved);
+            fits = source_format(ctx, message, sizeof(message), "%s%s%s%s%s",
+                prefix, first.text, gap, last.text, tail) == XR_DIAG_OK;
+        }
+    }
     xr_xir_compile_root_cause_trace_free(trace);
     if (!fits) return;
     ctx->module = ctx->bodies[location->function].module;

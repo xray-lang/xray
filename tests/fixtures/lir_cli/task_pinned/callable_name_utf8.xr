@@ -1,0 +1,10 @@
+nosuspend fn three() -> i64 { return 3 }
+fn 这是一个在专属线程上运行并用于验证诊断中的超长中文函数名不会被意外截断成无效字符的回调入口函数测试用例第一个函数(cb: pinned fn() -> i64) -> i64 {
+    return cb()
+}
+fn work() -> i64 {
+    return 这是一个在专属线程上运行并用于验证诊断中的超长中文函数名不会被意外截断成无效字符的回调入口函数测试用例第一个函数(three)
+}
+
+const t = go work()
+print(await t)

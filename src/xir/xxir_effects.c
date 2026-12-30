@@ -48,8 +48,6 @@ static XrXirStatus effect_source_input_terminal(const XrXirCompileContext *conte
 
 typedef struct EffectCheckedRoots EffectCheckedRoots;
 static void effect_checked_roots_free(EffectCheckedRoots *roots);
-static XrXirStatus effect_checked_trace_copy(const XrXirCompileContext *context,
-    const XrXirEffects *effects,uint32_t function,XrXirRootCauseTrace **output);
 typedef struct EffectFinalOutcomes {
     XrCompileResources *resources;
     /* Completed formulas, including those recomputed by refinement. */
@@ -147,23 +145,6 @@ XR_FUNC XrXirStatus xir_effects_retain(const XrXirCompileContext *context,
     }
     *output=effects;
     return XR_XIR_OK;
-}
-static XrXirEffectFacts effect_outcome_row(const XrXirEffects *effects,
-    const EffectFinalOutcomes *records, uint32_t function, XrXirEffect *task_creation);
-XR_FUNC XrXirEffectFacts xr_xir_effects_read(const XrXirEffects *effects,uint32_t function) {
-    const EffectFinalOutcomes *final=effect_final_outcomes(effects);
-    if (!final || function>=final->count) return (XrXirEffectFacts){.status=XR_XIR_BAD_STRUCTURE};
-    return effect_outcome_row(effects, final, function, NULL);
-}
-XR_FUNC XrXirEffectFacts xr_xir_checked_effects_read(const XrXirArtifact *artifact, uint32_t function) {
-    if (!artifact) return (XrXirEffectFacts){.status = XR_XIR_BAD_STRUCTURE};
-    const XrXirModule *module = &artifact->module;
-    if (module->stage != XR_XIR_CHECKED || xir_artifact_is_evaluation(artifact))
-        return (XrXirEffectFacts){.status = XR_XIR_BAD_STAGE};
-    if (function >= module->function_count) return (XrXirEffectFacts){.status = XR_XIR_BAD_VALUE};
-    if (!xir_effects_context_matches(&artifact->context, artifact->checked_effects, module->function_count))
-        return (XrXirEffectFacts){.status = XR_XIR_BAD_STRUCTURE};
-    return xr_xir_effects_read(artifact->checked_effects, function);
 }
 /* An unclassified opcode must not acquire an accidental no-effect proof. */
 typedef enum EffectSeedProjection {

@@ -17,8 +17,8 @@ struct XrHirNode;
 /* Uses the normal Source operation, including optional editor overlays. The
  * canonical name must select a file parsed by that operation. On success the
  * fingerprint covers exported enums and structs, ordered fields and
- * payloads, construction, public methods and functions, direct Slice
- * lenders, synchronous callback loans and suspension contracts.
+ * payloads, construction, parameter defaults, public methods and functions,
+ * direct Slice lenders, synchronous callback loans and suspension contracts.
  * An unsupported declaration or obligation leaves output
  * untouched. The fingerprint alone grants no reuse or execution. */
 XR_FUNC XrXirStatus xir_source_module_interface(const XrXirSourceRequest *,
@@ -51,6 +51,11 @@ XR_FUNC XirInterfaceNominal xir_source_interface_nominal(const struct SourceCont
 /* The field that produced this helper, borrowed from the same HIR tree. */
 XR_FUNC const struct XrHirNode *xir_source_interface_field(const struct SourceContext *,
     uint32_t declaration, uint32_t function);
+/* Position counts written parameters only. A receiver has no default.
+ * An omitted callback either binds its selected target at a normal call
+ * or keeps the fixed bound already recorded in the formal type. */
+XR_FUNC bool xir_source_interface_argument(const struct SourceContext *, uint32_t function,
+    uint32_t position, const XrXirDefaultBinding *, bool *binds_callback);
 
 /* Source calls this before retiring the graph and the program tree from the same check. */
 XR_FUNC XrXirStatus xir_module_interface_project(const struct XrModuleGraph *, const struct XrHirTreeView *,

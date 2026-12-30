@@ -471,6 +471,24 @@ static void c_admit_step_successor(LirC *c, const XrLirInstructionView *v, const
         c->step_successor = true;
 }
 
+/* Only a reference's captures or an invoke's landing need checking after
+ * the caller's own entry is known. A producer can yield without waiting. */
+static bool c_step_use_needs_check(const LirC *c, const XrLirInstructionView *v) {
+    if (v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_INVOKE) return false;
+    const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
+    return target->may_suspend || target->generator;
+}
+
+static void c_admit_call_role(LirC *c, const XrLirInstructionView *v) {
+    const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
+    if (c->direct_step_calls) c_admit_step_successor(c, v, target);
+    bool root_call = c->function.id == c->request->entry.id && (v->op == XR_LIR_CALL ||
+        (v->op == XR_LIR_INVOKE && target->initializer_module));
+    c->seen[v->callee - 1] |= root_call ? LIR_C_CALLED_FROM_ROOT : LIR_C_NONROOT_USE;
+    if (v->op != XR_LIR_CALL) c->seen[v->callee - 1] |= LIR_C_LANDING_REQUIRED;
+    if (c_step_use_needs_check(c, v)) c->seen[c->function.id - 1] |= LIR_C_CHECK_STEP_USES;
+}
+
 /* Entry selection revisits callers after admission has moved on. Locate
  * the offending use in that caller, independently of the previous scan. */
 static void c_task_call_refusal(LirC *c, uint32_t id, uint32_t block, uint32_t instruction, const char *message) {
@@ -528,10 +546,10 @@ static void c_task_calls(LirC *c) {
                     c->seen[id - 1] |= c_task_forward_candidate(f) ? LIR_C_TASK_FORWARD : LIR_C_TASK_BODY;
                 continue;
             }
-            /* Ordinary calls and indirect calls only affect entry selection.
-             * Other named targets still need their captures and payloads
-             * checked when a callee becomes a step in a later round. */
+            /* Selected entries never change their ABI. Retain a check only
+             * for a target that could become a step in a later round. */
             if (!needs_entry && !(c->seen[id - 1] & LIR_C_CHECK_STEP_USES)) continue;
+            c->seen[id - 1] &= ~(uint32_t)LIR_C_CHECK_STEP_USES;
             bool root_initializer = f->initializer_module && c_synchronous_root_caller(c,id);
             for (uint32_t b = 0; b < f->block_count; ++b) {
                 const XrLirBlockData *block = &f->blocks[b];
@@ -539,7 +557,10 @@ static void c_task_calls(LirC *c) {
                     const XrLirInstructionView *v = &block->instructions[i].view;
                     if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
                         if (!c_callable_can_step(c, f->values[v->operands[0] - 1].type)) continue;
-                    } else if (!v->callee || !c_task_step(c, v->callee)) continue;
+                    } else if (!v->callee || !c_task_step(c, v->callee)) {
+                        if (v->callee && c_step_use_needs_check(c, v)) c->seen[id - 1] |= LIR_C_CHECK_STEP_USES;
+                        continue;
+                    }
                     if (v->op == XR_LIR_FUNCTION_REF) {
                         const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
                         if (c_step_ref_placed(c, target) && !c_step_implicit_result_arg(c, v->callee)) {

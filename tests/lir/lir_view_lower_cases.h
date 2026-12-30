@@ -12,8 +12,8 @@
 #include "lir/xlir_slice_facts.h"
 #include "lir/xlir_string.h"
 
-/* After Checked retires, every term kept by Lower must describe a possible
- * write or a result origin. A consuming twin may share its source's span. */
+/* After Checked retires, every term must describe a possible write.
+ * A consuming twin may share its source's span. */
 static void view_received_terms(const XrLirModule *module, const char *name) {
     XrLirSliceFacts *owner = NULL;
     XrLirSliceFactsView view = {0};
@@ -22,19 +22,23 @@ static void view_received_terms(const XrLirModule *module, const char *name) {
     size_t writes = 0, origins = 0, retained = 0;
     for (uint32_t f = 1; f <= view.function_count; ++f) {
         writes += view.functions[f].write.count;
-        origins += view.functions[f].result_origin.count;
+        const XrLirSliceFunctionFact *row = &view.functions[f];
+        if (row->function && row->result_parameter != UINT32_MAX) {
+            ++origins;
+            CHECK(row->available && row->result_parameter < row->parameter_count);
+            if (!strcmp(name, "view_return")) CHECK(row->result_parameter == 0);
+        }
     }
     for (size_t i = 0; i < view.term_count; ++i) {
         for (uint32_t f = 1; f <= view.function_count; ++f) {
             const XrLirSliceFunctionFact *row = &view.functions[f];
-            if ((i >= row->write.first && i - row->write.first < row->write.count) ||
-                (i >= row->result_origin.first && i - row->result_origin.first < row->result_origin.count)) {
+            if (i >= row->write.first && i - row->write.first < row->write.count) {
                 ++retained;
                 break;
             }
         }
     }
-    if (!strcmp(name, "view_return")) CHECK(origins >= 2);
+    if (!strcmp(name, "view_return")) CHECK(origins >= 2 && !view.term_count);
     if (!strcmp(name, "view_module_alias")) CHECK(writes);
     if (view.term_count != retained)
         fprintf(stderr, "%s: %zu of %zu loan terms used by the receiver\n", name, retained, view.term_count);

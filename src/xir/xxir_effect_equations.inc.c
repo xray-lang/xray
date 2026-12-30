@@ -71,7 +71,7 @@ static bool effect_check_merge(EffectCheckedRoots *roots, uint32_t target, uint3
         roots->node[target].deferred = true;
         changed = true;
     }
-    for (uint32_t w = 0; w < function->words; ++w) {
+    for (uint32_t w = 0; w < effect_root_words(function->parameters); ++w) {
         uint64_t combined = to[w] | from[w];
         changed |= combined != to[w];
         to[w] = combined;
@@ -86,7 +86,7 @@ static bool effect_check_scoped_callback(EffectCheckedRoots *roots, const Effect
     if (!call->protected_callback || term != 1) return false;
     const EffectCheckFunction *callback = &roots->function[call->protected_callback - 1];
     const EffectCheckNode *node = &roots->node[callback->root];
-    if (callback->parameters != 1 || callback->words != 1) return false;
+    if (callback->parameters != 1 || !effect_equation_storage_valid(callback)) return false;
     uint64_t cell = UINT64_C(1) << (EFFECT_ROOT_FACTS + callback->parameters);
     return !node->deferred && !node->access_denied && !(effect_check_bits(roots, callback->root)[0] & ~cell);
 }
@@ -106,7 +106,7 @@ static bool effect_check_apply(EffectCheckedRoots *roots, uint32_t output, const
     }
     to[0] |= constant;
     effect_check_inherit(roots, output, call->target, (uint32_t)constant, call->instruction);
-    for (uint32_t w = 0; w < callee->words; ++w) {
+    for (uint32_t w = 0; w < effect_root_words(callee->parameters); ++w) {
         uint64_t terms = from[w];
         if (!w) terms &= ~(uint64_t)EFFECT_ROOT_MASK;
         while (terms) {
@@ -187,33 +187,38 @@ static bool effect_check_control_merge(EffectCheckedRoots *roots, uint32_t targe
     return changed;
 }
 
-/* Bits 0 and 1 are unconditional. The next two runs name the formals and
- * their contents. The wider authority equation shares the storage stride,
- * so stop at the last suspension word and discard padding. */
-static uint32_t effect_suspend_words(uint32_t parameters) {
-    return parameters / 32 + 1;
+/* The caller reads the producer's formula in place. Only formal ordinals
+ * cross the call. Node identities and diagnostic paths stay with their owner. */
+typedef struct EffectSuspendContract {
+    const uint64_t *bits;
+    uint32_t parameters;
+} EffectSuspendContract;
+
+static EffectSuspendContract effect_suspend_contract(const EffectCheckedRoots *roots, uint32_t node) {
+    return (EffectSuspendContract){effect_check_suspend_bits(roots, node),
+        roots->function[roots->node[node].function].parameters};
 }
 
 static bool effect_check_suspend_merge(EffectCheckedRoots *roots, uint32_t target,
-    EffectSuspendEdge edge, bool formula, bool dispatch_legality) {
+    EffectSuspendEdge edge, EffectSuspendContract contract, bool formula, bool dispatch_legality) {
     uint32_t source = edge.source;
     bool unwinding = effect_check_after_suspension(roots, target,
         edge.call != UINT32_MAX ? roots->call[edge.call].instruction : edge.instruction);
     /* An indirect call must be legal even in an unwind-only cleanup. */
     bool changed = (dispatch_legality || !unwinding) && effect_check_package_dispatch_merge(roots, target, source);
     if (unwinding) return effect_check_control_merge(roots, target, source) || changed;
-    const EffectCheckFunction *function = &roots->function[roots->node[target].function];
+    XR_DCHECK(!formula || roots->node[source].function == roots->node[target].function,
+        "Only local values can copy a suspension formula without substitution");
     uint64_t *to = effect_check_suspend_bits(roots, target);
-    const uint64_t *from = effect_check_suspend_bits(roots, source);
-    uint32_t words = formula ? effect_suspend_words(function->parameters) : 1;
+    uint32_t words = formula ? effect_suspend_words(contract.parameters) : 1;
     for (uint32_t w = 0; w < words; ++w) {
-        uint64_t value = from[w];
+        uint64_t value = contract.bits[w];
         if (!formula) value &= 3u;
         changed |= (to[w] | value) != to[w];
         to[w] |= value;
     }
     for (uint32_t bit = 0; bit < 2; ++bit)
-        if (from[0] & (UINT64_C(1) << bit))
+        if (contract.bits[0] & (UINT64_C(1) << bit))
             changed |= effect_check_suspend_reason(roots, target, edge, bit);
     changed |= effect_check_control_merge(roots, target, source);
     return changed;
@@ -229,35 +234,40 @@ static bool effect_check_suspend_apply(EffectCheckedRoots *roots, uint32_t outpu
     return effect_check_suspend_substitute(roots, output, index, call.target);
 }
 
-static uint64_t effect_suspend_word(const uint64_t *bits, uint32_t parameters, uint32_t word) {
-    uint64_t terms = bits[word];
+static uint64_t effect_suspend_word(EffectSuspendContract contract, uint32_t word) {
+    uint64_t terms = contract.bits[word];
     if (!word) terms &= ~UINT64_C(3);
-    if (word + 1 == effect_suspend_words(parameters)) {
-        uint32_t used = 2 + 2 * (parameters % 32);
+    if (word + 1 == effect_suspend_words(contract.parameters)) {
+        uint32_t used = 2 + 2 * (contract.parameters % 32);
         terms &= UINT64_MAX >> (64 - used);
     }
     return terms;
 }
 
 typedef struct EffectSuspendInput {
-    uint32_t term, parameter, source;
+    uint32_t term, parameter;
+    bool contents;
 } EffectSuspendInput;
 
-/* The solver and its readers must substitute the same value, including
- * captured cell contents. A missing actual retains the formal's bound. */
-static EffectSuspendInput effect_suspend_take(const EffectCheckedRoots *roots,
-    const EffectCheckFunction *function, const EffectCheckCall *call, uint32_t word, uint64_t *terms) {
+static EffectSuspendInput effect_suspend_take(EffectSuspendContract contract, uint32_t word, uint64_t *terms) {
     XR_DCHECK(*terms != 0, "A suspension input has a pending term");
     uint32_t term = word * 64 + (uint32_t)__builtin_ctzll(*terms) - 2;
     *terms &= *terms - 1;
-    bool contents = term >= function->parameters;
-    uint32_t parameter = contents ? term - function->parameters : term;
-    uint32_t source = (contents ? function->contents : function->first) + parameter;
-    if (call && parameter < call->count) {
-        source = roots->argument[call->first + parameter];
-        if (contents) source = effect_check_actual_contents(roots, source);
-    }
-    return (EffectSuspendInput){term, parameter, source};
+    bool contents = term >= contract.parameters;
+    return (EffectSuspendInput){term, contents ? term - contract.parameters : term, contents};
+}
+
+static uint32_t effect_suspend_formal(const EffectCheckFunction *function, EffectSuspendInput input) {
+    return (input.contents ? function->contents : function->first) + input.parameter;
+}
+
+/* Applied calls use only caller values. A partial function reference can
+ * instead query the bound of a formal that was not captured. */
+static uint32_t effect_suspend_actual(const EffectCheckedRoots *roots, const EffectCheckCall *call,
+    EffectSuspendInput input) {
+    XR_DCHECK(input.parameter < call->count, "A supplied argument names a caller value");
+    uint32_t value = roots->argument[call->first + input.parameter];
+    return input.contents ? effect_check_actual_contents(roots, value) : value;
 }
 
 /* Joins the functions that VALUE of the callee stands for, in terms of the
@@ -265,19 +275,21 @@ static EffectSuspendInput effect_suspend_take(const EffectCheckedRoots *roots,
 static bool effect_check_suspend_substitute(EffectCheckedRoots *roots, uint32_t output, uint32_t index,
     uint32_t value) {
     EffectCheckCall call = roots->call[index];
-    const EffectCheckFunction *callee = &roots->function[roots->node[value].function];
+    EffectSuspendContract contract = effect_suspend_contract(roots, value);
     bool changed = effect_check_suspend_merge(roots, output,
-        (EffectSuspendEdge){value, index, UINT32_MAX, UINT32_MAX}, false, false);
-    const uint64_t *from = effect_check_suspend_bits(roots, value);
-    for (uint32_t w = 0; w < effect_suspend_words(callee->parameters); ++w) {
-        uint64_t terms = effect_suspend_word(from, callee->parameters, w);
+        (EffectSuspendEdge){value, index, UINT32_MAX, UINT32_MAX}, contract, false, false);
+    for (uint32_t w = 0; w < effect_suspend_words(contract.parameters); ++w) {
+        uint64_t terms = effect_suspend_word(contract, w);
         while (terms) {
-            EffectSuspendInput input = effect_suspend_take(roots, callee, &call, w, &terms);
+            EffectSuspendInput input = effect_suspend_take(contract, w, &terms);
             if (input.parameter < call.count) {
+                uint32_t source = effect_suspend_actual(roots, &call, input);
                 changed |= effect_check_suspend_merge(roots, output,
-                    (EffectSuspendEdge){input.source, index, input.parameter, UINT32_MAX}, true, false);
+                    (EffectSuspendEdge){source, index, input.parameter, UINT32_MAX},
+                    effect_suspend_contract(roots, source), true, false);
             } else if (call.protocol == 1) {
-                uint8_t bound = roots->node[input.source].suspend_bound;
+                const EffectCheckFunction *callee = &roots->function[roots->node[value].function];
+                uint8_t bound = roots->node[effect_suspend_formal(callee, input)].suspend_bound;
                 for (uint32_t bit = 0; bit < 2; ++bit) {
                     if (!(bound & (1u << bit)) || roots->node[output].suspend_distance[bit] == 0) continue;
                     effect_check_suspend_seed(roots, output, (uint8_t)(1u << bit), call.instruction);
@@ -300,7 +312,8 @@ static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
         const EffectCheckAlias *alias = &roots->alias[a];
         if (alias->suspension)
             changed |= effect_check_suspend_merge(roots, node,
-                (EffectSuspendEdge){alias->source, UINT32_MAX, UINT32_MAX, alias->instruction}, true, alias->dispatch_legality);
+                (EffectSuspendEdge){alias->source, UINT32_MAX, UINT32_MAX, alias->instruction},
+                effect_suspend_contract(roots, alias->source), true, alias->dispatch_legality);
         else if (alias->dispatch_legality || (node != root && alias->callable_origin))
             changed |= effect_check_package_dispatch_merge(roots, node, alias->source);
         if (alias->root) {

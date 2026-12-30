@@ -219,7 +219,9 @@ static bool lifetime_seed(XirLifetimeConstraints *run) {
     for (uint32_t c = 0; c < solver->check_count && run->failure == UINT32_MAX && escape_poll(graph); ++c) {
         XirRestrictionCheck *check = &solver->checks[c];
         XirEscapeUse use = graph->uses[check->use];
-        XirRestrictionNode r = solver->nodes[check->carrier];
+        uint32_t carrier = restriction_carrier(solver, use, check->observation);
+        if (graph->status != XR_XIR_OK) return false;
+        XirRestrictionNode r = solver->nodes[carrier];
         if (restriction_empty(&r)) continue;
         XirRestrictionNode x = {.constant=true};
         if (use.storage != UINT32_MAX) {
@@ -246,9 +248,11 @@ static bool lifetime_check_carriers(XirRestrictionSolver *solver, bool *needed) 
     *needed = false;
     for (uint32_t c = 0; c < solver->check_count && escape_poll(graph); ++c) {
         XirRestrictionCheck *check = &solver->checks[c];
-        check->carrier = restriction_use_carrier(solver, graph->uses[check->use]);
+        XirEscapeUse use = graph->uses[check->use];
+        check->observation = restriction_use_observation(solver->builder, use);
+        uint32_t carrier = restriction_carrier(solver, use, check->observation);
         if (graph->status != XR_XIR_OK) return false;
-        *needed |= !restriction_empty(&solver->nodes[check->carrier]);
+        *needed |= !restriction_empty(&solver->nodes[carrier]);
     }
     return graph->status == XR_XIR_OK;
 }

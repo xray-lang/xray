@@ -7,7 +7,7 @@
  * xlir_slice_facts.h - Owned numeric contracts for readonly Array loans
  *
  * KEY CONCEPT:
- *   The receiving module owns the existing checked WRITE and ORIGIN summary.
+ *   The receiving module owns checked writes, callback loans and Slice lenders.
  *   Physical keepers implement those loans without becoming their authority.
  */
 #ifndef XLIR_SLICE_FACTS_H
@@ -54,7 +54,7 @@ typedef struct XrLirSliceFunctionFact {
      * verifier also checks every actual returned source against that origin. */
     uint32_t result_parameter;
     bool available;
-    XrLirSliceEffectSpan write, result_origin, callback_loans;
+    XrLirSliceEffectSpan write, callback_loans;
 } XrLirSliceFunctionFact;
 
 typedef struct XrLirSliceFactsView {

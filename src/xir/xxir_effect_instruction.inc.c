@@ -32,20 +32,27 @@ static uint8_t effect_call_facts(const EffectCheckedRoots *roots, const EffectCh
         call->protocol == EFFECT_CALL_MAIN_SPAWN) return 0;
     uint8_t facts = roots->node[call->target].task_creation ? XIR_INSTRUCTION_SPAWNS : 0;
     if (call->fixed_effects) return facts;
-    const uint64_t *terms = effect_check_suspend_bits(roots, call->target);
-    if (terms[0] & 3u) {
+    EffectSuspendContract contract = effect_suspend_contract(roots, call->target);
+    if (contract.bits[0] & 3u) {
         facts |= XIR_INSTRUCTION_SUSPENDS;
         *cause = (EffectCallCause){call->target, UINT32_MAX};
     }
-    for (uint32_t w = 0; w < effect_suspend_words(callee->parameters); ++w) {
-        uint64_t pending = effect_suspend_word(terms, callee->parameters, w);
+    for (uint32_t w = 0; w < effect_suspend_words(contract.parameters); ++w) {
+        uint64_t pending = effect_suspend_word(contract, w);
         while (pending) {
-            EffectSuspendInput input = effect_suspend_take(roots, callee, call, w, &pending);
-            uint8_t value = 0;
-            if (input.parameter < call->count) value = effect_value_facts(roots, input.source);
-            else if (call->protocol == 1 && roots->node[input.source].suspend_bound) value = XIR_INSTRUCTION_SUSPENDS;
+            EffectSuspendInput input = effect_suspend_take(contract, w, &pending);
+            uint32_t source;
+            uint8_t value;
+            if (input.parameter < call->count) {
+                source = effect_suspend_actual(roots, call, input);
+                value = effect_value_facts(roots, source);
+            } else {
+                if (call->protocol != 1) continue;
+                source = effect_suspend_formal(callee, input);
+                value = roots->node[source].suspend_bound ? XIR_INSTRUCTION_SUSPENDS : 0;
+            }
             if (value & ~facts & XIR_INSTRUCTION_SUSPENDS)
-                *cause = (EffectCallCause){input.source, input.parameter};
+                *cause = (EffectCallCause){source, input.parameter};
             facts |= value;
         }
     }

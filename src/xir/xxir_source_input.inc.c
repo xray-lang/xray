@@ -34,6 +34,26 @@ XR_FUNC const XrHirNode *xir_source_interface_field(const SourceContext *ctx, ui
     return &body->node->row;
 }
 
+XR_FUNC bool xir_source_interface_argument(const SourceContext *ctx, uint32_t function,
+    uint32_t position, const XrXirDefaultBinding *binding, bool *binds_callback) {
+    if (function >= ctx->function_count) return false;
+    const SourceFunction *owner = &ctx->bodies[function];
+    if (owner->checked_library || !owner->node || owner->node->row.count < 2 ||
+        position >= owner->node->row.count - 2) return false;
+    const SourceNode *parameter = source_child(ctx, owner->node, position + 2);
+    if (!parameter) return false;
+    const SourceNode *expression = source_child(ctx, parameter, 0);
+    if (binding) {
+        if (!expression || binding->function >= ctx->function_count ||
+            binding->ordinal >= ctx->functions[function].parameter_count) return false;
+        const SourceFunction *helper = &ctx->bodies[binding->function];
+        if (helper->checked_library || !helper->infer_initializer || helper->node != owner->node ||
+            helper->default_expression != expression) return false;
+    } else if (expression) return false;
+    *binds_callback = binding && source_default_callback(ctx, function, binding->ordinal);
+    return true;
+}
+
 typedef struct SourceInputCapture {
     struct AstNode *ast;
     uint32_t module;

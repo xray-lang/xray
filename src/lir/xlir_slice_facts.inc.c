@@ -31,7 +31,6 @@ static bool lir_slice_effects_valid(const XrLirModule *m, XrLirSliceFactsView vi
         const XrLirFunctionData *f = &m->functions[n];
         if (row->function != n + 1 || row->parameter_count != f->parameter_count ||
             !lir_slice_span_valid(row->write, view.term_count) ||
-            !lir_slice_span_valid(row->result_origin, view.term_count) ||
             !lir_slice_span_valid(row->callback_loans, view.callback_loan_count)) return false;
         if (row->callback_loans.count && !row->available) return false;
         for (size_t p=0;p<row->callback_loans.count;++p) {
@@ -50,21 +49,13 @@ static bool lir_slice_effects_valid(const XrLirModule *m, XrLirSliceFactsView vi
                     f->callable_parameters[c].contract.escaping) return false;
         }
         if (row->result_parameter != UINT32_MAX && (row->result_parameter >= f->parameter_count ||
-            !xr_lir_internal_slice_type(m, f->result) || f->parameter_types[row->result_parameter] != f->result)) return false;
-        if (row->result_parameter != UINT32_MAX) {
-            if (!row->result_origin.count) return false;
-            for (size_t t = 0; t < row->result_origin.count; ++t) {
-                XrLirSliceEffect origin = view.terms[row->result_origin.first + t];
-                if (origin.kind != XR_LIR_SLICE_EFFECT_PARAMETER || origin.identity != row->result_parameter) return false;
-            }
+            row->result_parameter < f->closure.capture_count || !xr_lir_internal_slice_type(m, f->result) ||
+            f->parameter_types[row->result_parameter] != f->result)) return false;
+        for (size_t t = 0; t < row->write.count; ++t) {
+            XrLirSliceEffect term = view.terms[row->write.first + t];
+            if ((term.kind == XR_LIR_SLICE_EFFECT_PARAMETER || term.kind == XR_LIR_SLICE_EFFECT_CAPTURE ||
+                term.kind == XR_LIR_SLICE_EFFECT_CALLBACK) && term.identity >= f->parameter_count) return false;
         }
-        const XrLirSliceEffectSpan spans[] = {row->write,row->result_origin};
-        for (size_t s = 0; s < sizeof(spans)/sizeof(*spans); ++s)
-            for (size_t t = 0; t < spans[s].count; ++t) {
-                XrLirSliceEffect term = view.terms[spans[s].first + t];
-                if ((term.kind == XR_LIR_SLICE_EFFECT_PARAMETER || term.kind == XR_LIR_SLICE_EFFECT_CAPTURE ||
-                    term.kind == XR_LIR_SLICE_EFFECT_CALLBACK) && term.identity >= f->parameter_count) return false;
-            }
     }
     return true;
 }

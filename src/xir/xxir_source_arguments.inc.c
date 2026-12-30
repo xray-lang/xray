@@ -75,7 +75,7 @@ static bool source_argument_arity(SourceContext *ctx, SourceNode *node, uint32_t
 }
 /* As for an explicit argument, a nonescaping read can be bound at this
  * call. The shared effect checker still determines its final role. */
-static bool source_default_callback(SourceContext *ctx, uint32_t owner, uint32_t parameter) {
+static bool source_default_callback(const SourceContext *ctx, uint32_t owner, uint32_t parameter) {
     const XrXirFunction *function = &ctx->functions[owner];
     XrXirType type = function->parameters[parameter];
     const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types,type);

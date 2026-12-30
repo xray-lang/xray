@@ -177,8 +177,9 @@ static XrXirStatus effect_relocation_allocate(const XrXirCompileContext *memory,
             return XR_XIR_BAD_STRUCTURE;
         uint64_t tail_count = old.last - first_tail + 1;
         uint64_t expressions = values * 2 + tail_count;
+        uint32_t stride = old.stride;
         if (values > UINT32_MAX || expressions > UINT32_MAX - nodes ||
-            expressions > SIZE_MAX / sizeof(uint64_t) / 2 / old.words) return XR_XIR_OVERFLOW;
+            expressions > SIZE_MAX / sizeof(uint64_t) / stride) return XR_XIR_OVERFLOW;
         EffectCheckFunction next = old;
         next.first = (uint32_t)nodes;
         next.values = (uint32_t)values;
@@ -190,7 +191,7 @@ static XrXirStatus effect_relocation_allocate(const XrXirCompileContext *memory,
         next.last = next.first + (uint32_t)expressions - 1;
         next.bits = NULL;
         relocation->functions[f] = next;
-        relocation->functions[f].bits = xir_compile_calloc(memory, (size_t)expressions * 2 * old.words,
+        relocation->functions[f].bits = xir_compile_calloc(memory, (size_t)expressions * stride,
             sizeof(uint64_t), &relocation->status);
         if (relocation->status != XR_XIR_OK) return relocation->status;
         for (uint32_t n = 0; n < old.values; ++n) {
@@ -242,7 +243,7 @@ static XrXirStatus effect_relocation_nodes(EffectRelocation *relocation) {
             }
             relocation->nodes[target] = node;
             memcpy(effect_equation_row(&next, target), effect_equation_row(&old, n),
-                (size_t)old.words * 2 * sizeof(uint64_t));
+                (size_t)old.stride * sizeof(uint64_t));
         }
     }
     return relocation->status;

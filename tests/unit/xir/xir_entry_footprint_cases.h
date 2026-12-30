@@ -24,8 +24,8 @@ static void entry_suspend_parameter_ownership(void) {
     EffectMark baseline = effect_mark();
     uint64_t source[] = {0, 4, 0, 4}, target[] = {0, 4, 0, 4};
     EffectCheckFunction functions[] = {
-        {.first=0,.parameters=1,.words=1,.root=1,.declaration=0,.bits=source},
-        {.first=2,.parameters=1,.words=1,.root=3,.declaration=1,.bits=target}};
+        {.first=0,.parameters=1,.stride=2,.root=1,.declaration=0,.bits=source},
+        {.first=2,.parameters=1,.stride=2,.root=3,.declaration=1,.bits=target}};
     EffectCheckNode nodes[4] = {0};
     for (uint32_t n = 0; n < 4; ++n) {
         nodes[n].function = n / 2;
@@ -151,9 +151,11 @@ static XrXirStatus entry_cleanup_case(const XrXirArtifact *artifact, bool qualif
          * neither waits nor throws whatever the callback's type allows. */
         XrXirEffect task = XR_XIR_EFFECT_UNKNOWN;
         uint32_t cleanup = root_find(module, qualified ? "cleanupMutable" : "cleanupReceiver");
-        XrXirEffectFacts facts = xir_effects_declaration_read(&effect_context, effects, cleanup, &task);
-        CHECK(facts.status == XR_XIR_OK && facts.control.suspend == XR_XIR_EFFECT_NONE &&
-            module->functions[cleanup].error_type == XR_XIR_NEVER && task == XR_XIR_EFFECT_NONE);
+        XrXirFunctionEffects control;
+        CHECK(xir_effects_declaration_read(&effect_context, effects, cleanup,
+            (XirEffectOutputs){.task_creation=&task, .control=&control}) == XR_XIR_OK);
+        CHECK(control.suspend == XR_XIR_EFFECT_NONE && module->functions[cleanup].error_type == XR_XIR_NEVER &&
+            task == XR_XIR_EFFECT_NONE);
     }
     XirStorageRelocation map = {0};
     if (status == XR_XIR_OK && qualified) {

@@ -33,8 +33,10 @@ typedef struct XirModuleEffectTerm {
     uint32_t identity;
 } XirModuleEffectTerm;
 typedef struct XirModuleEffectFunction {
-    uint32_t module, parameter_count, capture_count, value_count;
-    XirModuleEffectSpan write, result_origin, callback_loans;
+    uint32_t module, parameter_count, capture_count;
+    /* Physical READ formal, or UINT32_MAX without a proved Slice lender. */
+    uint32_t result_parameter;
+    XirModuleEffectSpan write, callback_loans;
 } XirModuleEffectFunction;
 typedef struct XirModuleEffectExportView {
     const XirModuleEffectFunction *functions;
@@ -52,8 +54,8 @@ typedef struct XirModuleEffectExport XirModuleEffectExport;
 /* Copy only completed equations from this exact immutable input. Terms stay
  * symbolic, including unknowns; absence is never a substitute for an unknown
  * write. This projection grants no call, origin, loan or mutation permission.
- * Access sets and individual value origins stay with their producer. The
- * detached terms cover each function's writes and result origins.
+ * Access sets and all origin chains stay with the producer. The detached
+ * terms cover writes only. A Slice return carries its checked formal ordinal.
  * Lower reads dependencies and slot owners from the verified declarations.
  * Function rows use the actual Artifact directory, including specialized
  * instances relocated from their retained Source derivation. Parameter and
@@ -101,4 +103,8 @@ XR_FUNC XrXirStatus xir_effects_interface_contract(const XrXirArtifact *, uint32
     uint32_t slice_lender, XirInterfaceLoans *loans, XirInterfaceSuspension *output);
 XR_FUNC XrXirStatus xir_effects_interface_callback(const XrXirArtifact *, uint32_t function,
     uint32_t parameter, bool *output);
+/* Invocation of the value selected by a nonescaping default, separate from
+ * the helper's own evaluation. The default binding must be checked first. */
+XR_FUNC XrXirStatus xir_effects_interface_default_callback(const XrXirArtifact *, uint32_t helper,
+    bool *may_suspend);
 #endif

@@ -633,6 +633,7 @@ static void control_summary_detached(void) {
 }
 #include "xir_module_borrow_cases.h"
 #include "xir_effect_module_order_cases.h"
+#include "xir_effect_call_schedule_cases.h"
 #include "xir_effect_component_cases.h"
 #include "xir_module_effect_export_cases.h"
 static void module_interface_lifetime(void) {
@@ -2010,11 +2011,11 @@ static void execution_callable_result_upper(void) {
 static void root_unbound_contents_causes(void) {
     uint64_t callee_bits[7 * 2] = {0}, caller_bits[5 * 2] = {0}, other_bits[7 * 2] = {0};
     EffectCheckFunction functions[] = {
-        {.first=0, .values=2, .contents=2, .parameters=1, .words=1,
+        {.first=0, .values=2, .contents=2, .parameters=1, .stride=2,
             .result_contents=4, .root=5, .result=6, .last=6, .declaration=0, .bits=callee_bits},
-        {.first=7, .values=1, .contents=8, .words=1,
+        {.first=7, .values=1, .contents=8, .stride=2,
             .result_contents=9, .root=10, .result=11, .last=11, .declaration=1, .bits=caller_bits},
-        {.first=12, .values=2, .contents=14, .parameters=1, .words=1,
+        {.first=12, .values=2, .contents=14, .parameters=1, .stride=2,
             .result_contents=16, .root=17, .result=18, .last=18, .declaration=2, .bits=other_bits}
     };
     EffectCheckNode nodes[19] = {0};

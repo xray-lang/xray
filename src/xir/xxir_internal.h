@@ -269,8 +269,17 @@ XR_FUNC XrXirStatus xir_effects_defer_lifetime(const XrXirCompileContext *, XrXi
     const XrXirDiagnostic *);
 XR_FUNC bool xir_effects_declaration_open_dispatch(const XrXirEffects *effects, uint32_t function,
     uint32_t *origin, uint32_t *instruction);
-XR_FUNC XrXirEffectFacts xir_effects_declaration_read(const XrXirCompileContext *,
-    const XrXirEffects *, uint32_t, XrXirEffect *);
+XR_FUNC XrXirStatus xir_effects_control(const XrXirEffects *, uint32_t, XrXirFunctionEffects *, XrXirRootEffects *);
+/* Select just the declaration facts needed by this obligation. A failed
+ * query leaves every destination intact. */
+typedef struct XirEffectOutputs {
+    XrXirFunctionEffects *control;
+    XrXirRootEffects *root;
+    XrXirEffectWitness *suspend_witness;
+    XrXirEffect *task_creation;
+} XirEffectOutputs;
+XR_FUNC XrXirStatus xir_effects_declaration_read(const XrXirCompileContext *,
+    const XrXirEffects *, uint32_t, XirEffectOutputs);
 /* Sets one row of XirInstructionEffect bits for each instruction. */
 XR_FUNC XrXirStatus xir_effects_instructions_read(const XrXirCompileContext *context, XirEffectInput input,
     const XrXirEffects *effects, uint32_t function, uint8_t *facts);

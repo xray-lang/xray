@@ -15,27 +15,13 @@ static XrXirLifetime closure_lifetime_join(XrXirLifetime a, XrXirLifetime b) {
     return a == XR_XIR_LIFETIME_UNRESOLVED || b == XR_XIR_LIFETIME_UNRESOLVED ? XR_XIR_LIFETIME_UNRESOLVED : XR_XIR_LIFETIME_ACTIVATION;
 }
 
-static uint32_t closure_use_observation(XirRestrictionSolver *solver, XirEscapeUse use) {
-    const XrXirEscapeBuilder *builder = solver->builder;
-    XirEscapeObservation key = {use.function, use.instruction, use.value, use.point};
-    uint32_t first = 0, end = builder->observation_count;
-    while (first < end) {
-        uint32_t middle = first + (end - first) / 2;
-        int order = restriction_observation_compare(&builder->observations[middle], &key);
-        if (order < 0) first = middle + 1;
-        else end = middle;
-    }
-    return first < builder->observation_count &&
-        !restriction_observation_compare(&builder->observations[first], &key) ? first : UINT32_MAX;
-}
-
 static bool closure_publication_lifetimes(XirRestrictionSolver *solver, XrXirLifetime *points) {
     XirEscape *owner = &solver->builder->graph;
     for (uint32_t n = 0; n < solver->check_count && escape_poll(owner); ++n) {
         XirRestrictionCheck check = solver->checks[n];
         XirEscapeUse use = owner->uses[check.use];
         if (use.kind != XIR_ESCAPE_FUNCTION_VALUE) continue;
-        uint32_t observation = closure_use_observation(solver, use);
+        uint32_t observation = check.observation;
         if (observation == UINT32_MAX) { owner->status = XR_XIR_BAD_STRUCTURE; return false; }
         XrXirLifetime lifetime = XR_XIR_LIFETIME_LONG;
         if (check.exposure != UINT32_MAX) {

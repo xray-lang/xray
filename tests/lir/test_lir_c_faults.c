@@ -295,6 +295,66 @@ static void generator_creation_boundary(void) {
     c_admit_call_role(&c, &create);
     CHECK(c.direct_step_calls && !c.step_successor);
     CHECK(!(roles[0] & LIR_C_TASK_BODY) && (roles[1] & LIR_C_TASK_BODY));
+    CHECK(!(roles[0] & LIR_C_CHECK_STEP_USES));
+}
+
+/* A worker owns its wait. A reference only promises the target's declared
+ * bound, even when a previous use of the same target started a worker. */
+static void task_use_boundary(void) {
+    XrLirFunctionData functions[] = {{.result=XR_LIR_UNIT}, {.result=XR_LIR_UNIT}};
+    XrLirModule module = {.functions=functions, .function_count=2};
+    XrLirCRequest request = {.module=&module, .entry={&module, 1}};
+    const XrLirOp ops[] = {XR_LIR_GO, XR_LIR_SCOPED_GO, XR_LIR_FUNCTION_REF, XR_LIR_INVOKE};
+    for (uint32_t waits = 0; waits < 2; ++waits) {
+        functions[1].may_suspend = waits != 0;
+        uint32_t roles[2] = {0};
+        LirC c = {.request=&request, .function=request.entry, .seen=roles};
+        for (uint32_t i = 0; i < sizeof(ops) / sizeof(*ops); ++i) {
+            bool starts = ops[i] == XR_LIR_GO || ops[i] == XR_LIR_SCOPED_GO;
+            XrLirInstructionView use = {.op=ops[i], .callee=2,
+                .bits=starts && waits ? XR_LIR_GO_MAY_SUSPEND : 0};
+            c_admit_call_role(&c, &use);
+            CHECK((!!(roles[0] & LIR_C_CHECK_STEP_USES)) == (waits && !starts));
+            CHECK(roles[1] & LIR_C_LANDING_REQUIRED);
+            roles[0] = 0;
+        }
+    }
+}
+
+/* The invoke precedes its target in admission order. The target becomes
+ * a step only after visiting the call of a third function. */
+static void late_invoke_boundary(void) {
+    XrLirInstructionData invoke = {.view={.op=XR_LIR_INVOKE, .callee=2, .type=XR_LIR_UNIT}};
+    XrLirInstructionData call = {.view={.op=XR_LIR_CALL, .callee=3, .type=XR_LIR_UNIT}};
+    XrLirBlockData blocks[] = {{.instructions=&invoke, .instruction_count=1},
+        {.instructions=&call, .instruction_count=1}};
+    XrLirFunctionData functions[] = {
+        {.result=XR_LIR_UNIT, .may_suspend=true, .blocks=blocks, .block_count=1},
+        {.result=XR_LIR_UNIT, .may_suspend=true, .may_error=true, .blocks=blocks+1, .block_count=1},
+        {.result=XR_LIR_UNIT, .may_suspend=true}};
+    XrLirModule module = {.functions=functions, .function_count=3};
+    XrLirCRequest request = {.module=&module, .entry={&module, 1}};
+    uint32_t closure[] = {1, 2, 3};
+    for (uint32_t valid = 0; valid < 2; ++valid) {
+        functions[1].error = valid ? XR_LIR_ERASED_ERROR : XR_LIR_I64_CELL;
+        uint32_t roles[] = {0, LIR_C_CALLED_BY_NAME, LIR_C_TASK_BODY | LIR_C_CALLED_BY_NAME};
+        XrLirCDiagnostic diagnostic = {0};
+        LirC c = {.request=&request, .diagnostic=&diagnostic, .function=request.entry, .seen=roles,
+            .closure=closure, .closure_count=3, .tasks=true};
+        c_admit_call_role(&c, &invoke.view);
+        CHECK(roles[0] & LIR_C_CHECK_STEP_USES);
+        c.function.id = 2;
+        c_admit_call_role(&c, &call.view);
+        c_task_calls(&c);
+        CHECK(roles[1] & LIR_C_TASK_BODY);
+        if (valid) {
+            CHECK(c.status == XR_LIR_C_OK && c.direct_step_results);
+            CHECK(!(roles[0] & LIR_C_CHECK_STEP_USES));
+        } else {
+            CHECK(c.status == XR_LIR_C_UNSUPPORTED && diagnostic.function == 1 &&
+                diagnostic.block == 1 && diagnostic.instruction == 1);
+        }
+    }
 }
 
 /* A worker or producer can also be called by name or through a closure.
@@ -723,6 +783,8 @@ int main(int argc, char **argv) {
     if (argc == 1) callable_step_receivers();
     if (argc == 1) declared_payload_step();
     if (argc == 1) generator_creation_boundary();
+    if (argc == 1) task_use_boundary();
+    if (argc == 1) late_invoke_boundary();
     if (argc == 1) called_wait_boundary();
     (void)sdk_fixture_malloc; (void)sdk_fixture_free;
     CHECK(argc == 1 || (argc == 2 && !strcmp(argv[1], "--ice")));

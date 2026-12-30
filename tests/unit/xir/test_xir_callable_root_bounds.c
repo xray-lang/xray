@@ -197,22 +197,58 @@ static void bound_facts(void) {
         XrXirEffectFacts actual_read=xr_xir_effects_read(effects,f);
         const XrXirRootEffects *actual=(actual_read.status==XR_XIR_OK?&actual_read.root:NULL);CHECK(actual);
         CHECK(actual->requires_root==expected[f][0] && actual->unresolved==expected[f][1]);
-        CHECK(((xr_xir_effects_read(effects,f).status==XR_XIR_OK && xr_xir_effects_read(effects,f).root_witness.cause!=0))==expected[f][0]);
-        CHECK(((xr_xir_effects_read(effects,f).status==XR_XIR_OK && xr_xir_effects_read(effects,f).unresolved_witness.cause!=0))==expected[f][1]);
+        XrXirRootCauseTrace *origins = NULL;
+        CHECK(xr_xir_compile_root_cause_trace_copy(&context, effects, f, &origins) == XR_XIR_OK && origins);
+        for (unsigned c = 0; c < 2; ++c) {
+            uint32_t count = UINT32_MAX;
+            const XrXirRootCauseStep *steps = xr_xir_root_cause_trace_steps(origins, (XrXirRootChain)c, &count);
+            CHECK((steps != NULL) == expected[f][c] && (count != 0) == expected[f][c]);
+            if (f == 9) CHECK(count == 1 && steps[0].cause == XR_XIR_ROOT_CAUSE_INDIRECT &&
+                steps[0].function == f && steps[0].instruction == 0 && !steps[0].distance);
+        }
+        xr_xir_compile_root_cause_trace_free(origins);
     }
     CHECK(xr_xir_effects_read(effects,12).control.suspend==XR_XIR_EFFECT_NONE);
-    XrXirEffectFacts known_read=xr_xir_effects_read(effects,9);
-    const XrXirRootEffectWitness *known=(known_read.status==XR_XIR_OK && known_read.root_witness.cause!=0?&known_read.root_witness:NULL);XrXirEffectFacts unknown_read=xr_xir_effects_read(effects,9);
-    const XrXirRootEffectWitness *unknown=(unknown_read.status==XR_XIR_OK && unknown_read.unresolved_witness.cause!=0?&unknown_read.unresolved_witness:NULL);
-    CHECK(known && unknown && known->cause==XR_XIR_ROOT_CAUSE_INDIRECT && unknown->cause==XR_XIR_ROOT_CAUSE_INDIRECT);
-    CHECK(known->instruction==0 && unknown->instruction==0 && known->distance==0 && unknown->distance==0);
-    XrXirRootCauseTrace *trace=NULL;CHECK(xr_xir_compile_root_cause_trace_copy(&context,effects,10,&trace)==XR_XIR_OK && trace);
+    size_t first = bound_attempts;
+    XrXirRootCauseTrace *trace = NULL;
+    uint64_t start_bytes = bound_stats(&context).allocated_bytes;
+    CHECK(xr_xir_compile_root_cause_trace_copy(&context, effects, 10, &trace) == XR_XIR_OK && trace);
+    printf("relay diagnostic: %u nodes, %llu bytes allocated\n", effects->checked_roots->nodes,
+        (unsigned long long)(bound_stats(&context).allocated_bytes - start_bytes));
+    size_t sites = bound_attempts - first;
+    CHECK(sites);
+    BoundMark mark = bound_mark();
     XrCompileResourceStats before=bound_stats(&context);
+    CHECK(xr_xir_compile_root_cause_trace_copy(&context, effects, 10, &trace) == XR_XIR_BAD_STRUCTURE);
     CHECK(xr_xir_compile_effects_analyze(checked,&effects)==XR_XIR_BAD_STRUCTURE);
     XrCompileResourceStats after=bound_stats(&context);CHECK(before.allocation_count==after.allocation_count && before.allocated_bytes==after.allocated_bytes);
+    for (size_t site = 0; site < sites; ++site) {
+        XrXirRootCauseTrace *failed = NULL;
+        bound_injected = false;
+        bound_fail_at = bound_attempts + site;
+        status = xr_xir_compile_root_cause_trace_copy(&context, effects, 10, &failed);
+        bound_fail_at = SIZE_MAX;
+        CHECK(status == XR_XIR_OUT_OF_MEMORY && bound_injected && !failed);
+        bound_balanced(mark);
+        CHECK(bound_stats(&context).held_bytes == before.held_bytes);
+    }
+    /* The first chain is valid. A cycle in the second one must still
+     * leave the receiver empty and release the traversal workspace. */
+    EffectCheckedRoots *roots = effects->checked_roots;
+    uint32_t inner = roots->function[9].root;
+    uint32_t saved = roots->node[inner].reason[XR_XIR_ROOT_CHAIN_UNRESOLVED];
+    roots->node[inner].reason[XR_XIR_ROOT_CHAIN_UNRESOLVED] = roots->function[10].root;
+    XrXirRootCauseTrace *cycle = NULL;
+    CHECK(xr_xir_compile_root_cause_trace_copy(&context, effects, 10, &cycle) == XR_XIR_BAD_STRUCTURE);
+    CHECK(!cycle && bound_stats(&context).held_bytes == before.held_bytes);
+    bound_balanced(mark);
+    roots->node[inner].reason[XR_XIR_ROOT_CHAIN_UNRESOLVED] = saved;
     xr_xir_compile_effects_free(effects);xr_xir_compile_artifact_free(checked);
     xr_compile_resources_release(context.resources);context=(XrXirCompileContext){0};
-    const XrXirRootEffects *detached=xr_xir_root_cause_trace_facts(trace);CHECK(detached && detached->requires_root && detached->unresolved);
+    uint32_t absent = UINT32_MAX;
+    CHECK(!xr_xir_root_cause_trace_steps(NULL, XR_XIR_ROOT_CHAIN_ROOT, &absent) && absent == UINT32_MAX);
+    CHECK(!xr_xir_root_cause_trace_steps(trace, (XrXirRootChain)3, &absent) && absent == UINT32_MAX);
+    CHECK(!xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_PINNED, &absent) && !absent);
     for(uint32_t chain=0;chain<2;++chain) {
         uint32_t count=0;const XrXirRootCauseStep *steps=xr_xir_root_cause_trace_steps(trace,chain!=0,&count);
         CHECK(steps && count==2 && steps[0].function==10 && steps[0].instruction==0 && steps[0].callee==9 && steps[0].distance==1);
@@ -288,6 +324,41 @@ static void bound_reference_pass(void) {
     xr_xir_compile_artifact_free(cases[0]);xr_xir_compile_artifact_free(cases[1]);
     bound_owner_free(&context);
 }
+/* The two causes in relay each have two steps. Unrelated equations need
+ * visit marks but must not reserve three diagnostic records apiece. */
+static void bound_short_trace(uint64_t fixture_peak) {
+    XrCompileResourceLimits caps = {XR_COMPILE_MEMORY_FINITE, fixture_peak + 1024, true};
+    XrXirCompileContext context = bound_owner(caps);
+    XrXirArtifact *checked = NULL;
+    XrXirDiagnostic diagnostic = {0};
+    CHECK(bound_fixture(&context, 0, 3, &checked, &diagnostic) == XR_XIR_OK);
+    const XrXirEffects *effects = checked->checked_effects;
+    CHECK(effects && effects->checked_roots);
+    uint64_t allowance = effects->checked_roots->nodes + UINT64_C(1024);
+    uint64_t remaining = caps.memory_limit - bound_stats(&context).held_bytes;
+    void *occupied = NULL;
+    if (remaining > allowance)
+        CHECK(xr_compile_resources_alloc(context.resources, (size_t)(remaining - allowance), &occupied) ==
+            XR_COMPILE_RESOURCE_OK);
+    BoundMark mark = bound_mark();
+    XrXirRootCauseTrace *trace = NULL;
+    XrXirStatus status = xr_xir_compile_root_cause_trace_copy(&context, effects, 10, &trace);
+    if (status != XR_XIR_OK)
+        fprintf(stderr, "relay diagnostic with %llu bytes remaining: %s\n",
+            (unsigned long long)(caps.memory_limit - bound_stats(&context).held_bytes),
+            status == XR_XIR_MEMORY_LIMIT ? "memory limit" : "trace failed");
+    CHECK(status == XR_XIR_OK && trace);
+    for (unsigned bit = 0; bit < 2; ++bit) {
+        uint32_t count = 0;
+        const XrXirRootCauseStep *steps = xr_xir_root_cause_trace_steps(trace, (XrXirRootChain)bit, &count);
+        CHECK(steps && count == 2 && steps[0].function == 10 && steps[1].function == 9);
+    }
+    xr_xir_compile_root_cause_trace_free(trace);
+    bound_balanced(mark);
+    xr_compile_resources_free(occupied);
+    xr_xir_compile_artifact_free(checked);
+    bound_owner_free(&context);
+}
 static void bound_resource_gates(void) {
     BoundMark mark=bound_mark();XrXirCompileContext context=bound_owner(bound_caps());
     size_t first=bound_attempts;XrXirArtifact *checked=NULL;XrXirDiagnostic diagnostic={0};
@@ -311,6 +382,7 @@ static void bound_resource_gates(void) {
         CHECK(shortfall?checked==NULL:checked!=NULL);
         xr_xir_compile_artifact_free(checked);bound_owner_free(&context);bound_balanced(mark);
     }
+    bound_short_trace(required.peak_bytes);
     printf("callable bounds %zu actual OOM sites, held-memory exact/minus1, physical0\n",sites);
 }
 #include "xir_callable_equal_barrier_cases.h"

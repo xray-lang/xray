@@ -117,18 +117,11 @@ static void bound_interfaces(void) {
             CHECK(contract->formula.term_count==(!invoke && unknown[n]?1u:0u));
             if(!invoke && unknown[n])CHECK(contract->formula.terms &&
                 contract->formula.terms[0].kind==XR_XIR_ROOT_TERM_CONTEXT_CALL && !contract->formula.terms[0].index);
-            XrXirEffectFacts k_read=xr_xir_effects_read(effects,2);
-            const XrXirRootEffectWitness *k=(k_read.status==XR_XIR_OK && k_read.root_witness.cause!=0?&k_read.root_witness:NULL);XrXirEffectFacts u_read=xr_xir_effects_read(effects,2);
-            const XrXirRootEffectWitness *u=(u_read.status==XR_XIR_OK && u_read.unresolved_witness.cause!=0?&u_read.unresolved_witness:NULL);
-            CHECK((k!=NULL)==known[n] && (u!=NULL)==unknown[n]);
-            if(k)CHECK(k->instruction==0 && k->cause==(invoke?XR_XIR_ROOT_CAUSE_INDIRECT:XR_XIR_ROOT_CAUSE_REQUIREMENT));
-            if(u)CHECK(u->instruction==0 && u->cause==(invoke?XR_XIR_ROOT_CAUSE_INDIRECT:XR_XIR_ROOT_CAUSE_CONTEXT_CALL) &&
-                u->callee==UINT32_MAX && u->slot==UINT32_MAX && !u->distance);
             XrXirRootCauseTrace *trace=NULL;
             CHECK(xr_xir_compile_root_cause_trace_copy(&context,effects,2,&trace)==XR_XIR_OK && trace);
             xr_xir_compile_effects_free(effects);xr_xir_compile_artifact_free(checked);
-            const XrXirRootEffects *detached=xr_xir_root_cause_trace_facts(trace);
-            CHECK(detached && detached->requires_root==known[n] && detached->unresolved==unknown[n]);
+            uint32_t absent = UINT32_MAX;
+            CHECK(!xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_PINNED, &absent) && !absent);
             for(uint32_t chain=0;chain<2;++chain) {
                 uint32_t count=UINT32_MAX;
                 const XrXirRootCauseStep *steps=xr_xir_root_cause_trace_steps(trace,chain!=0,&count);

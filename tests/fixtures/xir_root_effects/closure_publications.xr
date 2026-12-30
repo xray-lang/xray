@@ -1,0 +1,11 @@
+fn invoke(first: escaping fn() -> i64, middle: fn() -> i64, last: escaping fn() -> i64) -> i64 {
+    return first() + middle() + last()
+}
+
+fn publish(seed: i64) -> i64 {
+    const local = fn() -> i64 { return seed + 1 }
+    const saved = fn() -> i64 { return seed + 2 }
+    return invoke(saved, local, saved)
+}
+
+print(publish(4))
