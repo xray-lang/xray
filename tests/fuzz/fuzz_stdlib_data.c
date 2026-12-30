@@ -7,6 +7,10 @@
  *
  * fuzz_stdlib_data.c - Fuzzing harness for pure-Xray data parsers
  *
+ * KEY CONCEPT:
+ *   One program per parser is compiled once and reads its text from a file, so
+ *   an iteration costs a parse and not a compilation of the library.
+ *
  * The first input byte selects the stdlib parser:
  *   0: csv.parseReport
  *   1: toml.parseReport
@@ -14,186 +18,132 @@
  *   3: yaml.parseReport
  */
 
+#include "lir/xlir_source.h"
+#include "vm/register/xrbc_lir.h"
+
 #include <stdbool.h>
-#include <stdint.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#include "xray_vm.h"
-#include "../../src/module/xmodule_identity.h"
-#include "../../src/runtime/xisolate_api.h"
+#include <unistd.h>
 
 #define XR_STDLIB_DATA_FUZZ_MAX_INPUT 4096
-#define XR_STDLIB_DATA_FUZZ_DEADLINE_MS 2000
+#define XR_STDLIB_DATA_FUZZ_PARSERS 4
 
-typedef struct {
-    char *data;
-    size_t len;
-    size_t cap;
-} FuzzBuf;
+/* More records than bytes in the largest input, so the limit never ends a run. */
+static const char *const parser_sources[XR_STDLIB_DATA_FUZZ_PARSERS] = {
+    "import csv\nimport io\nimport path\nconst result = try! csv.parseReport(try! io.readFile(path.Path(\"%s\")), maxRecords: 8192)\n",
+    "import io\nimport path\nimport toml\nconst result = toml.parseReport(try! io.readFile(path.Path(\"%s\")))\n",
+    "import io\nimport path\nimport xml\nconst result = xml.parseReport(try! io.readFile(path.Path(\"%s\")))\n",
+    "import io\nimport path\nimport yaml\nconst result = yaml.parseReport(try! io.readFile(path.Path(\"%s\")))\n",
+};
 
-static void buf_destroy(FuzzBuf *buf) {
-    free(buf->data);
-    buf->data = NULL;
-    buf->len = 0;
-    buf->cap = 0;
+static XrRbcProgram *programs[XR_STDLIB_DATA_FUZZ_PARSERS];
+static char directory[] = "/tmp/xray-stdlib-fuzz-XXXXXX";
+static char text_path[sizeof(directory) + 16];
+static char source_path[sizeof(directory) + 16];
+
+static _Noreturn void setup_failed(const char *what) {
+    fprintf(stderr, "fuzz_stdlib_data: %s\n", what);
+    exit(2);
 }
 
-static bool buf_reserve(FuzzBuf *buf, size_t extra) {
-    if (extra > SIZE_MAX - buf->len - 1)
-        return false;
-    size_t need = buf->len + extra + 1;
-    if (need <= buf->cap)
-        return true;
-
-    size_t next = buf->cap ? buf->cap : 256;
-    while (next < need) {
-        if (next > SIZE_MAX / 2) {
-            next = need;
-            break;
-        }
-        next *= 2;
-    }
-
-    char *grown = (char *) realloc(buf->data, next);
-    if (!grown)
-        return false;
-    buf->data = grown;
-    buf->cap = next;
-    return true;
+static void write_file(const char *path, const char *data, size_t size) {
+    FILE *file = fopen(path, "wb");
+    if (!file || fwrite(data, 1, size, file) != size || fclose(file) != 0)
+        setup_failed("cannot write a temporary file");
 }
 
-static bool buf_append_n(FuzzBuf *buf, const char *s, size_t len) {
-    if (!buf_reserve(buf, len))
-        return false;
-    memcpy(buf->data + buf->len, s, len);
-    buf->len += len;
-    buf->data[buf->len] = '\0';
-    return true;
+static void retire(void) {
+    for (unsigned i = 0; i < XR_STDLIB_DATA_FUZZ_PARSERS; ++i) xr_rbc_program_destroy(programs[i]);
+    (void) remove(text_path);
+    (void) remove(source_path);
+    (void) rmdir(directory);
 }
 
-static bool buf_append(FuzzBuf *buf, const char *s) {
-    return buf_append_n(buf, s, strlen(s));
+static void prepare_directory(void) {
+    if (text_path[0]) return;
+    if (!mkdtemp(directory)) setup_failed("cannot create a temporary directory");
+    snprintf(text_path, sizeof(text_path), "%s/input", directory);
+    snprintf(source_path, sizeof(source_path), "%s/parse.xr", directory);
+    if (atexit(retire) != 0) setup_failed("cannot register the cleanup");
 }
 
-static bool buf_append_c(FuzzBuf *buf, char c) {
-    return buf_append_n(buf, &c, 1);
-}
+static XrRbcProgram *compile_parser(unsigned parser) {
+    char source[512];
+    const int length = snprintf(source, sizeof(source), parser_sources[parser], text_path);
+    if (length < 0 || (size_t) length >= sizeof(source)) setup_failed("the temporary path is too long");
+    write_file(source_path, source, (size_t) length);
 
-static bool append_literal_char(FuzzBuf *buf, uint8_t byte) {
-    switch (byte) {
-        case '\n':
-            return buf_append(buf, "\\n");
-        case '\r':
-            return buf_append(buf, "\\r");
-        case '\t':
-            return buf_append(buf, "\\t");
-        case '\\':
-            return buf_append(buf, "\\\\");
-        case '"':
-            return buf_append(buf, "\\\"");
-        case '$':
-            return buf_append(buf, "\\$");
-        case '`':
-            return buf_append(buf, "\\`");
-        default:
-            break;
-    }
-
-    if (byte >= 0x20 && byte <= 0x7e)
-        return buf_append_c(buf, (char) byte);
-
-    uint8_t mapped = (uint8_t) (0x20 + (byte % 0x5f));
-    return append_literal_char(buf, mapped);
-}
-
-static bool append_xray_string_literal(FuzzBuf *buf, const uint8_t *data, size_t size) {
-    if (!buf_append_c(buf, '"'))
-        return false;
-    for (size_t i = 0; i < size; i++) {
-        if (!append_literal_char(buf, data[i]))
-            return false;
-    }
-    return buf_append_c(buf, '"');
-}
-
-static const char *target_prefix(uint8_t selector) {
-    switch (selector % 4) {
-        case 0:
-            return "import csv\nvar data = ";
-        case 1:
-            return "import toml\nvar data = ";
-        case 2:
-            return "import xml\nvar data = ";
-        default:
-            return "import yaml\nvar data = ";
-    }
-}
-
-static const char *target_suffix(uint8_t selector) {
-    switch (selector % 4) {
-        case 0:
-            return "\nconst result = try! csv.parseReport(data, maxRecords: 2048)\n";
-        case 1:
-            return "\nvar result = toml.parseReport(data)\n";
-        case 2:
-            return "\nvar result = xml.parseReport(data)\n";
-        default:
-            return "\nvar result = yaml.parseReport(data)\n";
-    }
-}
-
-static char *build_source(const uint8_t *data, size_t size) {
-    if (size == 0)
-        return NULL;
-
-    FuzzBuf buf = {0};
-    uint8_t selector = data[0];
-    const uint8_t *payload = data + 1;
-    size_t payload_size = size - 1;
-
-    bool ok = buf_append(&buf, target_prefix(selector)) &&
-              append_xray_string_literal(&buf, payload, payload_size) &&
-              buf_append(&buf, target_suffix(selector));
-    if (!ok) {
-        buf_destroy(&buf);
-        return NULL;
-    }
-    return buf.data;
-}
-
-static int run_source(const char *source) {
-    static const XrModuleIdentityAuthority authority = {
-        .kind = XR_MODULE_IDENTITY_MEMORY,
-        .namespace_id = "stdlib-data-fuzz-v1",
+    const XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
+    XrCompileResources *resources = NULL;
+    if (xr_compile_resources_new(&limits, &resources) != XR_COMPILE_RESOURCE_OK)
+        setup_failed("cannot prepare the compiler");
+    const XrLirSourceRequest request = {
+        .resources = resources,
+        .entry_path = source_path,
+        .stdlib_path = XRAY_FUZZ_STDLIB,
+        .target = XR_XIR_HOST_TARGET,
+        .overflow_checks = XR_OVERFLOW_CHECKS_OFF,
     };
-    XrVMConfig params = {0};
-    XrVMRuntime *iso = xray_vm_new_full(&params);
-    if (!iso)
-        return 0;
-
-    xr_isolate_set_deadline_ms(iso, XR_STDLIB_DATA_FUZZ_DEADLINE_MS);
-    int rc = xr_isolate_dostring(iso, source, &authority);
-    bool timed_out = xr_isolate_timed_out(iso);
-    xray_vm_delete(iso);
-
-    return (rc == 0 && !timed_out) ? 0 : 1;
+    XrLirLowered lowered = {0};
+    XrLirSourceFailure failure = {0};
+    XrRbcProgram *program = NULL;
+    XrRbcCompileDiagnostic diagnostic = {0};
+    const XrLirSourceStatus status = xr_lir_compile_source(&request, &lowered, &failure);
+    if (status != XR_LIR_SOURCE_OK) {
+        fprintf(stderr, "%s", source);
+        fprintf(stderr, "%d:%d: %s\n", failure.source.line, failure.source.column,
+            status == XR_LIR_SOURCE_LOWER_FAILED ? failure.lower.diagnostic.message : failure.source.message);
+        setup_failed("cannot compile the program that calls the parser");
+    }
+    if (xr_rbc_compile(lowered.entry.module, lowered.entry, &program, &diagnostic) != XR_RBC_COMPILE_OK) {
+        fprintf(stderr, "%s%s\n", source, diagnostic.message);
+        setup_failed("cannot load the program that calls the parser");
+    }
+    xr_lir_source_failure_free(&failure);
+    xr_lir_lowered_free(&lowered);
+    xr_compile_resources_release(resources);
+    return program;
 }
 
+/* Text that a string can hold: bytes outside ASCII become printable ones. */
+static size_t project_text(const uint8_t *data, size_t size, char *text) {
+    for (size_t i = 0; i < size; ++i) {
+        const uint8_t byte = data[i];
+        const bool kept = byte == '\n' || byte == '\r' || byte == '\t' || (byte >= 0x20 && byte <= 0x7e);
+        text[i] = (char) (kept ? byte : 0x20 + byte % 0x5f);
+    }
+    return size;
+}
+
+static bool run_parser(XrRbcProgram *program) {
+    XrRbcExecution *execution = NULL;
+    if (xr_rbc_program_prepare(program, NULL, 0, &execution) != XR_RBC_OK) return false;
+    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+    const XrRbcStatus status = xr_rbc_outcome_status(outcome);
+    const bool retired = xr_rbc_execution_free(&execution) == XR_OS_IO_OK;
+    xr_rbc_outcome_free(&outcome);
+    return retired && status == XR_RBC_OK;
+}
+
+/* A report collects every mistake of the text, so an error that leaves the
+ * parser is a finding just like a crash. libFuzzer's own time limit covers a
+ * parse that does not end. */
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (size <= 1 || size > XR_STDLIB_DATA_FUZZ_MAX_INPUT)
         return 0;
 
-    char *source = build_source(data, size);
-    if (!source)
-        return 0;
+    const unsigned parser = data[0] % XR_STDLIB_DATA_FUZZ_PARSERS;
+    prepare_directory();
+    if (!programs[parser]) programs[parser] = compile_parser(parser);
 
-    int failed = run_source(source);
-    free(source);
+    static char text[XR_STDLIB_DATA_FUZZ_MAX_INPUT];
+    write_file(text_path, text, project_text(data + 1, size - 1, text));
 
-    if (failed) {
+    if (!run_parser(programs[parser])) {
 #ifdef FUZZ_STANDALONE
         return 1;
 #else

@@ -26,18 +26,19 @@ env:
 
 jobs:
   # ===========================================================================
-  # Full tiered suite (scripts/t.py t3)
+  # Full tiered suite (scripts/t.py t2)
   #
-  # PR CI runs a bounded subset; t3 is the only lane that runs everything,
-  # including the tests that dominate the runtime (asan_focused and the four
-  # native-ABI suites). It is
-  # blocking so that "nightly caught it" stays a real sentence — the existing
-  # linux-msan lane is continue-on-error, which is why the differential net has
-  # been able to sit red without anyone being told.
+  # t2 runs every registered test except the asan_focused and lsan_strict lanes.
+  # Each of the two builds an instrumented tree of its own and then runs most of
+  # the unit tests, which takes longer on this runner than the 40 minutes the
+  # lane has. The ASan + UBSan shards of the native workflow run every registered
+  # test on main each day, and the leak lane has the job below.
+  #
+  # This job is blocking so that "nightly caught it" stays a real sentence.
   # ===========================================================================
   full-suite:
     runs-on: ubuntu-latest
-    name: Full Suite (t3)
+    name: Full Suite (t2)
     timeout-minutes: 120
     steps:
     - uses: actions/checkout@v4
@@ -64,12 +65,34 @@ jobs:
     - name: Configure
       run: cmake --preset default
 
-    - name: Run tier t3
-      run: python3 ./scripts/t.py t3
+    - name: Run tier t2
+      run: python3 ./scripts/t.py t2
 
     - name: ccache statistics
       if: always()
       run: ccache -s
+
+  # ---------------------------------------------------------------------------
+  # Leaks. Only Linux has LeakSanitizer, and no other job turns it on.
+  # ---------------------------------------------------------------------------
+  leak-check:
+    runs-on: ubuntu-latest
+    name: Leak Check (Linux Clang)
+    timeout-minutes: 180
+    # Informational until the lane has finished once and its findings are known.
+    continue-on-error: true
+    env:
+      XR_LSAN_TIMEOUT: "9000"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Clang
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang ninja-build
+
+      - name: Run the leak lane
+        run: python3 ./scripts/run_lsan_strict.py
 
   # ---------------------------------------------------------------------------
   # 1. Memory stress on Linux + macOS arm64
@@ -245,25 +268,6 @@ jobs:
     runs-on: ubuntu-latest
     name: libFuzzer Smoke (Linux Clang)
     timeout-minutes: 60
-    # Informational for now, deliberately and not permanently.
-    #
-    # fuzz_stdlib_data is known to fail on contact, and not on a mutation: it
-    # segfaults while tearing down the VM on the committed seed corpus/
-    # stdlib_data/00_csv_basic.txt, a 17-byte CSV. The read is of uninitialised
-    # heap (0xbebe...) in xr_obj_destroy_array -> xr_coro_heap_sub_external
-    # (xcoro_heap.h:346), reached from xray_vm_delete, and it reproduces on the
-    # second executed unit before any mutation happens. That is a pre-existing
-    # runtime bug this lane surfaces rather than anything fuzzing introduced --
-    # it was simply never run.
-    #
-    # Making the lane blocking today would therefore paint nightly red on its
-    # first execution over a known defect, which is how a lane teaches people to
-    # ignore it -- the failure mode the full-suite comment above calls out.
-    # Flip this to blocking (delete the line) once that teardown bug is fixed.
-    # Unlike linux-msan, whose continue-on-error is permanent and caused by
-    # uninstrumented system libraries, nothing here is unfixable.
-    continue-on-error: true
-
     env:
       # UBSan findings must abort for libFuzzer to treat them as crashes;
       # left recoverable they only print and the run stays green.

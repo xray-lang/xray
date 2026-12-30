@@ -80,7 +80,8 @@ target_include_directories(fuzz_stdlib_data PRIVATE
     ${XRAY_COMMON_INCLUDES}
 )
 
-target_link_libraries(fuzz_stdlib_data PRIVATE xray_core)
+target_link_libraries(fuzz_stdlib_data PRIVATE xray_lir_bytecode xray_lir_lower)
+target_compile_definitions(fuzz_stdlib_data PRIVATE XRAY_FUZZ_STDLIB="${PROJECT_SOURCE_DIR}/stdlib")
 target_compile_options(fuzz_stdlib_data PRIVATE ${FUZZ_COMPILE_OPTIONS})
 target_link_options(fuzz_stdlib_data PRIVATE ${FUZZ_LINK_OPTIONS})
 
@@ -118,8 +119,9 @@ target_include_directories(fuzz_stdlib_data_standalone PRIVATE
     ${XRAY_COMMON_INCLUDES}
 )
 
-target_link_libraries(fuzz_stdlib_data_standalone PRIVATE xray_core)
-target_compile_definitions(fuzz_stdlib_data_standalone PRIVATE FUZZ_STANDALONE)
+target_link_libraries(fuzz_stdlib_data_standalone PRIVATE xray_lir_bytecode xray_lir_lower)
+target_compile_definitions(fuzz_stdlib_data_standalone PRIVATE
+    FUZZ_STANDALONE XRAY_FUZZ_STDLIB="${PROJECT_SOURCE_DIR}/stdlib")
 
 # ============================================================================
 # Create corpus directories
