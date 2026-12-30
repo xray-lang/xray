@@ -309,15 +309,29 @@ static bool c_step_implicit_result_arg(const LirC *c, uint32_t id) {
 
 /* The direct result destination is an ABI argument even if Xray has no
  * source parameters. A scheduler callback still takes only frame/result. */
-/* The wait and the answer of every channel operation in a body. A wait inside
- * a loop is entered again by a jump, and GCC takes the address of a variable
- * of the block for a pointer that outlived it. */
-static void c_channel_state(LirC *c) {
+/* The arms that the frame of the C function holds; a longer `select` allocates
+ * them. */
+enum { C_SELECT_ARMS = 8 };
+static uint32_t c_select_arms(const XrLirInstructionView *v) {
+    return v->operand_count - (v->bits == XR_LIR_SELECT_AFTER);
+}
+/* What the waits of a body fill before it parks, once for the whole body. A
+ * wait inside a loop is entered again by a jump, and GCC takes the address of
+ * a variable of the block for a pointer that outlived it. */
+static void c_wait_state(LirC *c) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
-    bool word = false, owner = false;
+    bool word = false, owner = false, sleep = false, native = false, select = false;
+    uint32_t arms = 0;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
             const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
+            if (v->op == XR_LIR_CHANNEL_SELECT) {
+                const uint32_t count = c_select_arms(v);
+                select = true;
+                if (count <= C_SELECT_ARMS && count > arms) arms = count;
+            }
+            sleep |= v->op == XR_LIR_SLEEP;
+            native |= (v->op == XR_LIR_CALL_NATIVE || v->op == XR_LIR_ITERATOR_ADVANCE) && xr_lir_internal_suspends(v);
             if (!xr_lir_channel_wait(v->op))
                 continue;
             if (xr_lir_channel_owner_message(c->request->module, c_value_type(c, v->operands[0]), xr_lir_channel_send(v->op)))
@@ -328,6 +342,11 @@ static void c_channel_state(LirC *c) {
     if (word) c_text(c, "    XrtChannelI64Result xrl_i64_answer;\n    (void)&xrl_i64_answer;\n");
     if (owner) c_text(c, "    XrtChannelOwnerResult xrl_owner_answer;\n    (void)&xrl_owner_answer;\n");
     if (word || owner) c_text(c, "    XrtChannelI64Wait xrl_channel_pending;\n    (void)&xrl_channel_pending;\n");
+    if (sleep) c_text(c, "    XrtSleepWait xrl_sleep_pending;\n    (void)&xrl_sleep_pending;\n");
+    if (native) c_text(c, "    XrtNativeWait xrl_native_pending;\n    (void)&xrl_native_pending;\n");
+    if (select) c_text(c, "    XrtChannelI64Select xrl_select_pending;\n    (void)&xrl_select_pending;\n"
+        "    XrtChannelI64SelectResult xrl_select_answer;\n    (void)&xrl_select_answer;\n");
+    if (arms) c_format(c, "    XrtChannelI64SelectArm xrl_select_arms[%" PRIu32 "];\n    (void)&xrl_select_arms;\n", arms);
 }
 
 static bool c_step_restores(const LirC *c) {
@@ -337,12 +356,11 @@ static const char *c_step_resume_symbol(const LirC *c) {
     return c_step_restores(c) ? "xrl_restore" : "xrl_f";
 }
 /* The scheduler callback of a step with arguments: it resumes TARGET, which
- * reads them from the frame. Without the frame there would be neither, and the
- * C compiler must know that no such run exists. */
+ * reads them from the frame. */
 static void c_step_restore(LirC *c, const char *target) {
     uint32_t id = c->function.id, count = c->view.parameter_count;
     c_format(c, "static XrtTaskStep xrl_restore%" PRIu32 "(void *frame, XrtTaskResult result) {\n"
-        "    XRT_TASK_RESUMED(frame);\n    return %s%" PRIu32 "(frame, result, NULL%s);\n}\n", id, target, id,
+        "    return %s%" PRIu32 "(frame, result, NULL%s);\n}\n", id, target, id,
         count && c->view.parameter_types[count - 1] == XR_LIR_STATE &&
         (count > 1 || c_step_implicit_result_arg(c, id)) ? ", NULL" : "");
 }
@@ -1431,9 +1449,17 @@ static uint32_t c_task_boundaries(const LirC *c, const XrLirFunctionData *f) {
     return count;
 }
 
-/* A saved frame always goes on where it waited. The last place is therefore
- * not compared, so no path of a resumed step leads to the start of the body,
- * where its arguments would be missing. */
+/* What tells a resumed step from a fresh one. The resume entry names no
+ * arguments, so a step that has some is told by them: the C compiler sees the
+ * constant and drops the start of the body, where they would be missing. */
+static const char *c_step_resumed(const LirC *c) {
+    if (c_compact_task(c, c->function.id)) return "frame";
+    if (xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types)) return "!args";
+    return c->view.parameter_count ? "!p0" : "frame";
+}
+
+/* A saved frame always goes on where it waited, so the last place is not
+ * compared. */
 static void c_task_dispatch(LirC *c) {
     if (!c->task_live) return;
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
@@ -1445,8 +1471,8 @@ static void c_task_dispatch(LirC *c) {
     /* Channel waits pass the scheduler; the frame keeps it across suspensions. */
     if (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT)
         c_text(c, "    XrtScheduler *xrl_tasks = frame ? frame->tasks : NULL;\n    (void)xrl_tasks;\n");
-    c_channel_state(c);
-    c_text(c, "    if (frame) {\n");
+    c_wait_state(c);
+    c_format(c, "    if (%s) {\n", c_step_resumed(c));
     uint32_t pc = 0;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];
@@ -2126,14 +2152,14 @@ static void c_native_wait_instruction(LirC *c, const XrLirInstructionView *v, ui
     ++c->task_pc;
     if (owned) c_values_ensure(c, site);
     if (entry) c_checkpoint(c, "    ", site);
-    c_text(c, "    { XrtNativeWait pending = {0};\n");
+    c_text(c, "    { xrl_native_pending = (XrtNativeWait){0};\n");
     if (*answer) c_format(c, "      %s xrl_made;\n", owned ? "XrtManagedHeader *" : c_type(c, v->type));
     c_format(c, "      %s", answer);
-    c_native_waiting_call(c, v, "&pending", false, site);
+    c_native_waiting_call(c, v, "&xrl_native_pending", false, site);
     c_text(c, ";\n");
     c_status_leave(c, "      ");
-    c_text(c, "      if (pending.ready) {\n");
-    c_task_park_leaf(c, site, "pending", "native", "xrt_native_wait_spill", C_NATIVE_WAIT_MASKED,
+    c_text(c, "      if (xrl_native_pending.ready) {\n");
+    c_task_park_leaf(c, site, "xrl_native_pending", "native", "xrt_native_wait_spill", C_NATIVE_WAIT_MASKED,
         C_NATIVE_WAIT_ORIGIN, false);
     c_format(c, "xrl_resume%" PRIu32 ": ;\n        xrt_native_wait_resume(&frame->native, dependency);\n"
         "        if (frame->native.ready)\n", c->task_pc);
@@ -2159,11 +2185,11 @@ static void c_native_wait_instruction(LirC *c, const XrLirInstructionView *v, ui
 /* A yield that fails leaves: on its failure edge, if it has one. */
 static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     ++c->task_pc;
-    c_format(c, "    { XrtSleepWait pending = {0};\n      if (%s(&pending, %" PRIu32 ")) {\n",
+    c_format(c, "    { xrl_sleep_pending = (XrtSleepWait){0};\n      if (%s(&xrl_sleep_pending, %" PRIu32 ")) {\n",
         v->bits ? "xrt_native_checkpoint_begin" : "xrt_native_yield_begin", site);
     c_leave_pending(c, "        ");
-    c_format(c, "      }\n      if (!pending.ready) goto xrl_sleep_done%" PRIu32 ";\n", c->task_pc);
-    c_task_park_leaf(c, site, "pending", "sleep", "xrt_native_sleep_spill", "xrt_native_task_cancel_masked()",
+    c_format(c, "      }\n      if (!xrl_sleep_pending.ready) goto xrl_sleep_done%" PRIu32 ";\n", c->task_pc);
+    c_task_park_leaf(c, site, "xrl_sleep_pending", "sleep", "xrt_native_sleep_spill", "xrt_native_task_cancel_masked()",
         C_WAIT_ORIGIN, false);
     c_task_restore_wait(c, site, c->task_parks_frame, "xrt_native_sleep_drop(&frame->sleep);");
     c_format(c, "      if (xrt_native_sleep_finish(&frame->sleep, %" PRIu32 ")) {\n", site);
