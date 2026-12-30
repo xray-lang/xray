@@ -109,13 +109,14 @@ static XrtManagedStatus rbc_value_function_new(const XrRbcModule *module,XrRbcSt
             if (status!=XRT_MANAGED_OK) return status;
         }
     }
-    XrtManagedHeader *owner=NULL;
-    status=xrt_environment_create(stack->values->environments[home->environment_type-1],
-        environment->size ? activation->snapshots : NULL,&owner);
+    XrtManagedHeader *owner=NULL;XrtEnvironmentBorrow view={0};
+    const XrtCaptureType *type=stack->values->environments[home->environment_type-1];
+    status=xrt_environment_create(type,environment->size ? activation->snapshots : NULL,&owner);
+    if (status==XRT_MANAGED_OK) status=xrt_environment_borrow(type,owner,&view);
     if (status!=XRT_MANAGED_OK) {
         xrt_managed_drop(owner);
         return status;
     }
-    binding.owner=owner; binding.environment=(uintptr_t)(owner+1);
+    binding.owner=owner; binding.environment=(uintptr_t)view.payload;
     return rbc_value_function_publish(module,stack,activation,access.result,&binding);
 }

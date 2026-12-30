@@ -339,7 +339,8 @@ XR_FUNC XrtManagedStatus xrt_protected_owner_create(XrtManagedOps *, XrtValueKin
 /* On success the caller owns one reference acquired while the reader held its claim. */
 XR_FUNC XrtManagedStatus xrt_protected_owner_snapshot(XrtManagedHeader *, XrtValueKind, XrtManagedHeader **empty);
 
-/* Fixed-size object backing for an inline payload following its Header.
+/* Fixed-size object backing for an inline payload that follows its Header at
+ * the payload's own alignment, see xrt_class_payload_offset.
  * Shifted offsets borrow scratch through binding, then belong to Ops. */
 XR_FUNC XrtManagedStatus xrt_inline_payload_backing_bind(XrtBillingOwner *,
     const XrtValuePlanSpec *, size_t *shifted_offsets, XrtManagedLease, XrtManagedOps **empty);

@@ -931,8 +931,7 @@ static XrtManagedStatus inline_payload_backing_bind(XrtBillingOwner *billing,
 }
 XR_FUNCDEF XrtManagedStatus xrt_inline_payload_backing_bind(XrtBillingOwner *billing,
     const XrtValuePlanSpec *payload, size_t *shifted_offsets, XrtManagedLease code, XrtManagedOps **empty) {
-    XRT_PROVEN(payload && !payload->dynamic_owners && payload->alignment &&
-        !(sizeof(XrtManagedHeader) % payload->alignment), "an inline payload follows the header without padding");
+    XRT_PROVEN(payload && !payload->dynamic_owners && payload->alignment, "an inline payload selects no owners by its tags");
     return inline_payload_backing_bind(billing, payload, shifted_offsets, code, empty);
 }
 static XrtManagedHeader *payload_child(const void *payload, size_t offset);

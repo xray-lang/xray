@@ -1,0 +1,39 @@
+// A closure keeps a record whose alignment is larger than the header of its
+// environment, with values that the environment owns.
+struct Wide align(64) { tag: u8; name: string }
+struct Half align(32) { tag: u8; name: string }
+enum Shape { Empty, Named { name: string } }
+struct Tagged align(64) { tag: u8; shape: Shape }
+
+fn text(shape: Shape) -> string {
+    return match (shape) {
+        Shape.Empty => "empty",
+        Shape.Named { name } => name,
+    }
+}
+fn wide(i: i64) -> fn() -> string {
+    const kept = Wide{ tag: 3, name: "wide ${i}" }
+    return () => "${kept.tag} ${kept.name}"
+}
+fn half(i: i64) -> fn() -> string {
+    const kept = Half{ tag: 4, name: "half ${i}" }
+    return () => "${kept.tag} ${kept.name}"
+}
+fn tagged(i: i64) -> fn() -> string {
+    const kept = Tagged{ tag: 5, shape: Shape.Named { name: "tagged ${i}" } }
+    const label = "label ${i}"
+    return () => "${kept.tag} ${text(kept.shape)} ${label}"
+}
+
+var calls: Array<fn() -> string> = []
+for (i in 0..40) {
+    calls.push(wide(i))
+    calls.push(half(i))
+    calls.push(tagged(i))
+}
+var bytes = 0
+for (call in calls) { bytes += len(call()) }
+print(bytes)
+print(calls[0](), calls[1](), calls[2](), calls[119]())
+const copied = copy calls[118]
+print(copied())

@@ -35,21 +35,34 @@ static bool environment_plan_retain(void *context) {
 }
 static void environment_plan_drop(void *context) { xrt_value_plan_drop(context); }
 
+/* The captures follow the header at their own alignment, as the fields of a
+ * class do. An aligned record can need more than the header provides. */
+static const void *environment_payload(const XrtManagedHeader *owner, const XrtValuePlanSpec *shape) {
+    return (const unsigned char *)owner + xrt_class_payload_offset(shape->alignment);
+}
+static void *environment_plan_payload(XrtManagedHeader *owner, const void *plan) {
+    XrtValuePlanSpec shape;
+    const XrtManagedStatus status = xrt_value_plan_view(plan, &shape);
+    XRT_PROVEN(status == XRT_MANAGED_OK, "an environment has a plan");
+    (void)status;
+    return (unsigned char *)owner + xrt_class_payload_offset(shape.alignment);
+}
 /* A captured value with tags selects its owners when the last reference ends.
  * The kernel has already taken the references at fixed places. */
-static void environment_dynamic_drop(XrtManagedHeader *owner, void *plan) { xrt_value_drop(plan, owner + 1); }
+static void environment_dynamic_drop(XrtManagedHeader *owner, void *plan) {
+    xrt_value_drop(plan, environment_plan_payload(owner, plan));
+}
 static XrtManagedStatus environment_dynamic_owners(XrtManagedHeader *owner, void *plan,
     XrtManagedOwnerVisitor visit, void *context) {
-    return xrt_value_additional_owners_traverse(plan, owner + 1, visit, context);
+    return xrt_value_additional_owners_traverse(plan, environment_plan_payload(owner, plan), visit, context);
 }
 static size_t environment_alignment(const XrtValuePlanSpec *shape) {
     return shape->alignment > alignof(XrtManagedHeader) ? shape->alignment : alignof(XrtManagedHeader);
 }
 static XrtManagedStatus dynamic_environment_bind(XrtCaptureType *type, size_t *offsets) {
     const XrtValuePlanSpec *shape = &type->shape;
-    XRT_PROVEN(!(sizeof(XrtManagedHeader) % shape->alignment), "captures follow the header without padding");
     for (size_t i = 0; i < shape->owned_count; ++i)
-        offsets[i] = sizeof(XrtManagedHeader) + shape->owned_offsets[i];
+        offsets[i] = xrt_class_payload_offset(shape->alignment) + shape->owned_offsets[i];
     XrtRuntimeTypeSpec physical = {.fixed_size=type->object_bytes, .alignment=environment_alignment(shape),
         .capacity_offset=SIZE_MAX, .child_offsets=shape->owned_count ? offsets : NULL, .child_count=shape->owned_count,
         .drop_payload=environment_dynamic_drop,
@@ -86,8 +99,8 @@ XR_FUNCDEF XrtManagedStatus xrt_capture_type_new(XrtBillingOwner *billing,
         XRT_PROVEN(payload.kind == XRT_VALUE_I64 || payload.kind == XRT_VALUE_MAP_STRING_I64,
             "compiled Cells hold an I64 or a Map");
     } else XRT_PROVEN(shape.kind == XRT_VALUE_ENVIRONMENT, "capture types describe an environment or a Cell");
-    const size_t children = payload.owned_count;
-    if (payload.size > SIZE_MAX - sizeof(XrtManagedHeader) ||
+    const size_t children = payload.owned_count, prefix = xrt_class_payload_offset(payload.alignment);
+    if (payload.size > SIZE_MAX - prefix ||
         children > (SIZE_MAX - sizeof(XrtCaptureType)) / sizeof(size_t)) return XRT_MANAGED_OVERFLOW;
     if (!xrt_billing_owner_retain(billing)) return XRT_MANAGED_REFCOUNT;
     size_t bytes = sizeof(XrtCaptureType) + children * sizeof(size_t);
@@ -96,7 +109,7 @@ XR_FUNCDEF XrtManagedStatus xrt_capture_type_new(XrtBillingOwner *billing,
     if (status != XRT_MANAGED_OK) { xrt_billing_owner_drop(billing); return status; }
     XrtCaptureType *type = memory;
     *type = (XrtCaptureType){.billing=billing, .plan=plan, .allocation_bytes=bytes,
-        .object_bytes=sizeof(XrtManagedHeader) + payload.size, .shape=shape, .payload=payload};
+        .object_bytes=prefix + payload.size, .shape=shape, .payload=payload};
     size_t *offsets = (size_t *)(type + 1);
     if (shape.kind == XRT_VALUE_ENVIRONMENT && shape.dynamic_owners) status = dynamic_environment_bind(type, offsets);
     else {
@@ -127,26 +140,27 @@ XR_FUNCDEF XrtManagedStatus xrt_environment_create(
     XrtManagedPending pending = {0};
     XrtManagedStatus status = capture_prepare(type, empty, &pending);
     if (status != XRT_MANAGED_OK) return status;
-    status = xrt_value_copy_empty(type->plan, captures, pending.value + 1);
+    status = xrt_value_copy_empty(type->plan, captures, environment_plan_payload(pending.value, type->plan));
     return capture_finish(&pending, status, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_environment_borrow(const XrtCaptureType *type,
     const XrtManagedHeader *owner, XrtEnvironmentBorrow *empty) {
     XRT_PROVEN(type && type->shape.kind == XRT_VALUE_ENVIRONMENT && owner && owner->ops == type->ops &&
         empty && !empty->owner && !empty->plan && !empty->payload, "an environment borrow names its own type");
-    *empty = (XrtEnvironmentBorrow){owner, type->plan, owner + 1};
+    *empty = (XrtEnvironmentBorrow){owner, type->plan, environment_payload(owner, &type->shape)};
     return XRT_MANAGED_OK;
 }
 XR_UNUSED static bool environment_physical_valid(const XrtRuntimeTypeSpec *physical, const XrtValuePlanSpec *shape) {
+    const size_t prefix = xrt_class_payload_offset(shape->alignment);
     if (shape->kind != XRT_VALUE_ENVIRONMENT ||
         physical->drop_payload != (shape->dynamic_owners ? environment_dynamic_drop : NULL) ||
-        shape->size > SIZE_MAX - sizeof(XrtManagedHeader) ||
-        physical->fixed_size != sizeof(XrtManagedHeader) + shape->size || physical->alignment != environment_alignment(shape) ||
+        shape->size > SIZE_MAX - prefix ||
+        physical->fixed_size != prefix + shape->size || physical->alignment != environment_alignment(shape) ||
         physical->capacity_offset != SIZE_MAX || physical->stride || physical->thaw_payload ||
         physical->tail_child_count || (physical->child_count && !physical->child_offsets) ||
         physical->child_count != shape->owned_count) return false;
     for (size_t i = 0; i < shape->owned_count; ++i)
-        if (physical->child_offsets[i] != sizeof(XrtManagedHeader) + shape->owned_offsets[i]) return false;
+        if (physical->child_offsets[i] != prefix + shape->owned_offsets[i]) return false;
     return true;
 }
 /* An escaping function value owns only an environment this factory
@@ -161,7 +175,7 @@ XR_FUNCDEF XrtManagedStatus xrt_environment_borrow_owned(const XrtManagedHeader 
     XrtManagedStatus status = xrt_value_plan_view(plan, &shape);
     if (status != XRT_MANAGED_OK) return status;
     XRT_PROVEN(environment_physical_valid(physical, &shape), "an environment owner matches its plan");
-    *empty = (XrtEnvironmentBorrow){owner, plan, owner + 1};
+    *empty = (XrtEnvironmentBorrow){owner, plan, environment_payload(owner, &shape)};
     return XRT_MANAGED_OK;
 }
 /* The caller has admitted the complete typed binding, including its immutable
