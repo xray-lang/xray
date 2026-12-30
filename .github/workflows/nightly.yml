@@ -181,10 +181,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang ninja-build
 
+      # Without optimization the programs that import the HTTP library need more
+      # than the 30 seconds that the corpus check gives a file.
       - name: Configure (MSan)
         run: >-
           cmake -B build -G Ninja
-          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
           -DENABLE_MSAN=ON
           -DCMAKE_C_COMPILER=clang
           -DCMAKE_CXX_COMPILER=clang++

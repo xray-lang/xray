@@ -14,6 +14,9 @@
 #include <unistd.h>
 #if defined(XR_OS_LINUX)
 #include <dirent.h>
+#if defined(XR_BUILD_MSAN) && XR_BUILD_MSAN
+#include <sanitizer/msan_interface.h>
+#endif
 #else
 #include <sys/attr.h>
 #endif
@@ -153,6 +156,10 @@ static ssize_t directory_read_batch(DirectoryOwned *state) {
     return getdents64(state->descriptor, state->batch, state->capacity);
 }
 static bool directory_accept_batch(DirectoryOwned *state, size_t bytes) {
+#if defined(XR_BUILD_MSAN) && XR_BUILD_MSAN
+    /* The checker does not know that this system call writes its buffer. */
+    if (bytes <= state->capacity) __msan_unpoison(state->batch, bytes);
+#endif
     state->limit = bytes;
     return bytes <= state->capacity;
 }
