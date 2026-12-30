@@ -17,7 +17,6 @@
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_values.h"
 #include "slot_support.h"
-#include "proven_rejection.h"
 #include "base/xmalloc.h"
 #include "shared/xnative_declaration.h"
 #include "shared/xr_value_format_core.h"
