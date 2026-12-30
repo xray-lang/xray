@@ -87,7 +87,7 @@ XR_FUNC const char *xr_xir_callable_mismatch(const XrXirTypes *types, XrXirType 
         return "the function may throw an error that this place does not accept";
     if (to->flags & ~from->flags & XR_XIR_CALLABLE_NO_SUSPEND) return "the function may suspend, but this place needs a nosuspend function";
     if (to->flags & ~from->flags & XR_XIR_CALLABLE_SENDABLE)
-        return "any worker may run the function of this place, so its type must be a sendable fn";
+        return "E0358: any worker may run the function of this place, so its type must be a sendable fn";
     return "the function does not fit the function type of this place";
 }
 XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionContext *context,

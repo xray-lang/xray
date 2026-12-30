@@ -1,4 +1,7 @@
 {
+  "borrowed_capture_lifetime": {
+    "source_error": ":1:133: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  },
   "cfn_carrier": {
     "exit": 0,
     "stdout": "true\n",

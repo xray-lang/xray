@@ -240,9 +240,10 @@ static void read_value(Threads *t, XrHirId node, const XrHirNode *row, const Thr
     if (state->place == THREAD_CALLED || !type)
         return;
     const XrHirThreadLevel asked = value_level(t, node, named);
+    const XrHirThreadLevel stated = state->stated ? (XrHirThreadLevel)(state->stated - 1) : type_level(type);
     if (state->place == THREAD_LENT && asked > state->level)
         refuse(t, (XrHirThreadFault){XR_HIR_THREAD_CALL, asked, node, named, state->around, state->task});
-    else if (state->place != THREAD_LENT && asked > (state->stated ? state->stated - 1u : (uint32_t)type_level(type)))
+    else if (state->place != THREAD_LENT && asked > stated)
         refuse(t, (XrHirThreadFault){XR_HIR_THREAD_VALUE, asked, node, named, state->around, false});
 }
 
