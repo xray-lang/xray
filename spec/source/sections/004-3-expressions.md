@@ -146,7 +146,7 @@ unsafe {
 
 `comptime` 要求一个关闭的表达式或块在编译期间求值。普通Source先构造真实XIR，经完整Built/Checked、特化复验和Lowered后，进入唯一有界CTFE服务；结果再由独立普通Source重放并完整检查。失败是带源位置的编译错误，不退回运行期、AST evaluator或宿主执行。普通函数能否在运行期调用，不由它是否通过CTFE准入决定。
 
-允许的普通函数调用、高阶调用、有限递归与循环使用同一数值/CFG核。完整可达闭包包括实际函数值和cleanup目标；尚未执行的可达body也必须准入，`requires_root=NONE`等效果标志不授予确定性。编译期私有局部状态、临时分配、真实ref与cleanup受相同拥有、借用和资源检查。外部可变模块状态、时钟/熵/环境、文件/网络/进程I/O、调度同步、未知extern及任意native调用不准入。
+允许的普通函数调用、高阶调用、有限递归与循环使用同一数值/CFG核。完整可达闭包包括实际函数值和cleanup目标；尚未执行的可达body也必须准入，函数类型的承诺不授予确定性。编译期私有局部状态、临时分配、真实ref与cleanup受相同拥有、借用和资源检查。外部可变模块状态、时钟/熵/环境、文件/网络/进程I/O、调度同步、未知extern及任意native调用不准入。
 
 可导出结果是准入的标量、String、Unit、Tuple、Nullable、Array及关闭的struct/enum数据；有限递归nominal数据遵守§17.68。内部Class/Function/Cell等可以按其专属规则参与计算，但其身份或外部资源句柄不能成为常量结果。私有字段的常量重放使用§17.67的真实声明绑定，不给使用方私有构造权。类型描述与派生服务不由此成为任意CTFE值或字段权限。
 
@@ -985,7 +985,7 @@ The permission covers only code written directly in the block. A closure or a `d
 
 `comptime` requires a closed expression or block to evaluate during compilation. Ordinary Source constructs authentic XIR through complete Built/Checked, specialization reverification and Lowered, then enters the sole bounded CTFE service. Independent ordinary Source replays and completely checks the result. Failure is a positioned compile error, with no runtime, AST-evaluator or host-execution fallback. Ordinary runtime call legality does not depend on CTFE admission.
 
-Admitted ordinary and higher-order calls, finite recursion and loops use the same numeric/CFG kernel. The complete reachable closure includes actual Function and cleanup targets; unexecuted reachable bodies still require admission, and effect flags such as requires_root=NONE grant no determinism. Compiler-private locals, temporary allocation, authentic refs and cleanup retain the same ownership, loan and resource checks. External mutable module state, clock/entropy/environment, file/network/process I/O, scheduling/synchronization, unknown extern and arbitrary native calls are unadmitted.
+Admitted ordinary and higher-order calls, finite recursion and loops use the same numeric/CFG kernel. The complete reachable closure includes actual Function and cleanup targets; unexecuted reachable bodies still require admission, and the promises of a function type grant no determinism. Compiler-private locals, temporary allocation, authentic refs and cleanup retain the same ownership, loan and resource checks. External mutable module state, clock/entropy/environment, file/network/process I/O, scheduling/synchronization, unknown extern and arbitrary native calls are unadmitted.
 
 Exportable results are admitted scalars, String, Unit, Tuple, Nullable, Array and closed struct/enum data; finite recursive nominal data follows17.68. Internal Class/Function/Cell values may participate under their specific rules, but their identities or external resource handles cannot become constant results. Private-field constant replay uses authentic declaration bindings from17.67 without granting private construction authority to consumers. Type-description and derivation services do not thereby become arbitrary CTFE values or field permissions.
 

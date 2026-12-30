@@ -4,10 +4,10 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xir_callable_root_owner.h - Physical and typed resource observations
+ * xir_callable_bound_owner.h - Physical and typed resource observations
  */
-#ifndef XIR_CALLABLE_ROOT_OWNER_H
-#define XIR_CALLABLE_ROOT_OWNER_H
+#ifndef XIR_CALLABLE_BOUND_OWNER_H
+#define XIR_CALLABLE_BOUND_OWNER_H
 #include "xir/xxir_internal.h"
 #include "base/xmalloc.h"
 typedef struct BoundAllocation { void *pointer; size_t bytes; } BoundAllocation;
@@ -62,4 +62,4 @@ static void bound_owner_free(XrXirCompileContext *context) {
     CHECK(bound_stats(context).held_bytes==bound_creation.held_bytes);xr_compile_resources_release(context->resources);
     *context=(XrXirCompileContext){0};
 }
-#endif // XIR_CALLABLE_ROOT_OWNER_H
+#endif // XIR_CALLABLE_BOUND_OWNER_H

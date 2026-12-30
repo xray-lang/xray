@@ -51,8 +51,6 @@ static bool source_conversion_emit(SourceContext *ctx,const XrXirTypedConversion
     if(conversion->kind==XR_XIR_TYPED_CONVERSION_NULLABLE && conversion->declared_bound!=conversion->source) {
         if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,conversion->declared_bound,
             {value->id,0},{0},0,{0}},value))return false;
-    } else if(conversion->copy_nullable_element) {
-        if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,conversion->source,{value->id,0},{0},0,{0}},value))return false;
     }
     if(conversion->kind==XR_XIR_TYPED_CONVERSION_DATA_UNION && conversion->selected_member!=conversion->source) {
         if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,conversion->selected_member,

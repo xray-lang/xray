@@ -30,10 +30,9 @@ static XrXirStatus result_environment_capture(void *context, const XirExecutionS
 static XrXirStatus result_environment_case(void) {
     XrXirType fn = XR_XIR_CONSTRUCTED_TYPE_BASE;
     XrXirTypeNode nodes[] = {
-        {.kind=XR_XIR_TYPE_CALLABLE,.result=XR_XIR_I64,.element=XR_XIR_NEVER,.flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED},
+        {.kind=XR_XIR_TYPE_CALLABLE,.result=XR_XIR_I64,.element=XR_XIR_NEVER},
         {.kind=XR_XIR_TYPE_CELL,.element=XR_XIR_CONSTRUCTED_TYPE_BASE},
-        {.kind=XR_XIR_TYPE_CALLABLE,.result=XR_XIR_CONSTRUCTED_TYPE_BASE,.element=XR_XIR_NEVER,
-            .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED}
+        {.kind=XR_XIR_TYPE_CALLABLE,.result=XR_XIR_CONSTRUCTED_TYPE_BASE,.element=XR_XIR_NEVER}
     };
     XrXirTypes types = {.nodes=nodes,.count=3};
     XrXirType cell = fn+1;
@@ -67,7 +66,7 @@ static XrXirStatus result_environment_case(void) {
     XrXirDeclarations declarations = {.modules=&source,.module_count=1,.functions=identities};
     XrXirModule module = {.types=&types,.functions=functions,.function_count=4,.declarations=&declarations};
     EffectCheckedRoots *roots = NULL;
-    XrXirStatus status = effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, NULL, &roots, false, NULL);
+    XrXirStatus status = effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, false, NULL);
     if (status == XR_XIR_OK) {
         if (roots->terms) roots->terms->remaining = &effect_context;
         for (uint32_t n = 0; n < 2 && status == XR_XIR_OK; ++n) {

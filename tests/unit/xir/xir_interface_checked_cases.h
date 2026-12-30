@@ -16,7 +16,7 @@ static XrXirArtifact *interface_checked_fixture(const XrXirCompileContext *conte
     XrXirType parameter = (XrXirType) XR_XIR_TYPE_PARAMETER_BASE, concrete = XR_XIR_I64;
     XrXirTypeNode signature = {0};
     signature.kind = XR_XIR_TYPE_CALLABLE;signature.element=XR_XIR_NEVER; signature.result = parameter; signature.parameter_span = 1;
-    signature.flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED;
+    signature.flags = 0;
     XrXirInterfaceMethod method = {{"measure",7}, (XrXirType) XR_XIR_CONSTRUCTED_TYPE_BASE, 0,0,NULL};
     XrXirInterfaceApplication parents[] = {{0,&parameter,1}, {0,&concrete,1}};
     XrXirInterfaceDeclaration declarations[] = {
@@ -99,7 +99,7 @@ static void interface_checked_cases(void) {
     CHECK(table && table->count == 3);
     const XrXirTypeNode *signature = xr_xir_callable_signature(
         xr_xir_compile_artifact_module(decoded)->types, table->declarations[0].methods[0].signature);
-    CHECK(signature && signature->flags == 8u);
+    CHECK(signature && signature->flags == 0u);
     CHECK(table->declarations[0].name.length == 7 && !memcmp(table->declarations[0].name.bytes,"Measure",7));
     CHECK(table->declarations[0].methods[0].name.length == 7);
     CHECK(!memcmp(table->declarations[0].methods[0].name.bytes,"measure",7));

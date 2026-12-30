@@ -11,6 +11,7 @@
  * the representation of every value passed to the function. */
 typedef struct SignatureProbe {
     enum { PROBE_NEVER, PROBE_FUNCTION, PROBE_CALLBACK, PROBE_ITERATOR, PROBE_REST, PROBE_LABEL, PROBE_ARRAY,
+        PROBE_MAIN, PROBE_PINNED,
         ERROR_VALUE, ERROR_OPTIONAL, ERROR_RESULT, ERROR_RAISED, ERROR_CALLBACK, ERROR_STRING,
         POINTER_READ, POINTER_WRITE, POINTER_UNSAFE, POINTER_WRITE_FIRST, POINTER_WRITE_SECOND,
         WINDOW_READ, WINDOW_WRITE, WINDOW_U32, WINDOW_U64, WINDOW_PTR_READ, WINDOW_PTR_WRITE,
@@ -234,9 +235,12 @@ static const SignatureProbe signature_probes[] = {
         {PROBE_FUNCTION, "enum Failure { Bad }\n"
             "export fn probe(cb:fn()->i64,it:Iterator<i64>) throws(Error)->i64{throw Failure.Bad}"},
         {PROBE_FUNCTION, "export fn probe(cb:fn()->i64,it:Iterator<i64>) throws(Never | Error)->i64{return 1}"},
-        /* The private function value needs the root. The declared callback does not change. */
-        {PROBE_NEVER, "var bias:i64=1\nfn read()->i64{return bias}\n"
-            "export fn probe(cb:fn()->i64,it:Iterator<i64>)->i64{const local=read\nreturn bias}"},
+        /* A private function may need the main thread. Only what the exported declaration says is public. */
+        {PROBE_NEVER, "var bias:i64=1\nmain fn read()->i64{return bias}\n"
+            "export fn probe(cb:fn()->i64,it:Iterator<i64>)->i64{const local:main fn()->i64=read\nreturn 1}"},
+        {PROBE_MAIN, "export main fn probe(cb:fn()->i64,it:Iterator<i64>)->i64{return 1}"},
+        {PROBE_MAIN, "var bias:i64=1\nexport main fn probe(cb:fn()->i64,it:Iterator<i64>)->i64{return bias}"},
+        {PROBE_PINNED, "export pinned fn probe(cb:fn()->i64,it:Iterator<i64>)->i64{return 1}"},
         {PROBE_CALLBACK, "export fn probe(cb:fn() throws(Error)->i64,it:Iterator<i64>)->i64{return 1}"},
         {PROBE_ITERATOR, "export fn probe(cb:fn()->i64,it:Iterator<i64,Error>)->i64{return 1}"},
         /* Which payload an implementation erases is private. The value type,
@@ -633,7 +637,7 @@ static void module_payload_inputs(const XrXirSourceRequest *request, const char 
         {"export enum Failure { Bad { check:nosuspend fn(i64)->bool } }\n"
          "export fn wrap(input:Task<i64,Failure>)->bool{return true}\n",
          "E0358: a Task error must be Sendable: in field `check` of `Failure`, "
-         "`fn(i64) -> bool` is a function value, which is not Sendable"},
+         "`nosuspend fn(i64) -> bool` is a function value, which is not Sendable"},
         {"export enum Failure { Bad { codes:Array<i64> } }\n"
          "export fn get(f:Failure)->Failure{return f}\n",
          "E0383: `f` is only borrowed here, so it cannot be returned; return a `copy`, "
@@ -1122,7 +1126,7 @@ static void module_default_callback_inputs(const XrXirSourceRequest *request, co
     }
     /* A fixed argument uses the written bound even for a synchronous
      * function reference. Its implementation cannot narrow that bound. */
-    static const char *const qualifiers[] = {"escaping", "sendable", "main", "pinned"};
+    static const char *const qualifiers[] = {"escaping", "sendable"};
     edits[1].text = relay[0];
     edits[1].length = strlen(edits[1].text);
     for (size_t q = 0; q < sizeof(qualifiers) / sizeof(*qualifiers); ++q) {

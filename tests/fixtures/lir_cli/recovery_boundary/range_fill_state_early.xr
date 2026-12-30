@@ -1,5 +1,5 @@
-// Only a module that has no statements can still reach a value too early.
-fn fill(start: i64, end: i64) {
+@entry(main) // Only a module that has no statements can still reach a value too early.
+main fn fill(start: i64, end: i64) {
     defer { print("defer") }
     values.fill(7, start, end)
 }

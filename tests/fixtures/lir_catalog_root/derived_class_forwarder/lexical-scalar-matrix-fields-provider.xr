@@ -1,7 +1,7 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn defaultFlags() -> Array<Array<bool>>? {
-    defaults += 1
+    _ = defaults.fetchAdd(1)
     return [[true]]
 }
 
@@ -21,7 +21,7 @@ export struct Matrix<T: Copyable> {
     const rows: Array<Array<T>>
 }
 
-export fn defaultsUsed() -> i64 { return defaults }
+export fn defaultsUsed() -> i64 { return defaults.load() }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
     throws(JSON.ParseError) -> T {

@@ -1,14 +1,14 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn nextRank() -> i64 {
-    defaults += 1
-    return defaults
+    _ = defaults.fetchAdd(1)
+    return defaults.load()
 }
 
 export struct Row { title: string; rank: i64 = nextRank() }
 
 fn fallback() -> Array<Row> {
-    defaults += 10
+    _ = defaults.fetchAdd(10)
     return [Row{title:"fallback", rank:77}]
 }
 
@@ -18,7 +18,7 @@ export struct Batch {
     tail: i64
 }
 
-export fn defaultsRun() -> i64 { return defaults }
+export fn defaultsRun() -> i64 { return defaults.load() }
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<T> {
     return try! JSON.parseWithRest<T>(nestedUnknownFields: policy, text: text)
 }

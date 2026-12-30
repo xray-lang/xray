@@ -414,7 +414,7 @@ static void constructed_metadata(void) {
     XrXirTypeNode nodes[] = {
         {XR_XIR_TYPE_ARRAY,XR_XIR_STRING,NULL,0,XR_XIR_UNIT,0,0, {0}},
         {XR_XIR_TYPE_CELL,(XrXirType)256,NULL,0,XR_XIR_UNIT,0,0, {0}},
-        {XR_XIR_TYPE_CALLABLE,XR_XIR_NEVER,&input,1,(XrXirType)256,XR_XIR_CALLABLE_ROOT_UNRESOLVED,0, {0}},
+        {XR_XIR_TYPE_CALLABLE,XR_XIR_NEVER,&input,1,(XrXirType)256,0,0, {0}},
         {XR_XIR_TYPE_ARRAY,(XrXirType)258,NULL,0,XR_XIR_UNIT,0,0, {0}},
         {XR_XIR_TYPE_ARRAY,(XrXirType)(XR_XIR_TYPE_PARAMETER_LIMIT-1),NULL,0,XR_XIR_UNIT,0,65536, {0}}
     };
@@ -486,7 +486,7 @@ static void constructed_metadata(void) {
     CHECK(copy->nodes[2].parameters != &input);
     memset(nodes,0xCC,sizeof(nodes)); memset(&input,0xCC,sizeof(input));
     CHECK(xr_xir_compile_types_structure_verify(&stage_context, copy) == XR_XIR_OK);
-    CHECK(copy->nodes[2].flags == 8u);
+    CHECK(copy->nodes[2].flags == 0u);
     xr_xir_compile_types_free(copy);
 }
 
@@ -630,7 +630,7 @@ static void nominal_instance_metadata(void) {
         if (mode == 9) nodes[0].kind = XR_XIR_TYPE_CELL;
         if (mode == 10) {
             nodes[0].kind = XR_XIR_TYPE_CALLABLE; nodes[0].element = XR_XIR_NEVER;
-            nodes[0].result = XR_XIR_STRING; nodes[0].flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED;
+            nodes[0].result = XR_XIR_STRING; nodes[0].flags = 0;
         }
         budget = stage_context_default();
         CHECK(nominal_catalog_semantics(&types, &budget) != XR_XIR_OK);

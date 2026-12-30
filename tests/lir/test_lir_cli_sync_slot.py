@@ -190,17 +190,16 @@ def main():
         built = proc.run([native], cwd=work, env=env, timeout=30)
         assert built.ok and vm.stdout == built.stdout == b"hello\n4\n3\nhello\n0\n3\n0\n", (vm.stdout, built.stdout, built.stderr)
 
-        # The same scoped argument leaves the callback's module access intact.
+        # Only the main thread uses the variables of a library file.
         module.write_bytes(original + PROBE.encode() + b"""
 var globalCount: i64 = 0
 fn changeGlobal(v: ref i64) -> i64 { globalCount += 1; v += 1; return v }
-fn writeGlobal() -> i64 { return slotProbe.write(changeGlobal) }
-export fn unsafeWorker() -> i64 { var task = go writeGlobal(); return await task }
 """)
-        source.write_text("import { unsafeWorker } from sync\nprint(unsafeWorker())\n", encoding="utf-8")
-        run("check", source, expected=b"`go` cannot start a function that uses module variables only the main program may use")
+        source.write_text("import { runSlotProbe } from sync\nprint(runSlotProbe())\n", encoding="utf-8")
+        run("check", source, expected=b"E0338: `globalCount` is a variable of a library file, which only the main thread uses")
 
-        # A second application to an ordinary ref retains the unscoped bound.
+        # A task runs a function that it knows only by its type. The slot may
+        # share its body with an ordinary place.
         module.write_bytes(original + PROBE.encode() + b"""
 class _MixedSlot implements Sendable {
     private const slot: __ProtectedSlotStorage
@@ -212,17 +211,33 @@ class _MixedSlot implements Sendable {
     }
 }
 const mixed = _MixedSlot()
+fn testZero(v: i64) -> bool { return v == 0 }
+fn isLow(v: ref i64) -> bool { v += 1; return v < 45 }
 fn writeMixed() -> i64 { return mixed.run(increase) }
-export fn unsafeWorker() -> i64 { var task = go writeMixed(); return await task }
+fn writeVariable() -> i64 { var cb = increase; return slotProbe.write(cb) }
+fn tryVariable() -> i64 { var cb = increase; return slotProbe.tryWrite(cb) ?? -1 }
+fn tryTyped() -> i64 { const cb: fn(ref i64) -> i64 = increase; return slotProbe.tryWrite(cb) ?? -1 }
+fn readTyped() -> bool { const cb: fn(i64) -> bool = testZero; return slotProbe.read(cb) }
+fn writeTyped() -> bool { const cb: fn(ref i64) -> bool = isLow; return slotProbe.write(cb) }
+export fn unknownWorkers() {
+    print(await go writeMixed())
+    print(await go writeVariable())
+    print(await go writeTyped())
+    print(await go writeTyped())
+    print(await go tryVariable())
+    print(await go tryTyped())
+    print(await go readTyped())
+    print(slotProbe.get())
+}
 """)
-        run("check", source, expected=b"`go` cannot start a function that uses module variables only the main program may use")
-
-        # A mutable callable slot keeps its ordinary bound at the same call.
-        module.write_bytes(original + PROBE.encode() + b"""
-fn viaUnknown() -> i64 { var cb = increase; return slotProbe.write(cb) }
-export fn unsafeWorker() -> i64 { var task = go viaUnknown(); return await task }
-""")
-        run("check", source, expected=b"`go` cannot start a function that uses module variables only the main program may use")
+        source.write_text("import { unknownWorkers } from sync\nunknownWorkers()\n", encoding="utf-8")
+        run("check", source)
+        vm = run("run", source)
+        run("build", "--native", source, "-o", native)
+        built = proc.run([native], cwd=work, env=env, timeout=30)
+        assert built.ok and vm.stdout == built.stdout == b"19\n48\ntrue\nfalse\n52\n54\nfalse\n49\n", \
+            (vm.stdout, built.stdout, built.stderr)
+        assert vm.stderr == built.stderr == b"", (vm.stderr, built.stderr)
 
         # Both edges run on a worker. The busy edge must skip the callback.
         module.write_bytes(original + PROBE.encode() + b"""
@@ -294,35 +309,6 @@ export fn tryWorkers() {
         expected = b"-1\n41\n48\n44\n44\n89\n-2\n89\ntrue\ntrue\nfalse\n91\ntrue\n3\ntrue\ntrue\nfalse\n0\n"
         assert built.ok and vm.stdout == built.stdout == expected, (vm.stdout, built.stdout, built.stderr)
         assert vm.stderr == built.stderr == b"", (vm.stderr, built.stderr)
-
-        # Neither optional nor bool results erase effects or recover fixed identities.
-        source.write_text("import { unsafeWorker } from sync\nprint(unsafeWorker())\n", encoding="utf-8")
-        root_only = b"`go` cannot start a function that uses module variables only the main program may use"
-        for body, diagnostic in (
-            ("return slotProbe.read(readGlobal) ? 1 : 0", root_only),
-            ("const cb: fn(i64) -> bool = testZero; return slotProbe.read(cb) ? 1 : 0",
-             b"`go` cannot start this function: what it runs is not known, and it may use variables of the main program"),
-            ("return slotProbe.write(changeBool) ? 1 : 0", root_only),
-            ("const cb: fn(ref i64) -> bool = isZero; return slotProbe.write(cb) ? 1 : 0",
-             b"`go` cannot start this function: what it runs is not known, and it may use variables of the main program"),
-            ("return slotProbe.tryWrite(changeGlobal) ?? -1", root_only),
-            ("return slotProbe.tryWrite(changeIfNegative) ?? -1", root_only),
-            ("var cb = increase; return slotProbe.tryWrite(cb) ?? -1", root_only),
-            ("const cb: fn(ref i64) -> i64 = increase; return slotProbe.tryWrite(cb) ?? -1",
-             b"`go` cannot start this function: what it runs is not known, and it may use variables of the main program"),
-        ):
-            module.write_bytes(original + PROBE.encode() + b"""
-var globalCount: i64 = 0
-fn changeGlobal(v: ref i64) -> i64 { globalCount += 1; v += 1; return v }
-fn changeIfNegative(v: ref i64) -> i64 { if (v < 0) { globalCount += 1 }; return v }
-fn changeBool(v: ref i64) -> bool { if (v < 0) { globalCount += 1 }; return v == 0 }
-fn readGlobal(v: i64) -> bool { globalCount += 1; return v == globalCount }
-fn testZero(v: i64) -> bool { return v == 0 }
-fn isZero(v: ref i64) -> bool { return v == 0 }
-fn tryUnknown() -> i64 { """ + body.encode() + b""" }
-export fn unsafeWorker() -> i64 { var task = go tryUnknown(); return await task }
-""")
-            run("check", source, expected=diagnostic)
 
         source.write_text("fn hold(s: __ProtectedSlotStorage) {}\n", encoding="utf-8")
         run("check", source, expected=b"internal to the standard module")

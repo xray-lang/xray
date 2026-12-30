@@ -1,11 +1,11 @@
-// Only a module that has no statements can still reach a value too early.
+@entry(main) // Only a module that has no statements can still reach a value too early.
 fn append(text: ref string) { text += "!" }
 fn show(text: ref string) {
     print(text)
     text = "updated"
 }
-fn relay() { append(ref label) }
-fn read() { show(ref label) }
+main fn relay() { append(ref label) }
+main fn read() { show(ref label) }
 
 export const early = read()
 var label = "ready"

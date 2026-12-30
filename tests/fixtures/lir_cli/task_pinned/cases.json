@@ -45,6 +45,6 @@
     "stderr": ""
   },
   "weaken": {
-    "source_error": ":7:12: error: a pinned function value requires a pinned or main function type"
+    "source_error": ":7:12: error: E0338: this function runs only where the thread stays the same, and a function kept here can be called from anywhere; give this place a 'pinned fn' type"
   }
 }

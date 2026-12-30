@@ -262,19 +262,21 @@
     "stderr": ""
   },
   "parallel_module_mutable": {
-    "source_error": ":9:5: error: a parallel callback must not suspend, throw or start tasks"
+    "source_error": ":9:35: error: E0363: a `sendable fn` cannot capture the `var` `total` (a closure → add → total); pass its value as an argument"
   },
   "parallel_mutable": {
-    "source_error": ":5:5: error: E0358: parallel callback captures must be immutable and Sendable"
+    "source_error": ":5:5: error: E0358: sendable function captures must be immutable and Sendable"
   },
   "parallel_opaque": {
-    "source_error": ":4:5: error: parallel must know which function it runs; pass a function by name or write a closure here"
+    "source_error": ":4:24: error: any worker may run the function of this place, so its type must be a sendable fn"
   },
   "parallel_suspend": {
-    "source_error": ":8:5: error: a parallel callback must not suspend, throw or start tasks"
+    "source_error": ":9:9: error: a nosuspend function must not suspend: the closure at line 8, which may suspend"
   },
   "parallel_task": {
-    "source_error": ":7:5: error: a parallel callback must not suspend, throw or start tasks"
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
   },
   "parallel_user_shadow": {
     "exit": 0,
@@ -391,7 +393,7 @@
     }
   },
   "parallel_plan_capture": {
-    "source_error": ":6:5: error: E0358: parallel callback captures must be immutable and Sendable"
+    "source_error": ":6:5: error: E0358: sendable function captures must be immutable and Sendable"
   },
   "parallel_plan_reduce_effectful": {
     "source_error": ":5:7: error: parallel.reduce combine requires a side-effect-free scalar function"

@@ -1,8 +1,8 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn fallbackRank() -> i64 {
-    defaults += 1
-    return defaults + 10
+    _ = defaults.fetchAdd(1)
+    return defaults.load() + 10
 }
 
 export struct Item {
@@ -15,7 +15,7 @@ export struct Batch {
     tail: i64
 }
 
-export fn defaultsRun() -> i64 { return defaults }
+export fn defaultsRun() -> i64 { return defaults.load() }
 
 export fn readBatch(value: JSON.Value) -> Batch? {
     return JSON.decode<Batch>(value)

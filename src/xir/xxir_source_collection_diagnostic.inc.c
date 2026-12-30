@@ -51,6 +51,10 @@ static bool source_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType
     if(node.kind==XR_XIR_TYPE_NULLABLE)return source_type_text(ctx,sink,node.element,depth+1,qualify) && xr_value_format_text(sink,"?");
     if(node.kind==XR_XIR_TYPE_TUPLE || node.kind==XR_XIR_TYPE_UNION || node.kind==XR_XIR_TYPE_DATA_UNION || node.kind==XR_XIR_TYPE_CALLABLE) {
         bool union_type=node.kind==XR_XIR_TYPE_UNION || node.kind==XR_XIR_TYPE_DATA_UNION;
+        const uint32_t says=node.kind==XR_XIR_TYPE_CALLABLE?node.flags:0u;
+        if(!xr_value_format_text(sink,says&XR_XIR_CALLABLE_NO_SUSPEND?"nosuspend ":"") ||
+            !xr_value_format_text(sink,says&XR_XIR_CALLABLE_MAIN?"main ":says&XR_XIR_CALLABLE_PINNED?"pinned ":
+                says&XR_XIR_CALLABLE_SENDABLE?"sendable ":""))return false;
         if(!union_type && !xr_value_format_text(sink,node.kind==XR_XIR_TYPE_CALLABLE?"fn(":"("))return false;
         for(uint32_t n=0;n<node.parameter_count;++n) {
             if(n && !xr_value_format_text(sink,union_type?" | ":", "))return false;

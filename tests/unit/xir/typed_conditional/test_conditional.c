@@ -66,21 +66,23 @@ static void bounds(const XrXirTypedConversionContext *context) {
     CHECK(node.yes.kind==XR_XIR_TYPED_CONVERSION_NULLABLE && node.no.kind==XR_XIR_TYPED_CONVERSION_IDENTITY);
     input.yes=input.no=input.expected=callable;
     node=checked(context,input);
-    CHECK(node.yes.root==XR_XIR_TYPED_CONVERSION_ROOT_FIXED && node.no.root==node.yes.root);
+    CHECK(node.yes.kind==XR_XIR_TYPED_CONVERSION_CALLABLE && node.no.kind==node.yes.kind && !node.yes.argument);
+    /* A branch that takes its own type is the same value. */
     input.inferred=true;
     node=checked(context,input);
-    CHECK(node.yes.root==XR_XIR_TYPED_CONVERSION_ROOT_INFERRED && node.no.root==node.yes.root);
+    CHECK(node.yes.kind==XR_XIR_TYPED_CONVERSION_IDENTITY && node.no.kind==node.yes.kind);
     input.has_expected=input.inferred=false;
     node=checked(context,input);
-    CHECK(node.yes.root==XR_XIR_TYPED_CONVERSION_ROOT_INFERRED && node.no.root==node.yes.root);
+    CHECK(node.yes.kind==XR_XIR_TYPED_CONVERSION_IDENTITY && node.no.kind==node.yes.kind);
     input.argument_bound=true;
     node=checked(context,input);
-    CHECK(node.yes.root==XR_XIR_TYPED_CONVERSION_ROOT_ARGUMENT && node.no.root==node.yes.root);
+    CHECK(node.yes.kind==XR_XIR_TYPED_CONVERSION_COPY && node.no.kind==node.yes.kind);
+    CHECK(node.yes.argument && node.no.argument && node.yes.declared_bound==callable);
 }
 static void callback_join(XrXirTypedConversionContext context) {
     XrXirTypeNode nodes[] = {
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE},
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_ERROR,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE}
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_ERROR,.result=XR_XIR_I64}
     };
     XrXirTypes types={.nodes=nodes,.count=2};
     context.types=&types;
@@ -89,14 +91,14 @@ static void callback_join(XrXirTypedConversionContext context) {
     XrXirTypedConditionalInput input={.yes=narrow,.no=wide,.expected=wide,.has_expected=true,.argument_bound=true};
     XrXirTypedConditional result=checked(&context,input);
     CHECK(result.result==wide && result.yes.target==wide && result.no.target==wide);
-    CHECK(result.yes.kind==XR_XIR_TYPED_CONVERSION_CALLABLE && result.no.kind==XR_XIR_TYPED_CONVERSION_COPY);
-    CHECK(result.yes.root==XR_XIR_TYPED_CONVERSION_ROOT_INFERRED && result.no.root==result.yes.root);
+    CHECK(result.yes.kind==XR_XIR_TYPED_CONVERSION_CALLABLE && result.no.kind==XR_XIR_TYPED_CONVERSION_IDENTITY);
+    CHECK(!result.yes.argument && !result.no.argument);
     input.expected=narrow;
     refused(&context,input,XR_XIR_BAD_TYPE,"the function may throw an error that this place does not accept");
     input.no=narrow;
     input.expected=wide;
     result=checked(&context,input);
-    CHECK(result.result==narrow && result.yes.root==XR_XIR_TYPED_CONVERSION_ROOT_ARGUMENT);
+    CHECK(result.result==narrow && result.yes.argument && result.yes.declared_bound==wide);
 }
 static XrXirStatus fail_intern(void *owner,const XrXirTypeNode *node,XrXirType *output) {
     CHECK(node->kind==XR_XIR_TYPE_NULLABLE && node->element==XR_XIR_I64);
@@ -148,7 +150,7 @@ int main(void) {
     XrCompileResourceStats before={0},after={0};
     CHECK(xr_compile_resources_stats(owner.resources,&before)==XR_COMPILE_RESOURCE_OK);
     XrXirTypeNode nodes[]={{.kind=XR_XIR_TYPE_NULLABLE,.element=XR_XIR_I64},
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64},
         {.kind=XR_XIR_TYPE_CELL,.element=XR_XIR_I64}};
     XrXirTypes types={.nodes=nodes,.count=3};
     XrXirTypedConversionContext context={.compile=&owner,.types=&types};

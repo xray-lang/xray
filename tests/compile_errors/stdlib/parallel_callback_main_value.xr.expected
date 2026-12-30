@@ -1,2 +1,2 @@
---> 8:1 E0356
-a parallel callback cannot require the main thread or a pinned thread. Pass a function that can run on any worker
+--> 8:24
+any worker may run the function of this place, so its type must be a sendable fn

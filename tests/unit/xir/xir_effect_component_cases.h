@@ -22,13 +22,13 @@ static bool module_cancel_after_provider(const void *opaque) {
  * can put the whole chain on the live stack at once. */
 static void module_search_growth(const XrXirCompileContext *memory, EffectCheckedRoots *roots) {
     uint32_t entry = roots->function[0].root;
-    effect_refinement_reset(roots);
+    effect_judge_again(roots);
     attempts = 0;
     CHECK(module_search_close(memory, roots, NULL) == XR_XIR_OK);
     size_t sites = attempts;
     CHECK(sites > 0);
     for (size_t point = 0; point < sites; ++point) {
-        effect_refinement_reset(roots);
+        effect_judge_again(roots);
         attempts = 0;
         injected = false;
         fail_at = point;
@@ -40,9 +40,9 @@ static void module_search_growth(const XrXirCompileContext *memory, EffectChecke
     XrCompileRequestControl control = {0};
     XrCompileRequestOptions options = {module_search_cancel, &polls, XR_COMPILE_DEADLINE_NONE, 0};
     CHECK(xr_compile_request_control_init(&options, &control) == XR_COMPILE_RESOURCE_OK);
-    effect_refinement_reset(roots);
+    effect_judge_again(roots);
     CHECK(module_search_close(memory, roots, &control) == XR_XIR_CANCELLED && polls == 10);
-    effect_refinement_reset(roots);
+    effect_judge_again(roots);
     CHECK(module_search_close(memory, roots, NULL) == XR_XIR_OK);
     for (uint32_t i = 0; i < roots->functions; ++i)
         CHECK(roots->node[roots->function[i].root].component == roots->node[entry].component);
@@ -86,15 +86,14 @@ static void module_search_workspace(void) {
     XrXirModule module = {.stage=XR_XIR_CHECKED, .functions=functions, .function_count=COUNT,
         .declarations=&declarations, .linkage_kind=XR_XIR_PROGRAM};
     EffectCheckedRoots *roots = NULL;
-    CHECK(effect_checked_roots_build(&finite, (XirEffectInput){&module, NULL, NULL},
-        NULL, NULL, &roots, true, NULL) == XR_XIR_OK);
+    CHECK(effect_checked_roots_build(&finite, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, true, NULL) == XR_XIR_OK);
     uint32_t entry = roots->function[0].root, source = roots->function[1].root;
     CHECK(roots->node[entry].calls != UINT32_MAX && roots->call[roots->node[entry].calls].next != UINT32_MAX);
     uint32_t edges = module_dependency_count(roots, source, entry);
     --roots->function[COUNT - 1].last;
     XrXirStatus orphan = module_search_close(&finite, roots, NULL);
     ++roots->function[COUNT - 1].last;
-    effect_refinement_reset(roots);
+    effect_judge_again(roots);
     uint64_t current = effect_stats(&finite).held_bytes;
     CHECK(current + ROOM < CAP);
     void *held_pad = NULL;
@@ -104,7 +103,7 @@ static void module_search_workspace(void) {
     CHECK(xr_compile_request_control_init(&options, &control) == XR_COMPILE_RESOURCE_OK);
     CHECK(module_search_close(&finite, roots, &control) == XR_XIR_CANCELLED);
     CHECK(roots->node[entry].component == UINT32_MAX);
-    effect_refinement_reset(roots);
+    effect_judge_again(roots);
     /* Each module needs only its already closed provider. The chain must
      * propagate the full cause without allocating a search stack. */
     attempts = 0;
@@ -120,7 +119,7 @@ static void module_search_workspace(void) {
     CHECK(orphan == XR_XIR_BAD_STRUCTURE && edges == 1 && narrow == XR_XIR_OK);
     EffectCheckBuild build = {.memory=&finite, .roots=roots};
     CHECK(effect_check_dependency(&build, entry, roots->function[COUNT - 1].root));
-    effect_refinement_reset(roots);
+    effect_judge_again(roots);
     CHECK(module_search_close(&finite, roots, NULL) == XR_XIR_MEMORY_LIMIT);
     xr_compile_resources_free(held_pad);
     module_search_growth(&finite, roots);
@@ -146,8 +145,7 @@ static void module_search_siblings(void) {
     }
     XrXirModule module = {.stage=XR_XIR_CHECKED, .functions=functions, .function_count=COUNT};
     EffectCheckedRoots *roots = NULL;
-    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL},
-        NULL, NULL, &roots, true, NULL) == XR_XIR_OK);
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, true, NULL) == XR_XIR_OK);
     EffectCheckBuild build = {.memory=&effect_context, .roots=roots};
     for (size_t i = 0; i < sizeof(arcs) / sizeof(*arcs); ++i) {
         uint32_t user = arcs[i][0], source = arcs[i][1];

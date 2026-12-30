@@ -1,6 +1,21 @@
 var total = 0
+var ratio = 0.5
+var open = false
+var label = "start"
+var names: Array<string> = []
 
 export main fn bump() -> i64 {
     total++
     return total
+}
+
+export main fn record(name: string) {
+    ratio *= 3.0
+    open = !open
+    label = label + "/" + name
+    names.push(name)
+}
+
+export main fn show() {
+    print(ratio, open, label, len(names), names[len(names) - 1])
 }

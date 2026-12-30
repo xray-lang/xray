@@ -1,7 +1,7 @@
-var used: i64 = 0
+const used = Atomic<i64>(0)
 
 fn nextLabel() -> string {
-    used += 1
+    _ = used.fetchAdd(1)
     return "岛"
 }
 
@@ -11,7 +11,7 @@ export struct Entry {
     rows: Array<Array<i64>>?
 }
 
-export fn defaults() -> i64 { return used }
+export fn defaults() -> i64 { return used.load() }
 
 fn parse<T: JSON.Decodable>(input: string, policy: JSON.UnknownFields) throws(JSON.ParseError) -> T {
     return JSON.parse<T>(unknown: policy, text: input)

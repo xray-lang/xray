@@ -1,12 +1,10 @@
-import {Report, initializedNote, observedTrace, readReport} from "./generic-forward"
+import {Report, initializedNote, readReport} from "./generic-forward"
 import {counted} from "./counters"
 
 print(initializedNote())
-print(observedTrace())
 const explicit = try! readReport<Report>(unknown: JSON.UnknownFields.Reject, text: "{\"note\":null,\"id\":7}")
 print(explicit.note == null)
 print(explicit.id)
-print(observedTrace())
 
 fn localDefault() -> string {
     counted.add(1)
@@ -21,4 +19,3 @@ struct LocalReport {
 const local: LocalReport = try! readReport("{\"id\":8,\"extra\":null}")
 print(local.note ?? "missing")
 print(counted.load())
-print(observedTrace())

@@ -72,8 +72,6 @@ static void ee_golden(const XrXirEffects *effects) {
     CHECK(entry.control.suspend == XR_XIR_EFFECT_NONE && target.control.suspend == XR_XIR_EFFECT_NONE);
     const EffectCheckFunction *row = effect_checked_root_row(effects->checked_roots, 0);
     CHECK(row && caller.control.suspend == XR_XIR_EFFECT_NONE && effect_outcomes_empty(&effects->outcomes_work));
-    CHECK((effects->checked_roots->node[row->root].closed &
-        (EFFECT_ROOT_REQUIRED | EFFECT_ROOT_UNRESOLVED)) == EFFECT_ROOT_REQUIRED);
 }
 static XrXirStatus ee_whole(const XrXirCompileContext *c, EdgeCase mode, bool snapshot) {
     EdgeFixture f;ee_fixture(&f,mode,snapshot);XrXirDiagnostic d={0};XrXirEffects *e=NULL;

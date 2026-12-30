@@ -4,3 +4,8 @@ import "./library/variable"
 
 print(variable.bump())
 print(variable.bump())
+variable.record("one")
+variable.show()
+const later = go(main) variable.record("two")
+await later
+variable.show()

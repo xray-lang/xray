@@ -73,8 +73,6 @@ static bool source_map_literal(SourceContext *ctx,SourceNode *node,SourceExpecte
                 key=operands[used].type;element=operands[used+1].type;expected.present=false;
             }
             entries[n]=(XrXirTypedCollectionEntry){.key=operands[used].type,.value=operands[used+1].type,.constant=constant};
-            if((!expected.present || expected.inferred) &&
-                (!source_root_join_record(ctx,&operands[used]) || !source_root_join_record(ctx,&operands[used+1])))return false;
         }
         used+=width;
     }

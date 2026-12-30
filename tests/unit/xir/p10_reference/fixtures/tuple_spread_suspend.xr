@@ -1,20 +1,20 @@
 var trace: i64 = 0
 var source: Array<i64> = [3]
-fn saved() -> (Array<i64>, ()) {
+main fn saved() -> (Array<i64>, ()) {
     trace = trace * 10 + 1
     return (source, ())
 }
-fn later() -> i64 {
+main fn later() -> i64 {
     trace = trace * 10 + 2
     Task.yieldNow()
     source[0] = 7
     return 11
 }
-fn tail() -> (i64,) {
+main fn tail() -> (i64,) {
     trace = trace * 10 + 3
     return (17,)
 }
-export fn referenceAnswer() -> i64 {
+export main fn referenceAnswer() -> i64 {
     trace = 0
     source = [3]
     const result = (...saved(), later(), ...tail())

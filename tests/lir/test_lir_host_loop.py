@@ -130,7 +130,7 @@ def main():
         assert_hosted_pair(args, work, "panic", 1,
                            b"guest root\nhost enter\npanic start\n",
                            "[Uncaught Panic] E0445: hosted timer panic\n"
-                           "    at {raw_path}:8:5\n")
+                           "    at {raw_path}:10:5\n")
         assert_hosted_managed_result(args, work)
         assert_hosted_task_step_rejected(args, work)
 

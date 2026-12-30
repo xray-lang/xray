@@ -59,7 +59,6 @@ static bool source_optional_scope(SourceContext *ctx, SourceNode *node, SourceVa
             !source_recipe_record(ctx, (XrXirInstruction){.op = XR_XIR_NULLABLE_SOME, .type = result,
                 .args = {some.type == XR_XIR_UNIT ? 0 : some.id}}, &some))) return false;
     if (!scope.exits) { *value = some; return true; }
-    if (!source_root_join_record(ctx, &some)) return false;
     const XrXirInstruction jump = {.op = XR_XIR_JUMP, .type = XR_XIR_UNIT};
     const uint32_t some_end = body->current_block.identity, some_jump = body->count;
     if (!source_recipe_record(ctx, jump, NULL)) return false;

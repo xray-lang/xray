@@ -1,2 +1,2 @@
---> 13:11
-parallel.forEach callback cannot throw or suspend; call to suspendable function 'suspends' is not allowed in a parallel callback
+--> 13:5
+a nosuspend function must not suspend: the closure at line 12 -> `suspends`, which may suspend

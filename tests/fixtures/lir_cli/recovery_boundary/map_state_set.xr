@@ -1,6 +1,6 @@
-// Only a module that has no statements can still reach a value too early.
+@entry(main) // Only a module that has no statements can still reach a value too early.
 fn edit(values: ref Map<string,i64>) { values.set("x", 2) }
-fn relay() { edit(ref state) }
-fn get() { print(state["x"]) }
+main fn relay() { edit(ref state) }
+main fn get() { print(state["x"]) }
 export const early = relay()
 var state = {"x": 1}

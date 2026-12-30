@@ -1,8 +1,8 @@
-// Only a module that has no statements can still reach a value too early.
+@entry(main) // Only a module that has no statements can still reach a value too early.
 fn replace(values: ref Map<string,i64>, next: Map<string,i64>) {
     values = copy next
     values.set("new", 3)
 }
-fn edit() { replace(ref state, {"fresh": 2}) }
+main fn edit() { replace(ref state, {"fresh": 2}) }
 export const early = edit()
 var state = {"original": 1}

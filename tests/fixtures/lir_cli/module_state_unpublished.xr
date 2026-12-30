@@ -1,4 +1,4 @@
-// Only a module that has no statements can still reach a value too early.
-fn read() -> i64 { return value }
+@entry(main) // Only a module that has no statements can still reach a value too early.
+main fn read() -> i64 { return value }
 export const early = read()
 var value: i64 = 7

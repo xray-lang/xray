@@ -1,13 +1,13 @@
 var trace: i64 = 0
-fn empty() -> () {
+main fn empty() -> () {
     trace = trace * 10 + 1
     return ()
 }
-fn marker() -> () {
+main fn marker() -> () {
     trace = trace * 10 + 2
     return ()
 }
-export fn referenceAnswer() -> i64 {
+export main fn referenceAnswer() -> i64 {
     trace = 0
     const nothing: () = (...empty(),)
     const result = (marker(), ...empty(), ...(), 7)

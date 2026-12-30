@@ -1,8 +1,8 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn fallbackCount() -> i64 {
-    defaults += 1
-    return defaults + 40
+    _ = defaults.fetchAdd(1)
+    return defaults.load() + 40
 }
 
 export struct Entry {
@@ -11,7 +11,7 @@ export struct Entry {
     const note: string? = "default"
 }
 
-export fn defaultsRun() -> i64 { return defaults }
+export fn defaultsRun() -> i64 { return defaults.load() }
 
 export fn fromValue(input: JSON.Value) -> Map<string, Entry>? {
     return JSON.decode<Map<string, Entry>>(input)

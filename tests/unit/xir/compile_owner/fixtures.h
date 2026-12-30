@@ -87,7 +87,7 @@ static XrXirStatus implementation_built(const XrXirCompileContext *context, XrXi
     XrXirTypeNode nodes[2] = {0};
     nodes[0].kind = XR_XIR_TYPE_NOMINAL;
     nodes[1].kind = XR_XIR_TYPE_CALLABLE;
-    nodes[1].flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED;
+    nodes[1].flags = 0;
     nodes[1].result = (XrXirType)XR_XIR_TYPE_PARAMETER_BASE; nodes[1].parameter_span = 1;
     XrXirNominalDeclaration nominal = {{"alpha",5},{"Meter",5},1,NULL,0,NULL,0,XR_XIR_NOMINAL_STRUCT,NULL,0, 0,{0}};
     XrXirNominalTable nominals = {&nominal,1,NULL};

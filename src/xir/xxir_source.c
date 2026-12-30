@@ -1308,17 +1308,6 @@ static bool source_leave(SourceContext *ctx, uint32_t target, uint32_t frontier)
 #include "xxir_source_invoke.inc.c"
 static bool source_slot_fact(SourceContext *,uint32_t,const char *,uint32_t,uint32_t);
 #include "xxir_source_binding_cell.inc.c"
-static bool source_type_has_callable(SourceContext *ctx, XrXirType type) {
-    if(ctx->diagnostic.status!=XR_XIR_OK)return false;
-    bool contains=false;const char *reason=NULL;
-    XrXirStatus status=xr_xir_typed_conversion_contains_callable(&ctx->types,type,ctx->request,&contains,&reason);
-    if(status!=XR_XIR_OK)source_fail(ctx,NULL,status,reason);
-    return status==XR_XIR_OK && contains;
-}
-static bool source_root_join_record(SourceContext *ctx, SourceValue *value) {
-    if (!source_type_has_callable(ctx,value->type)) return ctx->diagnostic.status == XR_XIR_OK;
-    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,value->type,{value->id},{0},0,{0}},value);
-}
 static bool expression(SourceContext *ctx, SourceNode *node, SourceValue *value);
 static bool source_expression(SourceContext *ctx, SourceNode *node, SourceExpectedType context, SourceValue *value);
 static bool source_expression_in(SourceContext *ctx, SourceExpression *self, SourceExpectedType context, SourceValue *value);
@@ -4299,6 +4288,7 @@ static bool source_function_body(SourceContext *ctx, uint32_t f) {
 }
 #include "xxir_source_lent_value.inc.c"
 #include "xxir_source_captures.inc.c"
+static bool source_library_constants_check(SourceContext *ctx);
 #include "xxir_source_threads.inc.c"
 static bool build_bodies(SourceContext *ctx) {
     uint32_t count = (uint32_t) ctx->graph->spec_count;
@@ -4310,7 +4300,7 @@ static bool build_bodies(SourceContext *ctx) {
         if(source_owned_checked(&ctx->graph->specs[ctx->module]))continue;
         if (!source_body_collect(ctx, ctx->module, source_module_body)) return false;
     }
-    if (!source_captures_check(ctx)) return false;
+    if (!source_captures_check(ctx) || !source_library_constants_check(ctx)) return false;
     for (uint32_t f = count; f < ctx->first_closure; ++f) {
         if (!source_request_poll(ctx, ctx->bodies[f].node)) return false;
         if(ctx->bodies[f].checked_library)continue;

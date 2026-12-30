@@ -189,8 +189,9 @@ static XR_AINLINE XrtManagedStatus rbc_value_plan_set(const XrRbcModule *module,
     stack->plans_bound = status == XRT_MANAGED_OK;
     return status;
 }
-/* Publish once on the root before any task or generator body can run. They only
- * read the set, including when one of them is the first user of a nominal value. */
+/* Publish once on the root before any task, generator body or lane of a batch
+ * can run. They only read the set, including when one of them is the first user
+ * of a nominal value. */
 static XrtManagedStatus rbc_value_publish_worker_plans(const XrRbcModule *module,XrRbcStack *stack) {
     XrRbcStack *owner=rbc_value_plan_owner(stack);
     if (owner->worker_plans_ready) return XRT_MANAGED_OK;

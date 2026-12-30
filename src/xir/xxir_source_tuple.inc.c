@@ -174,7 +174,6 @@ static bool source_tuple_append(SourceContext *ctx,SourceNode *node,const Source
     XrXirTypedConversion conversion;
     if (!source_conversion_plan(ctx,node,element.type,hint,&conversion) ||
         !source_conversion_emit(ctx,&conversion,&element)) return false;
-    if ((!hint.present || hint.inferred) && !source_root_join_record(ctx,&element)) return false;
     SourceValue *grown=source_query_append(ctx,*fields,count,capacity,sizeof(**fields));
     if (!grown) return false;
     *fields=grown;grown[*count-1]=element;return true;
@@ -200,7 +199,6 @@ static bool source_tuple_expanded_literal(SourceContext *ctx,SourceNode *node,
             SourceExpectedType hint=source_tuple_field_context(ctx,child,context,count);
             if(ctx->diagnostic.status!=XR_XIR_OK)return false;
             if (!source_expression(ctx,child,hint,&element)) return false;
-            if ((!hint.present || hint.inferred) && !source_root_join_record(ctx,&element)) return false;
             SourceValue *grown=source_query_append(ctx,fields,&count,&capacity,sizeof(*fields));
             if (!grown) return false;
             fields=grown;fields[count-1]=element;continue;

@@ -1047,6 +1047,17 @@ add_test(NAME test_lir_cli_parallel_blocks
 set_tests_properties(test_lir_cli_parallel_blocks PROPERTIES TIMEOUT 180 COST 30 PROCESSORS 2
     LABELS "cli;lir;native;concurrency;parallel")
 
+# Every lane of a parallel call reads the context values of the task that made
+# the call, provides its own beside the other lanes, and starts tasks that
+# inherit what the callback has in force there.
+add_test(NAME test_lir_cli_parallel_callback_state
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/parallel_callback_state --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-parallel-callback-state)
+set_tests_properties(test_lir_cli_parallel_callback_state PROPERTIES TIMEOUT 180 COST 30 PROCESSORS 2
+    LABELS "cli;lir;native;concurrency;parallel")
+
 # A thread that holds an OS lock is refused every wait for another thread, on
 # whichever thread of a parallel call the wait comes up. An attempt, a wait on
 # the held mutex and work started for later stay allowed, and the holder does

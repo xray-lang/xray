@@ -41,9 +41,8 @@ static void relations(void) {
     XrXirTypeNode nodes[]={
         {.kind=XR_XIR_TYPE_NULLABLE,.element=XR_XIR_I64},
         {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.parameters=&parameter,.parameter_count=1,.result=XR_XIR_I64,
-            .flags=XR_XIR_CALLABLE_ROOT_NONE|XR_XIR_CALLABLE_NO_SUSPEND},
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.parameters=&parameter,.parameter_count=1,.result=XR_XIR_I64,
-            .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED},
+            .flags=XR_XIR_CALLABLE_NO_SUSPEND},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.parameters=&parameter,.parameter_count=1,.result=XR_XIR_I64},
         {.kind=XR_XIR_TYPE_NULLABLE,.element=(XrXirType)257},
         {.kind=XR_XIR_TYPE_TUPLE,.parameters=&field,.parameter_count=1}};
     XrXirTypes types={.nodes=nodes,.count=5};XrXirTypedConversionContext context={.compile=&owner,.types=&types};
@@ -55,24 +54,21 @@ static void relations(void) {
     (void)checked(&context,XR_XIR_I8,XR_XIR_U16,false,false,XR_XIR_BAD_TYPE);
     (void)checked(&context,XR_XIR_I64,XR_XIR_F64,false,false,XR_XIR_BAD_TYPE);
     node=checked(&context,XR_XIR_I64,(XrXirType)256,false,false,XR_XIR_OK);
-    CHECK(node.kind==XR_XIR_TYPED_CONVERSION_NULLABLE && !node.copy_nullable_element);
+    CHECK(node.kind==XR_XIR_TYPED_CONVERSION_NULLABLE && node.source==XR_XIR_I64);
     node=checked(&context,(XrXirType)257,(XrXirType)259,false,false,XR_XIR_OK);
-    CHECK(node.kind==XR_XIR_TYPED_CONVERSION_NULLABLE && node.copy_nullable_element && node.root==XR_XIR_TYPED_CONVERSION_ROOT_NONE);
+    CHECK(node.kind==XR_XIR_TYPED_CONVERSION_NULLABLE && node.source==(XrXirType)257 && !node.argument);
     node=checked(&context,(XrXirType)257,(XrXirType)257,false,false,XR_XIR_OK);
-    CHECK(node.kind==XR_XIR_TYPED_CONVERSION_CALLABLE && node.root==XR_XIR_TYPED_CONVERSION_ROOT_FIXED);
+    CHECK(node.kind==XR_XIR_TYPED_CONVERSION_CALLABLE && !node.argument);
     node=checked(&context,(XrXirType)257,(XrXirType)257,true,false,XR_XIR_OK);
-    CHECK(node.kind==XR_XIR_TYPED_CONVERSION_COPY && node.root==XR_XIR_TYPED_CONVERSION_ROOT_INFERRED);
+    CHECK(node.kind==XR_XIR_TYPED_CONVERSION_IDENTITY && node.target==(XrXirType)257);
     node=checked(&context,(XrXirType)260,(XrXirType)260,false,false,XR_XIR_OK);
-    CHECK(node.kind==XR_XIR_TYPED_CONVERSION_COPY && node.root==XR_XIR_TYPED_CONVERSION_ROOT_FIXED);
+    CHECK(node.kind==XR_XIR_TYPED_CONVERSION_IDENTITY && node.target==(XrXirType)260);
     node=checked(&context,(XrXirType)257,(XrXirType)258,false,false,XR_XIR_OK);
     CHECK(node.kind==XR_XIR_TYPED_CONVERSION_CALLABLE && node.target==(XrXirType)258);
     (void)checked(&context,(XrXirType)258,(XrXirType)257,false,false,XR_XIR_BAD_TYPE);
     node=checked(&context,(XrXirType)257,(XrXirType)258,false,true,XR_XIR_OK);
     CHECK(node.kind==XR_XIR_TYPED_CONVERSION_COPY && node.source==node.target && node.target==(XrXirType)257 &&
-        node.root==XR_XIR_TYPED_CONVERSION_ROOT_ARGUMENT && node.declared_bound==(XrXirType)258);
-    nodes[0].element=(XrXirType)256;bool contains=true;const char *reason=NULL;
-    CHECK(xr_xir_typed_conversion_contains_callable(&types,(XrXirType)256,NULL,&contains,&reason)==XR_XIR_BUDGET &&
-        contains && reason && !strcmp(reason,"callable flow nesting exhausted"));
+        node.argument && node.declared_bound==(XrXirType)258);
     CHECK(held(owner.resources)==before);xr_compile_resources_release(owner.resources);
 }
 typedef struct Cancel {unsigned polls,trigger;} Cancel;
@@ -116,7 +112,7 @@ static void nullable_ancestor(void) {
     XrXirTypedConversionContext context={.compile=&owner,.types=&types};
     XrXirTypedConversion node=checked(&context,leaf,optional,false,false,XR_XIR_OK);
     CHECK(node.kind==XR_XIR_TYPED_CONVERSION_NULLABLE && node.source==leaf && node.target==optional &&
-        node.declared_bound==base && !node.copy_nullable_element && node.root==XR_XIR_TYPED_CONVERSION_ROOT_NONE);
+        node.declared_bound==base && !node.argument);
     node=checked(&context,mid,optional,true,false,XR_XIR_OK);
     CHECK(node.kind==XR_XIR_TYPED_CONVERSION_NULLABLE && node.declared_bound==base);
     node=checked(&context,base,optional,false,false,XR_XIR_OK);

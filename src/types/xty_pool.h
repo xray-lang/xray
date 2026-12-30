@@ -32,12 +32,13 @@ static inline bool xr_xir_callable_flags_valid(uint32_t flags) {
             ((flags & XR_XIR_CALLABLE_NO_SUSPEND) && !(flags & XR_XIR_CALLABLE_REST)));
 }
 /* Whether a function of type SOURCE can stand where TARGET is asked for. The
- * target may ask for more of the thread and promise less. */
+ * target may promise less. What it says of the thread is not compared: a
+ * function lent to a call runs with the code around the call, and only the
+ * check of the program tree knows that code. */
 static inline bool xr_xir_callable_flags_compatible(uint32_t source, uint32_t target) {
     return xr_xir_callable_flags_valid(source) && xr_xir_callable_flags_valid(target) &&
         !((source ^ target) & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)) &&
-        !(target & ~source & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_SENDABLE)) &&
-        xr_xir_callable_thread_level(source) <= xr_xir_callable_thread_level(target);
+        !(target & ~source & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_SENDABLE));
 }
 static inline bool xr_xir_callable_flags_join(uint32_t left, uint32_t right, uint32_t *output) {
     if (!output || !xr_xir_callable_flags_valid(left) || !xr_xir_callable_flags_valid(right) ||

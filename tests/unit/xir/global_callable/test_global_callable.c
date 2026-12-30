@@ -32,7 +32,7 @@ static void reject_changed_producers(XrXirArtifact *artifact) {
     for(uint32_t f=0;f<module->function_count;++f) {
         const XrXirFunction *body=&module->functions[f];const XrXirFunctionEffectContract *contract=&provenance->contracts[f];
         for(uint32_t v=0;v<contract->value_count;++v) {
-            const XrXirRootValueIdentity *identity=&contract->values[v];
+            const XrXirEffectValue *identity=&contract->values[v];
             if(identity->mode!=XR_XIR_EFFECT_VALUE_CALL_BIND || identity->instruction>=body->instruction_count)continue;
             const XrXirInstruction *op=&body->instructions[identity->instruction];
             if(op->op!=XR_XIR_COPY || op->args[0]<body->parameter_count)continue;
@@ -56,7 +56,7 @@ static void reject_changed_producers(XrXirArtifact *artifact) {
     CHECK(xr_xir_compile_artifact_verify(&invalid,NULL)!=XR_XIR_OK);
     xr_compile_resources_free(instructions);xr_compile_resources_free(functions);
     XrXirFunctionEffectContract *contracts=copy_bytes(owner,provenance->contracts,provenance->contract_count*sizeof(*contracts));
-    XrXirRootValueIdentity *values=copy_bytes(owner,contract->values,contract->value_count*sizeof(*values));
+    XrXirEffectValue *values=copy_bytes(owner,contract->values,contract->value_count*sizeof(*values));
     values[record].declared_type=XR_XIR_I64;contracts[caller].values=values;
     XrXirProvenance changed=*provenance;changed.contracts=contracts;invalid=*artifact;invalid.module.provenance=&changed;
     CHECK(xr_xir_compile_artifact_verify(&invalid,NULL)!=XR_XIR_OK);

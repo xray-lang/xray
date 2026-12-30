@@ -1,0 +1,6 @@
+@entry(main)
+
+main fn show(n: i64) { print(n) }
+main fn made() -> main fn(i64) { return show }
+
+const plain: fn(i64) = made()

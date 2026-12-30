@@ -51,8 +51,7 @@ static void module_resume_call_sites(XrXirModule module) {
     }
     module.functions = functions;
     EffectCheckedRoots *roots = NULL;
-    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL},
-        NULL, NULL, &roots, false, NULL) == XR_XIR_OK);
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, false, NULL) == XR_XIR_OK);
     uint32_t caller = roots->function[0].root, value = roots->function[0].first + 1;
     uint32_t provider = roots->function[1].root, other = roots->function[2].root;
     XrCompileRequestControl control = {0};
@@ -82,8 +81,7 @@ static void module_interleaved_call_sites(void) {
     };
     XrXirFunctionIdentity owners[] = {{.module=0}, {.module=1}, {.module=1}};
     XrXirDeclarations declarations = {.modules=modules, .module_count=2, .functions=owners};
-    XrXirTypeNode callable = {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_UNIT, .element=XR_XIR_NEVER,
-        .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED};
+    XrXirTypeNode callable = {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_UNIT, .element=XR_XIR_NEVER};
     XrXirTypes types = {.nodes=&callable, .count=1};
     XrXirInstruction entry[] = {
         {.op=XR_XIR_CALL, .immediate=1},
@@ -101,8 +99,7 @@ static void module_interleaved_call_sites(void) {
     XrXirModule module = {.stage=XR_XIR_CHECKED, .functions=functions, .function_count=3, .types=&types,
         .declarations=&declarations, .linkage_kind=XR_XIR_PROGRAM};
     EffectCheckedRoots *roots = NULL;
-    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL},
-        NULL, NULL, &roots, true, NULL) == XR_XIR_OK);
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, true, NULL) == XR_XIR_OK);
     uint32_t caller = roots->function[0].root, value = roots->function[0].first + 1;
     uint32_t provider = roots->function[1].root, other = roots->function[2].root;
     uint32_t site = roots->node[value].calls;
@@ -117,7 +114,7 @@ static void module_interleaved_call_sites(void) {
     CHECK(site == UINT32_MAX);
     for (unsigned pass = 0; pass < 2; ++pass) {
         if (pass) {
-            effect_refinement_reset(roots);
+            effect_judge_again(roots);
             CHECK(module_search_close(&effect_context, roots, NULL) == XR_XIR_OK);
         }
         CHECK(module_dependency_count(roots, provider, value) == 1);
@@ -146,8 +143,7 @@ static void module_argument_call_sites(void) {
     };
     XrXirFunctionIdentity owners[] = {{.module=0}, {.module=1}, {.module=0}, {.module=0}, {.module=1}};
     XrXirDeclarations declarations = {.modules=modules, .module_count=2, .functions=owners};
-    XrXirTypeNode callable = {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_UNIT, .element=XR_XIR_NEVER,
-        .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED};
+    XrXirTypeNode callable = {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_UNIT, .element=XR_XIR_NEVER};
     XrXirTypes types = {.nodes=&callable, .count=1};
     XrXirType type = XR_XIR_CONSTRUCTED_TYPE_BASE;
     uint32_t args[] = {0, 1};
@@ -172,12 +168,11 @@ static void module_argument_call_sites(void) {
     XrXirModule module = {.stage=XR_XIR_CHECKED, .functions=functions, .function_count=5, .types=&types,
         .declarations=&declarations, .linkage_kind=XR_XIR_PROGRAM};
     EffectCheckedRoots *roots = NULL;
-    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL},
-        NULL, NULL, &roots, true, NULL) == XR_XIR_OK);
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, true, NULL) == XR_XIR_OK);
     const EffectCheckFunction caller = roots->function[0], provider = roots->function[1];
     for (unsigned pass = 0; pass < 2; ++pass) {
         if (pass) {
-            effect_refinement_reset(roots);
+            effect_judge_again(roots);
             CHECK(module_search_close(&effect_context, roots, NULL) == XR_XIR_OK);
         }
         module_components_precede(roots, 1, 0);
@@ -239,20 +234,20 @@ static void module_resume_arguments(void) {
     };
     XrXirModule module = {.stage=XR_XIR_CHECKED, .functions=functions, .function_count=2};
     EffectCheckedRoots *roots = NULL;
-    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL},
-        NULL, NULL, &roots, false, NULL) == XR_XIR_OK);
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, false, NULL) == XR_XIR_OK);
     EffectCheckFunction caller = roots->function[0];
-    /* Only linked physical values have contents. Reject a broken range,
-     * callback or actual without advancing the completed-output cursor. */
+    /* Only linked physical values have contents. Reject a broken range
+     * or actual without advancing the completed-output cursor. */
     CHECK(roots->calls == 1 && roots->arguments == COUNT);
     EffectCheckBuild build = {.memory=&effect_context, .roots=roots};
     EffectCheckCall *call = &roots->call[0];
     call->first = roots->arguments;
     CHECK(effect_check_schedule_calls(&build, caller.root) == XR_XIR_BAD_STRUCTURE);
     call->first = 0;
-    call->protected_callback = roots->functions + 1;
+    uint32_t output = call->output;
+    call->output = caller.result;
     CHECK(effect_check_schedule_calls(&build, caller.root) == XR_XIR_BAD_STRUCTURE);
-    call->protected_callback = 0;
+    call->output = output;
     roots->argument[0] = caller.root;
     CHECK(effect_check_schedule_calls(&build, caller.root) == XR_XIR_BAD_STRUCTURE);
     /* A foreign local is in range but its suspension terms refer to a

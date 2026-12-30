@@ -116,12 +116,6 @@ static bool same_nominal(const DumpTypes *types, const XrXirNominalType *known, 
         !memcmp(module, declared->module.bytes, declared->module.length);
 }
 
-/* The compiler finds out from the bodies whether a function value needs the
- * main thread. The tree leaves that open, so the answer is not compared. */
-static uint32_t callable_promises(const XrXirTypeNode *node) {
-    return node->kind == XR_XIR_TYPE_CALLABLE ? node->flags & ~(uint32_t)XR_XIR_CALLABLE_ROOT_MASK : node->flags;
-}
-
 static bool same_type(const DumpTypes *types, XrXirType known, XrXirType found, uint32_t depth);
 
 /* Each side orders the members by its own type numbers. */
@@ -141,7 +135,7 @@ static bool same_type(const DumpTypes *types, XrXirType known, XrXirType found, 
     const XrXirTypeNode *b = xr_xir_type_node(types->program->view->pool, found);
     if (!a || !b || depth > 64)
         return !a && !b && known == found;
-    if (a->kind != b->kind || a->parameter_count != b->parameter_count || callable_promises(a) != callable_promises(b))
+    if (a->kind != b->kind || a->parameter_count != b->parameter_count || a->flags != b->flags)
         return false;
     if (a->kind == XR_XIR_TYPE_NOMINAL) {
         if (a->nominal.argument_count != b->nominal.argument_count || !same_nominal(types, &a->nominal, &b->nominal))

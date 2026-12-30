@@ -1,12 +1,12 @@
-var seen: i64 = 0
+const seen = Atomic<i64>(0)
 
 fn label() -> string {
-    seen = seen * 10 + 1
+    seen.store(seen.load() * 10 + 1)
     return "竹"
 }
 
 fn revision() -> i64 {
-    seen = seen * 10 + 2
+    seen.store(seen.load() * 10 + 2)
     return 9
 }
 
@@ -21,7 +21,7 @@ export struct Report {
     revision: i64 = revision()
 }
 
-export fn defaults() -> i64 { return seen }
+export fn defaults() -> i64 { return seen.load() }
 
 export fn report(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
     throws(JSON.ParseError) -> Report {

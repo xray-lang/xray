@@ -209,7 +209,7 @@
       "XRAY_WORKERS": "1"
     },
     "stdout": "2\n",
-    "stderr": "[Uncaught Panic] E0445: owner failed\n    at {raw_source}:15:9\n"
+    "stderr": "[Uncaught Panic] E0445: owner failed\n    at {raw_source}:17:9\n"
   },
   "sync_once_cancel_retry": {
     "exit": 0,
@@ -233,7 +233,7 @@
       "XRAY_WORKERS": "1"
     },
     "stdout": "true\n42\nfalse\n2\nfalse\n",
-    "stderr": "[Uncaught Panic] E0445: read failed\n    at {raw_source}:23:5\n"
+    "stderr": "[Uncaught Panic] E0445: read failed\n    at {raw_source}:25:5\n"
   },
   "wait_release_native_scope": {
     "exit": 1,

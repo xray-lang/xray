@@ -1,12 +1,12 @@
 var trace: i64 = 0
 var source: Array<i64> = [3, 7]
-fn searched() -> (i64,) {
+main fn searched() -> (i64,) {
     trace = trace * 10 + 1
     source = [11]
     return (7,)
 }
-fn empty() { trace = trace * 10 + 2 }
-export fn referenceAnswer() -> i64 {
+main fn empty() { trace = trace * 10 + 2 }
+export main fn referenceAnswer() -> i64 {
     trace = 0
     source = [3, 7]
     const found = source.contains(...searched())

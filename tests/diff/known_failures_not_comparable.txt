@@ -171,7 +171,7 @@ tests/diff/cases/semantics/stdlib/net_copy_bidirectional_cancel.xr  # error: E03
 tests/diff/cases/semantics/stdlib/net_copy_bidirectional_error_enum.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `net.NetError`)
 tests/diff/cases/semantics/stdlib/net_copy_bidirectional_transfer.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `net.NetError`)
 tests/diff/cases/semantics/stdlib/net_copy_bidirectional_type_surface.xr  # error: the function may throw an error that this place does not accept
-tests/diff/cases/semantics/stdlib/parallel_plan_close_during_dispatch.xr  # error: a parallel callback must not suspend, throw or start tasks
+tests/diff/cases/semantics/stdlib/parallel_plan_close_during_dispatch.xr  # error: E0363: a `sendable fn` cannot capture the `var` `plan` (a closure → closePlan → plan); pass its value as an argument
 tests/diff/cases/semantics/stdlib/parallel_plan_nested_dispatch_cleanup.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `parallel.ParallelError`)
 tests/diff/cases/semantics/stdlib/pointer_foreign_offset_lifetime_shared_core.xr  # error: E0503: the module exports nothing with the name `mutPtr`
 tests/diff/cases/semantics/stdlib/pointer_provenance_lifetime_shared_core.xr  # error: E0380: a value of this type has no such member: `ptr`

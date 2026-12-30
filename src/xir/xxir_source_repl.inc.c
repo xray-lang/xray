@@ -41,7 +41,7 @@ static bool source_repl_result(SourceContext *ctx,SourceNode *tail) {
     symbol->kind=SOURCE_SLOT;symbol->index=ctx->slot_count++;symbol->module=ctx->module;symbol->inferred=true;symbol->hidden=true;
     ctx->slots[symbol->index]=(XrXirSlot){ctx->module,XR_XIR_UNIT,0};
     if(!source_query_declare(ctx,symbol,XR_XIR_SOURCE_BINDING,0,source_query_range(ctx,tail,name)) ||
-        !source_root_join_record(ctx,&initial) || !source_binding_initialize(ctx,symbol,&initial))return false;
+        !source_binding_initialize(ctx,symbol,&initial))return false;
     /* The generated declaration owns the real expression result. Its origin
      * remains the caller's exact AST node; no syntax is rendered or rewritten. */
     ctx->repl_result=symbol;return true;
@@ -60,7 +60,7 @@ static bool source_repl_function_binding(SourceContext *ctx,SourceNode *node) {
     value->kind=SOURCE_SLOT;value->index=ctx->slot_count++;value->module=ctx->module;value->inferred=true;value->hidden=true;
     ctx->slots[value->index]=(XrXirSlot){ctx->module,XR_XIR_UNIT,0};
     if(!source_query_declare(ctx,value,XR_XIR_SOURCE_BINDING,0,source_query_range(ctx,node,name)) ||
-        !source_root_join_record(ctx,&initial) || !source_binding_initialize(ctx,value,&initial))return false;
+        !source_binding_initialize(ctx,value,&initial))return false;
     SourceFunctionValue *pair=source_alloc(ctx,1,sizeof(*pair));if(!pair)return false;
     *pair=(SourceFunctionValue){ctx->function_values,function,value};ctx->function_values=pair;return true;
 }

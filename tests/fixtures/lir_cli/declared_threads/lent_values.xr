@@ -1,0 +1,17 @@
+@entry(main)
+
+main fn show(n: i64) { print(n) }
+fn each(items: Array<i64>, body: fn(i64)) {
+    for (item in items) { body(item) }
+}
+fn eachOf<T>(items: Array<T>, body: fn(T)) {
+    for (item in items) { body(item) }
+}
+main fn pass(body: main fn(i64)) { each([1, 2], body) }
+main fn made() -> main fn(i64) { return show }
+
+const kept: main fn(i64) = show
+pass(show)
+each([3], kept)
+eachOf([4], kept)
+eachOf([5], made())

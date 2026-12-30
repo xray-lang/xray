@@ -256,7 +256,6 @@ static bool source_array_literal(SourceContext *ctx, SourceNode *node, SourceExp
         if(!i && expected.inferred && elements[i].type!=element.type) {
             element=(SourceExpectedType){true,elements[i].type,true};expected.present=false;
         }
-        if ((!expected.present || expected.inferred) && !source_root_join_record(ctx,&elements[i])) return false;
         entries[i]=(XrXirTypedCollectionEntry){.value=elements[i].type};
     }
     XrXirTypedCollectionInput input={.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=expected.type,.has_expected=expected.present,

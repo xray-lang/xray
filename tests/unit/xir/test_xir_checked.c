@@ -292,9 +292,9 @@ static void callable_contracts(void) {
     XrXirCheckedPacket packet = {0};
     CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
     const uint32_t signature_wire[] = {3,0,0,
-        XR_XIR_TYPE_CALLABLE,0,1,XR_XIR_I64,0,0,XR_XIR_STRING,XR_XIR_NEVER,XR_XIR_CALLABLE_ROOT_UNRESOLVED,
-        XR_XIR_TYPE_CALLABLE,0,1,256,0,0,256,XR_XIR_NEVER,XR_XIR_CALLABLE_ROOT_UNRESOLVED,
-        XR_XIR_TYPE_CALLABLE,0,0,XR_XIR_UNIT,XR_XIR_NEVER,XR_XIR_CALLABLE_ROOT_UNRESOLVED};
+        XR_XIR_TYPE_CALLABLE,0,1,XR_XIR_I64,0,0,XR_XIR_STRING,XR_XIR_NEVER,0,
+        XR_XIR_TYPE_CALLABLE,0,1,256,0,0,256,XR_XIR_NEVER,0,
+        XR_XIR_TYPE_CALLABLE,0,0,XR_XIR_UNIT,XR_XIR_NEVER,0};
     (void)packet_find_fields(&packet,signature_wire,sizeof(signature_wire)/sizeof(*signature_wire));
     CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL; memset(packet.bytes, 0xCC, packet.length); xr_xir_compile_checked_packet_free(&packet);
@@ -303,7 +303,7 @@ static void callable_contracts(void) {
     XrXirModule module = *xr_xir_compile_artifact_module(closed);
     CHECK(!module.generics && module.types->count == 3);
     const XrXirTypeNode *nested = xr_xir_callable_signature(module.types, (XrXirType) 257);
-    CHECK(nested && nested->parameter_count == 1 && nested->parameters[0].type == 256 && nested->result == 256 && nested->flags == 8u);
+    CHECK(nested && nested->parameter_count == 1 && nested->parameters[0].type == 256 && nested->result == 256 && nested->flags == 0u);
     CHECK(module.functions[1].result == XR_XIR_CONSTRUCTED_TYPE_BASE + 1);
     XrXirCompileContext sendable_budget = consumer_context_default();
     CHECK(xr_xir_compile_type_satisfies(&sendable_budget, &module, 0, (XrXirType) XR_XIR_CONSTRUCTED_TYPE_BASE, (XrXirConstraint){.markers = XR_XIR_CONSTRAINT_SENDABLE}) == XR_XIR_BAD_TYPE);
@@ -328,7 +328,7 @@ static void callable_contracts(void) {
         if (attack == 9) signatures[2].parameters = &parameter;
         CHECK(xir_fixture_verify(suite_context, &module, NULL) != XR_XIR_OK);
         parameter = (XrXirCallableParameter) {XR_XIR_I64, 0,0};
-        signatures[0].flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED; signatures[2] = saved; types.count = 3;
+        signatures[0].flags = 0; signatures[2] = saved; types.count = 3;
     }
     CHECK(xir_fixture_verify(suite_context, &module, NULL) == XR_XIR_OK);
     XrXirCompileContext budget = consumer_context_default(); budget.limits.parameters = 1;
@@ -378,7 +378,7 @@ static void generic_callable_depth(void) {
         signatures[i].kind = XR_XIR_TYPE_CALLABLE;
         signatures[129+i].kind = XR_XIR_TYPE_CALLABLE;
         signatures[i].element=signatures[129+i].element=XR_XIR_NEVER;
-        signatures[i].flags = signatures[129+i].flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED;
+        signatures[i].flags = signatures[129+i].flags = 0;
         signatures[i].result = (XrXirType) (i ? XR_XIR_CONSTRUCTED_TYPE_BASE+i-1 : XR_XIR_TYPE_PARAMETER_BASE);
         signatures[i].parameter_span = 1;
         signatures[129+i].result = i ? (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+129+i-1) : XR_XIR_STRING;
@@ -414,7 +414,7 @@ static void generic_callable_contracts(void) {
     CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL;
     const uint32_t row[]={XR_XIR_TYPE_CALLABLE,1,1,XR_XIR_TYPE_PARAMETER_BASE,0,0,
-        XR_XIR_TYPE_PARAMETER_BASE,XR_XIR_NEVER,XR_XIR_CALLABLE_ROOT_UNRESOLVED};
+        XR_XIR_TYPE_PARAMETER_BASE,XR_XIR_NEVER,0};
     size_t span=packet_find_fields(&packet,row,sizeof(row)/sizeof(*row))+4;
     put32(packet.bytes+span,0);digest_packet(&packet);
     rejected(packet.bytes,packet.length);
@@ -499,8 +499,8 @@ static void nonescape_bound_prefix(void) {
     XrXirType callable = XR_XIR_CONSTRUCTED_TYPE_BASE;
     XrXirType thunk = XR_XIR_CONSTRUCTED_TYPE_BASE + 1;
     XrXirTypeNode nodes[] = {
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED},
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=callable,.flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED}
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=callable}
     };
     XrXirTypes types = {.nodes=nodes,.count=2};
     XrXirInstruction root[] = {
@@ -636,8 +636,7 @@ static void nonescape_cell_capture_contract(void) {
     XrXirType cell=XR_XIR_CONSTRUCTED_TYPE_BASE,callable=XR_XIR_CONSTRUCTED_TYPE_BASE+1;
     XrXirTypeNode nodes[]={
         {.kind=XR_XIR_TYPE_CELL,.element=XR_XIR_I64},
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,
-            .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED}};
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64}};
     XrXirTypes types={.nodes=nodes,.count=2};
     XrXirInstruction done={.op=XR_XIR_RETURN,.type=XR_XIR_UNIT};
     XrXirInstruction caller[]={
@@ -685,11 +684,11 @@ static void nonescape_cell_capture_contract(void) {
             access==XR_XIR_CELL_ACCESS_ROOT);
         xr_xir_compile_cell_provenance_free(proof);
         XrXirArtifact *checked=NULL,*decoded=NULL;XrXirDiagnostic diagnostic={0};
-        nodes[1].flags = XR_XIR_CALLABLE_ROOT_NONE | XR_XIR_CALLABLE_SENDABLE;
+        nodes[1].flags = XR_XIR_CALLABLE_SENDABLE;
         CHECK(xir_fixture_check(suite_context,&built,&checked,&diagnostic)==XR_XIR_BAD_TYPE && !checked);
         CHECK(diagnostic.function==1 && diagnostic.instruction==0 &&
             diagnostic.reason==XR_XIR_DIAGNOSTIC_CALLABLE_CAPTURE);
-        nodes[1].flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED;
+        nodes[1].flags = 0;
         CHECK(xir_fixture_check(suite_context,&built,&checked,&diagnostic)==XR_XIR_OK && checked);
         XrXirCheckedPacket packet={0};
         CHECK(xr_xir_compile_checked_write(checked,&packet,NULL)==XR_XIR_OK);
@@ -713,7 +712,7 @@ static void nonescape_facts_ownership(void) {
     XrCompileResourceStats baseline=consumer_context_stats(suite_context);
     XrXirType callable=XR_XIR_CONSTRUCTED_TYPE_BASE;
     XrXirTypeNode signature={.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,
-        .result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED};
+        .result=XR_XIR_I64};
     XrXirTypes types={.nodes=&signature,.count=1};
     XrXirInstruction ops[]={{.op=XR_XIR_COPY,.type=callable,.args={0}},
         {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_I64,.immediate=1},
@@ -807,7 +806,7 @@ static void nonescape_observer_ownership(void) {
 static void nonescape_c_callback_contract(void) {
     XrXirType callback=XR_XIR_CONSTRUCTED_TYPE_BASE;
     XrXirTypeNode signature={.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,
-        .flags=XR_XIR_CALLABLE_ROOT_NONE|XR_XIR_CALLABLE_NO_SUSPEND|XR_XIR_CALLABLE_C_ABI};
+        .flags=XR_XIR_CALLABLE_NO_SUSPEND|XR_XIR_CALLABLE_C_ABI};
     XrXirTypes types={.nodes=&signature,.count=1};
     XrXirCallableParameter parameter={callback,XR_PARAM_READ,0};
     CHECK(xr_xir_callable_parameter_storage_valid(&types,&parameter));
@@ -828,7 +827,7 @@ static void nonescape_c_callback_contract(void) {
 static void nonescape_capture_calls(void) {
     XrXirType callable=XR_XIR_CONSTRUCTED_TYPE_BASE;
     XrXirTypeNode signature={.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,
-        .result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED};
+        .result=XR_XIR_I64};
     XrXirTypes types={.nodes=&signature,.count=1};
     XrXirInstruction ret={.op=XR_XIR_RETURN,.type=XR_XIR_UNIT};
     XrXirInstruction entry[]={
@@ -1371,7 +1370,7 @@ static void nominal_callable_components(void) {
     XrXirModule built = *xr_xir_compile_artifact_module(base); built.stage = XR_XIR_BUILT;
     XrXirCallableParameter parameter = {(XrXirType)256, 0,0};
     XrXirTypeNode nodes[2] = {built.types->nodes[0],
-        {XR_XIR_TYPE_CALLABLE, XR_XIR_NEVER, &parameter, 1, (XrXirType)256, XR_XIR_CALLABLE_ROOT_UNRESOLVED, 0, {0}}};
+        {XR_XIR_TYPE_CALLABLE, XR_XIR_NEVER, &parameter, 1, (XrXirType)256, 0, 0, {0}}};
     XrXirTypes types = {nodes, 2, built.types->nominals, NULL}; built.types = &types;
     CheckedAtomicPool atomic_pool;checked_atomic_pool(&built,&atomic_pool);
     CHECK(xir_fixture_check(suite_context, &built, &checked, NULL) == XR_XIR_OK);
@@ -1379,7 +1378,7 @@ static void nominal_callable_components(void) {
     CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
     CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(decoded);decoded=NULL; xr_xir_compile_artifact_free(checked); checked = NULL;
-    const uint32_t words[] = {XR_XIR_TYPE_CALLABLE,0,1,256,0,0,256,XR_XIR_NEVER,XR_XIR_CALLABLE_ROOT_UNRESOLVED};
+    const uint32_t words[] = {XR_XIR_TYPE_CALLABLE,0,1,256,0,0,256,XR_XIR_NEVER,0};
     size_t offset=packet_find_fields(&packet,words,sizeof(words)/sizeof(*words));
     put32(packet.bytes + offset + 24, 257); digest_packet(&packet); rejected(packet.bytes, packet.length);
     xr_xir_compile_checked_packet_free(&packet);
@@ -1662,8 +1661,6 @@ int main(int argc,char **argv) {
     CHECK(xr_xir_checked_control(checked, 3, &control) == XR_XIR_OK);
     const XrXirEffectFacts original = xr_xir_effects_read(checked->checked_effects, 3);
     CHECK(original.status == XR_XIR_OK);
-    XrXirRootCauseTrace *trace = NULL;
-    CHECK(xr_xir_compile_root_cause_trace_copy(suite_context, checked->checked_effects, 3, &trace) == XR_XIR_OK);
     {
         XrXirArtifact unavailable = *checked;
         unavailable.checked_effects = NULL;
@@ -1706,12 +1703,7 @@ int main(int argc,char **argv) {
     memset(packet.bytes, 0xCC, packet.length); xr_xir_compile_checked_packet_free(&packet);
     xr_xir_compile_checked_packet_free(&second);
     CHECK(xr_xir_compile_artifact_verify(decoded, NULL) == XR_XIR_OK);
-    /* main writes the root module's mutable string. The copied facts outlive its producer. */
-    uint32_t count = UINT32_MAX;
-    CHECK(xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_ROOT, &count) && count);
-    CHECK(!xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_UNRESOLVED, &count) && !count);
-    CHECK(!xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_PINNED, &count) && !count);
-    xr_xir_compile_root_cause_trace_free(trace);
+    /* The copied facts outlive their producer. */
     CHECK(original.control.suspend == XR_XIR_EFFECT_NONE);
     CHECK(control.suspend == original.control.suspend &&
         control.suspend_conditional == original.control.suspend_conditional);

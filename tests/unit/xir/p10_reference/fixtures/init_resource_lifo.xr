@@ -1,8 +1,8 @@
-var trace: i64 = 0
+const trace = Atomic<i64>(0)
 class Resource {
     code: i64
-    init(code) { this.code = code; trace = trace * 10 + code }
-    close() { trace = trace * 10 + this.code }
+    init(code) { this.code = code; trace.store(trace.load() * 10 + code) }
+    close() { trace.store(trace.load() * 10 + this.code) }
 }
 fn useResources() {
     const a = Resource(1)
@@ -12,4 +12,4 @@ fn useResources() {
     const c = Resource(3)
     defer { c.close() }
 }
-export fn referenceAnswer() -> i64 { useResources(); return trace }
+export fn referenceAnswer() -> i64 { useResources(); return trace.load() }

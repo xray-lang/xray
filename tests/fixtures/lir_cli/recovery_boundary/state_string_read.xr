@@ -1,9 +1,9 @@
-// Only a module that has no statements can still reach a value too early.
-fn change(value: string) {
+@entry(main) // Only a module that has no statements can still reach a value too early.
+main fn change(value: string) {
     label = value
 }
 
-fn show() {
+main fn show() {
     print(label)
 }
 

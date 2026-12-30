@@ -4,10 +4,10 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xir_callable_root_packet.h - Current callable packet shape and malformed bound rejection
+ * xir_callable_bound_packet.h - Current callable packet shape and malformed bound rejection
  */
-#ifndef XIR_CALLABLE_ROOT_PACKET_H
-#define XIR_CALLABLE_ROOT_PACKET_H
+#ifndef XIR_CALLABLE_BOUND_PACKET_H
+#define XIR_CALLABLE_BOUND_PACKET_H
 #include "base/xsha256.h"
 static void bound_put32(uint8_t *bytes,uint32_t value) {
     for(uint32_t i=0;i<4;++i)bytes[i]=(uint8_t)(value>>(8*i));
@@ -30,8 +30,11 @@ static void bound_packets(void) {
     size_t offset=0;uint32_t hits=0;
     for(size_t i=64;i+sizeof(record)<=packet.length;++i)if(!memcmp(packet.bytes+i,record,sizeof(record))) { offset=i+20;++hits; }
     CHECK(hits==1);
-    for(uint32_t old=0;old<2;++old) {
-        bound_put32(packet.bytes+offset,old);bound_packet_digest(&packet);
+    /* Two threads at once, a thread for a sendable function, and a flag that
+     * has no meaning. */
+    static const uint32_t invalid[]={12,6,10,64};
+    for(uint32_t n=0;n<4;++n) {
+        bound_put32(packet.bytes+offset,invalid[n]);bound_packet_digest(&packet);
         CHECK(xr_xir_compile_checked_read(&context,packet.bytes,packet.length,&decoded,&diagnostic)==XR_XIR_BAD_TYPE && !decoded);
     }
     bound_put32(packet.bytes+offset,2);
@@ -40,4 +43,4 @@ static void bound_packets(void) {
     xr_xir_compile_artifact_free(decoded);xr_xir_compile_artifact_free(checked);
     xr_xir_compile_checked_packet_free(&packet);bound_owner_free(&context);
 }
-#endif // XIR_CALLABLE_ROOT_PACKET_H
+#endif // XIR_CALLABLE_BOUND_PACKET_H

@@ -1,6 +1,6 @@
 var trace:i64=0
-fn mark(n:i64)->i64{trace=trace*10+n;return n}
-fn tail()->Array<i64>{trace=trace*10+5;return [5,6]}
+main fn mark(n:i64)->i64{trace=trace*10+n;return n}
+main fn tail()->Array<i64>{trace=trace*10+5;return [5,6]}
 fn sum(...xs:i64)->i64{var n=0;for(x in xs){n+=x};return n}
 fn ordinary(xs:Array<i64>)->i64{var n=0;for(x in xs){n+=x};return n}
 fn prefixed(head:i64=40,...xs:i64)->i64{return head+sum(...xs)}
@@ -8,7 +8,7 @@ fn collect<T>(...xs:T)->Array<T>{return copy xs}
 fn pair<T: Copyable>(x:T)->(T,T){return (copy x,copy x)}
 fn array<T>(x:T)->Array<T>{return [copy x,copy x]}
 fn identity<T: Copyable>(x:T)->T{return copy x}
-fn choose()->fn(...i64)->i64{trace=trace*10+9;return sum}
+main fn choose()->fn(...i64)->i64{trace=trace*10+9;return sum}
 fn pass(f: escaping fn(...i64)->i64)->fn(...i64)->i64{return f}
 fn passPlain(f: escaping fn(Array<i64>)->i64)->fn(Array<i64>)->i64{return f}
 fn invoke(f:fn(...i64)->i64)->i64{return f(20,...[22])}
@@ -21,7 +21,7 @@ fn capturedValues<T>(seed:T,...xs:T)->Iterator<T>{
 }
 fn plainValues(xs:Array<i64>)->Iterator<i64>{for(x in xs){yield x}}
 enum RestError { Failed }
-fn fail() throws(RestError)->i64{trace=trace*10+2;throw RestError.Failed}
+main fn fail() throws(RestError)->i64{trace=trace*10+2;throw RestError.Failed}
 fn nested(seed:i64)->i64{
  fn add(...xs:i64)->i64{return seed+sum(...xs)}
  const f:fn(...i64)->i64=add
@@ -49,7 +49,7 @@ fn mergedCapture(useOpaque:bool)->i64{
  var total=0;for(x in it){total+=x}
  return total
 }
-export fn referenceAnswer()->i64{
+export main fn referenceAnswer()->i64{
     assert(sum()==0,"rest-line-18")
     assert(sum(1,2,3)==6,"rest-line-19")
     assert(sum(...pair(3))==6,"rest-line-20")

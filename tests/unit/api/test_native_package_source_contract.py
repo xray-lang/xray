@@ -67,12 +67,15 @@ def main():
         write_package(root, NATIVE_C)
         check(xray, root, declaration('safe ') + CALL)
         check(xray, root, declaration() + f'unsafe {{ {CALL}}}\n')
-        check(xray, root, declaration('main safe ') + CALL)
+        check(xray, root, '@entry(main)\n' + declaration('main safe ') + CALL)
         check(xray, root, declaration() + CALL, "call to unsafe function 'fixture_double' requires an unsafe block")
         check(xray, root, declaration('safe ') + 'go fixture_double(21)\n',
               'foreign declaration requires a direct call')
-        check(xray, root, declaration('main safe ') + f'fn work() {{ {CALL}}}\ngo work()\n',
-              '`go` cannot start a function that uses module variables only the main program may use')
+        check(xray, root, declaration('main safe ') + CALL,
+              "`fixture_double` runs only on the main thread, and the code here can run on any thread; "
+              "write '@entry(main)' at the top of the file")
+        check(xray, root, declaration('main safe ') + f'fn work() {{ {CALL}}}\n',
+              "declare `work` as 'main fn'")
         check(xray, root, declaration('safe ', FUNCTION + ' blocks') + CALL)
         check(xray, root, declaration('safe ', FUNCTION + ' reenters') + CALL,
               'foreign reentry requires a verified callback bridge')

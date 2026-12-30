@@ -386,7 +386,7 @@ static char *source_transport_text(size_t *length) {
         "var seed:i64=41\nfn identity<T>(value:move T)->T{return value}\n"
         "export fn makeGeneric()->fn()->i64{return fn()->i64{return identity<i64>(41)}}\n"
         "export fn makeCell(base:i64)->fn()->i64{var captured=base;return fn()->i64{return captured}}\n"
-        "export fn makeSlot()->fn()->i64{return fn()->i64{return seed}}\n"
+        "export fn makeSlot()->main fn()->i64{return fn()->i64{return seed}}\n"
         "export fn makeText()->fn()->string{return fn()->string{return \"owned\"}}\n"
         "export fn makeIndirect(f:escaping fn()->i64)->fn()->i64{return fn()->i64{return f()}}\n"
         "export fn makeStoredIndirect(f:escaping fn()->i64)->fn()->i64{var target=f;"

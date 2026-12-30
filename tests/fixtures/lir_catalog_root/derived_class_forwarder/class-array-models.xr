@@ -1,4 +1,4 @@
-var constructions = 0
+const constructions = Atomic<i64>(0)
 
 @derive(JSON)
 export class Parcel {
@@ -6,7 +6,7 @@ export class Parcel {
     const count: i64
 
     init(count: i64, label: string) {
-        constructions += 1
+        _ = constructions.fetchAdd(1)
         this.label = label + "!"
         this.count = count + 1
     }
@@ -19,7 +19,7 @@ export class HiddenParcel {
     private init(label: string) { this.label = label }
 }
 
-export fn constructed() -> i64 { return constructions }
+export fn constructed() -> i64 { return constructions.load() }
 
 export struct PublicModel<T: Copyable> {
     const rows: Array<Array<T>>

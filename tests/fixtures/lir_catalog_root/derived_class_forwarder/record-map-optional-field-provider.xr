@@ -1,7 +1,7 @@
-var seen = 0
+const seen = Atomic<i64>(0)
 
 fn label() -> string {
-    seen += 1
+    _ = seen.fetchAdd(1)
     return "海"
 }
 
@@ -11,12 +11,12 @@ export struct Item {
 }
 
 fn fallback() -> Map<string, Item> {
-    seen += 10
+    _ = seen.fetchAdd(10)
     return {"default": Item{count: 7, label: "用"}}
 }
 
 fn fallbackOptional() -> Map<string, Item>? {
-    seen += 100
+    _ = seen.fetchAdd(100)
     const map: Map<string, Item> = {"chosen": Item{count: 9, label: "选"}}
     return map
 }
@@ -28,7 +28,7 @@ export struct Report {
     tail: i64
 }
 
-export fn defaults() -> i64 { return seen }
+export fn defaults() -> i64 { return seen.load() }
 
 export fn report(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
     throws(JSON.ParseError) -> Report {

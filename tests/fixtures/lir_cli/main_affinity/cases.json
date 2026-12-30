@@ -4,14 +4,14 @@
     "c_count": {"xrt_task_runtime()": 1, "xrt_native_task_root_unpin();": 1},
     "set_env": {"XRAY_WORKERS": "1"},
     "exit": 0,
-    "stdout_utf8": "true\nfalse\ntrue\n",
+    "stdout_utf8": "false\nfalse\nfalse\n",
     "stderr_utf8": ""
   },
   "ordinary_domain_multiple": {
     "source": "ordinary_domain.xr",
     "set_env": {"XRAY_WORKERS": "2"},
     "exit": 0,
-    "stdout_utf8": "true\nfalse\ntrue\n",
+    "stdout_utf8": "false\nfalse\nfalse\n",
     "stderr_utf8": ""
   },
   "main_only_timer": {
@@ -54,14 +54,14 @@
     "c_count": {"xrt_native_task_root_unpin();": 1},
     "set_env": {"XRAY_WORKERS": "1"},
     "exit": 0,
-    "stdout_utf8": "10\n11\n11\n7\ntrue\n7\n41\nlabel-5\n2\ntrue\n",
+    "stdout_utf8": "10\n11\n11\n7\nfalse\n7\n41\nlabel-5\n2\nfalse\n",
     "stderr_utf8": ""
   },
   "roaming_root_multiple": {
     "source": "roaming_root.xr",
     "set_env": {"XRAY_WORKERS": "4"},
     "exit": 0,
-    "stdout_utf8": "10\n11\n11\n7\ntrue\n7\n41\nlabel-5\n2\ntrue\n",
+    "stdout_utf8": "10\n11\n11\n7\nfalse\n7\n41\nlabel-5\n2\nfalse\n",
     "stderr_utf8": ""
   },
   "roaming_root_panic_single": {

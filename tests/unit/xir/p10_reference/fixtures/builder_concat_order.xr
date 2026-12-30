@@ -7,9 +7,9 @@ class BuilderModel {
     clear() -> BuilderModel { this.text = this.empty; return this }
 }
 var trace: i64 = 0
-fn receiver(value: BuilderModel) -> BuilderModel { trace = trace * 10 + 1; return value }
-fn argument(value: BuilderModel) -> string { trace = trace * 10 + 2; value.clear().append("side"); return "tail" }
-export fn referenceAnswer() -> i64 {
+main fn receiver(value: BuilderModel) -> BuilderModel { trace = trace * 10 + 1; return value }
+main fn argument(value: BuilderModel) -> string { trace = trace * 10 + 2; value.clear().append("side"); return "tail" }
+export main fn referenceAnswer() -> i64 {
     var b = BuilderModel()
     b.append("before")
     trace = 0

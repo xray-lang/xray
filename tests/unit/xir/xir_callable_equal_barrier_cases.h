@@ -17,9 +17,9 @@ static void bound_equal_raw_guards(void) {
     for (unsigned attack=0;attack<12;++attack) {
         XrXirTypeNode nodes[]={
             {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.parameters=parameters,.parameter_count=3,
-             .result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED},
+             .result=XR_XIR_I64},
             {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.parameters=parameters,.parameter_count=3,
-             .result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED}};
+             .result=XR_XIR_I64}};
         XrXirTypes types={nodes,2,NULL,NULL};
         XrXirType target=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+1);
         if (attack<3) {
@@ -32,7 +32,7 @@ static void bound_equal_raw_guards(void) {
             if (attack==4) nodes[0].parameters=NULL;
             if (attack==5) target=XR_XIR_CONSTRUCTED_TYPE_BASE;
         } else if (attack<10) {
-            static const uint32_t invalid[]={0,1,10,34};
+            static const uint32_t invalid[]={6,10,12,34};
             nodes[0].flags=nodes[1].flags=invalid[attack-6];
             target=XR_XIR_CONSTRUCTED_TYPE_BASE;
         } else if (attack==10) nodes[1].parameter_count=2;
@@ -52,9 +52,9 @@ static void bound_equal_complete_parameters(void) {
     XrXirCallableParameter output[3];memcpy(output,input,sizeof(input));
     XrXirTypeNode nodes[]={
         {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.parameters=input,.parameter_count=3,
-         .result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED},
+         .result=XR_XIR_I64},
         {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.parameters=output,.parameter_count=3,
-         .result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED}};
+         .result=XR_XIR_I64}};
     XrXirTypes types={nodes,2,NULL,NULL};
     for (unsigned attack=0;attack<3;++attack) {
         output[2]=input[2];
@@ -72,7 +72,7 @@ static void bound_equal_complete_parameters(void) {
 static void bound_equal_memory_reuse(void) {
     XrXirCallableParameter parameters[]={{XR_XIR_I64,0,0},{XR_XIR_BOOL,0,0},{XR_XIR_STRING,0,0}};
     XrXirTypeNode node={.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.parameters=parameters,.parameter_count=3,
-        .result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED};
+        .result=XR_XIR_I64};
     XrXirTypes types={&node,1,NULL,NULL};BoundMark mark=bound_mark();
     XrXirCompileContext context=bound_owner(bound_caps());uint64_t held=bound_creation.held_bytes;
     bound_owner_free(&context);bound_balanced(mark);

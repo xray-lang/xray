@@ -10,7 +10,6 @@
 #define XIR_ROOT_PARAMETER_ORACLES_H
 typedef struct RootParameterSourceOracle {
     const char *file, *text;
-    bool root, unresolved;
     int64_t result;
     const char *output;
     size_t output_bytes;
@@ -20,23 +19,23 @@ static const RootParameterSourceOracle rps_oracles[] = {
      "fn apply(callback:fn()->i64)->i64{return callback()}\n"
      "fn pure()->i64{return 7}\n"
      "fn run()->i64{return apply(pure)}\n"
-     "print(run())\n", false,false,7,"7\n",2},
+     "print(run())\n", 7,"7\n",2},
     {"fixed.xr",
      "fn apply(callback:fn()->i64)->i64{return callback()}\n"
      "fn pure()->i64{return 7}\n"
      "fn run()->i64{const fixed:fn()->i64=pure;return apply(fixed)}\n"
-     "print(run())\n", false,true,7,"7\n",2},
+     "print(run())\n", 7,"7\n",2},
     {"root.xr",
      "var state:i64=9\n"
      "fn apply(callback:fn()->i64)->i64{return callback()}\n"
      "fn rooted()->i64{return state}\n"
      "fn run()->i64{return apply(rooted)}\n"
-     "print(run())\n", true,false,9,"9\n",2},
+     "print(run())\n", 9,"9\n",2},
     {"forward.xr",
      "fn apply(callback:fn()->i64)->i64{return callback()}\n"
      "fn forward(callback:fn()->i64)->i64{return apply(callback)}\n"
      "fn pure()->i64{return 7}\n"
      "fn run()->i64{return forward(pure)}\n"
-     "print(run())\n", false,false,7,"7\n",2}
+     "print(run())\n", 7,"7\n",2}
 };
 #endif

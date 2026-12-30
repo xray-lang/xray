@@ -16,8 +16,8 @@ add_test(NAME test_xir_root_lifetimes COMMAND test_xir_root_effects --lifetimes)
 set_tests_properties(test_xir_root_lifetimes PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE PROCESSORS 1
     LABELS "unit;xir;metadata;ownership;compiler-fault")
 add_test(NAME test_xir_module_effect_export COMMAND test_xir_root_effects --module-export)
-add_test(NAME test_xir_indirect_callable_binding COMMAND test_xir_root_effects --indirect-bindings)
-set_tests_properties(test_xir_indirect_callable_binding PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE PROCESSORS 1
+add_test(NAME test_xir_callback_arguments COMMAND test_xir_root_effects --callback-arguments)
+set_tests_properties(test_xir_callback_arguments PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE PROCESSORS 1
     LABELS "unit;xir;metadata;ownership;compiler-fault")
 set_tests_properties(test_xir_module_effect_export PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE PROCESSORS 1
     LABELS "unit;xir;metadata;ownership;compiler-fault")

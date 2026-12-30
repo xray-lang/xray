@@ -1,12 +1,12 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn defaultRates() -> Map<string, f64> {
-    defaults += 10
+    _ = defaults.fetchAdd(10)
     return {"fallback": -0.5}
 }
 
 fn defaultOverrides() -> Map<string, f64>? {
-    defaults += 100
+    _ = defaults.fetchAdd(100)
     const rates: Map<string, f64> = {"default": 1.25}
     return rates
 }
@@ -19,7 +19,7 @@ export struct Reading {
 
 export struct Report { reading: Reading; label: string }
 
-export fn defaultsRun() -> i64 { return defaults }
+export fn defaultsRun() -> i64 { return defaults.load() }
 
 export fn readReport(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Report> {
     return try! JSON.parseWithRest<Report>(nestedUnknownFields: policy, text: text)

@@ -1,8 +1,8 @@
-var defaultCalls: i64 = 0
+const defaultCalls = Atomic<i64>(0)
 
 fn serial() -> i64 {
-    defaultCalls += 1
-    return defaultCalls
+    _ = defaultCalls.fetchAdd(1)
+    return defaultCalls.load()
 }
 
 export struct Packet {
@@ -11,7 +11,7 @@ export struct Packet {
     comment: string?
 }
 
-export fn defaults() -> i64 { return defaultCalls }
+export fn defaults() -> i64 { return defaultCalls.load() }
 
 fn decode<Value: JSON.Decodable, Witness: JSON.Decodable>(text: string, unused: Witness, policy: JSON.UnknownFields)
     throws(JSON.ParseError) -> Value {

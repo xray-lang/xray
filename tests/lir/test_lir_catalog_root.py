@@ -1023,26 +1023,18 @@ def run_json_class_forwarder(args, work):
                                  accepted=((fixtures / "unowned.xr", "雪\n".encode("utf-8")),))
     run_json_class_forwarder_case(args, work / "required-children", fixtures / "nested-provider.xr",
                                  fixtures / "nested-consumer.xr", (fixtures / "nested-consumer.out").read_bytes())
-    nullable_output = (b"true\ntrue\nr!\ntplrz\ntrue\ntrue\n5\ntplrztplabRz\n"
-                       b"ParseError.TypeMismatch\ntplrztplabRztpl\nParseError.UnknownField\ntplrztplabRztpltl\n")
     run_json_class_forwarder_case(args, work / "nullable-children", fixtures / "nullable-provider.xr",
-                                 fixtures / "nullable-consumer.xr", nullable_output)
-    composed_output = (b"true\ntplz\ntrue\ntplztplmz\ntrue\ntplztplmztplmz\na!\ntplztplmztplmztplamz\n"
-                       b"ParseError.TypeMismatch\ntplztplmztplmztplamztpl\n"
-                       b"ParseError.UnknownField\ntplztplmztplmztplamztpltl\n")
+                                 fixtures / "nullable-consumer.xr", (fixtures / "nullable-consumer.out").read_bytes())
     run_json_class_forwarder_case(args, work / "nested-nullable-children", fixtures / "composed-provider.xr",
-                                 fixtures / "composed-consumer.xr", composed_output)
+                                 fixtures / "composed-consumer.xr", (fixtures / "composed-consumer.out").read_bytes())
 
 
 def run_json_lexical_reader_authority(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
-    expected = (b"7\npql\ntrue\npqltpqlz\na!\npqltpqlztqlamz\n"
-                b"ParseError.TypeMismatch\npqltpqlztqlamztpql\n")
     run_json_class_forwarder_case(args, work / "multi-binder", fixtures / "multi-binder-provider.xr",
-                                 fixtures / "multi-binder-consumer.xr", expected)
-    initializer_output = "雪\npld\ntrue\n7\npldl\n湖\n1\npldlpl\n".encode("utf-8")
+                                 fixtures / "multi-binder-consumer.xr", (fixtures / "multi-binder-consumer.out").read_bytes())
     run_json_class_forwarder_case(args, work / "initializer", fixtures / "initializer-provider.xr",
-                                 fixtures / "initializer-consumer.xr", initializer_output,
+                                 fixtures / "initializer-consumer.xr", (fixtures / "initializer-consumer.out").read_bytes(),
                                  sources=(fixtures / "counters.xr",),
                                  denied=((fixtures / "initializer-private.xr", PRIVATE_FIELD),))
     optional_output = ("true\n1\n0\n雪!\n10\n1\nabsent\nParseError.InvalidSyntax\nParseError.TypeMismatch\n"

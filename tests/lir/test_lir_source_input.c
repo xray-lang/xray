@@ -897,7 +897,7 @@ static void module_scalar_inputs(const XrXirSourceRequest *request, XrModuleOver
             char source[512];
             const char *type = scalars[i].type, *value = scalars[i].literal;
             int n = snprintf(source, sizeof(source),
-                "var state: %s = %s\n"
+                "fn make()->%s{return %s}\nconst state = make()\n"
                 "export fn combine(left:i64,right:i64)->i64{return left+right}\n"
                 "export fn probe(arg:%s)->%s{return %s}\n",
                 family == 2 ? type : "bool", family == 2 ? value : "true",
@@ -1093,43 +1093,43 @@ static void module_interface_revisions(XrXirSourceRequest request, const char *l
     request.entry_path = entry;
 
     enum { BODY_EDIT, EXPORT_ORDER, LABEL_ORDER, RESULT_TYPE, UNSAFE_MARK, PRIVATE_CFN, SLOT_READ, OTHER_SLOT_READ,
-        TEXT_SLOT, OTHER_TEXT_SLOT, SLOT_WRITE, ARRAY_SLOT, SPAWN_ONLY, DIRECT_WAIT, SYNC_MARK, REST_TAIL };
+        TEXT_SLOT, OTHER_TEXT_SLOT, THREAD_MARK, ARRAY_SLOT, SPAWN_ONLY, DIRECT_WAIT, SYNC_MARK, REST_TAIL };
     const struct { const char *source; bool same; } revisions[] = {
-        [BODY_EDIT] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+        [BODY_EDIT] = {"fn two() -> i64 { return 2 }\nconst bias = two()\nconst offset = two()\n"
          "export fn combine(left: i64, right: i64) -> i64 { return left + right + 1 }\n"
          "export fn identity(value: bool) -> bool { return value }\n", true},
-        [EXPORT_ORDER] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+        [EXPORT_ORDER] = {"fn two() -> i64 { return 2 }\nconst bias = two()\nconst offset = two()\n"
          "export fn identity(value: bool) -> bool { return value }\n"
          "export fn combine(left: i64, right: i64) -> i64 { return left + right }\n", true},
-        [LABEL_ORDER] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+        [LABEL_ORDER] = {"fn two() -> i64 { return 2 }\nconst bias = two()\nconst offset = two()\n"
          "export fn combine(right: i64, left: i64) -> i64 { return left + right }\n"
          "export fn identity(value: bool) -> bool { return value }\n", false},
-        [RESULT_TYPE] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+        [RESULT_TYPE] = {"fn two() -> i64 { return 2 }\nconst bias = two()\nconst offset = two()\n"
          "export fn combine(left: i64, right: i64) -> i64 { return left + right }\n"
          "export fn identity(value: bool) -> i64 { if (value) { return 1 }; return 0 }\n", false},
-        [UNSAFE_MARK] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+        [UNSAFE_MARK] = {"fn two() -> i64 { return 2 }\nconst bias = two()\nconst offset = two()\n"
          "export fn combine(left: i64, right: i64) -> i64 { return left + right }\n"
          "export unsafe fn identity(value: bool) -> bool { return value }\n", false},
-        [PRIVATE_CFN] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+        [PRIVATE_CFN] = {"fn two() -> i64 { return 2 }\nconst bias = two()\nconst offset = two()\n"
          "export fn combine(left: i64, right: i64) -> i64 { return left + right }\n"
          "export fn identity(value: bool) -> bool { return value }\n"
          "fn helper() { const ptr: CFn<fn(i64, i64) -> i64> = combine }\n", true},
-        [SLOT_READ] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+        [SLOT_READ] = {"fn two() -> i64 { return 2 }\nconst bias = two()\nconst offset = two()\n"
          "export fn combine(left: i64, right: i64) -> i64 { return left + bias }\n"
          "export fn identity(value: bool) -> bool { return value }\n", true},
-        [OTHER_SLOT_READ] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+        [OTHER_SLOT_READ] = {"fn two() -> i64 { return 2 }\nconst bias = two()\nconst offset = two()\n"
          "export fn combine(left: i64, right: i64) -> i64 { return left + offset }\n"
          "export fn identity(value: bool) -> bool { return value }\n", true},
-        [TEXT_SLOT] = {"var bias: string = \"ab\"\nvar offset: string = \"ab\"\n"
+        [TEXT_SLOT] = {"fn ab() -> string { return \"ab\" }\nconst bias = ab()\nconst offset = ab()\n"
          "export fn combine(left: i64, right: i64) -> i64 { return left + len(bias) }\n"
          "export fn identity(value: bool) -> bool { return value }\n", true},
-        [OTHER_TEXT_SLOT] = {"var bias: string = \"ab\"\nvar offset: string = \"ab\"\n"
+        [OTHER_TEXT_SLOT] = {"fn ab() -> string { return \"ab\" }\nconst bias = ab()\nconst offset = ab()\n"
          "export fn combine(left: i64, right: i64) -> i64 { return left + len(offset) }\n"
          "export fn identity(value: bool) -> bool { return value }\n", true},
-        [SLOT_WRITE] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
-         "export fn combine(left: i64, right: i64) -> i64 { bias = left\nreturn left + right }\n"
-         "export fn identity(value: bool) -> bool { return value }\n", true},
-        [ARRAY_SLOT] = {"var data: Array<i64> = [2]\n"
+        [THREAD_MARK] = {"fn two() -> i64 { return 2 }\nconst bias = two()\nconst offset = two()\n"
+         "export fn combine(left: i64, right: i64) -> i64 { return left + right }\n"
+         "export main fn identity(value: bool) -> bool { return value }\n", false},
+        [ARRAY_SLOT] = {"const data: Array<i64> = [2]\n"
          "export fn combine(left: i64, right: i64) -> i64 { return left + data[0] }\n"
          "export fn identity(value: bool) -> bool { return value }\n", true},
         /* The same private wait runs in the child or on the caller's path. */
@@ -1222,7 +1222,7 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "export fn value(input:Array<Array<i64>>)->bool{return true}\n",
         "export fn value(input:Array<Array<string>>)->bool{return true}\n",
         "export fn value()->Array<Array<string>>{return [[\"x\"]]}\n",
-        "var data:Array<i64>=[1]\nexport fn value(input:Array<i64>)->i64{return data[0]}\n"};
+        "const data:Array<i64>=[1]\nexport fn value(input:Array<i64>)->i64{return data[0]}\n"};
     for (size_t i = 0; i < sizeof(supported_exports) / sizeof(*supported_exports); ++i) {
         const char *text = supported_exports[i];
         XrModuleOverlayInput edit = {authority, "unsupported.xr", unsupported, text, strlen(text)};

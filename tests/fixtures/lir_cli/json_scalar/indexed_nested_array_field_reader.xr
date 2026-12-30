@@ -1,7 +1,7 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn fallback() -> Array<Array<i64>>? {
-    defaults += 1
+    _ = defaults.fetchAdd(1)
     return [[41]]
 }
 
@@ -16,7 +16,7 @@ export struct Packet {
     const layers: Array<Array<Array<i64>>>?
 }
 
-export fn defaultsUsed() -> i64 { return defaults }
+export fn defaultsUsed() -> i64 { return defaults.load() }
 
 export fn parsePacket(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> JSON.WithRest<Packet> {
     return try! JSON.parseWithRest<Packet>(nestedUnknownFields: policy, text: text)

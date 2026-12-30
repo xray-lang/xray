@@ -47,12 +47,13 @@ static inline XrHirThreadLevel xr_hir_thread_level(uint32_t definition_flags) {
         definition_flags & XR_HIR_DEF_PINNED ? XR_HIR_THREAD_PINNED : XR_HIR_THREAD_ANY;
 }
 
-/* Read one module of a program that starts with ENTRY. SCRIPT says that the
- * entry has statements that run, and not only declarations. Every answer comes
- * from a declaration, a written type and the place of an expression, so the
- * body of one function never changes what is said of another. */
+/* Read one module of a program that starts with ENTRY. SCRIPTS has one entry
+ * for each module and marks the ones with statements that run as a script, and
+ * not only declarations. Every answer comes from a declaration, a written type
+ * and the place of an expression, so the body of one function never changes
+ * what is said of another. */
 XR_FUNC XrCompileResourceStatus xr_hir_threads_check(const XrHirTreeView *view, XrCompileResources *resources,
-    XrCompileRequestControl *control, uint32_t module, uint32_t entry, bool script,
+    XrCompileRequestControl *control, uint32_t module, uint32_t entry, const bool *scripts,
     XrHirThreadFaults *output);
 
 #endif // XHIR_THREADS_H

@@ -1,8 +1,8 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn fallback() -> i64 {
-    defaults += 1
-    return defaults + 10
+    _ = defaults.fetchAdd(1)
+    return defaults.load() + 10
 }
 
 export struct Ticket {
@@ -10,7 +10,7 @@ export struct Ticket {
     rank: i64 = fallback()
 }
 
-export fn defaultCount() -> i64 { return defaults }
+export fn defaultCount() -> i64 { return defaults.load() }
 
 fn decodeTicketMap<T: JSON.Decodable>(value: JSON.Value, policy: JSON.UnknownFields) -> T? {
     return JSON.decode<T>(value: value, unknown: policy)

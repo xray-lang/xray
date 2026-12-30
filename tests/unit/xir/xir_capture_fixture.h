@@ -20,7 +20,7 @@ static XrXirArtifact *capture_checked(const XrXirCompileContext *context, bool t
     XrXirType fn = (XrXirType) 256, t = (XrXirType) XR_XIR_TYPE_PARAMETER_BASE;
     XrXirCallableParameter input = {XR_XIR_STRING,0,0};
     XrXirTypeNode signature = {XR_XIR_TYPE_CALLABLE, throwing?XR_XIR_ERROR:XR_XIR_NEVER,
-        &input,1,XR_XIR_STRING,XR_XIR_CALLABLE_ROOT_UNRESOLVED,0, {0}};
+        &input,1,XR_XIR_STRING,0,0, {0}};
     ErrorFixture error; error_fixture_init(&error,false);
     error.declaration.module = (XrXirLiteral){"root",4};
     XrXirTypeNode nodes[] = {signature,error.node};
@@ -119,7 +119,7 @@ static XrXirArtifact *capture_fixture(const XrXirCompileContext *context, bool t
         xr_xir_compile_specialization_origin(closed,capture,&origin) == XR_XIR_OK && origin == 5);
     CHECK(m->functions[capture].parameters[0] == XR_XIR_STRING && !m->generics);
     const XrXirTypeNode *signature = xr_xir_callable_signature(m->types, m->functions[2].result);
-    CHECK(signature && signature->flags == 8u);
+    CHECK(signature && signature->flags == 0u);
     XrXirTarget target = XR_XIR_HOST_TARGET;
     CHECK(xr_xir_compile_lower(closed, &target, NULL, &lowered, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(closed);closed=NULL; return lowered;

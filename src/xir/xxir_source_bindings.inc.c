@@ -98,7 +98,6 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
              * snapshot. The script still owns its local. Replay substitutes
              * the literal and publishes no slot for that snapshot. */
             if (private_script && object.pending) constant_name = symbol;
-            if (symbol->inferred && !source_root_join_record(ctx,&initial)) return false;
             if (!source_binding_initialize(ctx, symbol, &initial)) return false;
             if (!constant_name) return true;
         }
@@ -126,7 +125,6 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         source_query_range(ctx,node,symbol->name)))return false;
     XrXirTypedBodyBinding binding={0};if(!source_hir_binding_register(ctx,symbol,&binding))return false;
     XrXirTypedBindingAction initialization;
-    if(!decl.type_annotation&&!decl.is_const&&!source_root_join_record(ctx,&initial))return false;
     if(!source_hir_binding_use(ctx,node,symbol,XR_XIR_TYPED_BINDING_INITIALIZE,initial,&initialization))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
     if(initialization.operation!=XR_XIR_INVALID&&

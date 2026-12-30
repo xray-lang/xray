@@ -1,5 +1,5 @@
-// Only a module that has no statements can still reach a value too early.
-fn show() {
+@entry(main) // Only a module that has no statements can still reach a value too early.
+main fn show() {
     print(len(items), items.capacity >= 2)
 }
 

@@ -1,10 +1,10 @@
 var trace: i64 = 0
 fn duo<T>(first: move T, last: move T) -> (T, T) { return (move first, move last) }
 fn triple<T>(first: move T, middle: move T, last: move T) -> (T, T, T) { return (move first, move middle, move last) }
-fn saved() -> (i64,) { trace = trace * 10 + 1; return (3,) }
-fn mark() -> i64 { trace = trace * 10 + 2; return 11 }
-fn add(first: i64, last: i64 = mark()) -> i64 { return first * 10 + last }
-export fn referenceAnswer() -> i64 {
+main fn saved() -> (i64,) { trace = trace * 10 + 1; return (3,) }
+main fn mark() -> i64 { trace = trace * 10 + 2; return 11 }
+main fn add(first: i64, last: i64 = mark()) -> i64 { return first * 10 + last }
+export main fn referenceAnswer() -> i64 {
     trace = 0
     const small: i8 = 7
     const numbers = duo(...(1, small))

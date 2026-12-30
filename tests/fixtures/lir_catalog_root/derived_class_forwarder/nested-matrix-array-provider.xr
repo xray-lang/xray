@@ -1,12 +1,12 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn nameDefault() -> string {
-    defaults = defaults * 10 + 1
+    defaults.store(defaults.load() * 10 + 1)
     return "雪"
 }
 
 fn backupDefault() -> Array<Array<i64>>? {
-    defaults = defaults * 10 + 2
+    defaults.store(defaults.load() * 10 + 2)
     return [[77]]
 }
 
@@ -17,7 +17,7 @@ export struct Packet {
     depth: Array<Array<Array<i64>>>?
 }
 
-export fn observedDefaults() -> i64 { return defaults }
+export fn observedDefaults() -> i64 { return defaults.load() }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) throws(JSON.ParseError) -> T {
     return JSON.parse<T>(unknown: policy, text: text)

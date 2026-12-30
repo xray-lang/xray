@@ -260,8 +260,7 @@ def main():
         assert result.returncode == 0 and result.stdout == '19\n', result.stdout + result.stderr
 
         write_package(root, NATIVE_C, vm='verified-dynamic')
-        # The direct call alone must keep the root on the main thread.
-        direct = declaration('main ', FUNCTION + ' blocks') + 'unsafe { print(fixture_double(-21)) }\n'
+        direct = '@entry(main)\n' + declaration('main ', FUNCTION + ' blocks') + 'unsafe { print(fixture_double(-21)) }\n'
         for source in (direct, MAIN_TASK):
             entry.write_text(source, encoding='utf-8')
             result = subprocess.run([checked_driver, str(entry)], capture_output=True,

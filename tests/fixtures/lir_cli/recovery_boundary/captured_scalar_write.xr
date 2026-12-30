@@ -1,4 +1,4 @@
-// Only a module that has no statements can still reach a value too early.
+@entry(main) // Only a module that has no statements can still reach a value too early.
 fn update(value: ref i64, divisor: i64) {
     var local = 10
     defer { print("last", value, local) }
@@ -19,8 +19,8 @@ fn sample() {
 
 fn increment(n: ref i64) { defer { n += 2 } }
 fn save(n: ref i64) { n = 12 }
-fn read() { increment(ref later) }
-fn write() { save(ref later) }
+main fn read() { increment(ref later) }
+main fn write() { save(ref later) }
 
 const sampled = sample()
 export const early = write()

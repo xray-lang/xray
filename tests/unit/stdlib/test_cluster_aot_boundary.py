@@ -201,7 +201,7 @@ class ClusterAotBoundaryTests(unittest.TestCase):
             "export fn parseAddress(addr: string) throws(AddressError) -> Endpoint",
             cluster_xr,
         )
-        self.assertIn("export fn join(addr: string) throws(AddressError) -> bool", cluster_xr)
+        self.assertIn("export main fn join(addr: string) throws(AddressError) -> bool", cluster_xr)
         self.assertIn("Endpoint(host, port), ack!.flags", cluster_xr)
         self.assertIn(
             "_adoptReservedPeer(move conn, token, request!.name, null, request!.flags)",

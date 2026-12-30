@@ -1,0 +1,60 @@
+import parallel
+
+const trace = ContextKey<i64>(7)
+const region = ContextKey<string>("-")
+
+nosuspend fn busy() -> i64 {
+    var spin = 0
+    for (i in 0..20000) { spin += i % 3 }
+    return spin
+}
+
+nosuspend fn seen(x: i64) -> i64 {
+    if (busy() == 0) { return -1 }
+    return trace.get()
+}
+
+nosuspend fn provides(x: i64) -> i64 {
+    var wrong = 0
+    for (i in 0..50) {
+        provide (trace: x * 1000 + i, region: "lane") {
+            const here = Context.current()
+            if (trace.get() != x * 1000 + i || region.get() != "lane") { wrong += 1 }
+            provide (trace: -1) {
+                if (trace.get() != -1 || region.get() != "lane") { wrong += 1 }
+                provide (...here) {
+                    if (trace.get() != x * 1000 + i) { wrong += 1 }
+                }
+            }
+        }
+    }
+    if (trace.get() != 10 || region.get() != "eu") { wrong += 1000 }
+    return wrong
+}
+
+fn total(values: Array<i64>) -> i64 {
+    var sum = 0
+    for (value in values) { sum += value }
+    return sum
+}
+
+fn work() -> i64 {
+    var wrong = 0
+    provide (trace: 10, region: "eu") {
+        wrong += total(try! parallel.map(0..64, seen)) - 640
+        for (round in 0..5) {
+            wrong += total(try! parallel.map(0..64, provides))
+        }
+        if (trace.get() != 10) { wrong += 1 }
+    }
+    if (trace.get() != 7) { wrong += 1 }
+    return wrong
+}
+
+fn main() {
+    print(work())
+    const task = go work()
+    print(await task)
+}
+
+main()

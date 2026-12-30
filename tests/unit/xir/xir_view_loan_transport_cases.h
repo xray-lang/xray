@@ -37,7 +37,7 @@ static void view_loan_transport_fixture(ViewLoanTransportFixture *f) {
     XrXirType slice=XR_XIR_CONSTRUCTED_TYPE_BASE,callable=slice+1;
     f->nodes[0]=(XrXirTypeNode){.kind=XR_XIR_TYPE_SLICE,.element=XR_XIR_U8};
     f->nodes[1]=(XrXirTypeNode){.kind=XR_XIR_TYPE_CALLABLE,.result=XR_XIR_UNIT,
-        .element=XR_XIR_NEVER,.flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED};
+        .element=XR_XIR_NEVER};
     f->types=(XrXirTypes){.nodes=f->nodes,.count=2};
     f->parameters[0]=f->parameters[1]=slice;f->parameters[2]=callable;
     f->flags[0]=XR_XIR_VIEW_SHARED|4u;
@@ -134,8 +134,7 @@ static void view_loan_affine_availability(ViewLoanAffineCase kind) {
     XrXirCallableParameter parameter = {.type=slice};
     XrXirTypeNode nodes[] = {
         {.kind=mutable ? XR_XIR_TYPE_MUT_SLICE : XR_XIR_TYPE_SLICE, .element=XR_XIR_U8},
-        {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_UNIT, .element=XR_XIR_NEVER,
-            .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED, .parameters=duplicate ? &parameter : NULL,
+        {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_UNIT, .element=XR_XIR_NEVER, .parameters=duplicate ? &parameter : NULL,
             .parameter_count=duplicate ? 1u : 0u}
     };
     XrXirTypes types = {.nodes=nodes, .count=2};
@@ -163,7 +162,7 @@ static void view_loan_affine_availability(ViewLoanAffineCase kind) {
     XrXirDeclarations declarations = {.modules=&source_module, .module_count=1, .functions=identities};
     XrXirModule module = {.types=&types, .functions=functions, .function_count=2, .declarations=&declarations};
     EffectCheckedRoots *roots = NULL;
-    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, NULL, &roots, false, NULL) == XR_XIR_OK);
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, false, NULL) == XR_XIR_OK);
     if (roots->terms) roots->terms->remaining = &effect_context;
     uint32_t intrinsic[] = {0,1,2,3,4,5,6,7,8};
     XirRestrictionFormulaRow formulas[9] = {{0}};

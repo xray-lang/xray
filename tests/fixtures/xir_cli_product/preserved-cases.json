@@ -31,15 +31,6 @@
       "stderrHex": "450052",
       "execution": "Target binary-output acceptance; not executed by this inventory.",
       "sourceSHA256": "420242de2a91b58d672646bcae5335f83a09f63f03dee65de5245d657d34ea0f"
-    },
-    {
-      "id": "library_mutable_state",
-      "source": "preserved_library_state/rejected-entry.xr",
-      "stdoutHex": "34300a",
-      "stderrHex": "",
-      "originalCarrierRejection": "library mutable or a mutable module variable cannot be exported",
-      "execution": "Module state is legal on the target architecture; old rejection is not retained as authority.",
-      "sourceSHA256": "688042fbbea2c24637d2c424fc9aad4560cc1bddb2f9bc1584f77e7551d344a6"
     }
   ],
   "publicationFailureCoverage": "tests/cli/run_lir_commands.py retains actual invalid-source run/build and existing-output preservation checks; no positive GO coverage is claimed here."

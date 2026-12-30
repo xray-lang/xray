@@ -1,2 +1,2 @@
---> 5:1
-a parallel callback must not suspend, throw or start tasks
+--> 6:5
+a nosuspend function must not suspend: the closure at line 5 -> `forEach`, which may suspend

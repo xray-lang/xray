@@ -17,7 +17,7 @@ fn exercise() {
     print(sum.load(Ordering.Relaxed))
 
     const finalOwner = counter()
-    const visit: nosuspend fn(i64) = i => {
+    const visit: nosuspend sendable fn(i64) = i => {
         finalOwner.add(i, Ordering.Relaxed)
         assert(finalOwner.load(Ordering.Relaxed) >= i)
     }

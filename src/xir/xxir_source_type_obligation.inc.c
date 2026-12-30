@@ -480,8 +480,36 @@ static bool source_structure_failure(SourceContext *ctx, const XrXirModule *modu
     ctx->module = owner->module;
     return source_fail(ctx, node ? node : owner->node, status, message);
 }
+/* Reports at its declaration why a value cannot stand in the slot of a module,
+ * or returns false when the types do not tell. */
+static bool source_slot_explain(SourceContext *ctx, const XrXirModule *module, const SourceName *name, uint32_t markers) {
+    char message[sizeof(ctx->diagnostic.message)];
+    XrXirProofContext closed = {module, {XR_XIR_CONTEXT_CLOSED, 0, 0}};
+    const char *lead = markers ? "E0358: a constant of a library file must be Sendable" : NULL;
+    ctx->module = name->module;
+    if (!source_obligation_message(ctx, &closed, ctx->slots[name->index].type, markers, lead, message, sizeof(message)))
+        return false;
+    source_fail(ctx, name->node, XR_XIR_BAD_TYPE, message);
+    return true;
+}
+static bool source_is_script(const SourceContext *ctx);
+/* A file that only declares is a library also when the program starts with it,
+ * so every task may use its constants. */
+static bool source_library_constants_check(SourceContext *ctx) {
+    if (ctx->linkage_kind != XR_XIR_PROGRAM || source_is_script(ctx)) return true;
+    XrXirDeclarations declarations;
+    XrXirModule module = source_module_view(ctx, &declarations);
+    XrXirProofContext closed = {&module, {XR_XIR_CONTEXT_CLOSED, 0, 0}};
+    for (SourceName *name = ctx->names[ctx->graph->entry_index]; name; name = name->next) {
+        if (name->kind != SOURCE_SLOT || name->mutable || name->index >= ctx->slot_count || !name->node ||
+            source_obligation_holds(ctx, &closed, ctx->slots[name->index].type, XR_XIR_CONSTRAINT_SENDABLE)) continue;
+        return !source_slot_explain(ctx, &module, name, XR_XIR_CONSTRAINT_SENDABLE) &&
+            source_fail(ctx, name->node, XR_XIR_BAD_TYPE, "E0358: a constant of a library file must be Sendable");
+    }
+    return ctx->diagnostic.status == XR_XIR_OK;
+}
 /* A module slot whose obligations fail, reported at its declaration. */
-static bool source_slot_failure(SourceContext *ctx, const XrXirModule *module, XrXirStatus status) {
+static bool source_slot_failure(SourceContext *ctx, const XrXirModule *module) {
     for (uint32_t m = 0; m < (uint32_t) ctx->graph->spec_count; ++m) {
         if (source_owned_checked(&ctx->graph->specs[m])) continue;
         for (SourceName *name = ctx->names[m]; name; name = name->next) {
@@ -490,14 +518,7 @@ static bool source_slot_failure(SourceContext *ctx, const XrXirModule *module, X
             XrXirStatus slot = xr_xir_compile_slot_constraints_verify(&ctx->compile, module, name->index, &markers);
             if (slot == XR_XIR_OK) continue;
             if (slot != XR_XIR_BAD_TYPE) return false;
-            char message[sizeof(ctx->diagnostic.message)];
-            XrXirProofContext closed = {module, {XR_XIR_CONTEXT_CLOSED, 0, 0}};
-            const char *lead = markers ? "E0358: a module constant another module imports must be Sendable" : NULL;
-            ctx->module = name->module;
-            if (!source_obligation_message(ctx, &closed, ctx->slots[name->index].type, markers, lead, message, sizeof(message)))
-                return false;
-            source_fail(ctx, name->node, status, message);
-            return true;
+            return source_slot_explain(ctx, module, name, markers);
         }
     }
     return false;
@@ -551,7 +572,7 @@ static bool source_type_check_failure(SourceContext *ctx, XrXirDiagnostic locati
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx, &declarations);
     bool located = location.function != UINT32_MAX || location.block != UINT32_MAX || location.instruction != UINT32_MAX;
-    if (!located) return source_slot_failure(ctx, &module, status);
+    if (!located) return source_slot_failure(ctx, &module);
     uint32_t f = location.function;
     if (f >= ctx->function_count || location.instruction >= ctx->functions[f].instruction_count ||
         !ctx->bodies[f].debug_points) return false;

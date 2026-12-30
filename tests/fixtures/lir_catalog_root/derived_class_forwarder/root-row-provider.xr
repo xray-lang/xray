@@ -1,17 +1,17 @@
-var calls = 0
+const calls = Atomic<i64>(0)
 
 @derive(JSON)
 export class Animal {
     age: i64
     init(age: i64) {
-        calls = calls * 10 + age
+        calls.store(calls.load() * 10 + age)
         this.age = age
     }
 }
 
 export struct Entry { pet: Animal }
 
-export fn count() -> i64 { return calls }
+export fn count() -> i64 { return calls.load() }
 
 @derive(JSON)
 export class Locked {

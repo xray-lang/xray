@@ -86,9 +86,9 @@ static XrXirStatus callback_entry_owner_case(CallbackEntryCase kind) {
     XrXirCallableParameter argument = {.type = XR_XIR_I64};
     XrXirTypeNode nodes[] = {
         {.kind = XR_XIR_TYPE_CALLABLE, .result = XR_XIR_UNIT, .element = XR_XIR_NEVER,
-            .parameters = &argument, .parameter_count = 1, .flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED},
+            .parameters = &argument, .parameter_count = 1},
         {.kind = XR_XIR_TYPE_CALLABLE, .result = XR_XIR_UNIT, .element = XR_XIR_NEVER,
-            .parameters = &callback, .parameter_count = 1, .flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED},
+            .parameters = &callback, .parameter_count = 1},
         {.kind = XR_XIR_TYPE_CELL, .element = XR_XIR_I64}
     };
     XrXirTypes types = {.nodes = nodes, .count = 3};
@@ -125,7 +125,7 @@ static XrXirStatus callback_entry_owner_case(CallbackEntryCase kind) {
     XrXirModule module = {.stage = XR_XIR_CHECKED, .types = &types, .functions = functions,
         .function_count = 4, .declarations = &declarations};
     EffectCheckedRoots *roots = NULL;
-    XrXirStatus status = effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, NULL, &roots, false, NULL);
+    XrXirStatus status = effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, false, NULL);
     CallbackEntryOracle oracle = {.owner = roots};
     if (status == XR_XIR_OK) status = xir_execution_visit_callback_entries(roots, callback_entry_oracle, &oracle);
     if (status == XR_XIR_OK) CHECK(oracle.count == 1);
@@ -255,8 +255,7 @@ static XrXirStatus callback_origin_rebind(EffectCheckedRoots *roots) {
 static XrXirStatus callback_receiver_owner_case(CallbackReceiverPayload payload, bool grow) {
     XrXirType callable = XR_XIR_CONSTRUCTED_TYPE_BASE, cell = callable + 1;
     XrXirTypeNode nodes[] = {
-        {.kind = XR_XIR_TYPE_CALLABLE, .result = XR_XIR_UNIT, .element = XR_XIR_NEVER,
-            .flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED},
+        {.kind = XR_XIR_TYPE_CALLABLE, .result = XR_XIR_UNIT, .element = XR_XIR_NEVER},
         {.kind = XR_XIR_TYPE_CELL, .element = XR_XIR_I64},
         {.kind = XR_XIR_TYPE_TASK, .element = XR_XIR_I64}
     };
@@ -301,8 +300,8 @@ static XrXirStatus callback_receiver_owner_case(CallbackReceiverPayload payload,
     XrXirModule module = {.stage = XR_XIR_CHECKED, .types = &types, .functions = functions,
         .function_count = 5, .declarations = &declarations};
     EffectCheckedRoots *roots = NULL;
-    XrXirStatus status = grow ? effect_checked_roots_collect(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, NULL, &roots, true, NULL) :
-        effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, NULL, &roots, false, NULL);
+    XrXirStatus status = grow ? effect_checked_roots_collect(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, true, NULL) :
+        effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, false, NULL);
     if (grow) {
         if (status == XR_XIR_OK) status = callback_origin_rebind(roots);
         effect_checked_roots_free(roots);

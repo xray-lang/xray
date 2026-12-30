@@ -1,12 +1,6 @@
-var trace = ""
-
 export fn recordText(text: string) -> string {
-    trace = trace + "t"
+    print("t")
     return text
-}
-
-export fn observedTrace() -> string {
-    return trace
 }
 
 @derive(JSON)
@@ -14,7 +8,7 @@ export class Item {
     title: string
 
     init(title: string) {
-        trace = trace + title
+        print(title)
         this.title = title + "!"
     }
 }
@@ -25,7 +19,7 @@ export class Branch {
     marker: i64
 
     init(marker: i64, item: Item?) {
-        trace = trace + "m"
+        print("m")
         this.item = item
         this.marker = marker
     }
@@ -37,14 +31,14 @@ export class Envelope {
     seal: i64
 
     init(seal: i64, branch: Branch?) {
-        trace = trace + "z"
+        print("z")
         this.branch = branch
         this.seal = seal
     }
 }
 
 fn defaultPolicy() -> JSON.UnknownFields {
-    trace = trace + "p"
+    print("p")
     return JSON.UnknownFields.Ignore
 }
 
@@ -54,13 +48,13 @@ export struct Report {
 
 fn leaf<T: JSON.Decodable, W: JSON.Encodable>(text: string, witness: W, unknown: JSON.UnknownFields)
     throws(JSON.ParseError) -> T {
-    trace = trace + "l"
+    print("l")
     return JSON.parse<T>(text, unknown)
 }
 
 fn middle<W: JSON.Encodable, T: JSON.Decodable>(text: string, witness: W, unknown: JSON.UnknownFields)
     throws(JSON.ParseError) -> T {
-    trace = trace + "q"
+    print("q")
     return leaf<T, W>(text, witness, unknown)
 }
 

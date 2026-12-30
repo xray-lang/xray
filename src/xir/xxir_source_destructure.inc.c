@@ -163,8 +163,7 @@ static bool source_destructure_binding(SourceContext *ctx,SourceNode *node,bool 
             if (!field->symbol || field->symbol->kind!=SOURCE_SLOT || field->symbol->node!=node)
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"module product binding slot inventory mismatch");
             field->symbol->inferred=true;
-            if (!source_root_join_record(ctx,&field->value) ||
-                !source_binding_initialize(ctx,field->symbol,&field->value)) return false;
+            if (!source_binding_initialize(ctx,field->symbol,&field->value)) return false;
             continue;
         }
         field->symbol=source_alloc(ctx,1,sizeof(*field->symbol));
@@ -178,7 +177,6 @@ static bool source_destructure_binding(SourceContext *ctx,SourceNode *node,bool 
             source_destructure_range(ctx,field->pattern)))return false;
         XrXirTypedBodyBinding binding={0};if(!source_hir_binding_register(ctx,field->symbol,&binding))return false;
         XrXirTypedBindingAction initialization;
-        if(!source_destructure_decl_form(ctx, node).is_const&&!source_root_join_record(ctx,&field->value))return false;
         if(!source_hir_binding_use(ctx,node,field->symbol,XR_XIR_TYPED_BINDING_INITIALIZE,field->value,&initialization))return false;
         uint32_t before=ctx->bodies[ctx->function].count;
         if(initialization.operation!=XR_XIR_INVALID&&

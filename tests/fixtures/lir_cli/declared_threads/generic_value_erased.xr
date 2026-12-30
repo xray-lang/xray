@@ -1,0 +1,5 @@
+main fn show(n: i64) { print(n) }
+fn each<T>(items: Array<T>, body: escaping fn(T)) {
+    for (item in items) { body(item) }
+}
+each([1, 2], show)

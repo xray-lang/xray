@@ -219,7 +219,9 @@ def run_sources(root, binary, compiler, work, environment, variant_sources, para
         # The emitted C is the one of a release build, which has no overflow checks.
         emitted = run(label + "-c", [binary, "build", "-c", source, "-o", generated], timeout=build_seconds)
         if not variant_sources and "source_error" in first_case:
-            expected = (source.name + first_case["source_error"]).encode("utf-8")
+            # The mistake may stand in a library file that the source imports.
+            place = first_case.get("source_error_file", source.name)
+            expected = (place + first_case["source_error"]).encode("utf-8")
             lines = checked[2].splitlines()
             if checked[0] != 1 or checked[1] or not lines or not lines[0].endswith(expected):
                 failures.append((first_name, "Source diagnostic", checked, expected))

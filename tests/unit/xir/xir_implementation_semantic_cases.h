@@ -38,7 +38,7 @@ static void implementation_semantic_fixture(ImplementationSemanticFixture *f) {
     memset(f,0,sizeof(*f));
     f->parameter = (XrXirType)XR_XIR_TYPE_PARAMETER_BASE;
     f->meter = member_case_type(1); f->box_parameter = member_case_type(2); f->box_meter = member_case_type(3);
-    f->nodes[0].kind = XR_XIR_TYPE_CALLABLE; f->nodes[0].element = XR_XIR_NEVER; f->nodes[0].flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED; f->nodes[0].result = XR_XIR_I64;
+    f->nodes[0].kind = XR_XIR_TYPE_CALLABLE; f->nodes[0].element = XR_XIR_NEVER; f->nodes[0].flags = 0; f->nodes[0].result = XR_XIR_I64;
     f->method = (XrXirInterfaceMethod){{"measure",7},member_case_type(0),0,0,NULL};
     f->interface = (XrXirInterfaceDeclaration){{"m",1},{"Measure",7},1,NULL,0,NULL,0,&f->method,1};
     f->interfaces = (XrXirInterfaceTable){&f->interface,1};
@@ -103,11 +103,11 @@ static void implementation_semantic_bindings(void) {
         CHECK(stage_stats(&budget).held_bytes == stage_owner_baseline.held_bytes && interface_live == stage_owner_count);
     }
     ImplementationSemanticFixture f; implementation_semantic_fixture(&f);
-    f.nodes[0].flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED | XR_XIR_CALLABLE_NO_SUSPEND;
+    f.nodes[0].flags = XR_XIR_CALLABLE_NO_SUSPEND;
     CHECK(implementation_semantic_status(&f)==XR_XIR_BAD_TYPE);
     f.identities[0].promises = f.identities[1].promises = XR_XIR_FUNCTION_NO_SUSPEND;
     CHECK(implementation_semantic_status(&f)==XR_XIR_OK);
-    f.nodes[0].flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED; CHECK(implementation_semantic_status(&f)==XR_XIR_OK);
+    f.nodes[0].flags = 0; CHECK(implementation_semantic_status(&f)==XR_XIR_OK);
     XrXirConstraint stronger = f.bound; stronger.markers = XR_XIR_CONSTRAINT_SENDABLE;
     f.generics[1].constraints = &stronger;
     CHECK(implementation_semantic_status(&f)==XR_XIR_BAD_TYPE);

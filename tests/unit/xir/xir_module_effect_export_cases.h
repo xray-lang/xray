@@ -101,7 +101,7 @@ static void module_export_retirement(void) {
     CHECK(xir_effects_module_export_view(NULL, &untouched) == XR_XIR_BAD_STRUCTURE && untouched.term_count == 42);
     EffectCheckedRoots *roots = artifact->checked_effects->checked_roots;
     XirModuleBorrowConflict conflict = {0};
-    CHECK(effect_module_conflict_set(roots, roots->function[1].root, EFFECT_MODULE_ACCESS, 1,
+    CHECK(effect_module_conflict_set(roots, artifact->module.types, roots->function[1].root, EFFECT_MODULE_ACCESS, 1,
         (EffectModuleTarget){EFFECT_MODULE_SLOT,EFFECT_MODULE_ACCESS,1}, &conflict));
     CHECK(conflict.slot == 1 && conflict.access_function == 1);
     uint32_t member = roots->node[roots->function[1].root].module_sets[EFFECT_MODULE_ACCESS];

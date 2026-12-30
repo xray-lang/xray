@@ -1,3 +1,2 @@
---> 10:0
-misplaced 10:17
-parallel.Plan.forEach callback cannot throw or suspend; await is not allowed in a parallel callback
+--> 10:9
+a nosuspend function must not suspend: the closure at line 9, which may suspend

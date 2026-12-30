@@ -29,7 +29,6 @@ static bool source_try_optional(SourceContext *ctx,SourceNode *node,SourceExpect
             (XrXirInstruction){XR_XIR_NULLABLE_SOME,result,{value->type==XR_XIR_UNIT?0:value->id},{0},0,{0}},value)) return false;
     }
     if (!handler.count) return true;
-    if (!source_root_join_record(ctx,value)) return false;
     uint32_t success=body->current_block.identity,jump=body->count;
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{0},0,{0}},NULL)) return false;
     uint32_t target=body->block_count;

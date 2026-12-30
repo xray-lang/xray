@@ -41,9 +41,6 @@ static void checkpoint_facts(const XrXirArtifact *artifact, bool from_source) {
         const XrXirEffectFacts read = xr_xir_effects_read(effects, f);
         CHECK(read.status == XR_XIR_OK && read.control.suspend == facts.suspend &&
             read.control.suspend_conditional == facts.suspend_conditional);
-        if (!strcmp(cases[i].name, "pure")) CHECK(!root_closed(effects->checked_roots, f));
-        if (!strcmp(cases[i].name, "mutablePure") || !strcmp(cases[i].name, "mutablePoll"))
-            CHECK(root_closed(effects->checked_roots, f) & EFFECT_ROOT_UNRESOLVED);
         /* Listing a directory reports a host refusal as an error. */
         bool refuses = !strcmp(cases[i].name, "readDir") || !strcmp(cases[i].name, "_names");
         XrXirEffect suspend = cases[i].suspend == NEVER ? XR_XIR_EFFECT_NONE :

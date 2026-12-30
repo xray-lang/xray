@@ -32,7 +32,7 @@ static void generic_method_packet_cases(void) {
     xr_xir_compile_artifact_free(checked);checked=NULL;
     CHECK(xr_xir_compile_checked_read(suite_context,packet.bytes,packet.length,&decoded,NULL)==XR_XIR_OK);
     generic_method_owned_assert(xr_xir_compile_artifact_module(decoded)->types->interfaces);
-    CHECK(xr_xir_compile_artifact_module(decoded)->types->nodes[0].flags==XR_XIR_CALLABLE_ROOT_UNRESOLVED);
+    CHECK(xr_xir_compile_artifact_module(decoded)->types->nodes[0].flags==0);
     xr_xir_compile_artifact_free(decoded);decoded=NULL;
     /* Complete literal method rows locate their own binders, without relying
      * on a historical whole-packet identity or an unrelated trailer size. */
@@ -44,13 +44,14 @@ static void generic_method_packet_cases(void) {
     put32(copy+16,1);put32(copy+24,1);put32(copy+32,1);put32(copy+36,XR_XIR_TYPE_PARAMETER_BASE);
     put32(signature,XR_XIR_TYPE_CALLABLE);put32(signature+4,2);put32(signature+8,1);
     put32(signature+12,XR_XIR_TYPE_PARAMETER_BASE+1);put32(signature+24,XR_XIR_TYPE_PARAMETER_BASE+1);
-    put32(signature+28,XR_XIR_NEVER);put32(signature+32,XR_XIR_CALLABLE_ROOT_UNRESOLVED);
+    put32(signature+28,XR_XIR_NEVER);put32(signature+32,0);
     size_t map_own=generic_method_packet_find(&packet,map,sizeof(map))+15;
     size_t copy_own=generic_method_packet_find(&packet,copy,sizeof(copy))+16;
     size_t flags=generic_method_packet_find(&packet,signature,sizeof(signature))+32;
     uint8_t *original=xr_malloc(packet.length);CHECK(original);memcpy(original,packet.bytes,packet.length);
-    for(uint32_t flag=0;flag<2;++flag) {
-        memcpy(packet.bytes,original,packet.length);put32(packet.bytes+flags,flag);digest_packet(&packet);
+    static const uint32_t invalid_flags[]={6,10,12,64}; /* Two threads, or a thread and any thread. */
+    for(size_t i=0;i<sizeof(invalid_flags)/sizeof(*invalid_flags);++i) {
+        memcpy(packet.bytes,original,packet.length);put32(packet.bytes+flags,invalid_flags[i]);digest_packet(&packet);
         checked_current_callable_rejected(packet.bytes,packet.length);
     }
     const struct {size_t offset;uint32_t value;} attacks[]={
@@ -73,7 +74,7 @@ static void generic_method_packet_cases(void) {
     memset(packet.bytes,0xcc,packet.length);xr_xir_compile_checked_packet_free(&packet);
     CHECK(xr_xir_compile_artifact_verify(decoded,NULL)==XR_XIR_OK);
     generic_method_owned_assert(xr_xir_compile_artifact_module(decoded)->types->interfaces);
-    CHECK(xr_xir_compile_artifact_module(decoded)->types->nodes[0].flags==XR_XIR_CALLABLE_ROOT_UNRESOLVED);
+    CHECK(xr_xir_compile_artifact_module(decoded)->types->nodes[0].flags==0);
     xr_xir_compile_artifact_free(decoded);decoded=NULL;
 }
 #endif // XIR_GENERIC_METHOD_PACKET_CASES_H

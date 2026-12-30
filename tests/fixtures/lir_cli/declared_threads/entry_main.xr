@@ -24,9 +24,9 @@ const counter = Counter()
 const a = go(main) turn(counter, "a")
 const b = go(main) turn(counter, "b")
 const c = go plain(21)
-print(await c)
 await a
 await b
+print(await c)
 print(counter.total, len(counter.names))
 print(Task.isMain())
 var clicks = 0

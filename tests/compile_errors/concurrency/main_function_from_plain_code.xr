@@ -1,0 +1,5 @@
+main fn draw() { print("drawn") }
+
+fn refresh() { draw() }
+
+refresh()

@@ -3,7 +3,7 @@ fn build_reversed() -> Array<i64> {
     return a.reverse()
 }
 var from_dead = build_reversed()
-export fn p09Answer() -> i64 {
+export main fn p09Answer() -> i64 {
     var a = [1, 2, 3]
     var result = a.reverse()
     a.push(4)

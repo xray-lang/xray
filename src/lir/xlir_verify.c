@@ -237,11 +237,12 @@ static bool lir_protected_i64_callback(const XrLirModule *m, XrLirType type, XrL
         signature.parameters[0].type == XR_LIR_I64_REF && !signature.parameters[0].escaping;
 }
 
-/* The callback of a batch takes the item, or its lane and the item. */
+/* The callback of a batch takes the item, or its lane and the item. Any worker
+ * may run it. */
 static bool lir_parallel_callback(const XrLirModule *m, XrLirType type, XrLirType result, XrLirType element) {
     XrLirCallableType signature;
     if (xr_lir_callable_type_view(m, type, &signature) != XR_LIR_OK ||
-        signature.flags != XR_LIR_CALLABLE_NO_SUSPEND || signature.throws ||
+        signature.flags != (XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_SENDABLE) || signature.throws ||
         !signature.parameter_count || signature.parameter_count > 2 || signature.result != result ||
         signature.result_element != element) return false;
     for (uint32_t p = 0; p < signature.parameter_count; ++p)

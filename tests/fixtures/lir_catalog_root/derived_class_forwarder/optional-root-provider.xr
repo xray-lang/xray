@@ -1,5 +1,5 @@
-var constructors = 0
-var defaults = 0
+const constructors = Atomic<i64>(0)
+const defaults = Atomic<i64>(0)
 
 @derive(JSON)
 export class Parcel {
@@ -7,7 +7,7 @@ export class Parcel {
     title: string
 
     init(title: string, id: i64) {
-        constructors += 1
+        _ = constructors.fetchAdd(1)
         this.id = id + 1
         this.title = title + "!"
     }
@@ -20,7 +20,7 @@ export class HiddenParcel {
 }
 
 fn noteDefault() -> string {
-    defaults += 1
+    _ = defaults.fetchAdd(1)
     return "湖"
 }
 
@@ -29,8 +29,8 @@ export struct Notice {
     note: string? = noteDefault()
 }
 
-export fn observedConstructors() -> i64 { return constructors }
-export fn observedDefaults() -> i64 { return defaults }
+export fn observedConstructors() -> i64 { return constructors.load() }
+export fn observedDefaults() -> i64 { return defaults.load() }
 
 export fn readTitle(text: string) throws(JSON.ParseError) -> string {
     const value = JSON.parse<Parcel?>(text)

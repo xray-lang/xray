@@ -1,4 +1,4 @@
-var constructors = 0
+const constructors = Atomic<i64>(0)
 
 @derive(JSON)
 export class Shipment {
@@ -14,7 +14,7 @@ export class Shipment {
         this.tags = copy tags
         this.active = copy active
         this.weights = copy weights
-        constructors += 1
+        _ = constructors.fetchAdd(1)
     }
 }
 
@@ -29,4 +29,4 @@ export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSO
     return JSON.parse<T>(unknown: policy, text: text)
 }
 
-export fn constructions() -> i64 { return constructors }
+export fn constructions() -> i64 { return constructors.load() }

@@ -1,5 +1,5 @@
-// Only a module that has no statements can still reach a value too early.
-fn appendState(suffix: string) {
+@entry(main) // Only a module that has no statements can still reach a value too early.
+main fn appendState(suffix: string) {
     label += suffix
 }
 

@@ -29,12 +29,12 @@ static void callable_error_old_packet(const XrXirCompileContext *work,const uint
 
 static void callable_error_types(const XrXirCompileContext *work) {
     XrXirTypeNode nodes[]={
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE},
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_ERROR,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_ERROR,.result=XR_XIR_I64},
         {.kind=XR_XIR_TYPE_CALLABLE,.element=(XrXirType)XR_XIR_TYPE_PARAMETER_BASE,
-         .result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE,.parameter_span=1},
+         .result=XR_XIR_I64,.parameter_span=1},
         {.kind=XR_XIR_TYPE_CALLABLE,.element=(XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+1),
-         .result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE,.parameter_span=2}};
+         .result=XR_XIR_I64,.parameter_span=2}};
     XrXirTypes types={nodes,4,NULL,NULL};
     const XrXirType narrow=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE,wide=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+1);
     const XrXirType formal=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+2),actual=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+3);
@@ -84,10 +84,10 @@ static void callable_error_union_bounds(const XrXirCompileContext *work) {
     XrXirTypeNode nodes[6]={
         {.kind=XR_XIR_TYPE_UNION,.parameters=pair,.parameter_count=2,.parameter_span=2},
         {.kind=XR_XIR_TYPE_UNION,.parameters=all,.parameter_count=3,.parameter_span=3},
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=first,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE,.parameter_span=1},
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=third,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE,.parameter_span=3},
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=two,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE,.parameter_span=2},
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=three,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE,.parameter_span=3}};
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=first,.result=XR_XIR_I64,.parameter_span=1},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=third,.result=XR_XIR_I64,.parameter_span=3},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=two,.result=XR_XIR_I64,.parameter_span=2},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=three,.result=XR_XIR_I64,.parameter_span=3}};
     XrXirTypes types={nodes,6,NULL,NULL};
     const XrXirType one=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+2),other=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+3),
         some=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+4),every=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+5);
@@ -112,7 +112,7 @@ static void callable_error_interface(const XrXirCompileContext *work) {
     XrXirTypeNode nodes[2]={
         {.kind=XR_XIR_TYPE_NOMINAL},
         {.kind=XR_XIR_TYPE_CALLABLE,.element=(XrXirType)XR_XIR_TYPE_PARAMETER_BASE,
-         .result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED,.parameter_span=1}};
+         .result=XR_XIR_I64,.parameter_span=1}};
     XrXirNominalDeclaration nominal={.module={"alpha",5},.name={"Meter",5},.exported=1,
         .kind=XR_XIR_NOMINAL_STRUCT};
     XrXirNominalTable nominals={&nominal,1,NULL};
@@ -193,8 +193,7 @@ static void callable_error_fixture(CallableErrorFixture *f,XrXirType error) {
     f->nodes[1]=(XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,.element=XR_XIR_I64,.result=XR_XIR_STRING};
     for (uint32_t n=0;n<2;++n) f->nodes[n+2]=(XrXirTypeNode){.kind=XR_XIR_TYPE_NOMINAL,
         .nominal={.arguments=&f->map_arguments[n],.argument_count=1}};
-    f->nodes[4]=(XrXirTypeNode){.kind=XR_XIR_TYPE_CALLABLE,.element=error,.result=XR_XIR_I64,
-        .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED};
+    f->nodes[4]=(XrXirTypeNode){.kind=XR_XIR_TYPE_CALLABLE,.element=error,.result=XR_XIR_I64};
     f->nodes[5]=f->nodes[4];f->nodes[5].element=error==XR_XIR_ERROR?XR_XIR_NEVER:XR_XIR_ERROR;
     uint32_t type_count=6;
     if (error!=XR_XIR_NEVER && error!=XR_XIR_ERROR) {
@@ -207,7 +206,7 @@ static void callable_error_fixture(CallableErrorFixture *f,XrXirType error) {
     f->nodes[type_count++]=(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=f->wide_type};
     f->capture_type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+type_count);
     f->nodes[type_count++]=(XrXirTypeNode){.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,
-        .result=f->wide_type,.flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED};
+        .result=f->wide_type};
     f->types=(XrXirTypes){f->nodes,type_count,&f->nominals,NULL};
     f->init=(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
     f->entry[0]=(XrXirInstruction){XR_XIR_FUNCTION_REF,f->narrow_type,{0},{0},2,{0,1}};
@@ -258,7 +257,7 @@ static void callable_error_resign(XrXirCheckedPacket *packet) {
     xr_sha256_final(&digest,packet->bytes+32);
 }
 static void callable_error_bad_packet(const XrXirCompileContext *work,const XrXirCheckedPacket *packet,XrXirType error) {
-    const uint32_t words[]={XR_XIR_TYPE_CALLABLE,0,0,XR_XIR_I64,(uint32_t)error,XR_XIR_CALLABLE_ROOT_UNRESOLVED};
+    const uint32_t words[]={XR_XIR_TYPE_CALLABLE,0,0,XR_XIR_I64,(uint32_t)error,0};
     uint8_t pattern[sizeof(words)];
     for (size_t w=0;w<sizeof(words)/sizeof(words[0]);++w)
         for (uint32_t b=0;b<4;++b) pattern[w*4+b]=(uint8_t)(words[w]>>(b*8));

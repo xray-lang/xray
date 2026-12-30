@@ -608,7 +608,7 @@ static void callable_query_facts(const XrXirSourceResult *result,const char *pat
             types[j]=decl->type.type;
             const XrXirTypeNode *node=xr_xir_type_node(view->types,types[j]);
             CHECK(node && node->kind==XR_XIR_TYPE_CALLABLE);
-            CHECK((node->flags&XR_XIR_CALLABLE_ROOT_MASK)==XR_XIR_CALLABLE_ROOT_NONE);
+            CHECK((node->flags&XR_XIR_CALLABLE_THREAD)==0);
             CHECK(node->parameter_count==(j==1 || j==2 ? 1u : 0u));
             CHECK(node->result==(j==2 ? XR_XIR_BOOL : XR_XIR_I64));
         }
@@ -655,7 +655,7 @@ static void core_expression_snapshot(const XrXirSourceRequest *request) {
         const XrXirTypeNode *type=xr_xir_type_node(view->types,expr->type.type);
         if (!type || type->kind!=XR_XIR_TYPE_CALLABLE) continue;
         CHECK(expr->range.module==0 && expr->type.known && type->result==XR_XIR_I64);
-        CHECK((type->flags&XR_XIR_CALLABLE_ROOT_MASK)==XR_XIR_CALLABLE_ROOT_NONE);
+        CHECK((type->flags&XR_XIR_CALLABLE_THREAD)==0);
         if (i<16 && expr->range.line==3) early=true;
         if (i>=16 && expr->range.line==6) late=true;
     }
@@ -1323,8 +1323,9 @@ static void text_match_complex_arms(const XrXirSourceRequest *request) {
 static void scalar_and_callable_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     CHECK(path && module && result->snapshot);
-    /* A local that holds a callable releases the one that an assignment
-     * replaces and ends the last with the function. */
+    /* An assignment stores the callable itself, without a copy of its own, and
+     * the write ends the one that it replaces. Only the last one is left to
+     * end with the function. */
     unsigned found=0;
     for (uint32_t f=0;f<module->function_count;++f) {
         const XrXirFunction *body=&module->functions[f];
@@ -1335,7 +1336,7 @@ static void scalar_and_callable_facts(const XrXirSourceResult *result,const char
             locals+=body->instructions[i].op==XR_XIR_LOCAL_NEW;
             releases+=body->instructions[i].op==XR_XIR_RELEASE;
         }
-        CHECK(locals==1 && releases==(keep ? 2u : 0u));
+        CHECK(locals==1 && releases==(keep ? 1u : 0u));
         ++found;
     }
     CHECK(found==2);

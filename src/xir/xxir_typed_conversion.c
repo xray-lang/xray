@@ -27,35 +27,6 @@ static XrXirStatus conversion_poll(XrCompileRequestControl *control,const char *
     XrXirStatus status=control?xir_compile_resource_status(xr_compile_request_control_poll(control)):XR_XIR_OK;
     return status==XR_XIR_OK?status:conversion_failure(reason,status,"source request interrupted");
 }
-static XrXirStatus conversion_contains(const XrXirTypes *types,XrXirType type,
-    XrCompileRequestControl *control,uint32_t depth,bool *output,const char **reason) {
-    const XrXirTypeNode *node=xr_xir_type_node(types,type);
-    if(!node) {*output=false;return XR_XIR_OK;}
-    XrXirStatus status=conversion_poll(control,reason);if(status!=XR_XIR_OK)return status;
-    if(depth>=128)return conversion_failure(reason,XR_XIR_BUDGET,"callable flow nesting exhausted");
-    if(node->kind==XR_XIR_TYPE_CALLABLE) {*output=true;return XR_XIR_OK;}
-    bool contains=false;
-    status=conversion_contains(types,node->element,control,depth+1,&contains,reason);
-    if(status!=XR_XIR_OK || contains) {*output=contains;return status;}
-    for(uint32_t p=0;p<xr_xir_type_parameter_slots(node);++p) {
-        status=conversion_contains(types,node->parameters[p].type,control,depth+1,&contains,reason);
-        if(status!=XR_XIR_OK || contains) {*output=contains;return status;}
-    }
-    for(uint32_t a=0;a<node->nominal.argument_count;++a) {
-        status=conversion_contains(types,node->nominal.arguments[a],control,depth+1,&contains,reason);
-        if(status!=XR_XIR_OK || contains) {*output=contains;return status;}
-    }
-    *output=false;return XR_XIR_OK;
-}
-XR_FUNC XrXirStatus xr_xir_typed_conversion_contains_callable(const XrXirTypes *types,XrXirType type,
-    XrCompileRequestControl *control,bool *output,const char **reason) {
-    if(reason)*reason=NULL;
-    if(!types || !output)return conversion_failure(reason,XR_XIR_BAD_STRUCTURE,"conversion type pool is missing");
-    bool contains=false;XrXirStatus status=conversion_contains(types,type,control,0,&contains,reason);
-    if (status == XR_XIR_OK)
-        *output = contains;
-    return status;
-}
 static XrXirStatus conversion_interface(const XrXirTypedConversionContext *context,
     const XrXirTypedInterfaceView *view,XrXirTypedConversion *node,const char **reason) {
     const XrXirTypes *types=context->types;
@@ -115,6 +86,8 @@ XR_FUNC const char *xr_xir_callable_mismatch(const XrXirTypes *types, XrXirType 
     if (!open && !xr_xir_error_bound_accepts(types, from->element, to->element))
         return "the function may throw an error that this place does not accept";
     if (to->flags & ~from->flags & XR_XIR_CALLABLE_NO_SUSPEND) return "the function may suspend, but this place needs a nosuspend function";
+    if (to->flags & ~from->flags & XR_XIR_CALLABLE_SENDABLE)
+        return "any worker may run the function of this place, so its type must be a sendable fn";
     return "the function does not fit the function type of this place";
 }
 XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionContext *context,
@@ -137,11 +110,6 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
                 status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);
                 if(status!=XR_XIR_OK)return conversion_failure(reason,status,xr_xir_callable_mismatch(context->types,input->actual,expected,false));
                 node.kind=XR_XIR_TYPED_CONVERSION_CALLABLE;
-            } else if(!xr_xir_type_is_cell(context->types,input->actual)) {
-                /* A reference stays the same one. It has no value to copy. */
-                bool contains=false;status=conversion_contains(context->types,input->actual,context->control,0,&contains,reason);
-                if(status!=XR_XIR_OK)return status;
-                if(contains)node.kind=XR_XIR_TYPED_CONVERSION_COPY;
             }
         } else {
             node.target=expected;
@@ -177,17 +145,8 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
                     if(!xr_xir_class_is_subtype(context->types,input->actual,element))
                         return conversion_failure(reason,XR_XIR_BAD_TYPE,"E0352: this value has another type than this place needs");
                     node.declared_bound=element;
-                } else if(!input->inferred) {
-                    status=conversion_contains(context->types,input->actual,context->control,0,&node.copy_nullable_element,reason);
-                    if(status!=XR_XIR_OK)return status;
                 }
             } else if(xr_xir_type_is_callable(context->types,expected) && xr_xir_type_is_callable(context->types,input->actual)) {
-                const XrXirTypeNode *source = xr_xir_callable_signature(context->types, input->actual);
-                uint32_t needs = xr_xir_callable_thread_level(source->flags);
-                if (needs > xr_xir_callable_thread_level(target->flags))
-                    return conversion_failure(reason, XR_XIR_BAD_TYPE, needs == 2 ?
-                        "a main function value requires a main function type" :
-                        "a pinned function value requires a pinned or main function type");
                 status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);
                 if(status!=XR_XIR_OK)return conversion_failure(reason,status,xr_xir_callable_mismatch(context->types,input->actual,expected,false));
                 node.kind=XR_XIR_TYPED_CONVERSION_CALLABLE;

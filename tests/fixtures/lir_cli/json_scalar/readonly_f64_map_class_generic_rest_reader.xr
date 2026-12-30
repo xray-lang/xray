@@ -1,4 +1,4 @@
-var constructed = 0
+const constructed = Atomic<i64>(0)
 
 export struct Detail { factors: Map<string, f64> }
 
@@ -10,7 +10,7 @@ export class Report {
     const label: string
 
     init(rates: Map<string, f64>, extra: Map<string, f64>?, detail: Detail, label: string) {
-        constructed += 1
+        _ = constructed.fetchAdd(1)
         this.rates = copy rates
         this.extra = copy extra
         this.detail = copy detail
@@ -18,7 +18,7 @@ export class Report {
     }
 }
 
-export fn constructorsRun() -> i64 { return constructed }
+export fn constructorsRun() -> i64 { return constructed.load() }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<T> {
     return try! JSON.parseWithRest<T>(nestedUnknownFields: policy, text: text)

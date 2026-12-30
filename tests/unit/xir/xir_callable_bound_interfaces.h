@@ -4,14 +4,14 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xir_callable_root_interfaces.h - Requirement bounds and authentic implementations
+ * xir_callable_bound_interfaces.h - What a requirement asks of the method behind it
  */
-#ifndef XIR_CALLABLE_ROOT_INTERFACES_H
-#define XIR_CALLABLE_ROOT_INTERFACES_H
+#ifndef XIR_CALLABLE_BOUND_INTERFACES_H
+#define XIR_CALLABLE_BOUND_INTERFACES_H
 #include "xir_construction_fixture.h"
 #include "xir/xxir_implementation.h"
 static XrXirStatus bound_implementation(const XrXirCompileContext *context,
-    uint32_t flags,bool rooted,XrXirArtifact **output,XrXirDiagnostic *diagnostic) {
+    uint32_t flags,bool promised,XrXirArtifact **output,XrXirDiagnostic *diagnostic) {
     XrXirType receiver=XR_XIR_CONSTRUCTED_TYPE_BASE;
     XrXirTypeNode nodes[]={{.kind=XR_XIR_TYPE_NOMINAL},
         {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=flags}};
@@ -20,31 +20,21 @@ static XrXirStatus bound_implementation(const XrXirCompileContext *context,
     XrXirInterfaceMethod method={{"measure",7},(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+1),0,0,NULL};
     XrXirInterfaceDeclaration interface={{"alpha",5},{"Measure",7},1,NULL,0,NULL,0,&method,1};
     XrXirInterfaceTable interfaces={&interface,1};XrXirTypes types={nodes,2,&nominals,&interfaces};
-    XrXirInstruction init[]={
-        {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7},
-        {.op=XR_XIR_SLOT_PLACE,.type=XR_XIR_I64},
-        {.op=XR_XIR_PLACE_INIT,.args={1,0}}, {.op=XR_XIR_RETURN}};
+    XrXirInstruction init={.op=XR_XIR_RETURN};
     XrXirInstruction answer[]={{.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=41}, {.op=XR_XIR_RETURN,.args={0,0}}};
-    XrXirInstruction measure[]={{.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=41},
-        {.op=XR_XIR_RETURN,.args={1,0}}, {.op=XR_XIR_RETURN,.args={2,0}}};
-    if(rooted) {
-        measure[0]=(XrXirInstruction){.op=XR_XIR_SLOT_PLACE,.type=XR_XIR_I64};
-        measure[1]=(XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=XR_XIR_I64,.args={1,0}};
-    }
-    XrXirBlock two={.count=2},four={.count=4},method_block={.count=rooted?3u:2u};
+    XrXirInstruction measure[]={{.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=41}, {.op=XR_XIR_RETURN,.args={1,0}}};
+    XrXirBlock one={.count=1},two={.count=2};
     XrXirFunction functions[]={
         {.name="entry",.name_length=5,.parameters=NULL,.parameter_count=0,.result=XR_XIR_I64,.blocks=&two,.block_count=1,.instructions=answer,.instruction_count=2,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
-        {.name="init",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_UNIT,.blocks=&four,.block_count=1,.instructions=init,.instruction_count=4,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
-        {.name="measure",.name_length=7,.parameters=&receiver,.parameter_count=1,.result=XR_XIR_I64,.blocks=&method_block,.block_count=1,.instructions=measure,.instruction_count=rooted?3u:2u,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER}};
+        {.name="init",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_UNIT,.blocks=&one,.block_count=1,.instructions=&init,.instruction_count=1,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
+        {.name="measure",.name_length=7,.parameters=&receiver,.parameter_count=1,.result=XR_XIR_I64,.blocks=&two,.block_count=1,.instructions=measure,.instruction_count=2,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER}};
     XrXirSourceModule source={"alpha",5,NULL,0,1, 0,XR_XIR_MODULE_FRESH_STORAGE};
     XrXirFunctionIdentity identities[3]={{0}};
     identities[2].exported=1;identities[2].nominal_owner=1;identities[2].method_kind=XR_XIR_READ_METHOD;
-    if(flags&1)identities[2].promises=XR_XIR_FUNCTION_NO_SUSPEND;
+    if(promised)identities[2].promises=XR_XIR_FUNCTION_NO_SUSPEND;
     XrXirImplementationBinding binding={{0,NULL,0},0,2};
     XrXirImplementation implementation={0,{0,NULL,0},&binding,1};XrXirImplementationTable table={&implementation,1};
-    XrXirSlot slot={0,XR_XIR_I64,1};
-    XrXirDeclarations declarations={.modules=&source,.module_count=1,.functions=identities,
-        .slots=&slot,.slot_count=1,.entry_function=0,.implementations=&table};
+    XrXirDeclarations declarations={.modules=&source,.module_count=1,.functions=identities,.entry_function=0,.implementations=&table};
     XrXirModule module={XR_XIR_BUILT,functions,3,&declarations,NULL,&types,NULL,XR_XIR_PROGRAM,NULL};
     return xir_fixture_check(context, &module, output, diagnostic);
 }
@@ -90,18 +80,18 @@ static XrXirStatus bound_invoke(const XrXirCompileContext *context,uint32_t flag
     XrXirModule module={XR_XIR_BUILT,functions,3,&declarations,NULL,&types,NULL,XR_XIR_PROGRAM,NULL};
     return xir_fixture_check(context, &module, output, diagnostic);
 }
+/* The method keeps the promise of its requirement not to wait. Without a
+ * known method the call waits unless the requirement says that it does not. */
 static void bound_interfaces(void) {
-    static const uint32_t flags[]={2,4,8,12,3,5,9,13};
-    static const bool known[]={false,true,false,true,false,true,false,true};
-    static const bool unknown[]={false,false,true,true,false,false,true,true};
+    static const uint32_t flags[]={0,1,2,3,4,5,8,9};
     XrXirCompileContext context=bound_owner(bound_caps());XrXirDiagnostic diagnostic={0};
     for(uint32_t n=0;n<8;++n) {
-        for(uint32_t rooted=0;rooted<2;++rooted) {
-            XrXirArtifact *checked=NULL;bool allowed=!rooted || n%4!=0;
-            XrXirStatus status=bound_implementation(&context,flags[n],rooted!=0,&checked,&diagnostic);
-            if(status!=(allowed?XR_XIR_OK:XR_XIR_BAD_TYPE))fprintf(stderr,"impl flags%u rooted%u status%u f%u i%u\n",flags[n],rooted,status,diagnostic.function,diagnostic.instruction);
+        const bool waits=!(flags[n]&XR_XIR_CALLABLE_NO_SUSPEND);
+        for(uint32_t promised=0;promised<2;++promised) {
+            XrXirArtifact *checked=NULL;const bool allowed=waits || promised;
+            XrXirStatus status=bound_implementation(&context,flags[n],promised!=0,&checked,&diagnostic);
+            if(status!=(allowed?XR_XIR_OK:XR_XIR_BAD_TYPE))fprintf(stderr,"impl flags%u promised%u status%u f%u i%u\n",flags[n],promised,status,diagnostic.function,diagnostic.instruction);
             CHECK(status==(allowed?XR_XIR_OK:XR_XIR_BAD_TYPE) && (checked!=NULL)==allowed);
-            if(!allowed)CHECK(diagnostic.function==2);
             xr_xir_compile_artifact_free(checked);
         }
         for(uint32_t invoke=0;invoke<2;++invoke) {
@@ -109,34 +99,11 @@ static void bound_interfaces(void) {
             XrXirStatus status=invoke?bound_invoke(&context,flags[n],&checked,&diagnostic):bound_requirement(&context,flags[n],&checked,&diagnostic);
             if(status!=XR_XIR_OK)fprintf(stderr,"abstract flags%u invoke%u status%u f%u i%u\n",flags[n],invoke,status,diagnostic.function,diagnostic.instruction);
             CHECK(status==XR_XIR_OK && checked && xr_xir_compile_effects_analyze(checked,&effects)==XR_XIR_OK && effects);
-            XrXirEffectFacts root_read=xr_xir_effects_read(effects,2);
-            const EffectCheckNode *body = effect_declaration_body(&context, effects, 2, NULL);
-            CHECK(root_read.status == XR_XIR_OK && body);
-            CHECK(!!(body->closed & EFFECT_ROOT_REQUIRED) == known[n] &&
-                !!(body->closed & EFFECT_ROOT_UNRESOLVED) == unknown[n]);
-            const XrXirFunctionEffectContract *contract=xir_effects_contract(effects,2);
-            CHECK(contract && contract->formula.constant_mask==((known[n]?4u:0u)|(invoke && unknown[n]?8u:0u)));
-            CHECK(contract->formula.term_count==(!invoke && unknown[n]?1u:0u));
-            if(!invoke && unknown[n])CHECK(contract->formula.terms &&
-                contract->formula.terms[0].kind==XR_XIR_ROOT_TERM_CONTEXT_CALL && !contract->formula.terms[0].index);
-            XrXirRootCauseTrace *trace=NULL;
-            CHECK(xr_xir_compile_root_cause_trace_copy(&context,effects,2,&trace)==XR_XIR_OK && trace);
+            XrXirEffectFacts read=xr_xir_effects_read(effects,2);
+            CHECK(read.status==XR_XIR_OK && read.control.suspend==(waits?XR_XIR_EFFECT_UNKNOWN:XR_XIR_EFFECT_NONE));
             xr_xir_compile_effects_free(effects);xr_xir_compile_artifact_free(checked);
-            uint32_t absent = UINT32_MAX;
-            CHECK(!xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_PINNED, &absent) && !absent);
-            for(uint32_t chain=0;chain<2;++chain) {
-                uint32_t count=UINT32_MAX;
-                const XrXirRootCauseStep *steps=xr_xir_root_cause_trace_steps(trace,chain!=0,&count);
-                bool present=chain?unknown[n]:known[n];
-                CHECK(count==(present?1u:0u) && (steps!=NULL)==present);
-                if(present)CHECK(steps[0].function==2 && steps[0].instruction==0 &&
-                    steps[0].callee==UINT32_MAX && steps[0].slot==UINT32_MAX && steps[0].distance==0 &&
-                    steps[0].cause==(chain?(invoke?XR_XIR_ROOT_CAUSE_INDIRECT:XR_XIR_ROOT_CAUSE_CONTEXT_CALL):
-                        (invoke?XR_XIR_ROOT_CAUSE_INDIRECT:XR_XIR_ROOT_CAUSE_REQUIREMENT)));
-            }
-            xr_xir_compile_root_cause_trace_free(trace);
         }
     }
     bound_owner_free(&context);
 }
-#endif // XIR_CALLABLE_ROOT_INTERFACES_H
+#endif // XIR_CALLABLE_BOUND_INTERFACES_H

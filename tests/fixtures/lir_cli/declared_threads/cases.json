@@ -5,6 +5,7 @@
     "stderr": ""
   },
   "entry_in_library": {
+    "source_error_file": "entry_mark.xr",
     "source_error": ":1:1: error: E0338: '@entry(main)' stands only in the file that a program starts with"
   },
   "entry_late": {
@@ -12,8 +13,11 @@
   },
   "entry_main": {
     "exit": 0,
-    "stdout": "a done true\n42\nb done true\n6 6\ntrue\n3\n",
+    "stdout": "a done true\nb done true\n42\n6 6\ntrue\n3\n",
     "stderr": ""
+  },
+  "generic_value_erased": {
+    "source_error": ":5:14: error: E0338: `show` runs only on the main thread, and a function kept here can be called from anywhere; give this place a 'main fn' type"
   },
   "interface_method": {
     "exit": 0,
@@ -31,12 +35,18 @@
     "stdout": "1\n2\n3\n4\n5\n",
     "stderr": ""
   },
+  "lent_values": {
+    "exit": 0,
+    "stdout": "1\n2\n3\n4\n5\n",
+    "stderr": ""
+  },
   "library_variable": {
     "exit": 0,
-    "stdout": "1\n2\n",
+    "stdout": "1\n2\n1.5 true start/one 1 one\n4.5 false start/one/two 2 two\n",
     "stderr": ""
   },
   "library_variable_plain": {
+    "source_error_file": "variable_plain.xr",
     "source_error": ":4:5: error: E0338: `total` is a variable of a library file, which only the main thread uses, and the code here can run on any thread; declare `bump` as 'main fn'"
   },
   "main_task_captures_var": {
@@ -80,6 +90,9 @@
   },
   "plain_root_starts_main": {
     "source_error": ":3:11: error: E0338: only code on the main thread starts 'go(main)'; write '@entry(main)' at the top of the file the program starts with"
+  },
+  "result_erased": {
+    "source_error": ":6:24: error: E0338: this function runs only on the main thread, and a function kept here can be called from anywhere; give this place a 'main fn' type"
   },
   "scoped_objects": {
     "exit": 0,

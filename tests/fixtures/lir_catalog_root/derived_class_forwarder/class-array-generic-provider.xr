@@ -1,5 +1,5 @@
-var constructors = 0
-var defaults = 0
+const constructors = Atomic<i64>(0)
+const defaults = Atomic<i64>(0)
 
 @derive(JSON)
 export class Shipment {
@@ -10,7 +10,7 @@ export class Shipment {
     const ready: bool
 
     init(label: string, ready: bool, rank: i64, origin: string, weight: f64) {
-        constructors += 1
+        _ = constructors.fetchAdd(1)
         this.origin = origin
         this.label = label
         this.rank = rank
@@ -20,7 +20,7 @@ export class Shipment {
 }
 
 fn defaultPolicy() -> JSON.UnknownFields {
-    defaults += 1
+    _ = defaults.fetchAdd(1)
     return JSON.UnknownFields.Reject
 }
 
@@ -33,8 +33,8 @@ export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = def
     return leaf<T>(text, policy)
 }
 
-export fn constructionCount() -> i64 { return constructors }
-export fn policyCount() -> i64 { return defaults }
+export fn constructionCount() -> i64 { return constructors.load() }
+export fn policyCount() -> i64 { return defaults.load() }
 
 @derive(JSON)
 export class PrivateShipment {

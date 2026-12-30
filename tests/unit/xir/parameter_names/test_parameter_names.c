@@ -78,9 +78,9 @@ static void namespace_callback_default(const XrXirCompileContext *compile,const 
     memcpy(nodes,types.nodes,types.count*sizeof(*nodes));
     memcpy(functions,module->functions,module->function_count*sizeof(*functions));
     const XrXirTypeNode *signature=xr_xir_callable_signature(&types,helper->result);
-    CHECK(signature && (signature->flags&XR_XIR_CALLABLE_ROOT_MASK)==XR_XIR_CALLABLE_ROOT_UNRESOLVED);
+    CHECK(signature && !signature->flags);
     nodes[types.count]=*signature;
-    nodes[types.count].flags=(signature->flags&~XR_XIR_CALLABLE_ROOT_MASK)|XR_XIR_CALLABLE_ROOT_NONE;
+    nodes[types.count].flags=XR_XIR_CALLABLE_SENDABLE;
     XrXirType narrower=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+types.count);
     types.nodes=nodes;++types.count;
     malformed.functions=functions;malformed.types=&types;

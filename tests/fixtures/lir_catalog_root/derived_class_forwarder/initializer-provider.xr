@@ -1,7 +1,5 @@
-var trace = ""
-
 fn defaultNote() -> string {
-    trace = trace + "d"
+    print("d")
     return "雪"
 }
 
@@ -11,13 +9,13 @@ export struct Report {
 }
 
 fn defaultPolicy() -> JSON.UnknownFields {
-    trace = trace + "p"
+    print("p")
     return JSON.UnknownFields.Ignore
 }
 
 export fn readReport<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields = defaultPolicy())
     throws(JSON.ParseError) -> T {
-    trace = trace + "l"
+    print("l")
     return JSON.parse<T>(text, unknown)
 }
 
@@ -25,8 +23,4 @@ const current = (try! readReport<Report>("{\"id\":4,\"extra\":true}")).note ?? "
 
 export fn initializedNote() -> string {
     return current
-}
-
-export fn observedTrace() -> string {
-    return trace
 }

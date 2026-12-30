@@ -1,12 +1,12 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn defaultFlags() -> Map<string, bool> {
-    defaults += 10
+    _ = defaults.fetchAdd(10)
     return {"fallback": false}
 }
 
 fn defaultOverrides() -> Map<string, bool>? {
-    defaults += 100
+    _ = defaults.fetchAdd(100)
     const flags: Map<string, bool> = {"default": true}
     return flags
 }
@@ -19,7 +19,7 @@ export struct Settings {
 
 export struct Packet { settings: Settings; label: string }
 
-export fn defaultsRun() -> i64 { return defaults }
+export fn defaultsRun() -> i64 { return defaults.load() }
 
 export fn readPacket(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Packet> {
     return try! JSON.parseWithRest<Packet>(nestedUnknownFields: policy, text: text)

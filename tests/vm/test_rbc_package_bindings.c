@@ -69,7 +69,7 @@ static TestProgram *package_program(XrRbcCodeLease provider, uint32_t binding, b
     CHECK(xr_rbc_encode(&program->words[count++],
         (XrRbcOperands){.op = XR_RBC_PACKAGE_CALL_I64, .immediate = binding}));
     CHECK(xr_rbc_encode(&program->words[count++], (XrRbcOperands){.op = XR_RBC_RET}));
-    program->entry = (XrRbcFunction){.code = program->words, .code_count = count, .register_count = 1};
+    program->entry = (XrRbcFunction){.code = program->words, .code_count = count, .register_count = 1, .main_only = true};
     program->module = (XrRbcModule){.functions = &program->entry, .function_count = 1,
         .code_lease = {&program->owner, xr_rbc_code_owner_retain, xr_rbc_code_owner_release}};
     CHECK(xrt_locations_create(NULL, 0, &program->owner.locations) == XRT_LOCATION_OK);

@@ -1,4 +1,4 @@
-var constructed = 0
+const constructed = Atomic<i64>(0)
 
 export struct Detail { permissions: Map<string, bool> }
 
@@ -10,7 +10,7 @@ export class Subscription {
     const name: string
 
     init(enabled: Map<string, bool>, overrides: Map<string, bool>?, detail: Detail, name: string) {
-        constructed += 1
+        _ = constructed.fetchAdd(1)
         this.enabled = copy enabled
         this.overrides = copy overrides
         this.detail = copy detail
@@ -18,7 +18,7 @@ export class Subscription {
     }
 }
 
-export fn constructions() -> i64 { return constructed }
+export fn constructions() -> i64 { return constructed.load() }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<T> {
     return try! JSON.parseWithRest<T>(nestedUnknownFields: policy, text: text)

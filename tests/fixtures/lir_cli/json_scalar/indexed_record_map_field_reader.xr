@@ -1,7 +1,7 @@
-var defaultsRun: i64 = 0
+const defaultsRun = Atomic<i64>(0)
 
 fn defaultLabel() -> string {
-    defaultsRun += 1
+    _ = defaultsRun.fetchAdd(1)
     return "雾"
 }
 
@@ -9,7 +9,7 @@ export struct Row { value: i64; label: string = defaultLabel() }
 export struct Batch { rows: Map<string, Row>; limit: i64 }
 
 fn defaultRows() -> Map<string, Row> {
-    defaultsRun += 10
+    _ = defaultsRun.fetchAdd(10)
     return {"岩": Row{value:11,label:"杉"}}
 }
 
@@ -19,7 +19,7 @@ export struct Options {
     limit: i64
 }
 
-export fn defaultCount() -> i64 { return defaultsRun }
+export fn defaultCount() -> i64 { return defaultsRun.load() }
 
 export fn readBatch(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Batch> {
     return try! JSON.parseWithRest<Batch>(text, policy)

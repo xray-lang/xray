@@ -1,7 +1,7 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn makeNote() -> string {
-    defaults = defaults * 10 + 1
+    defaults.store(defaults.load() * 10 + 1)
     return "湖"
 }
 
@@ -11,7 +11,7 @@ export struct Detail {
 }
 
 fn fallbackDetail() -> Detail {
-    defaults = defaults * 10 + 2
+    defaults.store(defaults.load() * 10 + 2)
     return Detail{code: 8, note: "树"}
 }
 
@@ -30,7 +30,7 @@ export struct Box<T> {
 }
 
 fn fallbackOptional() -> Detail? {
-    defaults = defaults * 10 + 3
+    defaults.store(defaults.load() * 10 + 3)
     return Detail{code: 11, note: null}
 }
 
@@ -38,7 +38,7 @@ export struct Container {
     child: Detail? = fallbackOptional()
 }
 
-export fn observedDefaults() -> i64 { return defaults }
+export fn observedDefaults() -> i64 { return defaults.load() }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) throws(JSON.ParseError) -> T {
     return JSON.parse<T>(unknown: policy, text: text)

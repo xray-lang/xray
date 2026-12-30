@@ -61,16 +61,14 @@ static void storage_environment_guard_case(const char *name, XrXirType captured,
     EffectMark baseline = effect_mark();
     XrXirType callable = XR_XIR_CONSTRUCTED_TYPE_BASE;
     XrXirTypeNode nodes[] = {
-        {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_UNIT, .element=XR_XIR_NEVER,
-            .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED},
+        {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_UNIT, .element=XR_XIR_NEVER},
         {.kind=XR_XIR_TYPE_SLICE, .element=XR_XIR_U8},
         {.kind=XR_XIR_TYPE_PTR, .element=XR_XIR_I64},
         {.kind=XR_XIR_TYPE_TUPLE},
         {.kind=XR_XIR_TYPE_CELL, .element=XR_XIR_I64},
-        {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_CONSTRUCTED_TYPE_BASE, .element=XR_XIR_NEVER,
-            .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED},
+        {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_CONSTRUCTED_TYPE_BASE, .element=XR_XIR_NEVER},
         {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_UNIT, .element=XR_XIR_NEVER,
-            .flags=XR_XIR_CALLABLE_ROOT_NONE | XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_C_ABI},
+            .flags=XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_C_ABI},
         {.kind=XR_XIR_TYPE_CELL, .element=XR_XIR_CONSTRUCTED_TYPE_BASE}
     };
     XrXirCallableParameter tuple = {.type=XR_XIR_CONSTRUCTED_TYPE_BASE + 1};
@@ -135,7 +133,7 @@ static void storage_environment_guard_case(const char *name, XrXirType captured,
     XrXirModule module = {.types=&types, .functions=functions, .function_count=4,
         .declarations=&declarations, .generics=generics};
     EffectCheckedRoots *roots = NULL;
-    XrXirStatus status = effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, NULL, &roots, false, NULL);
+    XrXirStatus status = effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, false, NULL);
     if (status != XR_XIR_OK) fprintf(stderr,"environment %s type%u construction status%u\n",name,(uint32_t)captured,status);
     CHECK(status == XR_XIR_OK && roots && roots->storage);
     if (roots->terms) roots->terms->remaining = &effect_context;

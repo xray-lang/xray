@@ -1,7 +1,7 @@
-// Only a module that has no statements can still reach a value too early.
+@entry(main) // Only a module that has no statements can still reach a value too early.
 fn add(items: ref Set<i64>) { items.add(2) }
-fn mutate() { add(ref state) }
-fn count() { print(len(state)) }
+main fn mutate() { add(ref state) }
+main fn count() { print(len(state)) }
 
 export const early = count()
 var state = Set([1])

@@ -84,7 +84,6 @@ typedef struct VerifyContext {
     /* The caller retains complete facts for this verification only. */
     const XrXirConstruction *construction;
     XrCompileRequestControl *control; /* Borrowed by this synchronous verification. */
-    XirEffectIndirectBindings indirect_bindings;
     XirClassMethodIndex class_methods; /* Prepared by the first question about a class. */
     uint32_t *owner_work; /* What each type owns. Prepared by the first binding. */
     uint8_t *transfers; /* Per-body visibility obligations for constructor fields. */
@@ -1488,16 +1487,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
                 if (match != XR_XIR_OK) return match;
             } else if(indirect) {
                 uint32_t operand=function->operands[op->args[0]+a];
-                XrXirType actual=xr_xir_operand_type(function,operand);
-                if(actual!=operand_type) {
-                    XrXirStatus match=XR_XIR_OK;
-                    if(!context->indirect_bindings.module)
-                        match=xir_effect_indirect_bindings_open(&context->remaining,context->module,&context->indirect_bindings);
-                    if(match==XR_XIR_OK)match=xir_effect_indirect_binding_candidate(&context->remaining,
-                        &context->indirect_bindings,context->location.function,i,a);
-                    if(match!=XR_XIR_OK) return match;
-                    operand_type=actual;
-                }
+                if(xr_xir_operand_type(function,operand)!=operand_type)return XR_XIR_BAD_TYPE;
             }
             if ((op->op == XR_XIR_SHL_INT || op->op == XR_XIR_SHR_INT) && a == 1) {
                 operand_type = xr_xir_operand_type(function, op->args[1]);
@@ -1783,10 +1773,10 @@ static XrXirStatus structure_verify_ordinary(VerifyContext *context,
 XR_FUNC XrXirStatus xir_compile_view_prepare_ordinary(const XrXirCompileContext *compile_context,
     XirEffectInput input,XrXirDiagnostic *diagnostic) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
-    VerifyContext context={*compile_context,
-        {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0},input.module,
-        {compile_context->resources,NULL},{compile_context->resources,NULL,0},NULL,0,false,input.construction,input.control,{0},
-        {0},NULL,NULL};
+    VerifyContext context={.remaining=*compile_context,.module=input.module,
+        .location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0},
+        .scratch={compile_context->resources,NULL},.pending={compile_context->resources,NULL,0},
+        .construction=input.construction,.control=input.control};
     XrXirStatus status=xir_receive_poll(input.control);
     if(status==XR_XIR_OK)status=structure_verify_ordinary(&context,input.construction,NULL);
     xr_compile_resources_free(context.graph_storage);
@@ -1843,8 +1833,10 @@ static XrXirStatus structure_verify_scope(const XrXirCompileContext *compile_con
             *diagnostic = (XrXirDiagnostic) {XR_XIR_BAD_STRUCTURE, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0};
         return XR_XIR_BAD_STRUCTURE;
     }
-    VerifyContext context = {*remaining,
-                             {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0}, module, {remaining->resources,NULL}, {remaining->resources,NULL,0}, NULL, 0, false,construction,control,{0},{0},NULL,NULL};
+    VerifyContext context = {.remaining=*remaining,.module=module,
+        .location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0},
+        .scratch={remaining->resources,NULL},.pending={remaining->resources,NULL,0},
+        .construction=construction,.control=control};
     XrXirStatus status=structure_verify_ordinary(&context,construction,physical_scope);
     xr_compile_resources_free(context.graph_storage);
     context.graph_storage = NULL; context.graph_capacity = 0;

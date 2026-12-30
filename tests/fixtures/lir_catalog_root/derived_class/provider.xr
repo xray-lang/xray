@@ -1,6 +1,6 @@
-var constructed: i64 = 0
+const constructed = Atomic<i64>(0)
 
-export fn constructionCount() -> i64 { return constructed }
+export fn constructionCount() -> i64 { return constructed.load() }
 
 @derive(JSON)
 export class Ticket {
@@ -8,7 +8,7 @@ export class Ticket {
     id: i64
 
     init(id: i64, title: string) {
-        constructed = constructed + 1
+        constructed.store(constructed.load() + 1)
         this.title = title
         this.id = id + 1
     }

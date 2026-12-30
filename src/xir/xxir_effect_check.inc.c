@@ -2138,12 +2138,18 @@ static XrXirStatus effect_check_link(EffectCheckBuild *build) {
         if (pending->kind == EFFECT_CHECK_HIGHER_ORDER) {
             signature = xr_xir_callable_signature(effect_check_types_read(build), pending->receiver_type);
             if (!effect_check_suspend_arguments(build, pending->node, signature,
-                pending->argument_first, pending->argument_count, pending->instruction)) goto done;
+                pending->argument_first, pending->argument_count, pending->instruction)) {
+                effect_check_failure_site(build, pending->function, pending->instruction, build->status);
+                goto done;
+            }
         } else if (pending->kind == EFFECT_CHECK_REQUIREMENT) {
             const XrXirInterfaceTable *table = effect_check_types_read(build)->interfaces;
             signature = xr_xir_callable_signature(effect_check_types_read(build),
                 table->declarations[pending->selector].methods[pending->member].signature);
-            if (!effect_check_suspend_requirement(build, pending, signature)) goto done;
+            if (!effect_check_suspend_requirement(build, pending, signature)) {
+                effect_check_failure_site(build, pending->function, pending->instruction, build->status);
+                goto done;
+            }
             if (!(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND))
                 effect_check_suspend_seed(roots, pending->node, 1, pending->instruction);
         } else {

@@ -29,18 +29,18 @@ static const RootParameterSourceOracle rps_capture_oracles[]={
      "fn apply(callback:fn()->i64)->i64{return callback()}\n"
      "fn capture(callback:fn()->i64)->i64{const thunk=fn()->i64{return callback()};return apply(thunk)}\n"
      "fn pure()->i64{return 7}\n"
-     "fn run()->i64{return capture(pure)}\nprint(run())\n",false,false,7,"7\n",2},
+     "fn run()->i64{return capture(pure)}\nprint(run())\n",7,"7\n",2},
     {"capture-root.xr",
      "var state:i64=9\n"
      "fn apply(callback:fn()->i64)->i64{return callback()}\n"
      "fn capture(callback:fn()->i64)->i64{const thunk=fn()->i64{return callback()};return apply(thunk)}\n"
      "fn rooted()->i64{return state}\n"
-     "fn run()->i64{return capture(rooted)}\nprint(run())\n",true,false,9,"9\n",2},
+     "fn run()->i64{return capture(rooted)}\nprint(run())\n",9,"9\n",2},
     {"capture-fixed.xr",
      "fn apply(callback:fn()->i64)->i64{return callback()}\n"
      "fn capture(callback:fn()->i64)->i64{const thunk=fn()->i64{return callback()};return apply(thunk)}\n"
      "fn pure()->i64{return 7}\n"
-     "fn run()->i64{const fixed:fn()->i64=pure;return capture(fixed)}\nprint(run())\n",false,true,7,"7\n",2}
+     "fn run()->i64{const fixed:fn()->i64=pure;return capture(fixed)}\nprint(run())\n",7,"7\n",2}
 };
 
 /* The type of a function value is refined after its uses exist. Reading the
@@ -52,37 +52,37 @@ static const RootParameterSourceOracle rps_capture_oracles[]={
 /* The same with a function that only the main program can run. */
 #define RPS_MEET RPS_FLOW "var step=2\nfn moves()->i64{return 10*step}\n"
 static const RootParameterSourceOracle rps_flow_oracles[]={
-    {"flow-loop.xr",RPS_FLOW "for(f in [one,two]){show(()=>{return f()})}\n",false,false,0,"1\n2\n",4},
-    {"flow-loop-local.xr",RPS_FLOW "fn run(){for(f in [one,two]){show(()=>{return f()})}}\nrun()\n",false,false,0,"1\n2\n",4},
-    {"flow-map.xr",RPS_FLOW "for(k,f in {\"a\":one}){show(()=>{return f()+len(k)})}\n",false,false,0,"2\n",2},
-    {"flow-tuple.xr",RPS_FLOW "match((one,2)){(f,n)=>show(()=>{return f()+n})}\n",false,false,0,"3\n",2},
+    {"flow-loop.xr",RPS_FLOW "for(f in [one,two]){show(()=>{return f()})}\n",0,"1\n2\n",4},
+    {"flow-loop-local.xr",RPS_FLOW "fn run(){for(f in [one,two]){show(()=>{return f()})}}\nrun()\n",0,"1\n2\n",4},
+    {"flow-map.xr",RPS_FLOW "for(k,f in {\"a\":one}){show(()=>{return f()+len(k)})}\n",0,"2\n",2},
+    {"flow-tuple.xr",RPS_FLOW "match((one,2)){(f,n)=>show(()=>{return f()+n})}\n",0,"3\n",2},
     {"flow-self.xr",RPS_FLOW "fn run(){fn down(n:i64)->i64{return n==0?5:down(n-1)}\nshow(()=>{return down(3)})}\nrun()\n",
-     false,false,0,"5\n",2},
+     0,"5\n",2},
     {"flow-module-array.xr",RPS_FLOW "const a=[one,two]\nfor(f in a){show(()=>{return f()+a[1]()})}\n",
-     false,false,0,"3\n4\n",4},
-    {"flow-module-tuple.xr",RPS_FLOW "const t=(one,2)\nconst (f,n)=t\nshow(()=>{return f()+n})\n",false,false,0,"3\n",2},
-    {"flow-written-type.xr",RPS_FLOW "fn run(){const a=[one,two]\nshow(()=>{return sum(a)})}\nrun()\n",false,false,0,"3\n",2},
+     0,"3\n4\n",4},
+    {"flow-module-tuple.xr",RPS_FLOW "const t=(one,2)\nconst (f,n)=t\nshow(()=>{return f()+n})\n",0,"3\n",2},
+    {"flow-written-type.xr",RPS_FLOW "fn run(){const a=[one,two]\nshow(()=>{return sum(a)})}\nrun()\n",0,"3\n",2},
     {"flow-written-type-module.xr",RPS_FLOW "const a=[one,two]\nprint(sum(a))\nvar b:Array<fn()->i64>=[]\nb.push(a[1])\n",
-     false,false,0,"3\n",2},
+     0,"3\n",2},
     {"flow-written-type-result.xr",RPS_FLOW "fn run(){const make=()=>{return [one,two]}\nprint(sum(make()))}\nrun()\n",
-     false,false,0,"3\n",2},
-    {"meet-rows.xr",RPS_MEET "fn run(){const rows=[[one],[moves,one]]\nprint(rows[1][0]())}\nrun()\n",false,false,0,"20\n",3},
-    {"meet-tuples.xr",RPS_MEET "fn run(){for((f,n) in [(one,1),(moves,2)]){print(f()+n)}}\nrun()\n",false,false,0,"2\n22\n",5},
-    {"meet-map.xr",RPS_MEET "fn run(){const m={\"a\":[one],\"b\":[moves]}\nprint(m[\"b\"]![0]())}\nrun()\n",false,false,0,"20\n",3},
+     0,"3\n",2},
+    {"meet-rows.xr",RPS_MEET "fn run(){const rows=[[one],[moves,one]]\nprint(rows[1][0]())}\nrun()\n",0,"20\n",3},
+    {"meet-tuples.xr",RPS_MEET "fn run(){for((f,n) in [(one,1),(moves,2)]){print(f()+n)}}\nrun()\n",0,"2\n22\n",5},
+    {"meet-map.xr",RPS_MEET "fn run(){const m={\"a\":[one],\"b\":[moves]}\nprint(m[\"b\"]![0]())}\nrun()\n",0,"20\n",3},
     {"meet-condition.xr",RPS_MEET "fn run(b:bool){const row=b ? [one] : [moves]\nprint(row[0]())}\nrun(true)\nrun(false)\n",
-     false,false,0,"1\n20\n",5},
+     0,"1\n20\n",5},
     {"meet-match.xr",RPS_MEET "fn run(n:i64){const row=match(n){0=>[one],_=>match(n){1=>[two],_=>[moves]}}\nprint(row[0]())}\n"
-     "run(0)\nrun(1)\nrun(2)\n",false,false,0,"1\n2\n20\n",7},
+     "run(0)\nrun(1)\nrun(2)\n",0,"1\n2\n20\n",7},
     {"meet-returns.xr",RPS_MEET "fn run(b:bool){const make=()=>{if(b){return [one]}\nreturn [moves]}\nprint(make()[0]())}\n"
-     "run(true)\nrun(false)\n",false,false,0,"1\n20\n",5},
+     "run(true)\nrun(false)\n",0,"1\n20\n",5},
     {"meet-captured.xr",RPS_MEET "fn run(b:bool){const a=[one]\nconst c=[moves]\nshow(()=>{const row=b?a:c\nreturn row[0]()})}\n"
-     "run(true)\nrun(false)\n",false,false,0,"1\n20\n",5},
+     "run(true)\nrun(false)\n",0,"1\n20\n",5},
     {"meet-module.xr",RPS_MEET "const a=[one]\nconst c=[moves]\nconst rows=[a,c]\nshow(()=>{return rows[0][0]()+rows[1][0]()})\n",
-     false,false,0,"21\n",3},
+     0,"21\n",3},
     {"meet-closures.xr",RPS_MEET "fn run(b:bool){const make=b ? (()=>[one]) : (()=>[moves])\nshow(()=>{return make()[0]()})}\n"
-     "run(true)\nrun(false)\n",false,false,0,"1\n20\n",5},
+     "run(true)\nrun(false)\n",0,"1\n20\n",5},
     {"meet-frozen.xr",RPS_MEET "fn run(b:bool){const make=()=>{if(b){return [one]}\nreturn [moves]}\n"
-     "const rows=[make(),[two]]\nprint(sum([...rows[0],...rows[1]]))}\nrun(true)\nrun(false)\n",false,false,0,"3\n22\n",5}
+     "const rows=[make(),[two]]\nprint(sum([...rows[0],...rows[1]]))}\nrun(true)\nrun(false)\n",0,"3\n22\n",5}
 };
 
 static void rps_write(const RootParameterSourceOracle *oracle) {
@@ -110,11 +110,9 @@ static void rps_template(XrXirArtifact *artifact) {
     CHECK(xr_xir_compile_effects_analyze(artifact,&effects)==XR_XIR_OK && effects);
     const XrXirFunctionEffectContract *c=xir_effects_contract(effects,apply);
     CHECK(c && c->parameter_count==1 && c->parameters[0].kind==1);
-    CHECK(c->formula.constant_mask==0 && c->formula.term_count==1 &&
-        c->formula.terms[0].kind==1 && c->formula.terms[0].index==0);
     xr_xir_compile_effects_free(effects);
 }
-static void rps_instance(XrXirArtifact *artifact, const RootParameterSourceOracle *oracle) {
+static void rps_instance(XrXirArtifact *artifact) {
     const XrXirModule *m=xr_xir_compile_artifact_module(artifact);
     CHECK(m && m->provenance && m->provenance->kind==2 && m->provenance->source);
     const XrXirModule *source=xr_xir_compile_artifact_module(m->provenance->source);
@@ -126,17 +124,7 @@ static void rps_instance(XrXirArtifact *artifact, const RootParameterSourceOracl
     CHECK(destination!=UINT32_MAX);
     XrXirEffects *effects=NULL;
     CHECK(xr_xir_compile_effects_analyze(artifact,&effects)==XR_XIR_OK && effects);
-    XrXirEffectFacts root_read=xr_xir_effects_read(effects,destination);
-    CHECK(root_read.status == XR_XIR_OK);
-    XrXirRootCauseTrace *trace = NULL;
-    CHECK(xr_xir_compile_root_cause_trace_copy(xr_xir_compile_artifact_context(artifact), effects,
-        destination, &trace) == XR_XIR_OK && trace);
-    uint32_t count = UINT32_MAX;
-    CHECK(!!xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_ROOT, &count) == oracle->root);
-    CHECK(!!count == oracle->root);
-    CHECK(!!xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_UNRESOLVED, &count) == oracle->unresolved);
-    CHECK(!!count == oracle->unresolved);
-    xr_xir_compile_root_cause_trace_free(trace);
+    CHECK(xr_xir_effects_read(effects,destination).status == XR_XIR_OK);
     uint32_t instances=0;
     uint32_t apply=rps_named(source,"apply");CHECK(apply!=UINT32_MAX);
     for (uint32_t f=0;f<m->function_count;++f) {
@@ -170,7 +158,7 @@ static XrXirStatus rps_operation(const XrXirCompileContext *context, void *opaqu
     if (status==XR_XIR_OK) status=xr_xir_compile_checked_read(context,packet.bytes,packet.length,&read,NULL);
     if (status==XR_XIR_OK) status=xr_xir_compile_specialize(read,&instance,NULL, NULL);
     if (status==XR_XIR_OK) {
-        if (operation->qualify) rps_instance(instance,oracle);
+        if (operation->qualify) rps_instance(instance);
         status=xr_xir_compile_lower(instance,&target, NULL,&lowered,NULL);
     }
     if (status==XR_XIR_OK) { CHECK(lowered);status=xr_xir_compile_artifact_verify(lowered,NULL); }

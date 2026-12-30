@@ -1,7 +1,7 @@
-var defaultsUsed: i64 = 0
+const defaultsUsed = Atomic<i64>(0)
 
 fn defaultName() -> string {
-    defaultsUsed += 1
+    _ = defaultsUsed.fetchAdd(1)
     return "雪"
 }
 
@@ -10,7 +10,7 @@ export struct Entry {
     name: string = defaultName()
 }
 
-export fn defaults() -> i64 { return defaultsUsed }
+export fn defaults() -> i64 { return defaultsUsed.load() }
 
 export fn readEntries(text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject)
     throws(JSON.ParseError) -> Map<string, Entry> {

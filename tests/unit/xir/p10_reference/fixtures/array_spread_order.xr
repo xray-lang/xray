@@ -1,20 +1,20 @@
 var trace: i64 = 0
 var source: Array<i64> = [3, 7]
-fn saved() -> Array<i64> {
+main fn saved() -> Array<i64> {
     trace = trace * 10 + 1
     return source
 }
-fn replace() -> i64 {
+main fn replace() -> i64 {
     trace = trace * 10 + 2
     source[0] = 11
     source.push(13)
     return 17
 }
-fn tail() -> Array<i64> {
+main fn tail() -> Array<i64> {
     trace = trace * 10 + 3
     return [19, 23]
 }
-export fn referenceAnswer() -> i64 {
+export main fn referenceAnswer() -> i64 {
     trace = 0
     source = [3, 7]
     const result = [...saved(), replace(), ...tail()]

@@ -38,7 +38,6 @@ static bool source_array_spread_literal(SourceContext *ctx, SourceNode *node,
             if (!source_array_element_type(ctx,actual,&array)) return false;
             if(expected.inferred)expected.present=false;
         }
-        if ((!expected.present || expected.inferred) && !source_root_join_record(ctx,&parts[i].value)) return false;
     }
     XrXirTypedCollectionInput input={.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=expected.type,.has_expected=expected.present,
         .entries=entries,.count=(uint32_t)literal.count};

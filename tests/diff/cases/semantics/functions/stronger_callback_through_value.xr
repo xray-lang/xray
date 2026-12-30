@@ -1,0 +1,36 @@
+// A call through a function value takes a callback that promises more than the
+// parameter asks for, as a direct call does.
+enum Fault { Failed }
+
+fn run(action: fn()) throws(Fault) -> i64 {
+    action()
+    if (failing.load()) { throw Fault.Failed }
+    return 4
+}
+
+fn invoke(exec: fn(fn()) throws(Fault) -> i64) -> i64 {
+    const action = fn() {}
+    try { return exec(action) } catch (error) { return 9 }
+}
+
+fn apply(change: fn(fn() -> i64) -> i64, value: nosuspend fn() -> i64) -> i64 {
+    return change(value)
+}
+
+fn next(value: fn() -> i64) -> i64 {
+    return value() + 1
+}
+
+struct Holder {
+    change: fn(fn() -> i64) -> i64
+}
+
+const failing = Atomic<bool>(false)
+print(invoke(run))
+failing.store(true)
+print(invoke(run))
+
+print(apply(next, () => 4))
+const holder = Holder{change: next}
+const strong: nosuspend sendable fn() -> i64 = () => 7
+print(holder.change(strong))

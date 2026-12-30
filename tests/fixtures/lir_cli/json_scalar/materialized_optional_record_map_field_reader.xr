@@ -1,7 +1,7 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn defaultLabel() -> string {
-    defaults += 1
+    _ = defaults.fetchAdd(1)
     return "海"
 }
 
@@ -11,12 +11,12 @@ export struct Item {
 }
 
 fn defaultEntries() -> Map<string, Item> {
-    defaults += 10
+    _ = defaults.fetchAdd(10)
     return {"default": Item{count: 7, label: "用"}}
 }
 
 fn defaultPreferred() -> Map<string, Item>? {
-    defaults += 100
+    _ = defaults.fetchAdd(100)
     const entries: Map<string, Item> = {"chosen": Item{count: 9, label: "选"}}
     return entries
 }
@@ -28,7 +28,7 @@ export struct Report {
     tail: i64
 }
 
-export fn defaultsRun() -> i64 { return defaults }
+export fn defaultsRun() -> i64 { return defaults.load() }
 export fn readReport(value: JSON.Value) -> Report? { return JSON.decode<Report>(value) }
 export fn findReport(value: JSON.Value, path: JSON.Path) -> Report? { return JSON.get<Report>(value, path) }
 

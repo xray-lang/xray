@@ -1923,7 +1923,8 @@ static XrtManagedStatus rbc_parallel_batch(const XrRbcModule *module, XrRbcStack
         .literals=xrt_native_values_literals(xrt_value_root_current(source))};
     XrtBatchRequest request = {.count=(uint64_t)words[1], .done=(uint64_t)words[5], .workers=words[2],
         .size=(uint64_t)words[3], .longer=(uint64_t)words[4], .lane=rbc_batch_lane, .context=&batch};
-    XrtManagedStatus status = rbc_batch_callback(module, stack, activation, args[callback], &batch);
+    XrtManagedStatus status = rbc_value_publish_worker_plans(module, stack);
+    if (status == XRT_MANAGED_OK) status = rbc_batch_callback(module, stack, activation, args[callback], &batch);
     request.captures = batch.call.binding.owner;
     if (status == XRT_MANAGED_OK && fill) {
         XrtExternalOwner external = {0};

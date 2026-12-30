@@ -1,2 +1,2 @@
---> 5:10
-parallel.forEach callback cannot throw or suspend; time.sleep() is not allowed in a parallel callback
+--> 5:5
+a nosuspend function must not suspend: the closure at line 4 -> `sleep` -> `__sleep`, which may suspend

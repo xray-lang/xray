@@ -313,12 +313,12 @@ def check_arrays(binary: Path) -> None:
         directory = Path(temporary)
         (directory / "helper.xr").write_text(
             'var saved = [["module", "世"], ["other"]]\n'
-            'export fn storedLength()->i64 {return len(saved)}\n', encoding="utf-8")
+            'export main fn storedLength()->i64 {return len(saved)}\n', encoding="utf-8")
         source = directory / "main.xr"
         source.write_text(
-            'import time\nimport {storedLength} from "./helper"\n'
+            '@entry(main)\nimport time\nimport {storedLength} from "./helper"\n'
             'fn read(a:Array<string>)->i64 {return len(a)}\n'
-            'fn exercise() {\n'
+            'main fn exercise() {\n'
             'var empty:Array<string> = []; var emptyCopy=copy empty\n'
             'var numbers=[1, 2, 3]; var numbersCopy=copy numbers\n'
             'var text="世"; var words=[text, text+"😀"]; var copied=copy words\n'

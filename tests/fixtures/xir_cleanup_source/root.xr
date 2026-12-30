@@ -114,8 +114,8 @@ struct CompoundConstructed {
 }
 struct CompoundFields {value:i64;other:i64}
 var compoundState=CompoundFields{value:1,other:2}
-fn compoundRhs()->i64{compoundState=CompoundFields{value:100,other:9};print("rhs");return 4}
-export fn memberCompound()->i64{
+main fn compoundRhs()->i64{compoundState=CompoundFields{value:100,other:9};print("rhs");return 4}
+export main fn memberCompound()->i64{
     compoundState.value+=compoundRhs()
     const result=compoundState.value
     print(result)
@@ -143,12 +143,12 @@ export fn memberOperators()->string{
     print(b.number);print(b.small as i64);print(b.real==(2.0 as f32));print(b.text)
     return concreteGenericUpdate<string>(saved)
 }
-fn yieldingMemberRhs()->i64{compoundState=CompoundFields{value:100,other:9};Task.yieldNow();return 4}
-export fn memberResume()->i64{defer{print(compoundState.value)};compoundState.value+=yieldingMemberRhs();const result=compoundState.value;return result+compoundState.other}
-export fn memberCancel()->i64{defer{print(compoundState.value)};compoundState.value+=yieldingMemberRhs();return 0}
-fn throwingMemberRhs() throws(Problem)->i64{compoundState=CompoundFields{value:100,other:9};throw Problem.Failed}
-fn zeroMemberRhs()->i64{compoundState=CompoundFields{value:100,other:9};print(compoundState.value,compoundState.other);return 0}
-export fn memberFailure()->i64{
+main fn yieldingMemberRhs()->i64{compoundState=CompoundFields{value:100,other:9};Task.yieldNow();return 4}
+export main fn memberResume()->i64{defer{print(compoundState.value)};compoundState.value+=yieldingMemberRhs();const result=compoundState.value;return result+compoundState.other}
+export main fn memberCancel()->i64{defer{print(compoundState.value)};compoundState.value+=yieldingMemberRhs();return 0}
+main fn throwingMemberRhs() throws(Problem)->i64{compoundState=CompoundFields{value:100,other:9};throw Problem.Failed}
+main fn zeroMemberRhs()->i64{compoundState=CompoundFields{value:100,other:9};print(compoundState.value,compoundState.other);return 0}
+export main fn memberFailure()->i64{
     var answer=0
     try{compoundState.value+=throwingMemberRhs()}catch(e:Problem){print(compoundState.value);answer=compoundState.other}
     compoundState=CompoundFields{value:3,other:4}

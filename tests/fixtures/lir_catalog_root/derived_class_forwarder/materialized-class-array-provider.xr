@@ -1,4 +1,4 @@
-var constructors = 0
+const constructors = Atomic<i64>(0)
 
 @derive(JSON)
 export class Parcel {
@@ -12,7 +12,7 @@ export class Parcel {
     const sequence: i64
     init(weight: f64, sequence: i64, labels: Array<string>, flags: Array<bool>, samples: Array<f64>,
         parts: Array<i64>, name: string, ready: bool) {
-        constructors += 1
+        _ = constructors.fetchAdd(1)
         this.name = name
         this.parts = copy parts
         this.labels = copy labels
@@ -34,4 +34,4 @@ export fn decode<T: JSON.Decodable>(value: JSON.Value, policy: JSON.UnknownField
     return JSON.decode<T>(unknown: policy, value: value)
 }
 
-export fn constructions() -> i64 { return constructors }
+export fn constructions() -> i64 { return constructors.load() }

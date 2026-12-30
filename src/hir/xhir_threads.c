@@ -27,6 +27,7 @@ typedef enum ThreadPlace {
 typedef struct ThreadState {
     bool seen;
     uint8_t place;     /* ThreadPlace */
+    uint8_t stated;    /* one more than the XrHirThreadLevel of the function type that a value is converted to */
     uint8_t level;     /* XrHirThreadLevel of the code here */
     uint8_t runs;      /* that of what a call or a callee here starts, which `go` changes */
     bool task;         /* `go` tells it */
@@ -39,7 +40,7 @@ typedef struct Threads {
     XrCompileRequestControl *control;
     XrCompileResourceStatus status;
     uint32_t module, entry; /* the one that is read, and the one the program starts with */
-    bool script;            /* the entry has statements that run */
+    const bool *scripts;    /* the modules with statements that run */
     XrHirId first, end;
     ThreadState *states;
     XrHirThreadFaults found;
@@ -62,6 +63,22 @@ static XrHirId child_of(const Threads *t, const XrHirNode *row, uint32_t child) 
     return node;
 }
 
+/* The function type of a value, also of one that can be null. */
+static const XrXirTypeNode *callable_type(const Threads *t, XrHirTypeId type) {
+    const XrXirTypes *pool = t->view->pool;
+    if (!type)
+        return NULL;
+    XrXirType value = xr_hir_type_of(type);
+    if (xr_xir_type_is_nullable(pool, value))
+        value = xr_xir_nullable_element(pool, value);
+    return xr_xir_callable_signature(pool, value);
+}
+
+static XrHirThreadLevel type_level(const XrXirTypeNode *type) {
+    return !type ? XR_HIR_THREAD_ANY : type->flags & XR_XIR_CALLABLE_MAIN ? XR_HIR_THREAD_MAIN :
+        type->flags & XR_XIR_CALLABLE_PINNED ? XR_HIR_THREAD_PINNED : XR_HIR_THREAD_ANY;
+}
+
 static void tell(Threads *t, XrHirId node, ThreadState state) {
     if (node < t->first || node >= t->end)
         return;
@@ -69,9 +86,19 @@ static void tell(Threads *t, XrHirId node, ThreadState state) {
     t->states[node - t->first] = state;
 }
 
+/* What a value is converted to is known only here, on the way to it. */
+static void tell_child(Threads *t, const XrHirNode *row, uint32_t child, ThreadState state) {
+    const XrHirId node = child < row->count ? t->view->links[row->first + child] : 0;
+    const XrXirTypeNode *type = node && node_of(t, node)->kind == XR_HIR_NODE_CONVERT ?
+        callable_type(t, node_of(t, node)->type) : NULL;
+    if (type)
+        state.stated = (uint8_t)(type_level(type) + 1);
+    tell(t, child_of(t, row, child), state);
+}
+
 static void tell_children(Threads *t, const XrHirNode *row, uint32_t from, ThreadState state) {
     for (uint32_t i = from; i < row->count; ++i)
-        tell(t, child_of(t, row, i), state);
+        tell_child(t, row, i, state);
 }
 
 static void refuse(Threads *t, XrHirThreadFault fault) {
@@ -87,22 +114,6 @@ static void refuse(Threads *t, XrHirThreadFault fault) {
         t->capacity = capacity;
     }
     t->found.rows[t->found.count++] = fault;
-}
-
-/* The function type of a value, also of one that can be null. */
-static const XrXirTypeNode *callable_type(const Threads *t, XrHirTypeId type) {
-    const XrXirTypes *pool = t->view->pool;
-    if (!type)
-        return NULL;
-    XrXirType value = xr_hir_type_of(type);
-    if (xr_xir_type_is_nullable(pool, value))
-        value = xr_xir_nullable_element(pool, value);
-    return xr_xir_callable_signature(pool, value);
-}
-
-static XrHirThreadLevel type_level(const XrXirTypeNode *type) {
-    return !type ? XR_HIR_THREAD_ANY : type->flags & XR_XIR_CALLABLE_MAIN ? XR_HIR_THREAD_MAIN :
-        type->flags & XR_XIR_CALLABLE_PINNED ? XR_HIR_THREAD_PINNED : XR_HIR_THREAD_ANY;
 }
 
 /* The declaration that a name or a member stands for, or zero. */
@@ -203,26 +214,26 @@ static void read_call(Threads *t, XrHirId node, const XrHirNode *row, ThreadStat
     for (uint32_t i = 1; i < row->count; ++i) {
         const XrHirArgument *argument = call ? &t->view->arguments[call->first_argument + i - 1] : NULL;
         const bool lent = argument && lends_argument(t, call, callee, argument->parameter);
-        tell(t, child_of(t, row, i), (ThreadState){.place = lent ? THREAD_LENT : THREAD_KEPT,
+        tell_child(t, row, i, (ThreadState){.place = lent ? THREAD_LENT : THREAD_KEPT,
             .level = lent ? state.runs : state.level, .runs = state.level, .around = state.around});
     }
 }
 
 /* A variable of a file that only declares outlives every caller and has one
  * place for the whole program, so only the main thread uses it. The statements
- * of its own file run before anything else can. What the functions of a script
- * capture of it has rules of its own. */
+ * of its own file run before anything else can. What a function uses of the
+ * variables of a script has rules of its own. */
 static void read_variable(Threads *t, XrHirId node, const XrHirNode *row, const ThreadState *state) {
     const XrHirDefId named = named_declaration(t, row);
     const XrHirDefinition *variable = named ? def_of(t, named) : NULL;
     if (state->level == XR_HIR_THREAD_MAIN || !variable || variable->kind != XR_HIR_DEF_BINDING ||
-        !(variable->flags & XR_HIR_DEF_MUTABLE) || (t->script && variable->module == t->entry) || !variable->parent ||
+        !(variable->flags & XR_HIR_DEF_MUTABLE) || t->scripts[variable->module] || !variable->parent ||
         def_of(t, variable->parent)->kind != XR_HIR_DEF_MODULE || (variable->module == t->module && !state->around))
         return;
     refuse(t, (XrHirThreadFault){XR_HIR_THREAD_VARIABLE, XR_HIR_THREAD_MAIN, node, named, state->around, state->task});
 }
 
-/* A function used as a value. */
+/* A function used as a value: a name, or what an expression gives. */
 static void read_value(Threads *t, XrHirId node, const XrHirNode *row, const ThreadState *state) {
     const XrHirDefId named = named_function(t, row);
     const XrXirTypeNode *type = callable_type(t, row->type);
@@ -231,7 +242,7 @@ static void read_value(Threads *t, XrHirId node, const XrHirNode *row, const Thr
     const XrHirThreadLevel asked = value_level(t, node, named);
     if (state->place == THREAD_LENT && asked > state->level)
         refuse(t, (XrHirThreadFault){XR_HIR_THREAD_CALL, asked, node, named, state->around, state->task});
-    else if (state->place != THREAD_LENT && asked > type_level(type))
+    else if (state->place != THREAD_LENT && asked > (state->stated ? state->stated - 1u : (uint32_t)type_level(type)))
         refuse(t, (XrHirThreadFault){XR_HIR_THREAD_VALUE, asked, node, named, state->around, false});
 }
 
@@ -254,6 +265,7 @@ static void read_node(Threads *t, XrHirId node) {
     ThreadState inner = {.level = state.level, .runs = state.level, .task = state.task, .around = state.around};
     ThreadState same = inner;
     same.place = state.place == THREAD_LENT ? THREAD_LENT : THREAD_KEPT;
+    same.stated = state.stated;
     switch ((XrHirNodeKind)row->kind) {
     case XR_HIR_NODE_FUNCTION:
         if (state.place != THREAD_BODY) {
@@ -283,9 +295,10 @@ static void read_node(Threads *t, XrHirId node) {
         break;
     case XR_HIR_NODE_CALL:
         read_call(t, node, row, state);
+        read_value(t, node, row, &state);
         break;
     case XR_HIR_NODE_CONDITIONAL:
-        tell(t, child_of(t, row, 0), inner);
+        tell_child(t, row, 0, inner);
         tell_children(t, row, 1, same);
         break;
     case XR_HIR_NODE_OPTIONAL_ELSE: case XR_HIR_NODE_OPTIONAL_FORCE: case XR_HIR_NODE_MOVE: case XR_HIR_NODE_COPY:
@@ -305,15 +318,15 @@ static void read_node(Threads *t, XrHirId node) {
 }
 
 XR_FUNC XrCompileResourceStatus xr_hir_threads_check(const XrHirTreeView *view, XrCompileResources *resources,
-    XrCompileRequestControl *control, uint32_t module, uint32_t entry, bool script, XrHirThreadFaults *output) {
-    if (!view || !resources || !output || output->rows || module >= view->module_count)
+    XrCompileRequestControl *control, uint32_t module, uint32_t entry, const bool *scripts, XrHirThreadFaults *output) {
+    if (!view || !resources || !scripts || !output || output->rows || module >= view->module_count)
         return XR_COMPILE_RESOURCE_BAD_ARGUMENT;
     const XrHirModule *row = &view->modules[module];
     if (!row->root)
         return XR_COMPILE_RESOURCE_OK;
     XR_CHECK(row->root == row->first_node, "the nodes of a module start with the module");
     Threads t = {.view = view, .resources = resources, .control = control,
-        .module = module, .entry = entry, .script = script,
+        .module = module, .entry = entry, .scripts = scripts,
         .first = row->first_node, .end = row->first_node + row->node_count};
     t.status = xr_compile_resources_calloc(resources, row->node_count, sizeof(*t.states), (void **)&t.states);
     if (t.status != XR_COMPILE_RESOURCE_OK)

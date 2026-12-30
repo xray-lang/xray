@@ -1,0 +1,50 @@
+import parallel
+
+const trace = ContextKey<i64>(7)
+
+fn report(out: Sender<i64>) {
+    _ = out.send(trace.get())
+}
+
+fn work() -> i64 {
+    const (sender, receiver) = Channel<i64>(64)
+    provide (trace: 100) {
+        try! parallel.forEach(0..32, (x) => {
+            go report(sender)
+            provide (trace: x) {
+                go report(sender)
+            }
+        })
+    }
+    var sum = 0
+    for (i in 0..64) {
+        sum += match (receiver.recv()) { Recv.Value { value: n } => n, _ => -10000 }
+    }
+    return sum
+}
+
+fn waits() {
+    const (sender, receiver) = Channel<i64>()
+    _ = receiver.recv()
+    _ = sender
+}
+
+// The end of the program does not wait for what a background task starts.
+fn background(started: Sender<i64>) {
+    try! parallel.forEach(0..8, (x) => {
+        go waits()
+    })
+    _ = started.send(1)
+}
+
+fn main() {
+    print(work())
+    const task = go work()
+    print(await task)
+    const (started, starts) = Channel<i64>()
+    go(background) background(started)
+    _ = starts.recv()
+    print("end")
+}
+
+main()

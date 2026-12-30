@@ -34,7 +34,6 @@ typedef struct XrXirTypedConversion {
     XrXirType source,target,declared_bound;
     XrXirTypedConversionKind kind;
     bool argument; /* The copy of a function that a call passes; it keeps the type that the function has. */
-    bool copy_nullable_element;
     union {
         /* Exact active member after any numeric widening, before union injection. */
         XrXirType selected_member;
@@ -69,9 +68,6 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
  * Nullable NONE. The target must be exactly the folded JSON atom. */
 XR_FUNC XrXirStatus xr_xir_typed_json_null_check(XrXirTypedConversionOrigin,bool,XrXirType,
     XrCompileRequestControl *,XrXirInstruction *,const char **);
-/* Pure structural classification grants no value-flow or borrow authority. */
-XR_FUNC XrXirStatus xr_xir_typed_conversion_contains_callable(const XrXirTypes *,XrXirType,
-    XrCompileRequestControl *,bool *,const char **reason);
 /* A trusted typed conversion is consumed mechanically, after any recorded
  * nullable-element COPY. Identity has no instruction. Interface conversions
  * go through the nominal constructor with the selected variant. */

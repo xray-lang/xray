@@ -1,8 +1,8 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn nextRank() -> i64 {
-    defaults += 1
-    return defaults + 10
+    _ = defaults.fetchAdd(1)
+    return defaults.load() + 10
 }
 
 export struct Item {
@@ -18,7 +18,7 @@ export struct Report {
     sequence: i64
 }
 
-export fn defaultsRun() -> i64 { return defaults }
+export fn defaultsRun() -> i64 { return defaults.load() }
 export fn readReport(value: JSON.Value) -> Report? { return JSON.decode<Report>(value) }
 export fn findReport(value: JSON.Value, path: JSON.Path) -> Report? { return JSON.get<Report>(value, path) }
 

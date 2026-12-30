@@ -1,7 +1,7 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn defaultLabel() -> string {
-    defaults += 1
+    _ = defaults.fetchAdd(1)
     return "雪"
 }
 
@@ -10,7 +10,7 @@ export struct Bucket { entries: Map<string, Row> }
 export struct Section { bucket: Bucket }
 export struct Envelope { section: Section; backup: Section?; tail: i64 }
 
-export fn defaultsRun() -> i64 { return defaults }
+export fn defaultsRun() -> i64 { return defaults.load() }
 
 export fn readEnvelope(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Envelope> {
     return try! JSON.parseWithRest<Envelope>(text, policy)

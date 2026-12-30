@@ -1,7 +1,7 @@
-var defaults = 0
+const defaults = Atomic<i64>(0)
 
 fn makeNote() -> string {
-    defaults += 1
+    _ = defaults.fetchAdd(1)
     return "湖"
 }
 
@@ -18,7 +18,7 @@ export struct Hidden {
     private id: i64
 }
 
-export fn observedDefaults() -> i64 { return defaults }
+export fn observedDefaults() -> i64 { return defaults.load() }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) throws(JSON.ParseError) -> T {
     return JSON.parse<T>(unknown: policy, text: text)

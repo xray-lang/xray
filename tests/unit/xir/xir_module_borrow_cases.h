@@ -77,7 +77,7 @@ static void module_borrow_captured_origin(void) {
         module_borrow_fixture(&fixture,true);
         XrXirType fn=XR_XIR_CONSTRUCTED_TYPE_BASE+1;
         fixture.nodes[1]=(XrXirTypeNode){.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,
-            .result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_REQUIRED};
+            .result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_MAIN};
         fixture.types.count=2;
         uint32_t forward=0,capture_actual=1;
         XrXirInstruction captured[]={
@@ -120,7 +120,7 @@ static void module_borrow_projected_capture(void) {
         XrXirTypeNode nodes[]={
             {.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_I64},
             {.kind=XR_XIR_TYPE_CELL,.element=XR_XIR_I64},
-            {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_REQUIRED}};
+            {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_MAIN}};
         XrXirTypes types={.nodes=nodes,.count=3};
         uint32_t initial=0,capture=3,forward=0;
         XrXirInstruction init[]={
@@ -237,8 +237,7 @@ static void module_borrow_callback_retry(void) {
     XrXirModule module = {.stage=XR_XIR_BUILT, .types=&types, .functions=&function,
         .function_count=1, .declarations=&declarations};
     EffectCheckedRoots *roots = NULL;
-    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL},
-        NULL, NULL, &roots, true, NULL) == XR_XIR_OK);
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, true, NULL) == XR_XIR_OK);
     EffectCheckBuild build = {.memory=&effect_context, .module=&module, .roots=roots};
     CHECK(roots->module_members == 16);
     size_t allocations = attempts;
@@ -275,12 +274,12 @@ static void module_borrow_sparse_growth(void) {
     EffectMark baseline=effect_mark();
     EffectCheckedRoots *roots=NULL;
     attempts=0;
-    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, NULL, &roots, true, NULL)==XR_XIR_OK);
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, true, NULL)==XR_XIR_OK);
     size_t sites=attempts;
     CHECK(roots->module_index_capacity>=512 && roots->module_members==count*2);
     for (uint32_t s=0;s<count;++s) {
         XirModuleBorrowConflict conflict={0};
-        CHECK(effect_module_conflict_set(roots,roots->function[0].root,EFFECT_MODULE_ACCESS,0,
+        CHECK(effect_module_conflict_set(roots,module.types,roots->function[0].root,EFFECT_MODULE_ACCESS,0,
             (EffectModuleTarget){EFFECT_MODULE_SLOT,EFFECT_MODULE_ACCESS,s},&conflict));
         CHECK(conflict.slot==s && conflict.access_instruction==s);
     }
@@ -288,7 +287,7 @@ static void module_borrow_sparse_growth(void) {
     effect_mark_check(baseline);
     for (size_t point=0;point<sites;++point) {
         attempts=0;injected=false;fail_at=point;roots=NULL;
-        CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, NULL, &roots, true, NULL)==XR_XIR_OUT_OF_MEMORY);
+        CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &roots, true, NULL)==XR_XIR_OUT_OF_MEMORY);
         CHECK(injected && !roots);fail_at=SIZE_MAX;
         effect_mark_check(baseline);
     }
@@ -314,16 +313,15 @@ static void module_borrow_recursive_writes(void) {
             .blocks=&fixture.blocks[i+1], .block_count=1, .instructions=rows[i], .instruction_count=6};
     }
     EffectCheckedRoots *roots = NULL;
-    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&fixture.module, NULL, NULL},
-        NULL, NULL, &roots, true, NULL) == XR_XIR_OK);
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&fixture.module, NULL, NULL}, NULL, &roots, true, NULL) == XR_XIR_OK);
     EffectCheckBuild build = {.memory=&effect_context, .module=&fixture.module, .roots=roots};
     for (uint32_t pass = 0; pass < 3; ++pass) {
-        if (pass == 2) effect_refinement_reset(roots);
+        if (pass == 2) effect_judge_again(roots);
         if (pass) CHECK(effect_check_close(&build) == XR_XIR_OK);
         for (uint32_t f = 1; f <= 2; ++f) for (uint32_t s = 0; s < 2; ++s) {
             CHECK(roots->node[roots->function[f].root].access_denied == EFFECT_ACCESS_SLOT);
             XirModuleBorrowConflict conflict = {0};
-            CHECK(effect_module_conflict_set(roots, roots->function[f].root, EFFECT_MODULE_WRITE, f,
+            CHECK(effect_module_conflict_set(roots, &fixture.types, roots->function[f].root, EFFECT_MODULE_WRITE, f,
                 (EffectModuleTarget){EFFECT_MODULE_SLOT, EFFECT_MODULE_WRITE, s}, &conflict));
             CHECK(conflict.slot == s && conflict.access_function == s + 1 && conflict.access_instruction == 2);
         }
@@ -338,7 +336,7 @@ static void module_borrow_owner_cases(void) {
     module_borrow_fixture(&fixture,true);
     EffectCheckedRoots *roots=NULL;
     attempts=0;
-    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&fixture.module, NULL, NULL}, NULL, NULL, &roots, true, NULL)==XR_XIR_OK);
+    CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&fixture.module, NULL, NULL}, NULL, &roots, true, NULL)==XR_XIR_OK);
     size_t sites=attempts;
     XrXirEffects effects={.resources=effect_context.resources,.count=3,.checked_roots=roots};
     XirModuleBorrowConflict conflict={0};
@@ -347,8 +345,10 @@ static void module_borrow_owner_cases(void) {
     uint32_t members=roots->module_members;
     EffectCheckBuild build={.memory=&effect_context,.module=&fixture.module,.roots=roots};
     CHECK(effect_check_close(&build)==XR_XIR_OK && roots->module_members==members);
+    XrXirTypes types=fixture.types;XrXirTypeNode nodes[2];
+    memcpy(nodes,fixture.nodes,sizeof(nodes));types.nodes=nodes;
     memset(&fixture,0xCE,sizeof(fixture));
-    CHECK(effect_module_conflict_set(roots,roots->function[1].root,EFFECT_MODULE_ACCESS,1,
+    CHECK(effect_module_conflict_set(roots,&types,roots->function[1].root,EFFECT_MODULE_ACCESS,1,
         (EffectModuleTarget){EFFECT_MODULE_SLOT,EFFECT_MODULE_ACCESS,0},&conflict));
     effect_checked_roots_free(roots);
     effect_mark_check(baseline);
@@ -356,14 +356,14 @@ static void module_borrow_owner_cases(void) {
     module_borrow_fixture(&fixture,true);
     for (size_t point=0;point<sites;++point) {
         attempts=0;injected=false;fail_at=point;roots=NULL;
-        CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&fixture.module, NULL, NULL}, NULL, NULL, &roots, true, NULL)==XR_XIR_OUT_OF_MEMORY);
+        CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&fixture.module, NULL, NULL}, NULL, &roots, true, NULL)==XR_XIR_OUT_OF_MEMORY);
         CHECK(injected && !roots);fail_at=SIZE_MAX;
         effect_mark_check(baseline);
     }
     XrXirCompileContext finite=effect_owner_new((XrCompileResourceLimits){XR_COMPILE_MEMORY_FINITE,128,true});
     uint64_t held=effect_stats(&finite).held_bytes;
     roots=NULL;
-    CHECK(effect_checked_roots_build(&finite, (XirEffectInput){&fixture.module, NULL, NULL}, NULL, NULL, &roots, true, NULL)==XR_XIR_MEMORY_LIMIT && !roots);
+    CHECK(effect_checked_roots_build(&finite, (XirEffectInput){&fixture.module, NULL, NULL}, NULL, &roots, true, NULL)==XR_XIR_MEMORY_LIMIT && !roots);
     effect_owner_free(&finite,held);
 
     for (uint32_t variant=0;variant<2;++variant) {
@@ -401,7 +401,7 @@ static void module_borrow_owner_cases(void) {
         fixture.callback_parameter=(XrXirCallableParameter){fixture.parameter,XR_PARAM_REF,false};
         fixture.nodes[1]=(XrXirTypeNode){.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,
             .parameters=&fixture.callback_parameter,.parameter_count=1,
-            .flags=unknown?XR_XIR_CALLABLE_ROOT_UNRESOLVED:XR_XIR_CALLABLE_ROOT_NONE};
+            .flags=unknown?0:XR_XIR_CALLABLE_SENDABLE};
         fixture.types.count=2;
         fixture.functions[2].parameters=&fixture.callback_type;
         fixture.functions[2].parameter_count=1;
