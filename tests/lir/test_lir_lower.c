@@ -955,6 +955,20 @@ static uint32_t call_count(const XrLirModule *module, XrLirFunction function) {
     return calls;
 }
 
+/* The calls of the function whose lowered name contains NAME. */
+static uint32_t calls_of(const XrLirModule *module, const char *name) {
+    uint32_t calls = 0;
+    for (uint32_t f = 0; f < module->function_count; ++f)
+        for (uint32_t b = 0; b < module->functions[f].block_count; ++b) {
+            const XrLirBlockData *block = &module->functions[f].blocks[b];
+            for (uint32_t i = 0; i < block->instruction_count; ++i) {
+                const XrLirInstructionView *v = &block->instructions[i].view;
+                calls += v->op == XR_LIR_CALL && strstr(module->functions[v->callee - 1].name, name) != NULL;
+            }
+        }
+    return calls;
+}
+
 static uint32_t module_call_count(const XrLirModule *module) {
     uint32_t calls = 0;
     for (uint32_t f = 0; f < xr_lir_function_count(module); ++f) {
@@ -1046,7 +1060,8 @@ static void inlining_keeps_scalar_ref_callees(void) {
     CHECK(inlined);
     OK(xr_lir_verify(inlined, NULL));
     // Only the call in the loop expands; straight-line calls stay calls.
-    CHECK(module_call_count(inlined) + 1 == module_call_count(output.module));
+    CHECK(calls_of(output.module, "bump") == 2 && calls_of(inlined, "bump") == 2);
+    CHECK(calls_of(output.module, "twice") == 2 && calls_of(inlined, "twice") == 1);
     xr_lir_module_destroy(inlined);
     xr_lir_lowered_free(&output);
     request.inline_calls = true;
@@ -1091,7 +1106,7 @@ static void inlining_follows_callback_suspension(void) {
         OK(xr_lir_inline_managed(output.module, &inlined));
         CHECK(inlined);
         OK(xr_lir_verify(inlined, NULL));
-        CHECK(module_call_count(inlined) + 1 == module_call_count(output.module));
+        CHECK(calls_of(output.module, "apply") == 1 && !calls_of(inlined, "apply"));
         xr_lir_module_destroy(inlined);
         xr_lir_lowered_free(&output);
         source_fixture_free(&fixture);

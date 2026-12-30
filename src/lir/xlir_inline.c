@@ -9,6 +9,9 @@
  * KEY CONCEPT:
  *   Plan original call sites before construction. Each instance owns separate
  *   maps; a local continuation cursor never replaces a caller's entry mapping.
+ *   A short function that only compares values needs none of that. Its
+ *   instructions take the place of each of its calls, in copies of the
+ *   caller as well.
  */
 #include "xlir_inline.h"
 #include "xlir_loop_reads.h"
@@ -27,7 +30,7 @@
 typedef struct {
     XrLirFunctionView view;
     size_t first, count;
-    uint64_t instructions, scratch;
+    uint64_t instructions, scratch, length;
     uint32_t index, low, component, component_size;
     bool active, self, returns, eligible, cell_storage, managed_owners, borrow_scope, error_edges, failure_edges;
     /* The verifier fixes this function's block shape: the startup entry ends
@@ -45,6 +48,12 @@ typedef struct {
     bool cells_or_refs, slices, entry_parameters;
     /* A loop of the function has a call that this pass expands. */
     bool expands_in_loop;
+    /* Every instruction compares values. It cannot fail or make an owner, so
+     * nothing outside can tell that the function no longer runs on its own. */
+    bool compares;
+    /* The function is also one short block. Its instructions run inside the
+     * block of the caller, and no loop is needed to pay for the copy. */
+    bool straight;
 } InlineFunction;
 typedef struct { uint32_t function; size_t next; } InlineGraphFrame;
 typedef struct {
@@ -135,6 +144,11 @@ static bool inline_lends_to_closure(const Inliner *c, const XrLirFunctionData *f
         if (xr_lir_block_owner_type(c->input, f->values[v->operands[p] - 1].type)) return true;
     return false;
 }
+/* What only compares values: the comparisons of plain values and of text. */
+static bool inline_compares(XrLirOp op) {
+    return op == XR_LIR_CONST || op == XR_LIR_ICMP || op == XR_LIR_FCMP || op == XR_LIR_STRING_EQUAL ||
+        op == XR_LIR_STRING_ORDER || op == XR_LIR_CALL || op == XR_LIR_RET;
+}
 static XrLirStatus inline_graph_storage(Inliner *c) {
     uint64_t count = (uint64_t)c->count + 1;
     c->info = inline_storage(count, sizeof(*c->info));
@@ -169,6 +183,7 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
         }
         if (info->view.kind == XR_LIR_FUNCTION_DEFINITION && info->view.entry)
             info->entry_parameters = inline_block_view(c, f + 1, info->view.entry).parameter_count != 0;
+        info->compares = true;
         info->first = c->edge_count;
         for (uint32_t b = 0; b < info->view.block_count; ++b) {
             XrLirBlockView block = inline_block_view(c, f + 1, b + 1);
@@ -178,6 +193,7 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
                 uint64_t scratch = inline_scratch(&v);
                 if (scratch > info->scratch) info->scratch = scratch;
                 info->returns |= v.op == XR_LIR_RET;
+                info->compares &= inline_compares(v.op);
                 info->error_edges |= xr_lir_typed_invoke(v.op) || v.op == XR_LIR_UNCAUGHT_ERROR ||
                     (v.op == XR_LIR_PANIC_ERROR && v.operand_count);
                 info->failure_edges |= v.op == XR_LIR_FAIL_RETURN;
@@ -266,6 +282,24 @@ static void inline_components(Inliner *c) {
             c->info[info->component].component_size == 1 &&
             info->view.block_count <= 16 && info->view.value_count <= 128 &&
             info->instructions <= 256 && info->scratch <= 256;
+    }
+    /* A callee comes before its callers, so the length of a function already
+     * includes what replaces its own calls. A caller tests for a failure behind
+     * the call of a function that is declared to wait, even where its body does
+     * nothing of the kind, and that test has to follow a call. */
+    enum { STRAIGHT_LENGTH = 16 };
+    for (uint32_t n = 0; n < c->finished_count; ++n) {
+        InlineFunction *info = &c->info[c->finished[n]];
+        if (!info->eligible || !info->compares || info->view.block_count != 1 || info->fixed_shape ||
+            info->view.may_suspend || info->view.consumed_parameter_count || info->instructions > STRAIGHT_LENGTH) continue;
+        info->length = info->instructions;
+        bool whole = true;
+        for (size_t e = info->first; e < info->first + info->count; ++e) {
+            const InlineFunction *callee = &c->info[c->edges[e]];
+            whole &= callee->straight;
+            info->length += callee->length;
+        }
+        info->straight = whole && info->length <= STRAIGHT_LENGTH;
     }
 }
 static XrLirStatus inline_registry(Inliner *c) {
@@ -409,7 +443,7 @@ static XrLirStatus inline_loop_expansions(Inliner *c) {
         bool calls = false;
         for (size_t e = info->first; info->eligible && e < info->first + info->count; ++e) {
             const InlineFunction *callee = &c->info[c->edges[e]];
-            calls |= callee->eligible && !callee->expands_in_loop;
+            calls |= callee->eligible && !callee->straight && !callee->expands_in_loop;
         }
         if (!calls || inline_caller_blocked(c, info)) continue;
         XrLirLoopReads loops = {0};
@@ -422,7 +456,7 @@ static XrLirStatus inline_loop_expansions(Inliner *c) {
             for (uint32_t i = 0; i < view.instruction_count; ++i) {
                 const XrLirInstructionView v = inline_view(c, c->finished[n], block + 1, i);
                 info->expands_in_loop |= v.op == XR_LIR_CALL && c->info[v.callee].eligible &&
-                    !c->info[v.callee].expands_in_loop;
+                    !c->info[v.callee].straight && !c->info[v.callee].expands_in_loop;
             }
         }
         xr_lir_loop_reads_free(&loops);
@@ -456,7 +490,8 @@ static XrLirStatus inline_plan(InlineBody *b) {
             XrLirInstructionView v = inline_view(b->owner, b->source, block + 1, n);
             if (v.op != XR_LIR_CALL || !looped) continue;
             const InlineFunction *callee = &b->owner->info[v.callee];
-            if (!callee->eligible || inline_caller_blocked(b->owner, &b->owner->info[b->source])) continue;
+            if (!callee->eligible || callee->straight ||
+                inline_caller_blocked(b->owner, &b->owner->info[b->source])) continue;
             if (b->owner->managed && callee->expands_in_loop) continue;
             /* Without threads nothing would release owners the edge carries. */
             if (!b->owner->managed && n + 2 < view.instruction_count &&
@@ -610,6 +645,39 @@ static XrLirStatus inline_jump(Inliner *c, XrLirBlock from, XrLirBlock to,
         .edges = {{to, count ? arguments : NULL, count}}, .edge_count = 1, .source = source};
     return xr_lir_set_terminator(c->output, from, &branch);
 }
+/* A borrowed managed formal reads the thread its block received. */
+static void inline_formals(InlineBody *b, uint32_t block) {
+    if (!b->formal_thread || !b->thread_count) return;
+    const XrLirValue *threads = &b->threads[(size_t)block * b->thread_count];
+    for (uint32_t p = 0; p < b->view.parameter_count; ++p)
+        if (b->formal_thread[p] != UINT32_MAX) b->values[b->view.parameters[p]] = threads[b->formal_thread[p]];
+}
+static XrLirStatus inline_instruction(InlineBody *b, XrLirBlock cursor,
+    const XrLirInstructionView *v, XrLirBlock continuation, uint32_t block);
+/* The call becomes the instructions of the function. Every value of the
+ * caller stays in its block, and the result is whatever the function returned. */
+static XrLirStatus inline_straight(InlineBody *caller, XrLirBlock cursor, const XrLirInstructionView *call,
+    uint32_t block) {
+    const InlineFunction *info = &caller->owner->info[call->callee];
+    InlineBody clone = {.owner = caller->owner, .source = call->callee, .caller = caller->source,
+        .destination = caller->destination, .view = info->view, .scratch = info->scratch,
+        .synchronous = caller->synchronous};
+    XrLirStatus status = inline_body_storage(&clone, false);
+    inline_formals(caller, block);
+    for (uint32_t p = 0; p < call->operand_count && status == XR_LIR_OK; ++p) {
+        uint32_t id = call->operands[p];
+        if (!id || id > caller->view.value_count || !caller->values[id].id) status = XR_LIR_VERIFY_ERROR;
+        else clone.values[clone.view.parameters[p]] = caller->values[id];
+    }
+    const XrLirBlockView body = inline_block_view(caller->owner, clone.source, clone.view.entry);
+    for (uint32_t n = 0; n < body.instruction_count && status == XR_LIR_OK; ++n) {
+        const XrLirInstructionView v = inline_view(caller->owner, clone.source, clone.view.entry, n);
+        if (v.op != XR_LIR_RET) status = inline_instruction(&clone, cursor, &v, (XrLirBlock){0}, clone.view.entry);
+        else if (call->result) caller->values[call->result] = clone.values[v.operands[0]];
+    }
+    inline_body_free(&clone);
+    return status;
+}
 static XrLirStatus inline_copy(InlineBody *b, XrLirBlock cursor,
     const XrLirInstructionView *v, XrLirBlock continuation, uint32_t block) {
     if (v->op == XR_LIR_SLICE_CLEANUP)
@@ -625,9 +693,7 @@ static XrLirStatus inline_copy(InlineBody *b, XrLirBlock cursor,
         v = &normal;
     }
     const XrLirValue *threads = b->thread_count ? &b->threads[(size_t)block * b->thread_count] : NULL;
-    /* A borrowed managed formal reads the thread its block received. */
-    for (uint32_t p = 0; b->formal_thread && p < b->view.parameter_count; ++p)
-        if (b->formal_thread[p] != UINT32_MAX) b->values[b->view.parameters[p]] = threads[b->formal_thread[p]];
+    inline_formals(b, block);
     if (b->consumed && v->op == XR_LIR_PARAMETER_ADOPT) {
         /* The consumed formal already entered as this clone's own owner. */
         for (uint32_t p = 0; p < b->view.parameter_count; ++p)
@@ -695,6 +761,12 @@ static XrLirStatus inline_copy(InlineBody *b, XrLirBlock cursor,
         return xr_lir_set_terminator(b->owner->output, cursor, &copy);
     if (v->result) return xr_lir_emit_value(b->owner->output, cursor, &copy, &b->values[v->result]);
     return xr_lir_emit_effect(b->owner->output, cursor, &copy);
+}
+static XrLirStatus inline_instruction(InlineBody *b, XrLirBlock cursor,
+    const XrLirInstructionView *v, XrLirBlock continuation, uint32_t block) {
+    const bool straight = v->op == XR_LIR_CALL && b->owner->info[v->callee].straight &&
+        !b->owner->info[b->source].fixed_shape;
+    return straight ? inline_straight(b, cursor, v, block) : inline_copy(b, cursor, v, continuation, block);
 }
 static void inline_prune(InlineBody *b);
 static XrLirStatus inline_site(InlineBody *caller, XrLirBlock *cursor,
@@ -796,7 +868,7 @@ static XrLirStatus inline_site(InlineBody *caller, XrLirBlock *cursor,
         inline_walk_start(&clone);
         InlineFrame *frame; XrLirInstructionView v;
         while (status == XR_LIR_OK && inline_next(&clone, &frame, &v))
-            status = inline_copy(&clone, frame->cursor, &v, continuation, frame->block);
+            status = inline_instruction(&clone, frame->cursor, &v, continuation, frame->block);
     }
     if (status == XR_LIR_OK)
         status = lir_slice_copy_cleanup_finish(&clone.cleanups, c->output,
@@ -870,7 +942,7 @@ static XrLirStatus inline_definition(Inliner *c, uint32_t id) {
             size_t site = body.blocks[frame->block].first + frame->instruction - 1;
             if (body.sites && body.sites[site])
                 status = inline_site(&body, &frame->cursor, &v, frame->block, frame->instruction - 1);
-            else status = inline_copy(&body, frame->cursor, &v, (XrLirBlock){0}, frame->block);
+            else status = inline_instruction(&body, frame->cursor, &v, (XrLirBlock){0}, frame->block);
         }
     }
     if (status == XR_LIR_OK)
@@ -880,16 +952,17 @@ static XrLirStatus inline_definition(Inliner *c, uint32_t id) {
     return status;
 }
 
-/* Managed expansion requires a natural loop in the caller. The verifier
- * rejects every edge into the entry, so a one-block caller cannot loop.
- * Leave multi-block callers to inline_plan, including its size limits. */
+/* Any call of a straight function goes. Other managed expansion requires a
+ * natural loop in the caller. The verifier rejects every edge into the entry,
+ * so a one-block caller cannot loop. Leave multi-block callers to inline_plan,
+ * including its size limits. */
 static bool inline_candidates(const Inliner *c) {
     for (uint32_t f = 1; f <= c->count; ++f) {
         const InlineFunction *caller = &c->info[f];
-        if (caller->view.kind != XR_LIR_FUNCTION_DEFINITION || !caller->count ||
-            caller->view.block_count == 1 || inline_caller_blocked(c, caller)) continue;
+        if (caller->view.kind != XR_LIR_FUNCTION_DEFINITION || caller->fixed_shape) continue;
+        const bool loops = caller->view.block_count > 1 && !inline_caller_blocked(c, caller);
         for (size_t e = caller->first; e < caller->first + caller->count; ++e)
-            if (c->info[c->edges[e]].eligible) return true;
+            if (c->info[c->edges[e]].straight || (loops && c->info[c->edges[e]].eligible)) return true;
     }
     return false;
 }

@@ -644,7 +644,8 @@ static bool c_local_owner_slots(LirC *c) {
             case XR_LIR_STRING_DROP: case XR_LIR_STRING_HELD_APPEND:
             case XR_LIR_STRING_LITERAL:
             case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT:
-            case XR_LIR_ARRAY_EQUAL: case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_REPLACE: case XR_LIR_STRING_SLICE:
+            case XR_LIR_ARRAY_EQUAL: case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_ORDER:
+            case XR_LIR_STRING_REPLACE: case XR_LIR_STRING_SLICE:
             case XR_LIR_MAP_LITERAL_NEW: case XR_LIR_MAP_RETAIN: case XR_LIR_MAP_DROP:
             case XR_LIR_VALUE_RETAIN: case XR_LIR_VALUE_DROP:
             case XR_LIR_PRINT:

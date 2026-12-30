@@ -56,13 +56,16 @@ static void conditional(XrLirModule *m, XrLirBlock b, XrLirValue cond, XrLirEdge
         .operand_count = 1, .edges = {a, c}, .edge_count = 2};
     OK(xr_lir_set_terminator(m, b, &v));
 }
-static XrLirValue call_value(XrLirModule *m, XrLirBlock b, XrLirFunction callee,
-    XrLirValue argument) {
+static XrLirValue typed_call(XrLirModule *m, XrLirBlock b, XrLirFunction callee,
+    XrLirValue argument, XrLirType type) {
     XrLirValue result;
-    XrLirInstruction v = {.op = XR_LIR_CALL, .type = XR_LIR_I64, .callee = callee,
+    XrLirInstruction v = {.op = XR_LIR_CALL, .type = type, .callee = callee,
         .operands = argument.id ? &argument : NULL, .operand_count = argument.id ? 1u : 0u,
         .source = {"caller.xr", 9, 4, 1, 4, 7}};
     OK(xr_lir_emit_value(m, b, &v, &result)); return result;
+}
+static XrLirValue call_value(XrLirModule *m, XrLirBlock b, XrLirFunction callee, XrLirValue argument) {
+    return typed_call(m, b, callee, argument, XR_LIR_I64);
 }
 static void output_value(XrLirModule *m, XrLirBlock b, XrLirValue value, uint32_t line) {
     XrLirInstruction v = {.op = XR_LIR_PRINT, .type = XR_LIR_UNIT,
@@ -261,6 +264,62 @@ static void test_managed_loops_in_turn(void) {
     OK(xr_lir_verify(out, NULL));
     CHECK(run_function(out, 0, NULL, 0) == 3);
 }
+/* Compares its argument with false. */
+static void negate(XrLirModule *m, XrLirFunction step) {
+    XrLirBlock b = test_block(m, step, NULL, 0); OK(xr_lir_set_entry(m, step, b));
+    XrLirValue n; OK(xr_lir_function_parameter(m, step, 0, &n));
+    test_return(m, b, test_binary(m, b, XR_LIR_ICMP, n, test_constant(m, b, XR_LIR_I1, 0), XR_LIR_EQ));
+}
+static void calls_twice(XrLirModule *m, XrLirFunction f, XrLirFunction step) {
+    XrLirBlock b = test_block(m, f, NULL, 0); OK(xr_lir_set_entry(m, f, b));
+    XrLirValue n; OK(xr_lir_function_parameter(m, f, 0, &n));
+    test_return(m, b, typed_call(m, b, step, typed_call(m, b, step, n, XR_LIR_I1), XR_LIR_I1));
+}
+/* A short function that only compares takes the place of its calls, also
+ * outside a loop and through another such function. One that adds does not. */
+static void test_managed_comparisons(void) {
+    XrLirModule *m = NULL, *out = NULL; OK(xr_lir_module_create(NULL, &m)); XrLirType type = XR_LIR_I1, whole = XR_LIR_I64;
+    XrLirFunction once = test_function(m, "once", NULL, 0, type), twice = test_function(m, "twice", &type, 1, type);
+    XrLirFunction step = test_function(m, "step", &type, 1, type), sum = test_function(m, "sum", NULL, 0, whole);
+    XrLirFunction add = test_function(m, "add", &whole, 1, whole);
+    XrLirBlock b = test_block(m, once, NULL, 0); OK(xr_lir_set_entry(m, once, b));
+    test_return(m, b, typed_call(m, b, step, typed_call(m, b, twice, test_constant(m, b, type, 1), type), type));
+    calls_twice(m, twice, step); negate(m, step);
+    b = test_block(m, sum, NULL, 0); OK(xr_lir_set_entry(m, sum, b));
+    test_return(m, b, call_value(m, b, add, test_constant(m, b, whole, 41)));
+    b = test_block(m, add, NULL, 0); OK(xr_lir_set_entry(m, add, b));
+    XrLirValue n; OK(xr_lir_function_parameter(m, add, 0, &n));
+    test_return(m, b, test_binary(m, b, XR_LIR_ADD, n, test_constant(m, b, whole, 1), XR_LIR_PREDICATE_NONE));
+    OK(xr_lir_module_finish(m, NULL));
+    OK(xr_lir_inline_managed(m, &out)); xr_lir_module_destroy(m);
+    CHECK(out); OK(xr_lir_verify(out, NULL));
+    CHECK(!calls_to(out, 0, 2) && !calls_to(out, 0, 3) && !calls_to(out, 1, 3) && calls_to(out, 3, 5) == 1);
+    CHECK(run_function(out, 0, NULL, 0) == 0);
+}
+/* What replaces the calls of a function counts, so a chain that doubles
+ * at each step cannot grow without bound. */
+static void test_managed_comparison_length(void) {
+    XrLirModule *m = NULL, *out = NULL; OK(xr_lir_module_create(NULL, &m)); XrLirType type = XR_LIR_I1;
+    XrLirFunction chain[24];
+    for (size_t i = 0; i < 24; ++i) {
+        const char name[] = {'f', (char)('a' + i), 0};
+        chain[i] = test_function(m, name, &type, 1, type);
+    }
+    for (size_t i = 0; i + 1 < 24; ++i) calls_twice(m, chain[i], chain[i + 1]);
+    negate(m, chain[23]);
+    OK(xr_lir_module_finish(m, NULL));
+    OK(xr_lir_inline_managed(m, &out)); xr_lir_module_destroy(m);
+    CHECK(out); OK(xr_lir_verify(out, NULL));
+    uint32_t removed = 0;
+    for (uint32_t f = 0; f + 1 < 24; ++f) {
+        XrLirFunction id; XrLirFunctionView view; OK(xr_lir_function_at(out, f, &id)); OK(xr_lir_function_view(out, id, &view));
+        XrLirBlock b; XrLirBlockView body; OK(xr_lir_block_at(out, id, 0, &b)); OK(xr_lir_block_view(out, b, &body));
+        CHECK(view.block_count == 1 && body.instruction_count <= 32);
+        removed += calls_to(out, f, f + 2) == 0;
+    }
+    CHECK(removed > 0 && removed < 23);
+    xr_lir_module_destroy(out);
+}
 static void test_managed_candidates(void) {
     XrLirModule *m = make_twice(2), *out = NULL;
     OK(xr_lir_inline_managed(m, &out));
@@ -367,7 +426,8 @@ static void emit_c(XrLirModule *m, const char *path) {
 }
 int main(int argc, char **argv) {
     if (argc == 1) {
-        test_structure(); test_managed_candidates(); test_managed_inner_loop_first(); test_managed_loops_in_turn(); test_noreturn_and_api(); test_owned_metadata();
+        test_structure(); test_managed_candidates(); test_managed_inner_loop_first(); test_managed_loops_in_turn();
+        test_managed_comparisons(); test_managed_comparison_length(); test_noreturn_and_api(); test_owned_metadata();
         const char *names[] = {"twice", "growth", "later", "nested", "mutual", "oversized"};
         const uint64_t answers[] = {31, 440, 47, 12, 6, 41};
         for (size_t i = 0; i < 6; ++i) {

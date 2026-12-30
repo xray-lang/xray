@@ -110,31 +110,36 @@ static bool deadline_forward(const XrLirModule *m, uint32_t function) {
     return true;
 }
 
-/* A function that only makes the text of values for a failed expectation. */
+static bool deadline_text(const XrLirModule *m, uint32_t function, uint32_t depth);
+
+/* What compares values and makes their text for a failed expectation. */
+static bool deadline_text_step(const XrLirModule *m, const XrLirInstructionView *op, uint32_t depth) {
+    switch (op->op) {
+    case XR_LIR_CONST: case XR_LIR_ICMP: case XR_LIR_FCMP: case XR_LIR_INTCAST: case XR_LIR_FCAST:
+    case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_CONCAT:
+    case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN:
+    case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_DROP:
+    case XR_LIR_CONDBR: case XR_LIR_BR: case XR_LIR_RET: return true;
+    /* A scalar formatter can take the traversal counter by reference without
+     * using it. Only its frame slot is inert: reads, writes and escapes are
+     * excluded here and in every callee. */
+    case XR_LIR_CELL_NEW: return op->type == XR_LIR_I64_CELL;
+    case XR_LIR_CALL: return deadline_text(m, op->callee, depth);
+    default: return xr_lir_display_point(m, op);
+    }
+}
+
+/* A function that only compares such values or only makes their text. */
 enum { DEADLINE_TEXT_DEPTH = 8 };
 static bool deadline_text(const XrLirModule *m, uint32_t function, uint32_t depth) {
     const XrLirFunctionData *text = function && function <= m->function_count ? &m->functions[function - 1] : NULL;
     if (!text || depth == DEADLINE_TEXT_DEPTH || text->kind == XR_LIR_FUNCTION_EXTERNAL || text->may_suspend ||
-        text->error || text->result != XR_LIR_STRING || text->test_deadline_guarded || text->test_error_boundary ||
+        text->error || (text->result != XR_LIR_STRING && text->result != XR_LIR_I1) || text->test_deadline_guarded || text->test_error_boundary ||
         !deadline_forward(m, function)) return false;
     for (uint32_t b = 0; b < text->block_count; ++b) {
         const XrLirBlockData *block = &text->blocks[b];
-        for (uint32_t i = 0; i < block->instruction_count; ++i) {
-            const XrLirInstructionView *op = &block->instructions[i].view;
-            switch (op->op) {
-            case XR_LIR_CONST: case XR_LIR_ICMP: case XR_LIR_FCMP: case XR_LIR_INTCAST: case XR_LIR_FCAST:
-            case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_CONCAT:
-            case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN:
-            case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_DROP:
-            case XR_LIR_CONDBR: case XR_LIR_BR: case XR_LIR_RET: break;
-            case XR_LIR_CALL:
-                if (!deadline_text(m, op->callee, depth + 1)) return false;
-                break;
-            default:
-                if (!xr_lir_display_point(m, op)) return false;
-                break;
-            }
-        }
+        for (uint32_t i = 0; i < block->instruction_count; ++i)
+            if (!deadline_text_step(m, &block->instructions[i].view, depth + 1)) return false;
     }
     return true;
 }
@@ -153,18 +158,8 @@ static bool deadline_expectation(const XrLirModule *m, const XrLirFunctionData *
         const XrLirBlockData *block = &leaf->blocks[b];
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             const XrLirInstructionView *op = &block->instructions[i].view;
-            switch (op->op) {
-            case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_DROP: case XR_LIR_ICMP: case XR_LIR_FCMP:
-            case XR_LIR_CONDBR: case XR_LIR_BR: case XR_LIR_RET: case XR_LIR_RETURN_ERROR: break;
-            case XR_LIR_CALL:
-                if (!deadline_text(m, op->callee, 0)) return false;
-                break;
-            case XR_LIR_SUM_NEW:
-                if (op->type != body->error) return false;
-                failure = true;
-                break;
-            default: return false;
-            }
+            if (op->op == XR_LIR_SUM_NEW && op->type == body->error) failure = true;
+            else if (op->op != XR_LIR_RETURN_ERROR && !deadline_text_step(m, op, 0)) return false;
         }
     }
     return failure;
