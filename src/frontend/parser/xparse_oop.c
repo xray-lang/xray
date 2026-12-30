@@ -912,11 +912,13 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
         return reject_removed_member_modifier(parser, is_method_out, removed);
 
     XrFunctionModifiers modifiers = {0};
-    Token unsafe_token = parser->current;
-    if (xr_parser_check(parser, TK_UNSAFE) && !xr_parser_check_modified_fn(parser)) {
+    if (xr_parser_check_unsafe_field(parser)) {
         is_unsafe = true;
         xr_parser_advance(parser);
         if (!xr_parser_healthy(parser)) return NULL;
+    } else if (xr_parser_check(parser, TK_UNSAFE) && !xr_parser_check_modified_fn(parser)) {
+        xr_parser_error_at_current(parser, "write an unsafe method as 'unsafe fn name(...)'");
+        return NULL;
     }
     if ((class_member || !xr_parser_check_name(parser, "nosuspend")) && xr_parser_check_modified_fn(parser)) {
         if (!xr_parser_take_modified_fn(parser, &modifiers)) return NULL;
@@ -1016,10 +1018,6 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
         xr_parser_error_at_current(parser, modifiers.unsafe.span.line ?
             "unsafe fn requires a method parameter list" : modifiers.nosuspend.span.line ?
             "nosuspend fn requires a method parameter list" : "main fn and pinned fn require a method parameter list");
-        return NULL;
-    }
-    if (method_start && is_unsafe) {
-        xr_parser_error_at(parser, &unsafe_token, "write an unsafe method as 'unsafe fn name(...)'");
         return NULL;
     }
     if (method_start) {

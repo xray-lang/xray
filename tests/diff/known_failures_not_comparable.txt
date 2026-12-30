@@ -37,10 +37,7 @@ tests/diff/cases/semantics/collections/stringbuilder_append_shared_core.xr  # er
 tests/diff/cases/semantics/collections/stringbuilder_scalar_known_append_shared_core.xr  # error: E0351: there is no value with this name here: `StringBuilder`
 tests/diff/cases/semantics/collections/type_names_shared_core.xr  # error: E0351: there is no value with this name here: `StringBuilder`
 tests/diff/cases/semantics/concurrency/atomic_rawptr.xr  # error: foreign declarations require unsafe extern "C"
-tests/diff/cases/semantics/concurrency/mutex_cross_coroutine.xr  # error: `go` cannot start a function that uses module variables only the main program may use
-tests/diff/cases/semantics/concurrency/mutex_generic_compose.xr  # error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)
 tests/diff/cases/semantics/concurrency/once_compose.xr  # error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)
-tests/diff/cases/semantics/concurrency/rwlock_generic_compose.xr  # error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)
 tests/diff/cases/semantics/condition/match_is_arms_no_separator.xr  # error: this arm can never be reached: the arms before it take every value
 tests/diff/cases/semantics/coro/await_array.xr  # error: E0364: `await` takes one Task
 tests/diff/cases/semantics/coro/channel_for_in_recv_or.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
@@ -177,8 +174,6 @@ tests/diff/cases/semantics/stdlib/pointer_provenance_lifetime_shared_core.xr  # 
 tests/diff/cases/semantics/stdlib/process_schema_shared_core.xr  # error: E0351: there is no value with this name here: `__file__`
 tests/diff/cases/semantics/stdlib/range_generic_format_shared_core.xr  # error: E0324: this operator does not take values of these types
 tests/diff/cases/semantics/stdlib/runtime_domain_bytes.xr  # error: E0368: Tuple fields require a compile-time integer subscript
-tests/diff/cases/semantics/stdlib/sync_module_import.xr  # error: `go` cannot start a function that uses module variables only the main program may use
-tests/diff/cases/semantics/stdlib/sync_namespace_import.xr  # error: `go` cannot start a function that uses module variables only the main program may use
 tests/diff/cases/semantics/stdlib/sys_dylib_direct.xr  # error: E0382: this use conflicts with a view, a reference or a capture that is still in use
 tests/diff/cases/semantics/stdlib/sys_signal_on_signal.xr  # function without a scalar body is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/sys_thread_utils_direct.xr  # function without a scalar body is not supported by LIR lowering yet

@@ -372,6 +372,23 @@ bool xr_parser_check_modified_fn(Parser *parser) {
     return next.type == TK_FN;
 }
 
+bool xr_parser_check_unsafe_field(Parser *parser) {
+    if (!xr_parser_healthy(parser) || !xr_parser_check(parser, TK_UNSAFE)) return false;
+    Scanner lookahead;
+    if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner,
+                              sizeof(lookahead)) != XR_COMPILE_RESOURCE_OK) return false;
+    lookahead.collect_trivia = false;
+    bool named = false;
+    Token next = xr_scanner_scan(&lookahead);
+    while (xr_parser_healthy(parser) && next.line == parser->current.line &&
+           (next.type == TK_CONST || next.type == TK_NAME)) {
+        named = next.type == TK_NAME;
+        next = xr_scanner_scan(&lookahead);
+    }
+    return xr_parser_healthy(parser) && named && next.type != TK_LPAREN && next.type != TK_LT &&
+           next.type != TK_FN;
+}
+
 bool xr_parser_check_entry_mark(Parser *parser) {
     if (!xr_parser_healthy(parser) || !xr_parser_check(parser, TK_AT)) return false;
     Scanner lookahead;

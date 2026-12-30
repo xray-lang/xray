@@ -335,7 +335,8 @@ static void c_values_declarations(LirC *c) {
 }
 static bool c_values_declare(LirC *c, uint32_t value) {
     if (c->homes && c->homes->bindings && (c->homes->bindings[value].kind == XR_LIR_HOME_BINDING_STATE_BORROW ||
-        c->homes->bindings[value].kind == XR_LIR_HOME_BINDING_CELL_PAYLOAD_BORROW))
+        c->homes->bindings[value].kind == XR_LIR_HOME_BINDING_CELL_PAYLOAD_BORROW) &&
+        !xr_lir_inline_ref_payload(c->request->module, c_value_type(c, value)))
         c_format(c, "    XrtExternalOwner xrl_array_binding%" PRIu32 ";\n    (void)&xrl_array_binding%" PRIu32 ";\n", value, value);
     return c->homes && (c->homes->values[value].owner_count || c->homes->values[value].view_workspace ||
         c->homes->values[value].value_home || c->homes->values[value].field_owner ||

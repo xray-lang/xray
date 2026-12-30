@@ -1863,6 +1863,9 @@
 10_stdlib/1510_cluster_typed_control.xr::test_xray_owned_admission_policy
 10_stdlib/1510_cluster_typed_control.xr::test_xray_owned_discovery_protocol_and_admission
 10_stdlib/1510_cluster_typed_control.xr::test_xray_owned_health_and_tombstone_policy
+10_stdlib/1520_websocket.xr::test_ws_apis_exist
+10_stdlib/1520_websocket.xr::test_ws_message_types
+10_stdlib/1520_websocket.xr::test_ws_url_format
 10_stdlib/1540_http_url_edge.xr::test_url_decode_empty
 10_stdlib/1540_http_url_edge.xr::test_url_decode_percent
 10_stdlib/1540_http_url_edge.xr::test_url_encode_ascii_passthrough

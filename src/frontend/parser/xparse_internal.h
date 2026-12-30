@@ -159,6 +159,8 @@ XR_FUNC void xr_parser_observe_arrow(Parser *parser, const Token *token, bool va
 XR_FUNC bool xr_parser_check_name(Parser *parser, const char *name);
 /* True at a function modifier when modifiers alone lead to 'fn' on this line. */
 XR_FUNC bool xr_parser_check_modified_fn(Parser *parser);
+/* True at an 'unsafe' that a field name follows on this line, not a method. */
+XR_FUNC bool xr_parser_check_unsafe_field(Parser *parser);
 /* Whether '@entry' stands here, which only the first line of a file may write. */
 XR_FUNC bool xr_parser_check_entry_mark(Parser *parser);
 XR_FUNC bool xr_parser_check_move_type(Parser *parser);

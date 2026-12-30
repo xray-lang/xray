@@ -594,8 +594,9 @@ static void member_counts(AstNode *type, int *fields, int *methods) {
 }
 
 TEST(rejected_member_keeps_the_members_around_it) {
-    // `unsafe` alone, as while typing, is rejected without being taken. Behind a
-    // member that ends in a closing brace the loop read it again forever.
+    // `unsafe` without a field name on its line, as while typing, is rejected
+    // without being taken. Behind a member that ends in a closing brace the
+    // loop read it again forever.
     static const struct {
         const char *body;
         int fields, methods, mistakes;

@@ -424,12 +424,15 @@ def main() -> None:
         if name == "class_local_ref_yield":
             assert "xrt_managed_frame_park(" in generated_text and "xrt_managed_frame_resume(" in generated_text
             assert "xrt_managed_frame_discard(&frame->owned)" in generated_text
-            assert re.search(r"->s\d+\(\w+\.environment, \(XrtPlace\)\{\.frame=xrl_frame, \.slot=\d+", generated_text)
+            # The callback gets the address of the object's place in this frame.
+            assert re.search(r"->s\d+\(\w+\.environment, \(\(void \*\)\(\(unsigned char \*\)xrl_payload \+ \d+\)\)\)",
+                             generated_text)
             frames = re.findall(r"typedef struct \{ uint32_t pc;([^{}]*)\} XrlTaskFrame\d+;", generated_text)
             assert frames and all("XrtPlace" not in fields for fields in frames)
         if name in ("class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds"):
-            assert re.search(r"\bXrtPlace p\d+\b", generated_text), name
-            assert ".external=&xrl_array_binding" in generated_text, name
+            # The callee gets the address of the object's place in the module.
+            assert re.search(r"\bvoid \* p\d+\b", generated_text), name
+            assert "XrtPlace p" not in generated_text and "xrl_array_binding" not in generated_text, name
         if name == "module_compact_arrays":
             assert ".external=&xrl_array_binding" in generated_text
             for kind in ("BOOL", "RUNE"):

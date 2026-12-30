@@ -11,7 +11,6 @@
 #   reason  the first diagnostic
 case	class	reason
 basic/adt_match_static_tag_payload	stale-source	E0357: this type takes another number of type arguments
-basic/aggregate_ref_out_call_plan	stale-source	E0382: the ref to the module variable `indirectValues` conflicts with the call of a function value, which may use it too
 basic/array_data_ptr_unchecked	stale-source	E0380: an Array has no such member: `mutPtr`
 basic/builtin_methods	stale-source	E0384: store the string in a variable before borrowing its bytes
 basic/byte_array_tuple_stringbuilder	stale-source	E0352: this number does not fit the type it must have here
