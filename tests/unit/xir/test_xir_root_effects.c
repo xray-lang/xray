@@ -2059,6 +2059,72 @@ static void root_unbound_contents_causes(void) {
 #include "xir_effect_conversion_cases.h"
 #include "xir_storage_workspace_cases.h"
 
+/* A valid parallel callback must not hide an already deferred lifetime
+ * diagnostic when declaration checks run before publication. */
+static void parallel_pending_declaration(void) {
+    EffectMark before = effect_mark();
+    XrCompilerSession *session = NULL;
+    CHECK(xr_compile_session_new(effect_context.resources, &session) == XR_COMPILE_RESOURCE_OK);
+    XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_SCRIPT, NULL, XR_ROOT_EFFECT_FIXTURES};
+    XrXirSourceRequest request = {session, XR_ROOT_EFFECT_FIXTURES "/parallel_view.xr",
+        &authority, &effect_context, XR_ROOT_EFFECT_STDLIB, NULL, XR_XIR_PROGRAM, NULL, XR_XIR_HOST_TARGET};
+    XrXirSourceResult source = {0};
+    XrXirSourceDiagnostic problem = {0};
+    XrXirStatus admission = xr_xir_compile_source_check(&request, &source, &problem, NULL);
+    if (admission != XR_XIR_OK) fprintf(stderr, "parallel source %u: %s\n", (unsigned)admission, problem.message);
+    CHECK(admission == XR_XIR_OK);
+    XirEffectInput input = {&source.checked->module, source.checked->construction, NULL};
+    XrXirEffects *pending = NULL, *output = NULL;
+    XrXirDiagnostic location = {0};
+    EffectLifetimePreparation prepare = {0};
+    CHECK(xr_xir_escape_builder_new(&effect_context, input.module, NULL, NULL, &prepare.builder) == XR_XIR_OK);
+    XrXirRootRefiner refiner = {.context = &prepare, .observe = effect_lifetime_observe,
+        .points = effect_lifetime_points, .prepare = effect_lifetime_finish};
+    CHECK(xir_effects_prepare_verified_input(&effect_context, input, &refiner, &pending, &location) == XR_XIR_OK);
+    XrXirDiagnostic deferred = {XR_XIR_UNRESOLVED, root_find(input.module, "main"), 0, 0,
+        XR_XIR_DIAGNOSTIC_VIEW_NO_SOURCE, 0};
+    CHECK(xir_effects_defer_lifetime(&effect_context, pending, &deferred) == XR_XIR_OK);
+    XrXirStatus status = xir_effects_finish_prepared_input(&effect_context, input, &refiner, &pending, &output, &location);
+    xr_xir_escape_builder_free(prepare.builder);
+    if (status != XR_XIR_UNRESOLVED) fprintf(stderr, "parallel pending status=%u reason=%u f=%u i=%u\n",
+        (unsigned)status, (unsigned)location.reason, location.function, location.instruction);
+    CHECK(status == XR_XIR_UNRESOLVED && !pending && !output);
+    CHECK(location.status == deferred.status && location.reason == deferred.reason &&
+        location.function == deferred.function && location.instruction == deferred.instruction);
+    xr_xir_compile_source_result_free(&source);
+    xr_compile_session_free(session);
+    effect_mark_check(before);
+}
+
+/* With the same result type a factory checks its own error bound and a
+ * generator checks the bound of the Iterator it advances. */
+static void declared_body_errors(void) {
+    EffectMark baseline = effect_mark();
+    XrXirType parameter = XR_XIR_ERROR;
+    XrXirTypeNode iterator = {.kind = XR_XIR_TYPE_ITERATOR, .element = XR_XIR_I64, .result = XR_XIR_ERROR};
+    XrXirTypes types = {.nodes = &iterator, .count = 1};
+    XrXirInstruction raise_error = {.op = XR_XIR_THROW, .args = {0}};
+    XrXirBlock block = {.count = 1};
+    XrXirFunction body = {.parameters = &parameter, .parameter_count = 1,
+        .result = XR_XIR_CONSTRUCTED_TYPE_BASE, .error_type = XR_XIR_NEVER,
+        .blocks = &block, .block_count = 1, .instructions = &raise_error, .instruction_count = 1};
+    XrXirFunctionIdentity identity = {0};
+    XrXirDeclarations declarations = {.functions = &identity};
+    XrXirModule module = {.stage = XR_XIR_BUILT, .functions = &body, .function_count = 1,
+        .declarations = &declarations, .types = &types};
+    CHECK(xir_compile_local_errors_verify(&effect_context, &module, NULL) == XR_XIR_BAD_TYPE);
+    identity.promises = XR_XIR_FUNCTION_GENERATOR;
+    CHECK(xir_compile_local_errors_verify(&effect_context, &module, NULL) == XR_XIR_OK);
+    iterator.result = XR_XIR_NEVER;
+    CHECK(xir_compile_local_errors_verify(&effect_context, &module, NULL) == XR_XIR_BAD_TYPE);
+    body.result = XR_XIR_I64;
+    CHECK(xir_compile_local_errors_verify(&effect_context, &module, NULL) == XR_XIR_BAD_TYPE);
+    identity.promises = 0;
+    body.error_type = XR_XIR_ERROR;
+    CHECK(xir_compile_local_errors_verify(&effect_context, &module, NULL) == XR_XIR_OK);
+    effect_mark_check(baseline);
+}
+
 static void control_summary_kernel(void) {
     const uint32_t count = 8193;
     XrXirFunction *functions = xr_calloc(count, sizeof(*functions));
@@ -2079,7 +2145,8 @@ static void control_summary_kernel(void) {
     CHECK(root_control_summary_build(&effect_context, &module, NULL, &summary) == XR_XIR_OK);
     for (uint32_t f = 0; f < count; ++f) {
         CHECK(effect_control_rows(summary)[f].facts.suspend == XR_XIR_EFFECT_MAY);
-        CHECK(effect_control_rows(summary)[f].facts.throws == XR_XIR_EFFECT_NONE);
+        CHECK(module.functions[f].error_type == XR_XIR_NEVER);
+        CHECK(!effect_control_rows(summary)[f].facts.suspend_conditional);
         CHECK(effect_control_rows(summary)[f].witness.distance == count - f - 1);
     }
     EffectControlSummary *occupied = summary;
@@ -2230,6 +2297,8 @@ int main(int argc, char **argv) {
         {execution_callable_result_upper,false},
         {signal_escaping_contracts,false},
         {storage_environment_guard_cases,false},
+        {declared_body_errors,true},
+        {parallel_pending_declaration,true},
         {control_summary_kernel,true},
         {local_error_atom_cases,true},
         {indirect_callable_binding_cases,false},

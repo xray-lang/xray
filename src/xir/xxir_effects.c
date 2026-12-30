@@ -149,11 +149,11 @@ XR_FUNC XrXirStatus xir_effects_retain(const XrXirCompileContext *context,
     return XR_XIR_OK;
 }
 static XrXirEffectFacts effect_outcome_row(const XrXirEffects *effects,
-    const EffectFinalOutcomes *records, uint32_t function);
+    const EffectFinalOutcomes *records, uint32_t function, XrXirEffect *task_creation);
 XR_FUNC XrXirEffectFacts xr_xir_effects_read(const XrXirEffects *effects,uint32_t function) {
     const EffectFinalOutcomes *final=effect_final_outcomes(effects);
     if (!final || function>=final->count) return (XrXirEffectFacts){.status=XR_XIR_BAD_STRUCTURE};
-    return effect_outcome_row(effects,final,function);
+    return effect_outcome_row(effects, final, function, NULL);
 }
 XR_FUNC XrXirEffectFacts xr_xir_checked_effects_read(const XrXirArtifact *artifact, uint32_t function) {
     if (!artifact) return (XrXirEffectFacts){.status = XR_XIR_BAD_STRUCTURE};

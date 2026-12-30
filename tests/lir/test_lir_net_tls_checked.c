@@ -95,7 +95,7 @@ static void verify_checked(const XrXirArtifact *artifact) {
         const bool suspends = entry->flags & XR_NATIVE_ENTRY_SUSPENDS;
         CHECK(xir_native_callable_verify(module, i) == XR_XIR_OK);
         XrXirEffectFacts facts = xr_xir_effects_read(effects, i);
-        CHECK(facts.status == XR_XIR_OK && facts.control.throws == XR_XIR_EFFECT_NONE &&
+        CHECK(facts.status == XR_XIR_OK && module->functions[i].error_type == XR_XIR_NEVER &&
             facts.control.suspend == (suspends ? XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_NONE));
         reject_forged(module, i);
         ++declared;

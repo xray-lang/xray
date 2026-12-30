@@ -12,13 +12,26 @@
 #include "xxir_source_ast_owner.h"
 #include "xxir_module_interface.h"
 
-XR_FUNC XirInterfaceEnum xir_source_interface_enum(const SourceContext *ctx, uint32_t declaration) {
+XR_FUNC XirInterfaceNominal xir_source_interface_nominal(const SourceContext *ctx, uint32_t declaration) {
     const SourceName *owner = declaration < ctx->nominals.count ? ctx->nominal_sources[declaration] : NULL;
-    if (!owner || owner->checked_library || !owner->node || source_item(ctx, owner->node) != XR_HIR_DEF_ENUM)
-        return (XirInterfaceEnum){.module = UINT32_MAX};
-    const SourceEnumDeclForm form = source_enum_decl_form(ctx, owner->node);
-    return (XirInterfaceEnum){owner->module, owner->type,
-        !form.interface_count && !form.type_param_count && !form.attr_count && !form.method_count};
+    if (!owner || owner->checked_library || !owner->node || source_made(owner->node) ||
+        (source_item(ctx, owner->node) != XR_HIR_DEF_ENUM && source_item(ctx, owner->node) != XR_HIR_DEF_STRUCT))
+        return (XirInterfaceNominal){.module = UINT32_MAX};
+    const XrHirSignature *signature = source_item_signature(ctx, owner->node);
+    return (XirInterfaceNominal){owner->module, owner->type,
+        !signature->interfaces && !signature->type_parameter_count && !signature->attribute_count && !signature->base,
+        &owner->node->row};
+}
+
+XR_FUNC const XrHirNode *xir_source_interface_field(const SourceContext *ctx, uint32_t declaration, uint32_t function) {
+    const SourceName *owner = declaration < ctx->nominals.count ? ctx->nominal_sources[declaration] : NULL;
+    if (!owner || owner->checked_library || !owner->node || function >= ctx->function_count ||
+        source_item(ctx, owner->node) != XR_HIR_DEF_STRUCT) return NULL;
+    const SourceFunction *body = &ctx->bodies[function];
+    if (body->checked_library || body->module != owner->module || body->type_owner != owner->node || !body->infer_initializer ||
+        body->default_expression || !body->node || source_made(body->node) ||
+        source_item(ctx, body->node) != XR_HIR_DEF_FIELD || !source_only(ctx, body->node)) return NULL;
+    return &body->node->row;
 }
 
 typedef struct SourceInputCapture {

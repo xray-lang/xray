@@ -58,7 +58,7 @@ typedef struct EffectCheckFunction {
     uint32_t callback_loan_revision, callback_loan_seen;
     /* Each node owns two adjacent vectors of words, ROOT followed by suspension. */
     uint64_t *bits;
-    uint8_t throws, protected_slot_formal, scalar_ref_body;
+    uint8_t protected_slot_formal, scalar_ref_body;
     bool default_callback;
 } EffectCheckFunction;
 
@@ -1466,16 +1466,7 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
         build->roots->node[row.result_contents].type = body->result;
         build->roots->node[row.result_contents].contents_value = true;
         build->roots->function[f].pending_first = build->roots->pending_count;
-        XrXirType error = body->error_type;
         const XrXirDeclarations *identity = build->module->declarations;
-        if (identity && identity->functions &&
-            (identity->functions[f].promises & XR_XIR_FUNCTION_GENERATOR)) {
-            const XrXirTypeNode *iterator = xr_xir_type_node(build->module->types, body->result);
-            if (!iterator || iterator->kind != XR_XIR_TYPE_ITERATOR) return XR_XIR_BAD_TYPE;
-            error = iterator->result;
-        }
-        if (error == XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
-        build->roots->function[f].throws = error == XR_XIR_NEVER ? XR_XIR_EFFECT_NONE : XR_XIR_EFFECT_MAY;
         if (identity && identity->functions && xir_native_suspends(identity->functions[f].native_callable))
             effect_check_suspend_seed(build->roots, row.root, 2, UINT32_MAX);
         for (uint32_t p = 0; p < body->parameter_count; ++p) {

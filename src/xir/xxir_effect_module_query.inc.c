@@ -178,8 +178,8 @@ static XrXirStatus effect_module_export_loans(const EffectModuleProjection *proj
     return XR_XIR_OK;
 }
 
-static XrXirStatus effect_module_export_terms(const EffectCheckedRoots *roots, EffectModuleProjection *projection,
-    XirModuleEffectExportView *view, bool copy) {
+static XrXirStatus effect_module_export_terms(EffectModuleProjection *projection, XirModuleEffectExportView *view, bool copy) {
+    const EffectCheckedRoots *roots = projection->roots;
     size_t used = 0, value = 0, origins = 0, loans = 0, accesses = 0; XrXirStatus status = XR_XIR_OK;
     for (uint32_t f = 0; f < view->function_count && status == XR_XIR_OK; ++f) {
         uint32_t declaration=0; status=effect_module_export_function(projection,f,&declaration);
@@ -228,6 +228,27 @@ static XrXirStatus effect_module_export_allocate(const XrXirCompileContext *cont
         xir_compile_calloc(context,view->callback_loan_count,sizeof(*view->callback_loans),&status) : NULL;
     return status;
 }
+/* Count and copy are separate synchronous reads of the same final input.
+ * Compare the construction on both sides of each read. Body correspondence,
+ * term walks and layout checks cannot allocate or call out, so a read needs
+ * only one pair of comparisons, including for private materializers. */
+static XrXirStatus effect_module_export_pass(EffectModuleProjection *projection,
+    const XrXirEffects *effects, XirModuleEffectExportView *view, bool copy) {
+    const XrXirCompileContext *context = &projection->actual->context;
+    const XrXirArtifact *producer = projection->producer;
+    XirEffectInput input = {&producer->module, producer->construction, NULL};
+    XrXirStatus status = effect_input_facts_match(context, input, effects->input_facts);
+    if (status == XR_XIR_OK) status = effect_source_body_current(context, input.module, effects);
+    if (status == XR_XIR_OK && !input.module->declarations) return XR_XIR_BAD_STRUCTURE;
+    if (status == XR_XIR_OK) status = effect_module_export_terms(projection, view, copy);
+    if (status == XR_XIR_OK && copy) {
+        size_t dependencies = 0;
+        status = effect_module_export_layout(projection, &dependencies);
+        if (status == XR_XIR_OK && dependencies != projection->dependency_count) status = XR_XIR_BAD_STRUCTURE;
+    }
+    if (status == XR_XIR_OK) status = effect_input_facts_match(context, input, effects->input_facts);
+    return status;
+}
 XR_FUNC XrXirStatus xir_effects_module_export_copy(const XrXirArtifact *artifact, XirModuleEffectExport **output) {
     if (!artifact || !output || *output) return XR_XIR_BAD_STRUCTURE;
     if (artifact->module.stage != XR_XIR_CHECKED && artifact->module.stage != XR_XIR_LOWERED) return XR_XIR_BAD_STAGE;
@@ -236,33 +257,22 @@ XR_FUNC XrXirStatus xir_effects_module_export_copy(const XrXirArtifact *artifact
     XrXirStatus status=effect_module_export_projection(artifact,&projection);
     if (status!=XR_XIR_OK) return status;
     const XrXirArtifact *producer=projection.producer;
-    XirEffectInput input = {&producer->module,producer->construction,NULL};
     const XrXirEffects *effects = producer->program_final ? producer->program_final : producer->checked_effects;
     if (!effects || !effect_final_outcomes(effects) || !effects->checked_roots)
         return XR_XIR_BAD_STRUCTURE;
     projection.roots=effects->checked_roots;
-    status = xir_effects_source_body_match_input(context, input, effects);
+    XirModuleEffectExportView measured = {.function_count=artifact->module.function_count,
+        .slot_count=projection.slot_count, .module_access_complete=projection.roots->module_access,
+        .callback_loans_complete=projection.roots->callback_loans_closed};
+    status = effect_module_export_pass(&projection, effects, &measured, false);
     if (status != XR_XIR_OK) return status;
-    if (!input.module->declarations) return XR_XIR_BAD_STRUCTURE;
+    projection.term_limit=measured.term_count;
+    projection.callback_loan_limit=measured.callback_loan_count;
     XirModuleEffectExport *owned = xir_compile_calloc(context, 1, sizeof(*owned), &status);
     if (!owned) return status;
-    XirModuleEffectExportView *view = &owned->view;
-    view->function_count = artifact->module.function_count;
-    view->slot_count = projection.slot_count;
-    view->module_access_complete = effects->checked_roots->module_access;
-    view->callback_loans_complete=effects->checked_roots->callback_loans_closed;
-    status = effect_module_export_terms(effects->checked_roots, &projection, view, false);
-    projection.term_limit=view->term_count;
-    projection.callback_loan_limit=view->callback_loan_count;
-    if (status == XR_XIR_OK) status = effect_module_export_allocate(context, view);
-    if (status == XR_XIR_OK) status = xir_effects_source_body_match_input(context, input, effects);
-    if (status == XR_XIR_OK) status = effect_module_export_terms(effects->checked_roots, &projection, view, true);
-    if (status == XR_XIR_OK) {
-        size_t dependencies=0;
-        status = effect_module_export_layout(&projection, &dependencies);
-        if (status == XR_XIR_OK && dependencies != projection.dependency_count) status = XR_XIR_BAD_STRUCTURE;
-    }
-    if (status == XR_XIR_OK) status = xir_effects_source_body_match_input(context, input, effects);
+    owned->view = measured;
+    status = effect_module_export_allocate(context, &owned->view);
+    if (status == XR_XIR_OK) status = effect_module_export_pass(&projection, effects, &owned->view, true);
     if (status != XR_XIR_OK) { xir_effects_module_export_free(owned); return status; }
     *output = owned; return XR_XIR_OK;
 }

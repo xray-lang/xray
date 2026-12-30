@@ -1693,7 +1693,8 @@ int main(int argc,char **argv) {
     CHECK(xr_xir_compile_artifact_verify(decoded, NULL) == XR_XIR_OK);
     /* main writes the root module's mutable string. The copied facts outlive its producer. */
     CHECK(original.root.requires_root && !original.root.unresolved && !original.root.requires_pinned &&
-        original.control.suspend == XR_XIR_EFFECT_NONE && original.control.throws == XR_XIR_EFFECT_NONE);
+        original.control.suspend == XR_XIR_EFFECT_NONE);
+    CHECK(xr_xir_compile_artifact_module(decoded)->functions[3].error_type == XR_XIR_NEVER);
     const XrXirDeclarations *d = xr_xir_compile_artifact_module(decoded)->declarations;
     CHECK(d->literal_count == 5 && d->literals[0].length == 5 && d->literals[0].bytes[1] == 0);
     CHECK(d->literals[4].length == 0 && !d->literals[4].bytes);

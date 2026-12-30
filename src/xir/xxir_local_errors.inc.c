@@ -187,18 +187,13 @@ static XrXirStatus local_error_prepare(LocalErrorCfg *cfg) {
     if (cfg->function>=cfg->input->function_count) return XR_XIR_BAD_STRUCTURE;
     cfg->head=cfg->input->functions[cfg->function];
     XrXirStatus status=XR_XIR_OK;
-    cfg->bound=cfg->head.error_type;
+    cfg->bound = xr_xir_function_body_error(cfg->input, cfg->function);
+    if (cfg->bound == XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
     const XrXirFunctionIdentity *identity = local_error_identity(cfg->input, cfg->function);
     if (identity && identity->native_callable) return xir_native_callable_verify(cfg->input,cfg->function);
     if (identity && (identity->promises & XR_XIR_FUNCTION_PACKAGE_C))
         return cfg->bound == XR_XIR_NEVER && !cfg->head.block_count ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
-    if (cfg->input->declarations &&
-        (cfg->input->declarations->functions[cfg->function].promises&XR_XIR_FUNCTION_GENERATOR)) {
-        const XrXirTypeNode *iterator=xr_xir_type_node(cfg->input->types,cfg->head.result);
-        if (!iterator || iterator->kind!=XR_XIR_TYPE_ITERATOR) return XR_XIR_BAD_TYPE;
-        cfg->bound=iterator->result;
-    }
-    if (cfg->bound==XR_XIR_UNIT || !cfg->head.block_count ||
+    if (!cfg->head.block_count ||
         (uint64_t)cfg->head.parameter_count+cfg->head.instruction_count>UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
     cfg->values=cfg->head.parameter_count+cfg->head.instruction_count;
     cfg->terms=(EffectTerms){.types=*cfg->input->types,.remaining=cfg->memory};

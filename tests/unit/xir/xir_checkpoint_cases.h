@@ -44,18 +44,17 @@ static void checkpoint_facts(const XrXirArtifact *artifact, bool from_source) {
             cases[i].suspend == MAY ? XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_UNKNOWN;
         bool matches = facts.suspend == suspend &&
             facts.suspend_conditional == (cases[i].suspend == BY_CALLBACK) &&
-            facts.throws == (refuses ? XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_NONE);
+            (module->functions[index].error_type != XR_XIR_NEVER) == refuses;
         if (!matches)
-            fprintf(stderr, "checkpoint mismatch for %s: suspend %u conditional %u throws %u\n", cases[i].name,
-                (unsigned)facts.suspend, (unsigned)facts.suspend_conditional, (unsigned)facts.throws);
+            fprintf(stderr, "checkpoint mismatch for %s: suspend %u conditional %u error type %u\n", cases[i].name,
+                (unsigned)facts.suspend, (unsigned)facts.suspend_conditional, (unsigned)module->functions[index].error_type);
         CHECK(matches);
     }
-    facts = (XrXirFunctionEffects){XR_XIR_EFFECT_UNKNOWN, XR_XIR_EFFECT_MAY, true};
+    facts = (XrXirFunctionEffects){XR_XIR_EFFECT_UNKNOWN, true};
     XrXirRootEffects root = {true, false, true};
     CHECK(xr_xir_compile_specialization_control(artifact, module->function_count, &facts, &root) == XR_XIR_BAD_VALUE);
     CHECK(root.requires_root && !root.unresolved && root.requires_pinned);
-    CHECK(facts.suspend_conditional && facts.suspend == XR_XIR_EFFECT_UNKNOWN &&
-        facts.throws == XR_XIR_EFFECT_MAY);
+    CHECK(facts.suspend_conditional && facts.suspend == XR_XIR_EFFECT_UNKNOWN);
 }
 
 static void checkpoint_cases(void) {

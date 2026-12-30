@@ -63,6 +63,45 @@ static XrXirStatus module_suspend_step(void *context, const XirSuspendCauseStep 
     return XR_XIR_OK;
 }
 
+/* Isolate the admission decision from target discovery. The caller already
+ * resolved a worker site, and its closed mask may contain several causes. */
+static void module_worker_admission(XrXirEffects *effects) {
+    EffectCheckedRoots *roots = effects->checked_roots;
+    const EffectCheckFunction *row = &roots->function[4];
+    EffectCheckNode *site = &roots->node[row->first + row->parameters];
+    XrXirDiagnosticReason reason = XR_XIR_DIAGNOSTIC_THREAD_SUSPEND;
+    CHECK(!site->spawn);
+    CHECK(xir_effects_spawn_verify(&effect_context, effects, 4, 0, false, &reason) == XR_XIR_BAD_STRUCTURE);
+    uint8_t saved = site->closed;
+    site->spawn = true;
+    CHECK(xir_effects_spawn_verify(&effect_context, effects, 4, 0, false, NULL) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_effects_spawn_verify(&effect_context, effects, 4, UINT32_MAX, false, &reason) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_effects_spawn_verify(NULL, effects, 4, 0, true, &reason) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_effects_generator_verify(&effect_context, effects, effects->count, &reason) == XR_XIR_BAD_STRUCTURE);
+    CHECK(reason == XR_XIR_DIAGNOSTIC_THREAD_SUSPEND);
+    const XrXirDiagnosticReason expected[] = {
+        XR_XIR_DIAGNOSTIC_NONE, XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED,
+        XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED, XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED,
+        XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED, XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED,
+        XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED, XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED,
+    };
+    for (uint8_t mask = 0; mask <= EFFECT_ROOT_MASK; ++mask) {
+        site->closed = mask;
+        for (unsigned pinned = 0; pinned < 2; ++pinned) {
+            XrXirDiagnosticReason want = pinned && mask == EFFECT_ROOT_PINNED ? XR_XIR_DIAGNOSTIC_NONE : expected[mask];
+            CHECK(xir_effects_spawn_verify(&effect_context, effects, 4, 0, pinned != 0, &reason) ==
+                (want == XR_XIR_DIAGNOSTIC_NONE ? XR_XIR_OK : XR_XIR_BAD_TYPE));
+            CHECK(reason == want && site->closed == mask);
+        }
+    }
+    site->closed = saved;
+    site->spawn = false;
+    for (uint32_t f = 4; f <= 5; ++f) {
+        CHECK(xir_effects_generator_verify(&effect_context, effects, f, &reason) == XR_XIR_BAD_TYPE);
+        CHECK(reason == XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED);
+    }
+}
+
 /* The module initializers already need root authority. Missing proof on one
  * and a pinned operation on another must survive alongside it. */
 static void module_root_projection(const XrXirModule *module, EffectCheckedRoots *roots) {
@@ -150,7 +189,7 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
     CHECK(effect_outcomes_publish(&effect_context, module, &effects) == XR_XIR_BAD_STRUCTURE);
     CHECK(effects.outcomes_owner == &owner && !effects.final_outcomes);
     summary->functions++;
-    CHECK(xr_xir_effects_task_creation(&effects, 4) == XR_XIR_EFFECT_UNKNOWN);
+    CHECK(xr_xir_effects_read(&effects, 4).status == XR_XIR_BAD_STRUCTURE);
     CHECK(xir_effects_declaration_read(&effect_context, &effects, 4, &task).status == XR_XIR_OK);
     CHECK(task == XR_XIR_EFFECT_MAY);
     XrXirEffectFacts declaration = xir_effects_declaration_read(&effect_context, &effects, 5, &task);
@@ -160,15 +199,21 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
     CHECK(xir_effects_suspend_trace(&effects, 0, UINT32_MAX, module_suspend_step, &steps, NULL) == XR_XIR_OK);
     CHECK(steps == 4);
     CHECK(effect_outcomes_publish(&effect_context, module, &effects) == XR_XIR_OK);
+    module_worker_admission(&effects);
     summary->resources = NULL;
     CHECK(xr_xir_effects_read(&effects, 0).status == XR_XIR_BAD_STRUCTURE);
-    CHECK(xr_xir_effects_task_creation(&effects, 4) == XR_XIR_EFFECT_UNKNOWN);
+    task = XR_XIR_EFFECT_UNKNOWN;
+    CHECK(xir_effects_declaration_read(&effect_context, &effects, 4, &task).status == XR_XIR_BAD_STRUCTURE);
+    CHECK(task == XR_XIR_EFFECT_UNKNOWN);
     CHECK(xir_effects_suspend_trace(&effects, 0, 0, module_suspend_step, &steps, NULL) == XR_XIR_BAD_STRUCTURE);
     CHECK(steps == 4);
     summary->resources = effect_context.resources;
-    CHECK(xr_xir_effects_task_creation(&effects, 4) == XR_XIR_EFFECT_MAY);
-    CHECK(xr_xir_effects_task_creation(&effects, 5) == XR_XIR_EFFECT_NONE);
-    CHECK(xr_xir_effects_task_creation(&effects, effects.count) == XR_XIR_EFFECT_UNKNOWN);
+    CHECK(xir_effects_declaration_read(&effect_context, &effects, 4, &task).status == XR_XIR_OK);
+    CHECK(task == XR_XIR_EFFECT_MAY);
+    CHECK(xir_effects_declaration_read(&effect_context, &effects, 5, &task).status == XR_XIR_OK);
+    CHECK(task == XR_XIR_EFFECT_NONE);
+    CHECK(xir_effects_declaration_read(&effect_context, &effects, effects.count, &task).status == XR_XIR_BAD_STRUCTURE);
+    CHECK(task == XR_XIR_EFFECT_NONE);
     steps = 0;
     CHECK(xir_effects_suspend_trace(&effects, 0, 0, module_suspend_step, &steps, NULL) == XR_XIR_OK);
     CHECK(steps == 4);
@@ -192,10 +237,7 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
         CHECK(xir_effects_declaration_read(&effect_context, &effects, 4, &task).status == XR_XIR_BAD_STRUCTURE);
         CHECK(task == XR_XIR_EFFECT_NONE);
         XrXirStatus trace_status = xir_effects_suspend_trace(&effects, 4, UINT32_MAX, module_suspend_step, &steps, NULL);
-        XrXirEffect published = xr_xir_effects_task_creation(&effects, 4);
-        if (trace_status != XR_XIR_BAD_STRUCTURE || published != XR_XIR_EFFECT_UNKNOWN)
-            fprintf(stderr, "corrupt root %u: trace=%u task=%u\n", wrong[i], (unsigned)trace_status, (unsigned)published);
-        CHECK(trace_status == XR_XIR_BAD_STRUCTURE && steps == 4 && published == XR_XIR_EFFECT_UNKNOWN);
+        CHECK(trace_status == XR_XIR_BAD_STRUCTURE && steps == 4);
         XrXirRootCauseTrace *trace = NULL;
         CHECK(xr_xir_compile_root_cause_trace_copy(&effect_context, &effects, 4, &trace) == XR_XIR_BAD_STRUCTURE);
         CHECK(!trace);

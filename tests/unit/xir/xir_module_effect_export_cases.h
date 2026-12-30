@@ -294,17 +294,8 @@ static void module_export_value_origin_failures(XrXirArtifact *closed) {
     }
     CHECK(false);
 }
-static void module_export_instance_failures(XrXirArtifact *closed) {
-    module_export_value_origin_failures(closed);
-    EffectMark before = effect_mark();
-    XirModuleEffectExport *owned=NULL; attempts=0;
-    CHECK(xir_effects_module_export_copy(closed,&owned)==XR_XIR_OK && owned);
-    XirModuleEffectExportView view;
-    CHECK(xir_effects_module_export_view(owned, &view) == XR_XIR_OK);
-    module_export_storage(before, view);
-    /* Only the detached rows require storage, even for multiple instances. */
-    CHECK(attempts == effect_mark().blocks - before.blocks);
-    size_t sites=attempts; CHECK(sites); xir_effects_module_export_free(owned); owned=NULL;
+static void module_export_allocation_failures(const XrXirArtifact *closed, size_t sites) {
+    XirModuleEffectExport *owned=NULL;
     EffectMark baseline=effect_mark(); XrCompileResourceStats memory=effect_stats(&closed->context);
     for (size_t point=0;point<sites;++point) {
         attempts=0; injected=false; fail_at=point;
@@ -314,6 +305,63 @@ static void module_export_instance_failures(XrXirArtifact *closed) {
         CHECK(status==XR_XIR_OUT_OF_MEMORY && !owned && injected);
         effect_mark_check(baseline); CHECK(effect_stats(&closed->context).held_bytes==memory.held_bytes);
     }
+    printf("Instance module export: %zu real allocation failures preserve empty output and refund\n",sites);
+}
+static void module_export_materialization(void) {
+    EffectMark baseline = effect_mark();
+    XrXirArtifact *source = root_source("slice_module_materialization.xr", XR_XIR_OK), *closed = NULL;
+    CHECK(xr_xir_compile_specialize(source, &closed, NULL, NULL) == XR_XIR_OK && closed);
+    xr_xir_compile_artifact_free(source);
+    CHECK(closed->module.provenance && closed->module.provenance->source);
+    const XrXirArtifact *producer = closed->module.provenance->source;
+    CHECK(xr_xir_compile_construction_materialization_count(producer->construction) == 1);
+    EffectMark before = effect_mark();
+    XirEffectInput input = {&producer->module, producer->construction, NULL};
+    attempts = 0;
+    CHECK(xir_effects_source_body_match_input(&closed->context, input, producer->checked_effects) == XR_XIR_OK);
+    size_t admission = attempts;
+    effect_mark_check(before);
+    XirModuleEffectExport *owned = NULL;
+    XirModuleEffectExportView view;
+    attempts = 0;
+    CHECK(xir_effects_module_export_copy(closed, &owned) == XR_XIR_OK && owned);
+    size_t sites = attempts, detached = effect_mark().blocks - before.blocks;
+    CHECK(xir_effects_module_export_view(owned, &view) == XR_XIR_OK && view.module_access_complete);
+    uint32_t tail = root_find(&closed->module, "tail");
+    CHECK(tail < view.function_count && module_export_contains(view, view.functions[tail].result_origin,
+        XIR_MODULE_EFFECT_PARAMETER, 0));
+    module_export_storage(before, view);
+    /* Full construction checks may allocate for private literal materializers.
+     * Count and copy each need at most one complete admission. */
+    printf("Materialized Slice export: %zu allocations, %zu detached, %zu per admission\n", sites, detached, admission);
+    CHECK(sites <= detached + 2 * admission);
+    xir_effects_module_export_free(owned); owned = NULL;
+    effect_mark_check(before);
+    module_export_allocation_failures(closed, sites);
+    XrXirMaterializationBinding *binding = (XrXirMaterializationBinding *)
+        xr_xir_compile_construction_materialization(producer->construction, 0);
+    CHECK(binding);
+    uint32_t saved = binding->caller;
+    binding->caller = producer->module.function_count;
+    CHECK(xir_effects_module_export_copy(closed, &owned) == XR_XIR_BAD_STRUCTURE && !owned);
+    binding->caller = saved;
+    effect_mark_check(before);
+    xr_xir_compile_artifact_free(closed);
+    effect_mark_check(baseline);
+}
+static void module_export_instance_failures(XrXirArtifact *closed) {
+    module_export_value_origin_failures(closed);
+    EffectMark baseline = effect_mark();
+    XirModuleEffectExport *owned=NULL; attempts=0;
+    CHECK(xir_effects_module_export_copy(closed,&owned)==XR_XIR_OK && owned);
+    XirModuleEffectExportView view;
+    CHECK(xir_effects_module_export_view(owned, &view) == XR_XIR_OK);
+    module_export_storage(baseline, view);
+    /* Only the detached rows require storage, even for multiple instances. */
+    CHECK(attempts == effect_mark().blocks - baseline.blocks);
+    size_t sites=attempts; CHECK(sites); xir_effects_module_export_free(owned); owned=NULL;
+    effect_mark_check(baseline);
+    module_export_allocation_failures(closed, sites);
     XrXirProvenance *provenance=(XrXirProvenance *)closed->module.provenance;
     XrXirOrigin *origins=(XrXirOrigin *)provenance->origins;
     uint32_t origin=origins[0].function; origins[0].function=UINT32_MAX;
@@ -334,7 +382,6 @@ static void module_export_instance_failures(XrXirArtifact *closed) {
     declarations.slots = NULL;
     CHECK(xir_effects_module_export_copy(&instance, &owned) == XR_XIR_BAD_STRUCTURE && !owned);
     effect_mark_check(baseline);
-    printf("Instance module export: %zu real allocation failures preserve empty output and refund\n",sites);
 }
 static void module_export_loan_witness(XrXirArtifact *closed, uint32_t invoke, uint32_t relay) {
     CHECK(closed->module.provenance && closed->module.provenance->source);
@@ -656,5 +703,6 @@ static void module_export_dependencies(void) {
 static void module_effect_export_cases(void) {
     module_export_retirement(); module_export_slice_sources(); module_export_unused_slice(); module_export_instances();
     module_interface_callback_loans(); module_export_callback_loans(); module_export_dependencies();
+    module_export_materialization();
 }
 #endif

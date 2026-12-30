@@ -1192,6 +1192,9 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
     CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
 
     const char *supported_exports[] = {"export fn value() -> string { return \"text\" }\n",
+        "export enum Failure { Bad { code:i64 } }\n",
+        "export enum Failure { Bad\ncode()->i64{return 1} }\n",
+        "export struct Box { value:i64=3 }\n",
         "export fn value(input:ref Array<string>)->bool{return true}\n",
         "export fn value(input:ref Array<i64>)->bool{return true}\n",
         "export fn value(input:move Array<i64>)->bool{return true}\n",
@@ -1236,8 +1239,26 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "struct Box { n: i64 }\nexport fn value(input:Array<i64> | Array<Box>)->bool{return true}\n",
         "struct Box { n: i64 }\nexport fn value(input:Array<Array<Box>>)->bool{return true}\n",
         "struct Cell { n: i64 }\nexport fn value(input:(string,Cell))->bool{return true}\n",
-        "export enum Failure { Bad { code:i64 } }\n",
-        "export enum Failure { Bad\ncode()->i64{return 1} }\n",
+        "enum Local { Hidden }\nexport enum Failure { Bad { code:Local } }\n",
+        "struct Local { code:i64 }\nexport enum Failure { Bad { details:Array<Local> } }\n",
+        "struct Local { n:i64 }\nexport struct Box { item:Local }\n",
+        "struct Local { n:i64 }\nexport struct Box { private item:Array<Local> }\n",
+        "export struct Box { next:Array<Box> }\n",
+        "export struct Box { next:Array<Item> }\nexport struct Item { prev:Array<Box> }\n",
+        "export struct Box<T> { value:T }\n",
+        "export struct Box { private value:i64=3 }\n",
+        "export struct Box { protected value:i64=3 }\n",
+        "export struct Box { value:i64=3\ninit(n:i64){this.value=n} }\n",
+        "enum Failure { Bad }\nfn other() throws(Failure)->i64{throw Failure.Bad}\n"
+            "export struct Box { value:i64=other() }\n",
+        "export struct Box { value:i64\ninit(n:i64=3){this.value=n} }\n",
+        "export struct Box { value:i64\nread(n:i64=3)->i64{return n} }\n",
+        "export enum Failure { Bad { children:Array<Failure> } }\n",
+        "export enum Failure { Bad\ncode(n:i64=1)->i64{return n} }\n",
+        "export enum Failure { Bad\ncode<T>(value:T)->i64{return 1} }\n",
+        "struct Local { code:i64 }\nexport enum Failure { Bad\nstatic code(input:Local)->i64{return input.code} }\n",
+        "export enum Failure { Bad\ncode(input:ref fn()->i64)->i64{return input()} }\n",
+        "export enum Failure { Bad\ncode(part:Slice<i64>,cb:fn()->i64)->i64{return cb()+part[0]} }\n",
         "export enum Failure<T> { Bad { code:T } }\n",
         "enum Failure { Bad }\nexport fn value(input:Task<i64, Failure>)->bool{return true}\n",
         "enum Failure { Bad }\nexport fn value() throws(Failure)->bool{return true}\n",
@@ -1469,8 +1490,7 @@ static void module_moved_callback_inputs(const XrXirSourceRequest *request, cons
 
 /* Compare caller-visible declarations, including changes that preserve
  * the representation of every value passed to the function. */
-static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleOverlayInput leaf,
-    const char *const *order) {
+typedef struct SignatureProbe {
     enum { PROBE_NEVER, PROBE_FUNCTION, PROBE_CALLBACK, PROBE_ITERATOR, PROBE_REST, PROBE_LABEL, PROBE_ARRAY,
         ERROR_VALUE, ERROR_OPTIONAL, ERROR_RESULT, ERROR_RAISED, ERROR_CALLBACK, ERROR_STRING,
         POINTER_READ, POINTER_WRITE, POINTER_UNSAFE, POINTER_WRITE_FIRST, POINTER_WRITE_SECOND,
@@ -1481,8 +1501,28 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
         UNION_ARRAYS, UNION_ARRAYS_CHANGED, UNION_CALLBACK,
         TAGS, TAGS_ORDER, TAGS_MORE, TAGS_LABEL, TAGS_MOVE, TAGS_NAME, TAGS_BOTH, TAGS_LEFT, TAGS_RIGHT,
         TAGS_VALUE, TAGS_NESTED, TAGS_THROWS, TAGS_CALLBACK, TAGS_ITERATOR, TAGS_TASK, TAGS_NEVER, TAGS_UNION,
-        LOAN_NONE, LOAN_X, LOAN_Y, LOAN_A, LOAN_B, LOAN_ALL };
-    const struct { int signature; const char *source; } probes[] = {
+        PAYLOAD, PAYLOAD_NAME, PAYLOAD_TYPE, PAYLOAD_ORDER, PAYLOAD_SWAP, PAYLOAD_SPLIT, PAYLOAD_SHIFT,
+        PAYLOAD_ARRAY, PAYLOAD_ARRAY_CHANGED, PAYLOAD_CALLBACK, PAYLOAD_CALLBACK_SYNC, PAYLOAD_CALLBACK_MOVE,
+        PAYLOAD_CALLBACK_SEND, PAYLOAD_CALLBACK_REF,
+        PAYLOAD_DECLARATION, PAYLOAD_MEMBER, PAYLOAD_THROW, PAYLOAD_TASK, PAYLOAD_NESTED_CALLBACK,
+        METHOD_READ, METHOD_STATIC, METHOD_REF, METHOD_RENAME, METHOD_MOVE, METHOD_PARAMETER, METHOD_LABEL,
+        METHOD_THROWS, METHOD_SELF, METHOD_OWNER_A, METHOD_OWNER_B, METHOD_CALLBACK, METHOD_WAIT,
+        METHOD_LOAN, METHOD_NO_LOAN, METHOD_LENDER_A, METHOD_LENDER_B, METHOD_UNSAFE, METHOD_REST,
+        METHOD_CALLBACK_LEFT, METHOD_CALLBACK_RIGHT, METHOD_INSTANCE_A, METHOD_INSTANCE_B,
+        METHOD_CALLBACK_PAIR, METHOD_LOAN_LEFT, METHOD_LOAN_RIGHT,
+        RECORD, RECORD_CONST, RECORD_PRIVATE, RECORD_PROTECTED, RECORD_MOVE, RECORD_ALIGN, RECORD_TYPE,
+        RECORD_FIELDS, RECORD_ORDER, RECORD_LABEL, RECORD_READ, RECORD_REF, RECORD_STATIC, RECORD_WAIT,
+        RECORD_INIT, RECORD_INIT_LABEL, RECORD_INIT_PRIVATE, RECORD_INIT_WAIT, RECORD_INIT_EMPTY,
+        RECORD_INIT_THROW, RECORD_NESTED, RECORD_PAYLOAD, RECORD_UNION, RECORD_CALLBACK,
+        RECORD_INIT_MOVE, RECORD_INIT_READ, RECORD_PRIVATE_ARRAY, RECORD_PROTECTED_ARRAY,
+        FIELD_DEFAULT, FIELD_WAIT, FIELD_ERROR, FIELD_BOTH, FIELD_FIRST, FIELD_SECOND, FIELD_BOTH_LEFT,
+        FIELD_BOTH_RIGHT, FIELD_OWNER_A, FIELD_OWNER_B, FIELD_CONTAINER, FIELD_NOT_DEFAULTABLE,
+        FIELD_ERROR_A, FIELD_ERROR_B, FIELD_WAIT_BOTH, FIELD_ZERO,
+        LOAN_NONE, LOAN_X, LOAN_Y, LOAN_A, LOAN_B, LOAN_ALL } signature;
+    const char *source;
+} SignatureProbe;
+
+static const SignatureProbe signature_probes[] = {
         /* Same signature and calls. Only the set of loans live at each call changes. */
 #define LOAN_PROBE(expr) "export fn probe(x:Slice<i64>,y:Slice<i64>,a:nosuspend fn()->i64," \
                          "b:nosuspend fn()->i64)->i64{return " expr "}"
@@ -1519,6 +1559,117 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
         {TAGS_ITERATOR, "export enum Failure { Bad }\nexport fn probe(arg:Iterator<i64,Failure>){}"},
         {TAGS_TASK, "export enum Failure { Bad }\nexport fn probe(arg:Task<i64,Failure>){}"},
         {TAGS_NEVER, "export enum Failure { Bad }\nexport fn probe(arg:Task<i64>){}"},
+        {PAYLOAD, "export enum Failure { Bad { code:i64 } }"},
+        {PAYLOAD, "enum Private { Empty }\nexport enum Failure { Bad { code:i64 } }"},
+        {PAYLOAD_NAME, "export enum Failure { Bad { id:i64 } }"},
+        {PAYLOAD_TYPE, "export enum Failure { Bad { code:string } }"},
+        {PAYLOAD_ORDER, "export enum Failure { Bad { code:i64, note:string }, Empty }"},
+        {PAYLOAD_SWAP, "export enum Failure { Bad { note:string, code:i64 }, Empty }"},
+        {PAYLOAD_SPLIT, "export enum Failure { Bad { code:i64 }, Empty { note:string } }"},
+        {PAYLOAD_SHIFT, "export enum Failure { Bad, Empty { code:i64, note:string } }"},
+        {PAYLOAD_ARRAY, "export enum Failure { Bad { codes:Array<(i64,string)> } }"},
+        {PAYLOAD_ARRAY, "fn local(data:Array<string>){}\nexport enum Failure { Bad { codes:Array<(i64,string)> } }"},
+        {PAYLOAD_ARRAY_CHANGED, "export enum Failure { Bad { codes:Array<(i64,bool)> } }"},
+        {PAYLOAD_CALLBACK, "export enum Failure { Bad { check:fn(string)->bool } }"},
+        {PAYLOAD_CALLBACK_SYNC, "export enum Failure { Bad { check:nosuspend fn(string)->bool } }"},
+        {PAYLOAD_CALLBACK_MOVE, "export enum Failure { Bad { check:fn(move string)->bool } }"},
+        {PAYLOAD_CALLBACK_SEND, "export enum Failure { Bad { check:sendable fn(string)->bool } }"},
+        {PAYLOAD_CALLBACK_REF, "export enum Failure { Bad { check:fn(ref string)->bool } }"},
+        {PAYLOAD_DECLARATION, "export enum Failure { Bad { kind:Kind } }\nexport enum Kind { Wrong }"},
+        {PAYLOAD_DECLARATION, "export enum Kind { Wrong }\nexport enum Failure { Bad { kind:Kind } }"},
+        {PAYLOAD_MEMBER, "export enum Kind { Wrong, Missing }\nexport enum Failure { Bad { kind:Kind } }"},
+        {PAYLOAD_THROW, "export enum Failure { Bad { code:i64 } }\nexport fn probe() throws(Failure){}"},
+        {PAYLOAD_THROW, "export enum Failure { Bad { code:i64 } }\nexport fn probe() throws(Failure){throw Failure.Bad{code:2}}"},
+        {PAYLOAD_TASK, "export enum Failure { Bad { code:i64 } }\nexport fn probe(arg:Task<i64,Failure>){}"},
+        {PAYLOAD_NESTED_CALLBACK, "export enum Failure { Bad { code:i64 } }\nexport fn probe(arg:fn() throws(Failure)->i64){}"},
+        {METHOD_READ, "export enum Failure { Bad\ncode()->i64{return 1} }"},
+        {METHOD_READ, "export enum Failure { Bad\ncode()->i64{return 2} }"},
+        {METHOD_READ, "fn hidden()->i64{return 3}\nexport enum Failure { Bad\ncode()->i64{return hidden()} }"},
+        {METHOD_STATIC, "export enum Failure { Bad\nstatic code()->i64{return 1} }"},
+        {METHOD_REF, "export enum Failure { Bad\nref code()->i64{return 1} }"},
+        {METHOD_UNSAFE, "export enum Failure { Bad\nunsafe fn code()->i64{return 1} }"},
+        {METHOD_RENAME, "export enum Failure { Bad\nnumber()->i64{return 1} }"},
+        {METHOD_PARAMETER, "export enum Failure { Bad\ncode(text:string)->i64{return len(text)} }"},
+        {METHOD_LABEL, "export enum Failure { Bad\ncode(name:string)->i64{return len(name)} }"},
+        {METHOD_MOVE, "export enum Failure { Bad\ncode(text:move string)->i64{return len(text)} }"},
+        {METHOD_REST, "export enum Failure { Bad\ncode(...text:string)->i64{return len(text)} }"},
+        {METHOD_REST, "export enum Failure { Bad\ncode(...other:string)->i64{return len(other)} }"},
+        {METHOD_THROWS, "export enum Failure { Bad\ncode() throws(Failure)->i64{throw Failure.Bad} }"},
+        {METHOD_SELF, "export enum Failure { Bad\nstatic make()->Failure{return Failure.Bad}\ncode()->i64{return 1} }"},
+        {METHOD_SELF, "export enum Failure { Bad\ncode()->i64{return 2}\nstatic make()->Failure{return Failure.Bad} }"},
+        {METHOD_OWNER_A, "export enum A { Empty\nstatic code()->i64{return 1} }\nexport enum B { Empty }"},
+        {METHOD_OWNER_B, "export enum A { Empty }\nexport enum B { Empty\nstatic code()->i64{return 1} }"},
+        {METHOD_INSTANCE_A, "export enum A { Empty\ncode()->i64{return 1} }\nexport enum B { Empty }"},
+        {METHOD_INSTANCE_B, "export enum A { Empty }\nexport enum B { Empty\ncode()->i64{return 1} }"},
+        {METHOD_CALLBACK, "export enum A { Empty\ncall(cb:fn()->i64)->i64{return cb()} }"},
+        {METHOD_CALLBACK_LEFT, "export enum A { Empty\ncall(x:nosuspend fn()->i64,y:fn()->i64)->i64{return x()+y()} }"},
+        {METHOD_CALLBACK_RIGHT, "export enum A { Empty\ncall(x:fn()->i64,y:nosuspend fn()->i64)->i64{return x()+y()} }"},
+        {METHOD_CALLBACK_PAIR, "export enum A { Empty\ncall(x:fn()->i64,y:fn()->i64)->i64{return x()+y()} }"},
+        {METHOD_CALLBACK_PAIR, "export enum A { Empty\ncall(x:fn()->i64,y:fn()->i64)->i64{return y()+x()} }"},
+        {METHOD_WAIT, "export enum A { Empty\ncall(cb:fn()->i64)->i64{Task.yieldNow()\nreturn cb()} }"},
+        {METHOD_LOAN, "export enum A { Empty\nuse(x:Slice<i64>,cb:nosuspend fn()->i64)->i64{return cb()+x[0]} }"},
+        {METHOD_NO_LOAN, "export enum A { Empty\nuse(x:Slice<i64>,cb:nosuspend fn()->i64)->i64{return x[0]+cb()} }"},
+        {METHOD_LOAN_LEFT, "export enum A { Empty\nuse(x:Slice<i64>,a:nosuspend fn()->i64,b:nosuspend fn()->i64)"
+            "->i64{return a()+x[0]+b()} }"},
+        {METHOD_LOAN_RIGHT, "export enum A { Empty\nuse(x:Slice<i64>,a:nosuspend fn()->i64,b:nosuspend fn()->i64)"
+            "->i64{return b()+x[0]+a()} }"},
+        {METHOD_LENDER_A, "export enum A { Empty\ntail(x:Slice<i64>)->Slice<i64>{return x[1:]} }"},
+        {METHOD_LENDER_B, "export enum A { Empty\nstatic tail(x:Slice<i64>)->Slice<i64>{return x[1:]} }"},
+        {RECORD, "export struct Box { value:i64 }"},
+        {RECORD, "export struct Box { value:i64\nprivate helper()->i64{return this.value} }"},
+        {RECORD_CONST, "export struct Box { const value:i64 }"},
+        {RECORD_PRIVATE, "export struct Box { private value:i64 }"},
+        {RECORD_PROTECTED, "export struct Box { protected value:i64 }"},
+        {RECORD_MOVE, "export move struct Box { value:i64 }"},
+        {RECORD_ALIGN, "export struct Box align(16) { value:i64 }"},
+        {RECORD_TYPE, "export struct Box { value:string }"},
+        {RECORD_FIELDS, "export struct Box { value:i64; other:i64 }"},
+        {RECORD_ORDER, "export struct Box { other:i64; value:i64 }"},
+        {RECORD_LABEL, "export struct Box { count:i64 }"},
+        {RECORD_READ, "export struct Box { value:i64\nread()->i64{return this.value} }"},
+        {RECORD_READ, "export struct Box { value:i64\nprivate inner()->i64{return 7}\nread()->i64{return this.inner()} }"},
+        {RECORD_REF, "export struct Box { value:i64\nref read()->i64{return this.value} }"},
+        {RECORD_STATIC, "export struct Box { value:i64\nstatic read()->i64{return 7} }"},
+        {RECORD_WAIT, "export struct Box { value:i64\nread()->i64{Task.yieldNow()\nreturn this.value} }"},
+        {RECORD_INIT, "export struct Box { value:i64\ninit(n:i64){this.value=n} }"},
+        {RECORD_INIT, "export struct Box { value:i64\ninit(n:i64){this.value=n+1} }"},
+        {RECORD_INIT_LABEL, "export struct Box { value:i64\ninit(value:i64){this.value=value} }"},
+        {RECORD_INIT_LABEL, "export struct Box { value:i64\ninit(value){this.value=value} }"},
+        {RECORD_INIT_READ, "export struct Box { value:i64\ninit(text:string){this.value=len(text)} }"},
+        {RECORD_INIT_MOVE, "export struct Box { value:i64\ninit(text:move string){this.value=len(text)} }"},
+        {RECORD_INIT_PRIVATE, "export struct Box { value:i64\nprivate init(n:i64){this.value=n} }"},
+        {RECORD_INIT_WAIT, "export struct Box { value:i64\ninit(n:i64){Task.yieldNow()\nthis.value=n} }"},
+        {RECORD_INIT_EMPTY, "export struct Box { value:i64\ninit(){this.value=0} }"},
+        {RECORD_INIT_THROW, "export struct Box { value:i64\ninit(n:i64) throws(Error){this.value=n} }"},
+        {RECORD_NESTED, "export struct Box { item:Item }\nexport struct Item { value:i64 }"},
+        {RECORD_NESTED, "export struct Item { value:i64 }\nexport struct Box { item:Item }"},
+        {RECORD_PAYLOAD, "export enum Failure { Bad { item:Item } }\nexport struct Item { value:i64 }"},
+        {RECORD_UNION, "export struct Item { value:i64 }\nexport fn f(arg:Array<Item>|i64){}"},
+        {RECORD_CALLBACK, "export struct Item { value:i64 }\nexport fn f(arg:fn(Item)->Item){}"},
+        {RECORD_PRIVATE_ARRAY, "export struct Item { private value:Array<i64> }"},
+        {RECORD_PROTECTED_ARRAY, "export struct Item { protected value:Array<i64> }"},
+        {FIELD_DEFAULT, "export struct Box { value:i64=3 }"},
+        {FIELD_DEFAULT, "export struct Box { value:i64=4 }"},
+        {FIELD_DEFAULT, "fn other()->i64{return 9}\nexport struct Box { value:i64=other() }"},
+        {FIELD_WAIT, "fn other()->i64{Task.yieldNow()\nreturn 9}\nexport struct Box { value:i64=other() }"},
+        {FIELD_ERROR, "fn other() throws(Error)->i64{return 9}\nexport struct Box { value:i64=other() }"},
+        {FIELD_BOTH, "export struct Box { x:i64=1; y:i64=2 }"},
+        {FIELD_BOTH, "export struct Box { x:i64=2; y:i64=1 }"},
+        {FIELD_FIRST, "export struct Box { x:i64=1; y:i64 }"},
+        {FIELD_SECOND, "export struct Box { x:i64; y:i64=2 }"},
+        {FIELD_BOTH_LEFT, "fn pause()->i64{Task.yieldNow()\nreturn 9}\nexport struct Box { x:i64=pause(); y:i64=1 }"},
+        {FIELD_BOTH_RIGHT, "fn pause()->i64{Task.yieldNow()\nreturn 9}\nexport struct Box { x:i64=1; y:i64=pause() }"},
+        {FIELD_OWNER_A, "export struct A { x:i64=1 }\nexport struct B { x:i64 }"},
+        {FIELD_OWNER_A, "export struct B { x:i64 }\nexport struct A { x:i64=9 }"},
+        {FIELD_OWNER_B, "export struct A { x:i64 }\nexport struct B { x:i64=1 }"},
+        {FIELD_CONTAINER, "export struct Item { values:Array<i64>=[1] }"},
+        {FIELD_NOT_DEFAULTABLE, "export struct Item { value:i64=1; data:Mode }\nexport enum Mode { Ready }"},
+        {FIELD_ERROR_A, "export enum A { Bad }\nexport enum B { Bad }\nfn fail() throws(A)->i64{throw A.Bad}\n"
+            "export struct Box { value:i64=fail() }"},
+        {FIELD_ERROR_B, "export enum A { Bad }\nexport enum B { Bad }\nfn fail() throws(B)->i64{throw B.Bad}\n"
+            "export struct Box { value:i64=fail() }"},
+        {FIELD_WAIT_BOTH, "fn pause()->i64{Task.yieldNow()\nreturn 9}\nexport struct Box { x:i64=pause(); y:i64=pause() }"},
+        {FIELD_ZERO, "export struct Box { value:i64=0; other:i64 }"},
         {CALLBACK_READ, "export fn consume(input:fn()->i64)->i64{return input()}"},
         {CALLBACK_MOVE, "export fn consume(input:move fn()->i64)->i64{return input()}"},
         {CALLBACK_MOVE_SYNC, "export fn consume(input:move nosuspend fn()->i64)->i64{return input()}"},
@@ -1600,8 +1751,12 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
         {UNION_ARRAYS_CHANGED, "export fn probe(arg:Array<bool> | Array<string>)->bool{return true}"},
         {UNION_CALLBACK, "export fn probe(arg:fn(i64 | string)->bool)->bool{return true}"},
         {UNION_CALLBACK, "export fn probe(arg:fn(string | i64)->bool)->bool{return false}"},
-    };
-    enum { COUNT = sizeof(probes) / sizeof(*probes) };
+};
+
+static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleOverlayInput leaf,
+    const char *const *order) {
+    enum { COUNT = sizeof(signature_probes) / sizeof(*signature_probes) };
+    const SignatureProbe *probes = signature_probes;
     XirModuleInputs seen[COUNT][3];
     for (size_t i = 0; i < COUNT; ++i) {
         char source[512];
@@ -1619,6 +1774,10 @@ static void module_signature_inputs(const XrXirSourceRequest *request, XrModuleO
         XIR_OK(xir_source_module_interface(request, &leaf, 1, order[1], &direct, NULL));
         CHECK(!memcmp(&seen[i][1].surface, &direct, sizeof(direct)));
         if (probes[i].signature == UNION_ARRAYS_CHANGED || probes[i].signature == TAGS_UNION ||
+            probes[i].signature == PAYLOAD_ARRAY || probes[i].signature == PAYLOAD_DECLARATION ||
+            probes[i].signature == METHOD_LOAN || probes[i].signature == METHOD_SELF ||
+            probes[i].signature == RECORD_NESTED || probes[i].signature == RECORD_INIT ||
+            probes[i].signature == FIELD_WAIT_BOTH || probes[i].signature == FIELD_ERROR_A ||
             probes[i].signature == LOAN_ALL)
             module_input_cancellation(*request, order, seen[i], &leaf);
         for (size_t j = 0; j < i; ++j) {
@@ -1832,6 +1991,259 @@ static void module_enum_inputs(const XrXirSourceRequest *request, const char *co
     CHECK(memcmp(&before[0].input, &after[0].input, sizeof(XrFingerprint)));
 }
 
+/* Only Failure appears in the relay's signature. Changes in a nested payload
+ * still reach its client, independently of local type pool indices. */
+static void module_payload_inputs(const XrXirSourceRequest *request, const char *const *order,
+    const char *leaf, const char *adapter) {
+    const char *providers[] = {
+        "export enum Failure { Bad { codes:Array<Code> } }\nexport enum Code { Id { value:i64 } }\n",
+        "enum Local { Idle }\nexport enum Code { Id { value:i64 } }\nexport enum Failure { Bad { codes:Array<Code> } }\n",
+        "export enum Failure { Bad { codes:Array<Code> } }\nexport enum Code { Id { value:string } }\n",
+        "export enum Failure { Bad { codes:Array<Code> } }\nexport enum Code { Id { id:i64 } }\n",
+    };
+    const char relay[] = "import {Failure} from \"./leaf\"\nexport fn relay() throws(Failure){}\n";
+    const char client[] = "import {relay} from \"./adapter\"\ntry! relay()\n";
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, NULL, 0},
+        {*request->authority, "adapter.xr", adapter, relay, sizeof(relay) - 1},
+        {*request->authority, "main.xr", request->entry_path, client, sizeof(client) - 1},
+    };
+    XirModuleInputs seen[sizeof(providers)/sizeof(*providers)][3];
+    for (size_t i = 0; i < sizeof(providers)/sizeof(*providers); ++i) {
+        edits[0].text = providers[i];
+        edits[0].length = strlen(providers[i]);
+        XrXirSourceDiagnostic diagnostic = {0};
+        XrXirStatus status = xir_source_module_inputs(request, edits, 3, order, 3, seen[i], &diagnostic);
+        if (status != XR_XIR_OK) fprintf(stderr, "payload interface %zu: %u: %s\n", i, status, diagnostic.message);
+        XIR_OK(status);
+        XrFingerprint direct;
+        XIR_OK(xir_source_module_interface(request, edits, 3, order[2], &direct, NULL));
+        CHECK(!memcmp(&direct, &seen[i][2].surface, sizeof(direct)));
+        for (size_t j = 0; j < i; ++j) {
+            bool same = i == 1;
+            CHECK(memcmp(&seen[i][1].input, &seen[j][1].input, sizeof(XrFingerprint)));
+            CHECK((!memcmp(&seen[i][1].surface, &seen[j][1].surface, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][2].input, &seen[j][2].input, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][2].surface, &seen[j][2].surface, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][0].input, &seen[j][0].input, sizeof(XrFingerprint))) == same);
+            CHECK(!memcmp(&seen[i][0].surface, &seen[j][0].surface, sizeof(XrFingerprint)));
+        }
+    }
+    const struct { const char *provider, *message; } rejected[] = {
+        {"export enum Failure { Bad { check:nosuspend fn(i64)->bool } }\n"
+         "export fn wrap(input:Task<i64,Failure>)->bool{return true}\n",
+         "E0358: a Task error must be Sendable: in field `check` of `Failure`, "
+         "`fn(i64) -> bool` is a function value, which is not Sendable"},
+        {"export enum Failure { Bad { codes:Array<i64> } }\n"
+         "export fn get(f:Failure)->Failure{return f}\n",
+         "E0383: `f` is only borrowed here, so it cannot be returned; return a `copy`, "
+         "or take the parameter over with `move`"},
+    };
+    for (size_t i = 0; i < sizeof(rejected)/sizeof(*rejected); ++i) {
+        edits[0].text = rejected[i].provider;
+        edits[0].length = strlen(rejected[i].provider);
+        XirModuleInputs preserved[3];
+        memcpy(preserved, seen[0], sizeof(preserved));
+        XrXirSourceDiagnostic diagnostic = {0};
+        CHECK(xir_source_module_inputs(request, edits, 3, order, 3, preserved, &diagnostic) == XR_XIR_BAD_TYPE);
+        CHECK(!strcmp(diagnostic.message, rejected[i].message));
+        CHECK(!memcmp(preserved, seen[0], sizeof(preserved)));
+    }
+    puts("Enum payload changes reach the declared error of a relay and its client");
+}
+
+static void module_method_inputs(const XrXirSourceRequest *request, const char *const *order,
+    const char *leaf, const char *adapter) {
+    const char *providers[] = {
+        "export enum State { Ready\ncode(n:i64)->i64{return n} }\n",
+        "export enum State { Ready\ncode(n:i64)->i64{return n+1} }\n",
+        "export enum State { Ready\ncode(other:i64)->i64{return other} }\n",
+        "export enum State { Ready\ncode(n:i64)->i64{Task.yieldNow()\nreturn n} }\n",
+    };
+    const char relay[] = "import {State} from \"./leaf\"\nexport fn get()->State{return State.Ready}\n"
+        "export fn read()->i64{return State.Ready.code(7)}\n";
+    const char client[] = "import {get,read} from \"./adapter\"\nconst state=get()\nprint(read())\n";
+    const char value_only[] = "import {get} from \"./adapter\"\nconst state=get()\n";
+    const char invalid[] = "import {get} from \"./adapter\"\nprint(get().code(7))\n";
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, NULL, 0},
+        {*request->authority, "adapter.xr", adapter, relay, sizeof(relay) - 1},
+        {*request->authority, "main.xr", request->entry_path, client, sizeof(client) - 1},
+    };
+    XirModuleInputs before[3], after[3], value_before[3], value_after[3];
+    for (size_t i = 0; i < sizeof(providers)/sizeof(*providers); ++i) {
+        edits[0].text = providers[i];
+        edits[0].length = strlen(providers[i]);
+        XrXirSourceDiagnostic diagnostic = {0};
+        XrXirStatus status = xir_source_module_inputs(request, edits, 3, order, 3, after, &diagnostic);
+        if (status != XR_XIR_OK) fprintf(stderr, "method interface %zu: %u: %s\n", i, status, diagnostic.message);
+        XIR_OK(status);
+        XrFingerprint direct;
+        XIR_OK(xir_source_module_interface(request, edits, 3, order[2], &direct, NULL));
+        CHECK(!memcmp(&direct, &after[2].surface, sizeof(direct)));
+        edits[2].text = value_only;
+        edits[2].length = sizeof(value_only) - 1;
+        XIR_OK(xir_source_module_inputs(request, edits, 3, order, 3, value_after, NULL));
+        edits[2].text = client;
+        edits[2].length = sizeof(client) - 1;
+        if (!i) {
+            memcpy(before, after, sizeof(before));
+            memcpy(value_before, value_after, sizeof(value_before));
+            continue;
+        }
+        /* A label change reaches importers of State, but a module that
+         * receives only the value may not call its methods. A wait reaches
+         * the client's initializer only when it actually calls read. */
+        CHECK(memcmp(&before[1].input, &after[1].input, sizeof(XrFingerprint)));
+        CHECK((!memcmp(&before[1].surface, &after[1].surface, sizeof(XrFingerprint))) == (i == 1));
+        CHECK((!memcmp(&before[2].input, &after[2].input, sizeof(XrFingerprint))) == (i == 1));
+        CHECK((!memcmp(&before[2].surface, &after[2].surface, sizeof(XrFingerprint))) == (i != 3));
+        CHECK((!memcmp(&before[0].input, &after[0].input, sizeof(XrFingerprint))) == (i != 3));
+        CHECK((!memcmp(&before[0].surface, &after[0].surface, sizeof(XrFingerprint))) == (i != 3));
+        CHECK((!memcmp(&value_before[0].input, &value_after[0].input, sizeof(XrFingerprint))) == (i != 3));
+        CHECK(!memcmp(&value_before[0].surface, &value_after[0].surface, sizeof(XrFingerprint)));
+    }
+    edits[2].text = invalid;
+    edits[2].length = sizeof(invalid) - 1;
+    XrXirSourceDiagnostic diagnostic = {0};
+    memcpy(after, before, sizeof(before));
+    XrXirStatus status = xir_source_module_inputs(request, edits, 3, order, 3, after, &diagnostic);
+    CHECK(status == XR_XIR_BAD_TYPE);
+    CHECK(!strcmp(diagnostic.message, "method requires importing the module that declares its receiver type"));
+    CHECK(!memcmp(before, after, sizeof(before)));
+    puts("Enum method labels and suspension contracts reach exactly their importers");
+}
+
+static void module_struct_inputs(const XrXirSourceRequest *request, const char *const *order,
+    const char *leaf, const char *adapter) {
+    enum { BASE, REORDER, LABEL, WAIT, FIELD };
+    const char *providers[] = {
+        "export struct Box { item:Item\ninit(v:Item){this.item=v} }\nexport struct Item { value:i64 }\n",
+        "export struct Item { value:i64 }\nexport struct Box { item:Item\ninit(v:Item){this.item=v} }\n",
+        "export struct Box { item:Item\ninit(n:Item){this.item=n} }\nexport struct Item { value:i64 }\n",
+        "export struct Box { item:Item\ninit(v:Item){Task.yieldNow()\nthis.item=v} }\nexport struct Item { value:i64 }\n",
+        "export struct Box { item:Item\ninit(v:Item){this.item=v} }\nexport struct Item { const value:i64 }\n",
+    };
+    const char relay[] = "import {Box,Item} from \"./leaf\"\nexport fn make()->Box{return Box(Item())}\n";
+    const char client[] = "import {make} from \"./adapter\"\nconst p=make()\nprint(p.item.value)\n";
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, NULL, 0},
+        {*request->authority, "adapter.xr", adapter, relay, sizeof(relay) - 1},
+        {*request->authority, "main.xr", request->entry_path, client, sizeof(client) - 1},
+    };
+    XirModuleInputs before[3], after[3];
+    for (size_t i = 0; i < sizeof(providers)/sizeof(*providers); ++i) {
+        edits[0].text = providers[i];
+        edits[0].length = strlen(providers[i]);
+        XrXirSourceDiagnostic diagnostic = {0};
+        XrXirStatus status = xir_source_module_inputs(request, edits, 3, order, 3, after, &diagnostic);
+        if (status != XR_XIR_OK) fprintf(stderr, "struct interface %zu: %u: %s\n", i, status, diagnostic.message);
+        XIR_OK(status);
+        XrFingerprint direct;
+        XIR_OK(xir_source_module_interface(request, edits, 3, order[2], &direct, NULL));
+        CHECK(!memcmp(&direct, &after[2].surface, sizeof(direct)));
+        if (i == BASE) { memcpy(before, after, sizeof(before)); continue; }
+        /* The client sees the nested field and the wait in make, but cannot
+         * call the constructor by obtaining a value from the relay. */
+        CHECK(memcmp(&before[1].input, &after[1].input, sizeof(XrFingerprint)));
+        CHECK((!memcmp(&before[1].surface, &after[1].surface, sizeof(XrFingerprint))) == (i == REORDER));
+        CHECK((!memcmp(&before[2].input, &after[2].input, sizeof(XrFingerprint))) == (i == REORDER));
+        CHECK((!memcmp(&before[2].surface, &after[2].surface, sizeof(XrFingerprint))) == (i != WAIT && i != FIELD));
+        CHECK((!memcmp(&before[0].input, &after[0].input, sizeof(XrFingerprint))) == (i == REORDER || i == LABEL));
+        CHECK((!memcmp(&before[0].surface, &after[0].surface, sizeof(XrFingerprint))) == (i != WAIT));
+    }
+    const struct { const char *provider, *relay, *message; } rejected[] = {
+        {"export struct Box { item:Item\ninit(v:Item){this.item=v} }\nexport struct Item { private value:i64 }\n",
+            relay, "E0377: field 'value' is private: only 'Item' itself can use it"},
+        {"export struct Box { item:Item\nprivate init(v:Item){this.item=v} }\nexport struct Item { value:i64 }\n",
+            relay, "E0377: this constructor is private to its class"},
+        {providers[BASE], "import {Box,Item} from \"./leaf\"\nexport fn make()->Box{return Box{item:Item()}}\n",
+            "a struct with `init` can only be written as a literal in its own module"},
+    };
+    for (size_t i = 0; i < sizeof(rejected)/sizeof(*rejected); ++i) {
+        edits[0].text = rejected[i].provider;
+        edits[0].length = strlen(rejected[i].provider);
+        edits[1].text = rejected[i].relay;
+        edits[1].length = strlen(rejected[i].relay);
+        XrXirSourceDiagnostic diagnostic = {0};
+        memcpy(after, before, sizeof(before));
+        XrXirStatus status = xir_source_module_inputs(request, edits, 3, order, 3, after, &diagnostic);
+        if (status != XR_XIR_BAD_TYPE || strcmp(diagnostic.message, rejected[i].message))
+            fprintf(stderr, "struct access %zu: %u: %s\n", i, status, diagnostic.message);
+        CHECK(status == XR_XIR_BAD_TYPE && !strcmp(diagnostic.message, rejected[i].message));
+        CHECK(!memcmp(before, after, sizeof(before)));
+    }
+    puts("Struct fields, constructors and receiver authority follow checked declarations");
+}
+
+static void module_field_inputs(const XrXirSourceRequest *request, const char *const *order,
+    const char *leaf, const char *adapter) {
+    enum { BASE, BODY, SUPPLIED, OMITTED };
+    const char *providers[] = {
+        "export struct Box { x:i64=1; y:i64=2 }\n",
+        "fn body()->i64{return 3}\nexport struct Box { x:i64=body(); y:i64=2 }\n",
+        "fn body()->i64{Task.yieldNow()\nreturn 3}\nexport struct Box { x:i64=1; y:i64=body() }\n",
+        "fn body()->i64{Task.yieldNow()\nreturn 3}\nexport struct Box { x:i64=body(); y:i64=2 }\n",
+    };
+    const char relay[] = "import {Box} from \"./leaf\"\nexport fn make()->Box{return Box{y:7}}\n";
+    const char client[] = "import {make} from \"./adapter\"\nconst p=make()\nprint(p.x)\n";
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, NULL, 0},
+        {*request->authority, "adapter.xr", adapter, relay, sizeof(relay) - 1},
+        {*request->authority, "main.xr", request->entry_path, client, sizeof(client) - 1},
+    };
+    XirModuleInputs seen[sizeof(providers)/sizeof(*providers)][3];
+    for (size_t i = 0; i < sizeof(providers)/sizeof(*providers); ++i) {
+        edits[0].text = providers[i];
+        edits[0].length = strlen(providers[i]);
+        XrXirSourceDiagnostic diagnostic = {0};
+        XrXirStatus status = xir_source_module_inputs(request, edits, 3, order, 3, seen[i], &diagnostic);
+        if (status != XR_XIR_OK) fprintf(stderr, "field interface %zu: %u: %s\n", i, status, diagnostic.message);
+        XIR_OK(status);
+        XrFingerprint direct;
+        XIR_OK(xir_source_module_interface(request, edits, 3, order[2], &direct, NULL));
+        CHECK(!memcmp(&direct, &seen[i][2].surface, sizeof(direct)));
+        /* Both waits change the provider's contract. Only x is omitted
+         * by make, so the default for y cannot suspend this client. */
+        for (size_t j = 0; j < i; ++j) {
+            CHECK(memcmp(&seen[i][1].input, &seen[j][1].input, sizeof(XrFingerprint)));
+            CHECK((!memcmp(&seen[i][1].surface, &seen[j][1].surface, sizeof(XrFingerprint))) == (i == BODY));
+            CHECK((!memcmp(&seen[i][2].input, &seen[j][2].input, sizeof(XrFingerprint))) == (i == BODY));
+            CHECK((!memcmp(&seen[i][2].surface, &seen[j][2].surface, sizeof(XrFingerprint))) == (i != OMITTED));
+            CHECK((!memcmp(&seen[i][0].input, &seen[j][0].input, sizeof(XrFingerprint))) == (i != OMITTED));
+            CHECK((!memcmp(&seen[i][0].surface, &seen[j][0].surface, sizeof(XrFingerprint))) == (i != OMITTED));
+        }
+    }
+    const char supplied_error[] = "enum Failure { Bad }\nfn fail() throws(Error)->i64{throw Failure.Bad}\n"
+        "export struct Box { x:i64=1; y:i64=fail() }\n";
+    const struct { const char *text, *message; } rejected[] = {
+        {"enum Failure { Bad }\nfn fail() throws(Error)->i64{throw Failure.Bad}\n"
+            "export struct Box { x:i64=fail(); y:i64=2 }\n",
+            "E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Error`)"},
+        {"export struct Box { x:i64; y:i64=2 }\n",
+            "E0381: this literal must also give the fields that have no default value"},
+    };
+    edits[0].text = supplied_error;
+    edits[0].length = sizeof(supplied_error) - 1;
+    XirModuleInputs out[3], saved[3];
+    XIR_OK(xir_source_module_inputs(request, edits, 3, order, 3, out, NULL));
+    CHECK(memcmp(&seen[BASE][2].input, &out[2].input, sizeof(XrFingerprint)));
+    CHECK(!memcmp(&seen[BASE][2].surface, &out[2].surface, sizeof(XrFingerprint)));
+    CHECK(!memcmp(&seen[SUPPLIED][0], &out[0], sizeof(XirModuleInputs)));
+    memcpy(saved, out, sizeof(saved));
+    for (size_t i = 0; i < sizeof(rejected)/sizeof(*rejected); ++i) {
+        edits[0].text = rejected[i].text;
+        edits[0].length = strlen(rejected[i].text);
+        XrXirSourceDiagnostic diagnostic = {0};
+        CHECK(xir_source_module_inputs(request, edits, 3, order, 3, out, &diagnostic) == XR_XIR_BAD_TYPE);
+        if (strcmp(diagnostic.message, rejected[i].message))
+            fprintf(stderr, "field error %zu: %s\n", i, diagnostic.message);
+        CHECK(!strcmp(diagnostic.message, rejected[i].message));
+        CHECK(!memcmp(saved, out, sizeof(out)));
+    }
+    puts("Only omitted field defaults pass their suspension and error obligations to the caller");
+}
+
 static void module_callback_loan_inputs(const XrXirSourceRequest *request, const char *const *order,
     const char *leaf, const char *adapter) {
     const char provider[] = "export fn invoke(part:Slice<i64>,cb:nosuspend fn()->i64)->i64{return cb()+part[0]}\n";
@@ -1920,6 +2332,10 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     char *adapter_path = NULL;
     CHECK(xr_path_join_owned(&policy, root, "adapter.xr", &adapter_path) == XR_OS_IO_OK);
     module_enum_inputs(&request, order, leaf, adapter_path, unsupported, unsupported_id);
+    module_payload_inputs(&request, order, leaf, adapter_path);
+    module_method_inputs(&request, order, leaf, adapter_path);
+    module_struct_inputs(&request, order, leaf, adapter_path);
+    module_field_inputs(&request, order, leaf, adapter_path);
     module_callback_loan_inputs(&request, order, leaf, adapter_path);
     module_comptime_inputs(&request, order, leaf, adapter_path);
     module_moved_callback_inputs(&request, order, leaf, adapter_path);

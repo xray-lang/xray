@@ -1,0 +1,12 @@
+struct Inner {
+    private value: Array<string>
+    static inner() -> Inner { return Inner{value: ["a", "b"]} }
+    get() -> i64 { return len(this.value) }
+}
+fn tail(part: Slice<i64>) -> Slice<i64> { return part[1:] }
+fn read(part: Slice<i64>) -> i64 {
+    const value = comptime Inner.inner()
+    return value.get() + part[0]
+}
+var values = [1, 2]
+print(read(tail(values[0:2])))

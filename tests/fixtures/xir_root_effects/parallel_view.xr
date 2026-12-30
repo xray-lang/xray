@@ -1,0 +1,10 @@
+import parallel
+
+fn main() {
+    const values = [11, 22]
+    const part: Slice<i64> = values[:]
+    print(part[0])
+    try! parallel.forEach(0..4, (i) => { assert(i >= 0) }, parallel.Options(2))
+}
+
+main()

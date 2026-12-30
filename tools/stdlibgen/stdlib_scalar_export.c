@@ -84,7 +84,7 @@ static bool scalar_abi(const XrXirArtifact *artifact, uint32_t selected, const X
     for (uint32_t p = 0; p < body->parameter_count; ++p)
         if (body->parameters[p] != XR_XIR_F64) return false;
     return body->result == XR_XIR_F64 &&
-        (body->error_type == XR_XIR_NEVER || body->error_type == XR_XIR_UNIT) &&
+        body->error_type == XR_XIR_NEVER &&
         body->block_count && !body->consume_parameter_count && !body->escaping_parameter_count &&
         !identity->native_callable && !identity->capture_owner &&
         (!view->generics || !view->generics[selected].parameter_count);
@@ -95,7 +95,7 @@ static bool scalar_effects_allowed(const XrXirArtifact *closed, uint32_t selecte
     XrXirRootEffects root;
     return xr_xir_compile_specialization_control(closed, selected, &control, &root) == XR_XIR_OK &&
         control.suspend == XR_XIR_EFFECT_NONE && !control.suspend_conditional &&
-        control.throws == XR_XIR_EFFECT_NONE && !root.requires_root && !root.unresolved && !root.requires_pinned;
+        !root.requires_root && !root.unresolved && !root.requires_pinned;
 }
 
 static FILE *open_output(XrCompileResources *resources, const char *path) {

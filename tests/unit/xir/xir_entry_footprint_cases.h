@@ -150,10 +150,10 @@ static XrXirStatus entry_cleanup_case(const XrXirArtifact *artifact, bool qualif
         /* The callback a cleanup runs is the one its owner bound, so the owner
          * neither waits nor throws whatever the callback's type allows. */
         XrXirEffect task = XR_XIR_EFFECT_UNKNOWN;
-        XrXirEffectFacts facts = xir_effects_declaration_read(&effect_context,effects,
-            root_find(module,qualified ? "cleanupMutable" : "cleanupReceiver"),&task);
+        uint32_t cleanup = root_find(module, qualified ? "cleanupMutable" : "cleanupReceiver");
+        XrXirEffectFacts facts = xir_effects_declaration_read(&effect_context, effects, cleanup, &task);
         CHECK(facts.status == XR_XIR_OK && facts.control.suspend == XR_XIR_EFFECT_NONE &&
-            facts.control.throws == XR_XIR_EFFECT_NONE && task == XR_XIR_EFFECT_NONE);
+            module->functions[cleanup].error_type == XR_XIR_NEVER && task == XR_XIR_EFFECT_NONE);
     }
     XirStorageRelocation map = {0};
     if (status == XR_XIR_OK && qualified) {

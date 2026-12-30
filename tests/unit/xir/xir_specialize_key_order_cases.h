@@ -136,14 +136,14 @@ static void spec_key_source_controls(void) {
     XrXirEffectFacts borrowed_facts = xr_xir_effects_read(borrowed->program_final,run);
     CHECK(borrowed_facts.status == XR_XIR_OK &&
         borrowed_facts.control.suspend == XR_XIR_EFFECT_NONE &&
-        borrowed_facts.control.throws == XR_XIR_EFFECT_NONE);
+        borrowed->module.functions[run].error_type == XR_XIR_NEVER);
     CHECK(xr_xir_compile_lower_take(&instance,&target,NULL,&consumed,&diagnostic) == XR_XIR_OK);
     CHECK(!instance && consumed->program_final &&
         borrowed->program_final != consumed->program_final);
     xr_xir_compile_artifact_free(borrowed);
     XrXirEffectFacts facts = xr_xir_effects_read(consumed->program_final,run);
     CHECK(facts.status == XR_XIR_OK && facts.control.suspend == XR_XIR_EFFECT_NONE &&
-        facts.control.throws == XR_XIR_EFFECT_NONE);
+        consumed->module.functions[run].error_type == XR_XIR_NEVER);
     CHECK(xr_xir_compile_artifact_verify(consumed,&diagnostic) == XR_XIR_OK);
     xr_xir_compile_artifact_free(consumed); xr_xir_compile_source_failure_free(&failure);
     CHECK(library_compile_stats(&owner.context).held_bytes == owner.baseline.held_bytes);

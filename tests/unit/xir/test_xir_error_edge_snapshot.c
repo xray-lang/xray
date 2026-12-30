@@ -63,14 +63,13 @@ static void ee_release(XrXirCompileContext *c, uint64_t baseline) {
     *c=(XrXirCompileContext){0};CHECK(!live && !live_bytes);
 }
 
-static void ee_golden(const XrXirEffects *effects,EdgeCase mode) {
+static void ee_golden(const XrXirEffects *effects) {
     CHECK(effects->count == 3);
     XrXirEffectFacts entry = xr_xir_effects_read(effects, 0);
     XrXirEffectFacts caller = xr_xir_effects_read(effects, 1);
     XrXirEffectFacts target = xr_xir_effects_read(effects, 2);
     CHECK(entry.status == XR_XIR_OK && caller.status == XR_XIR_OK && target.status == XR_XIR_OK);
-    CHECK(entry.control.throws == XR_XIR_EFFECT_NONE && caller.control.throws == XR_XIR_EFFECT_MAY);
-    CHECK(target.control.throws == (mode == EE_TEMPORARY ? XR_XIR_EFFECT_NONE : XR_XIR_EFFECT_MAY));
+    CHECK(entry.control.suspend == XR_XIR_EFFECT_NONE && target.control.suspend == XR_XIR_EFFECT_NONE);
     CHECK(caller.control.suspend == XR_XIR_EFFECT_NONE &&
         entry.root.requires_root && !entry.root.unresolved && effect_outcomes_empty(&effects->outcomes_work));
 }
@@ -83,10 +82,14 @@ static XrXirStatus ee_whole(const XrXirCompileContext *c, EdgeCase mode, bool sn
             (unsigned)mode,(unsigned)snapshot,status,d.function,d.block,d.instruction);
     if (status==XR_XIR_OK) {
         CHECK(checked && xr_xir_compile_artifact_module(checked)->stage==XR_XIR_CHECKED);
+        const XrXirFunction *functions = xr_xir_compile_artifact_module(checked)->functions;
+        CHECK(functions[0].error_type == XR_XIR_NEVER && functions[1].error_type != XR_XIR_NEVER);
+        CHECK(functions[1].error_type == f.functions[1].error_type);
+        CHECK(functions[2].error_type == (mode == EE_TEMPORARY ? XR_XIR_NEVER : (XrXirType)EE_ENUM));
         status=xr_xir_compile_effects_analyze(checked,&e);
     } else CHECK(!checked);
     xr_xir_compile_artifact_free(checked);checked=NULL;memset(&f,0xCE,sizeof(f));
-    if (status==XR_XIR_OK) ee_golden(e,mode);else CHECK(!e);
+    if (status==XR_XIR_OK) ee_golden(e);else CHECK(!e);
     xr_xir_compile_effects_free(e);return status;
 }
 static void ee_cases(void) {

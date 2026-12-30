@@ -316,11 +316,19 @@ static inline bool xr_xir_direct_argument_range(const XrXirInstruction *op,uint3
 }
 /* The declaration role is retained even when specialization removes every yield. */
 static inline bool xr_xir_function_is_generator(const XrXirModule *module,uint32_t function) {
-    return module && module->declarations && function<module->function_count &&
+    return module && module->declarations && module->declarations->functions && function<module->function_count &&
         (module->declarations->functions[function].promises & XR_XIR_FUNCTION_GENERATOR)!=0;
 }
 static inline XrXirType xr_xir_function_completion(const XrXirModule *module,uint32_t function) {
     return xr_xir_function_is_generator(module,function) ? XR_XIR_UNIT : module->functions[function].result;
+}
+/* Calling a generator constructs an Iterator. Its body can report errors
+ * only when the iterator advances. Unit is never a valid error bound. */
+static inline XrXirType xr_xir_function_body_error(const XrXirModule *module, uint32_t function) {
+    const XrXirFunction *body = &module->functions[function];
+    if (!xr_xir_function_is_generator(module, function)) return body->error_type;
+    const XrXirTypeNode *iterator = xr_xir_type_node(module->types, body->result);
+    return iterator && iterator->kind == XR_XIR_TYPE_ITERATOR ? iterator->result : XR_XIR_UNIT;
 }
 /* A return and a yield read as many values as the signature of the function
  * says: none for Unit. The end of a generator reads none, whatever its
