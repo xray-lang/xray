@@ -269,9 +269,6 @@ XR_FUNC XrXirStatus xir_effects_defer_lifetime(const XrXirCompileContext *, XrXi
     const XrXirDiagnostic *);
 XR_FUNC bool xir_effects_declaration_open_dispatch(const XrXirEffects *effects, uint32_t function,
     uint32_t *origin, uint32_t *instruction);
-/* Both outputs may be omitted when validating a row for a separate query. */
-XR_FUNC XrXirStatus xir_checked_effect_row(const XrXirArtifact *, uint32_t,
-    XrXirFunctionEffects *, XrXirRootEffects *);
 /* Read suspension and its optional witness before or after publication.
  * A failed query leaves both destinations intact. */
 XR_FUNC XrXirStatus xir_effects_declaration_read(const XrXirCompileContext *,

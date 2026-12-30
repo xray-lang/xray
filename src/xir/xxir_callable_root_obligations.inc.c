@@ -58,8 +58,7 @@ XR_FUNC XrXirStatus xir_effects_verify_callable_roots_input(XirEffectInput input
             status=effect_checked_reference_current(remaining,effects,module,f,i,&mask);
             if (status==XR_XIR_OK) status=xir_receive_poll(input.control);
             if (status!=XR_XIR_OK) return status;
-            if (!xr_xir_callable_root_accepts(!!(mask&XR_XIR_CALLABLE_ROOT_REQUIRED),
-                !!(mask&XR_XIR_CALLABLE_ROOT_UNRESOLVED),!!(mask&XR_XIR_CALLABLE_ROOT_PINNED),signature->flags)) {
+            if (!xr_xir_callable_thread_accepts(mask, signature->flags)) {
                 *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, i, XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND, 0};
                 return XR_XIR_BAD_TYPE;
             }
@@ -82,8 +81,7 @@ XR_FUNC XrXirStatus xir_effects_verify_callable_roots_input(XirEffectInput input
             if (status!=XR_XIR_OK) return status;
             const EffectCheckNode *body = effect_declaration_body(remaining, effects, binding->function, NULL);
             if (!signature || !body) return XR_XIR_BAD_STRUCTURE;
-            if (!xr_xir_callable_root_accepts(body->closed & EFFECT_ROOT_REQUIRED,
-                    body->closed & EFFECT_ROOT_UNRESOLVED, body->closed & EFFECT_ROOT_PINNED, signature->flags)) {
+            if (!xr_xir_callable_thread_accepts(effect_root_callable_bits(body->closed), signature->flags)) {
                 *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, binding->function, UINT32_MAX, UINT32_MAX,
                     XR_XIR_DIAGNOSTIC_NONE,0};
                 return XR_XIR_BAD_TYPE;

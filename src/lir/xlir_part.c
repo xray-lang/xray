@@ -123,11 +123,6 @@ static XrLirStatus part_verify_block(const XrLirModule *m, const XrLirFunctionDa
 }
 XR_FUNC XrLirStatus xr_lir_internal_parts_verify(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
     XrLirDiagnostic *d) {
-    bool any = false;
-    for (uint32_t b = 0; b < f->block_count && !any; ++b)
-        for (uint32_t i = 0; i < f->blocks[b].instruction_count && !any; ++i)
-            any = f->blocks[b].instructions[i].view.op == XR_LIR_PART;
-    if (!any) return XR_LIR_OK;
     uint32_t *lent = xr_calloc(f->value_count, sizeof(*lent)), stretch = 0;
     if (!lent) return XR_LIR_OUT_OF_MEMORY;
     XrLirStatus status = XR_LIR_OK;

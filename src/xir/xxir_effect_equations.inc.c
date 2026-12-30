@@ -107,12 +107,9 @@ static bool effect_check_apply(EffectCheckedRoots *roots, uint32_t output, const
     to[0] |= constant;
     effect_check_inherit(roots, output, call->target, (uint32_t)constant, call->instruction);
     for (uint32_t w = 0; w < effect_root_words(callee->parameters); ++w) {
-        uint64_t terms = from[w];
-        if (!w) terms &= ~(uint64_t)EFFECT_ROOT_MASK;
+        uint64_t terms = effect_root_term_word(from, w);
         while (terms) {
-            uint32_t low = (uint32_t)__builtin_ctzll(terms);
-            terms &= terms - 1;
-            uint64_t bit = (uint64_t)w * 64 + low - EFFECT_ROOT_FACTS;
+            uint64_t bit = effect_root_take(w, &terms);
             if (bit >= (uint64_t)callee->parameters * 3) continue;
             uint32_t parameter = (uint32_t)(bit % callee->parameters);
             if (parameter >= call->count) {

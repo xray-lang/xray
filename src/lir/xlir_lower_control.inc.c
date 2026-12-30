@@ -33,7 +33,7 @@ static uint8_t lower_control(const Lower *c, uint32_t function) {
     uint8_t *flags = &c->function_flags[function];
     if (!(*flags & (LOWER_HAS_CONTROL | LOWER_MAY_SUSPEND))) {
         XrXirFunctionEffects effects;
-        if (xr_xir_compile_specialization_control(c->request->closed, function, &effects, NULL) == XR_XIR_OK) {
+        if (xr_xir_compile_specialization_control(c->request->closed, function, &effects) == XR_XIR_OK) {
             *flags |= LOWER_HAS_CONTROL;
             if (effects.suspend != XR_XIR_EFFECT_NONE) *flags |= LOWER_MAY_SUSPEND;
             if (effects.suspend_conditional) *flags |= LOWER_CONDITIONAL;

@@ -110,8 +110,10 @@ static void bound_interfaces(void) {
             if(status!=XR_XIR_OK)fprintf(stderr,"abstract flags%u invoke%u status%u f%u i%u\n",flags[n],invoke,status,diagnostic.function,diagnostic.instruction);
             CHECK(status==XR_XIR_OK && checked && xr_xir_compile_effects_analyze(checked,&effects)==XR_XIR_OK && effects);
             XrXirEffectFacts root_read=xr_xir_effects_read(effects,2);
-            const XrXirRootEffects *root=(root_read.status==XR_XIR_OK?&root_read.root:NULL);CHECK(root);
-            CHECK(root->requires_root==known[n] && root->unresolved==unknown[n]);
+            const EffectCheckNode *body = effect_declaration_body(&context, effects, 2, NULL);
+            CHECK(root_read.status == XR_XIR_OK && body);
+            CHECK(!!(body->closed & EFFECT_ROOT_REQUIRED) == known[n] &&
+                !!(body->closed & EFFECT_ROOT_UNRESOLVED) == unknown[n]);
             const XrXirFunctionEffectContract *contract=xir_effects_contract(effects,2);
             CHECK(contract && contract->formula.constant_mask==((known[n]?4u:0u)|(invoke && unknown[n]?8u:0u)));
             CHECK(contract->formula.term_count==(!invoke && unknown[n]?1u:0u));

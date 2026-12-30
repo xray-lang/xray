@@ -985,7 +985,7 @@ XR_FUNC XrXirStatus xr_xir_compile_specialization_origin(const XrXirArtifact *ar
     return XR_XIR_OK;
 }
 XR_FUNC XrXirStatus xr_xir_compile_specialization_control(const XrXirArtifact *artifact,
-    uint32_t function, XrXirFunctionEffects *output, XrXirRootEffects *root) {
+    uint32_t function, XrXirFunctionEffects *output) {
     if (!output) return XR_XIR_BAD_STRUCTURE;
     uint32_t origin;
     XrXirStatus status = xr_xir_compile_specialization_origin(artifact, function, &origin);
@@ -993,9 +993,9 @@ XR_FUNC XrXirStatus xr_xir_compile_specialization_control(const XrXirArtifact *a
     const XrXirProvenance *provenance = artifact->module.provenance;
     /* An instance with a bound witness has its own control. Otherwise
      * validate the retained declaration in its original coordinates. */
-    if (artifact->checked_effects) return xir_checked_effect_row(artifact, function, output, root);
+    if (artifact->checked_effects) return xr_xir_checked_control(artifact, function, output);
     if (!provenance || provenance->kind != XR_XIR_EVIDENCE_INSTANCE || !provenance->source->checked_effects)
         return XR_XIR_BAD_STAGE;
-    return xir_checked_effect_row(provenance->source, origin, output, root);
+    return xr_xir_checked_control(provenance->source, origin, output);
 }
 #include "xxir_comptime_pending.inc.c"

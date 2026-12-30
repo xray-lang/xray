@@ -127,8 +127,16 @@ static void rps_instance(XrXirArtifact *artifact, const RootParameterSourceOracl
     XrXirEffects *effects=NULL;
     CHECK(xr_xir_compile_effects_analyze(artifact,&effects)==XR_XIR_OK && effects);
     XrXirEffectFacts root_read=xr_xir_effects_read(effects,destination);
-    const XrXirRootEffects *root=(root_read.status==XR_XIR_OK?&root_read.root:NULL);
-    CHECK(root && root->requires_root==oracle->root && root->unresolved==oracle->unresolved);
+    CHECK(root_read.status == XR_XIR_OK);
+    XrXirRootCauseTrace *trace = NULL;
+    CHECK(xr_xir_compile_root_cause_trace_copy(xr_xir_compile_artifact_context(artifact), effects,
+        destination, &trace) == XR_XIR_OK && trace);
+    uint32_t count = UINT32_MAX;
+    CHECK(!!xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_ROOT, &count) == oracle->root);
+    CHECK(!!count == oracle->root);
+    CHECK(!!xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_UNRESOLVED, &count) == oracle->unresolved);
+    CHECK(!!count == oracle->unresolved);
+    xr_xir_compile_root_cause_trace_free(trace);
     uint32_t instances=0;
     uint32_t apply=rps_named(source,"apply");CHECK(apply!=UINT32_MAX);
     for (uint32_t f=0;f<m->function_count;++f) {

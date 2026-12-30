@@ -18,52 +18,45 @@
 #include "xty_nominal.h"
 #include "xty_description.h"
 #include "../shared/xr_param_mode.h"
-/* Closed bounds and control promises are independent; omitted root bits never
- * become a no-effect proof, even for otherwise well-shaped old descriptors. */
+/* Thread requirements accumulate at joins. Main includes a pinned thread,
+ * and neither requirement supplies a missing proof. Only a signature carries
+ * the explicit NONE marker. */
+static inline uint32_t xr_xir_callable_thread_bound(uint32_t flags) {
+    uint32_t facts = flags & XR_XIR_CALLABLE_ROOT_FACTS;
+    if (facts & XR_XIR_CALLABLE_ROOT_REQUIRED) facts &= ~XR_XIR_CALLABLE_ROOT_PINNED;
+    return facts ? facts : XR_XIR_CALLABLE_ROOT_NONE;
+}
 static inline bool xr_xir_callable_flags_valid(uint32_t flags) {
     uint32_t root = flags & XR_XIR_CALLABLE_ROOT_MASK;
-    uint32_t level = root & ~XR_XIR_CALLABLE_ROOT_UNRESOLVED;
     return !(flags & ~(XR_XIR_CALLABLE_ROOT_MASK | XR_XIR_CALLABLE_NO_SUSPEND |
                       XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_SENDABLE)) &&
         (!(flags & XR_XIR_CALLABLE_SENDABLE) || root == XR_XIR_CALLABLE_ROOT_NONE) &&
         (!(flags & XR_XIR_CALLABLE_C_ABI) ||
             ((flags & XR_XIR_CALLABLE_NO_SUSPEND) && !(flags & XR_XIR_CALLABLE_REST))) &&
-        (root == XR_XIR_CALLABLE_ROOT_NONE || root == XR_XIR_CALLABLE_ROOT_UNRESOLVED ||
-         level == XR_XIR_CALLABLE_ROOT_REQUIRED || level == XR_XIR_CALLABLE_ROOT_PINNED);
+        root == xr_xir_callable_thread_bound(root);
 }
-/* Thread requirement levels: none, a pinned thread, the root execution. */
+/* Thread requirement levels: any worker, a pinned thread, the main thread. */
 static inline uint32_t xr_xir_callable_root_level(uint32_t flags) {
     return (flags & XR_XIR_CALLABLE_ROOT_REQUIRED) ? 2u : (flags & XR_XIR_CALLABLE_ROOT_PINNED) ? 1u : 0u;
 }
-/* The canonical root bits for published facts; NONE when there are none. */
-static inline uint32_t xr_xir_callable_root_flags(bool requires_root, bool unresolved, bool pinned) {
-    uint32_t root = (requires_root ? XR_XIR_CALLABLE_ROOT_REQUIRED : pinned ? XR_XIR_CALLABLE_ROOT_PINNED : 0u) |
-        (unresolved ? XR_XIR_CALLABLE_ROOT_UNRESOLVED : 0u);
-    return root ? root : XR_XIR_CALLABLE_ROOT_NONE;
-}
-/* UNKNOWN accepts lost precision, but neither a pure nor known-only receiver
- * can acquire the missing proof through a conversion. Nested types stay exact.
- * A receiver with a higher thread requirement accepts a lower one. */
-static inline bool xr_xir_callable_flags_compatible(uint32_t source, uint32_t target) {
-    if (!xr_xir_callable_flags_valid(source) || !xr_xir_callable_flags_valid(target) ||
-        ((source ^ target) & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)) ||
-        (target & ~source & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_SENDABLE))) return false;
+/* Compare body facts against a complete target signature. An open target
+ * accepts lost precision. A fixed target needs a proof at its own level. */
+static inline bool xr_xir_callable_thread_accepts(uint32_t facts, uint32_t target) {
+    if ((facts & ~XR_XIR_CALLABLE_ROOT_FACTS) || !xr_xir_callable_flags_valid(target)) return false;
     return (target & XR_XIR_CALLABLE_ROOT_UNRESOLVED) ||
-        (!(source & XR_XIR_CALLABLE_ROOT_UNRESOLVED) &&
-         xr_xir_callable_root_level(source) <= xr_xir_callable_root_level(target));
+        (!(facts & XR_XIR_CALLABLE_ROOT_UNRESOLVED) &&
+         xr_xir_callable_root_level(facts) <= xr_xir_callable_root_level(target));
 }
-static inline bool xr_xir_callable_root_accepts(bool requires_root, bool unresolved, bool pinned, uint32_t flags) {
-    return xr_xir_callable_flags_valid(flags) &&
-        xr_xir_callable_flags_compatible(xr_xir_callable_root_flags(requires_root, unresolved, pinned),
-            flags & XR_XIR_CALLABLE_ROOT_MASK);
+static inline bool xr_xir_callable_flags_compatible(uint32_t source, uint32_t target) {
+    return xr_xir_callable_flags_valid(source) &&
+        !((source ^ target) & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)) &&
+        !(target & ~source & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_SENDABLE)) &&
+        xr_xir_callable_thread_accepts(source & XR_XIR_CALLABLE_ROOT_FACTS, target);
 }
-/* NONE is neutral, rather than an extra fact to bitwise-OR into a join. */
 static inline bool xr_xir_callable_flags_join(uint32_t left, uint32_t right, uint32_t *output) {
     if (!output || !xr_xir_callable_flags_valid(left) || !xr_xir_callable_flags_valid(right) ||
         ((left ^ right) & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI))) return false;
-    uint32_t root = (left | right) & XR_XIR_CALLABLE_ROOT_FACTS;
-    *output = xr_xir_callable_root_flags((root & XR_XIR_CALLABLE_ROOT_REQUIRED) != 0,
-            (root & XR_XIR_CALLABLE_ROOT_UNRESOLVED) != 0, (root & XR_XIR_CALLABLE_ROOT_PINNED) != 0) |
+    *output = xr_xir_callable_thread_bound(left | right) |
         (left & right & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_SENDABLE));
     return true;
 }

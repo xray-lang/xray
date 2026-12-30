@@ -239,9 +239,73 @@ static void borrow_paths(void) {
     xr_lir_module_destroy(m);
     REQUIRE(!fact_live && !fact_bytes);
 }
+/* A wait and its failure status both contradict a synchronous declaration.
+ * The first site wins only if the entire landing is well formed. */
+static void wait_and_landing(void) {
+    XrLirModule *m = NULL;
+    XrLirFunction f;
+    XrLirBlock entry, normal, landing;
+    XrLirType type = XR_LIR_U8;
+    XrLirValue status;
+    REQUIRE(xr_lir_module_create(NULL, &m) == XR_LIR_OK);
+    REQUIRE(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="wait", .name_length=4,
+        .result=XR_LIR_UNIT, .may_suspend=true}, &f) == XR_LIR_OK);
+    REQUIRE(xr_lir_define_function(m, f) == XR_LIR_OK);
+    REQUIRE(xr_lir_add_block(m, f, NULL, 0, &entry) == XR_LIR_OK);
+    REQUIRE(xr_lir_add_block(m, f, NULL, 0, &normal) == XR_LIR_OK);
+    REQUIRE(xr_lir_add_block(m, f, &type, 1, &landing) == XR_LIR_OK);
+    REQUIRE(xr_lir_set_entry(m, f, entry) == XR_LIR_OK);
+    REQUIRE(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_SLEEP, .type=XR_LIR_UNIT,
+        .bits=1, .source={"wait.xr", 7, 17, 4, 17, 9}}) == XR_LIR_OK);
+    REQUIRE(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_FAIL_STATUS,
+        .type=type}, &status) == XR_LIR_OK);
+    REQUIRE(xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_FAIL_BR, .type=XR_LIR_UNIT,
+        .operands=&status, .operand_count=1, .edges={{.target=normal}, {.target=landing}}, .edge_count=2}) == XR_LIR_OK);
+    REQUIRE(xr_lir_set_terminator(m, normal, &(XrLirInstruction){.op=XR_LIR_RET, .type=XR_LIR_UNIT}) == XR_LIR_OK);
+    REQUIRE(xr_lir_block_parameter(m, landing, 0, &status) == XR_LIR_OK);
+    REQUIRE(xr_lir_emit_effect(m, landing, &(XrLirInstruction){.op=XR_LIR_UNWIND_BEGIN, .type=XR_LIR_UNIT}) == XR_LIR_OK);
+    REQUIRE(xr_lir_emit_effect(m, landing, &(XrLirInstruction){.op=XR_LIR_UNWIND_END, .type=XR_LIR_UNIT}) == XR_LIR_OK);
+    REQUIRE(xr_lir_set_terminator(m, landing, &(XrLirInstruction){.op=XR_LIR_FAIL_RETURN, .type=XR_LIR_UNIT,
+        .operands=&status, .operand_count=1}) == XR_LIR_OK);
+
+    XrLirDiagnostic d;
+    size_t live = fact_live, bytes = fact_bytes;
+    fact_attempts = 0;
+    REQUIRE(xr_lir_verify(m, &d) == XR_LIR_OK);
+    size_t sites = fact_attempts;
+    REQUIRE(sites > 0 && fact_live == live && fact_bytes == bytes);
+    XrLirFunctionData *body = &m->functions[f.id - 1];
+    XrLirInstructionView *begin = &body->blocks[landing.id - 1].instructions[0].view;
+    body->may_suspend = false;
+    REQUIRE(xr_lir_verify(m, &d) == XR_LIR_VERIFY_ERROR && d.function == f.id && d.block == entry.id &&
+        d.instruction == 1 && d.source.line == 17 && d.source.column == 4 &&
+        !strcmp(d.message, "synchronous function contains a suspending task instruction"));
+    begin->op = XR_LIR_UNWIND_END;
+    REQUIRE(xr_lir_verify(m, &d) == XR_LIR_VERIFY_ERROR && d.block == landing.id && d.instruction == 1 &&
+        !strcmp(d.message, "unwinding has no cancellation set aside"));
+    begin->callee = m->function_count + 1;
+    REQUIRE(xr_lir_verify(m, &d) == XR_LIR_VERIFY_ERROR && d.block == landing.id && d.instruction == 1 &&
+        !strcmp(d.message, "callee is outside its module"));
+    begin->callee = 0;
+    begin->op = XR_LIR_UNWIND_BEGIN;
+    for (size_t point = 0; point < sites; ++point) {
+        fact_attempts = 0;
+        fact_fail_at = point;
+        REQUIRE(xr_lir_verify(m, &d) == XR_LIR_OUT_OF_MEMORY);
+        REQUIRE(fact_live == live && fact_bytes == bytes);
+    }
+    fact_fail_at = SIZE_MAX;
+    body->may_suspend = true;
+    REQUIRE(xr_lir_module_finish(m, &d) == XR_LIR_OK);
+    xr_lir_module_destroy(m);
+    REQUIRE(!fact_live && !fact_bytes);
+    printf("Wait and landing: %zu allocation failures with exact refunds\n", sites);
+}
+
 int main(void) {
     slice_publication();
     borrow_paths();
+    wait_and_landing();
     size_t sites=0;
     for (size_t point=0;!point || point<=sites;++point) {
         fact_fail_at=SIZE_MAX;XrLirBlock late[2];XrLirModule *module=fact_module(late);

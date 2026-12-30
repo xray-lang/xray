@@ -25,10 +25,6 @@ typedef struct XrXirEffectWitness {
     uint32_t instruction, callee, distance;
 } XrXirEffectWitness;
 
-/* requires_pinned: the body reaches code that runs only on a thread of its
- * own. The root and main tasks have one, so with requires_root it adds no
- * requirement; a pinned task has one without the root execution. */
-typedef struct XrXirRootEffects { bool requires_root, unresolved, requires_pinned; } XrXirRootEffects;
 typedef enum XrXirRootEffectCause {
     XR_XIR_ROOT_CAUSE_NONE, XR_XIR_ROOT_CAUSE_MUTABLE_SLOT,
     XR_XIR_ROOT_CAUSE_NON_SENDABLE_CONST, XR_XIR_ROOT_CAUSE_INITIALIZER,
@@ -52,7 +48,6 @@ XR_FUNC XrXirStatus xr_xir_compile_effects_analyze(const XrXirArtifact *artifact
 typedef struct XrXirEffectFacts {
     XrXirStatus status;
     XrXirFunctionEffects control;
-    XrXirRootEffects root;
     XrXirEffectWitness suspend_witness;
 } XrXirEffectFacts;
 XR_FUNC XrXirEffectFacts xr_xir_effects_read(const XrXirEffects *effects,uint32_t function);

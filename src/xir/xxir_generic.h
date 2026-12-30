@@ -22,10 +22,9 @@ XR_FUNC XrXirStatus xr_xir_compile_specialization_origin(const XrXirArtifact *ar
     uint32_t function, uint32_t *output);
 /* Read the control facts for a Closed function. Binding interface witnesses
  * refines the template facts. UNKNOWN stays distinct from NONE.
- * The optional execution requirements come from the same row. A failed
- * query preserves both outputs. No witness ordinals cross artifacts. */
+ * Failure preserves output. No witness ordinals cross artifacts. */
 XR_FUNC XrXirStatus xr_xir_compile_specialization_control(const XrXirArtifact *artifact,
-    uint32_t function, XrXirFunctionEffects *output, XrXirRootEffects *root);
+    uint32_t function, XrXirFunctionEffects *output);
 XR_FUNC XrXirStatus xr_xir_compile_generics_structure_verify(const XrXirCompileContext *compile_context, const XrXirModule *module);
 XR_FUNC XrXirStatus xr_xir_compile_result_binders_verify(const XrXirCompileContext *compile_context, const XrXirModule *module);
 XR_FUNC XrXirStatus xr_xir_compile_result_argument(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t caller, XrXirType type);

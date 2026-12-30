@@ -357,7 +357,6 @@ typedef struct SourceFunction {
     const char **root_capture_names;
     SourceLent *root_capture_lent; /* what a caller of the function around it lends */
     XrXirEffectParameter *effect_parameters;
-    XrXirRootTerm *effect_terms;
     XrXirRootValueIdentity *effect_values;
     XrXirEffectCallBinding *effect_bindings;
     uint32_t effect_value_capacity, effect_binding_capacity;

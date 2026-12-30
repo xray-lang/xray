@@ -107,10 +107,8 @@ static XrXirStatus conversion_refine(void *context,const XrXirEffects *effects,b
     if (!*changed) return XR_XIR_OK;
     conversion_reference_read(effects);
     const EffectCheckedRoots *roots = effects->checked_roots;
-    XrXirRootEffects before = {0};
-    XrXirStatus status = effect_checked_function_root(roots, 1, &before);
-    if (status != XR_XIR_OK) return status;
-    CHECK(!before.requires_root && !before.unresolved);
+    XrXirStatus status = XR_XIR_OK;
+    CHECK(!(root_closed(roots, 1) & (EFFECT_ROOT_REQUIRED | EFFECT_ROOT_UNRESOLVED)));
     conversion_access(preparation, effects, XR_XIR_OK);
     CHECK(!conversion_call_waits(preparation, effects));
     uint32_t caller = roots->function[1].root;
@@ -126,10 +124,8 @@ static XrXirStatus conversion_refine(void *context,const XrXirEffects *effects,b
     XirEffectConversion conversion = {XR_XIR_FUNCTION_WEAKEN,XR_XIR_CALLABLE_ROOT_UNRESOLVED,true};
     status = xir_effects_construction_conversion(&effect_context,effects,1,1,&conversion);
     if (status == XR_XIR_OK) status = xir_effects_construction_close(&effect_context,effects,NULL);
-    XrXirRootEffects after = {0};
-    if (status == XR_XIR_OK) status = effect_checked_function_root(roots, 1, &after);
     if (status == XR_XIR_OK) {
-        CHECK(!after.requires_root && after.unresolved);
+        CHECK((root_closed(roots, 1) & (EFFECT_ROOT_REQUIRED | EFFECT_ROOT_UNRESOLVED)) == EFFECT_ROOT_UNRESOLVED);
         conversion_access(preparation, effects, XR_XIR_UNRESOLVED);
         CHECK(conversion_call_waits(preparation, effects));
         CHECK(roots->dependencies == dependencies && roots->pending[0].receiver_alias == receiver);
@@ -148,10 +144,8 @@ static XrXirStatus conversion_refine(void *context,const XrXirEffects *effects,b
         conversion = (XirEffectConversion){.operation=XR_XIR_COPY};
         status = xir_effects_construction_conversion(&effect_context,effects,1,1,&conversion);
         if (status == XR_XIR_OK) status = xir_effects_construction_close(&effect_context,effects,NULL);
-        XrXirRootEffects restored = {0};
-        if (status == XR_XIR_OK) status = effect_checked_function_root(roots, 1, &restored);
         if (status == XR_XIR_OK) {
-            CHECK(!restored.requires_root && !restored.unresolved);
+            CHECK(!(root_closed(roots, 1) & (EFFECT_ROOT_REQUIRED | EFFECT_ROOT_UNRESOLVED)));
             conversion_access(preparation, effects, XR_XIR_OK);
             CHECK(!roots->root_witnesses[caller][XR_XIR_ROOT_CHAIN_UNRESOLVED].cause);
             CHECK(!conversion_call_waits(preparation, effects));
@@ -206,7 +200,7 @@ static XrXirStatus conversion_owner_case(bool nested) {
     CHECK(!pending);
     if (status == XR_XIR_OK) {
         XrXirEffectFacts final = xr_xir_effects_read(effects, 1);
-        CHECK(final.status == XR_XIR_OK && !final.root.unresolved);
+        CHECK(final.status == XR_XIR_OK && !(root_closed(effects->checked_roots, 1) & EFFECT_ROOT_UNRESOLVED));
         const EffectCheckedRoots *roots = effects->checked_roots;
         CHECK(!roots->root_witnesses[roots->function[1].root][XR_XIR_ROOT_CHAIN_UNRESOLVED].cause);
     }

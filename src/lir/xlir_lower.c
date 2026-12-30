@@ -1055,9 +1055,12 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                 c->views = c->arrays = true;
     if (op->op == XR_XIR_SLOT_PLACE) {
         const XrXirDeclarations *d = c->source->declarations;
-        if (op->immediate < 0 || (uint64_t)op->immediate >= d->slot_count ||
-            !c->state_slots || c->state_slots[op->immediate] == UINT32_MAX)
-            return lower_unsupported(c, "module slot ordinal");
+        bool declared = op->immediate >= 0 && (uint64_t)op->immediate < d->slot_count;
+        if (!declared || !c->state_slots || c->state_slots[op->immediate] == UINT32_MAX) {
+            bool missing = declared && !c->state_slots;
+            if (c->failure) c->failure->missing_module_state = missing;
+            return lower_unsupported(c, missing ? "access without a module instance" : "module slot ordinal");
+        }
         const XrXirSlot *slot = &d->slots[op->immediate];
         uint32_t reader = d->functions[c->function].module;
         return (op->type == slot->type && xr_xir_module_imports(d, reader, slot->module)) ||
@@ -1639,7 +1642,7 @@ static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, boo
         XrXirFunctionEffects control;
         if (!session || role != XR_XIR_TEST_ROLE_TEST ||
             !d->functions[function].test_timeout_milliseconds ||
-            xr_xir_compile_specialization_control(c->request->closed, function, &control, NULL) != XR_XIR_OK ||
+            xr_xir_compile_specialization_control(c->request->closed, function, &control) != XR_XIR_OK ||
             (control.suspend != XR_XIR_EFFECT_NONE &&
                 (control.suspend != XR_XIR_EFFECT_MAY || !lower_test_timer(c, test))) ||
             !xir_test_failure_type(c->source->types, test->error_type))

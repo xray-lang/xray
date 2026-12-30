@@ -488,7 +488,8 @@ static XrXirStatus interface_declared_function(ModuleInterface *context, const X
     const XrHirDefinition *function = &tree->definitions[node->data - 1];
     const XrHirSignature *signature = &tree->signatures[function->signature - 1];
     if (function->flags & (XR_HIR_DEF_EXTERN | XR_HIR_DEF_GENERATOR) || signature->attribute_count ||
-        signature->type_parameter_count || signature->origin_count) return XR_XIR_UNSUPPORTED;
+        signature->origin_count || (signature->type_parameter_count && function->kind != XR_HIR_DEF_FUNCTION))
+        return XR_XIR_UNSUPPORTED;
     for (uint32_t i = 2; i < node->count; ++i) {
         XrXirStatus status = interface_step(context);
         if (status != XR_XIR_OK) return status;
@@ -497,7 +498,7 @@ static XrXirStatus interface_declared_function(ModuleInterface *context, const X
         /* Checked resolves a constructor's unannotated parameter from
          * the corresponding field in the declaring type. */
         if (!parameter->name || (!parameter->type && function->kind != XR_HIR_DEF_CONSTRUCTOR) ||
-            interface_child(tree, row, 1) ||
+            interface_child(tree, row, 1) || (signature->type_parameter_count && interface_child(tree, row, 0)) ||
             !xr_param_mode_is_valid((XrParamMode)parameter->mode))
             return XR_XIR_UNSUPPORTED;
     }
@@ -603,6 +604,46 @@ static XrXirStatus interface_argument_default(ModuleInterface *context, XrSHA256
     return interface_default_effects(context, hash, binding->function);
 }
 
+/* Only declaration binders are public. The argument vector also stored
+ * in XrXirGeneric belongs to calls inside the implementation. */
+static XrXirStatus interface_binders(ModuleInterface *context, XrSHA256Context *hash, uint32_t index,
+    uint32_t *binders) {
+    const XrXirFunctionIdentity *identity = &context->declarations->functions[index];
+    const XrXirGeneric *table = context->checked->module.generics;
+    const XrXirGeneric *generic = table ? &table[index] : NULL;
+    const uint32_t count = generic ? generic->parameter_count : 0;
+    if (identity->method_kind == XR_XIR_NON_MEMBER) {
+        if (!xir_source_interface_binders(context->source, index, count)) return XR_XIR_UNSUPPORTED;
+    } else if (count) return XR_XIR_UNSUPPORTED;
+    if (count && (identity->promises & XR_XIR_FUNCTION_REST)) return XR_XIR_UNSUPPORTED;
+    interface_integer(hash, count);
+    for (uint32_t p = 0; p < count; ++p) {
+        XrXirStatus status = interface_step(context);
+        if (status != XR_XIR_OK) return status;
+        const XrXirConstraint *constraint = &generic->constraints[p];
+        if (xr_xir_binder_kind(generic, p) != XR_XIR_BINDER_TYPE || constraint->interface_count)
+            return XR_XIR_UNSUPPORTED;
+        interface_integer(hash, constraint->markers);
+    }
+    *binders = count;
+    return XR_XIR_OK;
+}
+
+/* A whole, owned parameter carries no borrowed path into a substituted
+ * type. Keep open components out of the shared structural digest table. */
+static XrXirStatus interface_function_type(ModuleInterface *context, XrSHA256Context *hash, XrXirType type,
+    uint32_t binders, bool result) {
+    if (xr_xir_type_is_parameter(type)) {
+        uint32_t ordinal = (uint32_t)type - XR_XIR_TYPE_PARAMETER_BASE;
+        if (ordinal >= binders) return XR_XIR_BAD_STRUCTURE;
+        interface_integer(hash, 3); /* Distinct from builtins, structural types and named references. */
+        interface_integer(hash, ordinal);
+        return XR_XIR_OK;
+    }
+    if (binders && !interface_builtin(type) && type != XR_XIR_UNIT) return XR_XIR_UNSUPPORTED;
+    return interface_signature_type(context, hash, type, result);
+}
+
 static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index,
     XrFingerprint *output) {
     const XrXirFunctionIdentity *identity = &interface->declarations->functions[index];
@@ -632,13 +673,16 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
     xr_sha256_init(&hash);
     interface_text(&hash, function->name, function->name_length);
     interface_integer(&hash, identity->method_kind);
+    uint32_t binders;
+    XrXirStatus status = interface_binders(interface, &hash, index, &binders);
+    if (status != XR_XIR_OK) return status;
     /* Instance methods carry the owner and mode in the physical receiver.
      * Constructors return their owner. Static methods need it explicitly. */
     if (identity->method_kind == XR_XIR_STATIC_METHOD) {
         XrXirStatus step = interface_signature_type(interface, &hash, owner.type, false);
         if (step != XR_XIR_OK) return step;
     }
-    XrXirStatus status = interface_signature_type(interface, &hash, function->error_type, false);
+    status = interface_signature_type(interface, &hash, function->error_type, false);
     if (status != XR_XIR_OK) return status;
     /* A private CFn conversion requires a synchronous body without changing
      * the exported declaration. Only written promises belong to the signature. */
@@ -655,12 +699,14 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
         XrXirType type = function->parameters[p];
         uint32_t mode = xr_xir_declared_parameter_mode(types, type, function->consume_parameters,
             function->consume_parameter_count, p);
+        if (binders && (mode == XR_PARAM_REF || (xr_xir_type_is_parameter(type) && mode != XR_PARAM_MOVE)))
+            return XR_XIR_UNSUPPORTED;
         if (!interface_parameter_type(types, mode, &type)) return XR_XIR_UNSUPPORTED;
         if (p < offset && (type != owner.type || (mode != XR_PARAM_READ && mode != XR_PARAM_REF)))
             return XR_XIR_BAD_STRUCTURE;
         if ((mode != XR_PARAM_READ || returns_slice) && interface_input_only(types, type)) return XR_XIR_UNSUPPORTED;
         interface_integer(&hash, mode);
-        step = interface_signature_type(interface, &hash, type, false);
+        step = interface_function_type(interface, &hash, type, binders, false);
         if (step != XR_XIR_OK) return step;
         /* Only a direct read-only Slice can lend the result here. Choose
          * it from the checked signature before consulting the effect row. */
@@ -685,7 +731,7 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
         }
     }
     if (returns_slice && lender == UINT32_MAX) return XR_XIR_UNSUPPORTED;
-    status = interface_signature_type(interface, &hash, function->result, true);
+    status = interface_function_type(interface, &hash, function->result, binders, true);
     if (status == XR_XIR_OK) status = interface_effects(interface, index, lender, &hash);
     if (status == XR_XIR_OK) xr_sha256_final(&hash, output->bytes);
     return status;
@@ -782,7 +828,12 @@ static XrXirStatus interface_nominals(ModuleInterface *context, InterfaceExports
 
 static XrXirStatus interface_inventory(ModuleInterface *context, const XrModuleSpec *spec,
     uint32_t ordinal, InterfaceRow *row, uint32_t *total) {
-    if (spec->kind != XR_MOD_FILE || spec->authority.kind != XR_MODULE_IDENTITY_SCRIPT ||
+    /* A standard library source file participates through its own
+     * declarations and typed identity, just like an importing script.
+     * A received artifact cannot supply those source declarations. */
+    const bool script = spec->kind == XR_MOD_FILE && spec->authority.kind == XR_MODULE_IDENTITY_SCRIPT;
+    const bool library = spec->kind == XR_MOD_STDLIB && spec->authority.kind == XR_MODULE_IDENTITY_STDLIB;
+    if ((!script && !library) || spec->representation != XR_MODULE_SOURCE ||
         !spec->source_text || !context->tree->modules[ordinal].root) return XR_XIR_UNSUPPORTED;
     if (row->selected || ordinal >= context->declarations->module_count) return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceModule *module = &context->declarations->modules[ordinal];
@@ -825,7 +876,7 @@ static XrXirStatus interface_surface(ModuleInterface *context, const InterfaceRo
     uint32_t ordinal, XrFingerprint *entries, XrFingerprint *output) {
     if (row->written != row->count) return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceModule *module = &context->declarations->modules[ordinal];
-    static const uint8_t domain[] = "xray-source-interface-v19";
+    static const uint8_t domain[] = "xray-source-interface-v20";
     XrSHA256Context hash;
     xr_sha256_init(&hash);
     xr_sha256_update(&hash, domain, sizeof(domain));

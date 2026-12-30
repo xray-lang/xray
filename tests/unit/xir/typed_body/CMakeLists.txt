@@ -5,6 +5,9 @@ target_compile_definitions(test_xir_typed_body PRIVATE XR_MAP_LIBRARY_ROOT="${CM
 
 add_executable(test_xir_typed_tuple_control test_tuple_source_control.c)
 add_executable(test_xir_typed_nominal_control test_nominal_source_control.c)
+add_executable(test_xir_source_formula test_source_formula.c)
+target_link_libraries(test_xir_source_formula PRIVATE xray_xir_source)
+target_include_directories(test_xir_source_formula PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(test_xir_typed_nominal_control PRIVATE xray_xir_source)
 target_include_directories(test_xir_typed_nominal_control PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(test_xir_typed_tuple_control PRIVATE xray_xir_source)
@@ -12,7 +15,7 @@ target_include_directories(test_xir_typed_tuple_control PRIVATE "${PROJECT_SOURC
 
 
 
-foreach(target test_xir_typed_body  test_xir_typed_tuple_control test_xir_typed_nominal_control)
+foreach(target test_xir_typed_body test_xir_typed_tuple_control test_xir_typed_nominal_control test_xir_source_formula)
     set_target_properties(${target} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /WX /utf-8)
@@ -22,6 +25,8 @@ foreach(target test_xir_typed_body  test_xir_typed_tuple_control test_xir_typed_
 endforeach()
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/empty-stdlib")
 add_test(NAME xir_typed_body COMMAND test_xir_typed_body)
+add_test(NAME xir_source_formula COMMAND test_xir_source_formula)
+set_tests_properties(xir_source_formula PROPERTIES TIMEOUT 30 LABELS "unit;xir;source;ownership;resources")
 set_tests_properties(xir_typed_body PROPERTIES TIMEOUT 120
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" LABELS "unit;xir;types;ownership;sdk")
 # Some thousand compilations that fail at an allocation or are cancelled.

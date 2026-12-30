@@ -1662,23 +1662,22 @@ int main(int argc,char **argv) {
     CHECK(xr_xir_checked_control(checked, 3, &control) == XR_XIR_OK);
     const XrXirEffectFacts original = xr_xir_effects_read(checked->checked_effects, 3);
     CHECK(original.status == XR_XIR_OK);
+    XrXirRootCauseTrace *trace = NULL;
+    CHECK(xr_xir_compile_root_cause_trace_copy(suite_context, checked->checked_effects, 3, &trace) == XR_XIR_OK);
     {
         XrXirArtifact unavailable = *checked;
         unavailable.checked_effects = NULL;
         CHECK(xr_xir_checked_control(&unavailable, last, &control) == XR_XIR_BAD_STRUCTURE);
         XrXirFunctionEffects sentinel = {XR_XIR_EFFECT_UNKNOWN, true};
         unavailable = *checked;
-        XrXirRootEffects root = {true, false, true};
         unavailable.context = consumer_context_default();
         CHECK(xr_xir_checked_control(&unavailable, last, &control) == XR_XIR_BAD_STRUCTURE);
-        CHECK(xr_xir_compile_specialization_control(&unavailable, last, &sentinel, &root) == XR_XIR_BAD_STRUCTURE);
-        CHECK(root.requires_root && !root.unresolved && root.requires_pinned);
+        CHECK(xr_xir_compile_specialization_control(&unavailable, last, &sentinel) == XR_XIR_BAD_STRUCTURE);
         CHECK(sentinel.suspend == XR_XIR_EFFECT_UNKNOWN && sentinel.suspend_conditional);
         unavailable = *checked;
         ++unavailable.module.function_count;
         CHECK(xr_xir_checked_control(&unavailable, last, &control) == XR_XIR_BAD_STRUCTURE);
-        CHECK(xr_xir_compile_specialization_control(&unavailable, last, &sentinel, &root) == XR_XIR_BAD_STRUCTURE);
-        CHECK(root.requires_root && !root.unresolved && root.requires_pinned);
+        CHECK(xr_xir_compile_specialization_control(&unavailable, last, &sentinel) == XR_XIR_BAD_STRUCTURE);
         CHECK(sentinel.suspend == XR_XIR_EFFECT_UNKNOWN && sentinel.suspend_conditional);
         unavailable = *checked;
         unavailable.evaluation_only = 1;
@@ -1708,8 +1707,12 @@ int main(int argc,char **argv) {
     xr_xir_compile_checked_packet_free(&second);
     CHECK(xr_xir_compile_artifact_verify(decoded, NULL) == XR_XIR_OK);
     /* main writes the root module's mutable string. The copied facts outlive its producer. */
-    CHECK(original.root.requires_root && !original.root.unresolved && !original.root.requires_pinned &&
-        original.control.suspend == XR_XIR_EFFECT_NONE);
+    uint32_t count = UINT32_MAX;
+    CHECK(xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_ROOT, &count) && count);
+    CHECK(!xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_UNRESOLVED, &count) && !count);
+    CHECK(!xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_PINNED, &count) && !count);
+    xr_xir_compile_root_cause_trace_free(trace);
+    CHECK(original.control.suspend == XR_XIR_EFFECT_NONE);
     CHECK(control.suspend == original.control.suspend &&
         control.suspend_conditional == original.control.suspend_conditional);
     CHECK(xr_xir_compile_artifact_module(decoded)->functions[3].error_type == XR_XIR_NEVER);

@@ -63,10 +63,30 @@ static void bound_matrix(void) {
         uint32_t joined=UINT32_MAX;
         CHECK(xr_xir_callable_flags_join(source,target,&joined));
         CHECK(joined==(joins[a][b]|(sn&tn)));
-        CHECK(xr_xir_callable_root_accepts(a==1 || a==3,a==2 || a==3 || a==5,a==4 || a==5,target)==
-            compatible[a][b]);
+        CHECK(xr_xir_callable_thread_accepts(source & XR_XIR_CALLABLE_ROOT_FACTS, target) == compatible[a][b]);
     }
     CHECK(accepted==72 && rejected==72);
+    /* A body can require both main and pinned, and still lack a proof.
+     * A signature stores the stronger level and the proof independently. */
+    static const uint32_t facts[] = {0, 4, 8, 12, 64, 72, 68, 76};
+    static const uint32_t row[] = {0, 1, 2, 3, 4, 5, 1, 3};
+    for (uint32_t flags = 0; flags < 256; ++flags) {
+        uint32_t target = 0;
+        while (target < 6 && (flags & XR_XIR_CALLABLE_ROOT_MASK) != root[target]) ++target;
+        bool valid = target < 6 && (!(flags & XR_XIR_CALLABLE_SENDABLE) || !target) &&
+            (!(flags & XR_XIR_CALLABLE_C_ABI) || ((flags & XR_XIR_CALLABLE_NO_SUSPEND) &&
+                !(flags & XR_XIR_CALLABLE_REST)));
+        CHECK(xr_xir_callable_flags_valid(flags) == valid);
+        for (size_t i = 0; i < sizeof(facts) / sizeof(*facts); ++i) {
+            CHECK(xr_xir_callable_thread_bound(facts[i]) == root[row[i]]);
+            CHECK(xr_xir_callable_thread_accepts(facts[i], flags) ==
+                (valid && compatible[row[i]][target]));
+        }
+        /* A descriptor marker or an unrelated bit is not a body proof. */
+        const uint32_t invalid[] = {XR_XIR_CALLABLE_ROOT_NONE, XR_XIR_CALLABLE_SENDABLE, UINT32_MAX};
+        for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i)
+            CHECK(!xr_xir_callable_thread_accepts(invalid[i], flags));
+    }
     uint32_t transferable = XR_XIR_CALLABLE_ROOT_NONE | XR_XIR_CALLABLE_SENDABLE;
     CHECK(xr_xir_callable_flags_valid(transferable));
     CHECK(!xr_xir_callable_flags_valid(XR_XIR_CALLABLE_ROOT_REQUIRED | XR_XIR_CALLABLE_SENDABLE));
@@ -121,9 +141,9 @@ static void bound_c_callable_types(void) {
     CHECK(!xr_xir_type_is_c_callable(&types, XR_XIR_I64));
     CHECK(!xr_xir_callable_flags_compatible(ordinary, callback));
     CHECK(!xr_xir_callable_flags_compatible(callback, ordinary));
-    CHECK(xr_xir_callable_root_accepts(false, false, false, callback));
-    CHECK(!xr_xir_callable_root_accepts(true, false, false, callback));
-    CHECK(!xr_xir_callable_root_accepts(false, false, true, callback));
+    CHECK(xr_xir_callable_thread_accepts(0, callback));
+    CHECK(!xr_xir_callable_thread_accepts(XR_XIR_CALLABLE_ROOT_REQUIRED, callback));
+    CHECK(!xr_xir_callable_thread_accepts(XR_XIR_CALLABLE_ROOT_PINNED, callback));
     uint32_t joined = 71;
     CHECK(!xr_xir_callable_flags_join(ordinary, callback, &joined) && joined == 71);
     CHECK(xr_xir_callable_flags_join(callback, callback, &joined) && joined == callback);
@@ -195,8 +215,10 @@ static void bound_facts(void) {
     XrXirEffects *effects=NULL;CHECK(xr_xir_compile_effects_analyze(checked,&effects)==XR_XIR_OK && effects);
     for(uint32_t f=0;f<13;++f) {
         XrXirEffectFacts actual_read=xr_xir_effects_read(effects,f);
-        const XrXirRootEffects *actual=(actual_read.status==XR_XIR_OK?&actual_read.root:NULL);CHECK(actual);
-        CHECK(actual->requires_root==expected[f][0] && actual->unresolved==expected[f][1]);
+        const EffectCheckNode *body = effect_declaration_body(&context, effects, f, NULL);
+        CHECK(actual_read.status == XR_XIR_OK && body);
+        CHECK(!!(body->closed & EFFECT_ROOT_REQUIRED) == expected[f][0] &&
+            !!(body->closed & EFFECT_ROOT_UNRESOLVED) == expected[f][1]);
         XrXirRootCauseTrace *origins = NULL;
         CHECK(xr_xir_compile_root_cause_trace_copy(&context, effects, f, &origins) == XR_XIR_OK && origins);
         for (unsigned c = 0; c < 2; ++c) {
@@ -278,7 +300,9 @@ static void bound_weak_execution(void) {
     CHECK(bound_fixture_build(&context,0,3,true,&checked,&diagnostic)==XR_XIR_OK && checked);
     XrXirEffects *effects=NULL;CHECK(xr_xir_compile_effects_analyze(checked,&effects)==XR_XIR_OK);
     XrXirEffectFacts facts=xr_xir_effects_read(effects,11);
-    CHECK(facts.status==XR_XIR_OK && !facts.root.requires_root && facts.root.unresolved);
+    const EffectCheckNode *body = effect_declaration_body(&context, effects, 11, NULL);
+    CHECK(facts.status == XR_XIR_OK && body && !(body->closed & EFFECT_ROOT_REQUIRED) &&
+        (body->closed & EFFECT_ROOT_UNRESOLVED));
     CHECK(facts.control.suspend==XR_XIR_EFFECT_UNKNOWN);
     uint32_t calls=0;
     CHECK(xir_execution_visit_calls(effects->checked_roots,bound_physical_call,&calls)==XR_XIR_OK && calls==1);

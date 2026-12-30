@@ -1519,8 +1519,13 @@ static bool lir_definition(const XrLirFunctionData *f, uint8_t *seen, uint32_t v
     return true;
 }
 
+/* These checks need workspace only in bodies that use their operations. */
+typedef struct LirBodyChecks {
+    bool parts, failure, unwind;
+} LirBodyChecks;
+
 static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t *seen,
-                                   XrLirDiagnostic *d) {
+                                   LirBodyChecks *checks, XrLirDiagnostic *d) {
     const XrLirFunctionData *f = &m->functions[index];
     for (uint32_t p = 0; p < f->parameter_count; ++p) {
         if (!lir_definition(f, seen, f->parameters[p], f->parameter_types[p], 0, p, true))
@@ -1569,6 +1574,11 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                 }
                 return status;
             }
+            checks->parts |= v->op == XR_LIR_PART;
+            checks->failure |= v->op == XR_LIR_HELD_DROP || v->op == XR_LIR_FAIL_STATUS ||
+                v->op == XR_LIR_FAIL_BR || v->op == XR_LIR_FAIL_RETURN;
+            checks->unwind |= v->op == XR_LIR_UNWIND_BEGIN || v->op == XR_LIR_UNWIND_CONTINUE ||
+                v->op == XR_LIR_UNWIND_END || (v->op == XR_LIR_SCOPE_JOIN && (v->bits & XR_LIR_AWAIT_CANCELLED));
             if (terminal || v->type == XR_LIR_UNIT) {
                 if (!v->result)
                     continue;
@@ -1894,11 +1904,17 @@ static XrLirStatus lir_task_groups(const XrLirFunctionData *f, uint32_t function
     return status;
 }
 
-static XrLirStatus lir_uses(const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
-                            XrLirDiagnostic *d) {
-    for (uint32_t b = 0; b < f->block_count; ++b)
-        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
-            const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
+#include "xlir_fail_facts.inc.c"
+
+/* Following a callable through aliases requires valid definitions in every
+ * block. Keep the first control error behind structural and loan errors. */
+static XrLirStatus lir_uses(const XrLirModule *m, uint32_t function, const LirGraph *g,
+                            XrLirDiagnostic *d, XrLirDiagnostic *pending) {
+    const XrLirFunctionData *f = &m->functions[function - 1];
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        const XrLirBlockData *block = &f->blocks[b];
+        for (uint32_t i = 0; i < block->instruction_count; ++i) {
+            const XrLirInstructionView *v = &block->instructions[i].view;
             for (uint32_t a = 0; a < v->operand_count; ++a)
                 if (!lir_dominates_use(f, g, v->operands[a], b, i))
                     return xr_lir_internal_error(d, "value definition does not dominate its use",
@@ -1913,7 +1929,13 @@ static XrLirStatus lir_uses(const XrLirFunctionData *f, uint32_t function, const
                             d->edge = e + 1;
                         return status;
                     }
+            if (pending->status == XR_LIR_OK) {
+                const XrLirInstructionView *previous = i ? &block->instructions[i - 1].view : NULL;
+                const char *message = lir_control_site(m, f, v, previous);
+                if (message) xr_lir_internal_error(pending, message, function, b + 1, i + 1, &v->source);
+            }
         }
+    }
     return XR_LIR_OK;
 }
 static bool lir_frame_construction_lingers(const XrLirFunctionData *f, uint32_t value);
@@ -2378,7 +2400,6 @@ static XrLirStatus lir_held_chains(const XrLirModule *m, const XrLirFunctionData
 #include "xlir_callable_bounds.inc.c"
 #include "xlir_slice_facts.inc.c"
 #include "xlir_slice_verify.inc.c"
-#include "xlir_fail_facts.inc.c"
 
 typedef struct LirStartupRole {
     uint32_t initializer, call_block, ready_block;
@@ -2585,7 +2606,8 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "LIR verifier allocation failed");
         if (seen)
             memset(seen, 0, f->value_count);
-        XrLirStatus status = lir_definitions(m, index, seen, d);
+        LirBodyChecks checks = {0};
+        XrLirStatus status = lir_definitions(m, index, seen, &checks, d);
         if (status != XR_LIR_OK) { xr_free(seen); return status; }
         LirGraph graph = {0};
         status = lir_graph_create(f, &graph);
@@ -2605,18 +2627,15 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
         if (status==XR_LIR_OK) status=lir_frame_cell_constructors(f,index+1,&graph,d);
         if (status == XR_LIR_OK)
             status = lir_managed_owners(m, f, index + 1, &graph, seen, d);
-        if (status == XR_LIR_OK) status = xr_lir_internal_parts_verify(m, f, index + 1, d);
-        if (status == XR_LIR_OK) {
-            LirFailureChecks checks = lir_failure_checks(m, index, pending);
-            if (checks.status) status = lir_fail_shape(f, index + 1, d);
-            if (status == XR_LIR_OK && checks.unwind) status = lir_unwind_depths(f, index + 1, &graph, d);
-        }
+        if (status == XR_LIR_OK && checks.parts) status = xr_lir_internal_parts_verify(m, f, index + 1, d);
+        if (status == XR_LIR_OK && checks.failure) status = lir_fail_shape(f, index + 1, d);
+        if (status == XR_LIR_OK && checks.unwind) status = lir_unwind_depths(f, index + 1, &graph, d);
         if (status == XR_LIR_OK) status = lir_held_chains(m, f, index + 1, d);
         if (status == XR_LIR_OK) status = lir_callable_bounds(m, f, index + 1, seen, d);
         xr_free(seen);
         if (status == XR_LIR_OK) {
             lir_graph_dominators(&graph);
-            status = lir_uses(f, index + 1, &graph, d);
+            status = lir_uses(m, index + 1, &graph, d, pending);
         }
         if (status == XR_LIR_OK && f->test_deadline_guarded &&
             !lir_test_deadline_paths(f, &graph))

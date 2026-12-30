@@ -169,12 +169,11 @@ static bool source_effect_prepare(SourceContext *ctx) {
             if (!source_copy_bytes(ctx,NULL,contract,body->library_effect,sizeof(*contract))) return false;
             continue;
         }
-        uint64_t terms = (uint64_t)function->parameter_count + function->instruction_count;
-        if (terms > UINT32_MAX) return source_fail(ctx,NULL,XR_XIR_BUDGET,"effect term capacity exhausted");
+        if ((uint64_t)function->parameter_count + function->instruction_count > UINT32_MAX)
+            return source_fail(ctx,NULL,XR_XIR_BUDGET,"effect term capacity exhausted");
         body->effect_parameters = function->parameter_count ?
             source_alloc(ctx,function->parameter_count,sizeof(*body->effect_parameters)) : NULL;
-        body->effect_terms = terms ? source_alloc(ctx,(size_t)terms,sizeof(*body->effect_terms)) : NULL;
-        if ((function->parameter_count && !body->effect_parameters) || (terms && !body->effect_terms)) return false;
+        if (function->parameter_count && !body->effect_parameters) return false;
         contract->parameter_count = function->parameter_count; contract->parameters = body->effect_parameters;
         for (uint32_t p = 0; p < function->parameter_count; ++p) {
             body->effect_parameters[p] = (XrXirEffectParameter){
@@ -250,6 +249,46 @@ static bool source_effect_library_match(SourceContext *ctx,
     return true;
 }
 
+/* Only a completed formula needs Source storage. The checker may retire its
+ * own terms before the Source contract is copied into a Checked artifact. */
+static XrXirRootTerm *source_effect_terms_copy(SourceContext *ctx, const XrXirRootFormula *formula) {
+    if (!formula->term_count) return NULL;
+    XrXirRootTerm *terms = source_alloc(ctx,formula->term_count,sizeof(*terms));
+    if (!terms) return NULL;
+    if (!source_copy_bytes(ctx,NULL,terms,formula->terms,formula->term_count * sizeof(*terms))) {
+        source_release_private(terms);
+        return NULL;
+    }
+    return terms;
+}
+
+static bool source_effect_formula_sync(SourceContext *ctx, const XrXirFunction *function,
+    XrXirRootFormula *stored, const XrXirRootFormula *derived, bool *changed) {
+    uint64_t limit = (uint64_t)function->parameter_count + function->instruction_count;
+    if (derived->term_count > limit || stored->term_count > limit ||
+        !!derived->term_count != !!derived->terms || !!stored->term_count != !!stored->terms)
+        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"effect formula changed shape");
+    bool replace = stored->term_count != derived->term_count;
+    for (uint32_t t = 0; !replace && t < derived->term_count; ++t) {
+        if (!(t % 64) && !source_request_poll(ctx,NULL)) return false;
+        replace = stored->terms[t].kind != derived->terms[t].kind ||
+            stored->terms[t].index != derived->terms[t].index;
+    }
+    if (!replace && stored->constant_mask == derived->constant_mask) return true;
+    if (replace) {
+        XrXirRootTerm *terms = source_effect_terms_copy(ctx,derived);
+        if (derived->term_count && !terms) return false;
+        /* Imported contracts are checked separately. Only the local contract
+         * owns its previous copy, which remains intact until copying succeeds. */
+        if (stored->terms) source_release_private((void *)stored->terms);
+        stored->terms = terms;
+        stored->term_count = derived->term_count;
+    }
+    stored->constant_mask = derived->constant_mask;
+    *changed = true;
+    return true;
+}
+
 static bool source_effect_sync(SourceContext *ctx, const XrXirEffects *effects, bool *changed) {
     if (!ctx->effect_evidence || !xir_effects_contract(effects,0)) return true;
     for (uint32_t f = 0; f < ctx->function_count; ++f) {
@@ -267,16 +306,7 @@ static bool source_effect_sync(SourceContext *ctx, const XrXirEffects *effects, 
             body->effect_parameters[p] = derived->parameters[p];
         }
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        bool different = stored->formula.constant_mask != derived->formula.constant_mask ||
-            stored->formula.term_count != derived->formula.term_count;
-        for (uint32_t t = 0; t < derived->formula.term_count; ++t) {
-            if (!different && (body->effect_terms[t].kind != derived->formula.terms[t].kind ||
-                body->effect_terms[t].index != derived->formula.terms[t].index)) different = true;
-            body->effect_terms[t] = derived->formula.terms[t];
-        }
-        if (different) *changed = true;
-        stored->formula = (XrXirRootFormula){derived->formula.constant_mask,derived->formula.term_count,
-            derived->formula.term_count ? body->effect_terms : NULL};
+        if (!source_effect_formula_sync(ctx,&ctx->functions[f],&stored->formula,&derived->formula,changed)) return false;
         if (!source_effect_records(ctx,f,false)) return false;
     }
     return true;

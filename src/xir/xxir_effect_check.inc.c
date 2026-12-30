@@ -43,11 +43,6 @@ static uint8_t effect_root_node_mask(uint32_t flags) {
         (flags & XR_XIR_CALLABLE_ROOT_UNRESOLVED ? EFFECT_ROOT_UNRESOLVED : 0u) |
         (flags & XR_XIR_CALLABLE_ROOT_PINNED ? EFFECT_ROOT_PINNED : 0u));
 }
-static XrXirRootEffects effect_root_facts(uint64_t mask) {
-    return (XrXirRootEffects){(mask & EFFECT_ROOT_REQUIRED) != 0, (mask & EFFECT_ROOT_UNRESOLVED) != 0,
-        (mask & EFFECT_ROOT_PINNED) != 0};
-}
-
 enum { EFFECT_CHECK_SHAPE_UNKNOWN, EFFECT_CHECK_SHAPE_REJECTED, EFFECT_CHECK_SHAPE_VERIFIED };
 typedef struct EffectCheckFunction {
     uint32_t first, values, contents, parameters, stride, root, result, result_contents, last, module, generic_parameters;
@@ -2662,6 +2657,17 @@ done:
     return build->status;
 }
 
+/* Parameter bits follow the constant facts. Enumerate in increasing
+ * order, including across the parameter, Cell and contents banks. */
+static uint64_t effect_root_term_word(const uint64_t *bits, uint32_t word) {
+    return word ? bits[word] : bits[0] & ~(uint64_t)EFFECT_ROOT_MASK;
+}
+static uint64_t effect_root_take(uint32_t word, uint64_t *terms) {
+    uint32_t low = (uint32_t)__builtin_ctzll(*terms);
+    *terms &= *terms - 1;
+    return (uint64_t)word * 64 + low - EFFECT_ROOT_FACTS;
+}
+
 #include "xxir_effect_equations.inc.c"
 #include "xxir_effect_components.inc.c"
 
@@ -2805,106 +2811,7 @@ static XrXirStatus effect_checked_roots_build(const XrXirCompileContext *memory,
     return status;
 }
 
-/* The interface owns canonical parameter terms. A deferred function cannot be
- * consumed as a closed Program effect before its symbolic dependencies link. */
-static XrXirStatus effect_checked_formula_contexts(const XrXirCompileContext *memory,
-    const EffectCheckedRoots *roots, uint32_t function, uint32_t node, uint8_t **output, bool *unknown) {
-    EffectCheckFunction body = roots->function[function];
-    uint32_t expressions = body.last - body.first + 1, instructions = body.values - body.parameters;
-    if ((uint64_t)expressions * sizeof(uint32_t) > SIZE_MAX) return XR_XIR_BUDGET;
-    XrXirStatus status = XR_XIR_OK;
-    uint8_t *contexts = NULL;
-    uint32_t *stack = NULL;
-    uint8_t *seen = xir_compile_calloc(memory, expressions, 1, &status);
-    if (!seen) goto done;
-    contexts = instructions ? xir_compile_calloc(memory, instructions, 1, &status) : NULL;
-    if (instructions && !contexts) goto done;
-    stack = xir_compile_alloc(memory, (size_t)expressions * sizeof(*stack), &status);
-    if (!stack) goto done;
-    uint32_t depth = 0;
-    stack[depth++] = node;
-    seen[node - body.first] = 1;
-    while (depth) {
-        uint32_t current = stack[--depth];
-        const EffectCheckNode *row = &roots->node[current];
-        for (uint32_t c = row->calls; c != UINT32_MAX; c = roots->call[c].next) {
-            EffectCheckCall call = roots->call[c];
-            if (!roots->node[call.target].deferred) continue;
-            if ((call.protocol == 2 || call.protocol == EFFECT_CALL_MAIN_SPAWN) &&
-                call.instruction < instructions)
-                contexts[call.instruction] = 1;
-            else *unknown = true;
-        }
-        for (uint32_t a = row->aliases; a != UINT32_MAX; a = roots->alias[a].next) {
-            if (!roots->alias[a].root) continue;
-            uint32_t source = roots->alias[a].source;
-            if (!roots->node[source].deferred || seen[source - body.first]) continue;
-            seen[source - body.first] = 1;
-            XR_DCHECK(depth < expressions, "Each local formula dependency is queued once");
-            stack[depth++] = source;
-        }
-    }
-    for (uint32_t p = 0; p < body.pending_count; ++p) {
-        EffectCheckPending pending = roots->pending[body.pending_first + p];
-        if (effect_check_pending_bound(&pending) || (!seen[pending.node - body.first] &&
-            (pending.result == UINT32_MAX || !seen[pending.result - body.first]))) continue;
-        if (pending.kind == EFFECT_CHECK_REQUIREMENT && pending.instruction < instructions)
-            contexts[pending.instruction] = 1;
-        else *unknown = true;
-    }
-    *output = contexts;
-    contexts = NULL;
-done:
-    xr_compile_resources_free(seen);
-    xr_compile_resources_free(stack);
-    xr_compile_resources_free(contexts);
-    return status;
-}
-
-static XrXirStatus effect_checked_root_formula(const XrXirCompileContext *memory,
-    const EffectCheckedRoots *roots, uint32_t function, bool result, XrXirRootFormula *output) {
-    if (!xir_compile_context_valid(memory) || !roots || roots->resources != memory->resources ||
-        function >= roots->functions || !output || output->constant_mask || output->term_count || output->terms)
-        return XR_XIR_BAD_STRUCTURE;
-    const EffectCheckFunction *body = &roots->function[function];
-    uint32_t node = result ? body->result : body->root;
-    uint8_t *contexts = NULL;
-    bool unknown = false;
-    XrXirStatus status = roots->node[node].deferred ?
-        effect_checked_formula_contexts(memory, roots, function, node, &contexts, &unknown) : XR_XIR_OK;
-    if (status != XR_XIR_OK) return status;
-    const uint64_t *bits = effect_check_bits(roots, node);
-#define EFFECT_PARAMETER_BIT(p) (bits[((p) + EFFECT_ROOT_FACTS) / 64] & (UINT64_C(1) << (((p) + EFFECT_ROOT_FACTS) % 64)))
-    for (uint64_t p = (uint64_t)body->parameters * 2; p < (uint64_t)body->parameters * 3; ++p)
-        if (EFFECT_PARAMETER_BIT(p)) {
-            xr_compile_resources_free(contexts); return XR_XIR_UNRESOLVED;
-        }
-    uint32_t count = 0;
-    for (uint64_t p = 0; p < (uint64_t)body->parameters * 2; ++p)
-        count += !!EFFECT_PARAMETER_BIT(p);
-    uint32_t instructions = body->values - body->parameters, context_count = 0;
-    for (uint32_t i = 0; contexts && i < instructions; ++i) context_count += !!contexts[i];
-    if (context_count > UINT32_MAX - count) { xr_compile_resources_free(contexts); return XR_XIR_OVERFLOW; }
-    count += context_count;
-    XrXirRootTerm *terms = count ? xir_compile_calloc(memory, count, sizeof(*terms), &status) : NULL;
-    if (count && !terms) { xr_compile_resources_free(contexts); return status; }
-    uint32_t at = 0;
-    for (uint64_t p = 0; p < body->parameters; ++p) {
-        if (!EFFECT_PARAMETER_BIT(p)) continue;
-        terms[at++] = (XrXirRootTerm){XR_XIR_ROOT_TERM_PARAMETER, (uint32_t)p};
-    }
-    for (uint32_t i = 0; contexts && i < instructions; ++i)
-        if (contexts[i]) terms[at++] = (XrXirRootTerm){XR_XIR_ROOT_TERM_CONTEXT_CALL, i};
-    for (uint64_t p = body->parameters; p < (uint64_t)body->parameters * 2; ++p)
-        if (EFFECT_PARAMETER_BIT(p))
-            terms[at++] = (XrXirRootTerm){XR_XIR_ROOT_TERM_CELL_PARAMETER, (uint32_t)(p - body->parameters)};
-#undef EFFECT_PARAMETER_BIT
-    xr_compile_resources_free(contexts);
-    uint32_t mask = effect_root_callable_bits(bits[0]);
-    if (unknown || (roots->node[node].deferred && !context_count)) mask |= XR_XIR_CALLABLE_ROOT_UNRESOLVED;
-    *output = (XrXirRootFormula){mask, count, terms};
-    return XR_XIR_OK;
-}
+#include "xxir_effect_formula.inc.c"
 
 /* Construction and specialization read the same closed row. Parameter masks
  * are substituted at the receiving boundary without creating another solver. */
@@ -2924,17 +2831,13 @@ static XrXirStatus effect_checked_root_mask(const EffectCheckedRoots *roots, uin
     const uint64_t *bits = effect_check_bits(roots, node);
     uint32_t mask = effect_root_callable_bits(bits[0]);
     for (uint32_t w = 0; w < effect_root_words(function->parameters); ++w) {
-        uint64_t terms = bits[w];
-        if (!w) terms &= ~(uint64_t)EFFECT_ROOT_MASK;
+        uint64_t terms = effect_root_term_word(bits, w);
         while (terms) {
-            uint32_t low = (uint32_t)__builtin_ctzll(terms);
-            terms &= terms - 1;
-            uint64_t parameter = (uint64_t)w * 64 + low - EFFECT_ROOT_FACTS;
+            uint64_t parameter = effect_root_take(w, &terms);
             if (parameter >= (uint64_t)function->parameters * 3) return XR_XIR_BAD_STRUCTURE;
             if (parameter >= (uint64_t)function->parameters * 2) return XR_XIR_UNRESOLVED;
             uint32_t p = (uint32_t)(parameter % function->parameters);
-            mask |= arguments ? arguments[p] : parameter < function->parameters ?
-                XR_XIR_CALLABLE_ROOT_UNRESOLVED : XR_XIR_CALLABLE_ROOT_REQUIRED;
+            mask |= arguments[p];
         }
     }
     *output = mask;
@@ -2972,20 +2875,23 @@ static XrXirStatus effect_checked_first_cause(const EffectCheckedRoots *roots, u
         *output = result;
         return XR_XIR_OK;
     }
-    for (uint64_t p = 0; p < (uint64_t)function->parameters * 3; ++p) {
-        uint64_t bit = p + EFFECT_ROOT_FACTS;
-        if (!(bits[bit / 64] & (UINT64_C(1) << (bit % 64)))) continue;
-        uint32_t parameter = (uint32_t)(p % function->parameters);
-        uint32_t source = p >= (uint64_t)function->parameters * 2 ? function->contents + parameter :
-            function->first + parameter;
-        uint32_t actual = arguments ? arguments[parameter] : effect_root_callable_bits(roots->node[source].closed);
-        if (!(actual & wanted)) continue;
-        result.function = function->declaration;
-        result.witness = (XrXirRootEffectWitness){p < function->parameters ? XR_XIR_ROOT_CAUSE_PARAMETER :
-            p < (uint64_t)function->parameters * 2 ? XR_XIR_ROOT_CAUSE_CELL_PARAMETER : XR_XIR_ROOT_CAUSE_INDIRECT,
-            UINT32_MAX, UINT32_MAX, parameter, 0};
-        *output = result;
-        return XR_XIR_OK;
+    for (uint32_t w = 0; w < effect_root_words(function->parameters); ++w) {
+        uint64_t terms = effect_root_term_word(bits, w);
+        while (terms) {
+            uint64_t p = effect_root_take(w, &terms);
+            if (p >= (uint64_t)function->parameters * 3) return XR_XIR_BAD_STRUCTURE;
+            uint32_t parameter = (uint32_t)(p % function->parameters);
+            uint32_t source = p >= (uint64_t)function->parameters * 2 ? function->contents + parameter :
+                function->first + parameter;
+            uint32_t actual = arguments ? arguments[parameter] : effect_root_callable_bits(roots->node[source].closed);
+            if (!(actual & wanted)) continue;
+            result.function = function->declaration;
+            result.witness = (XrXirRootEffectWitness){p < function->parameters ? XR_XIR_ROOT_CAUSE_PARAMETER :
+                p < (uint64_t)function->parameters * 2 ? XR_XIR_ROOT_CAUSE_CELL_PARAMETER : XR_XIR_ROOT_CAUSE_INDIRECT,
+                UINT32_MAX, UINT32_MAX, parameter, 0};
+            *output = result;
+            return XR_XIR_OK;
+        }
     }
     return arguments ? XR_XIR_BAD_STRUCTURE : XR_XIR_UNRESOLVED;
 }

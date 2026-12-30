@@ -387,7 +387,7 @@ XR_FUNC XrXirStatus xir_effects_interface_contract(const XrXirArtifact *artifact
 XR_FUNC XrXirStatus xir_effects_interface_callback(const XrXirArtifact *artifact, uint32_t function,
     uint32_t parameter, bool *output) {
     if (!output) return XR_XIR_BAD_STRUCTURE;
-    XrXirStatus status = xir_checked_effect_row(artifact, function, NULL, NULL);
+    XrXirStatus status = effect_artifact_row(artifact, function, NULL);
     if (status != XR_XIR_OK) return status;
     const EffectCheckedRoots *roots = artifact->checked_effects->checked_roots;
     const EffectCheckFunction *row = &roots->function[function];
@@ -407,7 +407,7 @@ XR_FUNC XrXirStatus xir_effects_interface_callback(const XrXirArtifact *artifact
 XR_FUNC XrXirStatus xir_effects_interface_default_callback(const XrXirArtifact *artifact,
     uint32_t helper, bool *may_suspend) {
     if (!may_suspend) return XR_XIR_BAD_STRUCTURE;
-    XrXirStatus status = xir_checked_effect_row(artifact, helper, NULL, NULL);
+    XrXirStatus status = effect_artifact_row(artifact, helper, NULL);
     if (status != XR_XIR_OK) return status;
     if (!artifact->module.functions) return XR_XIR_BAD_STRUCTURE;
     const EffectCheckedRoots *roots = artifact->checked_effects->checked_roots;

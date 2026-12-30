@@ -20,13 +20,16 @@ struct XrHirNode;
  * declarations, JSON derivation on structs, ordered fields and payloads, public constructors,
  * externally selectable field defaults, parameter defaults, public methods and functions,
  * direct Slice lenders, synchronous callback loans and suspension contracts.
+ * Ordinary generic functions can transfer whole type parameters by move
+ * and return one directly. Their constraints must be built-in markers.
  * An unsupported declaration or obligation leaves output
  * untouched. The fingerprint alone grants no reuse or execution. */
 XR_FUNC XrXirStatus xir_source_module_interface(const XrXirSourceRequest *,
     const XrModuleOverlayInput *, size_t, const char *canonical, XrFingerprint *output,
     XrXirSourceDiagnostic *);
 
-/* Evidence for distinct script modules in caller order, from one check.
+/* Evidence for distinct script and standard library source modules in caller
+ * order, from one check. Every direct dependency must have a supported interface.
  * Publish all results together or preserve output. Each input covers the
  * exact source and resolved direct interfaces. It is not an executable cache
  * key: it grants no reuse, linkage or authority over the dependency graph. */
@@ -49,6 +52,9 @@ typedef struct XirInterfaceNominal {
     const struct XrHirNode *node;
 } XirInterfaceNominal;
 XR_FUNC XirInterfaceNominal xir_source_interface_nominal(const struct SourceContext *, uint32_t declaration);
+/* A free function has exactly its written binders, even when its
+ * parameters and result mention none of them. */
+XR_FUNC bool xir_source_interface_binders(const struct SourceContext *, uint32_t function, uint32_t count);
 /* The field that produced this helper, borrowed from the same HIR tree. */
 XR_FUNC const struct XrHirNode *xir_source_interface_field(const struct SourceContext *,
     uint32_t declaration, uint32_t function);

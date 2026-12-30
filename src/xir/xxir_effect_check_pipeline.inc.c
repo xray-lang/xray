@@ -60,23 +60,13 @@ static const EffectCheckFunction *effect_checked_root_row(const EffectCheckedRoo
     return row;
 }
 
-/* The closed node owns all three permissions. A missing cause must never
- * grant permission, and an open formula can still have a known root bit. */
-static XrXirStatus effect_checked_function_root(const EffectCheckedRoots *roots,
-    uint32_t function, XrXirRootEffects *output) {
-    const EffectCheckFunction *row = effect_checked_root_row(roots, function);
-    if (!row) return XR_XIR_BAD_STRUCTURE;
-    if (output) *output = effect_root_facts(roots->node[row->root].closed);
-    return XR_XIR_OK;
-}
-
-/* Public reads require publication even when the caller only needs control. */
+/* A published control row still requires a valid equation. Diagnostic
+ * paths are read separately, only when a caller asks for a trace. */
 static XrXirStatus effect_read_final(const XrXirEffects *effects, uint32_t function,
-    XrXirFunctionEffects *control, XrXirRootEffects *root, XrXirEffectWitness *witness) {
+    XrXirFunctionEffects *control, XrXirEffectWitness *witness) {
     const EffectFinalOutcomes *records = effect_final_outcomes(effects);
-    if (!records || function >= records->count || (!control && (root || witness))) return XR_XIR_BAD_STRUCTURE;
-    XrXirStatus status = effect_checked_function_root(effects->checked_roots, function, root);
-    if (status != XR_XIR_OK) return status;
+    if (!records || function >= records->count || (witness && !control) ||
+        !effect_checked_root_row(effects->checked_roots, function)) return XR_XIR_BAD_STRUCTURE;
     const EffectControlRow *row = &effect_control_rows(records->control_summary)[function];
     if (control) *control = row->facts;
     if (witness) *witness = row->witness;
@@ -85,24 +75,24 @@ static XrXirStatus effect_read_final(const XrXirEffects *effects, uint32_t funct
 
 XR_FUNC XrXirEffectFacts xr_xir_effects_read(const XrXirEffects *effects, uint32_t function) {
     XrXirEffectFacts read = {0};
-    read.status = effect_read_final(effects, function, &read.control, &read.root, &read.suspend_witness);
+    read.status = effect_read_final(effects, function, &read.control, &read.suspend_witness);
     return read;
 }
 
-XR_FUNC XrXirStatus xir_checked_effect_row(const XrXirArtifact *artifact, uint32_t function,
-    XrXirFunctionEffects *control, XrXirRootEffects *root) {
+static XrXirStatus effect_artifact_row(const XrXirArtifact *artifact, uint32_t function,
+    XrXirFunctionEffects *control) {
     if (!artifact) return XR_XIR_BAD_STRUCTURE;
     const XrXirModule *module = &artifact->module;
     if (module->stage != XR_XIR_CHECKED || xir_artifact_is_evaluation(artifact)) return XR_XIR_BAD_STAGE;
     if (function >= module->function_count) return XR_XIR_BAD_VALUE;
     if (!xir_effects_context_matches(&artifact->context, artifact->checked_effects, module->function_count))
         return XR_XIR_BAD_STRUCTURE;
-    return effect_read_final(artifact->checked_effects, function, control, root, NULL);
+    return effect_read_final(artifact->checked_effects, function, control, NULL);
 }
 
 XR_FUNC XrXirStatus xr_xir_checked_control(const XrXirArtifact *artifact, uint32_t function,
     XrXirFunctionEffects *output) {
-    return output ? xir_checked_effect_row(artifact, function, output, NULL) : XR_XIR_BAD_STRUCTURE;
+    return output ? effect_artifact_row(artifact, function, output) : XR_XIR_BAD_STRUCTURE;
 }
 
 _Static_assert((1u << XR_XIR_ROOT_CHAIN_ROOT) == EFFECT_ROOT_REQUIRED &&
@@ -127,7 +117,7 @@ static XrXirStatus effect_checked_project(const XrXirCompileContext *memory, XrX
         XrXirRootFormula *formula = &records->contracts[f].formula;
         xr_compile_resources_free((void *)formula->terms);
         *formula = (XrXirRootFormula){0};
-        status = effect_checked_root_formula(memory, roots, f, false, formula);
+        status = effect_checked_root_formula(memory, roots, f, formula);
         if (status == XR_XIR_UNRESOLVED) {
             /* The owning summary retains the symbolic requirement. Its
              * presentation remains unqualified until program closure. */

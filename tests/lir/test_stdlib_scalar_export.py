@@ -145,7 +145,7 @@ def authority_cases(args, root):
 
     # Check the selected body after specialization. Thread restrictions can
     # disqualify a nonthrowing export even if the called body is pure.
-    def check_effects(prefix, body, allowed):
+    def check_effects(prefix, body, allowed, *, reason=b"math.lerp: cannot validate closed scalar effects"):
         math_source.write_text(
             prefix + "\nexport fn lerp(a: f64, b: f64, t: f64) -> f64 {\n" + body + "\n}\n",
             encoding="utf-8",
@@ -157,7 +157,7 @@ def authority_cases(args, root):
             assert exports[0][2] in output.read_bytes()
         else:
             failure = run([args.producer, alternate, rejected], cwd=root, expected_exit=1)
-            assert b"math.lerp: cannot validate closed scalar effects" in failure.stderr
+            assert reason in failure.stderr
             assert rejected.read_bytes() == sentinel
 
     check_effects("var stored: f64 = 7.0", "return stored", False)
@@ -169,6 +169,25 @@ def authority_cases(args, root):
     fallback = "fn f() -> f64 { Task.checkpoint()\nreturn 42.0 }\nfn g(x: f64 = f()) -> f64 { return x }"
     check_effects(fallback, "return g()", False)
     check_effects(fallback, "return g(b)", True)
+
+    # The selected call closure has no module instance. Supplying the
+    # parameter keeps the default and its reader out of that closure.
+    state_error = b"a scalar export cannot access module state"
+    for declaration in ("var stored: f64 = 7.0", "fn make() -> f64 { return 7.0 }\nconst stored = make()"):
+        reader = declaration + "\nfn read() -> f64 { return stored }\nfn defaulted(x: f64 = read()) -> f64 { return x }"
+        check_effects(reader, "return defaulted()", False, reason=state_error)
+        check_effects(reader, "return defaulted(b)", True)
+    check_effects("var stored: f64 = 7.0\nfn set(x: ref f64) { x = 4.0 }",
+                  "set(ref stored)\nreturn a", False, reason=state_error)
+    check_effects("const stored: f64 = 7.0", "return stored", True)
+
+    # Even a known synchronous body cannot put a function value in the
+    # scalar archive. Require the same closure check for each signature.
+    pure = "nosuspend fn f() -> f64 { return 42.0 }"
+    for domain in ("", "main ", "pinned "):
+        helper = pure + f"\nfn helper() -> f64 {{\nconst g: {domain}nosuspend fn() -> f64 = f\nreturn g()\n}}"
+        check_effects(helper, "return helper()", False, reason=b"scalar export requires a runtime-free call closure")
+        check_effects(helper, "return f()", True)
 
     failure = run([args.producer, args.stdlib, rejected, "sqrt"], cwd=root, expected_exit=2)
     assert b"unknown export selection" in failure.stderr

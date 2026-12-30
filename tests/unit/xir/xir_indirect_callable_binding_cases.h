@@ -413,17 +413,16 @@ static void indirect_default_joins(const XrXirArtifact *artifact) {
     attempts = 0;
     CHECK(xr_xir_compile_effects_analyze(artifact, &effects) == XR_XIR_OK && effects);
     size_t sites = attempts;
-    XrXirEffectFacts call = xr_xir_effects_read(effects, root_find(&artifact->module, "call"));
-    XrXirEffectFacts mixed = xr_xir_effects_read(effects, root_find(&artifact->module, "mixed"));
-    XrXirEffectFacts generic = xr_xir_effects_read(effects, root_find(&artifact->module, "generic"));
-    XrXirEffectFacts opaque = xr_xir_effects_read(effects, root_find(&artifact->module, "opaque"));
-    CHECK(call.status == XR_XIR_OK && !call.root.requires_root && !call.root.unresolved &&
-        !call.root.requires_pinned && call.control.suspend == XR_XIR_EFFECT_NONE);
-    CHECK(mixed.status == XR_XIR_OK && !mixed.root.requires_root && !mixed.root.unresolved &&
-        !mixed.root.requires_pinned && mixed.control.suspend == XR_XIR_EFFECT_NONE);
-    CHECK(generic.status == XR_XIR_OK && !generic.root.requires_root &&
-        !generic.root.unresolved && !generic.root.requires_pinned);
-    CHECK(opaque.status == XR_XIR_OK && opaque.root.unresolved);
+    const char *names[] = {"call", "mixed", "generic", "opaque"};
+    for (uint32_t i = 0; i < 4; ++i) {
+        uint32_t f = root_find(&artifact->module, names[i]);
+        XrXirEffectFacts read = xr_xir_effects_read(effects, f);
+        CHECK(read.status == XR_XIR_OK);
+        if (i < 2) CHECK(read.control.suspend == XR_XIR_EFFECT_NONE);
+        uint8_t mask = root_closed(effects->checked_roots, f);
+        if (i == 3) CHECK(mask & EFFECT_ROOT_UNRESOLVED);
+        else CHECK(!mask);
+    }
     xr_xir_compile_effects_free(effects);
     effect_mark_check(before);
     for (size_t site = 0; site < sites; ++site) {

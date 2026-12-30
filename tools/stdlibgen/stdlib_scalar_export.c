@@ -90,14 +90,6 @@ static bool scalar_abi(const XrXirArtifact *artifact, uint32_t selected, const X
         (!view->generics || !view->generics[selected].parameter_count);
 }
 
-static bool scalar_effects_allowed(const XrXirArtifact *closed, uint32_t selected) {
-    XrXirFunctionEffects control;
-    XrXirRootEffects root;
-    return xr_xir_compile_specialization_control(closed, selected, &control, &root) == XR_XIR_OK &&
-        control.suspend == XR_XIR_EFFECT_NONE && !control.suspend_conditional &&
-        !root.requires_root && !root.unresolved && !root.requires_pinned;
-}
-
 static FILE *open_output(XrCompileResources *resources, const char *path) {
 #ifdef XR_OS_WINDOWS
     XrOsIoPolicy policy = xr_compile_io_policy(resources);
@@ -121,14 +113,25 @@ static bool write_output(XrCompileResources *resources, const ScalarOutput *outp
 
 static const char *emit_scalar(XrCompileResources *resources, const XrXirSourceSnapshot *snapshot,
     const XrXirArtifact *closed, const XrModuleId *module, ScalarOutput *output) {
+    /* Checked owns suspension. Lowering retains only the selected calls
+     * without module storage. The C exporter admits scalar operations and
+     * direct calls only, so no callable or native entry can escape that check. */
+    XrXirFunctionEffects control;
+    if (xr_xir_compile_specialization_control(closed, output->closed_index, &control) != XR_XIR_OK ||
+        control.suspend != XR_XIR_EFFECT_NONE || control.suspend_conditional)
+        return "validate closed scalar effects";
+
     XrLirLowered lowered = {0};
     XrLirLowerFailure lower_failure = {0};
     XrLirLowerRequest lowering = {closed, snapshot, false, false};
-    if (xr_lir_lower_stdlib_export_checked(&lowering, output->closed_index, &lowered, &lower_failure) != XR_LIR_OK) {
-        fprintf(stderr, "%s\n", lower_failure.diagnostic.message);
+    XrLirStatus admission = xr_lir_lower_stdlib_export_checked(&lowering, output->closed_index,
+        &lowered, &lower_failure);
+    if (admission != XR_LIR_OK) {
+        bool missing = admission == XR_LIR_UNSUPPORTED && lower_failure.missing_module_state;
+        fprintf(stderr, "%s\n", missing ? "a scalar export cannot access module state" : lower_failure.diagnostic.message);
         xr_lir_lowered_free(&lowered);
         xr_lir_lower_failure_free(&lower_failure);
-        return "lower the selected Checked closure";
+        return missing ? "validate closed scalar effects" : "lower the selected Checked closure";
     }
     XrLirCDiagnostic diagnostic = {0};
     XrLirCRequest emission = {lowered.module, lowered.entry, resources, module->canonical, NULL};
@@ -189,8 +192,6 @@ static int produce(const char *stdlib, ScalarOutput *outputs, uint32_t count, co
         if (output->closed_index == UINT32_MAX || !scalar_abi(closed, output->closed_index, output->spec) ||
             xr_xir_compile_specialization_origin(closed, output->closed_index, &origin) != XR_XIR_OK ||
             origin != output->checked_index) goto done;
-        error = "validate closed scalar effects";
-        if (!scalar_effects_allowed(closed, output->closed_index)) goto done;
         error = emit_scalar(resources, source.snapshot, closed, &module, output);
         if (error) goto done;
     }

@@ -29,6 +29,14 @@ XR_FUNC XirInterfaceNominal xir_source_interface_nominal(const SourceContext *ct
         &owner->node->row};
 }
 
+XR_FUNC bool xir_source_interface_binders(const SourceContext *ctx, uint32_t function, uint32_t count) {
+    if (function >= ctx->function_count) return false;
+    const SourceFunction *body = &ctx->bodies[function];
+    return !body->checked_library && body->node && !source_made(body->node) &&
+        source_item(ctx, body->node) == XR_HIR_DEF_FUNCTION && body->type_parameter_count == count &&
+        source_item_signature(ctx, body->node)->type_parameter_count == count;
+}
+
 XR_FUNC const XrHirNode *xir_source_interface_field(const SourceContext *ctx, uint32_t declaration, uint32_t function) {
     const SourceName *owner = declaration < ctx->nominals.count ? ctx->nominal_sources[declaration] : NULL;
     if (!owner || owner->checked_library || !owner->node || function >= ctx->function_count ||

@@ -24,6 +24,11 @@
 #include "xir/xxir_effects.c"
 #include "xir/xxir_storage_flow.c"
 #include "xir_local_error_atom_cases.h"
+static uint8_t root_closed(const EffectCheckedRoots *roots, uint32_t function) {
+    const EffectCheckFunction *row = effect_checked_root_row(roots, function);
+    CHECK(row);
+    return roots->node[row->root].closed;
+}
 static XrXirStatus preparation_observer_failure(void *context,const XrXirModule *module,
     uint32_t function,uint32_t instruction,const XrXirInstruction *op) {
     (void)module;(void)function;(void)op;
@@ -271,8 +276,9 @@ static XrXirStatus stored_environment_case(const XrXirArtifact *artifact, bool r
     }
     if (status == XR_XIR_OK) {
         CHECK(opaque);
-        XrXirEffectFacts facts = xr_xir_effects_read(effects,root_find(module,"transport"));
-        CHECK(facts.status == XR_XIR_OK && facts.root.unresolved);
+        uint32_t f = root_find(module, "transport");
+        CHECK(xr_xir_effects_read(effects, f).status == XR_XIR_OK);
+        CHECK(root_closed(effects->checked_roots, f) & EFFECT_ROOT_UNRESOLVED);
     }
     uint32_t *values = NULL,*instructions = NULL;
     if (status == XR_XIR_OK && relocate) {
@@ -386,7 +392,7 @@ static void direct_root_equations(void) {
     CHECK(roots->modules == 1 && roots->module_offsets[0] == 0 && roots->module_offsets[1] == 5);
     CHECK(!roots->module_functions);
     XrXirRootFormula formula = {0};
-    CHECK(effect_checked_root_formula(&effect_context, roots, 0, false, &formula) == XR_XIR_OK);
+    CHECK(effect_checked_root_formula(&effect_context, roots, 0, &formula) == XR_XIR_OK);
     CHECK(!formula.constant_mask && formula.term_count == 1 &&
         formula.terms[0].kind == XR_XIR_ROOT_TERM_PARAMETER && !formula.terms[0].index);
     xr_compile_resources_free((void *)formula.terms);
@@ -582,7 +588,7 @@ static void generic_resource_failures(void) {
     uint32_t resolved = root_find(module, "instantiateRequirement");
     effect_artifact_free(artifact);
     XrXirRootFormula formula = {0};
-    CHECK(effect_checked_root_formula(&effect_context, roots, resolved, false, &formula) == XR_XIR_OK &&
+    CHECK(effect_checked_root_formula(&effect_context, roots, resolved, &formula) == XR_XIR_OK &&
         !formula.constant_mask && !formula.term_count);
     CHECK(roots->terms->types.interfaces && roots->terms->types.nominals);
     uint32_t mask = UINT32_MAX;
@@ -633,6 +639,94 @@ static void control_summary_detached(void) {
 }
 #include "xir_module_borrow_cases.h"
 #include "xir_effect_module_order_cases.h"
+
+/* The deferred alias closes a cycle. Two paths name instruction 64 and
+ * the unreachable pending call must not contribute instruction 1. */
+static void deferred_formula_projection(void) {
+    enum { P = 66, N = 65, VALUES = P + N, ROOT = 2 * VALUES + 1, SIZE = ROOT + 2 };
+    EffectMark mark = effect_mark();
+    EffectCheckNode nodes[SIZE] = {0};
+    uint64_t bits[SIZE * 8] = {0};
+    EffectCheckFunction row = {.parameters=P, .values=VALUES, .contents=VALUES, .root=ROOT,
+        .result_contents=ROOT-1, .result=ROOT+1, .last=SIZE-1, .pending_count=3,
+        .bits=bits, .stride=effect_equation_stride(P)};
+    CHECK(row.stride <= 8);
+    EffectCheckCall calls[] = {
+        {.target=0, .instruction=64, .protocol=2, .next=1},
+        {.target=0, .instruction=0, .protocol=EFFECT_CALL_MAIN_SPAWN, .next=UINT32_MAX}
+    };
+    EffectCheckAlias aliases[] = {
+        {.source=0, .root=true, .next=UINT32_MAX},
+        {.source=ROOT, .root=true, .next=UINT32_MAX}
+    };
+    EffectCheckPending pending[] = {
+        {.node=0, .result=UINT32_MAX, .kind=EFFECT_CHECK_REQUIREMENT, .instruction=64},
+        {.node=1, .result=0, .kind=EFFECT_CHECK_REQUIREMENT, .instruction=63},
+        {.node=1, .result=UINT32_MAX, .kind=EFFECT_CHECK_REQUIREMENT, .instruction=1}
+    };
+    EffectCheckedRoots roots = {.resources=effect_context.resources, .function=&row, .node=nodes,
+        .functions=1, .nodes=SIZE, .calls=2, .call=calls, .aliases=2, .alias=aliases,
+        .pending=pending, .pending_count=3};
+    nodes[ROOT] = (EffectCheckNode){.calls=0, .aliases=0, .deferred=true};
+    nodes[0] = (EffectCheckNode){.calls=UINT32_MAX, .aliases=1, .deferred=true};
+    const uint32_t parameters[] = {0, 60, 61, P-1, P+1, P*2-1};
+    uint64_t *mask = effect_check_bits(&roots, ROOT);
+    mask[0] = EFFECT_ROOT_PINNED;
+    for (size_t i = 0; i < sizeof(parameters)/sizeof(*parameters); ++i) {
+        uint32_t bit = EFFECT_ROOT_FACTS + parameters[i];
+        mask[bit / 64] |= UINT64_C(1) << (bit % 64);
+    }
+    const XrXirRootTerm expected[] = {
+        {XR_XIR_ROOT_TERM_PARAMETER, 0}, {XR_XIR_ROOT_TERM_PARAMETER, 60},
+        {XR_XIR_ROOT_TERM_PARAMETER, 61}, {XR_XIR_ROOT_TERM_PARAMETER, P-1},
+        {XR_XIR_ROOT_TERM_CONTEXT_CALL, 0}, {XR_XIR_ROOT_TERM_CONTEXT_CALL, 63},
+        {XR_XIR_ROOT_TERM_CONTEXT_CALL, 64}, {XR_XIR_ROOT_TERM_CELL_PARAMETER, 1},
+        {XR_XIR_ROOT_TERM_CELL_PARAMETER, P-1}
+    };
+    XrXirRootFormula formula = {0};
+    attempts = 0;
+    CHECK(effect_checked_root_formula(&effect_context, &roots, 0, &formula) == XR_XIR_OK);
+    size_t sites = attempts;
+    CHECK(formula.constant_mask == XR_XIR_CALLABLE_ROOT_PINNED &&
+        formula.term_count == sizeof(expected)/sizeof(*expected));
+    for (uint32_t i = 0; i < formula.term_count; ++i)
+        CHECK(formula.terms[i].kind == expected[i].kind && formula.terms[i].index == expected[i].index);
+    xr_compile_resources_free((void *)formula.terms);
+    effect_mark_check(mark);
+    for (size_t site = 0; site < sites; ++site) {
+        formula = (XrXirRootFormula){0};
+        attempts = 0; fail_at = site; injected = false;
+        CHECK(effect_checked_root_formula(&effect_context, &roots, 0, &formula) == XR_XIR_OUT_OF_MEMORY);
+        CHECK(injected && !formula.terms && !formula.term_count && !formula.constant_mask);
+        fail_at = SIZE_MAX;
+        effect_mark_check(mark);
+    }
+    fprintf(stderr, "deferred formula: %zu allocations\n", sites);
+    CHECK(sites <= 3);
+    /* One unknown target cannot erase the other ordered requirements. */
+    calls[1].protocol = 0;
+    CHECK(effect_checked_root_formula(&effect_context, &roots, 0, &formula) == XR_XIR_OK);
+    CHECK(formula.constant_mask == (XR_XIR_CALLABLE_ROOT_PINNED | XR_XIR_CALLABLE_ROOT_UNRESOLVED));
+    CHECK(formula.term_count == sizeof(expected)/sizeof(*expected) - 1);
+    for (uint32_t i = 0; i < formula.term_count; ++i) {
+        XrXirRootTerm term = expected[i + (i >= 4)];
+        CHECK(formula.terms[i].kind == term.kind && formula.terms[i].index == term.index);
+    }
+    xr_compile_resources_free((void *)formula.terms);
+    formula = (XrXirRootFormula){0};
+    /* Contents cannot cross this boundary. Neither contents nor invalid
+     * padding may allocate scratch storage or publish a partial formula. */
+    attempts = 0;
+    uint32_t bit = EFFECT_ROOT_FACTS + 2*P;
+    mask[bit / 64] |= UINT64_C(1) << (bit % 64);
+    CHECK(effect_checked_root_formula(&effect_context, &roots, 0, &formula) == XR_XIR_UNRESOLVED);
+    mask[bit / 64] &= ~(UINT64_C(1) << (bit % 64));
+    bit = EFFECT_ROOT_FACTS + 3*P;
+    mask[bit / 64] |= UINT64_C(1) << (bit % 64);
+    CHECK(effect_checked_root_formula(&effect_context, &roots, 0, &formula) == XR_XIR_BAD_STRUCTURE);
+    CHECK(!attempts && !formula.terms && !formula.term_count && !formula.constant_mask);
+    effect_mark_check(mark);
+}
 #include "xir_effect_call_schedule_cases.h"
 #include "xir_effect_component_cases.h"
 #include "xir_module_effect_export_cases.h"
@@ -2268,6 +2362,7 @@ int main(int argc, char **argv) {
         {checkpoint_cases,true},
         {control_summary_detached,true},
         {control_modules_close_in_dependency_order,true},
+        {deferred_formula_projection,true},
         {module_selected_call_cause,true},
         {module_selected_parameter_cause,true},
         {module_search_workspace,true},

@@ -124,7 +124,6 @@ static void module_worker_admission(XrXirEffects *effects) {
 static void module_stage_root_projection(XrXirEffects *effects) {
     EffectCheckedRoots *roots = effects->checked_roots;
     EffectFinalOutcomes *owner = effects->outcomes_owner;
-    XrXirRootEffects facts = {0};
     module_reference_failure(effects, effects->count, 4, UINT32_MAX);
     EffectCheckFunction *row = &roots->function[4];
     uint32_t saved = row->root;
@@ -136,8 +135,7 @@ static void module_stage_root_projection(XrXirEffects *effects) {
     size_t before = attempts;
     CHECK(effect_checked_project(&effect_context, effects) == XR_XIR_OK);
     size_t allocations = attempts - before;
-    CHECK(effect_checked_function_root(roots, 4, &facts) == XR_XIR_OK);
-    CHECK(facts.requires_root && facts.unresolved && !facts.requires_pinned);
+    CHECK(root_closed(roots, 4) == (EFFECT_ROOT_REQUIRED | EFFECT_ROOT_UNRESOLVED));
     module_reference_failure(effects, effects->count, 4, 4);
     effects->outcomes_owner = NULL;
     module_reference_failure(effects, effects->count, 4, UINT32_MAX);
@@ -149,8 +147,8 @@ static void module_stage_root_projection(XrXirEffects *effects) {
     module_reference_failure(effects, effects->count - 1, 4, UINT32_MAX);
     row->root = row->result;
     module_reference_failure(effects, effects->count, 4, UINT32_MAX);
-    CHECK(effect_checked_function_root(roots, 4, &facts) == XR_XIR_BAD_STRUCTURE);
-    CHECK(facts.requires_root && facts.unresolved && !facts.requires_pinned);
+    CHECK(!effect_checked_root_row(roots, 4));
+    CHECK(roots->node[saved].closed == (EFFECT_ROOT_REQUIRED | EFFECT_ROOT_UNRESOLVED));
     row->root = saved;
     /* A stale vector stride must not select bits from a different node. */
     uint32_t stride = row->stride;
@@ -222,10 +220,11 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
     CHECK(effects.outcomes_owner == &owner && !effects.final_outcomes);
     summary->functions++;
     CHECK(xr_xir_effects_read(&effects, 4).status == XR_XIR_BAD_STRUCTURE);
-    XrXirRootEffects requirements = {true, true, true};
-    CHECK(effect_read_final(&effects, 4, &control, &requirements, NULL) == XR_XIR_BAD_STRUCTURE);
+    XrXirEffectWitness pending_witness = {XR_XIR_EFFECT_CAUSE_CALL, 3, 1, 2};
+    CHECK(effect_read_final(&effects, 4, &control, &pending_witness) == XR_XIR_BAD_STRUCTURE);
     CHECK(control.suspend == XR_XIR_EFFECT_UNKNOWN && control.suspend_conditional &&
-        requirements.requires_root && requirements.unresolved && requirements.requires_pinned);
+        pending_witness.cause == XR_XIR_EFFECT_CAUSE_CALL && pending_witness.instruction == 3 &&
+        pending_witness.callee == 1 && pending_witness.distance == 2);
     const EffectCheckNode *first = effect_declaration_body(&effect_context, &effects, 4, NULL);
     const EffectCheckNode *second = effect_declaration_body(&effect_context, &effects, 5, NULL);
     CHECK(first && first->task_creation);
@@ -254,10 +253,9 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
     CHECK(steps == 4);
     module_reference_failure(&effects, effects.count, 5, UINT32_MAX);
     XrXirEffectFacts missing = xr_xir_effects_read(&effects, 4), pinned = xr_xir_effects_read(&effects, 5);
-    CHECK(missing.status == XR_XIR_OK && missing.root.requires_root && missing.root.unresolved &&
-        !missing.root.requires_pinned);
-    CHECK(pinned.status == XR_XIR_OK && pinned.root.requires_root && !pinned.root.unresolved &&
-        pinned.root.requires_pinned);
+    CHECK(missing.status == XR_XIR_OK && pinned.status == XR_XIR_OK);
+    CHECK(root_closed(roots, 4) == (EFFECT_ROOT_REQUIRED | EFFECT_ROOT_UNRESOLVED));
+    CHECK(root_closed(roots, 5) == (EFFECT_ROOT_REQUIRED | EFFECT_ROOT_PINNED));
     const XrXirRootEffectWitness *missing_cause = roots->root_witnesses[roots->function[4].root];
     const XrXirRootEffectWitness *pinned_cause = roots->root_witnesses[roots->function[5].root];
     CHECK(missing_cause[XR_XIR_ROOT_CHAIN_ROOT].cause == XR_XIR_ROOT_CAUSE_INITIALIZER &&
@@ -266,12 +264,16 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
     CHECK(pinned_cause[XR_XIR_ROOT_CHAIN_ROOT].cause == XR_XIR_ROOT_CAUSE_INITIALIZER &&
         !pinned_cause[XR_XIR_ROOT_CHAIN_UNRESOLVED].cause &&
         pinned_cause[XR_XIR_ROOT_CHAIN_PINNED].cause == XR_XIR_ROOT_CAUSE_NATIVE);
-    CHECK(effect_read_final(&effects, 5, NULL, &requirements, NULL) == XR_XIR_BAD_STRUCTURE);
-    CHECK(requirements.unresolved);
-    CHECK(effect_read_final(&effects, 5, &control, &requirements, NULL) == XR_XIR_OK);
+    CHECK(effect_read_final(&effects, 5, NULL, &pending_witness) == XR_XIR_BAD_STRUCTURE);
+    CHECK(pending_witness.cause == XR_XIR_EFFECT_CAUSE_CALL && pending_witness.instruction == 3 &&
+        pending_witness.callee == 1 && pending_witness.distance == 2);
+    CHECK(effect_read_final(&effects, 5, &control, &pending_witness) == XR_XIR_OK);
     CHECK(control.suspend == pinned.control.suspend && control.suspend_conditional == pinned.control.suspend_conditional);
-    CHECK(requirements.requires_root && !requirements.unresolved && requirements.requires_pinned);
-    CHECK(effect_read_final(&effects, 4, &control, NULL, NULL) == XR_XIR_OK);
+    CHECK(pending_witness.cause == pinned.suspend_witness.cause &&
+        pending_witness.instruction == pinned.suspend_witness.instruction &&
+        pending_witness.callee == pinned.suspend_witness.callee &&
+        pending_witness.distance == pinned.suspend_witness.distance);
+    CHECK(effect_read_final(&effects, 4, &control, NULL) == XR_XIR_OK);
     CHECK(control.suspend == missing.control.suspend && control.suspend_conditional == missing.control.suspend_conditional);
     /* Even a node of the same function cannot stand for its root. The last
      * case preserves the index but makes twice the value count wrap at 32 bits. */
@@ -283,10 +285,11 @@ static void module_root_projection(const XrXirModule *module, EffectCheckedRoots
         if (wrong[i] == saved) row->values = values | (UINT32_C(1) << 31);
         CHECK(xr_xir_effects_read(&effects, 4).status == XR_XIR_BAD_STRUCTURE);
         control = (XrXirFunctionEffects){XR_XIR_EFFECT_UNKNOWN, true};
-        CHECK(effect_read_final(&effects, 4, &control, &requirements, NULL) == XR_XIR_BAD_STRUCTURE);
-        CHECK(control.suspend == XR_XIR_EFFECT_UNKNOWN && control.suspend_conditional &&
-            requirements.requires_root && !requirements.unresolved && requirements.requires_pinned);
         XrXirEffectWitness witness = {XR_XIR_EFFECT_CAUSE_CALL, 3, 1, 2};
+        CHECK(effect_read_final(&effects, 4, &control, &witness) == XR_XIR_BAD_STRUCTURE);
+        CHECK(control.suspend == XR_XIR_EFFECT_UNKNOWN && control.suspend_conditional &&
+            witness.cause == XR_XIR_EFFECT_CAUSE_CALL && witness.instruction == 3 &&
+            witness.callee == 1 && witness.distance == 2);
         CHECK(xir_effects_parallel_verify(&effect_context, &effects, 4) == XR_XIR_BAD_STRUCTURE);
         CHECK(xir_effects_declaration_read(&effect_context, &effects, 4, &control, &witness) == XR_XIR_BAD_STRUCTURE);
         CHECK(control.suspend == XR_XIR_EFFECT_UNKNOWN && control.suspend_conditional &&
@@ -345,8 +348,7 @@ static void module_selected_call_cause(void) {
     CHECK(effect_checked_control_finish(&effect_context, &effects) == XR_XIR_OK);
     CHECK(effect_outcomes_publish(&effect_context, &module, &effects) == XR_XIR_OK);
     XrXirEffectFacts caller = xr_xir_effects_read(&effects, 1);
-    CHECK(caller.status == XR_XIR_OK && caller.root.unresolved && caller.root.requires_pinned &&
-        !caller.root.requires_root);
+    CHECK(caller.status == XR_XIR_OK && root_closed(roots, 1) == (EFFECT_ROOT_UNRESOLVED | EFFECT_ROOT_PINNED));
     const XrXirRootEffectWitness *causes = roots->root_witnesses[roots->function[1].root];
     CHECK(!causes[XR_XIR_ROOT_CHAIN_ROOT].cause);
     CHECK(causes[XR_XIR_ROOT_CHAIN_UNRESOLVED].cause == XR_XIR_ROOT_CAUSE_INDIRECT &&
@@ -355,7 +357,7 @@ static void module_selected_call_cause(void) {
         causes[XR_XIR_ROOT_CHAIN_PINNED].callee == 0 && causes[XR_XIR_ROOT_CHAIN_PINNED].instruction == 3 &&
         causes[XR_XIR_ROOT_CHAIN_PINNED].distance == 1);
     XrXirEffectFacts outer = xr_xir_effects_read(&effects, 2);
-    CHECK(outer.status == XR_XIR_OK && outer.root.requires_pinned && outer.root.unresolved && !outer.root.requires_root);
+    CHECK(outer.status == XR_XIR_OK && root_closed(roots, 2) == (EFFECT_ROOT_UNRESOLVED | EFFECT_ROOT_PINNED));
     causes = roots->root_witnesses[roots->function[2].root];
     CHECK(causes[XR_XIR_ROOT_CHAIN_PINNED].distance == 2 && causes[XR_XIR_ROOT_CHAIN_UNRESOLVED].distance == 1);
     XrXirRootCauseTrace *trace = NULL;

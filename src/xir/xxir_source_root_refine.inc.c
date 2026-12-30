@@ -55,10 +55,8 @@ static bool source_root_reference(SourceContext *ctx, uint32_t f, uint32_t i,
     refined.flags &= ~XR_XIR_CALLABLE_ROOT_MASK;
     /* A declared transferable environment keeps its worker bound; verification
      * compares the actual target against it after the root equations settle. */
-    const uint32_t found = current->flags | read.mask;
     refined.flags |= (signature->flags & XR_XIR_CALLABLE_SENDABLE) ? XR_XIR_CALLABLE_ROOT_NONE :
-        xr_xir_callable_root_flags((found & XR_XIR_CALLABLE_ROOT_REQUIRED) != 0,
-            (found & XR_XIR_CALLABLE_ROOT_UNRESOLVED) != 0, (found & XR_XIR_CALLABLE_ROOT_PINNED) != 0);
+        xr_xir_callable_thread_bound(current->flags | read.mask);
     if (ctx->bodies[target].refines_result && (!ctx->has_generics || !ctx->generics[target].parameter_count))
         refined.result = ctx->functions[target].result;
     XrXirType type;

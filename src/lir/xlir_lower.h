@@ -33,6 +33,8 @@ typedef struct XrLirLowered {
 typedef struct XrLirLowerFailure {
     XrLirDiagnostic diagnostic;
     char *owned_path;
+    /* A reachable slot needs a module instance that this entry omits. */
+    bool missing_module_state;
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     const char *site_file;
     unsigned site_line;

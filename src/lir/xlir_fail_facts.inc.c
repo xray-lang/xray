@@ -68,35 +68,6 @@ static const char *lir_control_site(const XrLirModule *m, const XrLirFunctionDat
     return NULL;
 }
 
-typedef struct LirFailureChecks {
-    bool status, unwind;
-} LirFailureChecks;
-
-/* All instructions and operand definitions in this body are valid. Classify
- * its failure paths while checking each declaration use. Keep the first
- * control error pending until structural and loan checks have succeeded. */
-static LirFailureChecks lir_failure_checks(const XrLirModule *m, uint32_t index, XrLirDiagnostic *pending) {
-    const XrLirFunctionData *f = &m->functions[index];
-    LirFailureChecks checks = {0};
-    for (uint32_t b = 0; b < f->block_count; ++b) {
-        const XrLirBlockData *block = &f->blocks[b];
-        const XrLirInstructionView *previous = NULL;
-        for (uint32_t i = 0; i < block->instruction_count; ++i) {
-            const XrLirInstructionView *op = &block->instructions[i].view;
-            checks.status |= op->op == XR_LIR_HELD_DROP || op->op == XR_LIR_FAIL_STATUS ||
-                op->op == XR_LIR_FAIL_BR || op->op == XR_LIR_FAIL_RETURN;
-            checks.unwind |= op->op == XR_LIR_UNWIND_BEGIN || op->op == XR_LIR_UNWIND_CONTINUE ||
-                op->op == XR_LIR_UNWIND_END || (op->op == XR_LIR_SCOPE_JOIN && (op->bits & XR_LIR_AWAIT_CANCELLED));
-            if (pending->status == XR_LIR_OK) {
-                const char *message = lir_control_site(m, f, op, previous);
-                if (message) xr_lir_internal_error(pending, message, index + 1, b + 1, i + 1, &op->source);
-            }
-            previous = op;
-        }
-    }
-    return checks;
-}
-
 /* Whether VALUE is a failure status: a block parameter every incoming edge fills with a status. The status a failure
  * edge delivers seeds the greatest fixpoint over u8 block parameters. */
 static XrLirStatus lir_fail_statuses(const XrLirFunctionData *f, uint8_t *status) {
