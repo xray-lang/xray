@@ -2878,8 +2878,6 @@ if(BUILD_TESTS)
                     # Probe contention must not look like a capability refusal.
                     XRAY_TOOLCHAIN_PROBE_SCALE=4
                     XRAY_DIFF_MAX_AUTO_JOBS=${XRAY_CTEST_DIFF_JOBS}
-                    XRAY_DIFF_COLD_MAX_AUTO_JOBS=4
-                    XRAY_DIFF_HOT_MAX_AUTO_JOBS=8
                     ${XRAY_PYTHON}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/diff/${runner}
                     $<TARGET_FILE:xray> ${ARGN}

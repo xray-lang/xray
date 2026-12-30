@@ -86,26 +86,11 @@ def env_int(name: str, default: int) -> int:
     return int(raw) if is_uint(raw) and int(raw) > 0 else default
 
 
-def configure_jobs(requested: str) -> tuple[int, bool]:
-    """Worker count and whether cache-state caps may still adjust it."""
+def configure_jobs(requested: str) -> int:
+    """The number of cases that run at once."""
     if requested in ("", "auto"):
-        jobs = min(cache_cpu_count(), env_int("XRAY_DIFF_MAX_AUTO_JOBS", 16))
-        return max(1, jobs), True
-    if is_uint(requested) and int(requested) > 0:
-        return int(requested), False
-    return 1, False
-
-
-def cap_auto_jobs_for_cache_state(jobs: int, auto_jobs: bool, cache_state: str) -> int:
-    """Apply the registered cold or hot cap without overriding explicit jobs."""
-    if not auto_jobs:
-        return jobs
-    cap_name = (
-        "XRAY_DIFF_HOT_MAX_AUTO_JOBS"
-        if cache_state == "hot"
-        else "XRAY_DIFF_COLD_MAX_AUTO_JOBS"
-    )
-    return max(1, min(jobs, env_int(cap_name, jobs)))
+        return max(1, min(cache_cpu_count(), env_int("XRAY_DIFF_MAX_AUTO_JOBS", 16)))
+    return int(requested) if is_uint(requested) and int(requested) > 0 else 1
 
 
 def cache_cpu_count() -> int:
@@ -578,27 +563,6 @@ def collect_cases(base_cases_file: str, extra_cases_file: str) -> list[Path]:
     return cases
 
 
-def binary_cache_hot(config: RunnerConfig, selected: list[tuple[int, Path]]) -> bool:
-    """True when every binary this lane needs is already built and executable."""
-    kinds = [k for k in BINARY_BACKENDS if k in config.backends]
-    if not kinds:
-        return True
-    for _order, case in selected:
-        policy = backend_cases.read_policy(case)
-        if policy.posix and platform.IS_WINDOWS:
-            continue
-        case_backends = policy.backends
-        rel = rel_path(case)
-        key = cache.dir_key(case.parent, CASE_DIR_GLOBS)
-        for kind in kinds:
-            if case_backends and kind not in case_backends:
-                continue
-            binary = binary_cache_dir(config, kind) / case_cache_name(rel, key) / kind
-            if not (binary.is_file() and os.access(binary, os.X_OK)):
-                return False
-    return True
-
-
 def validate_shard(total: str, index: str) -> tuple[int, int]:
     if not is_uint(total) or not is_uint(index):
         raise ValueError(f"shard config must be numeric: total={total} index={index}")
@@ -633,7 +597,7 @@ def main(argv: list[str]) -> int:
         print(f"known backends: {','.join(BACKEND_ORDER)}", file=sys.stderr)
         return 2
     requested_jobs = os.environ.get("XRAY_DIFF_JOBS", os.environ.get("XRAY_TEST_JOBS", "auto"))
-    jobs, auto_jobs = configure_jobs(requested_jobs)
+    jobs = configure_jobs(requested_jobs)
     # The build has one policy: the product's own defaults. Nothing here may
     # name an optimization level or an object cache, both of which the CLI
     # stopped accepting; a stale binary cache from an older policy therefore
@@ -729,15 +693,10 @@ def main(argv: list[str]) -> int:
         print("=== Results: 0 passed, 1 failed, 0 skipped ===")
         return 1
 
-    cache_state = "hot" if binary_cache_hot(config, selected) else "cold"
-    jobs = cap_auto_jobs_for_cache_state(jobs, auto_jobs, cache_state)
-    config.jobs = jobs
-
     print(f"=== Backend Differential ({' / '.join(b.upper() for b in backends)}) ===")
     print(f"Binary:   {xray_raw}")
     print(f"Backends: {','.join(backends)}")
     print(f"Jobs:     {jobs}")
-    print(f"CacheState: {cache_state}")
     print(f"Build:    xray build --native (product defaults)")
     print(f"BinCache: {aot_bin_cache}")
     print("RunCache: disabled")

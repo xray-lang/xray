@@ -181,35 +181,18 @@ class PathIdentityTest(unittest.TestCase):
 
 
 class JobConfigTest(unittest.TestCase):
-    def test_explicit_job_count_is_not_auto(self):
-        jobs, auto = rbd.configure_jobs("4")
-        self.assertEqual(jobs, 4)
-        self.assertFalse(auto)
+    def test_explicit_job_count_wins(self):
+        with mock.patch.dict(os.environ, {"XRAY_DIFF_MAX_AUTO_JOBS": "2"}):
+            self.assertEqual(rbd.configure_jobs("4"), 4)
 
-    def test_auto_is_capped_and_flagged(self):
-        jobs, auto = rbd.configure_jobs("auto")
-        self.assertTrue(auto)
-        self.assertLessEqual(jobs, 16)
-        self.assertGreaterEqual(jobs, 1)
+    def test_auto_uses_the_processors_it_reserved(self):
+        with mock.patch.object(rbd, "cache_cpu_count", return_value=12):
+            for reserved, jobs in (("16", 12), ("12", 12), ("4", 4)):
+                with mock.patch.dict(os.environ, {"XRAY_DIFF_MAX_AUTO_JOBS": reserved}):
+                    self.assertEqual(rbd.configure_jobs("auto"), jobs)
 
     def test_garbage_falls_back_to_serial(self):
-        jobs, auto = rbd.configure_jobs("not-a-number")
-        self.assertEqual(jobs, 1)
-
-    def test_auto_jobs_honor_cold_and_hot_caps(self):
-        env = {
-            "XRAY_DIFF_COLD_MAX_AUTO_JOBS": "4",
-            "XRAY_DIFF_HOT_MAX_AUTO_JOBS": "8",
-        }
-        with mock.patch.dict(os.environ, env, clear=True):
-            self.assertEqual(rbd.cap_auto_jobs_for_cache_state(16, True, "cold"), 4)
-            self.assertEqual(rbd.cap_auto_jobs_for_cache_state(16, True, "hot"), 8)
-
-    def test_explicit_jobs_ignore_cache_state_caps(self):
-        with mock.patch.dict(
-            os.environ, {"XRAY_DIFF_COLD_MAX_AUTO_JOBS": "4"}, clear=True
-        ):
-            self.assertEqual(rbd.cap_auto_jobs_for_cache_state(12, False, "cold"), 12)
+        self.assertEqual(rbd.configure_jobs("not-a-number"), 1)
 
 
 class ShardValidationTest(unittest.TestCase):
