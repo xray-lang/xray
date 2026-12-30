@@ -175,6 +175,7 @@ struct SourceContext {
     const char *recursive_name;
     uint32_t function_count, slot_count, literal_count, literal_capacity;
     uint32_t slot_capacity, function_value_capacity;
+    uint32_t *slot_projection; /* Allocated only when a script constant needs no slot. */
     uint32_t module_count, entry_function;
     bool core_factory, binding_readers;
     bool interactive, type_query;

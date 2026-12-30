@@ -219,6 +219,101 @@ static void record_memory_boundaries(void) {
     CHECK(sdk_stats(resources).held_bytes == held);
     xr_compile_resources_release(resources);
 }
+/* A named invoke has a destination for either a returned owner or an
+ * erased error. Exercise the admission decision before roles are closed. */
+static void declared_payload_step(void) {
+    XrLirBlockData block = {.instruction_count=1};
+    XrLirFunctionData functions[] = {
+        {.result=XR_LIR_UNIT, .may_suspend=true},
+        {.result=XR_LIR_STRING, .error=XR_LIR_ERASED_ERROR, .may_error=true, .may_suspend=true,
+            .blocks=&block, .block_count=1},
+        {.result=XR_LIR_UNIT}};
+    XrLirModule module = {.functions=functions, .function_count=3};
+    XrLirCRequest request = {.module=&module, .entry={&module, 3}};
+    uint32_t roles[3] = {0};
+    LirC c = {.request=&request, .function={&module, 1}, .seen=roles, .direct_step_calls=true};
+    XrLirInstructionView invoke = {.op=XR_LIR_INVOKE, .callee=2};
+    XrLirFunctionData *target = &functions[1];
+    c_admit_step_successor(&c, &invoke, target);
+    CHECK(c.direct_step_calls && c.step_successor);
+    roles[1] = LIR_C_TASK_BODY | LIR_C_CALLED_BY_NAME;
+    CHECK(c_step_invoke_callee(&c, 2) && c_direct_payload_error_step(&c, 2));
+    roles[1] |= LIR_C_TASK_WORKER;
+    CHECK(c_step_invoke_callee(&c, 2) && c_direct_payload_error_step(&c, 2));
+    /* A cycle of upper bounds cannot establish a physical wait. */
+    roles[1] = LIR_C_SCANNED;
+    c.step_successor = false;
+    c_admit_step_successor(&c, &invoke, target);
+    CHECK(!c.step_successor);
+    roles[1] = 0;
+    functions[0].initializer_module = 1;
+    c_admit_step_successor(&c, &invoke, target);
+    CHECK(!c.direct_step_calls && !c.step_successor);
+    functions[0].initializer_module = 0;
+    c.direct_step_calls = true;
+    target->suspend_conditional = true;
+    c_admit_step_successor(&c, &invoke, target);
+    CHECK(!c.direct_step_calls && !c.step_successor);
+    target->suspend_conditional = false;
+    target->closure.callable = XR_LIR_TYPE_COUNT;
+    c.direct_step_calls = true;
+    c_admit_step_successor(&c, &invoke, target);
+    CHECK(!c.direct_step_calls && !c.step_successor);
+    target->closure.callable = 0;
+    uint32_t result = 1;
+    XrLirInstructionData tail[] = {
+        {.view={.op=XR_LIR_CALL, .result=1}},
+        {.view={.op=XR_LIR_RET, .operands=&result, .operand_count=1}}};
+    block.instructions = tail;
+    block.instruction_count = 2;
+    c.direct_step_calls = true;
+    c_admit_step_successor(&c, &invoke, target);
+    CHECK(!c.direct_step_calls && !c.step_successor);
+    target->block_count = 0;
+    c.direct_step_calls = true;
+    c_admit_step_successor(&c, &invoke, target);
+    CHECK(!c.direct_step_calls && !c.step_successor);
+}
+
+/* A known wait in the producer proves nothing about its creator. */
+static void generator_creation_boundary(void) {
+    XrLirFunctionData functions[] = {
+        {.result=XR_LIR_TYPE_COUNT},
+        {.result=XR_LIR_UNIT, .generator=XR_LIR_TYPE_COUNT, .may_suspend=true}};
+    XrLirModule module = {.functions=functions, .function_count=2};
+    XrLirCRequest request = {.module=&module, .entry={&module, 1}};
+    uint32_t roles[] = {0, LIR_C_SCANNED | LIR_C_TASK_BODY};
+    LirC c = {.request=&request, .function=request.entry, .seen=roles, .direct_step_calls=true};
+    XrLirInstructionView create = {.op=XR_LIR_GENERATOR_NEW, .type=XR_LIR_TYPE_COUNT, .callee=2};
+    c_admit_call_role(&c, &create);
+    CHECK(c.direct_step_calls && !c.step_successor);
+    CHECK(!(roles[0] & LIR_C_TASK_BODY) && (roles[1] & LIR_C_TASK_BODY));
+}
+
+/* A worker or producer can also be called by name or through a closure.
+ * Only the latter uses can require another round of entry selection. */
+static void called_wait_boundary(void) {
+    XrLirCRequest request = {0};
+    uint32_t closure[] = {1, 2, 3};
+    uint32_t roles[] = {LIR_C_TASK_BODY | LIR_C_STEP_WORKER | LIR_C_NONROOT_USE | LIR_C_LANDING_REQUIRED,
+        LIR_C_TASK_BODY | LIR_C_CALLED_BY_NAME | LIR_C_CALLED_FROM_ROOT,
+        LIR_C_CALLED_BY_NAME | LIR_C_NONROOT_USE};
+    LirC c = {.request=&request, .closure=closure, .closure_count=3, .seen=roles};
+    CHECK(!c_has_called_wait(&c));
+    roles[0] |= LIR_C_CALLED_BY_NAME;
+    CHECK(c_has_called_wait(&c));
+    roles[0] &= ~LIR_C_CALLED_BY_NAME;
+    roles[1] |= LIR_C_LANDING_REQUIRED;
+    CHECK(c_has_called_wait(&c));
+    roles[1] &= ~LIR_C_LANDING_REQUIRED;
+    roles[2] |= LIR_C_TASK_BODY;
+    CHECK(c_has_called_wait(&c));
+    roles[2] &= ~LIR_C_TASK_BODY;
+    uint8_t used[] = {1, 0, 0};
+    c.callable_used = used;
+    CHECK(c_has_called_wait(&c));
+}
+
 /* Forming a reference does not suspend the caller. Its target still has
  * to carry the captured values across a wait, even without an invocation. */
 static void synchronous_capture_boundary(void) {
@@ -508,6 +603,9 @@ int main(int argc, char **argv) {
     if (argc == 1) edge_control_boundaries();
     if (argc == 1) record_memory_boundaries();
     if (argc == 1) synchronous_capture_boundary();
+    if (argc == 1) declared_payload_step();
+    if (argc == 1) generator_creation_boundary();
+    if (argc == 1) called_wait_boundary();
     (void)sdk_fixture_malloc; (void)sdk_fixture_free;
     CHECK(argc == 1 || (argc == 2 && !strcmp(argv[1], "--ice")));
     XrLirModule *module = NULL;

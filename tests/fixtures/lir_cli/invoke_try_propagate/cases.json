@@ -3,6 +3,7 @@
   "worker_word_error": {"exit": 0, "stdout": "11\n-1\n21\n", "stderr": ""},
   "suspending_owner_result": {"exit": 0, "stdout": "row 4\n9\nrow -1\ncaught\nrow 4\n9\nrow -1\ncaught\ntrue\n", "stderr": ""},
   "suspending_owner_error": {"exit": 0, "stdout": "item-3\n3\ncaught\n", "stderr": ""},
+  "suspending_generic_payload": {"exit": 0, "stdout": "row 4\nbad -2\nrow 6\nbad -4\ntrue\ntrue\n", "stderr": ""},
   "suspending_owner_cancel": {"exit": 0, "stdout": "42\nrow 41\ncancelled\ntrue\ntrue\n", "stderr": ""},
   "suspending_inline_result": {"exit": 0, "stdout": "value-0\nvalue-4\n6\nvalue-0\nvalue-4\n6\ntrue\n", "stderr": ""},
   "late_string_cell": {

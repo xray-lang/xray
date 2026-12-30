@@ -1,0 +1,34 @@
+import runtime
+
+enum Failure { Rejected { message: string } }
+
+// The two specializations return different owners through a waiting call.
+// The failure path keeps the message alive through the forwarding invoke.
+fn selected<T>(value: move T, n: i64) throws(Failure) -> T {
+    Task.yieldNow()
+    if (n < 0) { throw Failure.Rejected { message: "bad ${n}" } }
+    return value
+}
+
+fn relay(n: i64) throws(Failure) -> string {
+    const row = selected([n, n + 1], n)
+    return selected("row ${row[1]}", n)
+}
+
+fn show(n: i64) {
+    try { print(relay(n)) }
+    catch (e: Failure) {
+        match (e) {
+            Failure.Rejected { message } => print(message),
+        }
+    }
+}
+
+show(3)
+show(-2)
+const beforeBytes = runtime.liveBytes()
+const beforeObjects = runtime.liveObjects()
+show(5)
+show(-4)
+print(runtime.liveBytes() == beforeBytes)
+print(runtime.liveObjects() == beforeObjects)

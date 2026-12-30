@@ -313,7 +313,7 @@ static bool source_library_instruction(SourceContext *ctx, const SourceLibraryMa
         break;
     }
     case XR_XIR_SLOT_PLACE:
-        if (!source_library_slot_instruction(ctx,map,&result)) return false;
+        if (!source_slot_relocate(ctx,map->slots,map->slot_count,&result)) return false;
         break;
     case XR_XIR_CONST_STRING:
         if (result.immediate < 0 || (uint64_t)result.immediate >= map->literal_count)

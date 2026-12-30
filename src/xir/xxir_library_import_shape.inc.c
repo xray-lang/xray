@@ -61,6 +61,7 @@ static bool library_catalog_local_instruction(const XrXirInstruction *op) {
     case XR_XIR_INDEX_CHECK: case XR_XIR_RANGE_CHECK:
     case XR_XIR_RETURN:
     case XR_XIR_CONST_INT:
+    case XR_XIR_CONST_RUNE:
     case XR_XIR_CONVERT_NUMBER:
     case XR_XIR_CONST_FLOAT:
     case XR_XIR_NEG_FLOAT:
@@ -169,49 +170,39 @@ static bool library_catalog_builtin(XrXirType type) {
     return type == XR_XIR_JSON_VALUE || type == XR_XIR_I64 || type == XR_XIR_BOOL ||
         type == XR_XIR_STRING || type == XR_XIR_F32 || type == XR_XIR_F64 || type == XR_XIR_RUNE;
 }
-/* Common verification validates access, ownership and every recursive type first.
- * Import admits only the ordinary value families whose full type and body
- * closure below is relocated. Atomic and Task state admit I64 handles only;
- * direct Cell state stays closed. Task boundaries retain their common proof. */
-static bool library_catalog_state_type(const XrXirTypes *types,XrXirType type) {
-    if (xr_xir_type_is_cell(types,type)) type=xr_xir_cell_element(types,type);
-    /* Value types admitted in bodies do not extend module state. */
-    if (type == XR_XIR_F32 || type == XR_XIR_F64 || type == XR_XIR_RUNE) return false;
-    if (type==XR_XIR_UNIT || library_catalog_builtin(type)) return true;
+/* Checked verifies the initializer and all storage access in the owning
+ * module. Relocation preserves the physical type, including the order of
+ * data union members, and never grants access through a Cell element. */
+static bool library_catalog_state_slot(const XrXirTypes *types,const XrXirDeclarations *declarations,
+    const XrXirSlotFacts *facts,uint32_t ordinal) {
+    if (!declarations || ordinal>=declarations->slot_count || !declarations->slots ||
+        !facts || facts->count!=declarations->slot_count || !facts->rows) return false;
+    const XrXirSlotFact *fact=&facts->rows[ordinal];
+    if (fact->slot!=ordinal || !fact->name || !fact->name_length || fact->exported>1) return false;
+    XrXirType type=declarations->slots[ordinal].type;
+    if (type==XR_XIR_UNIT || library_catalog_builtin(type) || xr_xir_type_is_number(type)) return true;
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     if (!node) return false;
     switch (node->kind) {
+    case XR_XIR_TYPE_FIXED_ARRAY:
+        return xr_xir_fixed_array_value_element(types,node->element) && node->parameter_count &&
+            node->parameter_count<=65535 && !node->parameters && node->result==XR_XIR_UNIT &&
+            !node->flags && !node->parameter_span && !node->nominal.declaration &&
+            !node->nominal.arguments && !node->nominal.argument_count &&
+            !node->nominal.fields && !node->nominal.field_count;
     case XR_XIR_TYPE_ATOMIC:
-    case XR_XIR_TYPE_TASK:return node->element==XR_XIR_I64;
+    case XR_XIR_TYPE_TASK:
     case XR_XIR_TYPE_NOMINAL:
     case XR_XIR_TYPE_CALLABLE:
     case XR_XIR_TYPE_ARRAY:
     case XR_XIR_TYPE_MAP:
     case XR_XIR_TYPE_SET:
     case XR_XIR_TYPE_TUPLE:
+    case XR_XIR_TYPE_DATA_UNION:
     case XR_XIR_TYPE_NULLABLE:
         return true;
     default:return false;
     }
-}
-/* Only a directly immutable floating or fixed-byte slot with complete ownership
- * facts is admitted; a logical Cell element cannot grant the same permission. */
-static bool library_catalog_state_slot(const XrXirTypes *types,const XrXirDeclarations *declarations,
-    const XrXirSlotFacts *facts,uint32_t ordinal) {
-    if (!declarations || ordinal>=declarations->slot_count || !declarations->slots) return false;
-    const XrXirSlot *slot=&declarations->slots[ordinal];
-    const XrXirTypeNode *node=xr_xir_type_node(types,slot->type);
-    if (node && node->kind==XR_XIR_TYPE_FIXED_ARRAY) {
-        if (!xr_xir_fixed_array_element_admitted(node->element) || !node->parameter_count ||
-            node->parameter_count>65535 || node->parameters || node->result!=XR_XIR_UNIT ||
-            node->flags || node->parameter_span || node->nominal.declaration ||
-            node->nominal.arguments || node->nominal.argument_count ||
-            node->nominal.fields || node->nominal.field_count) return false;
-    } else if (slot->type!=XR_XIR_F32 && slot->type!=XR_XIR_F64)
-        return library_catalog_state_type(types,slot->type);
-    if (slot->mutable || !facts || facts->count!=declarations->slot_count || !facts->rows) return false;
-    const XrXirSlotFact *fact=&facts->rows[ordinal];
-    return fact->slot==ordinal && fact->name && fact->name_length && fact->exported<=1;
 }
 static XrXirStatus library_catalog_closed_types(const XrXirModule *m) {
     const XrXirTypes *types = m->types;
@@ -263,8 +254,7 @@ static XrXirStatus library_catalog_closed_types(const XrXirModule *m) {
             node->kind!=XR_XIR_TYPE_SLICE && node->kind!=XR_XIR_TYPE_MUT_SLICE &&
             !((node->kind==XR_XIR_TYPE_PTR || node->kind==XR_XIR_TYPE_MUT_PTR) && node->element==XR_XIR_U8) &&
             node->kind!=XR_XIR_TYPE_NULLABLE && node->kind!=XR_XIR_TYPE_CELL && node->kind!=XR_XIR_TYPE_ITERATOR &&
-            !((node->kind==XR_XIR_TYPE_ATOMIC || node->kind==XR_XIR_TYPE_TASK) &&
-              node->element==XR_XIR_I64))
+            node->kind!=XR_XIR_TYPE_ATOMIC && node->kind!=XR_XIR_TYPE_TASK)
             return XR_XIR_BAD_STAGE;
     }
     return XR_XIR_OK;

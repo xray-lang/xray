@@ -2,6 +2,13 @@
  * Binding producers retain declaration order while consuming typed actions. */
 #include "xxir_source_recursive_binding.inc.c"
 #include "xxir_source_borrowed_binding.inc.c"
+/* A generation keeps its root bindings for later inputs, even when the
+ * caller did not request reader functions. Only a standalone entry can
+ * decide their lifetime from the uses in this input alone. */
+static bool source_standalone_entry(const SourceContext *ctx, uint32_t module) {
+    return ctx->linkage_kind == XR_XIR_PROGRAM && !ctx->self_unit && module == (uint32_t)ctx->graph->entry_index;
+}
+
 static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
     SourceVarDeclForm decl = source_var_decl_form(ctx, node);
     if (decl.attr_count || (!decl.initializer && (decl.is_const || !decl.type_annotation)))
@@ -66,32 +73,31 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
     SourceName *symbol, *constant_name = NULL;
     if (top) {
         symbol = find_name(ctx, ctx->names[ctx->module], decl.name);
-        if (!symbol || (symbol->kind != SOURCE_SLOT && symbol->kind != SOURCE_CONSTANT))
+        if (!symbol || symbol->kind != SOURCE_SLOT || symbol->index >= ctx->slot_count)
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "binding declaration missing");
-        if (symbol->kind == SOURCE_CONSTANT &&
-                !source_query_declare(ctx, symbol, XR_XIR_SOURCE_BINDING, 0, source_query_range(ctx, node, symbol->name))) return false;
+        const bool private_script = !symbol->mutable && ctx->tree->captures &&
+            source_standalone_entry(ctx, ctx->module) && !source_is_exported(ctx, node);
         symbol->constant_key=constant;
         symbol->constant_object=object;
         symbol->has_static_integer=has_static_integer;
         symbol->static_integer=integer.value;
         symbol->inferred=!decl.type_annotation;symbol->annotation=annotation;symbol->has_annotation=decl.type_annotation!=NULL;
-        if (symbol->kind == SOURCE_CONSTANT && source_constant_known(symbol)) {
+        if (private_script && source_constant_known(symbol)) {
             /* A function reads the value at its declaration. The statements
              * of the script own an ordinary local with the same identity. */
+            if (!ctx->slot_projection) {
+                ctx->slot_projection = source_alloc(ctx, ctx->slot_capacity, sizeof(*ctx->slot_projection));
+                if (!ctx->slot_projection) return false;
+            }
+            ctx->slot_projection[symbol->index] = UINT32_MAX;
+            symbol->kind = SOURCE_CONSTANT;
             symbol->type = initial.type;
             constant_name = symbol;
         } else {
             /* During checked evaluation the helper needs a real, initialized
              * snapshot. The script still owns its local. Replay substitutes
              * the literal and publishes no slot for that snapshot. */
-            if (symbol->kind == SOURCE_CONSTANT) {
-                if (object.pending) constant_name = symbol;
-                if (ctx->slot_count >= ctx->slot_capacity)
-                    return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "script binding has no reserved slot");
-                symbol->kind = SOURCE_SLOT;
-                symbol->index = ctx->slot_count++;
-                ctx->slots[symbol->index] = (XrXirSlot){ctx->module, XR_XIR_UNIT, false};
-            }
+            if (private_script && object.pending) constant_name = symbol;
             if (symbol->inferred && !source_root_join_record(ctx,&initial)) return false;
             if (!source_binding_initialize(ctx, symbol, &initial)) return false;
             if (!constant_name) return true;

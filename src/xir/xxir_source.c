@@ -3691,7 +3691,7 @@ static bool collect_declarations(SourceContext *ctx) {
         !source_class_field_capabilities(ctx)) return false;
     if (!source_struct_defaultability(ctx)) return false;
     if (!source_history_dependencies(ctx) || !source_written_scopes(ctx)) return false;
-    uint32_t function = count, slot = 0, pending_constants = 0;
+    uint32_t function = count, slot = 0;
     for (uint32_t m = 0; m < count; ++m) {
         if (!source_request_poll(ctx, NULL)) return false;
         ctx->module = m;
@@ -3717,16 +3717,7 @@ static bool collect_declarations(SourceContext *ctx) {
                 }
                 SourceName *symbol = add_module_name(ctx, m, source_var_decl_form(ctx, node).name, node);
                 if (!symbol) return false;
-                symbol->module=m; symbol->mutable = !source_var_decl_form(ctx, node).is_const;
-                /* A private constant of the script needs a slot only when
-                 * its initializer cannot supply a value to every reader. */
-                if (!symbol->mutable && ctx->tree->captures && m == (uint32_t)ctx->graph->entry_index &&
-                        !ctx->binding_readers && !source_is_exported(ctx, node)) {
-                    symbol->kind = SOURCE_CONSTANT;
-                    ++pending_constants;
-                    continue;
-                }
-                symbol->kind = SOURCE_SLOT; symbol->index = slot;
+                symbol->kind = SOURCE_SLOT; symbol->index = slot; symbol->module=m; symbol->mutable = !source_var_decl_form(ctx, node).is_const;
                 if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_BINDING, 0, source_query_range(ctx, node, symbol->name))) return false;
                 ctx->slots[slot++] = (XrXirSlot) {m, XR_XIR_UNIT, symbol->mutable};
             } else if(source_is_destructure_binding(node)) {
@@ -3750,9 +3741,7 @@ static bool collect_declarations(SourceContext *ctx) {
             }
         }
     }
-    if (slot > ctx->slot_count || ctx->slot_count - slot != pending_constants)
-        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"module slot inventory mismatch");
-    ctx->slot_count = slot;
+    if (slot!=ctx->slot_count) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"module slot inventory mismatch");
     if (!source_type_selections_bind(ctx)) return false;
     if (!source_nominal_methods(ctx, &function) || !source_class_stage_declarations(ctx,&function) || !source_struct_default_functions(ctx, &function) || !source_struct_constructors(ctx, &function) || !source_signatures_copyable(ctx, function) ||
         !source_argument_functions(ctx, &function) || function>ctx->first_closure ||

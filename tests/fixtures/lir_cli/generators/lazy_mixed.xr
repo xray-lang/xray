@@ -1,0 +1,21 @@
+fn delayed(n: i64) -> Iterator<i64> {
+    Task.yieldNow()
+    print("started", n)
+    yield n
+}
+
+nosuspend fn make(n: i64) -> Iterator<i64> {
+    return delayed(n)
+}
+
+fn head(n: i64) -> i64 {
+    return make(n).next()
+}
+
+fn relay(n: i64) -> i64 {
+    return head(n) + 1
+}
+
+const unused = make(1)
+print("雪".runes().next())
+print(relay(2))

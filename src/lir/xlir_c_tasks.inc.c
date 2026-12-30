@@ -203,28 +203,14 @@ static bool c_direct_class_result(const XrLirModule *, XrLirType);
 static bool c_direct_step_tuple(const XrLirModule *, XrLirType);
 static bool c_direct_read_step(const LirC *, uint32_t function);
 
-/* Cache each reachable result and error shape once across the direct-call fixed point. */
-static void c_task_transfer_types(LirC *c) {
-    const XrLirModule *m = c->request->module;
-    for (uint32_t i = 0; i < c->closure_count && c_request_poll(c); ++i) {
-        const XrLirFunctionData *f = &m->functions[c->closure[i] - 1];
-        const XrLirType types[] = {f->result, f->error};
-        for (uint32_t t = 0; t < 2; ++t) {
-            if (types[t] < XR_LIR_TYPE_COUNT || types[t] - XR_LIR_TYPE_COUNT >= c->constructed_count) continue;
-            LirCConstructedType *row = &c->constructed_types[types[t] - XR_LIR_TYPE_COUNT];
-            if (row->step_checked) continue;
-            row->step_checked = true;
-            const XrLirTypeKind kind = row->shape.kind;
-            row->step_inline = kind == XR_LIR_TYPE_SUM || kind == XR_LIR_TYPE_NULLABLE ||
-                kind == XR_LIR_TYPE_TUPLE || kind == XR_LIR_TYPE_RECORD || kind == XR_LIR_TYPE_CALLABLE ||
-                kind == XR_LIR_TYPE_FIXED_ARRAY;
-        }
-    }
-}
-
+/* Admission already owns the verified physical shapes, before any entry
+ * or transfer convention is selected. */
 static bool c_step_inline_shape(const LirC *c, XrLirType type) {
-    return type >= XR_LIR_TYPE_COUNT && type - XR_LIR_TYPE_COUNT < c->constructed_count &&
-        c->constructed_types[type - XR_LIR_TYPE_COUNT].step_inline;
+    if (type < XR_LIR_TYPE_COUNT || type - XR_LIR_TYPE_COUNT >= c->constructed_count) return false;
+    const XrLirTypeKind kind = c->constructed_types[type - XR_LIR_TYPE_COUNT].shape.kind;
+    return kind == XR_LIR_TYPE_SUM || kind == XR_LIR_TYPE_NULLABLE ||
+        kind == XR_LIR_TYPE_TUPLE || kind == XR_LIR_TYPE_RECORD || kind == XR_LIR_TYPE_CALLABLE ||
+        kind == XR_LIR_TYPE_FIXED_ARRAY;
 }
 
 /* A step whose result is an inline value, a function or a reference that the
@@ -269,6 +255,10 @@ static bool c_called_step(const LirC *c, uint32_t id) {
         !c->request->module->functions[id - 1].generator;
 }
 
+static bool c_word_error_result(const XrLirModule *m, XrLirType result) {
+    return result == XR_LIR_UNIT || xr_lir_word_scalar(result) || xr_lir_nullable_bytes(m, result);
+}
+
 /* A step whose error is one word and whose result has a transfer that such an
  * error leaves alone: a word, a byte Array that may be absent, or the result
  * slot of a class reference or a pair. */
@@ -276,20 +266,22 @@ static bool c_word_error_step(const LirC *c, uint32_t id) {
     const XrLirModule *m = c->request->module;
     const XrLirFunctionData *f = &m->functions[id - 1];
     return xr_lir_fieldless_error(m, f->error, NULL) && !c_stored_step(c, id) &&
-        (f->result == XR_LIR_UNIT || xr_lir_word_scalar(f->result) || xr_lir_nullable_bytes(m, f->result) ||
-            c_typed_class_step(c, id) || c_typed_pair_step(c, id));
+        (c_word_error_result(m, f->result) || c_typed_class_step(c, id) || c_typed_pair_step(c, id));
+}
+
+static bool c_payload_error_shape(const LirC *c, const XrLirFunctionData *f) {
+    const XrLirModule *m = c->request->module;
+    if (f->error != XR_LIR_ERASED_ERROR && !c_step_inline_shape(c, f->error)) return false;
+    return f->result == XR_LIR_UNIT || (f->result >= XR_LIR_I1 && f->result <= XR_LIR_F64) || f->result == XR_LIR_RUNE ||
+        c_managed_leaf(c, f->result) || c_direct_class_result(m, f->result) ||
+        c_step_inline_shape(c, f->result);
 }
 
 /* A direct caller and one through a function value receive the whole error
  * value in the storage of the call. */
 static bool c_direct_payload_error_step(const LirC *c, uint32_t id) {
-    const XrLirModule *m = c->request->module;
-    const XrLirFunctionData *f = &m->functions[id - 1];
-    if (!c_called_step(c, id) || c_word_error_step(c, id) ||
-        (f->error != XR_LIR_ERASED_ERROR && !c_step_inline_shape(c, f->error))) return false;
-    return f->result == XR_LIR_UNIT || (f->result >= XR_LIR_I1 && f->result <= XR_LIR_F64) || f->result == XR_LIR_RUNE ||
-        c_managed_leaf(c, f->result) || c_direct_class_result(m, f->result) ||
-        c_step_inline_shape(c, f->result);
+    return c_called_step(c, id) && !c_word_error_step(c, id) &&
+        c_payload_error_shape(c, &c->request->module->functions[id - 1]);
 }
 
 /* A step that throws a payload uses that storage for either outcome, so a
@@ -440,9 +432,23 @@ static bool c_test_session_waits(const LirC *c) {
  * counted reference that it retains, or a small value of these. */
 static bool c_step_formal(const LirC *, XrLirType);
 
+/* A direct invoke supplies storage for the success or error value. A
+ * throwing target with its own body cannot be a root adapter, and remains
+ * callable by name even if a worker also runs it. Startup and forwarding
+ * entries still need the final placement decision. */
+static bool c_declared_error_step(const LirC *c, const XrLirInstructionView *v,
+    const XrLirFunctionData *target) {
+    const XrLirModule *m = c->request->module;
+    if (c_word_error_result(m, target->result) && xr_lir_fieldless_error(m, target->error, NULL)) return true;
+    return v->op == XR_LIR_INVOKE && !m->functions[c->function.id - 1].initializer_module &&
+        !target->generator && !target->closure.callable && !c_task_forward_candidate(target) &&
+        c_payload_error_shape(c, target);
+}
+
 static void c_admit_step_successor(LirC *c, const XrLirInstructionView *v, const XrLirFunctionData *target) {
-    // A worker waits in its own task. Starting it cannot prove that the caller waits.
-    if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) return;
+    /* Starting a worker or making an Iterator does not wait for its body.
+     * A pull that can park its caller carries XR_LIR_PULL_WAITS itself. */
+    if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_GENERATOR_NEW) return;
     /* A synchronous target needs no step entry, even when its value is
      * stored in a callable type that permits suspension. Taking the
      * reference cannot establish a waiting successor for the caller. */
@@ -454,11 +460,11 @@ static void c_admit_step_successor(LirC *c, const XrLirInstructionView *v, const
     if (!target->may_suspend) return;
     /* A nonthrowing call needs its destination now only when the caller
      * could forward the step. Other calls plan their storage after all
-     * entries have been selected. A fieldless error fits beside a word. */
+     * entries have been selected. */
     const XrLirModule *module = c->request->module;
     const bool word = target->result == XR_LIR_UNIT || xr_lir_word_scalar(target->result);
     if (target->suspend_conditional || !target->block_count || target->initializer_module ||
-        (target->error && (!word || !xr_lir_fieldless_error(module, target->error, NULL))) ||
+        (target->error && !c_declared_error_step(c, v, target)) ||
         (!word && !c_task_owner_kind(target->result) && c_task_forward_candidate(&module->functions[c->function.id - 1])))
         c->direct_step_calls = false;
     else if (!(c->seen[v->callee - 1] & LIR_C_SCANNED) || (c->seen[v->callee - 1] & LIR_C_TASK_BODY))
@@ -476,6 +482,25 @@ static void c_task_call_refusal(LirC *c, uint32_t id, uint32_t block, uint32_t i
     c_error(c, XR_LIR_C_UNSUPPORTED, message);
 }
 
+/* A root CALL drives its child without becoming a step. An INVOKE still
+ * checks the landing, and a function value must check its captures and
+ * signature. A worker or an Iterator alone has no such caller. */
+static bool c_step_has_caller(const LirC *c, uint32_t id) {
+    const uint32_t roles = c->seen[id - 1];
+    return ((roles & LIR_C_CALLED_BY_NAME) && (roles & (LIR_C_NONROOT_USE | LIR_C_LANDING_REQUIRED))) ||
+        (c->callable_used && c->callable_used[id - 1]);
+}
+
+/* When an upper bound has no physical wait, only a call of a known
+ * waiting body can start propagation. Admission already recorded both. */
+static bool c_has_called_wait(LirC *c) {
+    for (uint32_t n = 0; n < c->closure_count && c_request_poll(c); ++n) {
+        const uint32_t id = c->closure[n];
+        if ((c->seen[id - 1] & LIR_C_TASK_BODY) && c_step_has_caller(c, id)) return true;
+    }
+    return false;
+}
+
 /* Root adapters may drive an unfinished step. A synchronous helper with a
  * terminal call can pass that step back unchanged. Other call sites of a
  * caller that may wait need a separate continuation of their own. */
@@ -485,12 +510,11 @@ static void c_task_calls(LirC *c) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "tasks in native test sessions");
         return;
     }
-    c_task_transfer_types(c);
     /* Direct calls with no outstanding placement decision can read
      * the declaration regardless of sharing or admission order. */
-    const bool declared = c->direct_step_calls && !c->iterators && !c->test_action_count;
-    bool revisit;
-    do {
+    const bool declared = c->direct_step_calls && !c->test_action_count;
+    bool revisit = declared || c_has_called_wait(c);
+    while (revisit && c->status == XR_LIR_C_OK) {
         revisit = false;
         for (uint32_t n = 0; n < c->closure_count && c_request_poll(c); ++n) {
             uint32_t id = c->closure[n];
@@ -559,15 +583,12 @@ static void c_task_calls(LirC *c) {
                         bool forward = c_task_forward_candidate(f) && !c_direct_step_result_call(c, v);
                         c->seen[id - 1] |= forward ? LIR_C_TASK_FORWARD : LIR_C_TASK_BODY;
                         needs_entry = false;
-                        /* A direct CALL from the entry cannot turn it into a
-                         * step. An INVOKE still needs its payload checked.
-                         * Call storage for both is planned below. */
-                        revisit |= (c->seen[id - 1] & (LIR_C_NONROOT_USE | LIR_C_LANDING_REQUIRED)) != 0;
+                        revisit |= c_step_has_caller(c, id);
                     }
                 }
             }
         }
-    } while (revisit && c->status == XR_LIR_C_OK);
+    }
     if (c->status != XR_LIR_C_OK) return;
     /* The selected entries determine call storage and source locations.
      * Account for both once, after the calling conventions are known. */

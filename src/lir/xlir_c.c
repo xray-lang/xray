@@ -43,7 +43,7 @@
 typedef struct LirCConstructedType {
     XrLirTypeView shape;
     XrLirTypeLayout layout;
-    bool step_callable, batch_callable, step_checked, step_inline;
+    bool step_callable, batch_callable;
     uint32_t pod_index;
     char name[32];
 } LirCConstructedType;

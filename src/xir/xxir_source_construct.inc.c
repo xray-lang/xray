@@ -39,6 +39,48 @@ static bool source_mem_return_facts(SourceContext *ctx,XrXirBorrowReturns *outpu
     if (expected!=received) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"received receiver facts are incomplete");
     *output=(XrXirBorrowReturns){count?rows:NULL,count};return true;
 }
+/* Keep declaration ordinals until every typed use has been projected.
+ * Only the checked initializer can distinguish a constant from a runtime
+ * alias. Publish the remaining slots in order, including library state. */
+static bool source_slots_finish(SourceContext *ctx) {
+    uint32_t *map = ctx->slot_projection;
+    if (!map) return true;
+    uint32_t count = 0;
+    for (uint32_t s = 0; s < ctx->slot_count; ++s) {
+        if (!(s % 256) && !source_request_poll(ctx, NULL)) return false;
+        if (map[s] == UINT32_MAX) continue;
+        map[s] = count;
+        ctx->slots[count] = ctx->slots[s];
+        ctx->slot_fact_present[count] = ctx->slot_fact_present[s];
+        if (ctx->slot_fact_present[s]) {
+            ctx->slot_facts[count] = ctx->slot_facts[s];
+            ctx->slot_facts[count].slot = count;
+        }
+        ++count;
+    }
+    for (uint32_t m = 0; m < (uint32_t)ctx->graph->spec_count; ++m) {
+        for (SourceName *name = ctx->names[m]; name; name = name->next) {
+            if (!source_request_poll(ctx, NULL)) return false;
+            if (name->kind != SOURCE_SLOT && name->kind != SOURCE_UNIT_SLOT) continue;
+            if (name->index >= ctx->slot_count || map[name->index] == UINT32_MAX)
+                return source_fail(ctx, name->node, XR_XIR_BAD_STRUCTURE, "binding lost its slot");
+            name->index = map[name->index];
+        }
+    }
+    for (uint32_t f = 0; f < ctx->function_count; ++f) {
+        const XrXirFunction *body = &ctx->functions[f];
+        for (uint32_t i = 0; i < body->instruction_count; ++i) {
+            if (!(i % 256) && !source_request_poll(ctx, NULL)) return false;
+            XrXirInstruction *op = (XrXirInstruction *)body->instructions + i;
+            if (op->op == XR_XIR_SLOT_PLACE && !source_slot_relocate(ctx, map, ctx->slot_count, op)) return false;
+        }
+    }
+    ctx->slot_count = count;
+    source_release_private(map);
+    ctx->slot_projection = NULL;
+    return true;
+}
+
 static bool source_slot_facts_prepare(SourceContext *ctx,XrXirSlotFacts *output) {
     if (ctx->slot_count>ctx->slot_capacity ||
         (ctx->slot_count && (!ctx->slots || !ctx->slot_facts || !ctx->slot_fact_present)))
@@ -1025,7 +1067,8 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
         source_instance_literals_finish(ctx) && source_materialization_finish(ctx) && source_check_record_alignments(ctx) &&
         source_applied_fields_all(ctx) && source_class_carriers(ctx) && source_local_errors_finish(ctx) &&
         source_class_implicit_stages_check(ctx,first_implicit_stage,last_implicit_stage) &&
-        source_parameter_names_finish(ctx) && source_typed_body_finish(ctx) && source_effect_prepare(ctx) && source_construction_ready(ctx) && source_semantic_prepare(ctx) && source_view_prepare(ctx) && source_borrow_calls(ctx)) {
+        source_parameter_names_finish(ctx) && source_typed_body_finish(ctx) && source_slots_finish(ctx) &&
+        source_effect_prepare(ctx) && source_construction_ready(ctx) && source_semantic_prepare(ctx) && source_view_prepare(ctx) && source_borrow_calls(ctx)) {
         source_release_retired_arrays(ctx);
         if (!source_quiescent_storage(ctx)){xr_xir_typed_body_end(ctx->typed_body);return;}
         XrXirDeclarations declarations;

@@ -11,6 +11,7 @@
 #include "xir/xxir_generic.h"
 #include "xir/xxir_internal.h"
 #include "xir/xxir_implementation_verify.h"
+#include "xir/xxir_source_generation.h"
 #include "xir/xxir_source_query_internal.h"
 #include "types/xty_pool.h"
 #include "xir/xxir_view_types_internal.h"
@@ -313,6 +314,95 @@ static void text_view_scan(const XrXirSourceRequest *request) {
     xr_xir_compile_source_result_free(&result);
     text_physical_zero();
 }
+/* Capturing a runtime value in a default or a body keeps its declaration
+ * position, even when its type or an earlier constant is inferred. */
+static void script_slot_order(const XrXirSourceResult *result, const char *path) {
+    (void)path;
+    const XrXirModule *module = xr_xir_compile_artifact_module(result->checked);
+    CHECK(module->declarations && module->declarations->slot_count == 7);
+    const XrXirSlot *slots = module->declarations->slots;
+    CHECK(slots[0].type == XR_XIR_STRING && !slots[0].mutable);
+    CHECK(slots[1].type == XR_XIR_STRING && !slots[1].mutable);
+    CHECK(slots[2].type == XR_XIR_I64 && slots[2].mutable);
+    CHECK(slots[3].type == slots[4].type && !slots[3].mutable && !slots[4].mutable);
+    CHECK(slots[5].type != slots[4].type && !slots[5].mutable);
+    CHECK(slots[6].type == XR_XIR_BOOL && slots[6].mutable);
+    static const char *const names[] = {"text", "saved", "count", "items", "alias", "choice", "ready"};
+    const XrXirSlotFacts *facts = xr_xir_compile_construction_slots(xr_xir_compile_artifact_construction(result->checked));
+    CHECK(facts && facts->count == sizeof(names) / sizeof(names[0]));
+    for (uint32_t i = 0; i < facts->count; ++i) {
+        const XrXirSlotFact *row = &facts->rows[i];
+        CHECK(row->slot == i && row->name_length == strlen(names[i]));
+        CHECK(!memcmp(row->name, names[i], row->name_length));
+    }
+}
+
+/* Roots belong to the history. Only a real accessor grants a later
+ * input permission to read mutable storage in the birth module. */
+static void generation_binding_lifetime(bool readers) {
+    XrXirCompileContext context = {.limits = xr_xir_compile_default_limits()};
+    XrCompileResourceLimits limits = text_limits();
+    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
+    XrXirSourceGenerationConfig config = {.context = context, .namespace_id = "binding-lifetime"};
+    XrXirSourceGenerations *history = NULL;
+    CHECK(xr_xir_compile_source_generations_new(&config, &history) == XR_XIR_OK);
+    static const char first[] = "const folded=4\nvar count=1\nconst alias=folded\n"
+        "const width:i8=2\nvar narrow:i16=3\nvar ratio:f64=1.25\nvar letter:rune='A'\n"
+        "var pair:[i64;2]=[2,3]\nvar choice:string|i64=1\n"
+        "const flag=Atomic(true)\nconst ratioBox=Atomic(1.25)\n"
+        "fn word()->string{return \"ready\"}\nfn valid()->bool{return true}\n"
+        "const ticket=go word()\nconst other=go valid()\n"
+        "struct Item{label:string}\nvar records:[Item;2]=[Item{label:\"a\"},Item{label:\"b\"}]\n"
+        "fn read()->i64{return folded}\nprint(read())\n";
+    static const char later[] = "print(folded,read(),alias,width)\n";
+    static const char dynamic[] = "print(folded,read(),count,alias)\n"
+        "fn nested()->fn()->i16{return () => narrow}\n"
+        "narrow=5\nratio=3.5\nletter='界'\npair=[5,6]\nchoice=\"changed\"\n"
+        "print(nested()(),ratio,letter,pair[1],choice is string)\n"
+        "const savedFlag:Atomic<bool> = flag\nconst savedRatio:Atomic<f64> = ratioBox\n"
+        "print(await ticket,await other,records[0].label)\n";
+    XrXirSourceDiagnostic diagnostic = {0};
+    uint64_t birth = 0, serial = 0;
+    XrXirSourceText input = {NULL, first, sizeof(first) - 1};
+    XrXirStatus (*prepare)(XrXirSourceGenerations *, const XrXirSourceText *, uint64_t *, XrXirSourceDiagnostic *) =
+        readers ? xr_xir_compile_source_generation_prepare_bindings : xr_xir_compile_source_generation_prepare;
+    CHECK(prepare(history, &input, &birth, &diagnostic) == XR_XIR_OK);
+    CHECK(xr_xir_compile_source_generation_publish(history, birth) == XR_XIR_OK);
+    input = readers ? (XrXirSourceText){NULL, dynamic, sizeof(dynamic) - 1} :
+        (XrXirSourceText){NULL, later, sizeof(later) - 1};
+    CHECK(prepare(history, &input, &serial, &diagnostic) == XR_XIR_OK);
+    CHECK(xr_xir_compile_source_generation_publish(history, serial) == XR_XIR_OK);
+    if (!readers) {
+        input = (XrXirSourceText){NULL, dynamic, sizeof(dynamic) - 1};
+        serial = 0;
+        CHECK(prepare(history, &input, &serial, &diagnostic) == XR_XIR_BAD_TYPE);
+        CHECK(!serial && strstr(diagnostic.message, "foreign binding accessor"));
+    }
+    /* A failed transfer cannot publish an uninitialized module slot. */
+    static const char moved[] = "var text=\"value\"\nfn take(s:move string){}\ntake(move text)\n";
+    input = (XrXirSourceText){NULL, moved, sizeof(moved) - 1};
+    serial = 0;
+    CHECK(prepare(history, &input, &serial, &diagnostic) == XR_XIR_BAD_TYPE);
+    CHECK(!serial && strstr(diagnostic.message, "E0397"));
+    XrXirSourceGenerationBinding missing = {0};
+    CHECK(xr_xir_compile_source_generation_lookup(history, "text", &missing) == XR_XIR_BAD_STRUCTURE);
+    static const char *const names[] = {"folded", "count", "alias"};
+    for (uint32_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        XrXirSourceGenerationBinding binding = {0};
+        CHECK(xr_xir_compile_source_generation_lookup(history, names[i], &binding) == XR_XIR_OK);
+        CHECK(binding.generation == birth);
+        XrXirSourceGenerationDefinition definition = {0};
+        CHECK(xr_xir_compile_source_generation_definition(history, binding.generation, names[i], &definition) == XR_XIR_OK);
+        CHECK(definition.kind == XR_XIR_SOURCE_DEFINITION_BINDING && definition.ordinal == i);
+        CHECK(definition.logical_type == XR_XIR_I64 && definition.mutable == (i == 1));
+        CHECK((definition.reader != UINT32_MAX) == readers);
+        CHECK((definition.writer != UINT32_MAX) == (readers && definition.mutable));
+    }
+    xr_xir_compile_source_generations_free(history);
+    xr_compile_resources_release(context.resources);
+    text_physical_zero();
+}
+
 /* Only the runtime binding belongs to the published slot table. */
 static void default_constant_slots(const XrXirSourceRequest *request) {
     static const char source[] =
@@ -1851,6 +1941,16 @@ int main(int argc,char **argv) {
     CHECK(text_check(&memory_request, "root.xr", entry_text, sizeof(entry_text)-1, text_limits(), &result) == XR_XIR_BAD_STRUCTURE);
     CHECK(!result.checked && !result.snapshot); text_physical_zero();
     if (argc == 1) {
+        static const char captured_slots[] =
+            "fn make()->string{return \"abc\"}\n"
+            "const text=make()\nconst folded=4\nconst saved=text\nvar count=1\nconst items=[2]\nconst alias=items\n"
+            "const choice:string|i64=text\nvar ready=true\n"
+            "fn read(s:string=text)->i64{\n"
+            "    if(ready && choice is string){return count+folded+len(s)+len(saved)+len(items)+len(alias)}\n"
+            "    return 0\n}\nprint(read())\n";
+        text_allocations(&request, captured_slots, sizeof(captured_slots) - 1, script_slot_order);
+        generation_binding_lifetime(false);
+        generation_binding_lifetime(true);
         default_constant_slots(&request);
         text_capture_refusal(&memory_request);
         private_literal_types(&memory_request);

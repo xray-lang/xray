@@ -139,7 +139,7 @@ static bool source_captures_read(SourceContext *ctx) {
  * and so is a place that they are lent. Any other has a place that functions
  * and other modules reach. `node` is a binding, also one in a pattern. */
 static bool source_binding_is_local(const SourceContext *ctx, uint32_t module, const XrHirNode *node) {
-    if (ctx->linkage_kind != XR_XIR_PROGRAM || ctx->binding_readers || module != (uint32_t)ctx->graph->entry_index) return false;
+    if (!source_standalone_entry(ctx, module)) return false;
     const XrHirCaptures *captures = ctx->tree->captures;
     const uint32_t flags = source_captured_binding(ctx, node->data)->flags;
     return (flags & XR_HIR_DEF_BORROWED) || (captures && !(flags & XR_HIR_DEF_EXPORTED) &&

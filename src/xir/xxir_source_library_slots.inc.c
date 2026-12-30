@@ -39,12 +39,11 @@ static bool source_library_slot_map(SourceContext *ctx,const XrXirModule *librar
     }
     return true;
 }
-static bool source_library_slot_instruction(SourceContext *ctx,const SourceLibraryMap *map,
-    XrXirInstruction *op) {
-    if (op->immediate<0 || (uint64_t)op->immediate>=map->slot_count ||
-        !map->slots || map->slots[(uint32_t)op->immediate]==UINT32_MAX)
-        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library slot identity is invalid");
-    op->immediate=map->slots[(uint32_t)op->immediate];return true;
+static bool source_slot_relocate(SourceContext *ctx, const uint32_t *slots, uint32_t count, XrXirInstruction *op) {
+    if (op->immediate < 0 || (uint64_t)op->immediate >= count || !slots || slots[op->immediate] == UINT32_MAX)
+        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "slot identity is invalid");
+    op->immediate = slots[op->immediate];
+    return true;
 }
 static bool source_library_public_slot(SourceContext *ctx,const XrXirModule *library,
     const SourceLibraryMap *map,const XrXirSlotFacts *facts,uint32_t slot,uint32_t target) {
