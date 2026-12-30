@@ -1,9 +1,9 @@
 // AOT module test: exported function values are value exports, not function items.
-export const plus_one = fn(x: i64) -> i64 {
+export const plus_one: sendable fn(i64) -> i64 = fn(x: i64) -> i64 {
     return x + 1
 }
 
-export const twice = fn(x: i64) -> i64 {
+export const twice: sendable fn(i64) -> i64 = fn(x: i64) -> i64 {
     return x * 2
 }
 

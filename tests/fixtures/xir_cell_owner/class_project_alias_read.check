@@ -1,1 +1,1 @@
-8:26: error: E0382: the ref to the class field `Holder.value` conflicts with the call of `illegal`, which may use that field of the same object in `read`
+8:31: error: E0382: the ref to the class field `Holder.value` conflicts with the call of `illegal`, which may use that field of the same object in `read`

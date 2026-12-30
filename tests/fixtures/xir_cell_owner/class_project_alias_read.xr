@@ -5,6 +5,6 @@ class Holder {
 }
 var storage = Holder();
 fn illegal(value: ref i64, alias: Holder) -> i64 { return alias.read(); }
-export fn run() -> i64 { return illegal(ref storage.value, storage); }
-export fn cellCounter() -> i64 { return storage.read(); }
-fn main() -> i64 { return run(); }
+export main fn run() -> i64 { return illegal(ref storage.value, storage); }
+export main fn cellCounter() -> i64 { return storage.read(); }
+main fn main() -> i64 { return run(); }

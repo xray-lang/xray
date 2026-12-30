@@ -9,12 +9,12 @@ export fn fillOut(value: ref i64) -> i64 {
     return value
 }
 
-export const bumpRefValue = fn(value: ref i64) -> i64 {
+export const bumpRefValue: sendable fn(ref i64) -> i64 = fn(value: ref i64) -> i64 {
     value = value + 1
     return value
 }
 
-export const fillOutValue = fn(value: ref i64) -> i64 {
+export const fillOutValue: sendable fn(ref i64) -> i64 = fn(value: ref i64) -> i64 {
     value = 11
     return value
 }
