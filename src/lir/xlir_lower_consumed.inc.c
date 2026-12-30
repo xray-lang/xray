@@ -116,43 +116,69 @@ static bool lower_formal_uses(Lower *c, uint32_t f, size_t *links) {
         }
         if (op->op != XR_XIR_CALL && op->op != XR_XIR_COPY && op->op != XR_XIR_PLACE_WRITE &&
             op->op != XR_XIR_RETURN && op->op != XR_XIR_PHI) continue;
-        if (op->op == XR_XIR_CALL && (!lower_direct_call(c, f, i) || !c->consumed[op->immediate])) continue;
+        const uint8_t *target = NULL;
+        if (op->op == XR_XIR_CALL) {
+            if (!lower_direct_call(c, f, i)) continue;
+            target = c->consumed[op->immediate];
+            if (!target) continue;
+        }
         uint32_t operands = lower_operand_count(c, body, op);
         for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < operands; a += op->op == XR_XIR_PHI ? 2u : 1u) {
             uint32_t value = lower_operand_at(body, op, a);
-            if (value >= body->parameter_count || row[value] != LOWER_FORMAL_CONSUMABLE) continue;
-            if (lower_takes_formal(c, body, i, a)) row[value] = LOWER_FORMAL_CONSUMED;
-            else if (op->op == XR_XIR_CALL) {
-                if (*links == SIZE_MAX) {
-                    lower_error(c, XR_LIR_OUT_OF_MEMORY, "formal use count overflow");
-                    return false;
-                }
-                ++*links;
+            if (value >= body->parameter_count || row[value] == LOWER_FORMAL_BORROWED ||
+                row[value] == LOWER_FORMAL_CONSUMED) continue;
+            if (!target) {
+                if (lower_takes_formal(c, body, i, a)) row[value] = LOWER_FORMAL_CONSUMED;
+                continue;
             }
+            if (a >= c->source->functions[op->immediate].parameter_count || target[a] == LOWER_FORMAL_BORROWED)
+                continue;
+            /* A later capture can still veto a local use in this body.
+             * Only a different, already visited body has a final answer. */
+            if (target != row && target[a] == LOWER_FORMAL_CONSUMED) {
+                row[value] = LOWER_FORMAL_CONSUMED;
+                continue;
+            }
+            if (*links == SIZE_MAX) {
+                lower_error(c, XR_LIR_OUT_OF_MEMORY, "formal use count overflow");
+                return false;
+            }
+            row[value] = LOWER_FORMAL_PENDING;
+            ++*links;
         }
     }
     return true;
 }
 
-/* Link only direct arguments of eligible entries, in the caller direction.
- * A borrowed position breaks a chain. A cycle needs a local owner request. */
+/* Admission discovers callees after their first callers. Read their choices
+ * in reverse order so a chain is settled in the local instruction walk.
+ * Only cycles and shared callees can leave a pending position. */
 static bool lower_consumption_edges(Lower *c, size_t count) {
     size_t bound = 0;
-    for (uint32_t f = 0; f < c->source->function_count; ++f)
-        if (c->consumed[f] && !lower_formal_uses(c, f, &bound)) return false;
-    if (!bound) return true;
-    size_t *heads = NULL;
-    XirCallUse *uses = NULL;
-    bool good = false;
-    size_t used = 0;
-    /* Admission records callers before newly discovered callees. Visit
-     * them backwards so a chain needs no temporary edges. Only unresolved
-     * positions in cycles or shared calls need the reverse work list. */
+    bool demand = false;
     for (uint32_t n = c->queued; n; --n) {
         uint32_t f = c->queue[n - 1];
         uint8_t *row = c->consumed[f];
         if (!row) continue;
+        if (!lower_formal_uses(c, f, &bound)) return false;
+        /* A possible transfer still needs a live callee after all captures
+         * have been seen. Only an actual link can keep it pending then. */
+        for (uint32_t p = 0; p < c->source->functions[f].parameter_count; ++p) {
+            if (row[p] == LOWER_FORMAL_CONSUMABLE) row[p] = LOWER_FORMAL_BORROWED;
+            else if (row[p] == LOWER_FORMAL_PENDING) row[p] = LOWER_FORMAL_CONSUMABLE;
+            else if (row[p] == LOWER_FORMAL_CONSUMED) demand = true;
+        }
+    }
+    if (!bound || !demand) return true;
+    size_t *heads = NULL;
+    XirCallUse *uses = NULL;
+    bool good = false;
+    size_t used = 0;
+    for (uint32_t n = c->queued; n; --n) {
+        uint32_t f = c->queue[n - 1];
+        uint8_t *row = c->consumed[f];
         const XrXirFunction *body = &c->source->functions[f];
+        if (!row || !memchr(row, LOWER_FORMAL_CONSUMABLE, body->parameter_count)) continue;
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
             if (!lower_direct_call(c, f, i)) continue;
             const XrXirInstruction *op = &body->instructions[i];

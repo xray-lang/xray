@@ -2445,8 +2445,7 @@ static XrLirStatus lir_startup_inventory(const XrLirModule *m,XrLirDiagnostic *d
     return status;
 }
 
-static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d,
-    uint8_t **multiplicity, LirBorrowPaths *paths) {
+static XrLirStatus lir_verify_inventory(const XrLirModule *m, XrLirDiagnostic *d) {
     if (d)
         memset(d, 0, sizeof(*d));
     if (!m || m->failure != XR_LIR_OK || m->function_count > m->function_capacity ||
@@ -2556,6 +2555,13 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             lir_status_error(d, state_status, "state layout verification failed");
         return state_status;
     }
+    return XR_LIR_OK;
+}
+
+static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d,
+    uint8_t **multiplicity, LirBorrowPaths *paths, XrLirDiagnostic *pending) {
+    XrLirStatus inventory = lir_verify_inventory(m, d);
+    if (inventory != XR_LIR_OK) return inventory;
     for (uint32_t index = 0; index < m->function_count; ++index) {
         const XrLirFunctionData *f = &m->functions[index];
         uint8_t borrow = 0;
@@ -2569,6 +2575,10 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
         for (uint32_t value = 0; value < f->value_count; ++value)
             if (!xr_lir_internal_type_valid(m, f->values[value].type, true))
                 return xr_lir_internal_error(d, "SSA value type is invalid", index + 1, 0, 0, NULL);
+        if (pending->status == XR_LIR_OK) {
+            const char *message = lir_control_declaration(m, f);
+            if (message) lir_status_error(pending, XR_LIR_VERIFY_ERROR, message);
+        }
         if (f->kind == XR_LIR_FUNCTION_EXTERNAL) continue;
         uint8_t *seen = f->value_count ? xr_malloc(f->value_count) : NULL;
         if (f->value_count && !seen)
@@ -2596,8 +2606,11 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
         if (status == XR_LIR_OK)
             status = lir_managed_owners(m, f, index + 1, &graph, seen, d);
         if (status == XR_LIR_OK) status = xr_lir_internal_parts_verify(m, f, index + 1, d);
-        if (status == XR_LIR_OK) status = lir_fail_shape(f, index + 1, d);
-        if (status == XR_LIR_OK) status = lir_unwind_depths(f, index + 1, &graph, d);
+        if (status == XR_LIR_OK) {
+            LirFailureChecks checks = lir_failure_checks(m, index, pending);
+            if (checks.status) status = lir_fail_shape(f, index + 1, d);
+            if (status == XR_LIR_OK && checks.unwind) status = lir_unwind_depths(f, index + 1, &graph, d);
+        }
         if (status == XR_LIR_OK) status = lir_held_chains(m, f, index + 1, d);
         if (status == XR_LIR_OK) status = lir_callable_bounds(m, f, index + 1, seen, d);
         xr_free(seen);
@@ -2659,7 +2672,7 @@ static bool lir_scalar_ref_leaf_op(const XrLirModule *m, const XrLirFunctionData
  * subgraph is therefore safe for Buffer too, unless it includes a blocking
  * package call. In that case replay Buffer in its own diagnostic order. */
 static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagnostic *d,
-    LirBorrowPaths *paths, uint32_t *work, uint8_t entry) {
+    LirBorrowPaths *paths, uint32_t *work, uint8_t entry, bool control_valid) {
     if (!(paths->entries & entry)) return XR_LIR_OK;
     bool buffer = entry == LIR_BORROW_BUFFER;
     uint8_t *marks = paths->marks;
@@ -2675,6 +2688,9 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
         uint32_t f = work[next];
         const XrLirFunctionData *body = &m->functions[f];
         bool scalar = lir_scalar_ref_callback(body);
+        /* A verified synchronous declaration already excludes physical
+         * waits. An invalid module still needs the earlier loan diagnostic. */
+        bool check_waits = body->may_suspend || !control_valid;
         for (uint32_t b = 0; b < body->block_count; ++b) {
             const XrLirBlockData *block = &body->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
@@ -2686,7 +2702,7 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
                     v->op == XR_LIR_PROTECTED_I64_CALL;
                 uint32_t callee = indirect && !buffer ? 0 : lir_known_call_target(body, v);
                 bool blocks = callee && m->functions[callee - 1].package_blocks;
-                if (xr_lir_internal_suspends(v) || (indirect && !callee) || (buffer && blocks))
+                if ((check_waits && xr_lir_internal_suspends(v)) || (indirect && !callee) || (buffer && blocks))
                     return xr_lir_internal_error(d, buffer ? "Buffer callback may suspend" :
                         "Class ref reaches a potentially suspending operation", f + 1, b + 1, i + 1, &v->source);
                 if (blocks) paths->blocks = true;
@@ -2703,12 +2719,14 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
 static XrLirStatus lir_verify(const XrLirModule *m, XrLirDiagnostic *d,
     uint8_t **multiplicity) {
     LirBorrowPaths paths = {0};
-    XrLirStatus status = lir_verify_structure(m, d, multiplicity, &paths);
+    XrLirDiagnostic pending = {0};
+    XrLirStatus status = lir_verify_structure(m, d, multiplicity, &paths, &pending);
     if (status == XR_LIR_OK && paths.entries) {
+        bool valid = pending.status == XR_LIR_OK;
         uint32_t *work = xr_calloc(m->function_count, sizeof(*work));
         if (!work) status = lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cannot verify activation borrow call paths");
-        if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m, d, &paths, work, LIR_BORROW_REF);
-        if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m, d, &paths, work, LIR_BORROW_BUFFER);
+        if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m, d, &paths, work, LIR_BORROW_REF, valid);
+        if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m, d, &paths, work, LIR_BORROW_BUFFER, valid);
         xr_free(work);
     }
     xr_free(paths.marks);
@@ -2719,12 +2737,15 @@ static XrLirStatus lir_verify(const XrLirModule *m, XrLirDiagnostic *d,
             lir_status_error(d,status,"Slice loan receiving failed");d->function=f+1;
         }
     }
+    if (status == XR_LIR_OK && pending.status != XR_LIR_OK) {
+        if (d) *d = pending;
+        return pending.status;
+    }
     return status;
 }
 
 XR_FUNC XrLirStatus xr_lir_verify(const XrLirModule *m, XrLirDiagnostic *d) {
-    XrLirStatus status = lir_verify(m, d, NULL);
-    return status == XR_LIR_OK ? lir_fail_facts(m, d) : status;
+    return lir_verify(m, d, NULL);
 }
 /* The producer retires its own metadata allocation, including when a builder
  * is compiled with an independent allocation provider for failure injection. */
@@ -2739,7 +2760,6 @@ XR_FUNC XrLirStatus xr_lir_internal_finish_verify(XrLirModule *m, XrLirDiagnosti
     if (m->function_count && !multiplicity)
         return lir_status_error(d,XR_LIR_OUT_OF_MEMORY,"cannot own block construction multiplicity");
     XrLirStatus status = lir_verify(m, d, multiplicity);
-    if (status == XR_LIR_OK) status = lir_fail_facts(m, d);
     if (status == XR_LIR_OK) {
         for (uint32_t f=0;f<m->function_count;++f) {
             XR_CHECK(!m->functions[f].block_multiplicity,"finished block facts publish once into their actual function");

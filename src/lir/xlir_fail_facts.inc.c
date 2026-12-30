@@ -32,48 +32,69 @@ static bool lir_calls_suspending_target(const XrLirModule *m, const XrLirFunctio
         !m->functions[target - 1].suspend_conditional;
 }
 
-static XrLirStatus lir_fail_facts(const XrLirModule *m, XrLirDiagnostic *d) {
-    for (uint32_t id = 1; id <= m->function_count; ++id) {
-        const XrLirFunctionData *f = &m->functions[id - 1];
-        if (f->suspend_conditional && (!f->may_suspend || !f->parameter_count))
-            return lir_status_error(d, XR_LIR_VERIFY_ERROR, "conditional suspension requires a parameter");
-        if (f->task_error_literal && (!f->task_name_length || !f->error ||
-            xr_lir_fieldless_error(m, f->error, NULL) ||
-            !xr_lir_error_literal_matches(m, f->error, f->task_error_literal)))
-            return lir_status_error(d, XR_LIR_VERIFY_ERROR, "task error metadata disagrees with its worker");
-        if (f->may_error != (f->error != 0))
-            return lir_status_error(d, XR_LIR_VERIFY_ERROR, "error fact disagrees with the declared error type");
-        if (f->kind != XR_LIR_FUNCTION_DEFINITION) continue;
-        XrLirCallableType signature;
-        if (f->closure.callable && f->may_suspend &&
-            xr_lir_callable_type_view(m, f->closure.callable, &signature) == XR_LIR_OK &&
-            (signature.flags & XR_LIR_CALLABLE_NO_SUSPEND))
-            return lir_status_error(d, XR_LIR_VERIFY_ERROR, "suspending closure has a synchronous type");
-        for (uint32_t b = 0; b < f->block_count; ++b) {
-            const XrLirBlockData *block = &f->blocks[b];
-            for (uint32_t i = 0; i < block->instruction_count; ++i) {
-                const XrLirInstructionView *op = &block->instructions[i].view;
-                const char *message = NULL;
-                bool expires = i && block->instructions[i - 1].view.op == XR_LIR_TEST_DEADLINE;
-                if (op->op == XR_LIR_FAIL_STATUS && !expires && (!f->may_suspend ||
-                    (i && !lir_suspend_point(m, f, &block->instructions[i - 1].view))))
-                    message = "failure edge requires a suspending operation";
-                /* A waiting pull parks the caller even without a failure
-                 * edge. Yield suspends only the iterator's producer. */
-                else if (!f->may_suspend && op->op != XR_LIR_GENERATOR_YIELD && xr_lir_internal_suspends(op))
-                    message = "synchronous function contains a suspending task instruction";
-                else if (op->op == XR_LIR_FUNCTION_REF && op->callee && op->callee <= m->function_count &&
-                    m->functions[op->callee - 1].may_suspend &&
-                    xr_lir_callable_type_view(m, op->type, &signature) == XR_LIR_OK &&
-                    (signature.flags & XR_LIR_CALLABLE_NO_SUSPEND))
-                    message = "suspending target has a synchronous function type";
-                else if (!f->may_suspend && lir_calls_suspending_target(m, f, op))
-                    message = "synchronous function calls a suspending target";
-                if (message) return xr_lir_internal_error(d, message, id, b + 1, i + 1, &op->source);
+static const char *lir_control_declaration(const XrLirModule *m, const XrLirFunctionData *f) {
+    if (f->suspend_conditional && (!f->may_suspend || !f->parameter_count))
+        return "conditional suspension requires a parameter";
+    if (f->task_error_literal && (!f->task_name_length || !f->error ||
+        xr_lir_fieldless_error(m, f->error, NULL) ||
+        !xr_lir_error_literal_matches(m, f->error, f->task_error_literal)))
+        return "task error metadata disagrees with its worker";
+    if (f->may_error != (f->error != 0))
+        return "error fact disagrees with the declared error type";
+    XrLirCallableType signature;
+    if (f->kind == XR_LIR_FUNCTION_DEFINITION && f->closure.callable && f->may_suspend &&
+        xr_lir_callable_type_view(m, f->closure.callable, &signature) == XR_LIR_OK &&
+        (signature.flags & XR_LIR_CALLABLE_NO_SUSPEND))
+        return "suspending closure has a synchronous type";
+    return NULL;
+}
+
+static const char *lir_control_site(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirInstructionView *op, const XrLirInstructionView *previous) {
+    if (op->op == XR_LIR_FAIL_STATUS && (!previous || previous->op != XR_LIR_TEST_DEADLINE) &&
+        (!f->may_suspend || (previous && !lir_suspend_point(m, f, previous))))
+        return "failure edge requires a suspending operation";
+    /* A pull can park its caller without a failure edge. Yield parks only
+     * the producer, whose declaration already requires suspension. */
+    if (!f->may_suspend && xr_lir_internal_suspends(op))
+        return "synchronous function contains a suspending task instruction";
+    XrLirCallableType signature;
+    if (op->op == XR_LIR_FUNCTION_REF && m->functions[op->callee - 1].may_suspend &&
+        xr_lir_callable_type_view(m, op->type, &signature) == XR_LIR_OK &&
+        (signature.flags & XR_LIR_CALLABLE_NO_SUSPEND))
+        return "suspending target has a synchronous function type";
+    if (!f->may_suspend && lir_calls_suspending_target(m, f, op))
+        return "synchronous function calls a suspending target";
+    return NULL;
+}
+
+typedef struct LirFailureChecks {
+    bool status, unwind;
+} LirFailureChecks;
+
+/* All instructions and operand definitions in this body are valid. Classify
+ * its failure paths while checking each declaration use. Keep the first
+ * control error pending until structural and loan checks have succeeded. */
+static LirFailureChecks lir_failure_checks(const XrLirModule *m, uint32_t index, XrLirDiagnostic *pending) {
+    const XrLirFunctionData *f = &m->functions[index];
+    LirFailureChecks checks = {0};
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        const XrLirBlockData *block = &f->blocks[b];
+        const XrLirInstructionView *previous = NULL;
+        for (uint32_t i = 0; i < block->instruction_count; ++i) {
+            const XrLirInstructionView *op = &block->instructions[i].view;
+            checks.status |= op->op == XR_LIR_HELD_DROP || op->op == XR_LIR_FAIL_STATUS ||
+                op->op == XR_LIR_FAIL_BR || op->op == XR_LIR_FAIL_RETURN;
+            checks.unwind |= op->op == XR_LIR_UNWIND_BEGIN || op->op == XR_LIR_UNWIND_CONTINUE ||
+                op->op == XR_LIR_UNWIND_END || (op->op == XR_LIR_SCOPE_JOIN && (op->bits & XR_LIR_AWAIT_CANCELLED));
+            if (pending->status == XR_LIR_OK) {
+                const char *message = lir_control_site(m, f, op, previous);
+                if (message) xr_lir_internal_error(pending, message, index + 1, b + 1, i + 1, &op->source);
             }
+            previous = op;
         }
     }
-    return XR_LIR_OK;
+    return checks;
 }
 
 /* Whether VALUE is a failure status: a block parameter every incoming edge fills with a status. The status a failure
@@ -132,14 +153,6 @@ static bool lir_fail_invoke_entry(const XrLirFunctionData *f, uint32_t b) {
  * point and the FAIL_BR that alone reads it, and FAIL_RETURN reads only a
  * status that came from a failure edge. */
 static XrLirStatus lir_fail_shape(const XrLirFunctionData *f, uint32_t function, XrLirDiagnostic *d) {
-    bool any = false;
-    for (uint32_t b = 0; b < f->block_count && !any; ++b)
-        for (uint32_t i = 0; i < f->blocks[b].instruction_count && !any; ++i) {
-            XrLirOp op = f->blocks[b].instructions[i].view.op;
-            any = op == XR_LIR_HELD_DROP ||
-                op == XR_LIR_FAIL_STATUS || op == XR_LIR_FAIL_BR || op == XR_LIR_FAIL_RETURN;
-        }
-    if (!any) return XR_LIR_OK;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];
         uint32_t count = block->instruction_count;
@@ -220,14 +233,6 @@ static XrLirStatus lir_fail_shape(const XrLirFunctionData *f, uint32_t function,
  * group joined for a cancellation also ends it on the way to its error. */
 static XrLirStatus lir_unwind_depths(const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
     XrLirDiagnostic *d) {
-    bool any = false;
-    for (uint32_t b = 0; b < f->block_count && !any; ++b)
-        for (uint32_t i = 0; i < f->blocks[b].instruction_count && !any; ++i) {
-            const XrLirInstructionView *op = &f->blocks[b].instructions[i].view;
-            any = op->op == XR_LIR_UNWIND_BEGIN || op->op == XR_LIR_UNWIND_CONTINUE || op->op == XR_LIR_UNWIND_END ||
-                (op->op == XR_LIR_SCOPE_JOIN && (op->bits & XR_LIR_AWAIT_CANCELLED));
-        }
-    if (!any) return XR_LIR_OK;
     /* The depth a block starts with, plus one once an edge has reached it. */
     uint32_t *rows = xr_calloc(g->count, sizeof(*rows));
     if (!rows) return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cannot own the unwind depths");

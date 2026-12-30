@@ -150,6 +150,40 @@ static void all_workspace_failures(const char *source) {
     OK(run(&fixture));
     source_fixture_free(&fixture);
 }
+/* The second argument has no local consumer. Neither recursion alone
+ * nor a use vetoed by a later capture needs a reverse edge. */
+static void borrowed_argument_cycle(const char *program, bool returns_first) {
+    SourceFixture fixture = source_fixture(program);
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
+    const XrXirModule *source = xr_xir_compile_artifact_module(fixture.closed);
+    uint32_t queue[2] = {UINT32_MAX, UINT32_MAX};
+    uint8_t states[4] = {0};
+    Lower lower = {.request=&request, .source=source, .queue=queue, .formal_states=states};
+    lower.consumed = lower_alloc(&lower, source->function_count, sizeof(*lower.consumed));
+    CHECK(lower.consumed);
+    for (uint32_t f = 0; f < source->function_count; ++f) {
+        const XrXirFunction *body = &source->functions[f];
+        if (body->parameter_count != 2 || body->name_length != 3) continue;
+        uint32_t position = !memcmp(body->name, "one", 3) ? 0 : !memcmp(body->name, "two", 3) ? 1 : 2;
+        if (position == 2) continue;
+        CHECK(queue[position] == UINT32_MAX);
+        queue[position] = f;
+        lower.consumed[f] = states + 2 * position;
+        for (uint32_t p = 0; p < 2; ++p)
+            if (body->parameters[p] == XR_XIR_STRING) lower.consumed[f][p] = LOWER_FORMAL_CONSUMABLE;
+        ++lower.queued;
+    }
+    CHECK(lower.queued == 2);
+    attempts = 0;
+    CHECK(lower_consumption_edges(&lower, sizeof(states)));
+    CHECK((states[0] == LOWER_FORMAL_CONSUMED) == returns_first);
+    CHECK(!memchr(states + 1, LOWER_FORMAL_CONSUMED, sizeof(states) - 1));
+    CHECK(!attempts);
+    xr_free(lower.consumed);
+    CHECK(!lower_live && !lower_bytes);
+    source_fixture_free(&fixture);
+}
+
 static void module_order_failures(void) {
     SourceFixture fixture = source_fixture("print(1)\n");
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
@@ -604,6 +638,17 @@ static void record_lower_failures(void) {
 }
 int main(void) {
     module_order_failures();
+    borrowed_argument_cycle(
+        "fn one(s:string,n:i64)->i64{if(n==0){return 42}\nreturn two(s,n-1)}\n"
+        "fn two(s:string,n:i64)->i64{return one(s,n)}\n"
+        "print(one(\"borrow\",2))\n", false);
+    borrowed_argument_cycle(
+        "fn one(x:string,y:string)->string{print(two(x,y))\nreturn x}\n"
+        "fn two(a:string,b:string)->i64{\n"
+        "    if(len(a)==1){return two(b,a)}\n"
+        "    const read=fn()->string{return a}\n"
+        "    return len(read())\n"
+        "}\nprint(one(\"a\",\"bb\"))\n", true);
     all_workspace_failures("fn one(a:string,b:string,n:i64)->string{\n"
         "    if(n==0){return a}\n    return two(b,a,n-1)\n}\n"
         "fn two(a:string,b:string,n:i64)->string{return one(b,a,n)}\n"

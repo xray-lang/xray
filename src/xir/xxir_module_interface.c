@@ -30,9 +30,9 @@
 typedef struct InterfaceType {
     union {
         XrFingerprint digest;
-        struct { uint32_t parent, next; } pending;
+        struct { uint32_t parent, next, previous, order, low; } pending;
     };
-    enum { INTERFACE_UNSEEN, INTERFACE_VISITING, INTERFACE_READY } state;
+    enum { INTERFACE_UNSEEN, INTERFACE_VISITING, INTERFACE_NAMED, INTERFACE_READY } state;
 } InterfaceType;
 
 typedef struct ModuleInterface {
@@ -103,8 +103,14 @@ static bool interface_input_only(const XrXirTypes *types, XrXirType type) {
         node->kind == XR_XIR_TYPE_MUT_SLICE);
 }
 
-/* A pool index is private to this check. Only completed structural digests
- * are shared between entries, irrespective of declaration or pool order. */
+static void interface_nominal_name(XrSHA256Context *hash, const XrXirNominalDeclaration *record) {
+    interface_text(hash, record->module.bytes, record->module.length);
+    interface_text(hash, record->name.bytes, record->name.length);
+    interface_integer(hash, record->kind);
+}
+
+/* A recursive group names its own declarations. Neither a pool index nor
+ * an unfinished structural digest can be a reference to a declaration. */
 static bool interface_type(const ModuleInterface *context, XrSHA256Context *hash, XrXirType type,
     bool direct_input) {
     if (interface_builtin(type) || type == XR_XIR_UNIT || type == XR_XIR_NEVER) {
@@ -113,9 +119,14 @@ static bool interface_type(const ModuleInterface *context, XrSHA256Context *hash
         return true;
     }
     uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
-    if (!context->types || index >= context->checked->module.types->count ||
-        context->types[index].state != INTERFACE_READY ||
-        (!direct_input && interface_input_only(context->checked->module.types, type))) return false;
+    const XrXirTypes *types = context->checked->module.types;
+    if (!context->types || index >= types->count || (!direct_input && interface_input_only(types, type))) return false;
+    if (context->types[index].state == INTERFACE_NAMED) {
+        interface_integer(hash, 2);
+        interface_nominal_name(hash, &types->nominals->declarations[types->nodes[index].nominal.declaration]);
+        return true;
+    }
+    if (context->types[index].state != INTERFACE_READY) return false;
     const XrFingerprint *digest = &context->types[index].digest;
     interface_integer(hash, 1);
     xr_sha256_update(hash, digest->bytes, sizeof(digest->bytes));
@@ -140,9 +151,7 @@ static XrXirStatus interface_project_nominal(ModuleInterface *context, XrSHA256C
     if (!origin.simple) return XR_XIR_UNSUPPORTED;
     if (origin.module >= context->declarations->module_count ||
         xr_xir_type_node(context->checked->module.types, origin.type) != node) return XR_XIR_BAD_STRUCTURE;
-    interface_text(hash, record->module.bytes, record->module.length);
-    interface_text(hash, record->name.bytes, record->name.length);
-    interface_integer(hash, record->kind);
+    interface_nominal_name(hash, record);
     interface_integer(hash, record->flags);
     if (record->kind == XR_XIR_NOMINAL_STRUCT) {
         const XrXirConstructionRow *init = xr_xir_compile_construction_row(context->checked->construction, d);
@@ -290,23 +299,92 @@ static XrXirStatus interface_project_type(ModuleInterface *context, const XrXirT
     default: return XR_XIR_UNSUPPORTED;
     }
     xr_sha256_final(&hash, row->digest.bytes);
-    row->state = INTERFACE_READY;
+    if (row->state != INTERFACE_NAMED) row->state = INTERFACE_READY;
     return XR_XIR_OK;
 }
 
-/* Nominal types are registered before their fields. Follow only dependencies
- * of public entries, using each unfinished digest's storage for the return
- * link and cursor. A cycle has no structural digest in this format. */
+static int interface_index_compare(const void *left, const void *right) {
+    const uint32_t a = *(const uint32_t *)left, b = *(const uint32_t *)right;
+    return (a > b) - (a < b);
+}
+
+/* Once references to this group's named declarations stop at the name,
+ * the remaining structural dependencies precede their users in the checked
+ * type pool. Hash complete declaration bodies as a set, so neither the DFS
+ * entry nor the order of independent declarations affects any member. */
+static XrXirStatus interface_recursive_group(ModuleInterface *context, uint32_t top, uint32_t count) {
+    const XrXirTypes *types = context->checked->module.types;
+    XrXirStatus status = XR_XIR_OK;
+    uint32_t *members = xir_compile_calloc(&context->checked->context, count, sizeof(*members), &status);
+    if (!members) return status;
+    uint32_t names = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        status = interface_step(context);
+        if (status != XR_XIR_OK) break;
+        members[i] = top;
+        InterfaceType *row = &context->types[top];
+        if (types->nodes[top].kind == XR_XIR_TYPE_NOMINAL) {
+            row->state = INTERFACE_NAMED;
+            ++names;
+        }
+        top = row->pending.previous;
+    }
+    XrFingerprint *declarations = NULL;
+    if (status == XR_XIR_OK && !names) status = XR_XIR_BAD_STRUCTURE;
+    if (status == XR_XIR_OK) {
+        declarations = xir_compile_calloc(&context->checked->context, names, sizeof(*declarations), &status);
+        if (declarations) qsort(members, count, sizeof(*members), interface_index_compare);
+    }
+    uint32_t written = 0;
+    for (int named = 0; named < 2; ++named) {
+        for (uint32_t i = 0; status == XR_XIR_OK && i < count; ++i) {
+            status = interface_step(context);
+            InterfaceType *row = &context->types[members[i]];
+            if (status != XR_XIR_OK) break;
+            if ((row->state == INTERFACE_NAMED) != named) continue;
+            status = interface_project_type(context, &types->nodes[members[i]], row);
+            if (status == XR_XIR_OK && named) declarations[written++] = row->digest;
+        }
+    }
+    XrSHA256Context hash;
+    xr_sha256_init(&hash);
+    if (status == XR_XIR_OK) status = interface_set(context, &hash, declarations, written);
+    XrFingerprint group;
+    if (status == XR_XIR_OK) xr_sha256_final(&hash, group.bytes);
+    for (uint32_t i = 0; status == XR_XIR_OK && i < count; ++i) {
+        status = interface_step(context);
+        if (status != XR_XIR_OK) break;
+        InterfaceType *row = &context->types[members[i]];
+        xr_sha256_init(&hash);
+        interface_integer(&hash, UINT32_MAX); /* distinct from every type kind */
+        xr_sha256_update(&hash, group.bytes, sizeof(group.bytes));
+        xr_sha256_update(&hash, row->digest.bytes, sizeof(row->digest.bytes));
+        xr_sha256_final(&hash, row->digest.bytes);
+        row->state = INTERFACE_READY;
+    }
+    xr_compile_resources_free(declarations);
+    xr_compile_resources_free(members);
+    return status;
+}
+
+/* Iterative Tarjan search only follows public signatures. The return path
+ * and live component stack share the storage of the unfinished digests. */
 static XrXirStatus interface_resolve_type(ModuleInterface *context, uint32_t index) {
     const XrXirTypes *types = context->checked->module.types;
     if (context->types[index].state == INTERFACE_READY) return XR_XIR_OK;
     context->types[index].pending.parent = UINT32_MAX;
+    uint32_t top = UINT32_MAX, depth = 0;
     while (index != UINT32_MAX) {
         XrXirStatus status = interface_step(context);
         if (status != XR_XIR_OK) return status;
         InterfaceType *row = &context->types[index];
         const XrXirTypeNode *node = &types->nodes[index];
-        row->state = INTERFACE_VISITING;
+        if (row->state == INTERFACE_UNSEEN) {
+            row->state = INTERFACE_VISITING;
+            row->pending.previous = top;
+            top = index;
+            row->pending.order = row->pending.low = depth++;
+        }
         uint32_t next = row->pending.next;
         XrXirType child = XR_XIR_UNIT;
         bool more;
@@ -342,8 +420,16 @@ static XrXirStatus interface_resolve_type(ModuleInterface *context, uint32_t ind
         }
         if (!more) {
             uint32_t parent = row->pending.parent;
-            status = interface_project_type(context, node, row);
-            if (status != XR_XIR_OK) return status;
+            if (row->pending.low == row->pending.order) {
+                uint32_t count = depth - row->pending.order;
+                uint32_t previous = row->pending.previous;
+                status = count == 1 ? interface_project_type(context, node, row) :
+                    interface_recursive_group(context, top, count);
+                if (status != XR_XIR_OK) return status;
+                top = previous;
+                depth -= count;
+            } else if (row->pending.low < context->types[parent].pending.low)
+                context->types[parent].pending.low = row->pending.low;
             index = parent;
             continue;
         }
@@ -351,7 +437,11 @@ static XrXirStatus interface_resolve_type(ModuleInterface *context, uint32_t ind
         ++row->pending.next;
         uint32_t target = (uint32_t)child - XR_XIR_CONSTRUCTED_TYPE_BASE;
         if (target >= types->count || context->types[target].state == INTERFACE_READY) continue;
-        if (context->types[target].state == INTERFACE_VISITING) return XR_XIR_UNSUPPORTED;
+        if (context->types[target].state == INTERFACE_VISITING) {
+            if (context->types[target].pending.order < row->pending.low)
+                row->pending.low = context->types[target].pending.order;
+            continue;
+        }
         context->types[target].pending.parent = index;
         index = target;
     }
@@ -724,7 +814,7 @@ static XrXirStatus interface_surface(ModuleInterface *context, const InterfaceRo
     uint32_t ordinal, XrFingerprint *entries, XrFingerprint *output) {
     if (row->written != row->count) return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceModule *module = &context->declarations->modules[ordinal];
-    static const uint8_t domain[] = "xray-source-interface-v17";
+    static const uint8_t domain[] = "xray-source-interface-v18";
     XrSHA256Context hash;
     xr_sha256_init(&hash);
     xr_sha256_update(&hash, domain, sizeof(domain));

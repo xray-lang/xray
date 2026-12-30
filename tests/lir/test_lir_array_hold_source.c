@@ -545,6 +545,18 @@ static void forwarded_owners(void) {
         "print(held(\"capture\"))\n");
     CHECK(!strstr(printed.bytes, "held$consume"));
     free(printed.bytes);
+    /* The first call has an owning entry. The subsequent closure still
+     * borrows the parameter for the entire body. */
+    printed = held_program(
+        "fn leaf(s:string)->string{return s}\n"
+        "fn relay(s:string)->string{\n"
+        "    const value=leaf(s)\n"
+        "    const read=fn()->string{return s}\n"
+        "    print(read())\n"
+        "    return value\n"
+        "}\nprint(relay(\"late\"))\n");
+    CHECK(strstr(printed.bytes, "leaf$consume") && !strstr(printed.bytes, "relay$consume"));
+    free(printed.bytes);
     printed = held_program(
         "fn echo(s:string)->string{return s}\n"
         "const job = go echo(\"job\")\n"

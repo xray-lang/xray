@@ -16,8 +16,9 @@ struct XrHirNode;
 
 /* Uses the normal Source operation, including optional editor overlays. The
  * canonical name must select a file parsed by that operation. On success the
- * fingerprint covers exported enums and structs, ordered fields and
- * payloads, construction, parameter defaults, public methods and functions,
+ * fingerprint covers exported enums and structs including recursive
+ * declarations, ordered fields and payloads, construction, parameter
+ * defaults, public methods and functions,
  * direct Slice lenders, synchronous callback loans and suspension contracts.
  * An unsupported declaration or obligation leaves output
  * untouched. The fingerprint alone grants no reuse or execution. */

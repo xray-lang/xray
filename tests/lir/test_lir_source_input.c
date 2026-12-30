@@ -1193,6 +1193,13 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
 
     const char *supported_exports[] = {"export fn value() -> string { return \"text\" }\n",
         "export enum Failure { Bad { code:i64 } }\n",
+        "export enum Failure { Bad { children:Array<Failure> } }\n",
+        "export struct Box { next:Array<Box> }\n",
+        "export struct Box { next:Array<Item> }\nexport struct Item { prev:Array<Box> }\n",
+        "export struct Box { next:Array<Box?> }\n",
+        "export struct Box { next:Array<Box>? }\n",
+        "export struct Box { next:Array<Item> }\nexport struct Item { prev:Box? }\n",
+        "export struct Box { next:Array<Item> }\nexport enum Item { Tail { children:Array<Box> } }\n",
         "export enum Failure { Bad\ncode()->i64{return 1} }\n",
         "export struct Box { value:i64=3 }\n",
         "export struct Box { value:i64\ninit(n:i64=3){this.value=n} }\n",
@@ -1252,15 +1259,15 @@ static void module_interface_unsupported(XrXirSourceRequest request, const char 
         "struct Local { code:i64 }\nexport enum Failure { Bad { details:Array<Local> } }\n",
         "struct Local { n:i64 }\nexport struct Box { item:Local }\n",
         "struct Local { n:i64 }\nexport struct Box { private item:Array<Local> }\n",
-        "export struct Box { next:Array<Box> }\n",
-        "export struct Box { next:Array<Item> }\nexport struct Item { prev:Array<Box> }\n",
+        "struct Local { code:i64 }\nexport struct Box { next:Array<Box>; private detail:Local }\n",
+        "struct Local { prev:Array<Box> }\nexport struct Box { next:Array<Local> }\n",
         "export struct Box<T> { value:T }\n",
         "export struct Box { private value:i64=3 }\n",
         "export struct Box { protected value:i64=3 }\n",
         "export struct Box { value:i64=3\ninit(n:i64){this.value=n} }\n",
         "enum Failure { Bad }\nfn other() throws(Failure)->i64{throw Failure.Bad}\n"
             "export struct Box { value:i64=other() }\n",
-        "export enum Failure { Bad { children:Array<Failure> } }\n",
+        "enum Secret { Bad }\nexport enum Failure { Bad { children:Array<Failure>, reason:Secret } }\n",
         "export enum Failure { Bad\ncode<T>(value:T)->i64{return 1} }\n",
         "struct Local { code:i64 }\nexport enum Failure { Bad\nstatic code(input:Local)->i64{return input.code} }\n",
         "export enum Failure { Bad\ncode(input:ref fn()->i64)->i64{return input()} }\n",
@@ -2292,6 +2299,68 @@ static void module_field_inputs(const XrXirSourceRequest *request, const char *c
     puts("Only omitted field defaults pass their suspension and error obligations to the caller");
 }
 
+/* The relay starts at an array in the middle of the recursive group.
+ * Reordering definitions cannot pick a different root for a fingerprint. */
+static void module_recursive_inputs(const XrXirSourceRequest *request, const char *const *order,
+    const char *leaf, const char *adapter) {
+    static const struct { const char *source; unsigned shape, reachable; } cases[] = {
+        {"export struct Node { next:Array<Link> }\nexport struct Link { prev:Array<Node> }\n", 0, 0},
+        {"struct Local { n:i64 }\nexport struct Link { prev:Array<Node> }\n"
+            "export struct Node { next:Array<Link> }\n", 0, 0},
+        {"export struct Node { next:Array<Link> }\nexport struct Link { prev:Array<Node>; n:i64 }\n", 1, 1},
+        {"export struct Node { next:Array<Link> }\nexport struct Link { prev:Array<Node?> }\n", 2, 2},
+        {"export struct Node { next:Array<Node> }\nexport struct Link { prev:Array<Link> }\n", 3, 3},
+        {"export struct Link { prev:Array<Link>; n:i64 }\nexport struct Node { next:Array<Node> }\n", 4, 3},
+        {"export struct Node { next:Array<Link> }\n"
+            "export struct Link { prev:Array<Array<Link>>; child:Array<Node> }\n", 5, 4},
+        {"export struct Link { prev:Array<Array<Link>>; child:Array<Node> }\n"
+            "export struct Node { next:Array<Link> }\n", 5, 4},
+        /* Node reuses the nested array in Link's cycle. Another user of
+         * that array cannot make its own fields reachable from Node. */
+        {"export struct Node { next:Array<Node>; via:Array<Array<Link?>> }\n"
+            "export struct Link { prev:Array<Array<Link?>> }\n", 6, 5},
+        {"export struct Link { prev:Array<Array<Link?>> }\n"
+            "export struct Node { next:Array<Node>; via:Array<Array<Link?>> }\n", 6, 5},
+        {"export struct Node { next:Array<Node>; via:Array<Array<Link?>> }\n"
+            "export struct Link { prev:Array<Array<Link?>>; n:i64 }\n", 7, 6},
+        {"export struct Other { via:Array<Array<Link?>> }\n"
+            "export struct Node { next:Array<Node>; via:Array<Array<Link?>> }\n"
+            "export struct Link { prev:Array<Array<Link?>> }\n", 8, 5},
+    };
+    const char relay[] = "import {Node} from \"./leaf\"\n"
+        "export fn echo(t:Array<Node>)->Array<Node>{return copy t}\n";
+    const char client[] = "import {echo} from \"./adapter\"\nprint(len(echo([])))\n";
+    XrModuleOverlayInput edits[] = {
+        {*request->authority, "leaf.xr", leaf, NULL, 0},
+        {*request->authority, "adapter.xr", adapter, relay, sizeof(relay) - 1},
+        {*request->authority, "main.xr", request->entry_path, client, sizeof(client) - 1},
+    };
+    enum { COUNT = sizeof(cases) / sizeof(*cases) };
+    XirModuleInputs seen[COUNT][3];
+    for (size_t i = 0; i < COUNT; ++i) {
+        edits[0].text = cases[i].source;
+        edits[0].length = strlen(edits[0].text);
+        XrXirSourceDiagnostic diagnostic = {0};
+        XrXirStatus status = xir_source_module_inputs(request, edits, 3, order, 3, seen[i], &diagnostic);
+        if (status != XR_XIR_OK) fprintf(stderr, "recursive %zu: %u: %s\n", i, status, diagnostic.message);
+        XIR_OK(status);
+        XrFingerprint direct;
+        XIR_OK(xir_source_module_interface(request, edits, 3, order[2], &direct, NULL));
+        CHECK(!memcmp(&direct, &seen[i][2].surface, sizeof(direct)));
+        for (size_t j = 0; j < i; ++j) {
+            const bool same = cases[i].shape == cases[j].shape;
+            const bool reachable = cases[i].reachable == cases[j].reachable;
+            CHECK(memcmp(&seen[i][1].input, &seen[j][1].input, sizeof(XrFingerprint)));
+            CHECK((!memcmp(&seen[i][1].surface, &seen[j][1].surface, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][2].input, &seen[j][2].input, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][2].surface, &seen[j][2].surface, sizeof(XrFingerprint))) == reachable);
+            CHECK((!memcmp(&seen[i][0].input, &seen[j][0].input, sizeof(XrFingerprint))) == reachable);
+            CHECK(!memcmp(&seen[i][0].surface, &seen[j][0].surface, sizeof(XrFingerprint)));
+        }
+    }
+    puts("Only reachable recursive declarations contribute to a signature");
+}
+
 static void module_argument_inputs(const XrXirSourceRequest *request, const char *const *order,
     const char *leaf, const char *adapter) {
     enum { BASE, BODY, REQUIRED, SUPPLIED, OMITTED, OMITTED_BODY, THROWS };
@@ -2302,8 +2371,8 @@ static void module_argument_inputs(const XrXirSourceRequest *request, const char
         "fn f()->i64{Task.yieldNow()\nreturn 1}\nexport fn add(x:i64=f(),y:i64=2)->i64{return x+y}\n",
         "fn f()->i64{Task.yieldNow()\nreturn 2}\nexport fn add(x:i64=1,y:i64=f())->i64{return x+y}\n",
         "fn wait(n:i64=5)->i64{Task.yieldNow()\nreturn n}\nexport fn add(x:i64=5,y:i64=wait())->i64{return x+y}\n",
-        "enum Failure { Bad }\nfn f() throws(Error)->i64{throw Failure.Bad}\n"
-            "export fn add(x:i64=f(),y:i64=2)->i64{return x+y}\n",
+        ("enum Failure { Bad }\nfn f() throws(Error)->i64{throw Failure.Bad}\n"
+         "export fn add(x:i64=f(),y:i64=2)->i64{return x+y}\n"),
     };
     const char relay[] = "import {add} from \"./leaf\"\nexport fn call()->i64{return add(7)}\n";
     const char client[] = "import {call} from \"./adapter\"\nprint(call())\n";
@@ -2524,6 +2593,7 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     module_method_inputs(&request, order, leaf, adapter_path);
     module_struct_inputs(&request, order, leaf, adapter_path);
     module_field_inputs(&request, order, leaf, adapter_path);
+    module_recursive_inputs(&request, order, leaf, adapter_path);
     module_argument_inputs(&request, order, leaf, adapter_path);
     module_default_callback_inputs(&request, order, leaf, adapter_path);
     module_callback_loan_inputs(&request, order, leaf, adapter_path);

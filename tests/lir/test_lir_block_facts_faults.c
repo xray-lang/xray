@@ -37,7 +37,15 @@ static void fact_release(void *pointer) {
 #define xr_malloc(bytes) fact_allocate(bytes)
 #define xr_calloc(count,size) fact_zero(count,size)
 #define xr_free(pointer) fact_release(pointer)
+#include "lir/xlir_internal.h"
+static size_t suspension_reads;
+static bool count_suspension(const XrLirInstructionView *op) {
+    ++suspension_reads;
+    return xr_lir_internal_suspends(op);
+}
+#define xr_lir_internal_suspends(op) count_suspension(op)
 #include "lir/xlir_verify.c"
+#undef xr_lir_internal_suspends
 
 static XrLirModule *fact_module(XrLirBlock *late) {
     XrLirModule *module=NULL;REQUIRE(xr_lir_module_create(NULL,&module)==XR_LIR_OK);
@@ -191,12 +199,33 @@ static void borrow_paths(void) {
     *object_call=(XrLirInstructionView){.op=XR_LIR_SLEEP,.type=XR_LIR_UNIT};
     REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==roots[1].id && d.instruction==3 &&
         !strcmp(d.message,"Class ref reaches a potentially suspending operation"));
+    /* A declaration error in an earlier body must not hide the broken loan. */
+    m->functions[roots[0].id-1].may_error=true;
+    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==roots[1].id && d.instruction==3 &&
+        !strcmp(d.message,"Class ref reaches a potentially suspending operation"));
+    m->functions[roots[0].id-1].may_error=false;
     *object_call=direct;
     REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==roots[0].id && d.instruction==3 &&
         !strcmp(d.message,"Buffer callback may suspend"));
     *window_call=known;
+    /* An unconditional declaration still constrains the caller even when
+     * the loan walk found no physical wait in the helper. */
+    m->functions[helper.id-1].suspend_conditional=false;
+    REQUIRE(xr_lir_verify(m,&d)==XR_LIR_VERIFY_ERROR && d.function==roots[0].id && d.instruction==3 &&
+        !strcmp(d.message,"synchronous function calls a suspending target"));
+    REQUIRE(xr_lir_verify(m,NULL)==XR_LIR_VERIFY_ERROR);
+    m->functions[helper.id-1].suspend_conditional=true;
     fact_attempts=0;
+    suspension_reads=0;
     REQUIRE(xr_lir_verify(m,&d)==XR_LIR_OK);
+    /* All three bodies are reachable. Each instruction needs at most one
+     * physical wait check across declaration and loan verification. */
+    size_t instructions=0;
+    for (uint32_t f=0;f<m->function_count;++f)
+        for (uint32_t b=0;b<m->functions[f].block_count;++b)
+            instructions+=m->functions[f].blocks[b].instruction_count;
+    printf("Physical wait checks: %zu in %zu instructions\n",suspension_reads,instructions);
+    REQUIRE(suspension_reads && suspension_reads<=instructions);
     printf("Activation borrow workspace: %zu verification allocations with one root kind, %zu with both\n",
         sites,fact_attempts);
     REQUIRE(fact_attempts==sites);
