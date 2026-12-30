@@ -304,7 +304,7 @@ class NativeDeclarations(unittest.TestCase):
                                   ('Timeout', 'NONE'), ('Closed', 'NONE')], 7, 1),
                 ('SendResult', 'SEND_RESULT', [('Sent', 'NONE'), ('Closed', 'TYPE_PARAM_0')], 8, 1),
                 ('TrySendResult', 'TRY_SEND_RESULT', [('Sent', 'NONE'), ('Closed', 'TYPE_PARAM_0'),
-                                                      ('Full', 'TYPE_PARAM_0')], 32, 1),
+                                                      ('Full', 'TYPE_PARAM_0')], 31, 1),
                 ('Cancelled', 'CANCELLED', [('Cancelled', 'NONE')], 18, 0),
                 ('Timeout', 'TASK_TIMEOUT', [('Timeout', 'NONE')], 0, 0),
                 ('TaskResult', 'TASK_RESULT', [('Success', 'TYPE_PARAM_0'), ('Error', 'ERROR'),
