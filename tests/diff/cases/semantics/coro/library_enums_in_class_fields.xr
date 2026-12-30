@@ -1,0 +1,27 @@
+// A class field holds an enum of the library, also one with a payload, also inside a struct.
+class Holder {
+    order: Ordering
+    maybe: Ordering?
+    result: SendResult<i64>
+    init(order: Ordering, result: SendResult<i64>) {
+        this.order = order
+        this.maybe = null
+        this.result = result
+    }
+}
+struct Pair {
+    order: Ordering
+    n: i64
+}
+class Pairs {
+    pair: Pair
+    error: Utf8Error?
+    init() { this.pair = Pair{order: Ordering.Relaxed, n: 1}; this.error = null }
+}
+const h = Holder(Ordering.SeqCst, SendResult<i64>.Closed{value: 3})
+print(h.order == Ordering.SeqCst, h.maybe == null)
+h.maybe = Ordering.Acquire
+print(h.maybe == null)
+match (h.result) { SendResult.Closed { value } => print(value), _ => print("sent") }
+const p = Pairs()
+print(p.pair.n, p.error == null, p.pair.order == Ordering.Relaxed)

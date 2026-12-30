@@ -1506,10 +1506,11 @@ static const char *c_task_argument_member(XrLirType type) {
  * to release for it. */
 static void c_task_read_mixed_argument(LirC *c, uint32_t index) {
     XrLirType type = c->view.parameter_types[index];
-    if (xr_lir_function_consumes(&c->view, index))
+    const bool consumed = xr_lir_function_consumes(&c->view, index);
+    if (xr_lir_task_callable_argument(c->request->module, type))
+        c_format(c, consumed ? "xrt_task_argument_function_take(&args[%u])" : "*xrt_task_argument_function(&args[%u])", index);
+    else if (consumed)
         c_format(c, "xrt_managed_home_take(&args[%u].as.managed)", index);
-    else if (xr_lir_task_callable_argument(c->request->module, type))
-        c_format(c, "*xrt_task_argument_function(&args[%u])", index);
     else if (xr_lir_task_word_argument(type)) {
         char word[32];
         snprintf(word, sizeof(word), "args[%" PRIu32 "].as.scalar", index);

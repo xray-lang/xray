@@ -1,0 +1,81 @@
+// A function value is a message and an argument like any other: it goes through
+// a channel, stands in for a missing message and is handed to a task for good.
+struct Step {
+    name: string
+    run: sendable fn(i64) -> i64
+}
+
+fn adds(by: i64) -> sendable fn(i64) -> i64 { return (n: i64) => n + by }
+fn joins(words: Array<string>) -> sendable fn(string) -> string {
+    const own = copy words
+    return (s: string) => own.join(s)
+}
+fn twice(n: i64) -> i64 { return n * 2 }
+
+fn messages() {
+    const (tx, rx) = Channel<sendable fn(i64) -> i64>(1)
+    _ = tx.send(adds(1))
+    print(rx.recvOr(adds(10))(5))
+    match (tx.trySend(adds(2))) { TrySendResult.Sent => print("sent"), _ => print("kept") }
+    match (tx.trySend(adds(3))) {
+        TrySendResult.Full { value } => print("full", value(5)),
+        _ => print("other"),
+    }
+    match (rx.tryRecv()) { Recv.Value { value } => print(value(5)), _ => print("none") }
+    tx.close()
+    print(rx.recvOr(adds(10))(5), rx.recvOr(twice)(5))
+    const spare = adds(20)
+    const first = rx.recvOr(spare)
+    print(first(5), spare(6))
+}
+
+fn captured() {
+    const (tx, rx) = Channel<sendable fn(string) -> string>(2)
+    _ = tx.send(joins(["a", "b"]))
+    tx.close()
+    for (var i = 0; i < 2; i++) { print(rx.recvOr(joins(["c", "d", "e"]))("-")) }
+}
+
+fn steps() {
+    const (tx, rx) = Channel<Step>(1)
+    _ = tx.send(Step{name: "one", run: adds(1)})
+    tx.close()
+    for (var i = 0; i < 2; i++) {
+        const step = rx.recvOr(Step{name: "spare", run: twice})
+        print(step.name, step.run(7))
+    }
+}
+
+fn call(f: sendable fn(string) -> string) -> string {
+    Task.yieldNow()
+    return f("+")
+}
+fn keeps(f: move escaping sendable fn(string) -> string) -> sendable fn(string) -> string {
+    Task.yieldNow()
+    return f
+}
+fn direct(f: move escaping sendable fn(string) -> string, end: string) -> string { return f("*") + end }
+fn pulls(f: move escaping sendable fn(string) -> string) -> Iterator<string> {
+    yield f("1")
+    yield f("2")
+}
+
+fn arguments() {
+    print(await go call(joins(["a", "b"])))
+    const kept = await go keeps(joins(["c", "d"]))
+    print(kept("/"), kept("|"))
+    print(await go direct(joins(["e", "f"]), "."))
+    for (s in pulls(joins(["g", "h"]))) { print(s) }
+    var tasks: Array<Task<sendable fn(string) -> string>> = []
+    for (var i = 0; i < 3; i++) { tasks.push(go keeps(joins(["${i}", "x"]))) }
+    for (task in tasks) { print((await task)("=")) }
+    scope {
+        const member = go keeps(joins(["s", "t"]))
+        print((await member)("~"))
+    }
+}
+
+messages()
+captured()
+steps()
+arguments()

@@ -303,6 +303,13 @@ typedef struct XrtTaskArgument {
 static inline const XrtFunction *xrt_task_argument_function(const XrtTaskArgument *stored) {
     return (const XrtFunction *)((const unsigned char *)stored + stored->as.function_offset);
 }
+/* The function leaves the record, which has nothing left to release for it. */
+static inline XrtFunction xrt_task_argument_function_take(XrtTaskArgument *stored) {
+    XrtFunction *held = (XrtFunction *)((unsigned char *)stored + stored->as.function_offset);
+    const XrtFunction function = *held;
+    held->owner = NULL;
+    return function;
+}
 /* The worker borrows an ordered snapshot of count tagged arguments for its
  * first turn. The snapshot owns one reference for every managed argument and
  * every Task handle, including repeated handles: one it retains, or the one a
