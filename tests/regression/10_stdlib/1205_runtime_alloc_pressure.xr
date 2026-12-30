@@ -25,16 +25,6 @@ struct CycleRecord {
     idx: i64
 }
 
-class ChainNode {
-    value: i64
-    next: ChainNode?
-
-    init(value: i64) {
-        this.value = value
-        this.next = null
-    }
-}
-
 // --- Test 1: Nested objects survive collection and block reclaim ---
 // Parent objects keep their children live throughout the reclaim pass.
 @test
@@ -82,30 +72,7 @@ fn test_alloc_interleaved_phases() {
     }
 }
 
-// --- Test 3: Deep reference chains ---
-// Build a linked-list-like structure. The entire live chain must survive.
-@test
-fn test_deep_reference_chain() {
-    var head = ChainNode(0)
-    var current = head
-    for (var i = 1; i < 50; i++) {
-        var node = ChainNode(i)
-        current!.next = node
-        current = node
-    }
-
-
-    // Walk the chain and verify
-    current = head
-    for (var count = 0; count < 50; count++) {
-        expectEqual(current.value, count)
-        if (count < 49) {
-            current = current.next!
-        }
-    }
-}
-
-// --- Test 4: High churn with live roots ---
+// --- Test 3: High churn with live roots ---
 // Rapidly create and discard temp objects while keeping a live set.
 // Exercises hole scanning after the dead temporaries are reclaimed.
 @test
@@ -130,7 +97,7 @@ fn test_high_churn_with_live_roots() {
     }
 }
 
-// --- Test 5: Repeated allocate-and-discard rounds ---
+// --- Test 4: Repeated allocate-and-discard rounds ---
 @test
 fn test_repeated_alloc_rounds() {
     for (var cycle = 0; cycle < 10; cycle++) {

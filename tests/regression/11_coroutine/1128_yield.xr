@@ -1,8 +1,4 @@
-// yield 语句测试
-// 作者：xingleixu@gmail.com
-//
-// 测试 yield 让出执行权功能（类似 Go 的 runtime.Gosched）
-// 所有断言基于返回值，不依赖多协程 print 交织顺序
+// Task.yieldNow() gives up the processor and changes no result
 
 fn task_with_yield() -> string {
     Task.yieldNow()
@@ -36,43 +32,39 @@ fn intensive_yield(count: i64) -> i64 {
 }
 
 @test
-fn test_yield() {
-    // Test 1: yield in main (no-op, should not crash)
-    print("test1: main yield")
+fn test_yield_in_the_entry() {
     Task.yieldNow()
-    print("test1: after yield")
-
-    // Test 2: yield in single coroutine
-    var t1 = go task_with_yield()
-    var r1 = await t1
-    print("test2: result =", r1)
-
-    // Test 3: multiple workers with yield (verify return values only)
-    var w1 = go worker(1)
-    var w2 = go worker(2)
-    var w3 = go worker(3)
-    var worker_results = await all [w1, w2, w3]
-    print("test3:", worker_results[0], worker_results[1], worker_results[2])
-
-    // Test 4: yield inside loop
-    var t4 = go loop_yield(5)
-    var r4 = await t4
-    print("test4: sum =", r4)
-
-    // Test 5: multiple coroutines with intensive yield
-    var t5a = go intensive_yield(10)
-    var t5b = go intensive_yield(10)
-    var t5c = go intensive_yield(10)
-    var sums = await all [t5a, t5b, t5c]
-    print("test5: sums =", sums[0], sums[1], sums[2])
+    expectEqual(await go task_with_yield(), "yielded")
 }
 
-// 期望输出：
-// test1: main yield
-// test1: after yield
-// test2: result = yielded
-// test3: 10 20 30
-// test4: sum = 10
-// test5: sums = 45 45 45
+@test
+fn test_yield_in_workers() {
+    const a = go worker(1)
+    const b = go worker(2)
+    const c = go worker(3)
+    expectEqual(await a, 10)
+    expectEqual(await b, 20)
+    expectEqual(await c, 30)
+}
 
-test_yield()
+@test
+fn test_yield_in_a_loop() {
+    expectEqual(await go loop_yield(5), 10)
+}
+
+@test
+fn test_yield_every_step() {
+    const a = go intensive_yield(10)
+    const b = go intensive_yield(10)
+    const c = go intensive_yield(10)
+    expectEqual(await a, 45)
+    expectEqual(await b, 45)
+    expectEqual(await c, 45)
+}
+
+// The comparison of the two backends runs the file as a program.
+test_yield_in_the_entry()
+test_yield_in_workers()
+test_yield_in_a_loop()
+test_yield_every_step()
+print("yielding changed no result")

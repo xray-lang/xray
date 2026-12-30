@@ -1,5 +1,1 @@
-t1 cancelled: true
-t1 status: TaskStatus.Cancelled
-t2 success: true
-t2 result: 42
-done
+cancelled the blocked task and kept the finished one
