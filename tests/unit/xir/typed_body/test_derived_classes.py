@@ -103,12 +103,12 @@ def main():
         refusals = {
             "final_base": (b'final class Base{}', b"E0211: remove 'final'"),
             "throwing": (b'enum Failure{Bad}\nclass Base{init() throws(Failure){throw Failure.Bad}}',
-                         b'a constructor that declares errors cannot be inherited yet'),
+                         b'E0350: a constructor that declares errors cannot be inherited yet'),
             "private": (b'class Base{private init(){}}', b'E0377: the constructor of the base class is not public'),
             "argument": (b'class Base{init(n:i64){}}', b'the constructor of the base class takes parameters, so this class needs its own constructor'),
             "missing": (b'class Item{}\nclass Base{child:Item}', b'this class cannot be constructed: a field has no default value'),
             "fallible": (b'enum Failure{Bad}\nfn fail() throws(Failure)->i64{throw Failure.Bad}\n'
-                         b'class Base{n:i64=fail()}', b'a field default of a class that extends or is extended cannot throw yet'),
+                         b'class Base{n:i64=fail()}', b'E0350: a field default of a class that extends or is extended cannot throw yet'),
         }
         for name, (declarations, denial) in refusals.items():
             source = work / f"{name}.xr"
@@ -118,7 +118,7 @@ def main():
         source = work / "fallible_child.xr"
         source.write_bytes(b'enum Failure{Bad}\nfn fail() throws(Failure)->i64{throw Failure.Bad}\n'
                            b'class Base{}\nclass Child extends Base{n:i64=fail()}\n')
-        exercise(source, denial=b'a field default of a class that extends or is extended cannot throw yet')
+        exercise(source, denial=b'E0350: a field default of a class that extends or is extended cannot throw yet')
 
         # Explicit constructors still need a first super() call.
         source = work / "missing_super.xr"

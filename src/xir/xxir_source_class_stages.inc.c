@@ -220,7 +220,7 @@ static bool source_class_parent_stage(SourceContext *ctx,SourceNode *node,uint32
         ctx->identities[stage-1].module!=ctx->identities[*constructor].module ||
         ctx->identities[stage-1].method_kind!=XR_XIR_CONSTRUCTOR_FIELDS) {
         if (ctx->functions[*constructor].error_type != XR_XIR_NEVER)
-            return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "a constructor that declares errors cannot be inherited yet");
+            return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "E0350: a constructor that declares errors cannot be inherited yet");
         /* Every admitted open library class supplies a stage, including
          * classes that rely on an implicit initializer. */
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "the base class has no matching field initializer");

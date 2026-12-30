@@ -1076,7 +1076,7 @@ static bool source_class_implicit_stages_check(SourceContext *ctx,uint32_t begin
         if (source_definition(ctx, node)->flags & XR_HIR_DEF_OPEN)
             return source_class_open_refused(ctx, node, "a field default of a base class cannot throw yet");
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED,
-            "a field default of a class that extends or is extended cannot throw yet");
+            "E0350: a field default of a class that extends or is extended cannot throw yet");
     }
     return true;
 }
