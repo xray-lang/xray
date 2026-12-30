@@ -1229,7 +1229,10 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
         case XR_XIR_PLACE_TAKE: case XR_XIR_VALUE_TAKE:
         case XR_XIR_PHI: case XR_XIR_FUNCTION_WEAKEN: break;
         default:
-            if (constant || !xr_xir_op_reads_binding(function, op)) effect_check_suspend_seed(build->roots, value, 1, i);
+            /* A cell or local names the values stored into it in this body. A
+             * module slot can hold any function that another one stored. */
+            if (constant || !xr_xir_op_reads_binding(function, op) || xr_xir_op_reads_slot(function, op))
+                effect_check_suspend_seed(build->roots, value, 1, i);
             break;
         }
     }

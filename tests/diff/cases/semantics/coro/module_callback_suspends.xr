@@ -1,0 +1,28 @@
+// A module variable can hold a function that suspends, so a call that passes
+// it as a callback, or takes it as a default, has to be able to suspend.
+fn ready() -> i64 { return 9 }
+fn pausing() -> i64 {
+    Task.yieldNow()
+    return 10
+}
+var held: fn() -> i64 = ready
+var first = true
+fn run(cb: fn() -> i64) -> i64 { return cb() }
+fn pass(cb: fn() -> i64) -> i64 { return run(cb) }
+fn by_argument() -> i64 { return run(held) }
+fn by_default(cb: fn() -> i64 = held) -> i64 { return pass(cb) }
+fn by_copy(cb: fn() -> i64 = copy held) -> i64 { return cb() }
+fn by_choice(cb: fn() -> i64 = first ? held : ready) -> i64 { return cb() }
+fn omitted_default() -> i64 { return by_default() }
+fn omitted_copy() -> i64 { return by_copy() }
+fn omitted_choice() -> i64 { return by_choice() }
+fn show() {
+    print(by_argument(), omitted_default(), omitted_copy(), omitted_choice())
+}
+show()
+held = pausing
+show()
+first = false
+show()
+held = ready
+show()
