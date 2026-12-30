@@ -26,9 +26,10 @@ fn titles(n: i64) -> Iterator<string> {
     const rows = pair(n)
     for (i in 0..2) { yield rows[i].title }
 }
-fn cancelled(n: i64) -> string {
+fn cancelled(n: i64, started: Sender<bool>) -> string {
     const rows = pair(n)
     defer { print("left", rows[0].title) }
+    _ = started.send(true)
     time.sleep(60000)
     return rows[1].title
 }
@@ -37,8 +38,9 @@ fn through(call: fn([Row; 2]) -> i64) -> i64 { return call(pair(3)) }
 fn main_part() {
     print(constant(1), edited(1), parameter(pair(5)))
     for (title in titles(7)) { print(title) }
-    var task = go cancelled(9)
-    Task.yieldNow()
+    const (started, waiting) = Channel<bool>(1)
+    var task = go cancelled(9, started)
+    _ = waiting.recv()
     task.cancel()
     print(match (task.awaitResult()) {
         TaskResult.Cancelled => "cancelled",
