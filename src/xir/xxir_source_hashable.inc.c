@@ -15,6 +15,39 @@ static bool source_hashable_owner_marker(SourceContext *ctx,SourceName *owner,co
     bool marker=source_hashable_marker(ctx,ref);
     ctx->type_scope=scope;ctx->module=module;return marker;
 }
+/* Operator punctuation has no entry in the method namespace. Read the
+ * exact declaration selected by the owner, including a derived reader. */
+static const SourceName *source_hashable_equality(SourceContext *ctx, SourceName *owner) {
+    XrHirDefId id = source_item_signature(ctx, owner->node)->comparisons.equal;
+    if (!id) return NULL;
+    const XrHirDefinition *declaration = &ctx->tree->view.definitions[id - 1];
+    if (declaration->kind == XR_HIR_DEF_FUNCTION && declaration->flags & XR_HIR_DEF_COMPARE_FIELDS)
+        return source_tree_name(ctx, id);
+    uint32_t item;
+    return declaration->kind == XR_HIR_DEF_METHOD && declaration->operator_code == XR_HIR_EQUAL + 1 &&
+        xr_hir_items_find_scope(ctx->items, declaration->module, declaration->origin, &item) ?
+            xr_hir_items_binding(ctx->items, item) : NULL;
+}
+
+static bool source_hashable_missing(SourceContext *ctx, uint32_t d, XrXirStatus status) {
+    SourceName *owner = ctx->nominal_sources[d];
+    const XrXirNominalDeclaration *type = &ctx->nominals.declarations[d];
+    const char *kind = type->kind == XR_XIR_NOMINAL_CLASS ? "Class" :
+        type->kind == XR_XIR_NOMINAL_ENUM ? "Enum" : "Struct";
+    const SourceName *hash = find_name(ctx, ctx->nominal_methods[d], "hash");
+    const bool equality = source_hashable_equality(ctx, owner) != NULL;
+    const bool method = hash && hash->kind == SOURCE_FUNCTION &&
+        ctx->identities[hash->index].method_kind == XR_XIR_READ_METHOD &&
+        ctx->identities[hash->index].member_access != XR_XIR_MEMBER_PRIVATE &&
+        ctx->functions[hash->index].parameter_count == 1 && ctx->functions[hash->index].result == XR_XIR_I64 &&
+        ctx->functions[hash->index].error_type == XR_XIR_NEVER;
+    const char *missing = equality ? "hash() -> i64" : method ? "operator ==" : "operator == and hash() -> i64";
+    char reason[sizeof(ctx->diagnostic.message)];
+    if (source_format(ctx, reason, sizeof(reason), "E0375: %s '%s' implements Hashable but is missing %s",
+            kind, owner->name, missing) != XR_DIAG_OK)
+        return source_fail(ctx, owner->node, XR_XIR_BUDGET, "Hashable type name exceeds diagnostic capacity");
+    return source_fail(ctx, owner->node, status, reason);
+}
 static bool source_hashable_prepare(SourceContext *ctx) {
     uint32_t capacity=ctx->nominals.count;
     for(SourceLibraryUnit *u=ctx->library_units;u;u=u->next) {
@@ -41,9 +74,13 @@ static bool source_hashable_prepare(SourceContext *ctx) {
             (uint32_t)declaration.parameter_count,declaration.parameter_count?owner->declaration:0,0};
         for(int i=0;i<declaration.interface_count;++i)
             if(source_hashable_marker(ctx,declaration.interfaces[i]))required[d]=true;
-        SourceName *equals=find_name(ctx,ctx->nominal_methods[d],"equals");
         SourceName *hash=find_name(ctx,ctx->nominal_methods[d],"hash");
-        if(!equals || !hash)continue;
+        const SourceName *equals=hash?source_hashable_equality(ctx,owner):NULL;
+        if(!equals || equals->kind!=SOURCE_FUNCTION || hash->kind!=SOURCE_FUNCTION)continue;
+        /* The witness gets the interface's effect obligation. The body
+         * must prove it just as for an explicit nosuspend requirement. */
+        const uint32_t previous=ctx->identities[hash->index].promises;
+        ctx->identities[hash->index].promises|=XR_XIR_FUNCTION_NO_SUSPEND;
         XrXirHashableWitness candidate={owner->type,equals->index,hash->index};
         XrXirDeclarations declarations;
         XrXirModule module=source_module_view(ctx,&declarations);
@@ -54,7 +91,10 @@ static bool source_hashable_prepare(SourceContext *ctx) {
         if(status==XR_XIR_OK)status=xr_xir_compile_method_signature_verify(&ctx->compile,&module,equals->index);
         if(status==XR_XIR_OK)status=xr_xir_compile_method_signature_verify(&ctx->compile,&module,hash->index);
         if(status==XR_XIR_OK)rows[count++]=candidate;
-        else if(status!=XR_XIR_BAD_TYPE)return source_fail(ctx,owner->node,status,"Hashable candidate signature could not be read");
+        else {
+            ctx->identities[hash->index].promises=previous;
+            if(status!=XR_XIR_BAD_TYPE)return source_fail(ctx,owner->node,status,"Hashable candidate signature could not be read");
+        }
     }
     ctx->module=saved_module;ctx->type_scope=saved_scope;
     XrXirStatus status=xir_hashable_witnesses_sort(&ctx->compile,&ctx->types,rows,count,ctx->request);
@@ -72,6 +112,9 @@ static bool source_hashable_prepare(SourceContext *ctx) {
         if(status==XR_XIR_OK){++i;continue;}
         if(status!=XR_XIR_BAD_TYPE || required[n->nominal.declaration])
             return source_fail(ctx,ctx->nominal_sources[n->nominal.declaration]->node,status,"the type does not have the methods Hashable needs");
+        XrXirFunctionIdentity *refused=&ctx->identities[rows[i].hash_function];
+        if(!(refused->promises&XR_XIR_FUNCTION_DECLARED_NO_SUSPEND))
+            refused->promises&=~XR_XIR_FUNCTION_NO_SUSPEND;
         for(uint32_t j=i+1;j<count;++j) {
             if(!attempts--)return source_fail(ctx,NULL,XR_XIR_BUDGET,"Hashable candidate removal budget exhausted");
             status=xir_receive_poll(ctx->request);if(status!=XR_XIR_OK)return source_fail(ctx,NULL,status,"Hashable candidate removal interrupted");
@@ -83,8 +126,7 @@ static bool source_hashable_prepare(SourceContext *ctx) {
         XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
         XrXirProofContext proof={&module,{XR_XIR_CONTEXT_NOMINAL,d,0}};
         status=xir_compile_type_markers_prove_controlled(&ctx->compile,&proof,ctx->nominal_sources[d]->type,XR_XIR_CONSTRAINT_HASHABLE,ctx->request);
-        if(status!=XR_XIR_OK)return source_fail(ctx,ctx->nominal_sources[d]->node,status,
-            "E0375: Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods");
+        if(status!=XR_XIR_OK)return source_hashable_missing(ctx,d,status);
     }
     return true;
 }

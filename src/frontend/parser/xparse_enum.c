@@ -176,13 +176,6 @@ static AstNode *parse_enum_method(Parser *parser, bool is_static, XrParamMode re
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_enum_method: NULL parser");
 
-    if (xr_parser_check(parser, TK_OPERATOR)) {
-        int member_line = parser->current.line;
-        xr_parser_error_at_current(parser, XR_PARSER_NO_OPERATOR_MEMBERS);
-        xr_parser_skip_invalid_construct(parser, member_line, enum_method_starts, true);
-        return NULL;
-    }
-
     do {
         xr_parser_consume(parser, TK_NAME, "expected enum method name");
         if (!xr_parser_healthy(parser)) return NULL;
@@ -443,7 +436,10 @@ AstNode *xr_parse_enum_declaration(Parser *parser) {
             }
         }
 
-        AstNode *method = parse_enum_method(parser, is_static, receiver_mode);
+        bool modified = is_static || receiver_mode != XR_PARAM_READ || attr_count != 0 || modifiers.unsafe.span.line;
+        AstNode *method = xr_parser_check(parser, TK_OPERATOR)
+            ? xr_parse_operator_declaration(parser, modified, enum_method_starts)
+            : parse_enum_method(parser, is_static, receiver_mode);
         if (!xr_parser_healthy(parser)) return NULL;
         if (method) {
             method->as.method_decl.modifiers = xr_parser_keep_modifiers(parser, &modifiers);

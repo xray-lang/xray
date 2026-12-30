@@ -389,7 +389,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
 
-ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 
 FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 
@@ -403,6 +403,9 @@ ThreadMethodDecl ::= Modifier* ThreadModifier 'fn' MethodSignature Block
 
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 
+OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
+                 '->' 'bool' WhereClause? Block
+
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 
 StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
@@ -410,7 +413,7 @@ StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeP
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
 
-StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
@@ -420,7 +423,7 @@ InterfaceMember ::= ('nosuspend'? ThreadModifier? 'fn')? Identifier TypeParams? 
 
 EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
-                   '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
+                   '{' EnumVariant (',' EnumVariant)* ','? (EnumMethod | OperatorDecl)* '}'
 
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'

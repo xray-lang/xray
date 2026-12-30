@@ -1,0 +1,10 @@
+@derive(Eq, Ord)
+struct Record<T> { key: (i64, T) }
+
+@derive(Eq, Ord)
+struct Entry<T> { record: Record<T> }
+
+@derive(Eq, Ord)
+struct Fixed {
+    item: Entry<rune>
+}

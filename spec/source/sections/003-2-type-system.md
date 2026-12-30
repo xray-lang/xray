@@ -120,8 +120,6 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 |--|
 | `Callable<T>` |
 | `Closeable` |
-| `Comparable` |
-| `Equatable` |
 | `Error` |
 | `Hashable` |
 | `Indexable<K, V>` |
@@ -136,6 +134,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `AtomicBoolean` |
 | `AtomicNumber` |
 | `AtomicValue` |
+| `Comparable` |
 | `Copyable` |
 | `Equal` |
 | `Integer` |
@@ -144,14 +143,12 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 
 | 符号 | 诊断提示（编译器原文） |
 |--|--|
-| `Self` | Xray has no 'Self' type; write the declaring type's own name, e.g. equals(other: Token) -> bool |
+| `Self` | Xray has no 'Self' type; write the declaring type's own name, e.g. combine(other: Token) -> Token |
 | `Box` | 'Box' is not a built-in type; indirect recursive data through a class node or a container slot such as Array<T> |
 
 <!-- xr-builtin-registry:end -->
 
-有限值相等的新 XIR 合同另冻结内置操作谓词 `Equal`，见 §9.2、§13.5 和 §17.33。
-它不是用户接口或旧 `Equatable` 的别名，不授予排序、键等价或自反性。正式实施尚待完成；
-上面的生成登记表仍反映现存符号来源，不能用手工表项替代来源登记、探针和最后旧消费者删除。
+`Equal` 和 `Comparable` 是内置约束谓词。`Comparable` 包含 `Equal`。比较能力由操作数类型及其条件决定，详见 §3.3.3、§5.9 和 §9.2。
 
 #### 2.2.2 `Never`、错误类型与 Task
 
@@ -730,7 +727,7 @@ var p2 = pair(1, "x")             // (i64, string)
 
 当前平坦解构的准入与绑定初始化见 §5.1.3/§17.35；嵌套元组值合法不等于嵌套 pattern 已准入。Unit 字段零 payload 不扩大普通 Unit 形参或泛型实参域。
 
-Sendable 按全部字段合取；本族不自动增加 Tuple 的 Equal 资格。包含视图或不可复制字段时继承字段的借用、复制和逃逸限制，不能借 Tuple 包装扩大普通泛型或跨执行权限。首个拥有式实现须支持当前准入的可保存字段、string/Array/Atomic 和嵌套元组；尚未接通的视图/资源组合明确拒绝并继续承接 §2.4/§2.14，不删除这些语言目标。当前 parser 类型字段计数有 255 的实现边界，必须对 256 给出明确有界拒绝，不能截断、接受不同类型或把该临时边界写成永久语言限制。
+元组的 `Sendable`、`Equal` 和 `Comparable` 分别要求每个成员满足相应条件（§9.2）。包含视图或不可复制字段时继承字段的借用、复制和逃逸限制，不能借 Tuple 包装扩大普通泛型或跨执行权限。首个拥有式实现须支持当前准入的可保存字段、string/Array/Atomic 和嵌套元组；尚未接通的视图/资源组合明确拒绝并继续承接 §2.4/§2.14，不删除这些语言目标。当前 parser 类型字段计数有 255 的实现边界，必须对 256 给出明确有界拒绝，不能截断、接受不同类型或把该临时边界写成永久语言限制。
 
 #### 完整可运行示例
 
@@ -1478,8 +1475,6 @@ This table lists names available without an import. It is generated from `stdlib
 |--|
 | `Callable<T>` |
 | `Closeable` |
-| `Comparable` |
-| `Equatable` |
 | `Error` |
 | `Hashable` |
 | `Indexable<K, V>` |
@@ -1494,6 +1489,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `AtomicBoolean` |
 | `AtomicNumber` |
 | `AtomicValue` |
+| `Comparable` |
 | `Copyable` |
 | `Equal` |
 | `Integer` |
@@ -1502,16 +1498,12 @@ This table lists names available without an import. It is generated from `stdlib
 
 | Symbol | Diagnostic hint |
 |--|--|
-| `Self` | Xray has no 'Self' type; write the declaring type's own name, e.g. equals(other: Token) -> bool |
+| `Self` | Xray has no 'Self' type; write the declaring type's own name, e.g. combine(other: Token) -> Token |
 | `Box` | 'Box' is not a built-in type; indirect recursive data through a class node or a container slot such as Array<T> |
 
 <!-- xr-builtin-registry:end -->
 
-The new XIR finite value-equality contract freezes the built-in operation predicate `Equal`;
-see §9.2, §13.5 and §17.33. It is neither a user interface nor an alias for legacy `Equatable`,
-and grants no ordering, key equivalence or reflexivity. Implementation remains pending. The
-generated registry above still reflects existing symbol sources; manual entries cannot replace
-source registration, probes and removal after the last legacy consumer migrates.
+`Equal` and `Comparable` are built-in constraint predicates. `Comparable` implies `Equal`. The operand type and its conditions determine which comparisons are available. See §3.3.3, §5.9 and §9.2.
 
 #### 2.2.2 `Never`, Error Types, and Task
 
@@ -2101,7 +2093,7 @@ var p2 = pair(1, "x")             // (i64, string)
 
 See §5.1.3/§17.35 for admitted flat destructuring and binding initialization; admitted nested tuple values do not admit nested patterns. A zero-payload Unit field does not widen ordinary Unit formal or generic-argument domains.
 
-Sendable is the conjunction of all fields; this family does not automatically extend Equal to Tuple. Wrapping a view or noncopyable field inherits its borrowing, copying, and escape restrictions without granting ordinary-generic or cross-execution permissions. The first owned implementation must support currently admitted storable fields, strings, arrays, Atomic handles, and nested tuples. Unsupported view/resource combinations reject explicitly and remain obligations of §2.4/§2.14. The current parser represents at most 255 type fields: 256 requires an explicit bounded rejection, never truncation or acceptance of a different type. This temporary implementation bound is not a permanent language restriction.
+A tuple satisfies `Sendable`, `Equal` or `Comparable` when each member satisfies the corresponding constraint (§9.2). Wrapping a view or noncopyable field inherits its borrowing, copying, and escape restrictions without granting ordinary-generic or cross-execution permissions. The first owned implementation must support currently admitted storable fields, strings, arrays, Atomic handles, and nested tuples. Unsupported view/resource combinations reject explicitly and remain obligations of §2.4/§2.14. The current parser represents at most 255 type fields: 256 requires an explicit bounded rejection, never truncation or acceptance of a different type. This temporary implementation bound is not a permanent language restriction.
 
 #### Worked Examples
 

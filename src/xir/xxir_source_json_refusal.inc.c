@@ -130,6 +130,14 @@ static bool source_constraint_failure(SourceContext *ctx, SourceNode *node, XrXi
         (copies && !source_obligation_use_holds(ctx, &proof, type) &&
             source_obligation_message(ctx, &proof, type, 0, NULL, text, sizeof(text))))
         return source_fail(ctx, node, status, text);
+    if (status == XR_XIR_BAD_TYPE && (markers & XR_XIR_CONSTRAINT_COMPARABLE) &&
+        !source_obligation_holds(ctx, &proof, type, XR_XIR_CONSTRAINT_COMPARABLE))
+        return source_fail_types(ctx, node, status, SOURCE_ARGUMENT_REFUSED ". This comparison requires 'Comparable'",
+            type, NULL, type);
+    if (status == XR_XIR_BAD_TYPE && source_is(node, XR_HIR_NODE_BINARY) && node->row.operator_call &&
+        (markers & XR_XIR_CONSTRAINT_EQUAL) && !source_obligation_holds(ctx, &proof, type, XR_XIR_CONSTRAINT_EQUAL))
+        return source_fail_types(ctx, node, status, SOURCE_ARGUMENT_REFUSED ". This comparison requires 'Equal'",
+            type, NULL, type);
     const char *reason = markers & (XR_XIR_CONSTRAINT_JSON_ENCODABLE | XR_XIR_CONSTRAINT_JSON_DECODABLE) ?
         source_json_refusal(ctx, type, &search) : NULL;
     if (!reason) return source_fail(ctx, node, status, refused);

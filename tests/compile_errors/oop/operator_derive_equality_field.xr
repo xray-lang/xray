@@ -1,0 +1,5 @@
+@derive(Eq)
+struct Record {
+    index: i64
+    fields: Map<string, i64>
+}

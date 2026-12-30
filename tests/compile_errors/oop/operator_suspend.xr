@@ -1,0 +1,9 @@
+import time
+
+struct Key {
+    bits: i64
+    operator ==(a: Key, b: Key) -> bool {
+        time.sleep(1)
+        return a.bits == b.bits
+    }
+}

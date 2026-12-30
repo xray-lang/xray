@@ -1,5 +1,5 @@
 // 0690_user_hashable_key.xr
-// 测试：手写 Hashable（hash() + equals()）的类可作 Map 键与 Set 元素，按值判等
+// 测试：手写 Hashable（hash() + operator ==）的类可作 Map 键与 Set 元素，按值判等
 //
 // A class that implements Hashable by hand keys a Map/Set by value: two
 // distinct instances with equal fields are the same key. Before the value
@@ -13,8 +13,8 @@ class Key implements Hashable {
         this.a = a
         this.b = b
     }
-    equals(other: Key) -> bool {
-        return this.a == other.a && this.b == other.b
+    operator ==(a: Key, b: Key) -> bool {
+        return a.a == b.a && a.b == b.b
     }
     hash() -> i64 {
         return this.a * 31 + len(this.b)

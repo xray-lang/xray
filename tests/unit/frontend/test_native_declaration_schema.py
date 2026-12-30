@@ -204,6 +204,7 @@ class NativeDeclarations(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='xray-native-types-') as directory:
             root = Path(directory)
             for relative in ['stdlib/types/map.xr', 'stdlib/types/set.xr', 'stdlib/prelude/map.xr',
+                             'stdlib/prelude/map_search.xr',
                              'stdlib/prelude/set.xr', 'stdlib/prelude/builtin_symbols.def']:
                 target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -237,10 +238,10 @@ class NativeDeclarations(unittest.TestCase):
                              'stdlib/types/rune.xr', 'stdlib/types/map.xr', 'stdlib/types/set.xr',
                              'stdlib/types/thread.xr',
                              'stdlib/prelude/array.xr', 'stdlib/prelude/array_order.xr',
-                             'stdlib/prelude/array_text.xr',
+                             'stdlib/prelude/array_search.xr', 'stdlib/prelude/array_text.xr',
                              'stdlib/prelude/bool.xr', 'stdlib/prelude/f64.xr', 'stdlib/prelude/functions.xr',
                              'stdlib/prelude/i64.xr',
-                             'stdlib/prelude/map.xr', 'stdlib/prelude/regex.xr', 'stdlib/prelude/set.xr',
+                             'stdlib/prelude/map.xr', 'stdlib/prelude/map_search.xr', 'stdlib/prelude/regex.xr', 'stdlib/prelude/set.xr',
                              'stdlib/prelude/string.xr', 'stdlib/prelude/string_case.xr',
                              'stdlib/prelude/string_regex.xr', 'stdlib/prelude/string_replace.xr',
                              'stdlib/prelude/string_shape.xr', 'stdlib/prelude/string_trim.xr',

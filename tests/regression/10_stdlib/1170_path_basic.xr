@@ -254,5 +254,5 @@ fn test_components_trailing_separator() {
 @test
 fn test_components_build_the_path_again() {
     var p = path.PosixPath("/home/user/file.txt")
-    expect(p.parent().join(path.PosixPath(p.stem() + p.extension())).equals(p))
+    expect(p.parent().join(path.PosixPath(p.stem() + p.extension())) == p)
 }

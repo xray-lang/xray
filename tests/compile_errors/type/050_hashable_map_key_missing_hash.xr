@@ -1,5 +1,5 @@
 class EqOnly {
-    equals(other: EqOnly) -> bool {
+    operator ==(a: EqOnly, b: EqOnly) -> bool {
         return true
     }
 }

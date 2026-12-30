@@ -61,7 +61,7 @@ print((try! (try! Url.parse("https://example.com/a/b/c")).resolve("../d/./e")).t
 const HOME = try! Url.parse("https://u@h:81/a/b?x=1")
 fn sibling(page: Url, name: string) -> string {
     const target = (try! page.resolve(name)).withQuery(HOME.query)
-    return "${target} ${target.username!} ${target.port!} ${target.equals(HOME)}"
+    return "${target} ${target.username!} ${target.port!} ${target == HOME}"
 }
 {
     const first = go sibling(HOME, "c")

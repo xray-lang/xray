@@ -17,7 +17,7 @@ static void closed_reader_failures(const XrXirCompileContext *compile,const XrXi
         CHECK(status==XR_XIR_BUDGET && scratch.required && !output.name && !output.parameters);
         CHECK(xir_read_scratch_grow(compile,&scratch)==XR_XIR_OK);
     }
-    CHECK(output.name_length==6 && !memcmp(output.name,"equals",6));
+    CHECK(output.name_length==2 && !memcmp(output.name,"==",2));
     CHECK(output.parameters==module->functions[function].parameters);
     xir_read_scratch_free(&scratch);
     CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);

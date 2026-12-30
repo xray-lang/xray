@@ -1,0 +1,10 @@
+import time
+
+struct Key implements Hashable {
+    id: i64
+    operator ==(a: Key, b: Key) -> bool { return a.id == b.id }
+    hash() -> i64 {
+        time.sleep(1)
+        return this.id
+    }
+}

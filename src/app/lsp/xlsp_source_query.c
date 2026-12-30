@@ -330,6 +330,28 @@ static XrXirStatus lsp_name_selection(const LspSourceText *text,
     bool equal=false;status=lsp_equal(text->text+begin,name,length,&equal);
     return status!=XR_XIR_OK?status:equal?XR_XIR_OK:XR_XIR_UNSUPPORTED;
 }
+/* A derived comparison selects a declared method with a different spelling.
+ * Only a checked call can do this. Declarations still match byte for byte. */
+static bool lsp_comparison_method(const XrXirSourceDeclaration *decl, const XrXirSourceDeclarationSyntax *fact) {
+    return decl->kind == XR_XIR_SOURCE_FUNCTION && fact->role == XR_XIR_SOURCE_SYNTAX_METHOD &&
+        (fact->flags & XR_XIR_SOURCE_SYNTAX_STATIC) && decl->name &&
+        (!strcmp(decl->name, "==") || !strcmp(decl->name, "<"));
+}
+static bool lsp_comparison_reference(const XrXirSourceView *view, const XrXirSourceSyntaxView *syntax,
+    const XrXirSourceReference *ref) {
+    return ref->access == XR_XIR_SOURCE_CALL && lsp_comparison_method(&view->declarations[ref->declaration - 1],
+        &syntax->declarations[ref->declaration - 1]);
+}
+static XrXirStatus lsp_selection(const LspSourceText *text, XrXirSourceRange range, const char *name,
+    bool comparison) {
+    XrXirStatus status = lsp_name_selection(text, range, name);
+    if (!comparison || status != XR_XIR_UNSUPPORTED) return status;
+    if (!strcmp(name, "==")) return lsp_name_selection(text, range, "!=");
+    status = lsp_name_selection(text, range, ">");
+    if (status == XR_XIR_UNSUPPORTED) status = lsp_name_selection(text, range, "<=");
+    if (status == XR_XIR_UNSUPPORTED) status = lsp_name_selection(text, range, ">=");
+    return status;
+}
 static XrXirStatus lsp_symbol(const XlspSourceSnapshot *s, const char *uri, size_t length,
     XrLspPosition position, uint32_t *id) {
     if (!s || !uri) return XR_XIR_BAD_STRUCTURE;
@@ -351,7 +373,9 @@ static XrXirStatus lsp_symbol(const XlspSourceSnapshot *s, const char *uri, size
         bool matches=false;status=lsp_text_has_module(d,r->range.module,&matches);
         if(status!=XR_XIR_OK)return status;
         if(matches&&lsp_contains(selection,selection.module,line,column)) {
-            status=lsp_name_selection(d,selection,view->declarations[r->declaration-1].name);if(status!=XR_XIR_OK)return status;
+            status = lsp_selection(d, selection, view->declarations[r->declaration - 1].name,
+                lsp_comparison_reference(view, syntax, r));
+            if (status != XR_XIR_OK) return status;
             status=lsp_choose_symbol(view,r->target?r->target:r->declaration,id);
             if(status!=XR_XIR_OK)return status;
         }
@@ -412,13 +436,14 @@ XrXirStatus xlsp_source_same_symbol(const XlspSourceSnapshot *left,const XlspSou
     }
     *equal=same;return XR_XIR_OK;
 }
-static XrXirStatus lsp_location(const XlspSourceSnapshot *s, XrXirSourceRange r,const char *name, XlspSourceLocation *out) {
+static XrXirStatus lsp_selected_location(const XlspSourceSnapshot *s, XrXirSourceRange r, const char *name,
+    bool comparison, XlspSourceLocation *out) {
     for (size_t i = 0; i < s->count; ++i) {
         XrXirStatus status;
         const LspSourceText *d = &s->texts[i];bool matches=false;
         status=lsp_text_has_module(d,r.module,&matches);if(status!=XR_XIR_OK)return status;
         if(!matches)continue;
-        status=lsp_name_selection(d,r,name);if(status!=XR_XIR_OK)return status;
+        status=lsp_selection(d,r,name,comparison);if(status!=XR_XIR_OK)return status;
         XlspSourceLocation location = {d->uri, {{0,0},{0,0}}, d->version, XR_XIR_SOURCE_READ};
         status = lsp_position(d, false, &location.range.start, &r.line, &r.column);
         if (status != XR_XIR_OK) return status;
@@ -427,6 +452,10 @@ static XrXirStatus lsp_location(const XlspSourceSnapshot *s, XrXirSourceRange r,
         return status;
     }
     return XR_XIR_UNRESOLVED;
+}
+static XrXirStatus lsp_location(const XlspSourceSnapshot *s, XrXirSourceRange r, const char *name,
+    XlspSourceLocation *out) {
+    return lsp_selected_location(s, r, name, false, out);
 }
 XR_FUNC XrXirStatus xlsp_source_declaration_kind(const XlspSourceSnapshot *s,const char *uri,
     size_t length,XrLspPosition position,XrXirSourceDeclarationKind *out) {
@@ -512,7 +541,8 @@ XrXirStatus xlsp_source_references(const XlspSourceSnapshot *s, const char *uri,
         bool same=false;status=lsp_symbol_equal(view,id,target,&same);
         if(status!=XR_XIR_OK)goto done;
         if(!same)continue;
-        status = lsp_location(s, syntax->references[i],view->declarations[r->declaration-1].name, &locations.items[locations.count]);
+        status = lsp_selected_location(s, syntax->references[i], view->declarations[r->declaration - 1].name,
+            lsp_comparison_reference(view, syntax, r), &locations.items[locations.count]);
         if (status != XR_XIR_OK) goto done;
         locations.items[locations.count].access = r->access;
         ++locations.count;

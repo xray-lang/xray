@@ -818,7 +818,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
@@ -1040,7 +1040,7 @@ StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeP
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 ```
 <!-- /xr-source -->
 
@@ -1327,7 +1327,7 @@ xray 的 `enum` 是**安全 tagged aggregate**：每个值包含编译器分配�
 ```ebnf
 EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
-                   '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
+                   '{' EnumVariant (',' EnumVariant)* ','? (EnumMethod | OperatorDecl)* '}'
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
@@ -1642,13 +1642,22 @@ Green
 - **不**支持 `init`（变体语法本身就是构造器）
 - **不**支持继承（`enum E extends ...` 是非法）；如需共享行为，用接口实现（`enum E implements Iface`）或顶层函数
 - 简单枚举（无 payload）也可定义方法，但方法体内 `this` 是该 enum 的值，可用 `==` 直接比较：
-  ```xray
-  enum Color {
-      Red, Green, Blue
 
-      isWarm() -> bool { return this == Color.Red }
-  }
-  ```
+<!-- xr-source:example decl-enum-equality -->
+```xray @id=decl-enum-equality @run
+enum Color {
+    Red, Green, Blue
+
+    isWarm() -> bool { return this == Color.Red }
+}
+
+print(Color.Red.isWarm(), Color.Blue.isWarm())
+```
+```output
+true false
+```
+<!-- /xr-source -->
+
 - 方法**不能**和变体名同名
 
 > 此设计与 Java enum / Swift enum / Kotlin sealed class 一致。Rust 的 `impl` 块在 xray 中**不**引入——xray 的方法定义统一在类型体内。
@@ -1713,6 +1722,67 @@ export * from "./other"
 **xray 不支持** JavaScript 默认导入 `import name from "module"`。使用 `import "module" as name`、`import module` 或 `import { name } from module`。
 
 完整规则、路径解析、可见性细则见 [§11 模块系统](#11-模块系统-modules)。
+
+### 5.9 比较运算符声明
+
+在 `struct`、`enum` 或 `class` 中可以声明 `operator ==` 和 `operator <`。接口不接受运算符声明。类型也可以用 `@derive` 生成比较。六种比较表达式的含义见 §3.3.3。
+
+<!-- xr-source:grammar 006-5-declarations-grammar-08 -->
+```ebnf
+OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
+                 '->' 'bool' WhereClause? Block
+```
+<!-- /xr-source -->
+
+两个形参都是只读借用，类型必须是声明它们的类型，泛型实参也必须对应。不使用 `this`。不能给形参加 `ref`、`move`、默认值或可变参数标记。返回值为 `bool`。运算符与类型具有相同的可见性，不接受修饰符。函数体不能挂起或抛出错误，可以 panic。
+
+每个运算符至多声明一次。`<` 要求同一类型具有 `==`，可以手写或派生。`!=`、`>`、`<=`、`>=` 由这两项决定，不能单独声明。手写的 `==` 必须自反、对称、传递。手写的 `<` 必须是严格次序，`a == b` 当且仅当两者都不小于对方。编译器只检查签名和效应，这些性质由作者保证。下面的票据只按编号比较。
+
+<!-- xr-source:example decl-comparison -->
+```xray @id=decl-comparison @run
+struct Ticket {
+    id: i64
+    label: string
+
+    operator ==(a: Ticket, b: Ticket) -> bool { return a.id == b.id }
+    operator <(a: Ticket, b: Ticket) -> bool { return a.id < b.id }
+}
+
+const a = Ticket{id: 1, label: "old"}
+const b = Ticket{id: 1, label: "new"}
+const c = Ticket{id: 2, label: "old"}
+print(a == b, a < c, c >= b)
+```
+```output
+true true true
+```
+<!-- /xr-source -->
+
+声明或派生比较的类不能写 `open`，也不能被继承，即使子类在同一文件中。继承冲突指向 `extends`。有父类的类可以手写运算符，不能派生比较。
+
+`@derive(Eq)` 要求每个字段都支持 `==`。`@derive(Eq, Ord)` 同时生成相等和次序比较，按字段声明顺序比较。枚举先比较变体的声明顺序，同一变体再比较载荷。`Ord` 要求 `Eq` 也是派生的。直接字段为 `bool` 或 `rune` 时，派生次序使用 `sort()` 的次序。元组字段本身须满足 `Comparable`，它的每个成员都必须支持 `<`。不可比较的固定字段在声明处报错并显示字段名和类型。
+
+<!-- xr-source:example decl-derived-order -->
+```xray @id=decl-derived-order @run
+@derive(Eq, Ord)
+struct Version {
+    major: i64
+    minor: i64
+}
+
+var all = [Version{major: 2, minor: 1}, Version{major: 1, minor: 9}]
+all.sort()
+const least = Version{major: 1, minor: 10}
+print(all[0] < least, all[0] == least)
+print(all.contains(least))
+```
+```output
+true false
+false
+```
+<!-- /xr-source -->
+
+泛型运算符可用 `where` 对类型形参加条件。派生比较逐字段传递实际用到的条件，保留嵌套类型中的实参顺序。只有需要相应比较时，调用者才须证明这些条件。使用 `<` 时，同时要求 `==` 的条件成立。排序专用的条件不限制单独使用 `==`。见 §9.2。
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -2524,7 +2594,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
@@ -2747,7 +2817,7 @@ StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeP
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 ```
 <!-- /xr-source -->
 
@@ -3034,7 +3104,7 @@ xray's `enum` is a **safe tagged aggregate**: each value contains a compiler-ass
 ```ebnf
 EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
-                   '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
+                   '{' EnumVariant (',' EnumVariant)* ','? (EnumMethod | OperatorDecl)* '}'
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
@@ -3349,13 +3419,22 @@ Green
 - `constructor` is **not** supported (variant syntax already serves as the constructor).
 - Inheritance is **not** supported (`enum E extends ...` is illegal); for shared behaviour use interface implementation (`enum E implements Iface`) or top-level functions.
 - Simple (payload-free) enums may also define methods; inside such methods `this` is the enum value and can be compared directly with `==`:
-  ```xray
-  enum Color {
-      Red, Green, Blue
 
-      isWarm() -> bool { return this == Color.Red }
-  }
-  ```
+<!-- xr-source:example decl-enum-equality -->
+```xray @id=decl-enum-equality @run
+enum Color {
+    Red, Green, Blue
+
+    isWarm() -> bool { return this == Color.Red }
+}
+
+print(Color.Red.isWarm(), Color.Blue.isWarm())
+```
+```output
+true false
+```
+<!-- /xr-source -->
+
 - Methods **may not** share a name with a variant.
 
 > This design matches Java enums, Swift enums, and Kotlin sealed classes. Rust's `impl` blocks are **not** introduced in xray—xray defines methods inside the type body uniformly.
@@ -3420,4 +3499,65 @@ export * from "./other"
 **xray does not support** the JavaScript default-import form `import name from "module"`. Use `import "module" as name`, `import module`, or `import { name } from module`.
 
 For full rules, path resolution, and visibility details see [§11 Modules](#11-modules).
+
+### 5.9 Comparison operator declarations
+
+A `struct`, `enum` or `class` may declare `operator ==` and `operator <`. Interfaces cannot declare operators. A type may also generate comparisons with `@derive`. Section 3.3.3 defines all six comparison expressions.
+
+<!-- xr-source:grammar 006-5-declarations-grammar-08 -->
+```ebnf
+OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
+                 '->' 'bool' WhereClause? Block
+```
+<!-- /xr-source -->
+
+Both parameters are read-only borrows of the declaring type with its matching type arguments. There is no `this`. The parameters cannot have `ref`, `move`, defaults or variadic markers. The result is `bool`. An operator has the visibility of its type and takes no modifiers. Its body cannot suspend or throw errors. It can panic.
+
+Each operator can be declared at most once. Declaring `<` requires `==` on the same type, either written or derived. These two operations determine `!=`, `>`, `<=` and `>=`, which cannot be declared separately. A hand-written `==` must be reflexive, symmetric and transitive. A hand-written `<` must define a strict order in which `a == b` holds exactly when neither value is less than the other. The compiler checks signatures and effects. The author must ensure these properties. The tickets below compare by identifier alone.
+
+<!-- xr-source:example decl-comparison -->
+```xray @id=decl-comparison @run
+struct Ticket {
+    id: i64
+    label: string
+
+    operator ==(a: Ticket, b: Ticket) -> bool { return a.id == b.id }
+    operator <(a: Ticket, b: Ticket) -> bool { return a.id < b.id }
+}
+
+const a = Ticket{id: 1, label: "old"}
+const b = Ticket{id: 1, label: "new"}
+const c = Ticket{id: 2, label: "old"}
+print(a == b, a < c, c >= b)
+```
+```output
+true true true
+```
+<!-- /xr-source -->
+
+A class that declares or derives comparisons cannot be `open` or have subclasses, even within its own file. An inheritance conflict points to `extends`. A class with a parent may write its own operators but cannot derive comparisons.
+
+`@derive(Eq)` requires every field to support `==`. `@derive(Eq, Ord)` generates equality and ordering together, comparing fields in declaration order. An enum compares variants by declaration order first, then compares payloads within the same variant. `Ord` requires a derived `Eq`. Direct `bool` and `rune` fields use the order of `sort()`. A tuple field must itself satisfy `Comparable`, so every tuple member must support `<`. A fixed field that fails the requirement produces a diagnostic at the declaration with the field name and type.
+
+<!-- xr-source:example decl-derived-order -->
+```xray @id=decl-derived-order @run
+@derive(Eq, Ord)
+struct Version {
+    major: i64
+    minor: i64
+}
+
+var all = [Version{major: 2, minor: 1}, Version{major: 1, minor: 9}]
+all.sort()
+const least = Version{major: 1, minor: 10}
+print(all[0] < least, all[0] == least)
+print(all.contains(least))
+```
+```output
+true false
+false
+```
+<!-- /xr-source -->
+
+An operator on a generic type can constrain the type parameters with `where`. A derived comparison carries the requirements of the field operations it uses, preserving the order of type arguments through nested types. Callers must prove those conditions when using the corresponding comparison. Using `<` also requires the conditions for `==`. Requirements specific to ordering do not limit uses of `==` alone. See §9.2.
 <!-- /xr-spec:en -->

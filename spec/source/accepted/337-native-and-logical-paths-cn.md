@@ -17,7 +17,7 @@
 
 ### 2.1 默认path
 
-`Path`是final、不可变的class，原文为private const，实现`Sendable`和`Hashable`。操作都是方法：`join(...parts)`、`parent()`、`name()`、`stem()`、`extension()`、`normalize()`、`relativeTo(base) -> Path?`、`resolve()`、`isAbsolute()`、`hasRoot()`、`equals(other)`、`hash()`、`toString()`。`isAbsolute`精确定义为fully-qualified，不依赖当前目录即可定位。`relativeTo`不能形成相对定位时返回null，不保留绝对路径伪装相对结果。`equals`逐字比较原文，不规范化，`hash`与它一致。没有`from`、`PathInfo`、`parse`和`format`：前者与构造相同，后者的字段都有对应方法，而且往返不还原。模块函数只有`separator`、`isSeparator`、`splitList`和`joinList`。`separator()`与`isSeparator(c)`按执行宿主回答，`splitList`、`joinList`按执行宿主读写搜索路径列表；默认模块不导出`sep`、`delimiter`常量，它们只在固定语义的两个模块里。交叉编译不以编译器运行宿主替代执行宿主。host-flavour入口不能被Source生成或CTFE按编译机折叠；模块按现役NoSuspend全局初始化承载真实const。初始化后的flavour读取与cwd／fullpath上下文查询分别计数，绝对输入的零上下文查询不把初始化算作cwd查询。纯POSIX／Windows模块不得调用任何host入口。
+`Path`是final、不可变的class，原文为private const，实现`Sendable`和`Hashable`。操作都是方法：`join(...parts)`、`parent()`、`name()`、`stem()`、`extension()`、`normalize()`、`relativeTo(base) -> Path?`、`resolve()`、`isAbsolute()`、`hasRoot()`、`hash()`、`toString()`。`isAbsolute`精确定义为fully-qualified，不依赖当前目录即可定位。`relativeTo`不能形成相对定位时返回null，不保留绝对路径伪装相对结果。`==`逐字比较原文，不规范化，`hash`与它一致。没有`from`、`PathInfo`、`parse`和`format`：前者与构造相同，后者的字段都有对应方法，而且往返不还原。模块函数只有`separator`、`isSeparator`、`splitList`和`joinList`。`separator()`与`isSeparator(c)`按执行宿主回答，`splitList`、`joinList`按执行宿主读写搜索路径列表；默认模块不导出`sep`、`delimiter`常量，它们只在固定语义的两个模块里。交叉编译不以编译器运行宿主替代执行宿主。host-flavour入口不能被Source生成或CTFE按编译机折叠；模块按现役NoSuspend全局初始化承载真实const。初始化后的flavour读取与cwd／fullpath上下文查询分别计数，绝对输入的零上下文查询不把初始化算作cwd查询。纯POSIX／Windows模块不得调用任何host入口。
 
 `Path(raw)`保留原始文本，`toString`精确返回，不自动归一、改大小写、去扩展前缀或检查存在。Path是定位文本，不等于已验证文件。现有UTF8／UTF16、NUL及IO失败合同保持，不在本任务扩为任意OS字节字符串。
 
@@ -29,7 +29,7 @@
 
 LogicalPath只通过静态方法`LogicalPath.from(raw: string) -> LogicalPath?`创建；它在类内部调用private init，保持现有私有构造访问规则，不为模块factory放宽语言权限。不开放绕过验证的public raw构造；内部表示为private const且无公开变异出口，不能创建后改成非法组件。其公开`toString() -> string`输出canonical相对逻辑文本：`/`连接组件，空路径输出空字符串。空输入合法；非空输入拒绝开头／末尾`/`、空组件、`.`、`..`、反斜杠、NUL。普通组件文本不假装已在任何具体文件系统验证，例如冒号可作为逻辑文本，但映射到不接受它的宿主时失败。
 
-空LogicalPath是join的左右单位元，join只连接已验证组件，不引入空组件。提供方法`join(...parts) -> LogicalPath`、`toNative(root: Path) -> Path?`、`equals`和`hash`。root必须是fully-qualified的宿主路径；映射逐组件验证宿主可表示性并连接，不从进程cwd推根、不接受drive／root注入、不把斜杠替换后直接当授权。Windows映射拒绝组件中的`<>:"|?*`、控制字符、尾点／尾空格及DOS保留设备组件；COM／LPT的数字与Windows认可的上标数字同样检查。POSIX仍拒绝NUL和组件分隔符。失败返回null，内存／取消等真实执行故障保持原路径，不折成null。
+空LogicalPath是join的左右单位元，join只连接已验证组件，不引入空组件。提供方法`join(...parts) -> LogicalPath`、`toNative(root: Path) -> Path?`、`hash`，`==`按组件序列比较。root必须是fully-qualified的宿主路径；映射逐组件验证宿主可表示性并连接，不从进程cwd推根、不接受drive／root注入、不把斜杠替换后直接当授权。Windows映射拒绝组件中的`<>:"|?*`、控制字符、尾点／尾空格及DOS保留设备组件；COM／LPT的数字与Windows认可的上标数字同样检查。POSIX仍拒绝NUL和组件分隔符。失败返回null，内存／取消等真实执行故障保持原路径，不折成null。
 
 本轮不增加反向推导逻辑root、URI、URL、包资源定位或路径sandbox。映射结果的词法前缀不证明文件对象在root内：符号链接、junction、重命名及TOCTOU需由未来基于目录句柄的独立安全API处理。禁止把toNative用于未经验证的安全包含判断。
 

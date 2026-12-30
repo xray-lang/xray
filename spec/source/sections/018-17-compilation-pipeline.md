@@ -507,12 +507,9 @@ Source用唯一不发recipe的source_literal_append(ctx,node,bytes,length,&id)�
 
 ### 17.33 有限 typed 值相等
 
-唯一 Checked57/wire22 承载本有限域；完整相等声明族及公开CLI迁移仍未完成。Equal 使用已有
-marker:u32 的 bit4，ordinary TYPE 的定义处证明、inline/where 合取及来源复验均适用。
-首域仅 bool、八整数、f32/f64、string 和递归 Array<D>；其余域继续明确拒绝且目标保持OPEN。
-同T的 ==、!= 与真实 Core expectEqual<T: Equal> 使用同一 typed 关系。EQUAL=117、
-OP_COUNT=118、stage mask7、两个 VALUE 操作数及 BOOL 结果；immediate仅0(EQ)/1(NE)，
-其它闲置字段为零。NE 仅在成功比较后反转同一结果。旧56及更早重hash包在body分配前拒绝。
+`Equal` 和 `Comparable` 在定义处检查，内联约束和 `where` 条件取交集，完整保留接口的有序实参。`==`、`!=` 和 `expectEqual` 使用 §3.3.3 的值相等关系。`Checked` 特化时替换类型形参，不能等到特化后再检查泛型函数体。用户类型的运算符静态解析为普通函数调用，任何一端都不需要通过 C 回调用户代码。
+
+在约束标记中，`Equal` 的掩码为 `4`，`Comparable` 的掩码为 `2048`。定义处须复验约束来源。内置的 `EQUAL` 操作阶段掩码为 `7`，接受两个同类型的 `VALUE`，结果为 `BOOL`。立即数只能是 `0`（相等）或 `1`（不等），其余闲置字段为零。只有相等判断成功后才对 `!=` 的结果取反。旧版包即使重新计算了摘要，也必须在分配主体之前拒绝。以下资源和失败规则适用于这项内置操作，完整语言域见 §9.2。Checked 格式与版本规定见 §17.6。
 
 FLOAT保持IEEE NaN不等与正负零相等；STRING比较完整length/bytes；Array按length/索引
 逐叶比较，相同指针或共享backing不能绕过NaN。比较用有预算显式DFS，无C递归或深度截断false。
@@ -1838,14 +1835,9 @@ Qualification includes two real Libraries each owning literal0 with different by
 
 ### 17.33 Finite typed value equality
 
-The sole Checked57/wire22 carries this finite domain; the complete equality family and
-public CLI migration remain incomplete. Equal uses bit4 of the existing marker:u32, with ordinary TYPE
-definition-site proofs, inline/where conjunction and provenance revalidation. The first domain
-is only bool, eight integers, f32/f64, string and recursive Array<D>. Other domains still reject
-explicitly and remain goals. Same-T ==, != and real Core expectEqual<T: Equal> share one typed
-relation. EQUAL=117, OP_COUNT=118 and stage mask7 take two VALUE operands and produce BOOL;
-immediate is only0(EQ)/1(NE), with zero unused fields. NE inverts only a successful comparison.
-Correctly rehashed56 and older packets reject before body allocation.
+The compiler checks `Equal` and `Comparable` at the definition, conjoins inline and `where` constraints, and preserves the ordered arguments of each interface application. `==`, `!=` and `expectEqual` use value equality as defined in §3.3.3. Checked specialization substitutes type parameters without repeating generic body type checking. Operators on user types resolve statically to ordinary calls. Neither backend needs a C callback into user code.
+
+The constraint masks are `4` for `Equal` and `2048` for `Comparable`. Revalidate the origin of each constraint at the definition. The built-in `EQUAL` operation has stage mask `7`, takes two `VALUE` operands of the same type and produces `BOOL`. Its immediate must be `0` for equality or `1` for inequality. Unused fields must be zero. Only a successful equality comparison can be negated for `!=`. Reject older packets before allocating the body even when their hashes have been recomputed. The resource and failure rules below apply to this built-in operation. See §9.2 for the language domain and §17.6 for the Checked format and version.
 
 FLOAT retains IEEE NaN inequality and signed-zero equality; STRING compares full length/bytes;
 Array compares length then indexed leaves, without pointer/shared-backing shortcuts around NaN.

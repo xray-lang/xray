@@ -19,9 +19,10 @@
     {
       "heading": "Array",
       "fences": [
-        "types-array"
+        "types-array",
+        "array-comparison"
       ],
-      "markdown": "The new-XIR Array subset admits typed and homogeneous literals, contextual empty literals, ordinary logical copies, parameters and returns, index reads and writes, and the 28 structured member operations listed in spec §14.7. Its complete 32-member inventory consists of 30 instance methods, withCapacity and capacity. With no arguments, `sort()` orders `Array<i64>`, `Array<string>` and `Array<rune>` in ascending order by integer value, lexicographic UTF-8 byte order and Unicode scalar value, respectively. Rune sorting compares the code points given by `i64(c)` without introducing direct relational operators. Comparators and other element types are still rejected. toString() uses container display, including for byte arrays. The four unadmitted instance methods are iterator, entriesIterator, ptr and mutPtr. Array is a value struct with COW for independent copies. Borrowed slices, pointers and iterator protocols require their own admission and lifetime validation. Full safety, resource and performance qualification still requires separate verification."
+      "markdown": "The new-XIR Array subset admits typed and homogeneous literals, contextual empty literals, ordinary logical copies, parameters and returns, index reads and writes, and the 28 structured member operations listed in spec §14.7. Its complete 32-member inventory consists of 30 instance methods, withCapacity and capacity. `sort()` uses the element order. NaNs come last, `false` precedes `true`, and runes sort by code point. Tuples and derived types order their members recursively. `sort((a, b) => a.id < b.id)` provides a strict order and preserves input order on ties. A comparator returns `bool`. Use `sort()` for floating-point values that may include NaN. `contains` and `indexOf` match NaNs with each other and treat signed zeros as the same value. toString() uses container display, including for byte arrays. The four unadmitted instance methods are iterator, entriesIterator, ptr and mutPtr. Array is a value struct with COW for independent copies. Borrowed slices, pointers and iterator protocols require their own admission and lifetime validation. Full safety, resource and performance qualification still requires separate verification."
     },
     {
       "heading": "Map",
@@ -29,7 +30,7 @@
         "types-map",
         "expr-map-lit"
       ],
-      "markdown": "Use {key: value} with expression keys and homogeneous key/value types or an explicit admitted context. Duplicate explicit keys reject; Map spreads overwrite in written order without erasing explicit-key provenance."
+      "markdown": "Use {key: value} with expression keys and homogeneous key/value types or an explicit admitted context. Duplicate explicit keys reject; Map spreads overwrite in written order without erasing explicit-key provenance. `containsValue` requires `Equal` on values and uses the same lookup relation as `Array.contains` (§9.2)."
     },
     {
       "heading": "Set",

@@ -430,6 +430,16 @@ static void constructed_metadata(void) {
     CHECK(!xr_xir_type_node(&types,(XrXirType)XR_XIR_CONSTRUCTED_TYPE_LIMIT));
     XrXirModule marker_module = {0}; marker_module.stage = XR_XIR_BUILT; marker_module.types = &types;
     XrXirProofContext marker_context = {&marker_module,{XR_XIR_CONTEXT_CLOSED,0,0}};
+    CHECK(xr_xir_compile_type_markers_prove(&budget, &marker_context, XR_XIR_F64,
+        XR_XIR_CONSTRAINT_COMPARABLE | XR_XIR_CONSTRAINT_EQUAL) == XR_XIR_OK);
+    CHECK(xr_xir_compile_type_markers_prove(&budget, &marker_context, XR_XIR_BOOL,
+        XR_XIR_CONSTRAINT_COMPARABLE) == XR_XIR_BAD_TYPE);
+    CHECK(xr_xir_compile_type_markers_prove(&budget, &marker_context, (XrXirType)256,
+        XR_XIR_CONSTRAINT_COMPARABLE) == XR_XIR_BAD_TYPE);
+    CHECK(xr_xir_compile_type_markers_prove(&budget, &marker_context, XR_XIR_I64,
+        XR_XIR_CONSTRAINT_COMPARABLE | (1u << 31)) == XR_XIR_BAD_TYPE);
+    CHECK(xr_xir_compile_type_markers_prove(&budget, &marker_context, XR_XIR_TYPE_PARAMETER_BASE,
+        XR_XIR_CONSTRAINT_COMPARABLE) != XR_XIR_OK);
     CHECK(xr_xir_compile_type_markers_prove(&budget, &marker_context, (XrXirType)256, XR_XIR_CONSTRAINT_SENDABLE) == XR_XIR_OK);
     CHECK(xr_xir_compile_type_markers_prove(&budget, &marker_context, (XrXirType)259, XR_XIR_CONSTRAINT_SENDABLE) == XR_XIR_BAD_TYPE);
     XrXirLayout layout;

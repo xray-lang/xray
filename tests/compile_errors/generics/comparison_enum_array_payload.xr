@@ -1,0 +1,2 @@
+enum Item { None, Some {n:i64} }
+expectEqual([Item.None],[Item.None])

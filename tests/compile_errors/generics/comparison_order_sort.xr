@@ -1,0 +1,9 @@
+struct Badge<T> {
+    id: i64
+    tag: T
+    operator <(a: Badge<T>, b: Badge<T>) -> bool { return a.id < b.id }
+    operator ==(a: Badge<T>, b: Badge<T>) -> bool where T: Comparable { return a.id == b.id }
+}
+
+var items = [Badge<bool>{id: 1, tag: true}]
+items.sort()

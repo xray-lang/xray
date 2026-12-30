@@ -12,7 +12,7 @@
  */
 static bool class_extensible_header(XrXirNominalIdentity base) {
     return base.kind == XR_XIR_NOMINAL_CLASS && !base.arity && !base.native.native_id &&
-        !(base.flags & XR_XIR_NOMINAL_SENDABLE);
+        !(base.flags & (XR_XIR_NOMINAL_SENDABLE | XR_XIR_NOMINAL_COMPARISONS));
 }
 
 /* A derived class repeats the fields of its base class before its own, so a

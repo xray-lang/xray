@@ -16,6 +16,11 @@ static const struct { const char *file, *function; } library_functions[XR_HIR_LI
     [XR_HIR_LIBRARY_TEXT] = {"prelude/text.xr", "textOf"},
     [XR_HIR_LIBRARY_NAME] = {"prelude/text.xr", "nameOf"},
     [XR_HIR_LIBRARY_UNEQUAL] = {"prelude/unequal.xr", "unequal"},
+    [XR_HIR_LIBRARY_EQUAL] = {"prelude/equality.xr", "equal"},
+    [XR_HIR_LIBRARY_LESS] = {"prelude/order.xr", "less"},
+    [XR_HIR_LIBRARY_AT_MOST] = {"prelude/order.xr", "atMost"},
+    [XR_HIR_LIBRARY_SAME] = {"prelude/equality.xr", "same"},
+    [XR_HIR_LIBRARY_BEFORE] = {"prelude/order.xr", "before"},
     [XR_HIR_LIBRARY_JSON_VALUE] = {"json/typed-encoding.xr", "jsonValue"},
     [XR_HIR_LIBRARY_JSON_ARRAY] = {"json/value.xr", "jsonOfArray"},
     [XR_HIR_LIBRARY_JSON_OBJECT] = {"json/value.xr", "jsonOfObject"},
@@ -60,10 +65,14 @@ typedef struct HirForm {
     uint32_t count, capacity;
     XrHirDefId named[HIR_FORM_TARGETS]; /* declarations that the text calls N0, N1 and so on */
     uint32_t name_count;
+    XrHirDefId *extra; /* a wide tuple can name a different type in each position */
+    uint32_t extra_capacity;
     uint32_t host;    /* one-based module that the text is for, or zero for that of N0 */
     uint32_t reader;  /* one-based module that reads a declaration of the text, or zero */
     const char *read; /* that declaration */
     uint32_t strings; /* the type parameters that stand for string */
+    const XrXirType *arguments; /* type arguments of the field comparison */
+    uint32_t argument_count;
     bool decoded;     /* it reads JSON instead of writing it */
     bool refused;     /* the text cannot say what it should */
 } HirForm;
@@ -96,22 +105,41 @@ static void put_number(HirTyper *t, HirForm *form, uint32_t number) {
     put_bytes(t, form, digits + at, sizeof(digits) - at);
 }
 
+static XrHirDefId *form_name(HirForm *form, uint32_t at) {
+    return at < HIR_FORM_TARGETS ? &form->named[at] : &form->extra[at - HIR_FORM_TARGETS];
+}
+
 /* A declaration of any module, under a name that no other can have here. */
-static void put_declaration(HirTyper *t, HirForm *form, XrHirDefId definition) {
+static uint32_t form_declaration(HirTyper *t, HirForm *form, XrHirDefId definition) {
+    if (!healthy(t)) return 0;
     uint32_t at = 0;
-    while (at < form->name_count && form->named[at] != definition)
+    while (at < form->name_count && *form_name(form, at) != definition)
         ++at;
-    if (at == HIR_FORM_TARGETS) {
-        fail(t, XR_COMPILE_RESOURCE_OVERFLOW);
-        return;
+    if (at == form->name_count) {
+        if (at >= HIR_FORM_TARGETS && !xr_hir_tree_reserve(t->tree, (void **)&form->extra, &form->extra_capacity,
+            at - HIR_FORM_TARGETS + 1, sizeof(*form->extra))) return 0;
+        *form_name(form, form->name_count++) = definition;
     }
-    if (at == form->name_count)
-        form->named[form->name_count++] = definition;
+    return at;
+}
+
+static void put_declaration(HirTyper *t, HirForm *form, XrHirDefId definition) {
+    const uint32_t at = form_declaration(t, form, definition);
     put(t, form, "N");
     put_number(t, form, at);
 }
 
 static void put_type(HirTyper *t, HirForm *form, XrHirTypeId type);
+
+static XrHirTypeId form_parameter(const HirForm *form, XrHirTypeId type) {
+    if (!type || !xr_xir_type_is_parameter(xr_hir_type_of(type))) return type;
+    const uint32_t at = (uint32_t)xr_hir_type_of(type) - XR_XIR_TYPE_PARAMETER_BASE;
+    if (at >= HIR_BINDER_LIMIT) return type;
+    const uint32_t bit = UINT32_C(1) << at;
+    if (form->strings & bit) return scalar(XR_XIR_STRING);
+    if (at < form->argument_count) return xr_hir_type_id(form->arguments[at]);
+    return type;
+}
 
 static void put_types(HirTyper *t, HirForm *form, const char *open, const XrXirCallableParameter *types, uint32_t count,
     const char *between, const char *close) {
@@ -139,6 +167,7 @@ static void put_type(HirTyper *t, HirForm *form, XrHirTypeId type) {
         [XR_XIR_U32] = "u32", [XR_XIR_U64] = "u64", [XR_XIR_F32] = "f32", [XR_XIR_F64] = "f64",
         [XR_XIR_JSON_VALUE] = "JSON.Value",
     };
+    type = form_parameter(form, type);
     const uint32_t id = type ? (uint32_t)xr_hir_type_of(type) : UINT32_MAX;
     if (id < sizeof(scalars) / sizeof(*scalars) && scalars[id]) {
         put(t, form, scalars[id]);
@@ -146,10 +175,6 @@ static void put_type(HirTyper *t, HirForm *form, XrHirTypeId type) {
     }
     if (type && xr_xir_type_is_parameter((XrXirType)id)) {
         const uint32_t at = id - XR_XIR_TYPE_PARAMETER_BASE;
-        if (at < HIR_BINDER_LIMIT && form->strings & 1u << at) {
-            put(t, form, "string");
-            return;
-        }
         put(t, form, "P");
         put_number(t, form, at);
         return;
@@ -188,7 +213,7 @@ static void put_type(HirTyper *t, HirForm *form, XrHirTypeId type) {
 }
 
 /* What a type parameter must be able to do. */
-static void put_bound(HirTyper *t, HirForm *form, XrHirSyntaxId syntax) {
+static void put_bound(HirTyper *t, HirForm *form, XrHirSyntaxId syntax, const HirBinder *binder) {
     const XrHirTypeSyntax row = *syntax_at(t, syntax);
     /* The bound can name an import, which stands for what it imports. */
     const XrHirDefId target = subject_of(t, row.target);
@@ -198,7 +223,8 @@ static void put_bound(HirTyper *t, HirForm *form, XrHirSyntaxId syntax) {
         put(t, form, text_at(t, row.name));
     for (uint32_t i = 0; i < row.count && healthy(t); ++i) {
         put(t, form, i ? ", " : "<");
-        put_type(t, form, written_type(t, HIR_ROWS(LINKS, uint32_t)[row.first + i]));
+        const XrHirTypeId type = written_type(t, HIR_ROWS(LINKS, uint32_t)[row.first + i]);
+        put_type(t, form, binder ? substitute_with(t, type, binder) : type);
     }
     put(t, form, row.count ? ">" : "");
 }
@@ -227,7 +253,7 @@ static void put_parameters(HirTyper *t, HirForm *form, XrHirDefId definition, ui
         const XrHirTypeSyntax bounds = syntax ? *syntax_at(t, syntax) : (XrHirTypeSyntax){0};
         for (uint32_t b = 0; b < bounds.count; ++b) {
             put(t, form, b ? " & " : ": ");
-            put_bound(t, form, HIR_ROWS(LINKS, uint32_t)[bounds.first + b]);
+            put_bound(t, form, HIR_ROWS(LINKS, uint32_t)[bounds.first + b], NULL);
         }
         if (coded & 1u << i && !asks_coding(t, syntax, form->decoded)) {
             put(t, form, bounds.count ? " & JSON." : ": JSON.");
@@ -240,10 +266,15 @@ static void put_parameters(HirTyper *t, HirForm *form, XrHirDefId definition, ui
 /* Say where the names come from, and hand the text over. Gives the declaration
  * that the form is written to read. */
 static XrHirDefId close_form(HirTyper *t, HirForm *form) {
-    uint32_t targets[HIR_FORM_TARGETS + 1], count = 0;
-    targets[count++] = form->host ? form->host - 1 : def_at(t, form->named[0])->module;
+    uint32_t nearby[HIR_FORM_TARGETS + 1], *targets = nearby, count = 0;
+    if (form->extra && healthy(t)) {
+        targets = NULL;
+        fail(t, xr_compile_resources_calloc(t->tree->resources, (size_t)form->name_count + 1,
+            sizeof(*targets), (void **)&targets));
+    }
+    if (healthy(t)) targets[count++] = form->host ? form->host - 1 : def_at(t, form->named[0])->module;
     for (uint32_t i = 0; i < form->name_count && healthy(t); ++i) {
-        const XrHirDefinition row = *def_at(t, form->named[i]);
+        const XrHirDefinition row = *def_at(t, *form_name(form, i));
         uint32_t at = 0;
         while (at < count && targets[at] != row.module)
             ++at;
@@ -259,6 +290,8 @@ static XrHirDefId close_form(HirTyper *t, HirForm *form) {
     }
     const XrHirDefId written = healthy(t) && !form->refused ?
         xr_hir_tree_write(t->tree, form->reader, form->read, form->bytes, targets, count) : 0;
+    if (targets != nearby) xr_compile_resources_free(targets);
+    xr_compile_resources_free(form->extra);
     xr_compile_resources_free(form->bytes);
     receive_modules(t);
     return written;
@@ -307,8 +340,14 @@ static XrHirTypeId infer_regex(HirTyper *t, XrHirId node) {
 
 /* ---- Enums ---- */
 
+static void put_shown_body(HirTyper *t, HirForm *form) {
+    put(t, form, ", left: ref i64) -> string {\n"
+        "    if (left == 0) { return \"...\" }\n"
+        "    left -= 1\n");
+}
+
 /* The name of a variant, alone or after the name of its enum. */
-static void write_names(HirTyper *t, XrHirDefId definition, XrHirDefId function, bool qualified) {
+static void write_names(HirTyper *t, XrHirDefId definition, XrHirDefId function, bool qualified, XrHirDefId shown) {
     HirForm form = {.named = {definition, function}, .name_count = 2};
     put(t, &form, "@by_type(N1, N0");
     put_arguments(t, &form, definition);
@@ -338,6 +377,19 @@ static void write_names(HirTyper *t, XrHirDefId definition, XrHirDefId function,
         put(t, &form, later ? "\",\n" : "\"\n");
     }
     put(t, &form, "    }\n}\n");
+    if (shown) {
+        /* A tag has the same spelling in a message. The traversal budget
+         * belongs to the assertion and never changes ordinary conversion. */
+        form.named[form.name_count++] = shown;
+        put(t, &form, "@by_type(N2, N0");
+        put_arguments(t, &form, definition);
+        put(t, &form, ")\nnosuspend fn describe");
+        put_parameters(t, &form, definition, 0);
+        put(t, &form, "(value: N0");
+        put_arguments(t, &form, definition);
+        put_shown_body(t, &form);
+        put(t, &form, "    return written(value)\n}\n");
+    }
     close_form(t, &form);
 }
 
@@ -347,7 +399,13 @@ static void write_form(HirTyper *t, XrHirLibrary library, XrHirDefId definition)
     if (def_at(t, definition)->kind != XR_HIR_DEF_ENUM || t->forms[definition] & 1u << library)
         return;
     t->forms[definition] |= 1u << library;
-    write_names(t, definition, t->tree->library[library], library == XR_HIR_LIBRARY_TEXT);
+    if (library == XR_HIR_LIBRARY_TEXT && !(t->forms[definition] & HIR_ENUM_PAYLOAD)) {
+        /* A later assertion may need this same table of qualified names. */
+        if (xr_hir_tree_reserve(t->tree, (void **)&t->enum_text, &t->enum_text_capacity,
+                t->enum_text_count + 1, sizeof(*t->enum_text)))
+            t->enum_text[t->enum_text_count++] = definition;
+    } else
+        write_names(t, definition, t->tree->library[library], library == XR_HIR_LIBRARY_TEXT, 0);
 }
 
 /* The compiler calls the function for a value of this type. */
@@ -364,46 +422,6 @@ static void shows(HirTyper *t, XrHirTypeId type) {
         is_scalar(element, XR_XIR_STRING) || (xr_hir_pool_is(t->tree, element, XR_XIR_TYPE_ARRAY) &&
             is_scalar(xr_hir_pool_element(t->tree, element), XR_XIR_U8)))
         uses_library(t, XR_HIR_LIBRARY_TEXT, type);
-}
-
-/* A value of a type with equality holds enums only as itself, in an optional
- * or in an array. */
-static XrHirTypeId compared_leaf(HirTyper *t, XrHirTypeId type) {
-    while (xr_hir_pool_is(t->tree, type, XR_XIR_TYPE_NULLABLE) || xr_hir_pool_is(t->tree, type, XR_XIR_TYPE_ARRAY))
-        type = xr_hir_pool_element(t->tree, type);
-    return type;
-}
-
-/* A failed `expectEqual` shows its values. In a generic function they can be
- * of any enum that takes the place of a type parameter somewhere. */
-static void shows_unequal(HirTyper *t, XrHirTypeId type) {
-    if (!library_function(t, XR_HIR_LIBRARY_UNEQUAL))
-        return;
-    const XrHirTypeId leaf = compared_leaf(t, type);
-    if (def_at(t, xr_hir_pool_definition(t->tree, leaf))->kind == XR_HIR_DEF_ENUM)
-        uses_library(t, XR_HIR_LIBRARY_TEXT, leaf);
-    t->shows_any |= xr_xir_type_is_parameter(xr_hir_type_of(leaf));
-}
-
-static void binds_shown(HirTyper *t, const HirBinder *binder) {
-    for (uint32_t i = 0; i < binder->count; ++i) {
-        const XrHirDefId definition = xr_hir_pool_definition(t->tree, compared_leaf(t, binder->with[i]));
-        if (def_at(t, definition)->kind == XR_HIR_DEF_ENUM)
-            t->forms[definition] |= HIR_FORM_BOUND;
-    }
-}
-
-/* A checked module does not say whether its generic functions show values. */
-static void write_shown(HirTyper *t) {
-    for (uint32_t m = 0; m < t->modules; ++m)
-        t->shows_any |= t->tree->input.modules[m].outline != NULL;
-    for (XrHirDefId d = 1; t->shows_any && d <= t->definitions && healthy(t); ++d) {
-        if (!(t->forms[d] & HIR_FORM_BOUND))
-            continue;
-        t->here = (HirPlace){.module = def_at(t, d)->module};
-        if (library_function(t, XR_HIR_LIBRARY_TEXT))
-            write_form(t, XR_HIR_LIBRARY_TEXT, d);
-    }
 }
 
 /* The children of a node from `first` on, which are shown. */

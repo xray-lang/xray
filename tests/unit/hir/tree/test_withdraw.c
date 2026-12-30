@@ -110,6 +110,9 @@ TEST(what_names_a_type_goes_with_it) {
 }
 
 TEST(a_method_goes_alone_unless_others_answer_for_it) {
+    ASSERT(left_is("struct S {\n    x: i64\n    operator ==(a: S, b: S) -> bool { return true }\n"
+        "    operator <(a: S, b: S) -> bool { return false }\n}\n"
+        "const s = S{x: 1}\nprint(s <= s)\nprint(s != s)", 4, false, "p..x-.x."));
     ASSERT(left_is("struct S {\n    x: i64\n    bad() -> i64 { return 1 }\n    good() -> i64 { return 2 }\n}\n"
         "const s = S{x: 1}\nprint(s.bad())\nprint(s.good())", 3, false, "p.x.-.x."));
     ASSERT(left_is("class S {\n    x: i64 = 1\n    bad() -> i64 { return 1 }\n    good() -> i64 { return 2 }\n}\n"

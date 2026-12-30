@@ -230,11 +230,19 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 
 | 运算符 | 语义 |
 |--|--|
-| `==` | 值相等。数值操作数必须同型或存在唯一无损共同类型；整数与浮点、不同符号整数之间必须先显式转换。字符串按内容比较。class 与 struct 不能自定义 `==`，名义类型的相等域见 §9.2 的 `Equal`。 |
+| `==` | 值相等。数值操作数必须同型或存在唯一无损共同类型；整数与浮点、不同符号整数之间必须先显式转换。字符串按内容比较。用户类型可声明 `operator ==` 或派生 `Eq`（§5.9）。 |
 | `!=` | `==` 的反 |
-| `<` `<=` `>` `>=` | 数值与字符串支持；用户类型经 `Comparable` 的 `compareTo` 比较（§9.2），不能自定义这些运算符。 |
+| `<` `<=` `>` `>=` | 数值、字符串和满足 `Comparable` 的类型支持次序比较（§9.2）。 |
 
 **与 JS / C 的区别**：xray 的 `==` 不做 string↔number 转换，也不做整数↔浮点或符号变化的隐式提升。
+
+比较用户类型时，两边的类型及其实参必须完全一致。先求左操作数的值，再求右操作数的值，各一次。即使交换参数，或右边改变了左边读取的变量，比较使用的仍是先前取得的值。`a != b` 将 `a == b` 的结果取反，`a > b` 计算 `b < a`。对手写的 `<`，`a <= b` 等同于 `!(b < a)`，`a >= b` 等同于 `!(a < b)`。
+
+`==` 和 `expectEqual` 对浮点数采用 IEEE 相等关系。NaN 与任何值都不相等，正负零相等。包含 NaN 的浮点次序比较一律为 `false`。容器查找和排序另按同值关系处理 NaN（§9.2、§14.7）。
+
+元组逐项比较。相等要求每项相等。决定次序时，找到第一对不相等的成员就用它们的次序比较结果，后续成员不再参与。若这一对无序，`<`、`>`、`<=`、`>=` 均为 `false`。所有成员都相等时，`<=` 和 `>=` 为 `true`。派生比较也遵循此规则（§5.9）。
+
+两边都是元组字面量时，先从左到右求完左边的全部成员，再同样求完右边的全部成员，最后比较。成员只借用，无须创建元组或复制数组。即使成员不可复制，也可以这样比较。
 
 #### 3.3.4 逻辑运算符
 
@@ -1142,11 +1150,19 @@ An operand made of literals only has no type of its own. Such an operand is buil
 
 | Operator | Semantics |
 |--|--|
-| `==` | value equality. Numeric operands must have the same type or a unique lossless common type; integer-vs-f64 and different-signedness integers require an explicit conversion first. Strings compare by content. class and struct cannot define their own `==`; the equality domain of nominal types is `Equal` in §9.2. |
+| `==` | Value equality. Numeric operands must have the same type or a unique lossless common type. Mixing integers and floats or integers of different signedness requires an explicit conversion. Strings compare by content. A user type can declare `operator ==` or derive `Eq` (§5.9). |
 | `!=` | inverse of `==` |
-| `<` `<=` `>` `>=` | supported by numbers and strings; user types compare through `compareTo` of `Comparable` (§9.2) and cannot define these operators. |
+| `<` `<=` `>` `>=` | Numbers, strings and types satisfying `Comparable` support ordering (§9.2). |
 
 **Difference vs. JS / C**: xray's `==` does not perform string↔number conversion, integer↔f64 promotion, or implicit signedness changes.
+
+For a user type, both operands must have exactly the same type, including its arguments. Evaluate the left operand first and then the right, each once. Keep the original left value even when the arguments change places or the right operand changes the variable read on the left. `a != b` negates `a == b`, and `a > b` computes `b < a`. For a hand-written `<`, `a <= b` means `!(b < a)` and `a >= b` means `!(a < b)`.
+
+`==` and `expectEqual` use IEEE equality for floating-point values. NaN is unequal to every value and signed zeros compare equal. All four ordering comparisons involving NaN are false. Collection lookup and sorting have separate rules for NaN (§9.2, §14.7).
+
+Tuples compare member by member. Equality requires every pair to compare equal. The first unequal pair determines the order, and no later pair is compared. If that pair is unordered, `<`, `>`, `<=` and `>=` are all `false`. When all members compare equal, `<=` and `>=` are `true`. Derived comparisons follow the same rule (§5.9).
+
+When both operands are tuple literals, evaluate every member of the left operand from left to right, then every member of the right operand in the same order, before comparing. The comparison borrows the members without constructing tuples or copying arrays. Noncopyable members can be compared this way.
 
 #### 3.3.4 Logical Operators
 

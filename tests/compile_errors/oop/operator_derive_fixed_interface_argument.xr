@@ -1,0 +1,19 @@
+interface Ranked<V> { rank() -> V }
+struct Score implements Ranked<i64> {
+    points: i64
+    rank() -> i64 { return this.points }
+}
+struct Key<T, V> {
+    source: T
+    id: i64
+    operator ==(a: Key<T, V>, b: Key<T, V>) -> bool where T: Ranked<V> {
+        return a.id == b.id
+    }
+}
+
+@derive(Eq)
+struct Row<V> { key: Key<Score, V> }
+
+const key = Key<Score, string>{source: Score{points: 1}, id: 2}
+const row = Row<string>{key: key}
+print(row == row)

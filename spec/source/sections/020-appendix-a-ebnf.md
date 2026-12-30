@@ -305,7 +305,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
@@ -313,19 +313,21 @@ UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Blo
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block
 ThreadMethodDecl ::= Modifier* ThreadModifier 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
+OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
+                 '->' 'bool' WhereClause? Block
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
 InterfaceMember ::= ('nosuspend'? ThreadModifier? 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
-                   '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
+                   '{' EnumVariant (',' EnumVariant)* ','? (EnumMethod | OperatorDecl)* '}'
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
@@ -654,7 +656,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
@@ -662,19 +664,21 @@ UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Blo
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block
 ThreadMethodDecl ::= Modifier* ThreadModifier 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
+OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
+                 '->' 'bool' WhereClause? Block
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
 InterfaceMember ::= ('nosuspend'? ThreadModifier? 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
-                   '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
+                   '{' EnumVariant (',' EnumVariant)* ','? (EnumMethod | OperatorDecl)* '}'
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type

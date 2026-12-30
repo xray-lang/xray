@@ -1,0 +1,3 @@
+fn before<Comparable, T: Comparable>(a: T, b: T) -> bool {
+    return a < b
+}

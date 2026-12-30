@@ -41,6 +41,7 @@ EXPECTATIONS = {
     "integer": ('sum, 46, "within budget"', "within budget: 45 != 46"),
     "float": ("0.5, 1.0", "0.5 != 1.0"),
     "bool": ("sum > 45, true", "false != true"),
+    "unsigned": ("sum as u16, 47 as u16", "45 != 47"),
     "byte": ("7 as u8, 9 as u8", "7 != 9"),
 }
 EXPECTATION = '''@test(timeout: 5000)
@@ -50,9 +51,26 @@ fn fails_before_timeout() {
     expectEqual(COMPARED)
 }
 ''' + NEXT
+# A formatter can pass a local counter to a scalar specialization. Reading or changing
+# it inside the nested call is not a text operation.
+COUNTER = '''fn render(remaining: ref i64) -> string {
+    ACTION
+}
+fn message() -> string {
+    var remaining = 1
+    return render(ref remaining)
+}
+fn fail(line: i64, column: i64) throws(TestFailure) {
+    throw TestFailure.Failed { message: message(), line: line, column: column }
+}
+@test(timeout: 5000)
+fn timed() { fail(10, 5) }
+''' + NEXT
 # A deadline needs a test that runs in one frame, or that suspends without a loop, and
 # that throws TestFailure alone.
 REFUSED = {
+    "counter-read": COUNTER.replace("ACTION", 'return "${remaining}"'),
+    "counter-write": COUNTER.replace("ACTION", 'remaining = 0; return "changed"'),
     "declared": '''enum Other { Bad }
 @test(timeout: 50)
 fn additional_error() throws(Other) { throw Other.Bad }
@@ -130,8 +148,9 @@ def main() -> None:
 
     for name, text in REFUSED.items():
         source, generated = written(name, text), work / f"{name}.c"
-        result = shown(execute([args.driver, source, args.source_root / "stdlib", generated, name], work))
-        if name != "cross-frame" and paranoid_build(args.driver):
+        mode = "cross-frame" if name.startswith("counter-") else name
+        result = shown(execute([args.driver, source, args.source_root / "stdlib", generated, mode], work))
+        if mode != "cross-frame" and paranoid_build(args.driver):
             cycle = " on a cycle" if name == "suspending" else ""
             require_refusal(args.driver, source, ":3:4: test deadline requires a synchronous action throwing only "
                             f"TestFailure{cycle} is not supported by LIR lowering yet",

@@ -1,0 +1,21 @@
+@derive(Eq)
+struct Tag {
+    value: i64
+}
+
+struct ById<T> {
+    id: i64
+    item: T
+    operator ==(a: ById<T>, b: ById<T>) -> bool { return a.id == b.id }
+    operator <(a: ById<T>, b: ById<T>) -> bool { return a.id < b.id }
+}
+
+@derive(Eq, Ord)
+struct Wrapped<T> {
+    key: ById<T>
+    rank: T
+}
+
+const tag = Tag{value: 1}
+const row = Wrapped<Tag>{key: ById<Tag>{id: 2, item: tag}, rank: tag}
+print(row < row)

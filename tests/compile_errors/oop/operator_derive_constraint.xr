@@ -1,0 +1,12 @@
+struct Unknown {
+    n: i64
+}
+
+@derive(Eq)
+struct Box<T> {
+    item: T
+}
+
+fn same(a: Box<Unknown>, b: Box<Unknown>) -> bool {
+    return a == b
+}

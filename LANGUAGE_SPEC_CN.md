@@ -262,7 +262,7 @@ IdContinue ::= IdStart | '0'..'9'
 | `interface` | 接口声明/实现 |
 | `is` | 运行时类型检查 / 转换 |
 | `new` | 保留字；对象构造统一写 `T(...)`（见 §3.14） |
-| `operator` | 保留字；语言不提供运算符重载 |
+| `operator` | 在类型内声明 `==` 或 `<` |
 | `packed` | FFI 布局声明 |
 | `private` | 类/成员修饰符；公开是默认语义，没有 `public` 关键字 |
 | `protected` | 类/成员修饰符；公开是默认语义，没有 `public` 关键字 |
@@ -841,8 +841,6 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 |--|
 | `Callable<T>` |
 | `Closeable` |
-| `Comparable` |
-| `Equatable` |
 | `Error` |
 | `Hashable` |
 | `Indexable<K, V>` |
@@ -857,6 +855,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `AtomicBoolean` |
 | `AtomicNumber` |
 | `AtomicValue` |
+| `Comparable` |
 | `Copyable` |
 | `Equal` |
 | `Integer` |
@@ -865,14 +864,12 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 
 | 符号 | 诊断提示（编译器原文） |
 |--|--|
-| `Self` | Xray has no 'Self' type; write the declaring type's own name, e.g. equals(other: Token) -> bool |
+| `Self` | Xray has no 'Self' type; write the declaring type's own name, e.g. combine(other: Token) -> Token |
 | `Box` | 'Box' is not a built-in type; indirect recursive data through a class node or a container slot such as Array<T> |
 
 <!-- xr-builtin-registry:end -->
 
-有限值相等的新 XIR 合同另冻结内置操作谓词 `Equal`，见 §9.2、§13.5 和 §17.33。
-它不是用户接口或旧 `Equatable` 的别名，不授予排序、键等价或自反性。正式实施尚待完成；
-上面的生成登记表仍反映现存符号来源，不能用手工表项替代来源登记、探针和最后旧消费者删除。
+`Equal` 和 `Comparable` 是内置约束谓词。`Comparable` 包含 `Equal`。比较能力由操作数类型及其条件决定，详见 §3.3.3、§5.9 和 §9.2。
 
 #### 2.2.2 `Never`、错误类型与 Task
 
@@ -1451,7 +1448,7 @@ var p2 = pair(1, "x")             // (i64, string)
 
 当前平坦解构的准入与绑定初始化见 §5.1.3/§17.35；嵌套元组值合法不等于嵌套 pattern 已准入。Unit 字段零 payload 不扩大普通 Unit 形参或泛型实参域。
 
-Sendable 按全部字段合取；本族不自动增加 Tuple 的 Equal 资格。包含视图或不可复制字段时继承字段的借用、复制和逃逸限制，不能借 Tuple 包装扩大普通泛型或跨执行权限。首个拥有式实现须支持当前准入的可保存字段、string/Array/Atomic 和嵌套元组；尚未接通的视图/资源组合明确拒绝并继续承接 §2.4/§2.14，不删除这些语言目标。当前 parser 类型字段计数有 255 的实现边界，必须对 256 给出明确有界拒绝，不能截断、接受不同类型或把该临时边界写成永久语言限制。
+元组的 `Sendable`、`Equal` 和 `Comparable` 分别要求每个成员满足相应条件（§9.2）。包含视图或不可复制字段时继承字段的借用、复制和逃逸限制，不能借 Tuple 包装扩大普通泛型或跨执行权限。首个拥有式实现须支持当前准入的可保存字段、string/Array/Atomic 和嵌套元组；尚未接通的视图/资源组合明确拒绝并继续承接 §2.4/§2.14，不删除这些语言目标。当前 parser 类型字段计数有 255 的实现边界，必须对 256 给出明确有界拒绝，不能截断、接受不同类型或把该临时边界写成永久语言限制。
 
 #### 完整可运行示例
 
@@ -2307,11 +2304,19 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 
 | 运算符 | 语义 |
 |--|--|
-| `==` | 值相等。数值操作数必须同型或存在唯一无损共同类型；整数与浮点、不同符号整数之间必须先显式转换。字符串按内容比较。class 与 struct 不能自定义 `==`，名义类型的相等域见 §9.2 的 `Equal`。 |
+| `==` | 值相等。数值操作数必须同型或存在唯一无损共同类型；整数与浮点、不同符号整数之间必须先显式转换。字符串按内容比较。用户类型可声明 `operator ==` 或派生 `Eq`（§5.9）。 |
 | `!=` | `==` 的反 |
-| `<` `<=` `>` `>=` | 数值与字符串支持；用户类型经 `Comparable` 的 `compareTo` 比较（§9.2），不能自定义这些运算符。 |
+| `<` `<=` `>` `>=` | 数值、字符串和满足 `Comparable` 的类型支持次序比较（§9.2）。 |
 
 **与 JS / C 的区别**：xray 的 `==` 不做 string↔number 转换，也不做整数↔浮点或符号变化的隐式提升。
+
+比较用户类型时，两边的类型及其实参必须完全一致。先求左操作数的值，再求右操作数的值，各一次。即使交换参数，或右边改变了左边读取的变量，比较使用的仍是先前取得的值。`a != b` 将 `a == b` 的结果取反，`a > b` 计算 `b < a`。对手写的 `<`，`a <= b` 等同于 `!(b < a)`，`a >= b` 等同于 `!(a < b)`。
+
+`==` 和 `expectEqual` 对浮点数采用 IEEE 相等关系。NaN 与任何值都不相等，正负零相等。包含 NaN 的浮点次序比较一律为 `false`。容器查找和排序另按同值关系处理 NaN（§9.2、§14.7）。
+
+元组逐项比较。相等要求每项相等。决定次序时，找到第一对不相等的成员就用它们的次序比较结果，后续成员不再参与。若这一对无序，`<`、`>`、`<=`、`>=` 均为 `false`。所有成员都相等时，`<=` 和 `>=` 为 `true`。派生比较也遵循此规则（§5.9）。
+
+两边都是元组字面量时，先从左到右求完左边的全部成员，再同样求完右边的全部成员，最后比较。成员只借用，无须创建元组或复制数组。即使成员不可复制，也可以这样比较。
 
 #### 3.3.4 逻辑运算符
 
@@ -4295,7 +4300,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
@@ -4517,7 +4522,7 @@ StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeP
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 ```
 <!-- /xr-source -->
 
@@ -4804,7 +4809,7 @@ xray 的 `enum` 是**安全 tagged aggregate**：每个值包含编译器分配�
 ```ebnf
 EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
-                   '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
+                   '{' EnumVariant (',' EnumVariant)* ','? (EnumMethod | OperatorDecl)* '}'
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
@@ -5119,13 +5124,22 @@ Green
 - **不**支持 `init`（变体语法本身就是构造器）
 - **不**支持继承（`enum E extends ...` 是非法）；如需共享行为，用接口实现（`enum E implements Iface`）或顶层函数
 - 简单枚举（无 payload）也可定义方法，但方法体内 `this` 是该 enum 的值，可用 `==` 直接比较：
-  ```xray
-  enum Color {
-      Red, Green, Blue
 
-      isWarm() -> bool { return this == Color.Red }
-  }
-  ```
+<!-- xr-source:example decl-enum-equality -->
+```xray @run
+enum Color {
+    Red, Green, Blue
+
+    isWarm() -> bool { return this == Color.Red }
+}
+
+print(Color.Red.isWarm(), Color.Blue.isWarm())
+```
+```output
+true false
+```
+<!-- /xr-source -->
+
 - 方法**不能**和变体名同名
 
 > 此设计与 Java enum / Swift enum / Kotlin sealed class 一致。Rust 的 `impl` 块在 xray 中**不**引入——xray 的方法定义统一在类型体内。
@@ -5190,6 +5204,67 @@ export * from "./other"
 **xray 不支持** JavaScript 默认导入 `import name from "module"`。使用 `import "module" as name`、`import module` 或 `import { name } from module`。
 
 完整规则、路径解析、可见性细则见 [§11 模块系统](#11-模块系统-modules)。
+
+### 5.9 比较运算符声明
+
+在 `struct`、`enum` 或 `class` 中可以声明 `operator ==` 和 `operator <`。接口不接受运算符声明。类型也可以用 `@derive` 生成比较。六种比较表达式的含义见 §3.3.3。
+
+<!-- xr-source:grammar 006-5-declarations-grammar-08 -->
+```ebnf
+OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
+                 '->' 'bool' WhereClause? Block
+```
+<!-- /xr-source -->
+
+两个形参都是只读借用，类型必须是声明它们的类型，泛型实参也必须对应。不使用 `this`。不能给形参加 `ref`、`move`、默认值或可变参数标记。返回值为 `bool`。运算符与类型具有相同的可见性，不接受修饰符。函数体不能挂起或抛出错误，可以 panic。
+
+每个运算符至多声明一次。`<` 要求同一类型具有 `==`，可以手写或派生。`!=`、`>`、`<=`、`>=` 由这两项决定，不能单独声明。手写的 `==` 必须自反、对称、传递。手写的 `<` 必须是严格次序，`a == b` 当且仅当两者都不小于对方。编译器只检查签名和效应，这些性质由作者保证。下面的票据只按编号比较。
+
+<!-- xr-source:example decl-comparison -->
+```xray @run
+struct Ticket {
+    id: i64
+    label: string
+
+    operator ==(a: Ticket, b: Ticket) -> bool { return a.id == b.id }
+    operator <(a: Ticket, b: Ticket) -> bool { return a.id < b.id }
+}
+
+const a = Ticket{id: 1, label: "old"}
+const b = Ticket{id: 1, label: "new"}
+const c = Ticket{id: 2, label: "old"}
+print(a == b, a < c, c >= b)
+```
+```output
+true true true
+```
+<!-- /xr-source -->
+
+声明或派生比较的类不能写 `open`，也不能被继承，即使子类在同一文件中。继承冲突指向 `extends`。有父类的类可以手写运算符，不能派生比较。
+
+`@derive(Eq)` 要求每个字段都支持 `==`。`@derive(Eq, Ord)` 同时生成相等和次序比较，按字段声明顺序比较。枚举先比较变体的声明顺序，同一变体再比较载荷。`Ord` 要求 `Eq` 也是派生的。直接字段为 `bool` 或 `rune` 时，派生次序使用 `sort()` 的次序。元组字段本身须满足 `Comparable`，它的每个成员都必须支持 `<`。不可比较的固定字段在声明处报错并显示字段名和类型。
+
+<!-- xr-source:example decl-derived-order -->
+```xray @run
+@derive(Eq, Ord)
+struct Version {
+    major: i64
+    minor: i64
+}
+
+var all = [Version{major: 2, minor: 1}, Version{major: 1, minor: 9}]
+all.sort()
+const least = Version{major: 1, minor: 10}
+print(all[0] < least, all[0] == least)
+print(all.contains(least))
+```
+```output
+true false
+false
+```
+<!-- /xr-source -->
+
+泛型运算符可用 `where` 对类型形参加条件。派生比较逐字段传递实际用到的条件，保留嵌套类型中的实参顺序。只有需要相应比较时，调用者才须证明这些条件。使用 `<` 时，同时要求 `==` 的条件成立。排序专用的条件不限制单独使用 `==`。见 §9.2。
 
 ---
 
@@ -6318,7 +6393,7 @@ class Pair<K, V> {
 
 // 泛型接口
 interface Ranked<T> {
-    compareTo(other: T) -> i64
+    rank(item: T) -> i64
 }
 
 // 泛型 type alias：透明语法替换，不产生新类型
@@ -6339,7 +6414,7 @@ type PairAlias<T> = (T, T)
 xray 的约束语法统一用冒号 `:`，多个约束用 `&` 连接（读作“同时满足”）。**不使用** Java/TS 的 `extends` / `implements` 作为约束关键字。
 
 <!-- xr-source:example generics-constraints -->
-```xray @pending
+```xray @check
 // 单一约束
 fn first<T: Comparable>(a: move T, b: T) -> T {
     return a
@@ -6357,12 +6432,11 @@ fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
 ```
 <!-- /xr-source -->
 
-**有限值相等操作约束（合同冻结，正式实施 PENDING）**：`Equal` 是内置谓词，
-不是用户可 implements 的接口。首域为 bool、八种定宽整数、f32/f64、string 和递归 Array<T>
-（T: Equal）。`<T: Equal>` 与 `where T: Equal` 相同并合取其他条件；无约束 T 的未调用定义
-也不能使用相等操作或转发到 expectEqual。Comparable、Hashable 不能补此证明。
-它只授同T的 ==、!= 与 expectEqual，不承诺自反性、排序、键等价、显示、成员或构造权限。
-名义/derive、nullable、Map/Set/JSON 等其余域待逐族准入，未实施者明确拒绝，见 §17.33。
+**比较约束**。`Equal`、`Comparable` 是内置谓词，不能通过 `implements` 声明。`<T: Equal>` 和 `where T: Equal` 约束相同，与其他条件取交集。编译器在定义处检查泛型函数体，未调用的函数也必须能证明每次比较需要的条件。
+
+- `T: Equal` 允许对两个 `T` 使用 `==`、`!=` 和 `expectEqual`。数值、`string`、`bool`、`rune`、无载荷枚举以及提供 `==` 的类型满足它。`Array<T>` 和 `T?` 在 `T` 满足 `Equal` 时满足。`x == null` 只检查外层是否缺值，另见 §2。`Equal` 本身不承诺次序或哈希。
+- `T: Comparable` 要求有 `<`，并包含 `Equal`。数值、字符串和提供 `<` 的用户类型满足它。`bool` 与 `rune` 只在排序和派生字段次序中有规定的顺序。数组和可空值不支持 `<`。
+- 元组的每个成员都满足 `Equal` 时，元组满足 `Equal`。`Comparable` 同理。`Map`、`Set` 和联合类型不因此获得值相等操作。用户类型的条件取决于实际选择的运算符和类型实参（§5.9）。
 
 **Atomic 闭合类型谓词（2026-10-05 冻结，实施待完成）**：prelude 的 canonical `AtomicValue` 恰为 `{i64, f64, bool}`，`AtomicNumber` 恰为 `{i64, f64}`，`AtomicBoolean` 恰为 `{bool}`。Number/Boolean 蕴含 Value，Value 蕴含 Sendable；不额外授予接口、成员、反射、构造权限或隐含 Equal 证明。用户不能 implements 这些 canonical 谓词；用户也不能声明同名的类型。
 
@@ -6449,22 +6523,21 @@ print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
 
 | 接口 | 含义 |
 |---|---|
-| `Comparable` | 可用 `<` `<=` `>` `>=` 比较；i64/f64/string/Comparable 实现者 |
-| `Hashable` | 可作为 `Map` 键或 `Set` 元素；内置 `i64` / `f64` / `string` / `bool` / `enum` 默认满足，用户类型必须同时提供 `equals(other: T) -> bool` 与 `hash() -> i64`（签名见下） |
+| `Hashable` | 包含 `Equal`，要求可调用 `hash() -> i64`。用作 `Map` 键和 `Set` 元素的要求见下文。 |
 | `Stringable` | 可调 `.toString()`；几乎所有内置类型默认实现 |
 | `Iterable<T>` | 通过 iterator 协议被 `for-in` 遍历；Array、Slice、Map（含 `JSON.Object`）、Set、string、Range、生成器返回的 `Iterator<T>` 与自定义 `iterator()` 满足此约束。`JSON.Value` 不可直接迭代。`Receiver<T>` 虽可用 `for-in` 接收，但走专用接收循环而非 iterator 协议，不满足此约束。unit-only enum 的 `for (value in E)` 与 concrete enum 的 `E.variants` 是编译期有限域语法，不使 enum 满足 `Iterable<T>`，也不能替代泛型 `Iterable<T>` 约束 |
 
-`Hashable` 是静态契约：具体 class / struct / enum 用作 `Map<K, V>` 的键、`Set<T>` 的元素，或声明 `implements Hashable` 时，编译器必须看到非 `static`、非 `private` 的 `equals(other: T) -> bool` 与 `hash() -> i64`。`equals` 的参数类型必须**写成声明它的那个类型自己的名字**——Xray 没有 `Self` 类型，写 `Self` 会得到诊断 `E0365`：
+`Hashable` 的唯一方法是 `nosuspend fn hash() -> i64`。用户类型声明 `implements Hashable` 时，必须提供公开、不挂起的实例方法 `hash` 和有效的 `==`。可以手写 `operator ==` 或使用 `@derive(Eq)`。手写的两个形参都使用声明类型自己的名字。Xray 没有 `Self` 类型，使用它会得到 `E0365`。下例只检查静态契约。
 
 <!-- xr-source:example generics-hashable-contract -->
-```xray @pending
+```xray @check
 class Token implements Hashable {
     value: i64
 
     init(value: i64) { this.value = value }
 
     // 参数写 Token，不写 Self
-    equals(other: Token) -> bool { return this.value == other.value }
+    operator ==(a: Token, b: Token) -> bool { return a.value == b.value }
 
     hash() -> i64 { return this.value }
 }
@@ -6474,7 +6547,7 @@ counts.set(Token(7), 99)
 ```
 <!-- /xr-source -->
 
-只提供旧式 `hashCode()` 不满足契约；只提供 `equals` 或只提供 `hash()` 也会编译失败。若键/元素是类型参数，类型参数本身必须显式声明 `: Hashable`，例如 `fn f<K: Hashable>(m: Map<K, i64>)`。
+单独提供 `hashCode()`、`hash()` 或 `==` 都不满足契约。泛型键或元素须满足 `Hashable`，例如 `fn f<K: Hashable>(m: Map<K, i64>)`。用户类型在 `Map` 和 `Set` 中的实际键操作及 `@derive(Hash)` 仍待实现。
 
 #### `where` 子句
 
@@ -6488,7 +6561,7 @@ WhereItem   ::= Identifier ':' ConstraintList
 <!-- /xr-source -->
 
 <!-- xr-source:example generics-where-clause -->
-```xray @pending
+```xray @run
 // 约束列表长时，写在后面不会把参数挤出一行
 fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
     if (a > b) { return a }
@@ -6497,17 +6570,33 @@ fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
 
 // 内联与 where 在同一参数上取交集：T 必须同时满足 Comparable 与 Stringable
 fn describe<T: Comparable>(a: T, b: T) -> string where T: Stringable {
-    return a > b ? a.toString() : b.toString()
+    if (a > b) { return a.toString() }
+    return b.toString()
 }
 
-class Registry<K, V> where K: Hashable { size: i64 = 0 }
+class Registry<K, V> where K: Hashable {
+    key: K
+    value: V
+    init(k: move K, v: move V) {
+        this.key = move k
+        this.value = move v
+    }
+    matches(k: K) -> bool { return this.key == k }
+}
 struct Holder<T> where T: Comparable { value: T }
 interface Seq<T> where T: Comparable { first() -> T }
-enum Wrap<T> where T: Comparable { Value { value: T } }
+enum Wrap<T> where T: Comparable { Empty, Item { value: T } }
+
+print(maxOf(9, 3), describe(2, 7))
+print(Registry("id", 42).matches("id"))
+```
+```output
+9 7
+true
 ```
 <!-- /xr-source -->
 
-普通实例方法或静态方法的 `where` 可以约束方法自身及外层名义类型的类型参数；方法不必另有 `<...>`。其有效条件为外层声明条件、自身内联条件与方法 `where` 条件的合取，只作用于该方法，不改变类型本身的构造、保存或其他方法准入。方法体、默认值及嵌套闭包在此定义上下文检查；直接调用和方法取值都必须由调用方证明条件，不能等具体实例补足缺失的泛型证明。名称仍唯一，条件失败不触发另选重载，也不扩大可见性、receiver 权限或效应承诺。
+比较运算符的 `where` 可以约束所属类型的形参（§5.9）。普通实例方法或静态方法的 `where` 可以约束方法自身及外层名义类型的类型参数；方法不必另有 `<...>`。其有效条件为外层声明条件、自身内联条件与方法 `where` 条件的合取，只作用于该方法，不改变类型本身的构造、保存或其他方法准入。方法体、默认值及嵌套闭包在此定义上下文检查；直接调用和方法取值都必须由调用方证明条件，不能等具体实例补足缺失的泛型证明。名称仍唯一，条件失败不触发另选重载，也不扩大可见性、receiver 权限或效应承诺。
 
 其他声明的 `where` 只约束该声明自身的类型参数。未知约束主体及类型参数遮蔽是编译错误。同一已准入标记条件重复出现等同单次条件，仍计入检查预算；未知标记不能因重复或特化而获准。当前新 XIR 普通名义值类型的 read/static 条件方法支持 Sendable/Error 标记与具名接口应用的合取，保留接口完整有序实参，并按方法外层及自身的整组参数环境证明。普通 read 接口要求、显式 struct/enum 实现及受约束泛型成员调用已接入静态见证；对于没有自身参数的接口要求，实现候选不能额外增加方法类型参数，条件必须由名义声明前提蕴含。对于有Q个自身参数的要求，实现必须有相同own数量并按ordinal重定基；条件由名义前提与原要求方法前提蕴含，实现体仍按自身声明检查。接口方法自身泛型的显式调用和内联约束已有Windows范围验证，完整安全资格未取得；自身where解析与值形状推断已有Windows范围验证；晚结果上下文补足和显式接口方法取值为下一验证族，完整双向推断与函数值上下文指导仍OPEN。已有普通方法泛型能力不代替接口方法验证。条件构造器、accessor、override、接口成员条件和其余见证声明族仍待分别实现，未接通者拒绝；不代表语言目标被删除。
 
@@ -6521,9 +6610,9 @@ enum Wrap<T> where T: Comparable { Value { value: T } }
 
 内置 `f64` 的 `==` 是 IEEE 语义，对 NaN 不自反，所以它的键等价额外规定：**所有 NaN 是同一个键**，`-0.0` 与 `+0.0` 是同一个键。于是 `nan == nan` 仍为 `false`，而 `m[nan] = v` 之后 `m[nan]` 一定取得到。
 
-按"值是否在其中"提问的操作走键等价关系，不走 `==`：`Map` 的 `containsKey` / `containsValue` / 下标读写 / `delete`，`Set` 的 `add` / `contains` / `delete`，以及 `Array` 的 `indexOf` / `contains`。
+`Map` 的键查找、下标读写和删除，以及 `Set` 的插入、查找和删除，都使用键等价关系。`Array.contains`、`Array.indexOf` 和 `Map.containsValue` 也按同值关系查找，但不要求查找的值满足 `Hashable`。`f32` 和 `f64` 的所有 NaN 在各自类型内视为同一个值，正负零也视为同一个值。
 
-用户类型的 `equals` 直接充当它自己的键等价关系，因此**它必须自反、对称、传递**。带浮点字段的类型若原样转发 IEEE 比较，就会把上面的不变量带回来。
+数组先比长度再逐项查找同值，可空值先比是否缺值，两个缺值相同。元组和派生的类型按成员递归判断，同一枚举变体再比较载荷。手写的 `operator ==` 同时用于比较和查找，必须自反、对称、传递。含浮点字段的类型宜派生比较，以免直接沿用 IEEE 相等关系破坏查找。
 
 **当前限制**：
 - 不支持**高阶类型**（`F<_>` 作为参数）——见 §9.6.1，这是明确不提供，不是暂缓。
@@ -7729,7 +7818,7 @@ xray 的公开注解来自唯一 attribute registry；可用 `xray language attr
 
 同一进程、同一文件中的 hook/test 复用同一 Instance：第一次选中的调用执行正常模块初始化一次，后续调用保留该 Instance 的状态。初始化失败保持失败状态，不能通过启动下一项重试或绕过。Source 拥有的测试目录记录特化后的真实函数身份；目录本身不授予运行权限，受限测试入口仍校验 sealed Program 的角色与入口模块身份。
 
-其它公开注解包括 `@deprecated("...")`、`@derive(Inspect, JSON, Eq, Hash, Clone)`（其中 `Hash` 要求同时 `Eq`），以及稳定但仅面向低层代码的 AOT code-shape directive：`@inline` / `@noinline`。公开表面是 7 个普通/test/metadata 注解加 2 个 code-shape directive；数量不是兼容目标，类别与语义正交性才是约束。后两者只能标注函数或方法、不能带参数，也不能同时标注同一声明；它们不改变语言语义、effect 或 ABI，VM 会忽略它们，AOT 则分别优先请求展开或保留原生调用边界。它们只应用于有真实基准与生成代码形态门禁的低层热路径，不会解锁普通优化，也不保证所有调用边均可兑现。
+其它公开注解包括 `@deprecated("...")`、`@derive`（比较目标 `Eq`、`Ord` 见 §5.9。`Inspect`、`JSON`、`Clone` 属于其他能力，`Hash` 要求同时派生 `Eq`，尚未实现），以及稳定但仅面向低层代码的 AOT code-shape directive：`@inline` / `@noinline`。公开表面是 7 个普通/test/metadata 注解加 2 个 code-shape directive；数量不是兼容目标，类别与语义正交性才是约束。后两者只能标注函数或方法、不能带参数，也不能同时标注同一声明；它们不改变语言语义、effect 或 ABI，VM 会忽略它们，AOT 则分别优先请求展开或保留原生调用边界。它们只应用于有真实基准与生成代码形态门禁的低层热路径，不会解锁普通优化，也不保证所有调用边均可兑现。
 
 
 effect、native identity、C export、link symbol 和 freestanding entry 都由推导结果或 typed manifest plan 表示，不是源码注解。外部 C 函数声明使用 `extern "C" ... {}` 块。
@@ -8075,9 +8164,33 @@ print(collect())
 ```
 <!-- /xr-source -->
 
-同源 Array 清单除 iterator、entriesIterator、ptr 和 mutPtr 外都已准入。零实参 `sort()` 对元素为整数、浮点数、bool、rune 或 string 的数组升序排序：数按数值比较，NaN 排在所有数之后，`false` 在 `true` 之前，string 按 UTF-8 字节字典序，rune 按 `i64(c)` 的码点比较，不引入直接关系运算。其他元素类型须给出比较函数：`sort(compareFn)` 接受任何元素类型，`compareFn(a, b)` 小于 0 表示 `a` 在前，大于 0 表示 `b` 在前。两种形式都是稳定排序，相等的元素保持原来的次序。toString 复用现役 Array 容器显示。操作身份来自 `stdlib/types/array.xr` 的同源结构化声明，用本语言写成的成员来自 `stdlib/prelude/array.xr` 和 `stdlib/prelude/array_order.xr`，名字只用于查找。准入是编译和执行边界，完整安全、资源与性能资格仍须各批实际证据。
+同源 Array 清单除 iterator、entriesIterator、ptr 和 mutPtr 外都已准入。无参数的 `sort()` 接受满足 `Comparable` 的元素，也接受 `bool` 和 `rune`。数字按数值升序排列，NaN 排在所有数之后，所有 NaN 同序，正负零同序。`false` 在 `true` 前，字符串按 UTF-8 字节字典序排列，`rune` 按码点排列。元组和派生类型逐成员应用上述次序。手写次序使用 `operator <`。
 
-这些 READ 回调/查询先取得 receiver 的拥有式快照，再按源码顺序各求实参一次；reduce 的顺序为 receiver、callback、initial。reduce 把累积值交给回调：回调第一个形参声明为 `move U`，就地修改并返回它不产生复制；函数字面量没有写模式时沿用这个约定，具名函数须写出 `move`。map/filter/forEach 按递增索引执行，可接受声明允许的省略尾 index 回调；find/findIndex/every/some 按单元素 bool 回调短路。空 reduce 返回 initial，空 every 为 true，空 some/contains 为 false，无匹配 find 为 none、findIndex/indexOf 为 -1。contains/indexOf 在定义处要求 T:Equal；join 本片只支持 string/bool/rune/已准入数值，separator 默认为空字符串并保留 UTF-8/NUL 字节。ref clear 使用既有可写 place 与写回合同，复制值保持独立。回调继续使用普通间接调用的 throw/panic/suspend/取消与所有权管线，不能从未来实例补足约束。本段冻结操作合同，完整回归、安全、OOM 与物理释放资格以实际批次证据为准。
+`sort(compareFn)` 可以为元素指定次序。`compareFn(a, b)` 返回 `bool`，当且仅当 `a` 应排在 `b` 前时为 `true`。两种排序在满足严格次序时都稳定，同序元素保持输入顺序。回调应使用 `<` 或 `>`。使用 `<=` 能通过类型检查，但可能交换同序元素。若有 NaN，直接用浮点 `<` 比较无法建立有效次序，结果不确定，应使用无参数的 `sort()`。
+
+<!-- xr-source:example array-comparison -->
+```xray @run
+const nan = 0.0 / 0.0
+var samples = [nan, -0.0, 1.0]
+samples.sort()
+print(nan == nan, samples.contains(nan), samples.indexOf(nan))
+const readings = {"first": nan, "last": -0.0}
+print(readings.containsValue(nan), readings.containsValue(0.0))
+
+var scores = [2, 5, 3]
+scores.sort((a, b) => a > b)
+print(scores[0], scores[1], scores[2])
+```
+```output
+false true 2
+true true
+5 3 2
+```
+<!-- /xr-source -->
+
+toString 复用现役 Array 容器显示。操作身份来自 `stdlib/types/array.xr` 的同源结构化声明，用本语言写成的成员来自 `stdlib/prelude/array.xr`、`stdlib/prelude/array_order.xr` 和 `stdlib/prelude/array_search.xr`，名字只用于查找。准入是编译和执行边界，完整安全、资源与性能资格仍须各批实际证据。
+
+这些 READ 回调/查询先取得 receiver 的拥有式快照，再按源码顺序各求实参一次；reduce 的顺序为 receiver、callback、initial。reduce 把累积值交给回调：回调第一个形参声明为 `move U`，就地修改并返回它不产生复制；函数字面量没有写模式时沿用这个约定，具名函数须写出 `move`。map/filter/forEach 按递增索引执行，可接受声明允许的省略尾 index 回调；find/findIndex/every/some 按单元素 bool 回调短路。空 reduce 返回 initial，空 every 为 true，空 some/contains 为 false，无匹配 find 为 none、findIndex/indexOf 为 -1。`contains` 和 `indexOf` 在定义处要求 `T: Equal`，按 §9.2 的同值关系查找；join 本片只支持 string/bool/rune/已准入数值，separator 默认为空字符串并保留 UTF-8/NUL 字节。ref clear 使用既有可写 place 与写回合同，复制值保持独立。回调继续使用普通间接调用的 throw/panic/suspend/取消与所有权管线，不能从未来实例补足约束。本段冻结操作合同，完整回归、安全、OOM 与物理释放资格以实际批次证据为准。
 
 下一声明片冻结 `ref unshift(value: move T)`（接管一个精确的 T，返回 unit）和 `ref reverse() -> Array<T>`（零参数，拥有式结果）；冻结不表示已准入或验证。两者只要求 Array 原有的可复制、可保存能力，不额外要求 Equal、Compare 或 ToString；普通泛型在定义处检查，不从未来实例补权限。receiver 必须是可写逻辑 place，root/path 的选择器只求一次；unshift 实参成功后读取 binding 的当前 Array，实参的已完成副作用不回滚。负整数 T 是普通元素，不是长度参数。
 
@@ -8159,7 +8272,7 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 
 `m[k]` 要求键存在；缺失键触发运行时错误 `E0431`。需要可选读取时使用 `m.get(k)`。
 
-`containsValue(value)` 是 READ 查询，receiver 后 value 各求值一次；value 按精确 V 检查。本方法单独要求定义处 V: Equal，不要求其他 Map 操作具有该条件。比较使用普通值相等而非键等价：NaN 不等于自身，正负零相等；Array 和 Nullable 沿现行 Equal 条件递归，不能按共享 backing 跳过浮点叶。空 Map 也不能绕过类型条件。结果为 bool，不消费输入；分配、保留或有限资源失败保留输入且不发布结果。
+`containsValue(value)` 是 READ 查询，receiver 后 value 各求值一次；value 按精确 V 检查。本方法单独要求定义处 V: Equal，不要求其他 Map 操作具有该条件。按 §9.2 的同值关系查找，包括递归比较复合值，NaN 与 NaN 相同，正负零相同。空 Map 也不能绕过类型条件。结果为 bool，不消费输入；分配、保留或有限资源失败保留输入且不发布结果。
 
 `forEach(callback)` 是 READ 操作，返回 `()`。先取得 receiver 的拥有式逻辑快照，再求 callback 一次；空 Map 也求 callback，但不调用。回调必须精确接受两个 READ 参数 K、V 并返回 Unit，不接受额外 index 或省略参数，不额外要求 V:Equal/Compare/Sendable。按插入顺序逐项复制参数后进行普通间接调用，不会提前复制整批 entry。callback 修改原绑定不改变快照；class 和同步身份仍按普通身份语义共享。参数复制失败、throw、panic、挂起及取消沿普通 Call 管线处理，已经发生的实参和回调副作用不撤销，后续项不继续执行。泛型定义处的 Hashable 与普通调用效果义务保持。
 
@@ -8288,7 +8401,7 @@ true
 | `toString()` / `format(pattern?)` / `toISOString()` | 格式化 |
 | `add(amount, unit)` / `diff(other, unit?)` | 日期运算 |
 | `toUTC()` / `toLocal()` | 时区转换 |
-| `isBefore(other)` / `isAfter(other)` / `equals(other)` | 比较 |
+| `isBefore(other)` / `isAfter(other)` / `a == b` | 按时间戳和毫秒比较 |
 | `isLeapYear()` / `daysInMonth()` | 日历查询 |
 
 ### 14.14 `Regex`
@@ -8383,7 +8496,7 @@ print("12-25".replace(day, (m) => m.group(2)! + "/" + m.group(1)!))  // 25/12
 | 模块 | 主题 | 关键 API |
 |--|--|--|
 | `io` | 文件 IO + 文件系统 | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
-| `path` | 路径操作 | `Path`（方法 `join` `parent` `name` `stem` `extension` `normalize` `relativeTo` `resolve` `isAbsolute` `hasRoot` `equals` `hash` `toString`）；`separator` `isSeparator` `splitList` `joinList` |
+| `path` | 路径操作 | `Path`（方法 `join` `parent` `name` `stem` `extension` `normalize` `relativeTo` `resolve` `isAbsolute` `hasRoot` `hash` `toString`）；`separator` `isSeparator` `splitList` `joinList` |
 | `os` | 操作系统接口、环境与子进程 | `platform()` `arch()` `eol` `args()` `argsBytes()` `env()` `envBytes()` `environment()` `setEnv()` `unsetEnv()` `exit()` `pid()` `parentPid()` `cwd()` `homeDir()` `tempDir()` `hostname()` `username()` `cpuCount()` `run()` `runShell()` `start()` `startDetached()` `pipe()` `kill()` |
 
 > xray **没有**独立的 `fs` 模块，文件系统操作在 `io` 中；进程参数、环境变量和子进程在 `os` 中（见 §16.5）；改变工作目录使用 `io.chdir`。
@@ -8545,7 +8658,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 ### 15.14 路径域与文件系统定位
 
-`Path` 是不可变的值，按执行宿主的规则解释。`Path(raw)` 和 `toString()` 保留原文，不整理、不检查文件是否存在。它实现 `Sendable`，可以交给任务；`equals` 逐字比较原文，不先规范化，`hash` 与它一致。
+`Path` 是不可变的值，按执行宿主的规则解释。`Path(raw)` 和 `toString()` 保留原文，不整理、不检查文件是否存在。它实现 `Sendable`，可以交给任务；`==` 逐字比较原文，不先规范化，`hash` 与它一致。
 
 | 方法 | 结果 |
 |---|---|
@@ -8576,7 +8689,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 | `path` | 原文；有主机部分时至少是 `/` |
 | `query`、`fragment` | 原文，不含 `?` 和 `#`；没有时为 null，与空串不同 |
 
-`//` 之后才是主机部分，所以 `mailto:x@y`、`urn:a:b` 和相对引用的 `path` 就是 scheme 之后的全部文本。`toString()` 的文本读回后得到相等的 `Url`；`equals` 等同于比较这份文本，`hash` 与它一致。端口写成十进制数，空的用户名、查询和片段都保留。
+`//` 之后才是主机部分，所以 `mailto:x@y`、`urn:a:b` 和相对引用的 `path` 就是 scheme 之后的全部文本。`toString()` 的文本读回后得到相等的 `Url`；`==` 等同于比较这份文本，`hash` 与它一致。端口写成十进制数，空的用户名、查询和片段都保留。
 
 `withPath`、`withQuery`、`withFragment` 给出换了一个部分的新值，后两个传 null 表示去掉。会结束这个部分的字符和控制字符写成百分号转义，其余照原样，所以换上的文本不会漏进别的部分。`resolve(relative)` 按 RFC 3986 §5.2 把引用接到这个 URL 上，并去掉点段。`origin()` 是 scheme、主机和端口，没有主机部分时为空串。
 
@@ -9325,12 +9438,9 @@ Source用唯一不发recipe的source_literal_append(ctx,node,bytes,length,&id)�
 
 ### 17.33 有限 typed 值相等
 
-唯一 Checked57/wire22 承载本有限域；完整相等声明族及公开CLI迁移仍未完成。Equal 使用已有
-marker:u32 的 bit4，ordinary TYPE 的定义处证明、inline/where 合取及来源复验均适用。
-首域仅 bool、八整数、f32/f64、string 和递归 Array<D>；其余域继续明确拒绝且目标保持OPEN。
-同T的 ==、!= 与真实 Core expectEqual<T: Equal> 使用同一 typed 关系。EQUAL=117、
-OP_COUNT=118、stage mask7、两个 VALUE 操作数及 BOOL 结果；immediate仅0(EQ)/1(NE)，
-其它闲置字段为零。NE 仅在成功比较后反转同一结果。旧56及更早重hash包在body分配前拒绝。
+`Equal` 和 `Comparable` 在定义处检查，内联约束和 `where` 条件取交集，完整保留接口的有序实参。`==`、`!=` 和 `expectEqual` 使用 §3.3.3 的值相等关系。`Checked` 特化时替换类型形参，不能等到特化后再检查泛型函数体。用户类型的运算符静态解析为普通函数调用，任何一端都不需要通过 C 回调用户代码。
+
+在约束标记中，`Equal` 的掩码为 `4`，`Comparable` 的掩码为 `2048`。定义处须复验约束来源。内置的 `EQUAL` 操作阶段掩码为 `7`，接受两个同类型的 `VALUE`，结果为 `BOOL`。立即数只能是 `0`（相等）或 `1`（不等），其余闲置字段为零。只有相等判断成功后才对 `!=` 的结果取反。旧版包即使重新计算了摘要，也必须在分配主体之前拒绝。以下资源和失败规则适用于这项内置操作，完整语言域见 §9.2。Checked 格式与版本规定见 §17.6。
 
 FLOAT保持IEEE NaN不等与正负零相等；STRING比较完整length/bytes；Array按length/索引
 逐叶比较，相同指针或共享backing不能绕过NaN。比较用有预算显式DFS，无C递归或深度截断false。
@@ -10020,6 +10130,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | 需要 `try { ... }`、`try?` 或 `try!` |
 | `E0210` | `XR_ERR_SYN_THROWS_TYPE` | `throws` 后面没有写错误类型；允许任意错误时写 `throws(Error)`（见 §5.2.1.1） |
 | `E0211` | `XR_ERR_SYN_CLASS_MODIFIER` | 类或方法的修饰词不存在、位置不对，或不能这样组合 |
+| `E0212` | `XR_ERR_SYN_OPERATOR_DECLARATION` | 运算符声明不允许这样写：只能声明 `==` 和 `<`，两个操作数都是声明它的类型，结果是 `bool`（见 §5.9） |
 
 ### 18.2 编译与静态分析
 
@@ -10513,7 +10624,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
@@ -10521,19 +10632,21 @@ UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Blo
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block
 ThreadMethodDecl ::= Modifier* ThreadModifier 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
+OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
+                 '->' 'bool' WhereClause? Block
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
 InterfaceMember ::= ('nosuspend'? ThreadModifier? 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
-                   '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
+                   '{' EnumVariant (',' EnumVariant)* ','? (EnumMethod | OperatorDecl)* '}'
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
@@ -10602,7 +10715,7 @@ PublicAttribute ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral | 'panic
 | `match` | §3.13 / §4.5 |
 | `new` | §3.14 |
 | `null` | §1.6.4 |
-| `operator` | §1.5.2 |
+| `operator` | §5.9 |
 | `packed` | §5.2.9 |
 | `private` | §5.3 |
 | `protected` | §5.3 |

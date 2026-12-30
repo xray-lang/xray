@@ -1,4 +1,4 @@
-// @native-type id=10 library=prelude/map.xr
+// @native-type id=10 library=prelude/map.xr,prelude/map_search.xr
 struct Map<K: Hashable, V> {
     @native("map_get", builtin)
     get(key: K) -> V?

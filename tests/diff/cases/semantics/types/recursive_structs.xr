@@ -150,7 +150,7 @@ print(kept == null, named["x"]!.children[0].size)
 kept = Node{ name: "kept", size: 3, children: [leaf("under", 4)] }
 print(total(kept!))
 var nodes = [leaf("c", 3), Node{ name: "a", size: 1, children: [leaf("x", 5)] }, leaf("b", 2)]
-nodes.sort((a: Node, b: Node) => a.name < b.name ? -1 : 1)
+nodes.sort((a: Node, b: Node) => a.name < b.name)
 print(nodes.map((node: Node) => total(node)))
 print(len(nodes.filter((node: Node) => total(node) > 2)))
 print(JSON.stringify(nodes[0]))

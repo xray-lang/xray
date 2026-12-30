@@ -182,9 +182,33 @@ print(collect())
 ```
 <!-- /xr-source -->
 
-同源 Array 清单除 iterator、entriesIterator、ptr 和 mutPtr 外都已准入。零实参 `sort()` 对元素为整数、浮点数、bool、rune 或 string 的数组升序排序：数按数值比较，NaN 排在所有数之后，`false` 在 `true` 之前，string 按 UTF-8 字节字典序，rune 按 `i64(c)` 的码点比较，不引入直接关系运算。其他元素类型须给出比较函数：`sort(compareFn)` 接受任何元素类型，`compareFn(a, b)` 小于 0 表示 `a` 在前，大于 0 表示 `b` 在前。两种形式都是稳定排序，相等的元素保持原来的次序。toString 复用现役 Array 容器显示。操作身份来自 `stdlib/types/array.xr` 的同源结构化声明，用本语言写成的成员来自 `stdlib/prelude/array.xr` 和 `stdlib/prelude/array_order.xr`，名字只用于查找。准入是编译和执行边界，完整安全、资源与性能资格仍须各批实际证据。
+同源 Array 清单除 iterator、entriesIterator、ptr 和 mutPtr 外都已准入。无参数的 `sort()` 接受满足 `Comparable` 的元素，也接受 `bool` 和 `rune`。数字按数值升序排列，NaN 排在所有数之后，所有 NaN 同序，正负零同序。`false` 在 `true` 前，字符串按 UTF-8 字节字典序排列，`rune` 按码点排列。元组和派生类型逐成员应用上述次序。手写次序使用 `operator <`。
 
-这些 READ 回调/查询先取得 receiver 的拥有式快照，再按源码顺序各求实参一次；reduce 的顺序为 receiver、callback、initial。reduce 把累积值交给回调：回调第一个形参声明为 `move U`，就地修改并返回它不产生复制；函数字面量没有写模式时沿用这个约定，具名函数须写出 `move`。map/filter/forEach 按递增索引执行，可接受声明允许的省略尾 index 回调；find/findIndex/every/some 按单元素 bool 回调短路。空 reduce 返回 initial，空 every 为 true，空 some/contains 为 false，无匹配 find 为 none、findIndex/indexOf 为 -1。contains/indexOf 在定义处要求 T:Equal；join 本片只支持 string/bool/rune/已准入数值，separator 默认为空字符串并保留 UTF-8/NUL 字节。ref clear 使用既有可写 place 与写回合同，复制值保持独立。回调继续使用普通间接调用的 throw/panic/suspend/取消与所有权管线，不能从未来实例补足约束。本段冻结操作合同，完整回归、安全、OOM 与物理释放资格以实际批次证据为准。
+`sort(compareFn)` 可以为元素指定次序。`compareFn(a, b)` 返回 `bool`，当且仅当 `a` 应排在 `b` 前时为 `true`。两种排序在满足严格次序时都稳定，同序元素保持输入顺序。回调应使用 `<` 或 `>`。使用 `<=` 能通过类型检查，但可能交换同序元素。若有 NaN，直接用浮点 `<` 比较无法建立有效次序，结果不确定，应使用无参数的 `sort()`。
+
+<!-- xr-source:example array-comparison -->
+```xray @id=array-comparison @run
+const nan = 0.0 / 0.0
+var samples = [nan, -0.0, 1.0]
+samples.sort()
+print(nan == nan, samples.contains(nan), samples.indexOf(nan))
+const readings = {"first": nan, "last": -0.0}
+print(readings.containsValue(nan), readings.containsValue(0.0))
+
+var scores = [2, 5, 3]
+scores.sort((a, b) => a > b)
+print(scores[0], scores[1], scores[2])
+```
+```output
+false true 2
+true true
+5 3 2
+```
+<!-- /xr-source -->
+
+toString 复用现役 Array 容器显示。操作身份来自 `stdlib/types/array.xr` 的同源结构化声明，用本语言写成的成员来自 `stdlib/prelude/array.xr`、`stdlib/prelude/array_order.xr` 和 `stdlib/prelude/array_search.xr`，名字只用于查找。准入是编译和执行边界，完整安全、资源与性能资格仍须各批实际证据。
+
+这些 READ 回调/查询先取得 receiver 的拥有式快照，再按源码顺序各求实参一次；reduce 的顺序为 receiver、callback、initial。reduce 把累积值交给回调：回调第一个形参声明为 `move U`，就地修改并返回它不产生复制；函数字面量没有写模式时沿用这个约定，具名函数须写出 `move`。map/filter/forEach 按递增索引执行，可接受声明允许的省略尾 index 回调；find/findIndex/every/some 按单元素 bool 回调短路。空 reduce 返回 initial，空 every 为 true，空 some/contains 为 false，无匹配 find 为 none、findIndex/indexOf 为 -1。`contains` 和 `indexOf` 在定义处要求 `T: Equal`，按 §9.2 的同值关系查找；join 本片只支持 string/bool/rune/已准入数值，separator 默认为空字符串并保留 UTF-8/NUL 字节。ref clear 使用既有可写 place 与写回合同，复制值保持独立。回调继续使用普通间接调用的 throw/panic/suspend/取消与所有权管线，不能从未来实例补足约束。本段冻结操作合同，完整回归、安全、OOM 与物理释放资格以实际批次证据为准。
 
 下一声明片冻结 `ref unshift(value: move T)`（接管一个精确的 T，返回 unit）和 `ref reverse() -> Array<T>`（零参数，拥有式结果）；冻结不表示已准入或验证。两者只要求 Array 原有的可复制、可保存能力，不额外要求 Equal、Compare 或 ToString；普通泛型在定义处检查，不从未来实例补权限。receiver 必须是可写逻辑 place，root/path 的选择器只求一次；unshift 实参成功后读取 binding 的当前 Array，实参的已完成副作用不回滚。负整数 T 是普通元素，不是长度参数。
 
@@ -266,7 +290,7 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 
 `m[k]` 要求键存在；缺失键触发运行时错误 `E0431`。需要可选读取时使用 `m.get(k)`。
 
-`containsValue(value)` 是 READ 查询，receiver 后 value 各求值一次；value 按精确 V 检查。本方法单独要求定义处 V: Equal，不要求其他 Map 操作具有该条件。比较使用普通值相等而非键等价：NaN 不等于自身，正负零相等；Array 和 Nullable 沿现行 Equal 条件递归，不能按共享 backing 跳过浮点叶。空 Map 也不能绕过类型条件。结果为 bool，不消费输入；分配、保留或有限资源失败保留输入且不发布结果。
+`containsValue(value)` 是 READ 查询，receiver 后 value 各求值一次；value 按精确 V 检查。本方法单独要求定义处 V: Equal，不要求其他 Map 操作具有该条件。按 §9.2 的同值关系查找，包括递归比较复合值，NaN 与 NaN 相同，正负零相同。空 Map 也不能绕过类型条件。结果为 bool，不消费输入；分配、保留或有限资源失败保留输入且不发布结果。
 
 `forEach(callback)` 是 READ 操作，返回 `()`。先取得 receiver 的拥有式逻辑快照，再求 callback 一次；空 Map 也求 callback，但不调用。回调必须精确接受两个 READ 参数 K、V 并返回 Unit，不接受额外 index 或省略参数，不额外要求 V:Equal/Compare/Sendable。按插入顺序逐项复制参数后进行普通间接调用，不会提前复制整批 entry。callback 修改原绑定不改变快照；class 和同步身份仍按普通身份语义共享。参数复制失败、throw、panic、挂起及取消沿普通 Call 管线处理，已经发生的实参和回调副作用不撤销，后续项不继续执行。泛型定义处的 Hashable 与普通调用效果义务保持。
 
@@ -395,7 +419,7 @@ true
 | `toString()` / `format(pattern?)` / `toISOString()` | 格式化 |
 | `add(amount, unit)` / `diff(other, unit?)` | 日期运算 |
 | `toUTC()` / `toLocal()` | 时区转换 |
-| `isBefore(other)` / `isAfter(other)` / `equals(other)` | 比较 |
+| `isBefore(other)` / `isAfter(other)` / `a == b` | 按时间戳和毫秒比较 |
 | `isLeapYear()` / `daysInMonth()` | 日历查询 |
 
 ### 14.14 `Regex`
@@ -655,9 +679,33 @@ print(collect())
 ```
 <!-- /xr-source -->
 
-Every member of the source-derived Array inventory is admitted except iterator, entriesIterator, ptr and mutPtr. With no arguments, `sort()` puts an Array of integers, floats, bools, runes or strings in ascending order: numbers by value with NaN behind them, `false` before `true`, strings by lexicographic UTF-8 byte order and runes by the code points given by `i64(c)`, without introducing direct relational operators. Other element types need a comparison function: `sort(compareFn)` takes every element type, and `compareFn(a, b)` is below 0 when `a` goes first and above 0 when `b` goes first. Both forms are stable: elements that compare equal keep their order. toString uses the existing Array container display. Operation identities come from the structured declarations in `stdlib/types/array.xr`; the members written in the language come from `stdlib/prelude/array.xr` and `stdlib/prelude/array_order.xr`. Names serve lookup only. Admission defines the compiler and execution boundary. Full safety, resource and performance qualification still requires batch evidence.
+Every member of the source-derived Array inventory is admitted except iterator, entriesIterator, ptr and mutPtr. With no arguments, `sort()` accepts elements satisfying `Comparable` as well as `bool` and `rune`. It sorts numbers by ascending value, with NaNs last. All NaNs tie and the two signed zeros tie. `false` precedes `true`, strings use lexicographic UTF-8 byte order, and runes use code point order. Tuples and derived types apply these rules member by member. A hand-written order uses `operator <`.
 
-These READ callbacks/queries first own the receiver snapshot, then evaluate each explicit argument once in source order; reduce orders receiver, callback, initial. reduce hands its accumulator to the callback: the first callback parameter is declared `move U`, so editing it in place and returning it copies nothing. A function literal that writes no mode takes this one from its place, and a named function has to declare `move`. map/filter/forEach visit increasing indices and allow the trailing index argument to be omitted where the declaration permits it. find/findIndex/every/some short-circuit using a single-element bool callback. Empty reduce returns initial, empty every is true, empty some/contains is false, and no match produces none for find or -1 for findIndex/indexOf. contains/indexOf require T:Equal at the definition. This join subset admits string/bool/rune/admitted numeric elements, defaults its separator to the empty string and preserves UTF-8/NUL bytes. ref clear uses existing writable-place and writeback contracts; copied values remain independent. Callbacks keep ordinary indirect-call throw/panic/suspend/cancellation and ownership semantics; future instances cannot supply missing constraints. This paragraph freezes operation contracts; full regression, safety, OOM and physical-release qualification requires actual batch evidence.
+`sort(compareFn)` lets the caller supply an order. `compareFn(a, b)` returns a `bool` that is `true` exactly when `a` should precede `b`. Both sorts are stable under a strict order, retaining input order on ties. Use `<` or `>` in a callback. Using `<=` type-checks but may swap tied elements. With NaNs present, floating-point `<` alone fails to define an order and the result is unspecified. Use `sort()` without a callback in that case.
+
+<!-- xr-source:example array-comparison -->
+```xray @id=array-comparison @run
+const nan = 0.0 / 0.0
+var samples = [nan, -0.0, 1.0]
+samples.sort()
+print(nan == nan, samples.contains(nan), samples.indexOf(nan))
+const readings = {"first": nan, "last": -0.0}
+print(readings.containsValue(nan), readings.containsValue(0.0))
+
+var scores = [2, 5, 3]
+scores.sort((a, b) => a > b)
+print(scores[0], scores[1], scores[2])
+```
+```output
+false true 2
+true true
+5 3 2
+```
+<!-- /xr-source -->
+
+toString uses the existing Array container display. Operation identities come from the structured declarations in `stdlib/types/array.xr`; the members written in the language come from `stdlib/prelude/array.xr`, `stdlib/prelude/array_order.xr` and `stdlib/prelude/array_search.xr`. Names serve lookup only. Admission defines the compiler and execution boundary. Full safety, resource and performance qualification still requires batch evidence.
+
+These READ callbacks/queries first own the receiver snapshot, then evaluate each explicit argument once in source order; reduce orders receiver, callback, initial. reduce hands its accumulator to the callback: the first callback parameter is declared `move U`, so editing it in place and returning it copies nothing. A function literal that writes no mode takes this one from its place, and a named function has to declare `move`. map/filter/forEach visit increasing indices and allow the trailing index argument to be omitted where the declaration permits it. find/findIndex/every/some short-circuit using a single-element bool callback. Empty reduce returns initial, empty every is true, empty some/contains is false, and no match produces none for find or -1 for findIndex/indexOf. `contains` and `indexOf` require `T: Equal` at the definition and use the lookup relation in §9.2. This join subset admits string/bool/rune/admitted numeric elements, defaults its separator to the empty string and preserves UTF-8/NUL bytes. ref clear uses existing writable-place and writeback contracts; copied values remain independent. Callbacks keep ordinary indirect-call throw/panic/suspend/cancellation and ownership semantics; future instances cannot supply missing constraints. This paragraph freezes operation contracts; full regression, safety, OOM and physical-release qualification requires actual batch evidence.
 
 
 The `ref pop() -> T?` and `ref shift() -> T?` declarations are frozen: no explicit, optional, default, variadic or method type arguments; they remove the tail/head element without consuming the receiver. An empty Array returns outer None without publishing an Array write. A nonempty result owns an exact T logical copy wrapped in one Some. Nullable elements are not flattened: removing null from Array<i64?> returns Some(None):i64??, removing 7 returns Some(Some(7)):i64??, and only an empty Array returns None:i64??. This adds neither Some/None source syntax nor Equal/Compare/ToString/NotNullable requirements. Ordinary generic definitions are checked before Checked specialization and revalidation.
@@ -730,7 +778,7 @@ Array has no `slice()` / `splice()` / `flat()` / `copyWithin()` methods. `arr[st
 
 `m[k]` requires the key to exist; a missing key raises runtime error `E0431`. Use `m.get(k)` for optional lookup.
 
-`containsValue(value)` is a READ query: evaluate the receiver, then value, once each and check value against exact V. This method alone requires definition-site V: Equal; other Map operations acquire no such condition. It uses ordinary value equality rather than key equivalence: NaN is unequal to itself and signed zeros are equal. Array and Nullable recurse under their existing Equal conditions, without skipping floating leaves through shared backing. An empty Map does not bypass the type condition. The bool query consumes neither input; allocation, retention and finite-resource failures preserve inputs and publish no result.
+`containsValue(value)` is a READ query: evaluate the receiver, then value, once each and check value against exact V. This method alone requires definition-site V: Equal; other Map operations acquire no such condition. It uses the lookup relation of §9.2, including recursive comparison of composite values. NaNs match each other, as do signed zeros. An empty Map does not bypass the type condition. The bool query consumes neither input; allocation, retention and finite-resource failures preserve inputs and publish no result.
 
 `forEach(callback)` is a READ operation returning `()`. First own the receiver logical snapshot, then evaluate callback once, including for an empty Map, which invokes it zero times. The callback must take exactly two READ parameters K and V and return Unit, without an extra index or omitted parameters; V acquires no Equal/Compare/Sendable requirement. Copy the parameters for each entry immediately before its ordinary indirect call in insertion order, without copying all entries in advance. Callback mutation of the original binding preserves the snapshot; class and synchronized identities retain ordinary shared identity semantics. Parameter-copy failure, throw, panic, suspension and cancellation follow the ordinary Call pipeline. Completed argument and callback effects remain, and later entries do not execute. Definition-site Hashable and ordinary call-effect obligations remain.
 
@@ -861,7 +909,7 @@ The `datetime` module provides factory functions through `import datetime`: `now
 | `toString()` / `format(pattern?)` / `toISOString()` | formatting |
 | `add(amount, unit)` / `diff(other, unit?)` | date arithmetic |
 | `toUTC()` / `toLocal()` | timezone conversion |
-| `isBefore(other)` / `isAfter(other)` / `equals(other)` | comparison |
+| `isBefore(other)` / `isAfter(other)` / `a == b` | Compare timestamps and milliseconds |
 | `isLeapYear()` / `daysInMonth()` | calendar queries |
 
 ### 14.14 `Regex`

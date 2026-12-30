@@ -545,7 +545,10 @@ static bool source_lent_node(SourceContext *ctx, const XrHirNode *node) {
         return source_lent_free(ctx, first, SOURCE_KEEPER_RESULT, false);
     case XR_HIR_NODE_YIELD:
         return source_lent_free(ctx, first, SOURCE_KEEPER_YIELD, false);
-    case XR_HIR_NODE_ARRAY: case XR_HIR_NODE_TUPLE: case XR_HIR_NODE_MAP:
+    case XR_HIR_NODE_TUPLE:
+        /* A comparison of literals borrows the arguments directly. */
+        return (node->flags & XR_HIR_FLAG_TUPLE_ARGUMENTS) || source_lent_parts(ctx, node, 0);
+    case XR_HIR_NODE_ARRAY: case XR_HIR_NODE_MAP:
         return source_lent_parts(ctx, node, 0);
     case XR_HIR_NODE_ARRAY_REPEAT:
         return source_lent_free(ctx, first, SOURCE_KEEPER_PART, false);

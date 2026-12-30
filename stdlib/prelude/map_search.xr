@@ -1,0 +1,9 @@
+// The member of a map that looks for a value. Only a program that calls it loads
+// the comparison of the values.
+
+import {same} from "./equality"
+
+export fn containsValue<K: Hashable, V: Equal>(xs: Map<K, V>, value: V) -> bool {
+    for (_, held in xs) { if (same(held, value)) { return true } }
+    return false
+}

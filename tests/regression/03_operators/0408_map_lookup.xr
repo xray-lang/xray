@@ -1,0 +1,22 @@
+// A program can use Map without any array methods. Its own generic
+// comparison always has operator semantics, whatever the function's name.
+fn same<T: Equal>(a: T, b: T) -> bool { return a == b }
+
+fn found<T: Equal>(values: Map<i64, T>, needle: T) -> bool {
+    return values.containsValue(needle)
+}
+
+@test
+fn test_value_lookup_without_array_methods() {
+    const nan = 0.0 / 0.0
+    const values = {1: nan, 2: -0.0}
+    expect(!same(nan, nan) && same(-0.0, 0.0))
+    expect(found(values, nan) && found(values, 0.0) && !found(values, 1.0))
+    const optional: Map<i64, f64?> = {1: nan, 2: null}
+    expect(optional.containsValue(nan) && optional.containsValue(null))
+    const nested = {1: [nan, 1.0]}
+    expect(found(nested, [nan, 1.0]) && !found(nested, [nan, 2.0]))
+    const zero: f32 = 0.0
+    const narrow = {1: zero / zero, 2: -zero}
+    expect(narrow.containsValue(zero / zero) && narrow.containsValue(zero))
+}

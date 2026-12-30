@@ -23,7 +23,7 @@ order: 016
 | 模块 | 主题 | 关键 API |
 |--|--|--|
 | `io` | 文件 IO + 文件系统 | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
-| `path` | 路径操作 | `Path`（方法 `join` `parent` `name` `stem` `extension` `normalize` `relativeTo` `resolve` `isAbsolute` `hasRoot` `equals` `hash` `toString`）；`separator` `isSeparator` `splitList` `joinList` |
+| `path` | 路径操作 | `Path`（方法 `join` `parent` `name` `stem` `extension` `normalize` `relativeTo` `resolve` `isAbsolute` `hasRoot` `hash` `toString`）；`separator` `isSeparator` `splitList` `joinList` |
 | `os` | 操作系统接口、环境与子进程 | `platform()` `arch()` `eol` `args()` `argsBytes()` `env()` `envBytes()` `environment()` `setEnv()` `unsetEnv()` `exit()` `pid()` `parentPid()` `cwd()` `homeDir()` `tempDir()` `hostname()` `username()` `cpuCount()` `run()` `runShell()` `start()` `startDetached()` `pipe()` `kill()` |
 
 > xray **没有**独立的 `fs` 模块，文件系统操作在 `io` 中；进程参数、环境变量和子进程在 `os` 中（见 §16.5）；改变工作目录使用 `io.chdir`。
@@ -185,7 +185,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 ### 15.14 路径域与文件系统定位
 
-`Path` 是不可变的值，按执行宿主的规则解释。`Path(raw)` 和 `toString()` 保留原文，不整理、不检查文件是否存在。它实现 `Sendable`，可以交给任务；`equals` 逐字比较原文，不先规范化，`hash` 与它一致。
+`Path` 是不可变的值，按执行宿主的规则解释。`Path(raw)` 和 `toString()` 保留原文，不整理、不检查文件是否存在。它实现 `Sendable`，可以交给任务；`==` 逐字比较原文，不先规范化，`hash` 与它一致。
 
 | 方法 | 结果 |
 |---|---|
@@ -216,7 +216,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 | `path` | 原文；有主机部分时至少是 `/` |
 | `query`、`fragment` | 原文，不含 `?` 和 `#`；没有时为 null，与空串不同 |
 
-`//` 之后才是主机部分，所以 `mailto:x@y`、`urn:a:b` 和相对引用的 `path` 就是 scheme 之后的全部文本。`toString()` 的文本读回后得到相等的 `Url`；`equals` 等同于比较这份文本，`hash` 与它一致。端口写成十进制数，空的用户名、查询和片段都保留。
+`//` 之后才是主机部分，所以 `mailto:x@y`、`urn:a:b` 和相对引用的 `path` 就是 scheme 之后的全部文本。`toString()` 的文本读回后得到相等的 `Url`；`==` 等同于比较这份文本，`hash` 与它一致。端口写成十进制数，空的用户名、查询和片段都保留。
 
 `withPath`、`withQuery`、`withFragment` 给出换了一个部分的新值，后两个传 null 表示去掉。会结束这个部分的字符和控制字符写成百分号转义，其余照原样，所以换上的文本不会漏进别的部分。`resolve(relative)` 按 RFC 3986 §5.2 把引用接到这个 URL 上，并去掉点段。`origin()` 是 scheme、主机和端口，没有主机部分时为空串。
 
@@ -305,7 +305,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 | Module | Topic | Key APIs |
 |--|--|--|
 | `io` | file I/O + filesystem | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
-| `path` | path manipulation | `Path` (methods `join` `parent` `name` `stem` `extension` `normalize` `relativeTo` `resolve` `isAbsolute` `hasRoot` `equals` `hash` `toString`); `separator` `isSeparator` `splitList` `joinList` |
+| `path` | path manipulation | `Path` (methods `join` `parent` `name` `stem` `extension` `normalize` `relativeTo` `resolve` `isAbsolute` `hasRoot` `hash` `toString`); `separator` `isSeparator` `splitList` `joinList` |
 | `os` | OS interface, environment and child processes | `platform()` `arch()` `eol` `args()` `argsBytes()` `env()` `envBytes()` `environment()` `setEnv()` `unsetEnv()` `exit()` `pid()` `parentPid()` `cwd()` `homeDir()` `tempDir()` `hostname()` `username()` `cpuCount()` `run()` `runShell()` `start()` `startDetached()` `pipe()` `kill()` |
 
 > Xray has **no** standalone `fs` module; filesystem operations live in `io`. Process arguments, environment variables and child processes belong to `os` (see §16.5); `io.chdir` changes the working directory.
@@ -467,7 +467,7 @@ Their functionality has either moved into other modules (see the per-section not
 
 ### 15.14 Path Domains and Filesystem Locators
 
-`Path` is an immutable value that follows the rules of the execution host. `Path(raw)` and `toString()` keep the exact text; nothing is cleaned up and no file is looked at. It implements `Sendable`, so a task may take one. `equals` compares the text without normalizing it, and `hash` agrees with it.
+`Path` is an immutable value that follows the rules of the execution host. `Path(raw)` and `toString()` keep the exact text; nothing is cleaned up and no file is looked at. It implements `Sendable`, so a task may take one. `==` compares the text without normalizing it, and `hash` agrees with it.
 
 | Method | Result |
 |---|---|
@@ -498,7 +498,7 @@ A `Url` is the immutable value of a URL or a relative reference, split by RFC 39
 | `path` | As written; at least `/` after an authority |
 | `query`, `fragment` | As written, without `?` and `#`; null when absent, which differs from empty text |
 
-An authority follows `//` only, so the `path` of `mailto:x@y`, of `urn:a:b` and of a relative reference is all the text after the scheme. The text of `toString()` reads back as an equal `Url`; `equals` agrees with comparing that text, and `hash` agrees with it. The port is written as a decimal number, and an empty user name, query or fragment stays.
+An authority follows `//` only, so the `path` of `mailto:x@y`, of `urn:a:b` and of a relative reference is all the text after the scheme. The text of `toString()` reads back as an equal `Url`; `==` agrees with comparing that text, and `hash` agrees with it. The port is written as a decimal number, and an empty user name, query or fragment stays.
 
 `withPath`, `withQuery` and `withFragment` give a new value with another part, and null removes a query or a fragment. A character that would end the part, and a control character, is written as a percent escape and the rest stays as it is, so the text cannot reach into another part. `resolve(relative)` resolves a reference against this URL by RFC 3986 §5.2 and removes dot segments. `origin()` is the scheme, the host and the port, and empty text without an authority.
 

@@ -1,0 +1,77 @@
+@derive(Eq, Ord)
+struct Box<T> {
+    value: T
+}
+
+fn ordered<T: Comparable>(left: T, right: T) -> bool {
+    return left < right && left <= right && right > left && right >= right
+}
+
+@derive(Eq, Ord)
+struct Pair<A, B> {
+    first: A
+    second: B
+}
+
+@derive(Eq, Ord)
+enum Flag<T> {
+    Missing,
+    Set { value: T }
+}
+
+@derive(Eq, Ord)
+class Mask<T: Copyable> {
+    private value: T
+    init(v: T) { this.value = copy v }
+}
+
+fn after_flag<T: Comparable>(a: Pair<bool, T>, b: Pair<bool, T>) -> bool {
+    return a < b
+}
+
+@test
+fn test_generic_field_sort_order() {
+    const low = Box<i64>{value: 1}
+    const high = Box<i64>{value: 2}
+    expect(low < high && ordered(low, high))
+    const off = Box<bool>{value: false}
+    const on = Box<bool>{value: true}
+    expect(off < on && off <= off && on > off && on >= on)
+    expect(ordered(off, on) && !ordered(on, off))
+    var flags = [on, off, on]
+    flags.sort()
+    expect(flags[0] == off && flags[1] == on && flags.contains(on))
+    const a = Box<rune>{value: 'a'}
+    const b = Box<rune>{value: '界'}
+    expect(a < b && b >= a && ordered(a, b))
+    var letters = [b, a]
+    letters.sort()
+    expect(letters[0] == a && letters[1] == b)
+}
+
+@test
+fn test_fixed_and_open_order_parameters() {
+    const nan = 0.0 / 0.0
+    const none = Pair<bool, f64>{first: false, second: nan}
+    const low = Pair<bool, f64>{first: false, second: 1.0}
+    expect(!after_flag(low, none) && !(none <= none) && none != none)
+    var rows = [none, low]
+    rows.sort()
+    expect(rows[0] == low && rows.indexOf(none) == 1)
+    const left = Pair<bool, rune>{first: false, second: 'a'}
+    const right = Pair<bool, rune>{first: false, second: 'b'}
+    expect(left < right && ordered(left, right))
+    const x = Pair<i64, rune>{first: 1, second: 'b'}
+    const y = Pair<i64, rune>{first: 2, second: 'a'}
+    expect(ordered(x, y))
+}
+
+@test
+fn test_private_and_payload_fields() {
+    const yes = Flag<bool>.Set{value: true}
+    const no = Flag<bool>.Set{value: false}
+    expect(ordered(no, yes) && no != yes)
+    const a = Mask<rune>('a')
+    const b = Mask<rune>('b')
+    expect(ordered(a, b) && a != b)
+}

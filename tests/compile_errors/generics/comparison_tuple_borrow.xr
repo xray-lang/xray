@@ -1,0 +1,9 @@
+move struct Handle {
+    id: i64
+    operator ==(a: Handle, b: Handle) -> bool { return a.id == b.id }
+}
+
+fn same(a: Handle, b: Handle) -> bool {
+    const left = (a, 1)
+    return left == (b, 1)
+}

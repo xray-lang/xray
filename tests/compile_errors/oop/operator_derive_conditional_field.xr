@@ -1,0 +1,16 @@
+struct Missing {
+    value: i64
+}
+
+struct Key<T> {
+    value: T
+    operator ==(a: Key<T>, b: Key<T>) -> bool where T: Equal {
+        return a.value == b.value
+    }
+}
+
+@derive(Eq)
+enum Response {
+    Empty,
+    Data { key: Key<Missing> }
+}

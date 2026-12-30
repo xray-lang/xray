@@ -14,6 +14,7 @@
  *   bodies. Nothing here needs a type: what only a type can decide, such as
  *   which method a call selects, stays open.
  */
+#include "xhir_comparison.h"
 #include "xhir_tree_internal.h"
 #include "../base/xchecks.h"
 #include "../frontend/parser/xast_nodes.h"
@@ -487,8 +488,12 @@ XR_FUNC XrHirDefId xr_hir_tree_write(XrHirTree *tree, uint32_t reader, const cha
         &input->module_count);
     if (found)
         receive_modules(b);
-    const XrHirDefId written = found && name ?
-        find_export(b, module_definition(b, found - 1), text_of(b, name), false) : 0;
+    XrHirDefId written = 0;
+    if (found && name) {
+        const XrHirDefId module = module_definition(b, found - 1);
+        const XrHirTextId item = text_of(b, name);
+        written = reader ? find_export(b, module, item, false) : find_in(b, module, item, false);
+    }
     builder_free(b);
     return written;
 }
@@ -522,6 +527,7 @@ XR_FUNC void xr_hir_tree_publish(XrHirTree *tree) {
     VIEW(links, link_count, XR_HIR_TABLE_LINKS);
     VIEW(definitions, definition_count, XR_HIR_TABLE_DEFINITIONS);
     VIEW(signatures, signature_count, XR_HIR_TABLE_SIGNATURES);
+    VIEW(comparison_conditions, comparison_condition_count, XR_HIR_TABLE_COMPARISON_CONDITIONS);
     VIEW(attributes, attribute_count, XR_HIR_TABLE_ATTRIBUTES);
     VIEW(origins, origin_count, XR_HIR_TABLE_ORIGINS);
     VIEW(types, type_count, XR_HIR_TABLE_TYPES);

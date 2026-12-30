@@ -214,8 +214,8 @@ export class DateTime {
                (this._timestamp == other._timestamp && this._millisecond > other._millisecond)
     }
 
-    equals(other: DateTime) -> bool {
-        return this._timestamp == other._timestamp && this._millisecond == other._millisecond
+    operator ==(a: DateTime, b: DateTime) -> bool {
+        return a._timestamp == b._timestamp && a._millisecond == b._millisecond
     }
 
     isLeapYear() -> bool {

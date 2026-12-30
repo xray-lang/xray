@@ -61,7 +61,7 @@ print(trailing.name())
 print(trailing.stem())
 print(trailing.extension())
 
-print(file.parent().join(path.PosixPath(file.name())).equals(file))
+print(file.parent().join(path.PosixPath(file.name())) == file)
 var plain = path.PosixPath("archive.tar")
 print(plain.parent().toString())
 print(plain.stem() + plain.extension() == plain.name())

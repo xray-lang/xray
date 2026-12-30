@@ -1,0 +1,13 @@
+// An operator runs wherever its operands are compared, so it has no thread to ask for.
+main fn redraw() { print("redraw") }
+
+struct Mark {
+    x: i64
+
+    operator ==(a: Mark, b: Mark) -> bool {
+        redraw()
+        return a.x == b.x
+    }
+}
+
+print(Mark{x: 1} == Mark{x: 1})

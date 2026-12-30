@@ -1,4 +1,4 @@
-// @native-type id=1 library=prelude/array.xr,prelude/array_order.xr,prelude/array_text.xr
+// @native-type id=1 library=prelude/array.xr,prelude/array_order.xr,prelude/array_search.xr,prelude/array_text.xr
 struct Array<T> {
     @native("array_with_capacity", builtin)
     static withCapacity(capacity: i64) -> Array<T>

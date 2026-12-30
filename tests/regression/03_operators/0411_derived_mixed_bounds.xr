@@ -1,0 +1,31 @@
+interface Valued<T> {
+    get() -> T
+}
+
+@derive(Eq, Ord)
+struct Score implements Valued<i64> {
+    n: i64
+    get() -> i64 { return this.n }
+}
+
+struct Key<T, V> {
+    value: T
+    operator ==(a: Key<T, V>, b: Key<T, V>) -> bool where T: Equal & Valued<V> {
+        return a.value == b.value
+    }
+    operator <(a: Key<T, V>, b: Key<T, V>) -> bool where T: Comparable & Sendable {
+        return a.value < b.value
+    }
+}
+
+// The field is checked even though this program never compares two rows.
+@derive(Eq, Ord)
+struct Row {
+    key: Key<Score, i64>
+}
+
+@test
+fn test_mixed_field_bounds_without_calls() {
+    const row = Row{key: Key<Score, i64>{value: Score{n: 42}}}
+    expect(row.key.value.get() == 42)
+}

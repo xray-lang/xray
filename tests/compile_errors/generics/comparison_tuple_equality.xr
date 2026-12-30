@@ -1,0 +1,2 @@
+struct Plain { number: i64 }
+print((1, Plain{number: 3}) == (1, Plain{number: 3}))

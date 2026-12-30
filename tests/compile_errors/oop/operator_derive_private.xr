@@ -1,0 +1,12 @@
+@derive(Eq, Ord)
+class Ticket {
+    private id: i64
+
+    init(id: i64) {
+        this.id = id
+    }
+}
+
+const a = Ticket(1)
+print(a == Ticket(1))
+print(a.id)

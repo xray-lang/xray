@@ -1,0 +1,21 @@
+interface Valued<T> {
+    get() -> T
+}
+
+@derive(Eq)
+struct Score implements Valued<i64> {
+    n: i64
+    get() -> i64 { return this.n }
+}
+
+struct Key<T, V> {
+    value: T
+    operator ==(a: Key<T, V>, b: Key<T, V>) -> bool where T: Equal & Valued<V> {
+        return a.value == b.value
+    }
+}
+
+@derive(Eq)
+struct Row {
+    key: Key<Score, string>
+}

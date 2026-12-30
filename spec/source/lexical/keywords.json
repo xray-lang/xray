@@ -205,10 +205,10 @@
       "en": "Literal"
     },
     "operator": {
-      "section": "§1.5.2",
+      "section": "§5.9",
       "group": 2,
-      "cn": "保留字；语言不提供运算符重载",
-      "en": "reserved; the language has no operator overloading"
+      "cn": "在类型内声明 `==` 或 `<`",
+      "en": "declare `==` or `<` in a type"
     },
     "packed": {
       "section": "§5.2.9",

@@ -1,0 +1,2 @@
+fn ordered<T: Comparable>(a: T, b: T) -> bool { return a < b }
+print(ordered('a', 'b'))

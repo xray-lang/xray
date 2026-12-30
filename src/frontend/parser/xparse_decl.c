@@ -266,6 +266,10 @@ static bool xr_derive_target_bit(Parser *parser, Token token, uint32_t *bit_out)
         *bit_out = XR_DERIVE_EQ;
         return true;
     }
+    if (token.length == 3 && xr_parser_compare_bytes(parser, token.start, "Ord", 3) == 0) {
+        *bit_out = XR_DERIVE_ORD;
+        return true;
+    }
     if (token.length == 4 && xr_parser_compare_bytes(parser, token.start, "Hash", 4) == 0) {
         *bit_out = XR_DERIVE_HASH;
         return true;
@@ -476,7 +480,7 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
         if (xr_parser_check(parser, TK_RPAREN)) {
             do {
                 xr_parser_error(
-                parser, "@derive requires at least one target: Inspect, JSON, Eq, Hash, or Clone");
+                parser, "@derive requires at least one target: Inspect, JSON, Eq, Ord, Hash, or Clone");
                 if (!xr_parser_healthy(parser)) return NULL;
             } while (0);
         } else {
@@ -498,17 +502,17 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
                     char msg[160];
                     xr_parser_format(parser, msg, sizeof(msg),
                              "unknown derive target '%s'; expected Inspect, JSON, "
-                             "Eq, Hash, or Clone",
+                             "Eq, Ord, Hash, or Clone",
                              name_buf);
                     do {
-                        xr_parser_error(parser, msg);
+                        xr_parser_error_at(parser, &target, msg);
                         if (!xr_parser_healthy(parser)) return NULL;
                     } while (0);
                 } else if ((seen_flags & bit) != 0) {
                     char msg[160];
                     xr_parser_format(parser, msg, sizeof(msg), "duplicate derive target '%s'", name_buf);
                     do {
-                        xr_parser_error(parser, msg);
+                        xr_parser_error_at(parser, &target, msg);
                         if (!xr_parser_healthy(parser)) return NULL;
                     } while (0);
                 } else {
@@ -601,6 +605,11 @@ bool xr_parser_reject_duplicate_assertion_attrs(Parser *parser, XrAttribute **at
         has_noinline = has_noinline || attrs[i]->kind == ATTR_NOINLINE;
         for (int j = 0; xr_parser_healthy(parser) && (j < i); j++) {
             if (attrs[j] && attrs[j]->kind == attrs[i]->kind) {
+                /* One library body can implement two distinct selectors.
+                 * Public attributes and duplicate selectors stay unique. */
+                if (attrs[i]->kind == ATTR_BY_TYPE && attrs[i]->str_arg && attrs[j]->str_arg &&
+                    xr_parser_compare_string(parser, attrs[i]->str_arg, attrs[j]->str_arg) != 0)
+                    continue;
                 char msg[96];
                 xr_parser_format(parser, msg, sizeof(msg), "duplicate @%s attribute",
                          attribute_spelling(attrs[i]->kind));

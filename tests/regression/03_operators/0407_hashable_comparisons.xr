@@ -1,0 +1,39 @@
+fn same<T: Hashable>(a: T, b: T) -> bool { return a == b }
+
+struct Key implements Hashable {
+    id: i64
+    label: string
+
+    operator ==(a: Key, b: Key) -> bool { return a.id == b.id }
+    hash() -> i64 { return this.id }
+}
+
+@test
+fn test_written_key() {
+    const a = Key{id: 3, label: "A"}
+    const b = Key{id: 3, label: "B"}
+    const c = Key{id: 4, label: "C"}
+    expect(same(a, b) && !same(a, c))
+    expect(a.hash() == b.hash())
+}
+
+@derive(Eq)
+struct Version implements Hashable {
+    major: i64
+    minor: i64
+    hash() -> i64 { return this.major ^ this.minor }
+}
+
+@test
+fn test_derived_key() {
+    const a = Version{major: 1, minor: 2}
+    const b = Version{major: 2, minor: 1}
+    expect(a.hash() == b.hash())
+    expect(same(a, a) && !same(a, b))
+}
+
+@test
+fn test_builtin_key() {
+    expect(same(3, 3) && !same(3, 4))
+    expect(same("hello", "hello") && !same("hello", "world"))
+}

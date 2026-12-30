@@ -242,6 +242,8 @@ int main(int argc, char **argv) {
         "assert(\"${Unused.Second} ${Unused.First.name}\" == \"Unused.Second First\")\n"
         "assert(joined<Own>(Own.Here, Own.There, (own: Own) => own.toString()) == \"Own.Here+Own.There\")\n"
         "assert(failure(() => hiddenSame()) == \"Hidden.One != Hidden.Two\")\n"
+        "assert(failure(() => same(Own.Here, Own.There)) == \"same: Own.Here != Own.There\")\n"
+        "assert(\"${Own.There}\" == \"Own.There\")\n"
         "assert(failure(() => same(Compared.Left, Compared.Right)) == \"same: Compared.Left != Compared.Right\")\n"
         "assert(failure(() => same([1], [2, 3])) == \"same: [1] != [2, 3]\")\n"
         "assert(failure(() => same(\"a\", \"a\")) == \"passed\")\n";

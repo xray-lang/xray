@@ -1,0 +1,15 @@
+struct Value {
+    n: i64
+}
+
+struct Key<T> {
+    value: T
+
+    operator ==(a: Key<T>, b: Key<T>) -> bool where T: Equal {
+        return a.value == b.value
+    }
+}
+
+fn same(a: Key<Value>, b: Key<Value>) -> bool {
+    return a == b
+}

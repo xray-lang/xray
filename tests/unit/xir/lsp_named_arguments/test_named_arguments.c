@@ -157,6 +157,38 @@ static void iterator_error(XlspSourceWorkspace *workspace,const char *uri,const 
         "fn carry(value: Iterator<i64, Failure>) -> Iterator<i64, Failure>");
     XrJsonValue *out=hints(workspace,uri,text);CHECK(xjson_array_len(out)==0);xjson_free(out);
 }
+static void comparisons(XlspSourceWorkspace *workspace, const char *uri, const char *text) {
+    static const char *const uses[] = {"!= b", "<= b", "> b &&", ">= b", "== b", "< b"};
+    for (size_t i = 0; i < sizeof(uses) / sizeof(*uses); ++i) {
+        bool equality = i == 0 || i == 4;
+        XrLspPosition at = position(text, uses[i]);
+        XrJsonValue *definition = NULL;
+        XrXirStatus located = xlsp_source_workspace_navigation(workspace, uri, strlen(uri), at, 0, false, &definition);
+        if (located != XR_XIR_OK) fprintf(stderr, "comparison %s status=%d\n", uses[i], located);
+        CHECK(located == XR_XIR_OK);
+        CHECK(definition && xjson_get_string(definition, "uri") && !strcmp(xjson_get_string(definition, "uri"), uri));
+        XrJsonValue *range = xjson_get_object(definition, "range");
+        XrJsonValue *start = xjson_get_object(range, "start"), *end = xjson_get_object(range, "end");
+        CHECK(start && end && xjson_get_int(start, "line") == (equality ? 1 : 2));
+        CHECK(xjson_get_int(start, "character") == 9 && xjson_get_int(end, "character") == (equality ? 11 : 10));
+        xjson_free(definition);
+        XrJsonValue *references = NULL;
+        CHECK(xlsp_source_workspace_navigation(workspace, uri, strlen(uri), at, 1, false, &references) == XR_XIR_OK);
+        CHECK(references && xjson_array_len(references) == (equality ? 2 : 4));
+        xjson_free(references);
+        XrJsonValue *hover = NULL;
+        CHECK(xlsp_source_workspace_navigation(workspace, uri, strlen(uri), at, 3, false, &hover) == XR_XIR_OK);
+        XrJsonValue *contents = xjson_get_object(hover, "contents");
+        const char *label = contents ? xjson_get_string(contents, "value") : NULL;
+        const char *expected = equality ? "operator ==(a: V, b: V) -> bool" : "operator <(a: V, b: V) -> bool";
+        if (label && strcmp(label, expected)) fprintf(stderr, "comparison hover: %s\n", label);
+        CHECK(label && !strcmp(label, expected));
+        xjson_free(hover);
+    }
+    XrJsonValue *out = hints(workspace, uri, text);
+    CHECK(xjson_array_len(out) == 0);
+    xjson_free(out);
+}
 static size_t display_owner(size_t failure_site,bool malformed) {
     runtime_fail_at=SIZE_MAX;
     XrCompileResources *resources=sdk_ledger(&sdk_unlimited);
@@ -201,6 +233,14 @@ int main(int argc,char **argv) {
     size_t sites=display_owner(0,false);CHECK(sites);
     for(size_t site=1;site<=sites;++site)(void)display_owner(site,false);
     (void)display_owner(0,true);
+    run_case(argv[1],
+        "struct V {\n"
+        "operator ==(a: V, b: V) -> bool { return true }\n"
+        "operator <(a: V, b: V) -> bool { return false }\n"
+        "}\nfn f(a: V, b: V) -> bool { return a != b && a <= b && a > b && a >= b && a == b && a < b }\n"
+        "@derive(Eq, Ord)\nclass Ticket {\n private id: i64\n init(id: i64) { this.id = id }\n}\n"
+        "fn earlier(a: Ticket, b: Ticket) -> bool { return a < b }\n",
+        comparisons);
     run_case(argv[1],
         "fn mix(left:i64,right:i64,tail:i64=7)->i64{return left+right+tail}\n"
         "var x=mix(right:22,left:11)\n"

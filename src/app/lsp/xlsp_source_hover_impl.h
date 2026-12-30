@@ -202,9 +202,10 @@ static void hover_declaration(LspHoverBuilder *b,const XrXirSourceView *v,const 
     const XrXirSourceDeclarationSyntax *fact=&syntax->declarations[d->id-1];
     if(fact->role==XR_XIR_SOURCE_SYNTAX_UNRESOLVED){b->status=XR_XIR_UNSUPPORTED;return;}
     if(fact->role==XR_XIR_SOURCE_SYNTAX_METHOD&&d->kind!=XR_XIR_SOURCE_FUNCTION){b->status=XR_XIR_UNSUPPORTED;return;}
-    if(d->exported)hover_text(b,"export ");
+    const bool comparison = lsp_comparison_method(d, fact);
+    if(d->exported && !comparison)hover_text(b,"export ");
     if(b->status!=XR_XIR_OK)return;
-    if(fact->role==XR_XIR_SOURCE_SYNTAX_METHOD) {
+    if(fact->role==XR_XIR_SOURCE_SYNTAX_METHOD && !comparison) {
         if(fact->flags&XR_XIR_SOURCE_SYNTAX_STATIC)hover_text(b,"static ");
         for(uint32_t i=0;i<syntax->marker_count&&b->status==XR_XIR_OK;++i) {
             const XrXirSourceMarker *marker=&syntax->markers[i];
@@ -213,7 +214,10 @@ static void hover_declaration(LspHoverBuilder *b,const XrXirSourceView *v,const 
         }
     }
     if(d->kind==XR_XIR_SOURCE_FUNCTION) {
-        if(fact->role==XR_XIR_SOURCE_SYNTAX_CLOSURE)hover_text(b,"fn");
+        if (comparison) {
+            hover_text(b, "operator ");
+            hover_text(b, d->name);
+        } else if(fact->role==XR_XIR_SOURCE_SYNTAX_CLOSURE)hover_text(b,"fn");
         else {
             hover_text(b,fact->flags&XR_XIR_SOURCE_SYNTAX_UNSAFE?"unsafe fn ":"fn ");
             hover_qualified_name(b,v,d);

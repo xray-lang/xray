@@ -432,6 +432,27 @@
     "fence": "xray @id=decl-script-capture @error=E0363",
     "code": "var count = 0\nfn increment() { count += 1 }\nfn work() { increment() }\ngo work()                 // error: work → increment → count"
   },
+  "decl-comparison": {
+    "fence": "xray @id=decl-comparison @run",
+    "code": "struct Ticket {\n    id: i64\n    label: string\n\n    operator ==(a: Ticket, b: Ticket) -> bool { return a.id == b.id }\n    operator <(a: Ticket, b: Ticket) -> bool { return a.id < b.id }\n}\n\nconst a = Ticket{id: 1, label: \"old\"}\nconst b = Ticket{id: 1, label: \"new\"}\nconst c = Ticket{id: 2, label: \"old\"}\nprint(a == b, a < c, c >= b)",
+    "output": "true true true\n",
+    "trivia": {
+      "en": {}
+    }
+  },
+  "decl-derived-order": {
+    "fence": "xray @id=decl-derived-order @run",
+    "code": "@derive(Eq, Ord)\nstruct Version {\n    major: i64\n    minor: i64\n}\n\nvar all = [Version{major: 2, minor: 1}, Version{major: 1, minor: 9}]\nall.sort()\nconst least = Version{major: 1, minor: 10}\nprint(all[0] < least, all[0] == least)\nprint(all.contains(least))",
+    "output": "true false\nfalse\n",
+    "trivia": {
+      "en": {}
+    }
+  },
+  "decl-enum-equality": {
+    "fence": "xray @id=decl-enum-equality @run",
+    "code": "enum Color {\n    Red, Green, Blue\n\n    isWarm() -> bool { return this == Color.Red }\n}\n\nprint(Color.Red.isWarm(), Color.Blue.isWarm())",
+    "output": "true false\n"
+  },
   "decl-thread-functions": {
     "fence": "xray @id=decl-thread-functions @run",
     "code": "@entry(main)\n\nclass Label {\n    text: string = \"\"\n    main fn show(value: string) {\n        this.text = value\n        print(\"label: ${value}\")\n    }\n}\n\nfn load(n: i64) -> string { return \"row ${n}\" }\n\nmain fn refresh(label: Label) {\n    label.show(await go load(7))        // 等待之后仍在主线程上\n}\n\nconst label = Label()\nawait go(main) refresh(label)           // 对象没有离开主线程，不要求 Sendable\nprint(Task.isMain(), label.text)",

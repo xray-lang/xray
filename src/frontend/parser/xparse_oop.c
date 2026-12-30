@@ -804,6 +804,80 @@ AstNode *xr_parse_union_declaration(Parser *parser) {
     return union_node;
 }
 
+/* The operand and result types are resolved in the declaration's scope.
+ * The parser only checks the shape shared by both comparisons. */
+static const char *comparison_signature(const MethodDeclNode *method) {
+    if (method->param_count != 2 || method->required_count != 2 || method->is_variadic)
+        return "a comparison takes two operands without defaults or a rest parameter";
+    for (int i = 0; i < 2; ++i) {
+        const XrParamNode *param = method->params[i];
+        if (!param || !param->type || param->passing_mode != XR_PARAM_READ)
+            return "a comparison borrows both operands. Give each a type without 'ref' or 'move'";
+    }
+    if (method->throws_clause.type)
+        return "an operator cannot throw. Remove the throws clause and handle errors in its body";
+    if (!method->return_type)
+        return "a comparison returns bool. Write '-> bool' after the operands";
+    return NULL;
+}
+
+/* A partial declaration can end immediately before the next member. The
+ * keyword has already been consumed, so recovery can stop without advancing. */
+static void skip_operator_tail(Parser *parser, int line, XrParserRecoveryBoundaryFn boundary) {
+    if (!xr_parser_healthy(parser)) return;
+    if (parser->current.line > line && boundary(parser))
+        parser->panic_mode = 0;
+    else
+        xr_parser_skip_invalid_construct(parser, line, boundary, true);
+}
+
+XR_FUNC AstNode *xr_parse_operator_declaration(Parser *parser, bool modified, XrParserRecoveryBoundaryFn boundary) {
+    if (!xr_parser_healthy(parser)) return NULL;
+    XR_DCHECK(parser->current.type == TK_OPERATOR && boundary, "expected operator and a member recovery boundary");
+    Token keyword = parser->current;
+    xr_parser_advance(parser);
+    if (!xr_parser_healthy(parser)) return NULL;
+    Token symbol = parser->current;
+    const char *error = NULL;
+    if (symbol.type == TK_NE)
+        error = "'!=' is the negation of '=='. Declare 'operator ==' instead";
+    else if (symbol.type == TK_GT || symbol.type == TK_LE || symbol.type == TK_GE)
+        error = "this comparison follows from '<'. Declare 'operator <' instead";
+    else if (symbol.type != TK_EQ && symbol.type != TK_LT) {
+        xr_parser_error_at(parser, &keyword, XR_PARSER_NO_OPERATOR_MEMBERS);
+        skip_operator_tail(parser, keyword.line, boundary);
+        return NULL;
+    } else if (modified)
+        error = "an operator has no modifiers and has the visibility of its type";
+    if (error) {
+        xr_parser_error_coded_note(parser, &keyword, XR_ERR_SYN_OPERATOR_DECLARATION, error, NULL);
+        skip_operator_tail(parser, keyword.line, boundary);
+        return NULL;
+    }
+    xr_parser_advance(parser);
+    if (!xr_parser_healthy(parser)) return NULL;
+    if (!xr_parser_check(parser, TK_LPAREN)) {
+        xr_parser_error_coded_note(parser, &symbol, XR_ERR_SYN_OPERATOR_DECLARATION,
+                                   "write the two operands in parentheses after the operator", NULL);
+        skip_operator_tail(parser, symbol.line, boundary);
+        return NULL;
+    }
+    char *name = xr_parser_token_string(parser, &symbol);
+    if (!xr_parser_healthy(parser) || !name) return NULL;
+    AstNode *node = xr_parse_method_declaration(parser, name, symbol.line, symbol.column, false, true);
+    if (!xr_parser_healthy(parser) || !node) return NULL;
+    MethodDeclNode *method = &node->as.method_decl;
+    error = comparison_signature(method);
+    if (error) {
+        xr_parser_error_coded_note(parser, &symbol, XR_ERR_SYN_OPERATOR_DECLARATION, error, NULL);
+        /* The method parser has consumed the closing brace. */
+        parser->panic_mode = 0;
+        return NULL;
+    }
+    method->operator_kind = symbol.type == TK_EQ ? XR_OPERATOR_EQUAL : XR_OPERATOR_LESS;
+    return node;
+}
+
 /* ========== Field Declaration Parsing ========== */
 
 // Parse field or method declaration
@@ -950,8 +1024,12 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
         } while (0);
     }
 
-    if (xr_parser_check(parser, TK_OPERATOR))
-        return reject_removed_member_modifier(parser, is_method_out, XR_PARSER_NO_OPERATOR_MEMBERS);
+    if (xr_parser_check(parser, TK_OPERATOR)) {
+        *is_method_out = true;
+        bool modified = is_private || is_protected || is_static || is_const || is_weak || is_override ||
+                        receiver_mode != XR_PARAM_READ || attr_count != 0;
+        return xr_parse_operator_declaration(parser, modified, current_can_start_class_member_after_recovery);
+    }
 
     if (xr_parser_check_name(parser, "constructor")) {
         return reject_removed_member_modifier(parser, is_method_out,

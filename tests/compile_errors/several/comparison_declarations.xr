@@ -1,0 +1,20 @@
+struct NumberPair {
+    operator !=(a: NumberPair, b: NumberPair) -> bool { return false }
+}
+
+struct Rank {
+    operator >(a: Rank, b: Rank) -> bool { return false }
+}
+
+struct A { operator ==(a: A) -> bool { return true } }
+struct B { operator ==(a: B, b: B, c: B) -> bool { return true } }
+struct C { operator ==(a: ref C, b: C) -> bool { return true } }
+struct D { operator ==(a: D, b: move D) -> bool { return true } }
+struct E { operator ==(a: E, b: E = E{}) -> bool { return true } }
+struct F { operator ==(a: F, ...b: F) -> bool { return true } }
+struct G { operator ==(a: G, b: G) throws(Error) -> bool { return true } }
+struct H { operator ==(a: H, b: H) {} }
+class I { private operator ==(a: I, b: I) -> bool { return true } }
+class J { override operator ==(a: J, b: J) -> bool { return true } }
+enum K { One, static operator ==(a: K, b: K) -> bool { return true } }
+interface L { operator ==(a: L, b: L) -> bool }

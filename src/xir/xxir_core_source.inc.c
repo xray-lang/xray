@@ -210,7 +210,39 @@ static bool source_core_query(SourceContext *ctx, const SourceContext *core, uin
     return true;
 }
 
-typedef struct SourceCoreMap { uint32_t literal, unequal; XrXirType actions[SOURCE_CORE_TYPES]; } SourceCoreMap;
+typedef struct SourceCoreMap { uint32_t literal, unequal, equal; XrXirType actions[SOURCE_CORE_TYPES]; } SourceCoreMap;
+/* When the program supplies comparisons, the assertion uses the same
+ * selector as a generic body. Its first instruction now has a call's own
+ * range of values and type arguments before the failure message's. */
+static bool source_core_comparison(SourceContext *ctx, uint32_t target, uint32_t equal) {
+    XrXirFunction *function = &ctx->functions[target];
+    XrXirGeneric *generic = &ctx->generics[target];
+    XrXirInstruction *instructions = (XrXirInstruction *)function->instructions;
+    if (!function->instruction_count || instructions[0].op != XR_XIR_EQUAL ||
+        function->operand_count > UINT32_MAX - 2 || generic->argument_count == UINT32_MAX)
+        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "expectEqual lost its comparison");
+    uint32_t *operands = source_alloc(ctx, function->operand_count + 2, sizeof(*operands));
+    XrXirType *types = source_alloc(ctx, generic->argument_count + 1, sizeof(*types));
+    if (!operands || !types ||
+        !source_copy_bytes(ctx, NULL, operands + 2, function->operands, function->operand_count * sizeof(*operands)) ||
+        !source_copy_bytes(ctx, NULL, types + 1, generic->arguments, generic->argument_count * sizeof(*types))) return false;
+    operands[0] = instructions[0].args[0];
+    operands[1] = instructions[0].args[1];
+    types[0] = XR_XIR_TYPE_PARAMETER_BASE;
+    function->operands = operands;
+    function->operand_count += 2;
+    generic->arguments = types;
+    ++generic->argument_count;
+    for (uint32_t i = 1; i < function->instruction_count; ++i) {
+        XrXirInstruction *op = &instructions[i];
+        if (xr_xir_op_uses_operand_table(op->op) && op->args[1]) op->args[0] += 2;
+        if (xr_xir_op_uses_type_arguments(op->op) && op->type_arguments[1]) ++op->type_arguments[0];
+    }
+    instructions[0] = (XrXirInstruction){.op = XR_XIR_CALL, .type = XR_XIR_BOOL, .immediate = equal,
+        .args = {0, 2}, .type_arguments = {0, 1}};
+    return true;
+}
+
 static bool source_core_function_copy(SourceContext *ctx, const XrXirModule *module,
     uint32_t source, uint32_t target, SourceCoreMap map) {
     const XrXirFunction *original=&module->functions[source];
@@ -263,6 +295,7 @@ static bool source_core_function_copy(SourceContext *ctx, const XrXirModule *mod
         ctx->generics[target]=generic;
         ctx->has_generics |= generic.parameter_count!=0;
     }
+    if (source == 2 && map.equal && !source_core_comparison(ctx, target, map.equal - 1)) return false;
     ctx->identities[target]=module->declarations->functions[source];
     ctx->identities[target].module=ctx->module_count;
     ctx->bodies[target].module=ctx->module_count;
@@ -326,8 +359,10 @@ static bool source_core_install(SourceContext *ctx, const SourceContext *core,
         return source_fail(ctx,NULL,XR_XIR_BUDGET,"core declaration capacity exhausted");
     uint32_t literal=ctx->literal_count;
     const SourceName *unequal=source_tree_name(ctx,ctx->tree->view.library[XR_HIR_LIBRARY_UNEQUAL]);
+    const SourceName *equal=unequal ? source_tree_name(ctx,ctx->tree->view.library[XR_HIR_LIBRARY_EQUAL]) : NULL;
     if (ctx->diagnostic.status!=XR_XIR_OK) return false;
-    SourceCoreMap map={.literal=literal,.unequal=unequal ? unequal->index : first+SOURCE_CORE_UNEQUAL};
+    SourceCoreMap map={.literal=literal,.unequal=unequal ? unequal->index : first+SOURCE_CORE_UNEQUAL,
+        .equal=equal ? equal->index+1 : 0};
     if (!module->types || module->types->count!=SOURCE_CORE_TYPES || !ctx->prelude_module)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"assertion call requires the prelude");
     const SourceName *failure=find_name(ctx,ctx->names[ctx->prelude_module-1],XIR_TEST_FAILURE_NAME);
@@ -358,6 +393,7 @@ static bool source_core_install(SourceContext *ctx, const SourceContext *core,
     modules[ctx->module_count]=(XrXirSourceModule){identity,length,NULL,0,first,0,XR_XIR_MODULE_FRESH_STORAGE};
     ctx->modules=modules;
     if (!source_module_dependency(ctx,ctx->module_count,ctx->prelude_module-1) ||
+        (equal && !source_module_dependency(ctx,ctx->module_count,ctx->bodies[equal->index].module)) ||
         (unequal && !source_module_dependency(ctx,ctx->module_count,ctx->bodies[unequal->index].module))) return false;
     for (uint32_t d=0;d<module->defaults->count;++d) {
         const XrXirDefaultBinding *binding=&module->defaults->records[d];

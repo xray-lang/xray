@@ -88,9 +88,8 @@ static XrHirDefId constrained_member(HirTyper *t, XrHirTypeId type, XrHirTextId 
     return found;
 }
 
-/* Whether a type parameter stands for one of the integer types, whichever it
- * is, so its values compute with one another. */
-static bool is_integer_parameter(HirTyper *t, XrHirTypeId type) {
+/* Check the bound's identity so a parameter name cannot supply a predicate. */
+static bool has_builtin_bound(HirTyper *t, XrHirTypeId type, const char *name) {
     HirBounds walk = {type, t->here.owner, 0};
     if (!xr_xir_type_is_parameter(xr_hir_type_of(type)))
         return false;
@@ -98,10 +97,13 @@ static bool is_integer_parameter(HirTyper *t, XrHirTypeId type) {
         for (uint32_t c = 0; c < listed_types(t, list); ++c) {
             const XrHirSyntaxId bound = listed_type(t, list, c);
             const XrHirDefId target = bound ? syntax_at(t, bound)->target : 0;
-            if (target && def_at(t, target)->module == UINT32_MAX && names(t, def_at(t, target)->name, "Integer"))
+            if (target && def_at(t, target)->module == UINT32_MAX && names(t, def_at(t, target)->name, name))
                 return true;
         }
     return false;
+}
+static bool is_integer_parameter(HirTyper *t, XrHirTypeId type) {
+    return has_builtin_bound(t, type, "Integer");
 }
 
 static bool implements(HirTyper *t, XrHirDefId owner, XrHirDefId interface) {

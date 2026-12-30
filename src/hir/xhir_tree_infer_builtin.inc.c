@@ -62,6 +62,8 @@ static XrHirTypeId call_builtin(HirTyper *t, XrHirId node, XrHirDefId target) {
         solve_pieces(t, &pieces, &binder, 0, 0);
         close_pieces(t, &pieces);
         keep_types(t, node, &binder);
+        needs_comparison(t, binder.with[0], false, 0);
+        if (compares_elements(t, binder.with[0])) library_function(t, XR_HIR_LIBRARY_EQUAL);
         shows_unequal(t, binder.with[0]);
         return gives(t, unit, failure);
     }
@@ -233,6 +235,9 @@ static void runs_function(HirTyper *t, XrHirId node, const XrNativeMemberDeclara
     else if (binder.count > 1)
         binder.with[1] = own;
     keep_types(t, node, &binder);
+    binds_comparisons(t, found, &binder);
+    if (brief && made && made->kind == XR_XIR_TYPE_ARRAY && !strcmp(member->name, "sort"))
+        needs_comparison(t, binder.with[0], true, 0);
 }
 
 static XrHirTypeId call_with_callback(HirTyper *t, XrHirId node, XrHirTypeId self,
@@ -252,6 +257,10 @@ static XrHirTypeId call_with_callback(HirTyper *t, XrHirId node, XrHirTypeId sel
     }
     if (folds)
         shape.parameters[0] = shape.result = given;
+    /* Keep the result written or inferred by a comparison function. The
+     * caller can then explain an integer result at the callback itself. */
+    if (xr_hir_pool_is(t->tree, self, XR_XIR_TYPE_ARRAY) && !strcmp(member->name, "sort"))
+        shape.result = 0;
     if (callback != UINT32_MAX)
         given = !folds || shape.result ? infer_callback(t, &pieces, callback, &shape) :
             place_piece(t, &pieces, callback, 0);

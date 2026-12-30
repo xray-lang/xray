@@ -12,6 +12,7 @@
 #include "../../test_framework.h"
 #include "frontend/parser/xast_api.h"
 #include "frontend/parser/xparse.h"
+#include "hir/xhir_comparison.h"
 #include "hir/xhir_tree.h"
 #include "toolchain/xcompiler_session.h"
 

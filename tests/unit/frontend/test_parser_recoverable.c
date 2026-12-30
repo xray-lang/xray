@@ -694,6 +694,99 @@ TEST(override_modifier_has_exact_declaration_scope) {
     teardown();
 }
 
+TEST(comparison_declarations_preserve_their_signature) {
+    setup();
+    Parser parser;
+    DiagSink sink;
+    XrArena *arena = NULL;
+    AstNode *ast = parse_recoverable(
+        "struct V {\n"
+        "    operator ==(a: V, b: V) -> bool { return true }\n"
+        "    operator <(a: V, b: V) -> bool { return false }\n"
+        "    static byName(a: V, b: V) -> bool { return true }\n"
+        "}\n"
+        "class Box { operator ==(a: Box, b: Box) -> bool { return true } }\n"
+        "enum Tag { Empty, operator ==(a: Tag, b: Tag) -> bool { return true } }\n"
+        "struct Pair<T> { operator ==(a: Pair<T>, b: Pair<T>) -> bool where T: Equal { return true } }\n",
+        &parser, &sink, 0, &arena);
+    ASSERT_NOT_NULL(ast);
+    ASSERT_EQ_INT(sink.count, 0);
+    ASSERT_EQ_INT(program_decl_count(ast), 4);
+    AstNode **decls = ast->as.program.statements;
+    ASSERT_EQ_INT(decls[0]->as.class_decl.method_count, 3);
+    ASSERT_EQ_INT(decls[1]->as.class_decl.method_count, 1);
+    ASSERT_EQ_INT(decls[2]->as.enum_decl.method_count, 1);
+    ASSERT_EQ_INT(decls[3]->as.class_decl.method_count, 1);
+    AstNode *operators[] = {decls[0]->as.class_decl.methods[0], decls[0]->as.class_decl.methods[1],
+                            decls[1]->as.class_decl.methods[0], decls[2]->as.enum_decl.methods[0],
+                            decls[3]->as.class_decl.methods[0]};
+    for (size_t i = 0; i < sizeof(operators) / sizeof(*operators); ++i) {
+        MethodDeclNode *method = &operators[i]->as.method_decl;
+        ASSERT_STR_EQ(method->name, i == 1 ? "<" : "==");
+        ASSERT_EQ_INT(method->operator_kind, i == 1 ? XR_OPERATOR_LESS : XR_OPERATOR_EQUAL);
+        ASSERT_TRUE(method->is_static);
+        ASSERT_EQ_INT(method->param_count, 2);
+        ASSERT_EQ_INT(method->params[0]->passing_mode, XR_PARAM_READ);
+        ASSERT_EQ_INT(method->params[1]->passing_mode, XR_PARAM_READ);
+        ASSERT_EQ_INT(method->return_type->kind, XR_TREF_BOOL);
+        ASSERT_NOT_NULL(method->body);
+    }
+    ASSERT_EQ_INT(operators[0]->line, 2);
+    ASSERT_EQ_INT(operators[0]->column, 14);
+    ASSERT_EQ_INT(operators[4]->as.method_decl.condition_count, 1);
+    ASSERT_STR_EQ(decls[0]->as.class_decl.methods[2]->as.method_decl.name, "byName");
+    ASSERT_EQ_INT(decls[0]->as.class_decl.methods[2]->as.method_decl.operator_kind, XR_OPERATOR_NONE);
+    release_arena(arena);
+    teardown();
+}
+
+TEST(comparison_declarations_recover_at_the_next_member) {
+    setup();
+    Parser parser;
+    DiagSink sink;
+    XrArena *arena = NULL;
+    AstNode *ast = parse_recoverable(
+        "struct V {\n"
+        "    operator !=(a: V, b: V) -> bool { return true }\n"
+        "    operator >(a: V, b: V) -> bool { return true }\n"
+        "    operator <=(a: V, b: V) -> bool { return true }\n"
+        "    operator >=(a: V, b: V) -> bool { return true }\n"
+        "    operator ==(a: V) -> bool { return true }\n"
+        "    operator ==(a: V, b: V) -> bool { return true }\n"
+        "    operator <\n"
+        "    value() -> i64 { return 1 }\n"
+        "}\n"
+        "enum Box { Empty,\n"
+        "    operator ==\n"
+        "    present() -> bool { return false }\n"
+        "}\n", &parser, &sink, 0, &arena);
+    ASSERT_NOT_NULL(ast);
+    ASSERT_EQ_INT(sink.count, 7);
+    ASSERT_EQ_INT(sink.records[0].line, 2);
+    ASSERT_EQ_INT(sink.records[0].column, 5);
+    ASSERT_STR_EQ(sink.records[0].message, "E0212: '!=' is the negation of '=='. Declare 'operator ==' instead");
+    for (int i = 1; i < 4; ++i) {
+        ASSERT_EQ_INT(sink.records[i].line, i + 2);
+        ASSERT_EQ_INT(sink.records[i].column, 5);
+        ASSERT_STR_EQ(sink.records[i].message, "E0212: this comparison follows from '<'. Declare 'operator <' instead");
+    }
+    ASSERT_EQ_INT(sink.records[4].line, 6);
+    ASSERT_EQ_INT(sink.records[4].column, 14);
+    ASSERT_NOT_NULL(strstr(sink.records[4].message, "two operands"));
+    ASSERT_EQ_INT(sink.records[5].line, 8);
+    ASSERT_EQ_INT(sink.records[6].line, 12);
+    ASSERT_EQ_INT(program_decl_count(ast), 2);
+    AstNode *type = ast->as.program.statements[0];
+    ASSERT_EQ_INT(type->as.class_decl.method_count, 2);
+    ASSERT_STR_EQ(type->as.class_decl.methods[0]->as.method_decl.name, "==");
+    ASSERT_STR_EQ(type->as.class_decl.methods[1]->as.method_decl.name, "value");
+    AstNode *enumeration = ast->as.program.statements[1];
+    ASSERT_EQ_INT(enumeration->as.enum_decl.method_count, 1);
+    ASSERT_STR_EQ(enumeration->as.enum_decl.methods[0]->as.method_decl.name, "present");
+    release_arena(arena);
+    teardown();
+}
+
 TEST(removed_oop_member_modifier_drops_invalid_member) {
     setup();
     Parser parser;
@@ -874,6 +967,8 @@ RUN_TEST(invalid_loop_label_recovers_without_revisiting_tokens);
 RUN_TEST(rejected_member_keeps_the_members_around_it);
 RUN_TEST(misplaced_union_name_recovers_without_revisiting_tokens);
 RUN_TEST(override_modifier_has_exact_declaration_scope);
+RUN_TEST(comparison_declarations_preserve_their_signature);
+RUN_TEST(comparison_declarations_recover_at_the_next_member);
 RUN_TEST(removed_oop_member_modifier_drops_invalid_member);
 RUN_TEST(removed_top_level_oop_modifier_drops_invalid_class);
 RUN_TEST(malformed_namespace_struct_literal_does_not_invent_field_or_hide_sibling);

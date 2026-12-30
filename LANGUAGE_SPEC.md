@@ -261,7 +261,7 @@ The current lexer reserves **62 keywords**. Appendix B is generated from the lex
 | `interface` | interface declaration / implementation |
 | `is` | runtime type check / cast |
 | `new` | reserved; construct objects with `T(...)` (see §3.14) |
-| `operator` | reserved; the language has no operator overloading |
+| `operator` | declare `==` or `<` in a type |
 | `packed` | FFI layout declarations |
 | `private` | class/member modifiers; public visibility is the default and has no `public` keyword |
 | `protected` | class/member modifiers; public visibility is the default and has no `public` keyword |
@@ -840,8 +840,6 @@ This table lists names available without an import. It is generated from `stdlib
 |--|
 | `Callable<T>` |
 | `Closeable` |
-| `Comparable` |
-| `Equatable` |
 | `Error` |
 | `Hashable` |
 | `Indexable<K, V>` |
@@ -856,6 +854,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `AtomicBoolean` |
 | `AtomicNumber` |
 | `AtomicValue` |
+| `Comparable` |
 | `Copyable` |
 | `Equal` |
 | `Integer` |
@@ -864,16 +863,12 @@ This table lists names available without an import. It is generated from `stdlib
 
 | Symbol | Diagnostic hint |
 |--|--|
-| `Self` | Xray has no 'Self' type; write the declaring type's own name, e.g. equals(other: Token) -> bool |
+| `Self` | Xray has no 'Self' type; write the declaring type's own name, e.g. combine(other: Token) -> Token |
 | `Box` | 'Box' is not a built-in type; indirect recursive data through a class node or a container slot such as Array<T> |
 
 <!-- xr-builtin-registry:end -->
 
-The new XIR finite value-equality contract freezes the built-in operation predicate `Equal`;
-see §9.2, §13.5 and §17.33. It is neither a user interface nor an alias for legacy `Equatable`,
-and grants no ordering, key equivalence or reflexivity. Implementation remains pending. The
-generated registry above still reflects existing symbol sources; manual entries cannot replace
-source registration, probes and removal after the last legacy consumer migrates.
+`Equal` and `Comparable` are built-in constraint predicates. `Comparable` implies `Equal`. The operand type and its conditions determine which comparisons are available. See §3.3.3, §5.9 and §9.2.
 
 #### 2.2.2 `Never`, Error Types, and Task
 
@@ -1463,7 +1458,7 @@ var p2 = pair(1, "x")             // (i64, string)
 
 See §5.1.3/§17.35 for admitted flat destructuring and binding initialization; admitted nested tuple values do not admit nested patterns. A zero-payload Unit field does not widen ordinary Unit formal or generic-argument domains.
 
-Sendable is the conjunction of all fields; this family does not automatically extend Equal to Tuple. Wrapping a view or noncopyable field inherits its borrowing, copying, and escape restrictions without granting ordinary-generic or cross-execution permissions. The first owned implementation must support currently admitted storable fields, strings, arrays, Atomic handles, and nested tuples. Unsupported view/resource combinations reject explicitly and remain obligations of §2.4/§2.14. The current parser represents at most 255 type fields: 256 requires an explicit bounded rejection, never truncation or acceptance of a different type. This temporary implementation bound is not a permanent language restriction.
+A tuple satisfies `Sendable`, `Equal` or `Comparable` when each member satisfies the corresponding constraint (§9.2). Wrapping a view or noncopyable field inherits its borrowing, copying, and escape restrictions without granting ordinary-generic or cross-execution permissions. The first owned implementation must support currently admitted storable fields, strings, arrays, Atomic handles, and nested tuples. Unsupported view/resource combinations reject explicitly and remain obligations of §2.4/§2.14. The current parser represents at most 255 type fields: 256 requires an explicit bounded rejection, never truncation or acceptance of a different type. This temporary implementation bound is not a permanent language restriction.
 
 #### Worked Examples
 
@@ -2335,11 +2330,19 @@ An operand made of literals only has no type of its own. Such an operand is buil
 
 | Operator | Semantics |
 |--|--|
-| `==` | value equality. Numeric operands must have the same type or a unique lossless common type; integer-vs-f64 and different-signedness integers require an explicit conversion first. Strings compare by content. class and struct cannot define their own `==`; the equality domain of nominal types is `Equal` in §9.2. |
+| `==` | Value equality. Numeric operands must have the same type or a unique lossless common type. Mixing integers and floats or integers of different signedness requires an explicit conversion. Strings compare by content. A user type can declare `operator ==` or derive `Eq` (§5.9). |
 | `!=` | inverse of `==` |
-| `<` `<=` `>` `>=` | supported by numbers and strings; user types compare through `compareTo` of `Comparable` (§9.2) and cannot define these operators. |
+| `<` `<=` `>` `>=` | Numbers, strings and types satisfying `Comparable` support ordering (§9.2). |
 
 **Difference vs. JS / C**: xray's `==` does not perform string↔number conversion, integer↔f64 promotion, or implicit signedness changes.
+
+For a user type, both operands must have exactly the same type, including its arguments. Evaluate the left operand first and then the right, each once. Keep the original left value even when the arguments change places or the right operand changes the variable read on the left. `a != b` negates `a == b`, and `a > b` computes `b < a`. For a hand-written `<`, `a <= b` means `!(b < a)` and `a >= b` means `!(a < b)`.
+
+`==` and `expectEqual` use IEEE equality for floating-point values. NaN is unequal to every value and signed zeros compare equal. All four ordering comparisons involving NaN are false. Collection lookup and sorting have separate rules for NaN (§9.2, §14.7).
+
+Tuples compare member by member. Equality requires every pair to compare equal. The first unequal pair determines the order, and no later pair is compared. If that pair is unordered, `<`, `>`, `<=` and `>=` are all `false`. When all members compare equal, `<=` and `>=` are `true`. Derived comparisons follow the same rule (§5.9).
+
+When both operands are tuple literals, evaluate every member of the left operand from left to right, then every member of the right operand in the same order, before comparing. The comparison borrows the members without constructing tuples or copying arrays. Noncopyable members can be compared this way.
 
 #### 3.3.4 Logical Operators
 
@@ -4318,7 +4321,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
@@ -4541,7 +4544,7 @@ StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeP
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 ```
 <!-- /xr-source -->
 
@@ -4828,7 +4831,7 @@ xray's `enum` is a **safe tagged aggregate**: each value contains a compiler-ass
 ```ebnf
 EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
-                   '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
+                   '{' EnumVariant (',' EnumVariant)* ','? (EnumMethod | OperatorDecl)* '}'
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
@@ -5143,13 +5146,22 @@ Green
 - `constructor` is **not** supported (variant syntax already serves as the constructor).
 - Inheritance is **not** supported (`enum E extends ...` is illegal); for shared behaviour use interface implementation (`enum E implements Iface`) or top-level functions.
 - Simple (payload-free) enums may also define methods; inside such methods `this` is the enum value and can be compared directly with `==`:
-  ```xray
-  enum Color {
-      Red, Green, Blue
 
-      isWarm() -> bool { return this == Color.Red }
-  }
-  ```
+<!-- xr-source:example decl-enum-equality -->
+```xray @run
+enum Color {
+    Red, Green, Blue
+
+    isWarm() -> bool { return this == Color.Red }
+}
+
+print(Color.Red.isWarm(), Color.Blue.isWarm())
+```
+```output
+true false
+```
+<!-- /xr-source -->
+
 - Methods **may not** share a name with a variant.
 
 > This design matches Java enums, Swift enums, and Kotlin sealed classes. Rust's `impl` blocks are **not** introduced in xray—xray defines methods inside the type body uniformly.
@@ -5214,6 +5226,67 @@ export * from "./other"
 **xray does not support** the JavaScript default-import form `import name from "module"`. Use `import "module" as name`, `import module`, or `import { name } from module`.
 
 For full rules, path resolution, and visibility details see [§11 Modules](#11-modules).
+
+### 5.9 Comparison operator declarations
+
+A `struct`, `enum` or `class` may declare `operator ==` and `operator <`. Interfaces cannot declare operators. A type may also generate comparisons with `@derive`. Section 3.3.3 defines all six comparison expressions.
+
+<!-- xr-source:grammar 006-5-declarations-grammar-08 -->
+```ebnf
+OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
+                 '->' 'bool' WhereClause? Block
+```
+<!-- /xr-source -->
+
+Both parameters are read-only borrows of the declaring type with its matching type arguments. There is no `this`. The parameters cannot have `ref`, `move`, defaults or variadic markers. The result is `bool`. An operator has the visibility of its type and takes no modifiers. Its body cannot suspend or throw errors. It can panic.
+
+Each operator can be declared at most once. Declaring `<` requires `==` on the same type, either written or derived. These two operations determine `!=`, `>`, `<=` and `>=`, which cannot be declared separately. A hand-written `==` must be reflexive, symmetric and transitive. A hand-written `<` must define a strict order in which `a == b` holds exactly when neither value is less than the other. The compiler checks signatures and effects. The author must ensure these properties. The tickets below compare by identifier alone.
+
+<!-- xr-source:example decl-comparison -->
+```xray @run
+struct Ticket {
+    id: i64
+    label: string
+
+    operator ==(a: Ticket, b: Ticket) -> bool { return a.id == b.id }
+    operator <(a: Ticket, b: Ticket) -> bool { return a.id < b.id }
+}
+
+const a = Ticket{id: 1, label: "old"}
+const b = Ticket{id: 1, label: "new"}
+const c = Ticket{id: 2, label: "old"}
+print(a == b, a < c, c >= b)
+```
+```output
+true true true
+```
+<!-- /xr-source -->
+
+A class that declares or derives comparisons cannot be `open` or have subclasses, even within its own file. An inheritance conflict points to `extends`. A class with a parent may write its own operators but cannot derive comparisons.
+
+`@derive(Eq)` requires every field to support `==`. `@derive(Eq, Ord)` generates equality and ordering together, comparing fields in declaration order. An enum compares variants by declaration order first, then compares payloads within the same variant. `Ord` requires a derived `Eq`. Direct `bool` and `rune` fields use the order of `sort()`. A tuple field must itself satisfy `Comparable`, so every tuple member must support `<`. A fixed field that fails the requirement produces a diagnostic at the declaration with the field name and type.
+
+<!-- xr-source:example decl-derived-order -->
+```xray @run
+@derive(Eq, Ord)
+struct Version {
+    major: i64
+    minor: i64
+}
+
+var all = [Version{major: 2, minor: 1}, Version{major: 1, minor: 9}]
+all.sort()
+const least = Version{major: 1, minor: 10}
+print(all[0] < least, all[0] == least)
+print(all.contains(least))
+```
+```output
+true false
+false
+```
+<!-- /xr-source -->
+
+An operator on a generic type can constrain the type parameters with `where`. A derived comparison carries the requirements of the field operations it uses, preserving the order of type arguments through nested types. Callers must prove those conditions when using the corresponding comparison. Using `<` also requires the conditions for `==`. Requirements specific to ordering do not limit uses of `==` alone. See §9.2.
 
 ---
 
@@ -6356,7 +6429,7 @@ class Pair<K, V> {
 
 // Generic interface
 interface Ranked<T> {
-    compareTo(other: T) -> i64
+    rank(item: T) -> i64
 }
 
 // Generic type alias: transparent syntax substitution, not a new type
@@ -6381,7 +6454,7 @@ Anonymous object shapes are not generic constraints. Declare a named interface f
 Xray's constraint syntax uses a colon `:` uniformly, with multiple constraints joined by `&` (read as "must satisfy simultaneously"). It **does not use** Java/TS `extends` / `implements` as constraint keywords.
 
 <!-- xr-source:example generics-constraints -->
-```xray @pending
+```xray @check
 // Single constraint
 fn first<T: Comparable>(a: move T, b: T) -> T {
     return a
@@ -6399,15 +6472,11 @@ fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
 ```
 <!-- /xr-source -->
 
-**Finite value-equality operation constraint (frozen contract, implementation PENDING)**:
-`Equal` is a built-in predicate rather than a user-implementable interface. Its first domain is
-bool, the eight fixed-width integers, f32/f64, string and recursive Array<T> where T: Equal.
-`<T: Equal>` and `where T: Equal` mean the same condition and conjoin other requirements.
-An unused unconstrained T definition cannot compare or forward to expectEqual. Comparable
-and Hashable do not supply this proof. Equal grants only same-T
-==, != and expectEqual, without reflexivity, ordering, key equivalence, display, member or
-construction authority. Nominal/derive, nullable, Map/Set/JSON and other domains require
-separate admission; unimplemented operations reject explicitly. See §17.33.
+**Comparison constraints.** `Equal` and `Comparable` are built-in predicates. Types cannot declare them with `implements`. `<T: Equal>` and `where T: Equal` express the same requirement and combine with all other constraints. The compiler checks each generic body at its definition. Even an unused function must prove the requirements of each comparison.
+
+- `T: Equal` permits `==`, `!=` and `expectEqual` on two values of `T`. Numbers, `string`, `bool`, `rune`, enums without payloads and types providing `==` satisfy it. `Array<T>` and `T?` satisfy it when `T` does. `x == null` tests only the outer presence tag (see §2). `Equal` alone grants neither ordering nor hashing.
+- `T: Comparable` requires `<` and implies `Equal`. Numbers, strings and user types providing `<` satisfy it. `bool` and `rune` have an order only for sorting and derived field comparison. Arrays and nullable values do not support `<`.
+- A tuple satisfies `Equal` when every member does. The same rule applies to `Comparable`. This rule does not give `Map`, `Set` or union types value equality. For user types the requirements depend on the chosen operator and actual type arguments (§5.9).
 
 **Closed Atomic type predicates (frozen 2026-10-05; implementation pending)**: canonical prelude `AtomicValue` is exactly `{i64, f64, bool}`, `AtomicNumber` exactly `{i64, f64}`, and `AtomicBoolean` exactly `{bool}`. Number/Boolean entail Value, and Value entails Sendable. They grant no extra interface, member, reflection or construction permission, or implicit Equal proof. Users cannot implement these canonical predicates or declare a type with one of these names.
 
@@ -6494,22 +6563,21 @@ print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
 
 | Interface | Meaning |
 |---|---|
-| `Comparable` | usable with `<` `<=` `>` `>=`; i64/f64/string and types implementing `Comparable` |
-| `Hashable` | usable as a `Map` key or `Set` element; built-in `i64` / `f64` / `string` / `bool` / `enum` satisfy it by default, and user types must provide both `equals(other: T) -> bool` and `hash() -> i64` (signature below) |
+| `Hashable` | Implies `Equal` and requires `hash() -> i64`. See below for the requirements on `Map` keys and `Set` elements. |
 | `Stringable` | callable via `.toString()`; almost every built-in type implements it by default |
 | `Iterable<T>` | usable through the iterator protocol in `for-in`; Array, Slice, Map (including `JSON.Object`), Set, string, Range, the `Iterator<T>` a generator returns, and types with a custom `iterator()` satisfy this constraint. `JSON.Value` is not directly iterable. `Receiver<T>` is receivable with `for-in` but drives a dedicated receive loop instead of the iterator protocol, so it does not satisfy it. Unit-only `for (value in E)` and concrete `E.variants` are compile-time finite-domain forms; they do not make an enum satisfy `Iterable<T>` and cannot stand in for a generic `Iterable<T>` constraint |
 
-`Hashable` is a static contract: when a concrete class / struct / enum is used as a `Map<K, V>` key, a `Set<T>` element, or declares `implements Hashable`, the compiler must see a non-`static`, non-`private` `equals(other: T) -> bool` and `hash() -> i64`. The parameter type of `equals` must be **spelled as the name of the declaring type itself** — Xray has no `Self` type, and writing `Self` produces diagnostic `E0365`:
+The sole method of `Hashable` is `nosuspend fn hash() -> i64`. A user type declaring `implements Hashable` must supply a public, nonsuspending instance method `hash` and a valid `==`. It may write `operator ==` or use `@derive(Eq)`. Both parameters of a written comparison use the declaring type's own name. Using `Self` produces `E0365` because Xray has no such type. This example checks the static contract only.
 
 <!-- xr-source:example generics-hashable-contract -->
-```xray @pending
+```xray @check
 class Token implements Hashable {
     value: i64
 
     init(value: i64) { this.value = value }
 
-    // the parameter is spelled Token, not Self
-    equals(other: Token) -> bool { return this.value == other.value }
+    // Both parameters use the declaring type Token.
+    operator ==(a: Token, b: Token) -> bool { return a.value == b.value }
 
     hash() -> i64 { return this.value }
 }
@@ -6519,7 +6587,7 @@ counts.set(Token(7), 99)
 ```
 <!-- /xr-source -->
 
-Providing only one of `equals` or `hash()` is a compile error. If the key/element is a type parameter, that parameter itself must be explicitly constrained, for example `fn f<K: Hashable>(m: Map<K, i64>)`.
+A lone `hashCode()`, `hash()` or `==` cannot satisfy this contract. A generic key or element must satisfy `Hashable`, as in `fn f<K: Hashable>(m: Map<K, i64>)`. Executing key operations on user types in `Map` and `Set`, and generating `@derive(Hash)`, remain unimplemented.
 
 #### `where` clauses
 
@@ -6533,7 +6601,7 @@ WhereItem   ::= Identifier ':' ConstraintList
 <!-- /xr-source -->
 
 <!-- xr-source:example generics-where-clause -->
-```xray @pending
+```xray @run
 // A long constraint list after the signature keeps the parameters on one line
 fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
     if (a > b) { return a }
@@ -6542,19 +6610,35 @@ fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
 
 // Inline and where intersect on T: it must satisfy Comparable and Stringable
 fn describe<T: Comparable>(a: T, b: T) -> string where T: Stringable {
-    return a > b ? a.toString() : b.toString()
+    if (a > b) { return a.toString() }
+    return b.toString()
 }
 
-class Registry<K, V> where K: Hashable { size: i64 = 0 }
+class Registry<K, V> where K: Hashable {
+    key: K
+    value: V
+    init(k: move K, v: move V) {
+        this.key = move k
+        this.value = move v
+    }
+    matches(k: K) -> bool { return this.key == k }
+}
 struct Holder<T> where T: Comparable { value: T }
 interface Seq<T> where T: Comparable { first() -> T }
-enum Wrap<T> where T: Comparable { Value { value: T } }
+enum Wrap<T> where T: Comparable { Empty, Item { value: T } }
+
+print(maxOf(9, 3), describe(2, 7))
+print(Registry("id", 42).matches("id"))
+```
+```output
+9 7
+true
 ```
 <!-- /xr-source -->
 
 An ordinary instance or static method's `where` clause may constrain its own type parameters and those of its enclosing nominal type, even when the method introduces no `<...>` parameters. Its effective requirements conjoin the enclosing declaration's requirements, its own inline requirements and its `where` requirements. They apply only to that method, without strengthening type construction, storage or other methods. The body, defaults and nested closures are checked in this definition context. Direct calls and method values require proof in the caller's context; concrete instantiation cannot supply a missing generic proof. Names remain unique: a failed condition does not select another overload or grant visibility, receiver authority or effect promises.
 
-Other declarations' `where` clauses constrain only their own type parameters. Unknown subjects and parameter shadowing are errors. Repeating the same admitted marker is equivalent to one requirement and remains charged to checking budgets; repetition or specialization cannot admit an unknown marker. New XIR supports conjunctions of Sendable/Error markers and named interface applications for ordinary nominal value types' read/static conditional methods. Applications retain their complete ordered arguments, and proof uses the full enclosing and method parameter environment. Ordinary read interface requirements, explicit struct/enum implementations, and constrained generic member calls now use static witnesses. For a requirement without own parameters, the implementation cannot add method parameters and its conditions must follow from nominal premises. For a requirement with Q own parameters, the implementation must have the same own arity, rebased by ordinal; its conditions follow from nominal and original requirement-method premises, while its body checks against its own declaration. Explicit generic interface calls and inline constraints have Windows scope qualification, while full safety remains unqualified. Own where parsing and value-shape inference have Windows scope qualification. Late result completion and explicit interface method values form the next qualification family; full bidirectional inference and contextual function-value inference remain OPEN. Existing ordinary generic methods do not replace interface-method validation. Conditional constructors, accessors, overrides, interface member conditions, and remaining witness declaration families still require separate implementation and reject until admitted; they remain part of the language target.
+A comparison operator's `where` clause may constrain the enclosing type parameters (§5.9). Other declarations' `where` clauses constrain only their own type parameters. Unknown subjects and parameter shadowing are errors. Repeating the same admitted marker is equivalent to one requirement and remains charged to checking budgets; repetition or specialization cannot admit an unknown marker. New XIR supports conjunctions of Sendable/Error markers and named interface applications for ordinary nominal value types' read/static conditional methods. Applications retain their complete ordered arguments, and proof uses the full enclosing and method parameter environment. Ordinary read interface requirements, explicit struct/enum implementations, and constrained generic member calls now use static witnesses. For a requirement without own parameters, the implementation cannot add method parameters and its conditions must follow from nominal premises. For a requirement with Q own parameters, the implementation must have the same own arity, rebased by ordinal; its conditions follow from nominal and original requirement-method premises, while its body checks against its own declaration. Explicit generic interface calls and inline constraints have Windows scope qualification, while full safety remains unqualified. Own where parsing and value-shape inference have Windows scope qualification. Late result completion and explicit interface method values form the next qualification family; full bidirectional inference and contextual function-value inference remain OPEN. Existing ordinary generic methods do not replace interface-method validation. Conditional constructors, accessors, overrides, interface member conditions, and remaining witness declaration families still require separate implementation and reject until admitted; they remain part of the language target.
 
 #### The key relation
 
@@ -6566,9 +6650,9 @@ Hash containers store and retrieve by a **key equivalence relation**, which is a
 
 Built-in `f64` compares with IEEE `==`, which is not reflexive on NaN, so its key relation adds: **all NaNs are one key**, and `-0.0` is the same key as `+0.0`. `nan == nan` therefore stays `false`, while `m[nan] = v` followed by `m[nan]` always finds the value.
 
-Operations that ask "is this value in here" use the key relation rather than `==`: `Map`'s `containsKey` / `containsValue` / subscript read and write / `delete`, `Set`'s `add` / `contains` / `delete`, and `Array`'s `indexOf` / `contains`.
+Key lookup, subscript reads and writes, and deletion in `Map` use key equivalence, as do insertion, lookup and deletion in `Set`. `Array.contains`, `Array.indexOf` and `Map.containsValue` also search for the same value without requiring `Hashable` on that value. For both `f32` and `f64`, all NaNs of the same type count as one value, and the two signed zeros count as one value.
 
-A user type's `equals` serves as its own key relation, so **it must be reflexive, symmetric, and transitive**. A type with f64 fields that forwards IEEE comparison unchanged reintroduces the invariant break described above.
+Arrays compare lengths and then corresponding elements. Nullable values compare presence first, with two absent values matching. Tuples and derived types apply this test recursively to members, comparing enum payloads within the same variant. A hand-written `operator ==` serves both comparison and lookup and must be reflexive, symmetric and transitive. Deriving comparisons for types with floating-point fields avoids using IEEE equality directly for lookup.
 
 **Current limitations**:
 - **Higher-kinded types** (`F<_>` as a parameter) are not supported — see §9.6.1; this is an explicit non-goal, not a deferral.
@@ -7782,7 +7866,7 @@ The runner records the test name on entry to each item. A panic in an ordinary t
 
 Hooks and tests within a file share one Instance in each process. The first selected call runs normal module initialization once; later calls retain that Instance's state. Failed initialization remains sticky and cannot be retried or bypassed by starting the next item. The Source-owned directory records actual specialized function identities. The directory grants no authority: restricted starts still validate the sealed Program's role and root-module identity.
 
-Other public attributes include `@deprecated("...")`, `@derive(Inspect, JSON, Eq, Hash, Clone)` (`Hash` requires `Eq`), plus the stable, low-level AOT code-shape directives `@inline` / `@noinline`. The public surface is seven ordinary/test/metadata attributes plus two code-shape directives; the count is not a compatibility goal, while category and semantic orthogonality are constraints. The latter two apply only to functions or methods, take no arguments, and cannot annotate the same declaration together. They do not change language semantics, effects, or ABI: the VM ignores them, while AOT respectively prefers expansion or preservation of a native call boundary. They are only for low-level hot paths backed by real benchmarks and generated-code shape gates; they neither unlock ordinary optimization nor guarantee that every call edge is eligible.
+Other public attributes include `@deprecated("...")`, `@derive` (see §5.9 for `Eq` and `Ord`. `Inspect`, `JSON` and `Clone` concern other capabilities. `Hash` requires deriving `Eq` and remains unimplemented), plus the stable, low-level AOT code-shape directives `@inline` / `@noinline`. The public surface is seven ordinary/test/metadata attributes plus two code-shape directives; the count is not a compatibility goal, while category and semantic orthogonality are constraints. The latter two apply only to functions or methods, take no arguments, and cannot annotate the same declaration together. They do not change language semantics, effects, or ABI: the VM ignores them, while AOT respectively prefers expansion or preservation of a native call boundary. They are only for low-level hot paths backed by real benchmarks and generated-code shape gates; they neither unlock ordinary optimization nor guarantee that every call edge is eligible.
 
 
 Effects, native identity, C exports, link symbols, and freestanding entries are inferred facts or typed manifest plans, not source attributes. External C functions use an `extern "C" ... {}` declaration block.
@@ -8132,9 +8216,33 @@ print(collect())
 ```
 <!-- /xr-source -->
 
-Every member of the source-derived Array inventory is admitted except iterator, entriesIterator, ptr and mutPtr. With no arguments, `sort()` puts an Array of integers, floats, bools, runes or strings in ascending order: numbers by value with NaN behind them, `false` before `true`, strings by lexicographic UTF-8 byte order and runes by the code points given by `i64(c)`, without introducing direct relational operators. Other element types need a comparison function: `sort(compareFn)` takes every element type, and `compareFn(a, b)` is below 0 when `a` goes first and above 0 when `b` goes first. Both forms are stable: elements that compare equal keep their order. toString uses the existing Array container display. Operation identities come from the structured declarations in `stdlib/types/array.xr`; the members written in the language come from `stdlib/prelude/array.xr` and `stdlib/prelude/array_order.xr`. Names serve lookup only. Admission defines the compiler and execution boundary. Full safety, resource and performance qualification still requires batch evidence.
+Every member of the source-derived Array inventory is admitted except iterator, entriesIterator, ptr and mutPtr. With no arguments, `sort()` accepts elements satisfying `Comparable` as well as `bool` and `rune`. It sorts numbers by ascending value, with NaNs last. All NaNs tie and the two signed zeros tie. `false` precedes `true`, strings use lexicographic UTF-8 byte order, and runes use code point order. Tuples and derived types apply these rules member by member. A hand-written order uses `operator <`.
 
-These READ callbacks/queries first own the receiver snapshot, then evaluate each explicit argument once in source order; reduce orders receiver, callback, initial. reduce hands its accumulator to the callback: the first callback parameter is declared `move U`, so editing it in place and returning it copies nothing. A function literal that writes no mode takes this one from its place, and a named function has to declare `move`. map/filter/forEach visit increasing indices and allow the trailing index argument to be omitted where the declaration permits it. find/findIndex/every/some short-circuit using a single-element bool callback. Empty reduce returns initial, empty every is true, empty some/contains is false, and no match produces none for find or -1 for findIndex/indexOf. contains/indexOf require T:Equal at the definition. This join subset admits string/bool/rune/admitted numeric elements, defaults its separator to the empty string and preserves UTF-8/NUL bytes. ref clear uses existing writable-place and writeback contracts; copied values remain independent. Callbacks keep ordinary indirect-call throw/panic/suspend/cancellation and ownership semantics; future instances cannot supply missing constraints. This paragraph freezes operation contracts; full regression, safety, OOM and physical-release qualification requires actual batch evidence.
+`sort(compareFn)` lets the caller supply an order. `compareFn(a, b)` returns a `bool` that is `true` exactly when `a` should precede `b`. Both sorts are stable under a strict order, retaining input order on ties. Use `<` or `>` in a callback. Using `<=` type-checks but may swap tied elements. With NaNs present, floating-point `<` alone fails to define an order and the result is unspecified. Use `sort()` without a callback in that case.
+
+<!-- xr-source:example array-comparison -->
+```xray @run
+const nan = 0.0 / 0.0
+var samples = [nan, -0.0, 1.0]
+samples.sort()
+print(nan == nan, samples.contains(nan), samples.indexOf(nan))
+const readings = {"first": nan, "last": -0.0}
+print(readings.containsValue(nan), readings.containsValue(0.0))
+
+var scores = [2, 5, 3]
+scores.sort((a, b) => a > b)
+print(scores[0], scores[1], scores[2])
+```
+```output
+false true 2
+true true
+5 3 2
+```
+<!-- /xr-source -->
+
+toString uses the existing Array container display. Operation identities come from the structured declarations in `stdlib/types/array.xr`; the members written in the language come from `stdlib/prelude/array.xr`, `stdlib/prelude/array_order.xr` and `stdlib/prelude/array_search.xr`. Names serve lookup only. Admission defines the compiler and execution boundary. Full safety, resource and performance qualification still requires batch evidence.
+
+These READ callbacks/queries first own the receiver snapshot, then evaluate each explicit argument once in source order; reduce orders receiver, callback, initial. reduce hands its accumulator to the callback: the first callback parameter is declared `move U`, so editing it in place and returning it copies nothing. A function literal that writes no mode takes this one from its place, and a named function has to declare `move`. map/filter/forEach visit increasing indices and allow the trailing index argument to be omitted where the declaration permits it. find/findIndex/every/some short-circuit using a single-element bool callback. Empty reduce returns initial, empty every is true, empty some/contains is false, and no match produces none for find or -1 for findIndex/indexOf. `contains` and `indexOf` require `T: Equal` at the definition and use the lookup relation in §9.2. This join subset admits string/bool/rune/admitted numeric elements, defaults its separator to the empty string and preserves UTF-8/NUL bytes. ref clear uses existing writable-place and writeback contracts; copied values remain independent. Callbacks keep ordinary indirect-call throw/panic/suspend/cancellation and ownership semantics; future instances cannot supply missing constraints. This paragraph freezes operation contracts; full regression, safety, OOM and physical-release qualification requires actual batch evidence.
 
 
 The `ref pop() -> T?` and `ref shift() -> T?` declarations are frozen: no explicit, optional, default, variadic or method type arguments; they remove the tail/head element without consuming the receiver. An empty Array returns outer None without publishing an Array write. A nonempty result owns an exact T logical copy wrapped in one Some. Nullable elements are not flattened: removing null from Array<i64?> returns Some(None):i64??, removing 7 returns Some(Some(7)):i64??, and only an empty Array returns None:i64??. This adds neither Some/None source syntax nor Equal/Compare/ToString/NotNullable requirements. Ordinary generic definitions are checked before Checked specialization and revalidation.
@@ -8207,7 +8315,7 @@ Array has no `slice()` / `splice()` / `flat()` / `copyWithin()` methods. `arr[st
 
 `m[k]` requires the key to exist; a missing key raises runtime error `E0431`. Use `m.get(k)` for optional lookup.
 
-`containsValue(value)` is a READ query: evaluate the receiver, then value, once each and check value against exact V. This method alone requires definition-site V: Equal; other Map operations acquire no such condition. It uses ordinary value equality rather than key equivalence: NaN is unequal to itself and signed zeros are equal. Array and Nullable recurse under their existing Equal conditions, without skipping floating leaves through shared backing. An empty Map does not bypass the type condition. The bool query consumes neither input; allocation, retention and finite-resource failures preserve inputs and publish no result.
+`containsValue(value)` is a READ query: evaluate the receiver, then value, once each and check value against exact V. This method alone requires definition-site V: Equal; other Map operations acquire no such condition. It uses the lookup relation of §9.2, including recursive comparison of composite values. NaNs match each other, as do signed zeros. An empty Map does not bypass the type condition. The bool query consumes neither input; allocation, retention and finite-resource failures preserve inputs and publish no result.
 
 `forEach(callback)` is a READ operation returning `()`. First own the receiver logical snapshot, then evaluate callback once, including for an empty Map, which invokes it zero times. The callback must take exactly two READ parameters K and V and return Unit, without an extra index or omitted parameters; V acquires no Equal/Compare/Sendable requirement. Copy the parameters for each entry immediately before its ordinary indirect call in insertion order, without copying all entries in advance. Callback mutation of the original binding preserves the snapshot; class and synchronized identities retain ordinary shared identity semantics. Parameter-copy failure, throw, panic, suspension and cancellation follow the ordinary Call pipeline. Completed argument and callback effects remain, and later entries do not execute. Definition-site Hashable and ordinary call-effect obligations remain.
 
@@ -8338,7 +8446,7 @@ The `datetime` module provides factory functions through `import datetime`: `now
 | `toString()` / `format(pattern?)` / `toISOString()` | formatting |
 | `add(amount, unit)` / `diff(other, unit?)` | date arithmetic |
 | `toUTC()` / `toLocal()` | timezone conversion |
-| `isBefore(other)` / `isAfter(other)` / `equals(other)` | comparison |
+| `isBefore(other)` / `isAfter(other)` / `a == b` | Compare timestamps and milliseconds |
 | `isLeapYear()` / `daysInMonth()` | calendar queries |
 
 ### 14.14 `Regex`
@@ -8433,7 +8541,7 @@ The complete constraints and operation admission follow §9.2/§10.9: the type r
 | Module | Topic | Key APIs |
 |--|--|--|
 | `io` | file I/O + filesystem | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
-| `path` | path manipulation | `Path` (methods `join` `parent` `name` `stem` `extension` `normalize` `relativeTo` `resolve` `isAbsolute` `hasRoot` `equals` `hash` `toString`); `separator` `isSeparator` `splitList` `joinList` |
+| `path` | path manipulation | `Path` (methods `join` `parent` `name` `stem` `extension` `normalize` `relativeTo` `resolve` `isAbsolute` `hasRoot` `hash` `toString`); `separator` `isSeparator` `splitList` `joinList` |
 | `os` | OS interface, environment and child processes | `platform()` `arch()` `eol` `args()` `argsBytes()` `env()` `envBytes()` `environment()` `setEnv()` `unsetEnv()` `exit()` `pid()` `parentPid()` `cwd()` `homeDir()` `tempDir()` `hostname()` `username()` `cpuCount()` `run()` `runShell()` `start()` `startDetached()` `pipe()` `kill()` |
 
 > Xray has **no** standalone `fs` module; filesystem operations live in `io`. Process arguments, environment variables and child processes belong to `os` (see §16.5); `io.chdir` changes the working directory.
@@ -8595,7 +8703,7 @@ Their functionality has either moved into other modules (see the per-section not
 
 ### 15.14 Path Domains and Filesystem Locators
 
-`Path` is an immutable value that follows the rules of the execution host. `Path(raw)` and `toString()` keep the exact text; nothing is cleaned up and no file is looked at. It implements `Sendable`, so a task may take one. `equals` compares the text without normalizing it, and `hash` agrees with it.
+`Path` is an immutable value that follows the rules of the execution host. `Path(raw)` and `toString()` keep the exact text; nothing is cleaned up and no file is looked at. It implements `Sendable`, so a task may take one. `==` compares the text without normalizing it, and `hash` agrees with it.
 
 | Method | Result |
 |---|---|
@@ -8626,7 +8734,7 @@ A `Url` is the immutable value of a URL or a relative reference, split by RFC 39
 | `path` | As written; at least `/` after an authority |
 | `query`, `fragment` | As written, without `?` and `#`; null when absent, which differs from empty text |
 
-An authority follows `//` only, so the `path` of `mailto:x@y`, of `urn:a:b` and of a relative reference is all the text after the scheme. The text of `toString()` reads back as an equal `Url`; `equals` agrees with comparing that text, and `hash` agrees with it. The port is written as a decimal number, and an empty user name, query or fragment stays.
+An authority follows `//` only, so the `path` of `mailto:x@y`, of `urn:a:b` and of a relative reference is all the text after the scheme. The text of `toString()` reads back as an equal `Url`; `==` agrees with comparing that text, and `hash` agrees with it. The port is written as a decimal number, and an empty user name, query or fragment stays.
 
 `withPath`, `withQuery` and `withFragment` give a new value with another part, and null removes a query or a fragment. A character that would end the part, and a control character, is written as a percent escape and the rest stays as it is, so the text cannot reach into another part. `resolve(relative)` resolves a reference against this URL by RFC 3986 §5.2 and removes dot segments. `origin()` is the scheme, the host and the port, and empty text without an authority.
 
@@ -9538,14 +9646,9 @@ Qualification includes two real Libraries each owning literal0 with different by
 
 ### 17.33 Finite typed value equality
 
-The sole Checked57/wire22 carries this finite domain; the complete equality family and
-public CLI migration remain incomplete. Equal uses bit4 of the existing marker:u32, with ordinary TYPE
-definition-site proofs, inline/where conjunction and provenance revalidation. The first domain
-is only bool, eight integers, f32/f64, string and recursive Array<D>. Other domains still reject
-explicitly and remain goals. Same-T ==, != and real Core expectEqual<T: Equal> share one typed
-relation. EQUAL=117, OP_COUNT=118 and stage mask7 take two VALUE operands and produce BOOL;
-immediate is only0(EQ)/1(NE), with zero unused fields. NE inverts only a successful comparison.
-Correctly rehashed56 and older packets reject before body allocation.
+The compiler checks `Equal` and `Comparable` at the definition, conjoins inline and `where` constraints, and preserves the ordered arguments of each interface application. `==`, `!=` and `expectEqual` use value equality as defined in §3.3.3. Checked specialization substitutes type parameters without repeating generic body type checking. Operators on user types resolve statically to ordinary calls. Neither backend needs a C callback into user code.
+
+The constraint masks are `4` for `Equal` and `2048` for `Comparable`. Revalidate the origin of each constraint at the definition. The built-in `EQUAL` operation has stage mask `7`, takes two `VALUE` operands of the same type and produces `BOOL`. Its immediate must be `0` for equality or `1` for inequality. Unused fields must be zero. Only a successful equality comparison can be negated for `!=`. Reject older packets before allocating the body even when their hashes have been recomputed. The resource and failure rules below apply to this built-in operation. See §9.2 for the language domain and §17.6 for the Checked format and version.
 
 FLOAT retains IEEE NaN inequality and signed-zero equality; STRING compares full length/bytes;
 Array compares length then indexed leaves, without pointer/shared-backing shortcuts around NaN.
@@ -10240,6 +10343,7 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | Expected `try { ... }`, `try?` or `try!`. |
 | `E0210` | `XR_ERR_SYN_THROWS_TYPE` | `throws` names no error type; write `throws(Error)` to permit every error (see §5.2.1.1) |
 | `E0211` | `XR_ERR_SYN_CLASS_MODIFIER` | a modifier of a class or method does not exist, stands in the wrong place, or cannot be combined this way |
+| `E0212` | `XR_ERR_SYN_OPERATOR_DECLARATION` | an operator declaration is not allowed in this form: only `==` and `<` can be declared, with two operands of the declaring type and a `bool` result (see §5.9) |
 
 ### 18.2 Compilation and Static Analysis
 
@@ -10733,7 +10837,7 @@ ClassDecl ::= AttrList? ('export' 'open'?)? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* 'unsafe'? Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
@@ -10741,19 +10845,21 @@ UnsafeMethodDecl ::= Modifier* 'unsafe' ThreadModifier? 'fn' MethodSignature Blo
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' ThreadModifier? 'fn' MethodSignature Block
 ThreadMethodDecl ::= Modifier* ThreadModifier 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
+OperatorDecl ::= 'operator' ('==' | '<') '(' Identifier ':' NamedType ',' Identifier ':' NamedType ')'
+                 '->' 'bool' WhereClause? Block
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | InitDecl | StaticBlock | OperatorDecl
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
 InterfaceMember ::= ('nosuspend'? ThreadModifier? 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
 EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
-                   '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
+                   '{' EnumVariant (',' EnumVariant)* ','? (EnumMethod | OperatorDecl)* '}'
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
@@ -10822,7 +10928,7 @@ This table is generated from the current lexical declarations. Reservation does 
 | `match` | §3.13 / §4.5 |
 | `new` | §3.14 |
 | `null` | §1.6.4 |
-| `operator` | §1.5.2 |
+| `operator` | §5.9 |
 | `packed` | §5.2.9 |
 | `private` | §5.3 |
 | `protected` | §5.3 |

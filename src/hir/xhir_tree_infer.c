@@ -12,6 +12,7 @@
  *   what depends on it stays zero as well. A value whose place needs another
  *   type gets a CONVERT node between the two, so no conversion is implied.
  */
+#include "xhir_comparison.h"
 #include "xhir_tree_internal.h"
 #include "../base/xchecks.h"
 #include "../shared/xnative_declaration.h"
@@ -119,6 +120,27 @@ typedef struct HirInteger {
     bool literal; /* made of digits alone, so its type is only a proposal */
 } HirInteger;
 
+typedef struct HirCompared {
+    uint8_t request;
+    bool shown;
+    uint32_t tuple, parameters;
+} HirCompared;
+
+/* A row for the arguments that a field comparison fixes. */
+typedef struct HirFieldComparison {
+    XrHirDefId owner;
+    XrHirTypeId type;
+    bool order;
+} HirFieldComparison;
+
+/* Tuples normally share one comparison per arity. Beyond the number
+ * of available type parameters the row retains its own member types. */
+typedef struct HirTupleComparison {
+    XrHirTypeId type, shape;
+    bool compared, order, shown;
+    XrHirDefId functions[XR_HIR_LIBRARY_COUNT - XR_HIR_LIBRARY_EQUAL];
+} HirTupleComparison;
+
 /* A type whose values are written to JSON or read from it. The functions for
  * it serve the whole program, so it is noted for the module that asks first. */
 typedef struct HirCoded {
@@ -144,8 +166,7 @@ typedef struct HirTyper {
     XrHirTypeId *written; /* of each written type */
     HirInteger *constants; /* of each name whose number was asked for */
     XrHirTypeId *initial_errors; /* what the initial value of a parameter or a field lets out */
-    uint32_t *forms; /* of each definition, the library functions that the compiler has written for it,
-                      * and HIR_FORM_BOUND for an enum that takes the place of a type parameter */
+    uint32_t *forms; /* of each nominal type, the library functions that are written for it */
     uint8_t *digits; uint32_t digit_count; /* of each node the source produced */
     HirOperator *operators; uint32_t operator_count, operator_capacity;
     HirWrite *writes; uint32_t write_count, write_capacity;
@@ -158,7 +179,15 @@ typedef struct HirTyper {
     HirCoded *coded; uint32_t coded_count, coded_capacity, coded_written;
     uint32_t readings;    /* the sources that those were given functions for */
     bool keeps_rest;      /* the program keeps the fields that a type does not have */
-    bool shows_any;       /* a generic function shows values that differ, of a type that it is given */
+    uint32_t shown_by;    /* one-based module with an assertion that can show a composite value */
+    XrHirDefId *enum_text; uint32_t enum_text_count, enum_text_capacity;
+    bool bound_comparisons; /* a generic use needs implementations of those comparisons */
+    uint32_t comparison_parameters; /* definitions whose derived bounds have been read */
+    HirFieldComparison *field_comparisons;
+    uint32_t field_comparison_count, field_comparison_capacity, field_comparison_written;
+    HirCompared *compared; uint32_t compared_count; /* bounds already followed for each constructed type */
+    HirTupleComparison *comparisons; uint32_t comparison_count, comparison_capacity;
+    uint32_t tuple_arity[HIR_BINDER_LIMIT + 1];
     XrHirId path_root;    /* the argument that a path into a JSON value starts at */
     HirShape *shapes; uint32_t shape_count, shape_capacity;
     uint64_t tuples;      /* the numbers of members that tuples with a JSON form have */
@@ -180,7 +209,13 @@ typedef struct HirTyper {
 } HirTyper;
 
 #define HIR_FORM_BOUND (1u << 31)
-XR_STATIC_ASSERT(XR_HIR_LIBRARY_COUNT <= 31, "every library function has a bit below HIR_FORM_BOUND");
+#define HIR_BOUND_EQUAL (1u << 30)
+#define HIR_BOUND_ORDER (1u << 29)
+#define HIR_FLOAT_CHECKED (1u << 28)
+#define HIR_FLOAT_FIELD (1u << 27)
+#define HIR_HASH_EQUAL (1u << 26)
+#define HIR_ENUM_PAYLOAD (1u << 25)
+XR_STATIC_ASSERT(XR_HIR_LIBRARY_COUNT <= 25, "every library function has a bit below the bound types");
 
 /* The replacements for the type parameters a declaration sees. */
 typedef struct HirBinder {
@@ -203,7 +238,12 @@ static HirPlace visit_function(HirTyper *t, XrHirId node, XrHirTypeId result);
 static XrHirTypeId infer_tail(HirTyper *t, XrHirId node, uint32_t at, XrHirTypeId wanted);
 static XrHirTypeId infer_match(HirTyper *t, XrHirId node, XrHirTypeId wanted);
 static XrHirTypeId written_type(HirTyper *t, XrHirSyntaxId syntax);
+static void match_types(HirTyper *t, HirBinder *binder, XrHirTypeId formal, XrHirTypeId actual);
+static void binds_shown(HirTyper *t, const HirBinder *binder);
 static void binds_coded(HirTyper *t, XrHirDefId definition, const HirBinder *binder);
+static void binds_comparisons(HirTyper *t, XrHirDefId definition, const HirBinder *binder);
+static HirBinder member_binder(HirTyper *t, XrHirDefId member, XrHirTypeId receiver);
+static HirBinder declaration_binder(HirTyper *t, XrHirDefId owner, XrHirTypeId type);
 static bool asks_coding(HirTyper *t, XrHirSyntaxId bounds, bool decoded);
 static XrHirTypeId value_type(HirTyper *t, XrHirDefId definition);
 
@@ -295,6 +335,20 @@ static void receive_modules(HirTyper *t) {
     lengthen(t, (void **)&t->digits, digits, HIR_COUNT(NODES), sizeof(*t->digits));
     if (!healthy(t))
         return;
+    for (XrHirDefId d = t->definitions + 1; d <= HIR_COUNT(DEFINITIONS) && healthy(t); ++d) {
+        const XrHirDefinition *row = def_at(t, d);
+        if (row->kind == XR_HIR_DEF_FIELD && def_at(t, row->parent)->kind == XR_HIR_DEF_VARIANT)
+            t->forms[def_at(t, row->parent)->parent] |= HIR_ENUM_PAYLOAD;
+        if (row->kind != XR_HIR_DEF_CLASS && row->kind != XR_HIR_DEF_STRUCT && row->kind != XR_HIR_DEF_ENUM)
+            continue;
+        if (!(row->comparisons & XR_HIR_DERIVES_EQUAL) || !t->tree->input.write) continue;
+        for (XrHirDefId f = row->first; f; f = def_at(t, f)->next) {
+            if (def_at(t, f)->kind != XR_HIR_DEF_METHOD || !names(t, def_at(t, f)->name, "hash")) continue;
+            t->forms[d] |= HIR_BOUND_EQUAL | HIR_HASH_EQUAL;
+            t->bound_comparisons = true;
+            break;
+        }
+    }
     t->definitions = HIR_COUNT(DEFINITIONS);
     t->types = HIR_COUNT(TYPES);
     t->digit_count = HIR_COUNT(NODES);
@@ -330,6 +384,8 @@ static XrHirTypeId set_type(HirTyper *t, XrHirId node, XrHirTypeId type) {
 #include "xhir_tree_infer_written.inc.c"
 #include "xhir_tree_infer_encode.inc.c"
 #include "xhir_tree_infer_decode.inc.c"
+#include "xhir_tree_infer_compare.inc.c"
+#include "xhir_tree_infer_shown.inc.c"
 #include "xhir_tree_infer_values.inc.c"
 #include "xhir_tree_infer_pieces.inc.c"
 #include "xhir_tree_infer_members.inc.c"
@@ -344,10 +400,12 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequ
     receive_modules(t);
     /* Reading one module can bring in another. */
     for (uint32_t m = 0; m < HIR_COUNT(MODULES) && healthy(t);) {
+        if (t->comparison_parameters < t->definitions) infer_comparison_parameters(t);
         infer_module(t, m++);
         if (m == HIR_COUNT(MODULES)) {
             write_shown(t);
             write_coders(t);
+            write_bound_comparisons(t);
         }
     }
     xr_compile_resources_free(t->states);
@@ -355,6 +413,10 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequ
     xr_compile_resources_free(t->constants);
     xr_compile_resources_free(t->initial_errors);
     xr_compile_resources_free(t->forms);
+    xr_compile_resources_free(t->enum_text);
+    xr_compile_resources_free(t->compared);
+    xr_compile_resources_free(t->comparisons);
+    xr_compile_resources_free(t->field_comparisons);
     xr_compile_resources_free(t->digits);
     xr_compile_resources_free(t->operators);
     xr_compile_resources_free(t->writes);

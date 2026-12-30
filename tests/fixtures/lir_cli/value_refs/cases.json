@@ -22,5 +22,11 @@
   },
   "throws": {
     "stdout": "2\n"
+  },
+  "rows_compared": {
+    "stdout": "1\n1\n1\ntrue\n1\nfalse\ntrue\nfalse\n"
+  },
+  "rows_kept": {
+    "stdout": "110\n89\n21\n17\n89\n21\n21\n"
   }
 }

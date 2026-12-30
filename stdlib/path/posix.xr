@@ -47,7 +47,7 @@ export class PosixPath implements Sendable, Hashable {
     hasRoot() -> bool { return lexical.root(this._raw, false).rooted }
 
     // Two paths are equal when their text is. Neither side is normalized.
-    equals(other: PosixPath) -> bool { return this._raw == other._raw }
+    operator ==(a: PosixPath, b: PosixPath) -> bool { return a._raw == b._raw }
     hash() -> i64 { return lexical.hash(this._raw) }
 }
 

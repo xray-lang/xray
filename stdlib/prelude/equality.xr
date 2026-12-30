@@ -1,0 +1,49 @@
+// How two values of a type are compared. Each type of the program that has a
+// comparison of its own gets an implementation from the compiler. A program
+// that compares nothing generic does not load this file.
+
+@by_type
+export nosuspend fn equal<T: Equal>(a: T, b: T) -> bool {
+    return a == b
+}
+
+@by_type(equal, E?)
+nosuspend fn optionalEqual<E: Equal>(a: E?, b: E?) -> bool {
+    if (a == null) { return b == null }
+    if (b == null) { return false }
+    return equal(a, b)
+}
+
+@by_type(equal, Array<E>)
+nosuspend fn arrayEqual<E: Equal>(a: Array<E>, b: Array<E>) -> bool {
+    if (len(a) != len(b)) { return false }
+    for (i in 0..len(a)) { if (!equal(a[i], b[i])) { return false } }
+    return true
+}
+
+// Lookup groups all NaNs together. For any other pair the operator
+// already does what lookup needs.
+@by_type
+export nosuspend fn same<T: Equal>(a: T, b: T) -> bool {
+    return a == b
+}
+
+@by_type(same, f32)
+nosuspend fn f32Same(a: f32, b: f32) -> bool { return a == b || (a != a && b != b) }
+
+@by_type(same, f64)
+nosuspend fn f64Same(a: f64, b: f64) -> bool { return a == b || (a != a && b != b) }
+
+@by_type(same, E?)
+nosuspend fn optionalSame<E: Equal>(a: E?, b: E?) -> bool {
+    if (a == null) { return b == null }
+    if (b == null) { return false }
+    return same(a, b)
+}
+
+@by_type(same, Array<E>)
+nosuspend fn arraySame<E: Equal>(a: Array<E>, b: Array<E>) -> bool {
+    if (len(a) != len(b)) { return false }
+    for (i in 0..len(a)) { if (!same(a[i], b[i])) { return false } }
+    return true
+}

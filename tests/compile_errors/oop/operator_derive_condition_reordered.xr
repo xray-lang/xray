@@ -1,0 +1,28 @@
+interface Ranked<V> {
+    rank() -> V
+}
+
+@derive(Eq, Ord)
+struct Score implements Ranked<i64> {
+    value: i64
+    rank() -> i64 { return this.value }
+}
+
+struct Key<T, V> {
+    value: T
+    operator ==(a: Key<T, V>, b: Key<T, V>) -> bool where T: Equal & Ranked<V> {
+        return a.value == b.value
+    }
+    operator <(a: Key<T, V>, b: Key<T, V>) -> bool where T: Comparable & Sendable {
+        return a.value < b.value
+    }
+}
+
+@derive(Eq, Ord)
+struct Batch<V, T> { row: Row<T, V> }
+
+@derive(Eq, Ord)
+struct Row<T, V> { key: Key<T, V> }
+
+@derive(Eq)
+struct Wrong { entries: Batch<string, Score> }

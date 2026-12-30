@@ -1,2 +1,2 @@
 --> 7:5 E0375
-`Map<EqOnly, i64>` needs a Hashable key: `EqOnly` does not have both methods `equals(other: Self) -> bool` and `hash() -> i64`
+`Map<EqOnly, i64>` needs a Hashable key: `EqOnly` needs both `operator ==` and a non-suspending `hash() -> i64`

@@ -10,22 +10,22 @@
   },
   "ordinary_business_methods": {},
   "reject_argument": {
-    "source_error": "{source}:1:7: error: E0375: Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods"
+    "source_error": "{source}:4:11: error: E0212: both operands must have the exact type that declares the comparison"
   },
   "reject_hashcode": {
-    "source_error": "{source}:1:7: error: E0375: Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods"
+    "source_error": "{source}:1:7: error: E0375: Class 'Token' implements Hashable but is missing hash() -> i64"
   },
   "reject_missing": {
-    "source_error": "{source}:1:7: error: E0375: Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods"
+    "source_error": "{source}:1:7: error: E0375: Class 'Token' implements Hashable but is missing operator =="
   },
   "reject_private": {
-    "source_error": "{source}:1:7: error: E0375: Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods"
+    "source_error": "{source}:1:7: error: E0375: Class 'Token' implements Hashable but is missing hash() -> i64"
   },
   "reject_result": {
-    "source_error": "{source}:1:7: error: E0375: Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods"
+    "source_error": "{source}:1:7: error: E0375: Class 'Token' implements Hashable but is missing hash() -> i64"
   },
   "reject_static": {
-    "source_error": "{source}:1:7: error: E0375: Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods"
+    "source_error": "{source}:1:7: error: E0375: Class 'Token' implements Hashable but is missing hash() -> i64"
   },
   "struct_explicit": {
     "lowering_error": ":6:5: Map key type is not supported by LIR lowering yet"

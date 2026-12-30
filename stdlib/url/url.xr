@@ -229,11 +229,11 @@ export class Url implements Sendable, Hashable, Stringable {
     }
 
     // Two URLs are equal when their text is.
-    equals(other: Url) -> bool {
-        return this.host == other.host && this.path == other.path && this.query == other.query &&
-            this.fragment == other.fragment && this.scheme == other.scheme && this.port == other.port &&
-            this.username == other.username && this.password == other.password &&
-            this._hasAuthority == other._hasAuthority
+    operator ==(a: Url, b: Url) -> bool {
+        return a.host == b.host && a.path == b.path && a.query == b.query &&
+            a.fragment == b.fragment && a.scheme == b.scheme && a.port == b.port &&
+            a.username == b.username && a.password == b.password &&
+            a._hasAuthority == b._hasAuthority
     }
     // The 64-bit FNV-1a hash of the text, the same on every platform.
     hash() -> i64 {

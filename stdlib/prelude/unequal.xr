@@ -3,34 +3,76 @@
 
 import {textOf} from "./text"
 
-// A value looks as it does inside an array: a string and a rune have quotes.
+// The remaining visits belong to one operand. A class can contain itself,
+// even through several fields. Count visits across all branches of the value.
+// A handwritten comparison can ignore a field with no display of its own.
 @by_type
-nosuspend fn shown<T>(value: T) -> string { return textOf(value) }
+export nosuspend fn shown<T>(value: T, left: ref i64) -> string { return "..." }
 
+@by_type(shown, bool)
+nosuspend fn shownBool(value: bool, left: ref i64) -> string { return textOf(value) }
+
+@by_type(shown, i8)
+nosuspend fn shownI8(value: i8, left: ref i64) -> string { return textOf(value) }
+
+@by_type(shown, i16)
+nosuspend fn shownI16(value: i16, left: ref i64) -> string { return textOf(value) }
+
+@by_type(shown, i32)
+nosuspend fn shownI32(value: i32, left: ref i64) -> string { return textOf(value) }
+
+@by_type(shown, i64)
+nosuspend fn shownI64(value: i64, left: ref i64) -> string { return textOf(value) }
+
+@by_type(shown, u8)
+nosuspend fn shownU8(value: u8, left: ref i64) -> string { return textOf(value) }
+
+@by_type(shown, u16)
+nosuspend fn shownU16(value: u16, left: ref i64) -> string { return textOf(value) }
+
+@by_type(shown, u32)
+nosuspend fn shownU32(value: u32, left: ref i64) -> string { return textOf(value) }
+
+@by_type(shown, u64)
+nosuspend fn shownU64(value: u64, left: ref i64) -> string { return textOf(value) }
+
+@by_type(shown, f32)
+nosuspend fn shownF32(value: f32, left: ref i64) -> string { return textOf(value) }
+
+@by_type(shown, f64)
+nosuspend fn shownF64(value: f64, left: ref i64) -> string { return textOf(value) }
+
+// A value looks as it does inside an array: a string and a rune have quotes.
 @by_type(shown, string)
-nosuspend fn shownString(value: string) -> string { return "\"${value}\"" }
+nosuspend fn shownString(value: string, left: ref i64) -> string { return "\"${value}\"" }
 
 @by_type(shown, rune)
-nosuspend fn shownRune(value: rune) -> string { return "'${value}'" }
+nosuspend fn shownRune(value: rune, left: ref i64) -> string { return "'${value}'" }
 
 @by_type(shown, E?)
-nosuspend fn shownOptional<E>(value: E?) -> string {
+nosuspend fn shownOptional<E>(value: E?, left: ref i64) -> string {
     if (value == null) { return "null" }
-    return shown(value)
+    return shown(value, ref left)
 }
 
 @by_type(shown, Array<E>)
-nosuspend fn shownArray<E>(values: Array<E>) -> string {
+nosuspend fn shownArray<E>(values: Array<E>, left: ref i64) -> string {
     var out = "["
     for (i in 0..len(values)) {
         if (i > 0) { out += ", " }
-        const item = shown(values[i])
+        if (left == 0) { return out + "...]" }
+        const item = shown(values[i], ref left)
         out += item
     }
     return out + "]"
 }
 
+nosuspend fn operand<T>(value: T) -> string {
+    var left = 64
+    return shown(value, ref left)
+}
+
 export nosuspend fn unequal<T>(a: T, b: T, message: string) -> string {
-    const values = "${shown(a)} != ${shown(b)}"
+    const values = "${operand(a)} != ${operand(b)}"
     return message == "" ? values : "${message}: ${values}"
 }

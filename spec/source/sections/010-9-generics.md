@@ -53,7 +53,7 @@ class Pair<K, V> {
 
 // 泛型接口
 interface Ranked<T> {
-    compareTo(other: T) -> i64
+    rank(item: T) -> i64
 }
 
 // 泛型 type alias：透明语法替换，不产生新类型
@@ -74,7 +74,7 @@ type PairAlias<T> = (T, T)
 xray 的约束语法统一用冒号 `:`，多个约束用 `&` 连接（读作“同时满足”）。**不使用** Java/TS 的 `extends` / `implements` 作为约束关键字。
 
 <!-- xr-source:example generics-constraints -->
-```xray @id=generics-constraints @pending
+```xray @id=generics-constraints @check
 // 单一约束
 fn first<T: Comparable>(a: move T, b: T) -> T {
     return a
@@ -92,12 +92,11 @@ fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
 ```
 <!-- /xr-source -->
 
-**有限值相等操作约束（合同冻结，正式实施 PENDING）**：`Equal` 是内置谓词，
-不是用户可 implements 的接口。首域为 bool、八种定宽整数、f32/f64、string 和递归 Array<T>
-（T: Equal）。`<T: Equal>` 与 `where T: Equal` 相同并合取其他条件；无约束 T 的未调用定义
-也不能使用相等操作或转发到 expectEqual。Comparable、Hashable 不能补此证明。
-它只授同T的 ==、!= 与 expectEqual，不承诺自反性、排序、键等价、显示、成员或构造权限。
-名义/derive、nullable、Map/Set/JSON 等其余域待逐族准入，未实施者明确拒绝，见 §17.33。
+**比较约束**。`Equal`、`Comparable` 是内置谓词，不能通过 `implements` 声明。`<T: Equal>` 和 `where T: Equal` 约束相同，与其他条件取交集。编译器在定义处检查泛型函数体，未调用的函数也必须能证明每次比较需要的条件。
+
+- `T: Equal` 允许对两个 `T` 使用 `==`、`!=` 和 `expectEqual`。数值、`string`、`bool`、`rune`、无载荷枚举以及提供 `==` 的类型满足它。`Array<T>` 和 `T?` 在 `T` 满足 `Equal` 时满足。`x == null` 只检查外层是否缺值，另见 §2。`Equal` 本身不承诺次序或哈希。
+- `T: Comparable` 要求有 `<`，并包含 `Equal`。数值、字符串和提供 `<` 的用户类型满足它。`bool` 与 `rune` 只在排序和派生字段次序中有规定的顺序。数组和可空值不支持 `<`。
+- 元组的每个成员都满足 `Equal` 时，元组满足 `Equal`。`Comparable` 同理。`Map`、`Set` 和联合类型不因此获得值相等操作。用户类型的条件取决于实际选择的运算符和类型实参（§5.9）。
 
 **Atomic 闭合类型谓词（2026-10-05 冻结，实施待完成）**：prelude 的 canonical `AtomicValue` 恰为 `{i64, f64, bool}`，`AtomicNumber` 恰为 `{i64, f64}`，`AtomicBoolean` 恰为 `{bool}`。Number/Boolean 蕴含 Value，Value 蕴含 Sendable；不额外授予接口、成员、反射、构造权限或隐含 Equal 证明。用户不能 implements 这些 canonical 谓词；用户也不能声明同名的类型。
 
@@ -184,22 +183,21 @@ print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
 
 | 接口 | 含义 |
 |---|---|
-| `Comparable` | 可用 `<` `<=` `>` `>=` 比较；i64/f64/string/Comparable 实现者 |
-| `Hashable` | 可作为 `Map` 键或 `Set` 元素；内置 `i64` / `f64` / `string` / `bool` / `enum` 默认满足，用户类型必须同时提供 `equals(other: T) -> bool` 与 `hash() -> i64`（签名见下） |
+| `Hashable` | 包含 `Equal`，要求可调用 `hash() -> i64`。用作 `Map` 键和 `Set` 元素的要求见下文。 |
 | `Stringable` | 可调 `.toString()`；几乎所有内置类型默认实现 |
 | `Iterable<T>` | 通过 iterator 协议被 `for-in` 遍历；Array、Slice、Map（含 `JSON.Object`）、Set、string、Range、生成器返回的 `Iterator<T>` 与自定义 `iterator()` 满足此约束。`JSON.Value` 不可直接迭代。`Receiver<T>` 虽可用 `for-in` 接收，但走专用接收循环而非 iterator 协议，不满足此约束。unit-only enum 的 `for (value in E)` 与 concrete enum 的 `E.variants` 是编译期有限域语法，不使 enum 满足 `Iterable<T>`，也不能替代泛型 `Iterable<T>` 约束 |
 
-`Hashable` 是静态契约：具体 class / struct / enum 用作 `Map<K, V>` 的键、`Set<T>` 的元素，或声明 `implements Hashable` 时，编译器必须看到非 `static`、非 `private` 的 `equals(other: T) -> bool` 与 `hash() -> i64`。`equals` 的参数类型必须**写成声明它的那个类型自己的名字**——Xray 没有 `Self` 类型，写 `Self` 会得到诊断 `E0365`：
+`Hashable` 的唯一方法是 `nosuspend fn hash() -> i64`。用户类型声明 `implements Hashable` 时，必须提供公开、不挂起的实例方法 `hash` 和有效的 `==`。可以手写 `operator ==` 或使用 `@derive(Eq)`。手写的两个形参都使用声明类型自己的名字。Xray 没有 `Self` 类型，使用它会得到 `E0365`。下例只检查静态契约。
 
 <!-- xr-source:example generics-hashable-contract -->
-```xray @id=generics-hashable-contract @pending
+```xray @id=generics-hashable-contract @check
 class Token implements Hashable {
     value: i64
 
     init(value: i64) { this.value = value }
 
     // 参数写 Token，不写 Self
-    equals(other: Token) -> bool { return this.value == other.value }
+    operator ==(a: Token, b: Token) -> bool { return a.value == b.value }
 
     hash() -> i64 { return this.value }
 }
@@ -209,7 +207,7 @@ counts.set(Token(7), 99)
 ```
 <!-- /xr-source -->
 
-只提供旧式 `hashCode()` 不满足契约；只提供 `equals` 或只提供 `hash()` 也会编译失败。若键/元素是类型参数，类型参数本身必须显式声明 `: Hashable`，例如 `fn f<K: Hashable>(m: Map<K, i64>)`。
+单独提供 `hashCode()`、`hash()` 或 `==` 都不满足契约。泛型键或元素须满足 `Hashable`，例如 `fn f<K: Hashable>(m: Map<K, i64>)`。用户类型在 `Map` 和 `Set` 中的实际键操作及 `@derive(Hash)` 仍待实现。
 
 #### `where` 子句
 
@@ -223,7 +221,7 @@ WhereItem   ::= Identifier ':' ConstraintList
 <!-- /xr-source -->
 
 <!-- xr-source:example generics-where-clause -->
-```xray @id=generics-where-clause @pending
+```xray @id=generics-where-clause @run
 // 约束列表长时，写在后面不会把参数挤出一行
 fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
     if (a > b) { return a }
@@ -232,17 +230,33 @@ fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
 
 // 内联与 where 在同一参数上取交集：T 必须同时满足 Comparable 与 Stringable
 fn describe<T: Comparable>(a: T, b: T) -> string where T: Stringable {
-    return a > b ? a.toString() : b.toString()
+    if (a > b) { return a.toString() }
+    return b.toString()
 }
 
-class Registry<K, V> where K: Hashable { size: i64 = 0 }
+class Registry<K, V> where K: Hashable {
+    key: K
+    value: V
+    init(k: move K, v: move V) {
+        this.key = move k
+        this.value = move v
+    }
+    matches(k: K) -> bool { return this.key == k }
+}
 struct Holder<T> where T: Comparable { value: T }
 interface Seq<T> where T: Comparable { first() -> T }
-enum Wrap<T> where T: Comparable { Value { value: T } }
+enum Wrap<T> where T: Comparable { Empty, Item { value: T } }
+
+print(maxOf(9, 3), describe(2, 7))
+print(Registry("id", 42).matches("id"))
+```
+```output
+9 7
+true
 ```
 <!-- /xr-source -->
 
-普通实例方法或静态方法的 `where` 可以约束方法自身及外层名义类型的类型参数；方法不必另有 `<...>`。其有效条件为外层声明条件、自身内联条件与方法 `where` 条件的合取，只作用于该方法，不改变类型本身的构造、保存或其他方法准入。方法体、默认值及嵌套闭包在此定义上下文检查；直接调用和方法取值都必须由调用方证明条件，不能等具体实例补足缺失的泛型证明。名称仍唯一，条件失败不触发另选重载，也不扩大可见性、receiver 权限或效应承诺。
+比较运算符的 `where` 可以约束所属类型的形参（§5.9）。普通实例方法或静态方法的 `where` 可以约束方法自身及外层名义类型的类型参数；方法不必另有 `<...>`。其有效条件为外层声明条件、自身内联条件与方法 `where` 条件的合取，只作用于该方法，不改变类型本身的构造、保存或其他方法准入。方法体、默认值及嵌套闭包在此定义上下文检查；直接调用和方法取值都必须由调用方证明条件，不能等具体实例补足缺失的泛型证明。名称仍唯一，条件失败不触发另选重载，也不扩大可见性、receiver 权限或效应承诺。
 
 其他声明的 `where` 只约束该声明自身的类型参数。未知约束主体及类型参数遮蔽是编译错误。同一已准入标记条件重复出现等同单次条件，仍计入检查预算；未知标记不能因重复或特化而获准。当前新 XIR 普通名义值类型的 read/static 条件方法支持 Sendable/Error 标记与具名接口应用的合取，保留接口完整有序实参，并按方法外层及自身的整组参数环境证明。普通 read 接口要求、显式 struct/enum 实现及受约束泛型成员调用已接入静态见证；对于没有自身参数的接口要求，实现候选不能额外增加方法类型参数，条件必须由名义声明前提蕴含。对于有Q个自身参数的要求，实现必须有相同own数量并按ordinal重定基；条件由名义前提与原要求方法前提蕴含，实现体仍按自身声明检查。接口方法自身泛型的显式调用和内联约束已有Windows范围验证，完整安全资格未取得；自身where解析与值形状推断已有Windows范围验证；晚结果上下文补足和显式接口方法取值为下一验证族，完整双向推断与函数值上下文指导仍OPEN。已有普通方法泛型能力不代替接口方法验证。条件构造器、accessor、override、接口成员条件和其余见证声明族仍待分别实现，未接通者拒绝；不代表语言目标被删除。
 
@@ -256,9 +270,9 @@ enum Wrap<T> where T: Comparable { Value { value: T } }
 
 内置 `f64` 的 `==` 是 IEEE 语义，对 NaN 不自反，所以它的键等价额外规定：**所有 NaN 是同一个键**，`-0.0` 与 `+0.0` 是同一个键。于是 `nan == nan` 仍为 `false`，而 `m[nan] = v` 之后 `m[nan]` 一定取得到。
 
-按"值是否在其中"提问的操作走键等价关系，不走 `==`：`Map` 的 `containsKey` / `containsValue` / 下标读写 / `delete`，`Set` 的 `add` / `contains` / `delete`，以及 `Array` 的 `indexOf` / `contains`。
+`Map` 的键查找、下标读写和删除，以及 `Set` 的插入、查找和删除，都使用键等价关系。`Array.contains`、`Array.indexOf` 和 `Map.containsValue` 也按同值关系查找，但不要求查找的值满足 `Hashable`。`f32` 和 `f64` 的所有 NaN 在各自类型内视为同一个值，正负零也视为同一个值。
 
-用户类型的 `equals` 直接充当它自己的键等价关系，因此**它必须自反、对称、传递**。带浮点字段的类型若原样转发 IEEE 比较，就会把上面的不变量带回来。
+数组先比长度再逐项查找同值，可空值先比是否缺值，两个缺值相同。元组和派生的类型按成员递归判断，同一枚举变体再比较载荷。手写的 `operator ==` 同时用于比较和查找，必须自反、对称、传递。含浮点字段的类型宜派生比较，以免直接沿用 IEEE 相等关系破坏查找。
 
 **当前限制**：
 - 不支持**高阶类型**（`F<_>` 作为参数）——见 §9.6.1，这是明确不提供，不是暂缓。
@@ -484,7 +498,7 @@ class Pair<K, V> {
 
 // Generic interface
 interface Ranked<T> {
-    compareTo(other: T) -> i64
+    rank(item: T) -> i64
 }
 
 // Generic type alias: transparent syntax substitution, not a new type
@@ -509,7 +523,7 @@ Anonymous object shapes are not generic constraints. Declare a named interface f
 Xray's constraint syntax uses a colon `:` uniformly, with multiple constraints joined by `&` (read as "must satisfy simultaneously"). It **does not use** Java/TS `extends` / `implements` as constraint keywords.
 
 <!-- xr-source:example generics-constraints -->
-```xray @id=generics-constraints @pending
+```xray @id=generics-constraints @check
 // Single constraint
 fn first<T: Comparable>(a: move T, b: T) -> T {
     return a
@@ -527,15 +541,11 @@ fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
 ```
 <!-- /xr-source -->
 
-**Finite value-equality operation constraint (frozen contract, implementation PENDING)**:
-`Equal` is a built-in predicate rather than a user-implementable interface. Its first domain is
-bool, the eight fixed-width integers, f32/f64, string and recursive Array<T> where T: Equal.
-`<T: Equal>` and `where T: Equal` mean the same condition and conjoin other requirements.
-An unused unconstrained T definition cannot compare or forward to expectEqual. Comparable
-and Hashable do not supply this proof. Equal grants only same-T
-==, != and expectEqual, without reflexivity, ordering, key equivalence, display, member or
-construction authority. Nominal/derive, nullable, Map/Set/JSON and other domains require
-separate admission; unimplemented operations reject explicitly. See §17.33.
+**Comparison constraints.** `Equal` and `Comparable` are built-in predicates. Types cannot declare them with `implements`. `<T: Equal>` and `where T: Equal` express the same requirement and combine with all other constraints. The compiler checks each generic body at its definition. Even an unused function must prove the requirements of each comparison.
+
+- `T: Equal` permits `==`, `!=` and `expectEqual` on two values of `T`. Numbers, `string`, `bool`, `rune`, enums without payloads and types providing `==` satisfy it. `Array<T>` and `T?` satisfy it when `T` does. `x == null` tests only the outer presence tag (see §2). `Equal` alone grants neither ordering nor hashing.
+- `T: Comparable` requires `<` and implies `Equal`. Numbers, strings and user types providing `<` satisfy it. `bool` and `rune` have an order only for sorting and derived field comparison. Arrays and nullable values do not support `<`.
+- A tuple satisfies `Equal` when every member does. The same rule applies to `Comparable`. This rule does not give `Map`, `Set` or union types value equality. For user types the requirements depend on the chosen operator and actual type arguments (§5.9).
 
 **Closed Atomic type predicates (frozen 2026-10-05; implementation pending)**: canonical prelude `AtomicValue` is exactly `{i64, f64, bool}`, `AtomicNumber` exactly `{i64, f64}`, and `AtomicBoolean` exactly `{bool}`. Number/Boolean entail Value, and Value entails Sendable. They grant no extra interface, member, reflection or construction permission, or implicit Equal proof. Users cannot implement these canonical predicates or declare a type with one of these names.
 
@@ -622,22 +632,21 @@ print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
 
 | Interface | Meaning |
 |---|---|
-| `Comparable` | usable with `<` `<=` `>` `>=`; i64/f64/string and types implementing `Comparable` |
-| `Hashable` | usable as a `Map` key or `Set` element; built-in `i64` / `f64` / `string` / `bool` / `enum` satisfy it by default, and user types must provide both `equals(other: T) -> bool` and `hash() -> i64` (signature below) |
+| `Hashable` | Implies `Equal` and requires `hash() -> i64`. See below for the requirements on `Map` keys and `Set` elements. |
 | `Stringable` | callable via `.toString()`; almost every built-in type implements it by default |
 | `Iterable<T>` | usable through the iterator protocol in `for-in`; Array, Slice, Map (including `JSON.Object`), Set, string, Range, the `Iterator<T>` a generator returns, and types with a custom `iterator()` satisfy this constraint. `JSON.Value` is not directly iterable. `Receiver<T>` is receivable with `for-in` but drives a dedicated receive loop instead of the iterator protocol, so it does not satisfy it. Unit-only `for (value in E)` and concrete `E.variants` are compile-time finite-domain forms; they do not make an enum satisfy `Iterable<T>` and cannot stand in for a generic `Iterable<T>` constraint |
 
-`Hashable` is a static contract: when a concrete class / struct / enum is used as a `Map<K, V>` key, a `Set<T>` element, or declares `implements Hashable`, the compiler must see a non-`static`, non-`private` `equals(other: T) -> bool` and `hash() -> i64`. The parameter type of `equals` must be **spelled as the name of the declaring type itself** — Xray has no `Self` type, and writing `Self` produces diagnostic `E0365`:
+The sole method of `Hashable` is `nosuspend fn hash() -> i64`. A user type declaring `implements Hashable` must supply a public, nonsuspending instance method `hash` and a valid `==`. It may write `operator ==` or use `@derive(Eq)`. Both parameters of a written comparison use the declaring type's own name. Using `Self` produces `E0365` because Xray has no such type. This example checks the static contract only.
 
 <!-- xr-source:example generics-hashable-contract -->
-```xray @id=generics-hashable-contract @pending
+```xray @id=generics-hashable-contract @check
 class Token implements Hashable {
     value: i64
 
     init(value: i64) { this.value = value }
 
-    // the parameter is spelled Token, not Self
-    equals(other: Token) -> bool { return this.value == other.value }
+    // Both parameters use the declaring type Token.
+    operator ==(a: Token, b: Token) -> bool { return a.value == b.value }
 
     hash() -> i64 { return this.value }
 }
@@ -647,7 +656,7 @@ counts.set(Token(7), 99)
 ```
 <!-- /xr-source -->
 
-Providing only one of `equals` or `hash()` is a compile error. If the key/element is a type parameter, that parameter itself must be explicitly constrained, for example `fn f<K: Hashable>(m: Map<K, i64>)`.
+A lone `hashCode()`, `hash()` or `==` cannot satisfy this contract. A generic key or element must satisfy `Hashable`, as in `fn f<K: Hashable>(m: Map<K, i64>)`. Executing key operations on user types in `Map` and `Set`, and generating `@derive(Hash)`, remain unimplemented.
 
 #### `where` clauses
 
@@ -661,7 +670,7 @@ WhereItem   ::= Identifier ':' ConstraintList
 <!-- /xr-source -->
 
 <!-- xr-source:example generics-where-clause -->
-```xray @id=generics-where-clause @pending
+```xray @id=generics-where-clause @run
 // A long constraint list after the signature keeps the parameters on one line
 fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
     if (a > b) { return a }
@@ -670,19 +679,35 @@ fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
 
 // Inline and where intersect on T: it must satisfy Comparable and Stringable
 fn describe<T: Comparable>(a: T, b: T) -> string where T: Stringable {
-    return a > b ? a.toString() : b.toString()
+    if (a > b) { return a.toString() }
+    return b.toString()
 }
 
-class Registry<K, V> where K: Hashable { size: i64 = 0 }
+class Registry<K, V> where K: Hashable {
+    key: K
+    value: V
+    init(k: move K, v: move V) {
+        this.key = move k
+        this.value = move v
+    }
+    matches(k: K) -> bool { return this.key == k }
+}
 struct Holder<T> where T: Comparable { value: T }
 interface Seq<T> where T: Comparable { first() -> T }
-enum Wrap<T> where T: Comparable { Value { value: T } }
+enum Wrap<T> where T: Comparable { Empty, Item { value: T } }
+
+print(maxOf(9, 3), describe(2, 7))
+print(Registry("id", 42).matches("id"))
+```
+```output
+9 7
+true
 ```
 <!-- /xr-source -->
 
 An ordinary instance or static method's `where` clause may constrain its own type parameters and those of its enclosing nominal type, even when the method introduces no `<...>` parameters. Its effective requirements conjoin the enclosing declaration's requirements, its own inline requirements and its `where` requirements. They apply only to that method, without strengthening type construction, storage or other methods. The body, defaults and nested closures are checked in this definition context. Direct calls and method values require proof in the caller's context; concrete instantiation cannot supply a missing generic proof. Names remain unique: a failed condition does not select another overload or grant visibility, receiver authority or effect promises.
 
-Other declarations' `where` clauses constrain only their own type parameters. Unknown subjects and parameter shadowing are errors. Repeating the same admitted marker is equivalent to one requirement and remains charged to checking budgets; repetition or specialization cannot admit an unknown marker. New XIR supports conjunctions of Sendable/Error markers and named interface applications for ordinary nominal value types' read/static conditional methods. Applications retain their complete ordered arguments, and proof uses the full enclosing and method parameter environment. Ordinary read interface requirements, explicit struct/enum implementations, and constrained generic member calls now use static witnesses. For a requirement without own parameters, the implementation cannot add method parameters and its conditions must follow from nominal premises. For a requirement with Q own parameters, the implementation must have the same own arity, rebased by ordinal; its conditions follow from nominal and original requirement-method premises, while its body checks against its own declaration. Explicit generic interface calls and inline constraints have Windows scope qualification, while full safety remains unqualified. Own where parsing and value-shape inference have Windows scope qualification. Late result completion and explicit interface method values form the next qualification family; full bidirectional inference and contextual function-value inference remain OPEN. Existing ordinary generic methods do not replace interface-method validation. Conditional constructors, accessors, overrides, interface member conditions, and remaining witness declaration families still require separate implementation and reject until admitted; they remain part of the language target.
+A comparison operator's `where` clause may constrain the enclosing type parameters (§5.9). Other declarations' `where` clauses constrain only their own type parameters. Unknown subjects and parameter shadowing are errors. Repeating the same admitted marker is equivalent to one requirement and remains charged to checking budgets; repetition or specialization cannot admit an unknown marker. New XIR supports conjunctions of Sendable/Error markers and named interface applications for ordinary nominal value types' read/static conditional methods. Applications retain their complete ordered arguments, and proof uses the full enclosing and method parameter environment. Ordinary read interface requirements, explicit struct/enum implementations, and constrained generic member calls now use static witnesses. For a requirement without own parameters, the implementation cannot add method parameters and its conditions must follow from nominal premises. For a requirement with Q own parameters, the implementation must have the same own arity, rebased by ordinal; its conditions follow from nominal and original requirement-method premises, while its body checks against its own declaration. Explicit generic interface calls and inline constraints have Windows scope qualification, while full safety remains unqualified. Own where parsing and value-shape inference have Windows scope qualification. Late result completion and explicit interface method values form the next qualification family; full bidirectional inference and contextual function-value inference remain OPEN. Existing ordinary generic methods do not replace interface-method validation. Conditional constructors, accessors, overrides, interface member conditions, and remaining witness declaration families still require separate implementation and reject until admitted; they remain part of the language target.
 
 #### The key relation
 
@@ -694,9 +719,9 @@ Hash containers store and retrieve by a **key equivalence relation**, which is a
 
 Built-in `f64` compares with IEEE `==`, which is not reflexive on NaN, so its key relation adds: **all NaNs are one key**, and `-0.0` is the same key as `+0.0`. `nan == nan` therefore stays `false`, while `m[nan] = v` followed by `m[nan]` always finds the value.
 
-Operations that ask "is this value in here" use the key relation rather than `==`: `Map`'s `containsKey` / `containsValue` / subscript read and write / `delete`, `Set`'s `add` / `contains` / `delete`, and `Array`'s `indexOf` / `contains`.
+Key lookup, subscript reads and writes, and deletion in `Map` use key equivalence, as do insertion, lookup and deletion in `Set`. `Array.contains`, `Array.indexOf` and `Map.containsValue` also search for the same value without requiring `Hashable` on that value. For both `f32` and `f64`, all NaNs of the same type count as one value, and the two signed zeros count as one value.
 
-A user type's `equals` serves as its own key relation, so **it must be reflexive, symmetric, and transitive**. A type with f64 fields that forwards IEEE comparison unchanged reintroduces the invariant break described above.
+Arrays compare lengths and then corresponding elements. Nullable values compare presence first, with two absent values matching. Tuples and derived types apply this test recursively to members, comparing enum payloads within the same variant. A hand-written `operator ==` serves both comparison and lookup and must be reflexive, symmetric and transitive. Deriving comparisons for types with floating-point fields avoids using IEEE equality directly for lookup.
 
 **Current limitations**:
 - **Higher-kinded types** (`F<_>` as a parameter) are not supported — see §9.6.1; this is an explicit non-goal, not a deferral.

@@ -1,0 +1,85 @@
+interface Ranked<V> {
+    rank() -> V
+}
+
+struct Score<T: Copyable> implements Ranked<T> {
+    points: T
+    rank() -> T { return copy this.points }
+}
+
+struct Key<T, V> {
+    source: T
+    id: i64
+    operator ==(a: Key<T, V>, b: Key<T, V>) -> bool where T: Ranked<V> {
+        return a.id == b.id
+    }
+    operator <(a: Key<T, V>, b: Key<T, V>) -> bool { return a.id < b.id }
+}
+
+@derive(Eq, Ord)
+struct Entry<V, Flag> {
+    key: Key<Score<i64>, V>
+    flag: Flag
+}
+
+@derive(Eq, Ord)
+struct Row<Flag, V> { entry: Entry<V, Flag> }
+
+fn same<T: Equal>(a: T, b: T) -> bool { return a == b }
+
+@test
+fn test_interface_determines_argument() {
+    const key = Key<Score<i64>, i64>{source: Score<i64>{points: 2}, id: 1}
+    const low = Entry<i64, bool>{key: key, flag: false}
+    const high = Entry<i64, bool>{key: key, flag: true}
+    const a = Row<bool, i64>{entry: low}
+    const b = Row<bool, i64>{entry: high}
+    expect(a == a && !same(a, b) && a < b && b >= a)
+    var rows = [b, a]
+    rows.sort()
+    expect(rows[0] == a && rows.indexOf(b) == 1)
+}
+
+@derive(Eq)
+struct Pair<T: Copyable, V> {
+    key: Key<Score<T>, V>
+    value: V
+}
+
+fn alike<T: Copyable & Equal>(x: Pair<T, T>, y: Pair<T, T>) -> bool {
+    return x == y
+}
+
+@test
+fn test_repeated_argument_keeps_both_bounds() {
+    const key = Key<Score<i64>, i64>{source: Score<i64>{points: 2}, id: 1}
+    const a = Pair<i64, i64>{key: key, value: 4}
+    const b = Pair<i64, i64>{key: key, value: 5}
+    expect(alike(a, a) && !alike(a, b))
+}
+
+interface Label<V> { id() -> i64 }
+
+struct Marker implements Label<i64>, Label<string> {
+    n: i64
+    id() -> i64 { return this.n }
+}
+
+struct LabelKey<T, V> {
+    source: T
+    id: i64
+    operator ==(a: LabelKey<T, V>, b: LabelKey<T, V>) -> bool where T: Label<V> {
+        return a.id == b.id
+    }
+}
+
+@derive(Eq)
+struct Item<V> { key: LabelKey<Marker, V> }
+
+@test
+fn test_both_interface_applications_can_supply_a_comparison() {
+    const marker = Marker{n: 3}
+    const a = Item<i64>{key: LabelKey<Marker, i64>{source: marker, id: 3}}
+    const b = Item<string>{key: LabelKey<Marker, string>{source: marker, id: 7}}
+    expect(a == a && same(b, b) && [b].contains(b))
+}

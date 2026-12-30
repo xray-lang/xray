@@ -15,7 +15,12 @@
     "source_error": ":4:17: error: E0352: `==` and `!=` need two values of one type"
   },
   "payload_enum": {
-    "source_error": ":4:17: error: E0324: values of this type cannot be compared with `==`"
+    "source_error": ":4:17: error: E0324: values of this type cannot be compared with `==`. Add '@derive(Eq)' or declare 'operator =='"
+  },
+  "comparison_calls": {
+    "exit": 0,
+    "stdout": "left\nright\nless\n0\n1\ntrue\nleft\nright\nless\n1\n0\ntrue\nequal\nfalse\n",
+    "stderr": ""
   },
   "assert_equal": {
     "stdout": "ok\n"

@@ -1,0 +1,83 @@
+fn matches<T: Equal>(a: T, b: T) -> bool {
+    return a == b
+}
+
+fn kinds<T: Comparable>(a: T, b: T) -> i64 {
+    var result = 0
+    if (matches(a, b)) { result += 1 }
+    if (a != b) { result += 2 }
+    if (a < b) { result += 4 }
+    if (a > b) { result += 8 }
+    if (a <= b) { result += 16 }
+    if (a >= b) { result += 32 }
+    return result
+}
+
+fn behind<T>(a: T, b: T) -> bool where T: Comparable {
+    return a > b
+}
+
+@test
+fn test_order_implies_equal() {
+    expect(kinds(1, 2) == 22)
+    expect(kinds("z", "a") == 42)
+    expect(kinds(-0.0, 0.0) == 49)
+    const nan = 0.0 / 0.0
+    expect(kinds(nan, nan) == 2)
+    expect(kinds(nan, 3.0) == 2)
+    expect(behind("z", "a") && !behind(-0.0, 0.0))
+}
+
+@derive(Eq, Ord)
+struct Ranked<T> {
+    key: T
+}
+
+@test
+fn test_derived_generic_order() {
+    const low = Ranked<i64>{key: 1}
+    const high = Ranked<i64>{key: 3}
+    expect(low <= low && low < high && high >= low && high > low)
+}
+
+struct Key {
+    id: i64
+    label: string
+
+    operator ==(a: Key, b: Key) -> bool { return a.id == b.id }
+    operator <(a: Key, b: Key) -> bool { return a.id < b.id }
+}
+
+@test
+fn test_operator_constraint_dispatch() {
+    const a = Key{id: 1, label: "z"}
+    const b = Key{id: 1, label: "a"}
+    const c = Key{id: 2, label: "b"}
+    expect(matches(a, b))
+    expect(kinds(a, b) == 49 && kinds(a, c) == 22 && kinds(c, b) == 42)
+    expect(behind(c, a))
+    const x = Ranked<Key>{key: a}
+    const y = Ranked<Key>{key: c}
+    expect(x < y && x <= x && x != y && kinds(x, x) == 49)
+    expectEqual(a, b)
+    expectEqual(x, Ranked<Key>{key: b})
+}
+
+struct Unordered {
+    id: i64
+}
+
+struct Tagged<T> {
+    key: i64
+    tag: T
+
+    operator ==(a: Tagged<T>, b: Tagged<T>) -> bool { return a.key == b.key }
+    operator <(a: Tagged<T>, b: Tagged<T>) -> bool { return a.key < b.key }
+}
+
+@test
+fn test_written_constraints_follow_the_operators() {
+    const a = Tagged<Unordered>{key: 1, tag: Unordered{id: 1}}
+    const b = Tagged<Unordered>{key: 1, tag: Unordered{id: 2}}
+    expect(a == b && matches(a, b) && kinds(a, b) == 49)
+}

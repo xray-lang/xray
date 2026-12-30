@@ -47,7 +47,7 @@ export class WindowsPath implements Sendable, Hashable {
     hasRoot() -> bool { return lexical.root(this._raw, true).rooted }
 
     // Two paths are equal when their text is. Neither side is normalized.
-    equals(other: WindowsPath) -> bool { return this._raw == other._raw }
+    operator ==(a: WindowsPath, b: WindowsPath) -> bool { return a._raw == b._raw }
     hash() -> i64 { return lexical.hash(this._raw) }
 }
 

@@ -1,0 +1,11 @@
+struct Key {
+    value: i64
+
+    operator ==(a: Key, b: Key) -> bool {
+        return a.value == b.value
+    }
+}
+
+fn before(a: Key, b: Key) -> bool {
+    return a <= b
+}

@@ -1,0 +1,22 @@
+--> 2:14 E0212
+both operands must have the exact type
+--> 6:14 E0212
+both operands must have the exact type
+--> 10:14 E0212
+both operands must have the exact type
+--> 14:14 E0212
+a comparison must return bool
+--> 19:14 E0212
+already declares this comparison
+--> 23:14 E0212
+'operator <' requires 'operator =='
+--> 27:8 E0212
+@derive(Eq, Ord)
+--> 32:8 E0212
+write 'operator <'
+--> 38:8 E0212
+already derives 'operator =='
+--> 43:19 E0212
+remove 'open'
+--> 51:14 E0212
+both operands must have the exact type

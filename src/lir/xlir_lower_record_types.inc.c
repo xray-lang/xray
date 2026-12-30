@@ -10,13 +10,15 @@
  *   A heap stack closes dependencies before publishing a physical identity.
  *   Descriptions accept both declaration-backed and identity-backed pools.
  */
+#include "../types/xty_comparison.h"
 struct LowerRecordFrame { XrXirType type; uint32_t next; };
 
-/* What JSON may do with a type, and that no value of it is copied, belongs to
- * the Checked declaration and not to its ABI. */
+/* Comparison and JSON derivation and the copy restriction are declaration
+ * facts. They leave the physical record layout unchanged. */
 static uint32_t lower_record_flags(const XrXirTypeDescription *description) {
     uint32_t flags = description->definition ? description->definition->flags : description->identity->flags;
-    return flags & ~(XR_XIR_NOMINAL_DERIVE_JSON | XR_XIR_NOMINAL_JSON_DECODABLE | XR_XIR_NOMINAL_MOVE_ONLY);
+    return flags & ~(XR_XIR_NOMINAL_DERIVE_JSON | XR_XIR_NOMINAL_JSON_DECODABLE |
+                     XR_XIR_NOMINAL_MOVE_ONLY | XR_XIR_NOMINAL_COMPARISONS);
 }
 static bool lower_record_description(Lower *c, XrXirType type, XrXirTypeDescription *description) {
     if (xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),

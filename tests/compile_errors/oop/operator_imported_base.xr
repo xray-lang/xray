@@ -1,0 +1,4 @@
+import { Parent } from "./lib/operator_parent"
+class Child extends Parent {
+    init() { super() }
+}

@@ -67,7 +67,8 @@ static XrXirStatus constraint_step(ConstraintWork *work) {
 static uint32_t constraint_marker_closure(uint32_t markers) {
     if (markers & (XR_XIR_CONSTRAINT_ATOMIC_NUMBER | XR_XIR_CONSTRAINT_ATOMIC_BOOLEAN))
         markers |= XR_XIR_CONSTRAINT_ATOMIC_VALUE;
-    if (markers & XR_XIR_CONSTRAINT_INTEGER) markers |= XR_XIR_CONSTRAINT_EQUAL | XR_XIR_CONSTRAINT_HASHABLE;
+    if (markers & XR_XIR_CONSTRAINT_INTEGER) markers |= XR_XIR_CONSTRAINT_COMPARABLE | XR_XIR_CONSTRAINT_HASHABLE;
+    if (markers & (XR_XIR_CONSTRAINT_COMPARABLE | XR_XIR_CONSTRAINT_HASHABLE)) markers |= XR_XIR_CONSTRAINT_EQUAL;
     if (markers & (XR_XIR_CONSTRAINT_ATOMIC_VALUE | XR_XIR_CONSTRAINT_INTEGER))
         markers |= XR_XIR_CONSTRAINT_SENDABLE | XR_XIR_CONSTRAINT_COPYABLE;
     if (markers & XR_XIR_CONSTRAINT_ERROR) markers |= XR_XIR_CONSTRAINT_COPYABLE;
@@ -139,6 +140,15 @@ static XrXirStatus constraint_integer(const XrXirConstraintEnvironment *environm
     if (!xr_xir_type_is_parameter(type)) return XR_XIR_BAD_TYPE;
     const XrXirConstraint *fact = constraint_fact(environment, (uint32_t)type - XR_XIR_TYPE_PARAMETER_BASE);
     return fact && fact->markers & XR_XIR_CONSTRAINT_INTEGER ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+}
+/* A sort order alone is insufficient. Comparable supplies the source
+ * operator '<' as well as equality. */
+static XrXirStatus constraint_order(const XrXirConstraintEnvironment *environment, XrXirType type) {
+    if (type == XR_XIR_STRING || xr_xir_type_is_number(type)) return XR_XIR_OK;
+    if (!xr_xir_type_is_parameter(type)) return XR_XIR_BAD_TYPE;
+    const XrXirConstraint *fact = constraint_fact(environment, (uint32_t)type - XR_XIR_TYPE_PARAMETER_BASE);
+    return fact && (constraint_marker_closure(fact->markers) & XR_XIR_CONSTRAINT_COMPARABLE) ?
+        XR_XIR_OK : XR_XIR_BAD_TYPE;
 }
 static XrXirStatus constraint_atomic(const XrXirConstraintEnvironment *environment,
     XrXirType type,uint32_t required) {
@@ -517,6 +527,10 @@ static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environm
         if (parameter ? (!fact || !(fact->markers & XR_XIR_CONSTRAINT_ERROR)) :
             (type != XR_XIR_NEVER && type != XR_XIR_ERROR && !xr_xir_type_is_enum(types, type))) return XR_XIR_BAD_TYPE;
     }
+    if (required & XR_XIR_CONSTRAINT_COMPARABLE) {
+        XrXirStatus status = constraint_order(environment, type);
+        if (status != XR_XIR_OK) return status;
+    }
     if (required & XR_XIR_CONSTRAINT_EQUAL) {
         XrXirStatus status = constraint_equal(environment,type,work);
         if (status != XR_XIR_OK) return status;
@@ -614,7 +628,7 @@ typedef struct ConstraintObligation {
  * remains FIFO; a block is storage, never evidence about another proof. */
 typedef struct ConstraintProofMemory {
     struct ConstraintProofMemory *next;
-    uint32_t used, capacity, seen_capacity;
+    uint32_t used, capacity, payload_capacity;
     bool claimed;
     ConstraintObligation *tasks;
 } ConstraintProofMemory;
@@ -636,17 +650,17 @@ typedef struct ConstraintProof {
     XrXirInterfaceClosure *seed_closure;
     XrXirTypes seed_types;
 } ConstraintProof;
-static XrXirStatus proof_memory(ConstraintProof *proof, uint32_t seen_count) {
-    uint32_t capacity = seen_count && seen_count < CONSTRAINT_PROOF_BLOCK_CAPACITY ?
-        seen_count : CONSTRAINT_PROOF_BLOCK_CAPACITY;
+/* A block can also own data borrowed by its tasks, such as the selected
+ * type arguments of an interface requirement. No block moves during a proof. */
+static XrXirStatus proof_memory(ConstraintProof *proof, uint32_t capacity, uint32_t payload) {
     uint64_t bytes = sizeof(ConstraintProofMemory) +
-        (uint64_t)capacity * sizeof(ConstraintObligation) + seen_count;
+        (uint64_t)capacity * sizeof(ConstraintObligation) + payload;
     if (bytes > SIZE_MAX) return XR_XIR_BUDGET;
     XrXirStatus allocation_status = XR_XIR_OK;
     ConstraintProofMemory *memory = proof->scratch->memory;
     while (memory) {
 
-        if (!memory->claimed && memory->capacity >= capacity && memory->seen_capacity >= seen_count)
+        if (!memory->claimed && memory->capacity >= capacity && memory->payload_capacity >= payload)
             break;
         memory = memory->next;
     }
@@ -654,22 +668,17 @@ static XrXirStatus proof_memory(ConstraintProof *proof, uint32_t seen_count) {
         memory = xir_read_scratch_alloc(proof->budget,proof->read,(size_t)bytes,false,&allocation_status);
         if (!memory) return allocation_status;
         memory->next = proof->scratch->memory; memory->capacity = capacity;
-        memory->seen_capacity = seen_count;
+        memory->payload_capacity = payload;
         memory->tasks = (ConstraintObligation *)(memory + 1);
         proof->scratch->memory = memory;
     }
     memory->used = 0; memory->claimed = true; proof->active = memory;
-    if (seen_count) {
-        /* Each query initializes a byte before its first seen lookup.
-         * Queue slots are initialized only on use. */
-        proof->type_seen = (unsigned char *)(memory->tasks + memory->capacity);
-    }
     return XR_XIR_OK;
 }
 static XrXirStatus proof_enqueue(ConstraintProof *proof, ConstraintObligation task) {
 
     if (!proof->active || proof->active->used == proof->active->capacity) {
-        XrXirStatus status = proof_memory(proof, 0);
+        XrXirStatus status = proof_memory(proof, CONSTRAINT_PROOF_BLOCK_CAPACITY, 0);
         if (status != XR_XIR_OK) return status;
     }
     ConstraintObligation *copy = &proof->active->tasks[proof->active->used++];
@@ -703,8 +712,11 @@ static XrXirStatus proof_type(ConstraintProof *proof, XrXirType type) {
         uint32_t count = proof->environment.types->count;
         if (!proof->type_seen) {
 
-            XrXirStatus status = proof_memory(proof, count);
+            const uint32_t capacity = count < CONSTRAINT_PROOF_BLOCK_CAPACITY ? count : CONSTRAINT_PROOF_BLOCK_CAPACITY;
+            XrXirStatus status = proof_memory(proof, capacity, count);
             if (status != XR_XIR_OK) return status;
+            /* Each query initializes a byte before its first seen lookup. */
+            proof->type_seen = (unsigned char *)(proof->active->tasks + proof->active->capacity);
         }
         uint32_t index = (uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE;
         if (index >= proof->initialized_prefix) {
@@ -895,7 +907,20 @@ static XrXirStatus proof_requirement_task(ConstraintProof *proof, const Constrai
         return XR_XIR_BAD_TYPE;
     XrXirStatus status = xr_xir_compile_constraint_structure(proof->budget, task->requirement_types ? task->requirement_types : task->declaration_domain->types, task->requirement, task->argument_count);
     if (status != XR_XIR_OK) return status;
-    status = constraint_markers(&proof->environment,task->subject,task->requirement.markers,proof->budget,proof->read);
+    uint32_t markers = task->requirement.markers;
+    const uint32_t comparison = markers & (XR_XIR_CONSTRAINT_EQUAL | XR_XIR_CONSTRAINT_COMPARABLE);
+    const XrXirTypeNode *compared = comparison ? xr_xir_type_node(proof->environment.types, task->subject) : NULL;
+    if (compared && (compared->kind == XR_XIR_TYPE_NOMINAL || compared->kind == XR_XIR_TYPE_TUPLE ||
+            (comparison == XR_XIR_CONSTRAINT_EQUAL &&
+            (compared->kind == XR_XIR_TYPE_ARRAY || compared->kind == XR_XIR_TYPE_NULLABLE)))) {
+        status = constraint_markers(&proof->environment, task->subject, comparison, proof->budget, proof->read);
+        if (status == XR_XIR_BAD_TYPE)
+            status = proof_comparison_rows(proof, task, comparison & XR_XIR_CONSTRAINT_COMPARABLE ?
+                XR_XIR_CONSTRAINT_COMPARABLE : XR_XIR_CONSTRAINT_EQUAL);
+        if (status != XR_XIR_OK) return status;
+        markers &= ~comparison;
+    }
+    status = constraint_markers(&proof->environment,task->subject,markers,proof->budget,proof->read);
     if (status != XR_XIR_OK || !task->requirement.interface_count) return status;
     /* A type parameter has only the bounds that it declares. */
     const bool closed = !xr_xir_type_is_parameter(task->subject);

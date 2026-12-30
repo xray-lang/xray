@@ -168,6 +168,7 @@
     "NosuspendMethodDecl",
     "ThreadMethodDecl",
     "MethodSignature",
+    "OperatorDecl",
     "InitDecl",
     "StructDecl",
     "StructMember",
@@ -388,6 +389,9 @@
     "EnumVariant",
     "EnumFieldDecl",
     "EnumMethod"
+  ],
+  "006-5-declarations-grammar-08": [
+    "OperatorDecl"
   ],
   "006-5-declarations-grammar-07": [
     "TypeAliasDecl",

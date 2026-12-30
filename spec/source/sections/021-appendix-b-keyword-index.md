@@ -47,7 +47,7 @@ order: 021
 | `match` | §3.13 / §4.5 |
 | `new` | §3.14 |
 | `null` | §1.6.4 |
-| `operator` | §1.5.2 |
+| `operator` | §5.9 |
 | `packed` | §5.2.9 |
 | `private` | §5.3 |
 | `protected` | §5.3 |
@@ -122,7 +122,7 @@ This table is generated from the current lexical declarations. Reservation does 
 | `match` | §3.13 / §4.5 |
 | `new` | §3.14 |
 | `null` | §1.6.4 |
-| `operator` | §1.5.2 |
+| `operator` | §5.9 |
 | `packed` | §5.2.9 |
 | `private` | §5.3 |
 | `protected` | §5.3 |

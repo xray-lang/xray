@@ -36,7 +36,7 @@ export class LogicalPath implements Sendable, Hashable {
         return result
     }
 
-    equals(other: LogicalPath) -> bool { return this._raw == other._raw }
+    operator ==(a: LogicalPath, b: LogicalPath) -> bool { return a._raw == b._raw }
     hash() -> i64 { return lexical.hash(this._raw) }
 }
 

@@ -210,6 +210,14 @@ typedef struct FieldDeclNode {
     AstNode *initializer;
 } FieldDeclNode;
 
+/* Operators share a static method's parameters, conditions and body. Their
+ * symbol occupies the name span, but is never an identifier in the source. */
+typedef enum XrOperatorDecl {
+    XR_OPERATOR_NONE,
+    XR_OPERATOR_EQUAL,
+    XR_OPERATOR_LESS
+} XrOperatorDecl;
+
 // Method declaration node
 // Supports generic methods: add<T: Hashable>(item: T): void { ... }
 // This is the largest AstNode payload. Group fields by alignment to reduce padding in every node.
@@ -244,6 +252,7 @@ typedef struct MethodDeclNode {
     bool is_setter;
     bool is_static_constructor;
     bool is_variadic;
+    uint8_t operator_kind;  // XrOperatorDecl, kept in the method's tail padding
 } MethodDeclNode;
 
 // new expression node

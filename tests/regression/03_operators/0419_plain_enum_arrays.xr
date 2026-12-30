@@ -1,0 +1,50 @@
+enum Color { Red, Green }
+
+fn sameValues<T: Equal>(a: T, b: T) -> bool { return a == b }
+
+fn differentItems<T: Equal>(a: Array<T>, b: Array<T>) -> bool { return a != b }
+
+fn forwarded<A: Equal>(a: Array<A>, b: Array<A>) -> bool { return nested(a, b) }
+
+fn nested<B: Equal>(a: B, b: B) -> bool { return a == b }
+
+struct PairTest<T: Equal & Copyable> {
+    matches(x: Array<T>, y: Array<T>) -> bool { return this.items(x, y) }
+    items(x: Array<T>, y: Array<T>) -> bool { return x == y }
+}
+
+@test
+fn test_enum_array_operators() {
+    const a = [Color.Red, Color.Green]
+    const b = [Color.Red, Color.Red]
+    expect(a == a && a != b && !(a == b))
+    expect(a != [Color.Red])
+    expect([a] == [a] && [a] != [b])
+    expect(sameValues(a, a) && !sameValues(a, b))
+    expect(differentItems(a, b) && !differentItems(a, a))
+    expect(forwarded(a, a) && !forwarded(a, b))
+    const test = PairTest<Color>{}
+    expect(test.matches(a, a) && !test.matches(a, b))
+}
+
+fn difference<T: Equal>(a: Array<T>, b: Array<T>) -> string {
+    try { expectEqual(a, b, "colors") }
+    catch (failure: TestFailure) {
+        return match (failure) {
+            TestFailure.Failed { message, line, column } => message
+        }
+    }
+    return "equal"
+}
+
+@test
+fn test_enum_array_assertion() {
+    const a = [Color.Red]
+    const b = [Color.Green]
+    expectEqual(a, a)
+    expect(difference(a, b) == "colors: [Color.Red] != [Color.Green]")
+    const x: Array<Color?> = [null, Color.Red]
+    const y: Array<Color?> = [null, Color.Green]
+    expect(x != y)
+    expect(difference(x, y) == "colors: [null, Color.Red] != [null, Color.Green]")
+}

@@ -21,7 +21,7 @@ fn show(text: string) {
         print("${u.scheme}|${u.username ?? "-"}|${u.password ?? "-"}|${u.host}|${u.port ?? -1}|${u.path}|${u.query ?? "-"}|${u.fragment ?? "-"}")
         print("  " + u.toString())
         const again = Url.parse(u.toString())
-        if (!again.equals(u) || again.hash() != u.hash()) { print("another URL is read back") }
+        if (again != u || again.hash() != u.hash()) { print("another URL is read back") }
     } catch (e: UrlError) { print(failure(e)) }
 }
 

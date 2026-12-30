@@ -1,0 +1,12 @@
+struct Missing { value: i64 }
+
+struct Holder<T> {
+    value: T
+    operator ==(a: Holder<T>, b: Holder<T>) -> bool where T: Equal {
+        return a.value == b.value
+    }
+}
+
+fn eq<T: Equal>(a: T, b: T) -> bool { return a == b }
+const a = Holder<Missing>{value: Missing{value: 1}}
+print(eq(a, a))

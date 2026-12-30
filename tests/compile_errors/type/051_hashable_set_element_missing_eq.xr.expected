@@ -1,2 +1,2 @@
 --> 7:5 E0375
-`Set<HashOnly>` needs a Hashable element: `HashOnly` does not have both methods `equals(other: Self) -> bool` and `hash() -> i64`
+`Set<HashOnly>` needs a Hashable element: `HashOnly` needs both `operator ==` and a non-suspending `hash() -> i64`

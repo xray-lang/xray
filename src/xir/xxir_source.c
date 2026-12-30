@@ -10,6 +10,7 @@
  *   Source names are resolved before lowering and never rediscovered at runtime.
  */
 #include "../types/xty_inline_bytes.h"
+#include "../types/xty_comparison.h"
 #include "../types/xty_move_only.h"
 #include "xxir_type_layout.h"
 #include "xxir_nominal_access.h"
@@ -20,6 +21,7 @@
 #include "xxir_display.h"
 #include "xxir_format.h"
 #include "xxir_stringable_internal.h"
+#include "../hir/xhir_comparison.h"
 #include "../hir/xhir_items.h"
 #include "xxir_typed_body.h"
 #include "xxir_escape.h"
@@ -2184,6 +2186,13 @@ static bool source_boolean_check(SourceContext *ctx,SourceNode *node,SourceNode 
     if(status!=XR_XIR_OK)return source_fail(ctx,tested?tested:node,status,reason);
     operand->type=typed->type;return true;
 }
+/* Negation has no conditional evaluation. */
+static bool source_negation(SourceContext *ctx, SourceValue input, SourceValue *value) {
+    SourceValue zero;
+    return source_recipe_record(ctx, (XrXirInstruction){.op = XR_XIR_CONST_BOOL, .type = XR_XIR_BOOL}, &zero) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op = XR_XIR_EQUAL, .type = XR_XIR_BOOL,
+            .args = {input.id, zero.id}}, value);
+}
 static bool source_logic(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     SourceValue left, place, right;
     const bool negation = source_operator(node) == XR_HIR_NOT;
@@ -2191,12 +2200,7 @@ static bool source_logic(SourceContext *ctx, SourceNode *node, SourceValue *valu
     if (!expression(ctx, form.left, &left)) return false;
     XrXirTypedBoolean typed;
     if (!source_boolean_check(ctx,node,form.left,source_boolean_operation(source_operator(node)),&left,&typed)) return false;
-    if (negation) {
-        SourceValue zero;
-        /* Negation has no conditional evaluation. */
-        return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_BOOL,typed.type,{0},{0},0,{0}},&zero) &&
-            source_recipe_record(ctx,(XrXirInstruction){XR_XIR_EQUAL,typed.type,{left.id,zero.id},{0},0,{0}},value);
-    }
+    if (negation) return source_negation(ctx, left, value);
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_LOCAL_NEW, typed.type, {left.id, 0}, {0}, 0, {0}}, &place)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
     uint32_t branch = body->count, rhs = body->block_count;
@@ -2411,8 +2415,14 @@ static bool source_arithmetic(SourceContext *ctx, SourceNode *node, SourceValue 
             return source_null_test(ctx, node, absent ? form.right : form.left, value);
         }
         XrXirTypedBinary binary;
-        if (!expression(ctx, form.left, &left) || !expression(ctx, form.right, &right) ||
-            !source_binary_check(ctx, node, source_operator(node), left.type, right.type, &binary)) return false;
+        if (node->row.operator_call && !source_made(node) &&
+            source_is(form.left, XR_HIR_NODE_TUPLE) && source_is(form.right, XR_HIR_NODE_TUPLE) &&
+            (form.left->row.flags & form.right->row.flags & XR_HIR_FLAG_TUPLE_ARGUMENTS))
+            return source_tuple_comparison(ctx, node, &form, value);
+        if (!expression(ctx, form.left, &left) || !expression(ctx, form.right, &right)) return false;
+        if (node->row.operator_call && !source_made(node))
+            return source_comparison_call(ctx, node, left, right, value);
+        if (!source_binary_check(ctx, node, source_operator(node), left.type, right.type, &binary)) return false;
         bool folded = false;
         if (source_constant_context(ctx) &&
             !source_constant_binary(ctx, node, &binary, left, right, value, &folded)) return false;
@@ -3441,6 +3451,8 @@ static bool declare_function(SourceContext *ctx, SourceNode *node, uint32_t inde
     if (!source_move_parameters(ctx,index,decl.params,(uint32_t)decl.param_count,0) ||
         !source_type_selection_declare(ctx,node,index) ||
         !source_generator_declaration(ctx,node,index,&identity,0)) return false;
+    if ((source_definition(ctx, node)->flags & XR_HIR_DEF_COMPARE_FIELDS) &&
+        !source_comparison_helper(ctx, node, function, &identity)) return false;
     ctx->identities[index] = identity;
     return source_query_parameters(ctx, symbol->declaration);
 }

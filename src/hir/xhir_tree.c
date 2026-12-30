@@ -18,6 +18,7 @@ static const uint32_t row_sizes[XR_HIR_TABLE_COUNT] = {
     [XR_HIR_TABLE_LINKS] = sizeof(uint32_t),
     [XR_HIR_TABLE_DEFINITIONS] = sizeof(XrHirDefinition),
     [XR_HIR_TABLE_SIGNATURES] = sizeof(XrHirSignature),
+    [XR_HIR_TABLE_COMPARISON_CONDITIONS] = sizeof(XrHirComparisonCondition),
     [XR_HIR_TABLE_ATTRIBUTES] = sizeof(XrHirAttribute),
     [XR_HIR_TABLE_ORIGINS] = sizeof(XrHirBorrowOrigin),
     [XR_HIR_TABLE_TYPES] = sizeof(XrHirTypeSyntax),

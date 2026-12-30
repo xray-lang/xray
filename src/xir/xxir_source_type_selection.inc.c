@@ -82,16 +82,45 @@ static bool source_type_selection_target(SourceContext *ctx, XrXirTypeSelection 
     return true;
 }
 
-/* The rows of one function stand together and keep the order they came in. */
+/* A derived ordering can have overlapping forms, such as Pair<bool, T>
+ * and Pair<bool, rune>. The more specific one supplies the field order
+ * at each scalar position. Written rows keep their declaration order. */
+static uint32_t source_order_positions(SourceContext *ctx, XrXirType form) {
+    const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, form);
+    if (!type || type->kind != XR_XIR_TYPE_NOMINAL || type->nominal.argument_count <= type->parameter_span ||
+        type->nominal.argument_count > XIR_TYPE_SELECTION_BINDERS || type->nominal.declaration >= ctx->nominals.count ||
+        !(ctx->nominals.declarations[type->nominal.declaration].flags & XR_XIR_NOMINAL_DERIVE_LESS)) return 0;
+    uint32_t fixed = 0;
+    for (uint32_t i = 0; i < type->nominal.argument_count; ++i)
+        fixed += type->nominal.arguments[i] == XR_XIR_BOOL || type->nominal.arguments[i] == XR_XIR_RUNE;
+    return fixed;
+}
+
+/* Group by function, putting the most specific field order first. */
 static bool source_type_selections_bind(SourceContext *ctx) {
     uint32_t count = ctx->type_selection_count;
     if (!count) return true;
     uint32_t *first = source_scratch(ctx, ctx->function_count + 1, sizeof(*first), true);
     XrXirTypeSelection *rows = source_alloc(ctx, count, sizeof(*rows));
     bool bound = first && rows;
+    uint32_t positions[XIR_TYPE_SELECTION_BINDERS + 1] = {0};
     for (uint32_t r = 0; bound && r < count; ++r) {
         bound = source_type_selection_target(ctx, &ctx->type_selections[r]);
         if (bound) ++first[ctx->type_selections[r].function + 1];
+        ++positions[source_order_positions(ctx, ctx->type_selections[r].form)];
+    }
+    if (bound && positions[0] != count) {
+        uint32_t end = 0;
+        for (uint32_t i = XIR_TYPE_SELECTION_BINDERS + 1; i > 0; --i) {
+            const uint32_t length = positions[i - 1];
+            positions[i - 1] = end;
+            end += length;
+        }
+        for (uint32_t r = 0; r < count; ++r) {
+            const XrXirTypeSelection row = ctx->type_selections[r];
+            rows[positions[source_order_positions(ctx, row.form)]++] = row;
+        }
+        memcpy(ctx->type_selections, rows, count * sizeof(*rows));
     }
     for (uint32_t f = 0; bound && f < ctx->function_count; ++f) first[f + 1] += first[f];
     for (uint32_t r = 0; bound && r < count; ++r)

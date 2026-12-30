@@ -20,6 +20,7 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
     def test_equal_has_real_declaration_span_and_identity(self) -> None:
         rows = inventory.collect_constraint_predicates(ROOT)
         expected = (
+            ("Comparable", "COMPARABLE"),
             ("Equal", "VALUE_EQUAL"),
             ("AtomicValue", "ATOMIC_VALUE"),
             ("AtomicNumber", "ATOMIC_NUMBER"),
@@ -28,7 +29,7 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
             ("Integer", "INTEGER"),
         )
         self.assertEqual([name for name, _ in expected], [row["name"] for row in rows])
-        self.assertEqual(6, len(rows))
+        self.assertEqual(7, len(rows))
         interfaces = inventory.collect_interfaces(ROOT)
         lines = (ROOT / "stdlib/prelude/builtin_symbols.def").read_text(
             encoding="utf-8").splitlines()
@@ -53,12 +54,17 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
             data = inventory.build_inventory(ROOT)
         rows = [entry for entry in data["items"]
                 if entry["category"] == "constraint-predicate"]
-        expected_order = ["AtomicBoolean", "AtomicNumber", "AtomicValue", "Copyable", "Equal", "Integer"]
+        expected_order = [
+            "AtomicBoolean", "AtomicNumber", "AtomicValue", "Comparable", "Copyable", "Equal", "Integer"
+        ]
         self.assertEqual(expected_order, [row["name"] for row in rows])
         collected = {row["name"]: row for row in inventory.collect_constraint_predicates(ROOT)}
         self.assertEqual(set(expected_order), set(collected))
         self.assertEqual([collected[name] for name in expected_order], rows)
-        self.assertEqual(6, len(rows))
+        self.assertEqual(7, len(rows))
+        interfaces = {entry["name"] for entry in data["items"] if entry["category"] == "interface"}
+        self.assertNotIn("Comparable", interfaces)
+        self.assertNotIn("Equatable", interfaces)
 
     def test_the_inventory_reads_declarations_only(self) -> None:
         data = inventory.build_inventory(ROOT)

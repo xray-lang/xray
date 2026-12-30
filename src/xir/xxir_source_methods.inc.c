@@ -534,7 +534,9 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             if (!node || !source_is_method(ctx, node))
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"nominal method declaration is malformed");
             SourceMethodDeclForm method = source_method_decl_form(ctx, node);
-            if (method.is_nosuspend && (source_item(ctx, owner->node) != XR_HIR_DEF_CLASS || method.is_constructor))
+            const bool is_operator = source_definition(ctx, node)->operator_code != 0;
+            if (method.is_nosuspend && !is_operator &&
+                (source_item(ctx, owner->node) != XR_HIR_DEF_CLASS || method.is_constructor))
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "nosuspend fn requires an ordinary class method");
             if (method.is_constructor) {
                 if (enumeration) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"enum variants provide construction");
@@ -565,7 +567,13 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"field and method names must be distinct");
                 }
             }
-            SourceName *symbol = source_member_name(ctx,owner,&ctx->nominal_methods[d],node,method.name);
+            uint32_t scope = 0;
+            if (!source_method_parameter_scope(ctx, node, &scope)) return false;
+            /* The declaration identifies the operator function. Its punctuation
+             * has no entry in the namespace of ordinary member names. */
+            SourceName *standalone = NULL;
+            SourceName *symbol = is_operator ? source_name_bind(ctx, &standalone, method.name, node, scope) :
+                source_member_name(ctx, owner, &ctx->nominal_methods[d], node, method.name);
             if (!symbol) return false;
             if (*next >= ctx->first_closure)
                 return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "method function inventory mismatch");
@@ -582,7 +590,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             ctx->identities[index].promises |= method.thread;
             symbol->kind = SOURCE_FUNCTION; symbol->index = index; symbol->module = owner->module;
             SourceFunction *body = &ctx->bodies[index]; body->node = node; body->module = owner->module;
-            if(!source_method_parameter_scope(ctx,node,&body->parameter_scope))return false;
+            body->parameter_scope = scope;
             if (!source_nominal_function_scope(ctx,index,owner)) return false;
             if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_FUNCTION, owner->declaration,
                 source_query_range(ctx, node, method.name))) return false;

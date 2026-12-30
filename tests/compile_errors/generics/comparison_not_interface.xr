@@ -1,0 +1,3 @@
+struct Rank implements Comparable {
+    value: i64
+}

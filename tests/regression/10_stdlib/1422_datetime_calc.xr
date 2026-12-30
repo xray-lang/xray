@@ -155,7 +155,7 @@ fn test_is_after() {
 fn test_equals() {
     var dt1 = datetime.create(2024, 6, 15, 12, 0, 0)
     var dt2 = datetime.create(2024, 6, 15, 12, 0, 0)
-    expect(dt1.equals(dt2))
+    expect(dt1 == dt2)
 }
 
 // ============================================================

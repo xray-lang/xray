@@ -1,0 +1,6 @@
+@derive(Eq, Ord)
+struct Record<T> { pair: (T, i64) }
+
+const x = Record<bool>{pair: (false, 1)}
+const y = Record<bool>{pair: (true, 2)}
+print(x < y)

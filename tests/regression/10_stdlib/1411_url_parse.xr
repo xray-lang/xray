@@ -146,10 +146,10 @@ fn test_format_with_userinfo() {
 fn test_equals_and_hash_follow_the_text() {
     const a = try! Url.parse("HTTP://H:080/a")
     const b = try! Url.parse("http://h:80/a")
-    expect(a.equals(b))
+    expect(a == b)
     expectEqual(a.hash(), b.hash())
-    expect(!a.equals(try! Url.parse("http://h/a")))
-    expect(!a.equals(try! Url.parse("http://h:80/a?")))
+    expect(a != (try! Url.parse("http://h/a")))
+    expect(a != (try! Url.parse("http://h:80/a?")))
 }
 
 @test

@@ -380,11 +380,45 @@ static bool source_array_joins(SourceContext *ctx, SourceNode *node, XrXirType e
     }
     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join requires string, number, bool, rune or plain enum elements");
 }
+static const XrHirDefinition *source_comparison_owner(SourceContext *, XrXirType);
+
 /* The elements that have an order of their own. */
 static bool source_array_sorts(SourceContext *ctx, SourceNode *node, XrXirType element) {
-    return element == XR_XIR_STRING || element == XR_XIR_BOOL || element == XR_XIR_RUNE || xr_xir_type_is_number(element) ||
-        source_fail(ctx, node, XR_XIR_BAD_TYPE,
-            "`sort` without a comparison function needs string, number, bool or rune elements");
+    if (element == XR_XIR_STRING || element == XR_XIR_BOOL || element == XR_XIR_RUNE || xr_xir_type_is_number(element))
+        return true;
+    XrXirDeclarations declarations;
+    XrXirModule module = source_module_view(ctx, &declarations);
+    /* A nominal implementation can have conditions on its arguments.
+     * Ask for the same proof as a call to the ordering selector. */
+    const XrHirDefId less = ctx->tree->view.library[XR_HIR_LIBRARY_LESS];
+    const SourceName *selector = less ? source_tree_name(ctx, less) : NULL;
+    XrXirStatus status;
+    const XrXirTypeNode *row = xr_xir_type_node(&ctx->types, element);
+    if (selector && row && (row->kind == XR_XIR_TYPE_NOMINAL || row->kind == XR_XIR_TYPE_TUPLE)) {
+        XrXirProofContext proof = {&module, {XR_XIR_CONTEXT_FUNCTION, ctx->function, 0}};
+        XrXirConstraintUse use = {&module, {XR_XIR_CONTEXT_FUNCTION, selector->index, 0}, 0, &element, 1};
+        status = xir_compile_constraints_prove_controlled(&ctx->compile, &proof, &use, ctx->request);
+    } else {
+        status = xr_xir_compile_type_constraints(&ctx->compile, &module, ctx->function, element,
+            (XrXirConstraint){.markers = XR_XIR_CONSTRAINT_COMPARABLE});
+    }
+    if (status == XR_XIR_BAD_TYPE && row && row->kind == XR_XIR_TYPE_NOMINAL && row->nominal.argument_count) {
+        const XrHirDefinition *owner = source_comparison_owner(ctx, element);
+        if (owner && (owner->comparisons & (XR_HIR_HAS_LESS | XR_HIR_DERIVES_LESS)))
+            return source_fail_types(ctx, node, status, "E0358: sorting requires 'Comparable', which includes 'Equal'",
+                element, NULL, element);
+    }
+    return status == XR_XIR_OK || source_fail(ctx, node, status,
+        "`sort` without a comparison function needs string, number, bool or rune elements, or a type with 'operator <'");
+}
+static bool source_array_comparator(SourceContext *ctx, SourceNode *argument) {
+    if (!argument || !argument->row.type) return true;
+    const XrXirTypeNode *signature = xr_xir_callable_signature(ctx->tree->view.pool,
+        xr_hir_type_of(argument->row.type));
+    if (signature && signature->parameter_count == 2 && xr_xir_type_is_integer(signature->result))
+        return source_fail(ctx, argument, XR_XIR_BAD_TYPE,
+            "E0324: the comparison function of `sort` must return `bool`, for example `a.age < b.age`");
+    return true;
 }
 static bool source_array_call(SourceContext *ctx, SourceNode *node, const SourceValue *evaluated,
     SourceValue *value) {
@@ -402,8 +436,9 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
         else if (!expression(ctx, access.object, &array)) return false;
         const XrXirType element = xr_xir_array_element(&ctx->types, xr_xir_contents(&ctx->types, array.type));
         return (!source_text_same(ctx, node, member->name, "join") || source_array_joins(ctx, node, element)) &&
-            (!source_text_same(ctx, node, member->name, "sort") || call.arg_count ||
-                source_array_sorts(ctx, node, element)) &&
+            (!source_text_same(ctx, node, member->name, "sort") || (call.arg_count ?
+                call.arg_count != 1 || source_array_comparator(ctx, call.arguments[0]) :
+                source_array_sorts(ctx, node, element))) &&
             source_library_member_call(ctx, node, &array, (SourceSubstitution){&element, 1}, value);
     }
     if (call.type_arg_count || call.arg_count<0 ||

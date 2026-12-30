@@ -1,0 +1,12 @@
+struct Tagged<T> {
+    tag: T
+    id: i64
+    operator ==(a: Tagged<T>, b: Tagged<T>) -> bool { return a.id == b.id }
+    operator <(a: Tagged<T>, b: Tagged<T>) -> bool where T: Integer { return a.id < b.id }
+}
+
+@derive(Eq, Ord)
+struct Stamp<T> { item: Tagged<T> }
+
+@derive(Eq, Ord)
+struct Bad { value: Stamp<bool> }

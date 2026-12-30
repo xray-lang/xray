@@ -200,15 +200,24 @@ static bool source_parameter_items(SourceContext *ctx,uint32_t module,SourceNode
 static bool source_nominal_parameter_items(SourceContext *ctx,uint32_t module,SourceNode *node,uint32_t parent) {
     SourceNominalDeclaration declaration;
     if(!source_nominal_declaration(ctx,node,&declaration))return false;
+    const char *reason = xr_hir_comparison_owner_refusal(source_definition(ctx, node),
+        source_item_signature(ctx, node)->base != 0);
+    if (reason) return source_fail(ctx, node, XR_XIR_BAD_TYPE, reason);
     for(int m=0;m<declaration.method_count;++m) {
         SourceNode *method=declaration.methods[m];
         if(!source_request_poll(ctx,method))return false;
         if(!method||!source_is_method(ctx, method))
             return source_fail(ctx,method,XR_XIR_BAD_STRUCTURE,"nominal method declaration is malformed");
-        const char *name=source_method_decl_form(ctx, method).is_constructor?"init":source_method_decl_form(ctx, method).name;
+        const XrHirDefinition *definition = source_definition(ctx, method);
+        const bool constructor = definition->kind == XR_HIR_DEF_CONSTRUCTOR;
+        const char *name = constructor ? "init" : source_definition_name(ctx, method);
         if(!name||!*name)return source_fail(ctx,method,XR_XIR_BAD_STRUCTURE,"method name is missing");
         uint32_t item=0;
-        XrHirItemKind kind=source_method_decl_form(ctx, method).is_constructor?XR_HIR_ITEM_PARAMETER_SCOPE:XR_HIR_ITEM_METHOD;
+        if (definition->operator_code) {
+            reason = xr_hir_operator_refusal(definition);
+            if (reason) return source_fail(ctx, method, XR_XIR_BAD_TYPE, reason);
+        }
+        XrHirItemKind kind = definition->operator_code || constructor ? XR_HIR_ITEM_PARAMETER_SCOPE : XR_HIR_ITEM_METHOD;
         XrHirItemSpec spec={name,module,parent,source_origin(ctx, method),source_span(ctx, method).line,source_span(ctx, method).column,kind};
         if(!source_item_reserve(ctx,method,spec,&item))return false;
     }
@@ -651,6 +660,7 @@ static void source_effect_explain(void *context, const XrXirModule *module,
     ctx->module = ctx->bodies[function].module;
     source_fail(ctx, ctx->bodies[function].node, location->status, cleanup ?
         "E0392: a deferred call must not suspend or start a task: " :
+        source_operator_body(ctx, function) ? "E0212: an operator cannot suspend. " :
         "a nosuspend function must not suspend: ");
     uint32_t entered = cleanup ? location->instruction : location->related - 1;
     if (entered != UINT32_MAX && ctx->bodies[function].debug_points) {
@@ -791,6 +801,7 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH ?
         "another package may override this method, so the method itself must be declared nosuspend" :
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND ?
+        source_operator_body(ctx, location.function) ? "E0212: an operator cannot suspend or call a function that may suspend" :
         "a nosuspend function must not suspend or call one without that promise" :
         location.reason == XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND ?
         "E0392: a deferred call must not suspend or start a task" :
@@ -1000,7 +1011,7 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
     ctx->module = ctx->function = (uint32_t)ctx->graph->entry_index;
     uint32_t first_implicit_stage,last_implicit_stage;
     if (declarations_ready && (!ctx->core_factory || source_core_contract(ctx)) &&
-        source_implementations_bind(ctx) && source_generator_named_factories(ctx) &&
+        source_implementations_bind(ctx) && source_derived_comparison_fields(ctx) && source_generator_named_factories(ctx) &&
         source_class_implicit_stages(ctx,&first_implicit_stage,&last_implicit_stage) && build_bodies(ctx) &&
         source_class_implicit_stages_prepare(ctx,first_implicit_stage,last_implicit_stage) &&
         source_binding_readers(ctx) && source_history_graph_commit(ctx) &&

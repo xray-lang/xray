@@ -177,8 +177,36 @@ static HirPlace visit_function(HirTyper *t, XrHirId node, XrHirTypeId result) {
     return inner;
 }
 
+/* Compare resolved type identities, including the enclosing type's own
+ * parameters. Unknown names keep their own diagnostic. */
+static XrHirOperatorIssue comparison_issue(HirTyper *t, XrHirDefId method, XrHirTypeId result) {
+    const XrHirDefinition row = *def_at(t, method);
+    if (row.operator_issue) return (XrHirOperatorIssue)row.operator_issue;
+    if (row.operator_code == XR_HIR_LESS + 1 &&
+        !(def_at(t, row.parent)->comparisons & (XR_HIR_HAS_EQUAL | XR_HIR_DERIVES_EQUAL)))
+        return XR_HIR_OPERATOR_NEEDS_EQUAL;
+    if (result && !is_scalar(result, XR_XIR_BOOL))
+        return XR_HIR_OPERATOR_WRONG_RESULT;
+    const XrHirTypeId owner = self_type(t, row.parent);
+    /* A type with more parameters than the binder holds has no pool row
+     * here. A known operand still cannot be a different type. */
+    for (uint32_t i = 0; i < 2 && healthy(t); ++i) {
+        XrHirId operand = child_of(t, row.node, i + 2);
+        XrHirTypeId type = value_type(t, node_at(t, operand)->data);
+        if (type && (owner ? type != owner : xr_hir_pool_definition(t->tree, type) != row.parent))
+            return XR_HIR_OPERATOR_WRONG_OPERANDS;
+    }
+    return XR_HIR_OPERATOR_OK;
+}
+
 static void visit_declared_function(HirTyper *t, XrHirId node) {
-    (void)visit_function(t, node, result_of(t, node_at(t, node)->data));
+    const XrHirDefId method = node_at(t, node)->data;
+    const XrHirTypeId result = result_of(t, method);
+    if (def_at(t, method)->operator_code) {
+        XrHirOperatorIssue issue = comparison_issue(t, method, result);
+        def_at(t, method)->operator_issue = (uint8_t)issue;
+    }
+    (void)visit_function(t, node, result);
 }
 
 /* ---- Control flow ---- */

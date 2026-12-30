@@ -30,7 +30,7 @@
     "source_error": "{source}:1:4: error: E0351: there is no interface with this name here: `Closeable`"
   },
   "comparable": {
-    "source_error": "{source}:1:4: error: E0351: there is no interface with this name here: `Comparable`"
+    "stdout": "7\n"
   },
   "compressionerror": {
     "stdout": "true\n"
@@ -64,9 +64,6 @@
   },
   "equal": {
     "stdout": "true false\n"
-  },
-  "equatable": {
-    "source_error": "{source}:1:4: error: E0351: there is no interface with this name here: `Equatable`"
   },
   "error": {
     "source_error": "{source}:3:48: error: a value of this type cannot be shown as text"

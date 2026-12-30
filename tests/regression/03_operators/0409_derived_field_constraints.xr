@@ -1,0 +1,40 @@
+struct Tag {
+    id: i64
+}
+
+struct ById<T> {
+    id: i64
+    item: T
+    operator ==(a: ById<T>, b: ById<T>) -> bool { return a.id == b.id }
+    operator <(a: ById<T>, b: ById<T>) -> bool { return a.id < b.id }
+}
+
+struct Key<T> {
+    value: T
+    operator ==(a: Key<T>, b: Key<T>) -> bool where T: Equal {
+        return a.value == b.value
+    }
+    operator <(a: Key<T>, b: Key<T>) -> bool where T: Comparable {
+        return a.value < b.value
+    }
+}
+
+@derive(Eq, Ord)
+struct Row {
+    key: Key<ById<Tag>>
+}
+
+@test
+fn test_nested_operator_conditions() {
+    const x = ById<Tag>{id: 1, item: Tag{id: 11}}
+    const y = ById<Tag>{id: 1, item: Tag{id: 12}}
+    const z = ById<Tag>{id: 2, item: Tag{id: 11}}
+    const a = Row{key: Key<ById<Tag>>{value: x}}
+    const b = Row{key: Key<ById<Tag>>{value: y}}
+    const c = Row{key: Key<ById<Tag>>{value: z}}
+    expect(a == b && b != c)
+    expect(a < c && b <= c && c > b)
+    var rows = [c, a]
+    rows.sort()
+    expect(rows.indexOf(b) == 0 && rows[1] == c)
+}

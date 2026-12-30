@@ -179,6 +179,11 @@ xray_script_test(random_program_diff "cross" tests/diff/fuzz_backend_diff.py
     ARGS --xray $<TARGET_FILE:xray> --seed 1 --count 300 --jobs ${XRAY_CTEST_DIFF_JOBS} TIMEOUT 600 PROCESSORS
         ${XRAY_CTEST_DIFF_PROCESSORS} ENVIRONMENT XRAY_TOOLCHAIN_PROBE_SCALE=4)
 xray_script_test(random_program_diff_contract "cross" tests/diff/check_fuzz_backend_diff_contract.py)
+# Values of random types under every comparison, against the rules worked out in the script
+# and against Python tuples.
+xray_script_test(random_comparisons "cross" tests/diff/random_comparisons.py
+    ARGS --xray $<TARGET_FILE:xray> --seed 1 --count 60 --native 20 TIMEOUT 600
+    ENVIRONMENT XRAY_TOOLCHAIN_PROBE_SCALE=4)
 
 # Commands and products.
 xray_script_test(install_public_surface "aot;link" tests/install/run_install_public_surface_tests.py

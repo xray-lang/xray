@@ -1,0 +1,46 @@
+interface Valued<T> {
+    get() -> T
+}
+
+struct Score implements Valued<i64> {
+    value: i64
+    get() -> i64 { return this.value }
+}
+
+struct Key<T, V> {
+    id: i64
+    data: T
+    operator ==(a: Key<T, V>, b: Key<T, V>) -> bool where T: Valued<V> {
+        return a.id == b.id
+    }
+}
+
+fn same<T: Equal>(a: T, b: T) -> bool { return a == b }
+
+@test
+fn test_selected_interface_arguments() {
+    const a = Key<Score, i64>{id: 2, data: Score{value: 3}}
+    const b = Key<Score, i64>{id: 2, data: Score{value: 4}}
+    const c = Key<Score, i64>{id: 3, data: Score{value: 3}}
+    expect(a == b && same(a, b) && !same(a, c))
+    expect([a].contains(b) && [a, c].indexOf(c) == 1)
+    const x = (a, 4)
+    const y = (b, 4)
+    expect(x == y && (a, 4) != (c, 4))
+}
+
+struct Badge<T> {
+    id: i64
+    tag: T
+    operator <(a: Badge<T>, b: Badge<T>) -> bool { return a.id < b.id }
+    operator ==(a: Badge<T>, b: Badge<T>) -> bool where T: Comparable { return a.id == b.id }
+}
+
+fn ties<T: Comparable>(a: T, b: T) -> bool { return a == b }
+
+@test
+fn test_valid_order_implies_equal() {
+    const a = Badge<i64>{id: 1, tag: 1}
+    const b = Badge<i64>{id: 2, tag: 2}
+    expect(a < b && ties(a, a) && !ties(a, b))
+}

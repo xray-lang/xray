@@ -36,6 +36,7 @@ order: 019
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | 需要 `try { ... }`、`try?` 或 `try!` |
 | `E0210` | `XR_ERR_SYN_THROWS_TYPE` | `throws` 后面没有写错误类型；允许任意错误时写 `throws(Error)`（见 §5.2.1.1） |
 | `E0211` | `XR_ERR_SYN_CLASS_MODIFIER` | 类或方法的修饰词不存在、位置不对，或不能这样组合 |
+| `E0212` | `XR_ERR_SYN_OPERATOR_DECLARATION` | 运算符声明不允许这样写：只能声明 `==` 和 `<`，两个操作数都是声明它的类型，结果是 `bool`（见 §5.9） |
 
 ### 18.2 编译与静态分析
 
@@ -262,6 +263,7 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | Expected `try { ... }`, `try?` or `try!`. |
 | `E0210` | `XR_ERR_SYN_THROWS_TYPE` | `throws` names no error type; write `throws(Error)` to permit every error (see §5.2.1.1) |
 | `E0211` | `XR_ERR_SYN_CLASS_MODIFIER` | a modifier of a class or method does not exist, stands in the wrong place, or cannot be combined this way |
+| `E0212` | `XR_ERR_SYN_OPERATOR_DECLARATION` | an operator declaration is not allowed in this form: only `==` and `<` can be declared, with two operands of the declaring type and a `bool` result (see §5.9) |
 
 ### 18.2 Compilation and Static Analysis
 

@@ -1,0 +1,10 @@
+struct Badge<T> {
+    id: i64
+    tag: T
+    operator <(a: Badge<T>, b: Badge<T>) -> bool { return a.id < b.id }
+    operator ==(a: Badge<T>, b: Badge<T>) -> bool where T: Comparable { return a.id == b.id }
+}
+
+fn same<T: Comparable>(x: T, y: T) -> bool { return x == y }
+const a = Badge<bool>{id: 1, tag: true}
+print(same(a, a))

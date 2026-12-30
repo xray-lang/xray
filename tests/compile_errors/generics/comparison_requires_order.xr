@@ -1,0 +1,10 @@
+@derive(Eq)
+struct Token {
+    id: i64
+}
+
+fn earlier<T: Comparable>(a: T, b: T) -> bool {
+    return a < b
+}
+
+print(earlier(Token{id: 1}, Token{id: 2}))

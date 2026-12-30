@@ -1,0 +1,2 @@
+enum Item { None, Some {n:i64} }
+print([Item.None] == [Item.None])

@@ -1,2 +1,5 @@
-fn largest<T: Comparable>(a: T, b: T) -> T { return a > b ? a : b }
+fn largest<T: Comparable>(a: move T, b: move T) -> T {
+    if (a > b) { return a }
+    return b
+}
 print(largest(3, 7))

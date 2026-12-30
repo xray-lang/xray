@@ -70,6 +70,12 @@ static bool source_interface_application(SourceContext *ctx, SourceNode *node,
     SourceName *symbol = source_interface_name(ctx, node, source_type_ref_form(ctx, ref).name, &binding);
     ctx->type_reference = outside;
     if (!symbol) {
+        if (ctx->diagnostic.status == XR_XIR_OK && source_text_same(ctx, NULL,
+                source_type_ref_form(ctx, ref).name, "Comparable")) {
+            const XrHirSpan span = source_type_ref_form(ctx, ref).name_span;
+            return source_fail_position(ctx, node, (int)span.line, (int)span.column, XR_XIR_BAD_TYPE,
+                "E0351: `Comparable` is a condition for a type parameter. Declare `operator <` and `operator ==`");
+        }
         char message[160];
         snprintf(message, sizeof(message), "E0351: there is no interface with this name here: `%.80s`",
             source_type_ref_form(ctx, ref).name);
@@ -126,6 +132,7 @@ static uint32_t source_predicate_marker(SourceContext *ctx, const char *name) {
     if (source_text_same(ctx, NULL, name, "JSON.Decodable"))
         return source_json_namespace_available(ctx) ? XR_XIR_CONSTRAINT_JSON_DECODABLE : 0;
 #define XR_XIR_PREDICATE_VALUE_EQUAL XR_XIR_CONSTRAINT_EQUAL
+#define XR_XIR_PREDICATE_COMPARABLE XR_XIR_CONSTRAINT_COMPARABLE
 #define XR_XIR_PREDICATE_ATOMIC_VALUE XR_XIR_CONSTRAINT_ATOMIC_VALUE
 #define XR_XIR_PREDICATE_ATOMIC_NUMBER XR_XIR_CONSTRAINT_ATOMIC_NUMBER
 #define XR_XIR_PREDICATE_ATOMIC_BOOLEAN XR_XIR_CONSTRAINT_ATOMIC_BOOLEAN
@@ -137,6 +144,7 @@ static uint32_t source_predicate_marker(SourceContext *ctx, const char *name) {
     if (source_text_same(ctx, NULL, name, spelling)) return source_builtin_hashable_marker(ctx, spelling, arity);
 #include "../../stdlib/prelude/builtin_symbols.def"
 #undef XR_XIR_PREDICATE_VALUE_EQUAL
+#undef XR_XIR_PREDICATE_COMPARABLE
 #undef XR_XIR_PREDICATE_ATOMIC_VALUE
 #undef XR_XIR_PREDICATE_ATOMIC_NUMBER
 #undef XR_XIR_PREDICATE_ATOMIC_BOOLEAN

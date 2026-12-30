@@ -247,6 +247,88 @@ TEST(destructuring_evaluates_once) {
         "(assign (reference b) (project (held))))"));
 }
 
+TEST(comparisons_have_no_receiver_and_cannot_suspend) {
+    Source source;
+    ASSERT(source_parse(&source, "struct V {\n"
+        "    operator ==(a: V, b: V) -> bool { return true }\n"
+        "    operator <(a: V, b: V) -> bool { return false }\n"
+        "    static ordinary(a: V, b: V) -> bool { return true }\n"
+        "}\n", (XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY, 0, false}));
+    ASSERT(source_build(&source, NULL) == XR_COMPILE_RESOURCE_OK);
+    const XrHirTreeView *view = source.view;
+    uint32_t methods = 0;
+    for (uint32_t i = 0; i < view->definition_count; ++i) {
+        const XrHirDefinition *member = &view->definitions[i];
+        if (member->kind != XR_HIR_DEF_METHOD) continue;
+        const char *name = xr_hir_tree_text(view, member->name, NULL);
+        bool ordinary = !strcmp(name, "ordinary");
+        ASSERT(ordinary || !strcmp(name, "==") || !strcmp(name, "<"));
+        ASSERT(xr_hir_tree_find(source.tree, member->parent, name, strlen(name)) == (ordinary ? i + 1 : 0));
+        ASSERT(member->operator_code == (ordinary ? 0 : !strcmp(name, "==") ? XR_HIR_EQUAL + 1 : XR_HIR_LESS + 1));
+        ASSERT(member->flags & XR_HIR_DEF_STATIC);
+        ASSERT(((member->flags & XR_HIR_DEF_NO_SUSPEND) != 0) == !ordinary);
+        ASSERT(member->signature && !view->signatures[member->signature - 1].receiver);
+        ASSERT(view->definitions[member->parent - 1].comparisons == (XR_HIR_HAS_EQUAL | XR_HIR_HAS_LESS));
+        ASSERT(!member->operator_issue);
+        ++methods;
+    }
+    ASSERT(methods == 3);
+    source_close(&source);
+}
+
+TEST(written_order_can_use_derived_equality) {
+    Source source;
+    ASSERT(source_parse(&source, "@derive(Eq)\n"
+        "struct V {\n    n: i64\n"
+        "    operator <(a: V, b: V) -> bool { return a.n < b.n }\n"
+        "}\n@derive(Eq, Ord)\nenum Tag { A, B }\n",
+        (XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY, 0, false}));
+    ASSERT(source_build(&source, NULL) == XR_COMPILE_RESOURCE_OK);
+    const XrHirTreeView *view = source.view;
+    XrHirDefId module = view->modules[0].definition;
+    XrHirDefId record = xr_hir_tree_find(source.tree, module, "V", 1);
+    XrHirDefId tag = xr_hir_tree_find(source.tree, module, "Tag", 3);
+    ASSERT(record && tag);
+    const XrHirDefinition *owner = &view->definitions[record - 1];
+    ASSERT(owner->comparisons == (XR_HIR_DERIVES_EQUAL | XR_HIR_HAS_LESS));
+    ASSERT(!xr_hir_comparison_owner_refusal(owner, false));
+    ASSERT(owner->last && view->definitions[owner->last - 1].operator_code == XR_HIR_LESS + 1);
+    ASSERT(!xr_hir_operator_refusal(&view->definitions[owner->last - 1]));
+    ASSERT(view->definitions[tag - 1].comparisons == (XR_HIR_DERIVES_EQUAL | XR_HIR_DERIVES_LESS));
+    source_close(&source);
+}
+
+TEST(comparison_calls_keep_source_order) {
+    Source source;
+    ASSERT(source_parse(&source, "struct V<T> {\n"
+        "    operator ==(a: V<T>, b: V<T>) -> bool { return true }\n"
+        "    operator <(a: V<T>, b: V<T>) -> bool { return false }\n"
+        "}\nfn f(a: V<i64>, b: V<i64>) -> bool { return a <= b && a != b && a > b }\n",
+        (XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY, 0, false}));
+    ASSERT(source_build(&source, NULL) == XR_COMPILE_RESOURCE_OK);
+    const XrHirTreeView *view = source.view;
+    uint32_t comparisons = 0;
+    for (uint32_t i = 0; i < view->node_count; ++i) {
+        const XrHirNode *row = &view->nodes[i];
+        if (row->kind != XR_HIR_NODE_BINARY) continue;
+        ASSERT(row->count == 2 && row->operator_call && row->operator_call <= view->call_count);
+        const XrHirCall *call = &view->calls[row->operator_call - 1];
+        ASSERT(call->form == XR_HIR_CALL_DIRECT && call->target && call->target == call->callable && call->fits);
+        ASSERT(call->type_count == 1 && view->call_types[call->first_type]);
+        const bool equality = row->data == XR_HIR_UNEQUAL;
+        ASSERT(view->definitions[call->callable - 1].operator_code == (equality ? XR_HIR_EQUAL : XR_HIR_LESS) + 1);
+        ASSERT(view->arguments[call->first_argument].parameter == (equality ? 1u : 2u));
+        ASSERT(view->arguments[call->first_argument + 1].parameter == (equality ? 2u : 1u));
+        const XrHirNode *first = &view->nodes[view->links[row->first] - 1];
+        const XrHirNode *second = &view->nodes[view->links[row->first + 1] - 1];
+        ASSERT(!strcmp(xr_hir_tree_text(view, view->definitions[first->data - 1].name, NULL), "a"));
+        ASSERT(!strcmp(xr_hir_tree_text(view, view->definitions[second->data - 1].name, NULL), "b"));
+        ++comparisons;
+    }
+    ASSERT(comparisons == 3);
+    source_close(&source);
+}
+
 TEST(alternatives_bind_one_name) {
     Source source;
     ASSERT(source_parse(&source, "const v = (1, 2)\nmatch (v) { (a, 1), (1, a) => a, _ => 0 }",
@@ -445,6 +527,8 @@ TEST(unknown_names_keep_their_operands) {
 /* Every limit below the need fails cleanly and leaves nothing behind. */
 TEST(memory_failures_release_everything) {
     static const char text[] = "enum E { A, B { x: i64 } }\nclass C { v: i64\n init(v: i64) { this.v = v } }\n"
+        "struct Key<T> { operator ==(a: Key<T>, b: Key<T>) -> bool { return true } }\n"
+        "fn same(a: Key<i64>, b: Key<i64>) -> bool { return a != b }\n"
         "fn f<T>(a: T, b: i64 = 2) -> i64 { var t = b\n for (n in [1, 2]) { t += n }\n return t }\n"
         "print(\"${f(1)}\", match (E.A) { E.B{x} => x, _ => 0 }, C(3)?.v)";
     XrCompileResourceStats parsed = {0}, built = {0};
@@ -513,6 +597,9 @@ int main(void) {
     RUN_TEST(provide_begins_with_its_body);
     RUN_TEST(declarations_hold_their_parts);
     RUN_TEST(destructuring_evaluates_once);
+    RUN_TEST(comparisons_have_no_receiver_and_cannot_suspend);
+    RUN_TEST(written_order_can_use_derived_equality);
+    RUN_TEST(comparison_calls_keep_source_order);
     RUN_TEST(alternatives_bind_one_name);
     RUN_TEST(names_follow_their_scope);
     RUN_TEST(local_function_values_name_themselves);

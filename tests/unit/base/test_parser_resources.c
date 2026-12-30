@@ -43,7 +43,8 @@ static const char nul_source[] =
     "const template = \"a\\u{0}b${1}c\\0d\"\n"
     "const map = {\"a\\u{0}b\": 1}\n";
 
-static XrCompileResourceStatus pipeline(const XrCompileResourceLimits *limits, XrCompileResourceStats *observed) {
+static XrCompileResourceStatus pipeline(const char *input, const XrCompileResourceLimits *limits,
+                                        XrCompileResourceStats *observed) {
     XrCompileResources *resources = NULL;
     XrCompilerSession *session = NULL;
     AstNode *program = NULL;
@@ -54,7 +55,7 @@ static XrCompileResourceStatus pipeline(const XrCompileResourceLimits *limits, X
         status = opened;
         goto done;
     }
-    XrParseStatus parsed = xr_compile_parse_with_trivia(session, source, "resource-owner.xr", NULL, &program);
+    XrParseStatus parsed = xr_compile_parse_with_trivia(session, input, "resource-owner.xr", NULL, &program);
     status = xr_compile_session_resource_status(session);
     if (status == XR_COMPILE_RESOURCE_OK) {
         CHECK(parsed == XR_PARSE_OK && program && program->as.program.owns_arena);
@@ -72,7 +73,7 @@ done:
     xr_compile_session_free(session);
     xr_compile_resources_release(resources);
     if (program) {
-        CHECK(program->as.program.source != source && !strcmp(program->as.program.source, source));
+        CHECK(program->as.program.source != input && !strcmp(program->as.program.source, input));
         CHECK(program->as.program.statements[1]->type == AST_CONST_DECL);
         xr_program_destroy(program);
     }
@@ -80,22 +81,22 @@ done:
     return status;
 }
 
-static void faults(void) {
+static void faults(const char *input) {
     reset();
     XrCompileResourceStats exact = {0}, observed = {0};
-    OK(pipeline(&unlimited, &exact));
+    OK(pipeline(input, &unlimited, &exact));
     printf("parser baseline: allocations=%zu bytes=%llu peak=%llu\n", attempt_count,
            (unsigned long long) exact.allocated_bytes, (unsigned long long) exact.peak_bytes);
     size_t points = attempt_count;
     for (size_t i = 0; i < points; ++i) {
         reset(); fail_at = i;
-        CHECK(pipeline(&unlimited, &observed) == XR_COMPILE_RESOURCE_OUT_OF_MEMORY);
+        CHECK(pipeline(input, &unlimited, &observed) == XR_COMPILE_RESOURCE_OUT_OF_MEMORY);
         CHECK(attempt_count == i + 1);
     }
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_FINITE, exact.peak_bytes, true};
-    reset(); OK(pipeline(&limits, &observed));
+    reset(); OK(pipeline(input, &limits, &observed));
     --limits.memory_limit;
-    reset(); CHECK(pipeline(&limits, &observed) == XR_COMPILE_RESOURCE_MEMORY_LIMIT);
+    reset(); CHECK(pipeline(input, &limits, &observed) == XR_COMPILE_RESOURCE_MEMORY_LIMIT);
 }
 
 static void bounded_recovery_diagnostic(void *data, int line, int column,
@@ -823,7 +824,11 @@ int main(void) {
     rejected_member();
     mistakes_beyond_limit();
     rejected_type_in_parentheses();
-    faults();
+    faults(source);
+    faults("struct V { n: i64\n"
+           "    operator ==(a: V, b: V) -> bool { return a.n == b.n }\n"
+           "    operator <(a: V, b: V) -> bool { return a.n < b.n }\n"
+           "}\nconst a = V{n: 1}\nconst b = V{n: 2}\n");
     recoverable_and_rollback();
     scopes();
     parser_scope_lifetime();

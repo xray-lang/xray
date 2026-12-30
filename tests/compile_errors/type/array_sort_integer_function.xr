@@ -1,0 +1,5 @@
+fn difference(a: i64, b: i64) -> i64 {
+    return a - b
+}
+var values = [1, 2]
+values.sort(difference)

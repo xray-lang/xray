@@ -29,7 +29,7 @@
         "`init(...)` declares the constructor called through `ClassName(...)`",
         "`extends` enables single inheritance",
         "actual overrides require `override` and a matching inherited method signature and receiver contract",
-        "a class can be extended in its declaring file. Other files need `export open class` on the parent",
+        "a class can be extended in its declaring file unless it declares or derives comparisons. Other files also require `export open class` on the parent",
         "openness is not inherited. Public and protected instance methods can be overridden without a method-level marker",
         "`open` is contextual and `final` is an ordinary name",
         "method overloads and member hiding are compile errors",

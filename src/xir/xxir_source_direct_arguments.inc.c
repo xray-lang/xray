@@ -92,7 +92,11 @@ static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
         (call->arg_count && !call->arguments) || (prefix && !request->prefix.types))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"direct call declaration shape mismatch");
     const XrXirFunctionIdentity *identity = &ctx->identities[index];
-    uint32_t declared_prefix = request->runs_member ? prefix : identity->nominal_owner ?
+    /* A field reader takes the type's parameters as its own binders. */
+    const bool reader = identity->method_kind == XR_XIR_MEMBER_HELPER && ctx->bodies[index].node &&
+        source_item(ctx, ctx->bodies[index].node) == XR_HIR_DEF_FUNCTION &&
+        (source_definition(ctx, ctx->bodies[index].node)->flags & XR_HIR_DEF_COMPARE_FIELDS);
+    uint32_t declared_prefix = request->runs_member ? prefix : identity->nominal_owner && !reader ?
         ctx->nominals.declarations[identity->nominal_owner-1].parameter_count : 0;
     if (prefix != declared_prefix || (request->runs_member && identity->nominal_owner) ||
         !!request->receiver != (request->runs_member || identity->method_kind == XR_XIR_READ_METHOD))

@@ -36,7 +36,8 @@ static bool source_error_bound_failure(SourceContext *ctx, SourceNode *node,
     char message[sizeof(ctx->diagnostic.message)];
     SourceObligationText text={message,0,sizeof(message)-1};
     XrValueFormatSink sink={&text,source_obligation_write};
-    source_obligation_text(sink,
+    source_obligation_text(sink, source_operator_body(ctx, ctx->function) ?
+        "E0331: an operator cannot throw. Catch the error in its body" :
         "E0331: escaping error exceeds the declared throws type; catch it or declare throws");
     const XrXirTypeNode *shape=xr_xir_type_node(&ctx->types,error);
     bool union_type=shape && shape->kind==XR_XIR_TYPE_UNION;
@@ -192,7 +193,7 @@ static void source_hashable_culprit(SourceContext *ctx, XrValueFormatSink sink, 
     if (parameter) source_obligation_text(sink, "type parameter ");
     source_obligation_type(ctx, sink, key);
     source_obligation_text(sink, parameter ? " is not declared Hashable" : node && node->kind == XR_XIR_TYPE_NOMINAL ?
-        " does not have both methods `equals(other: Self) -> bool` and `hash() -> i64`" : " is not Hashable");
+        " needs both `operator ==` and a non-suspending `hash() -> i64`" : " is not Hashable");
 }
 /* Why a value of this type cannot be given out twice: the parameter in it that
  * does not promise that, or the type in it that exists once. */

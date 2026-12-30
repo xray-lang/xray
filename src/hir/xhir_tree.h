@@ -168,6 +168,7 @@ enum {
     XR_HIR_FLAG_ANY = 1u << 12,          /* AWAIT */
     XR_HIR_FLAG_ANY_SUCCESS = 1u << 13,  /* AWAIT */
     XR_HIR_FLAG_THREAD = 1u << 14,       /* GO; CALL: a thread runs its argument */
+    XR_HIR_FLAG_TUPLE_ARGUMENTS = 1u << 15, /* TUPLE: its members are comparison arguments */
     XR_HIR_FLAG_MAIN = 1u << 16,         /* GO; MODULE: written @entry(main) */
     XR_HIR_FLAG_BACKGROUND = 1u << 17,   /* GO */
     XR_HIR_FLAG_PINNED = 1u << 18,       /* GO */
@@ -218,8 +219,11 @@ typedef struct XrHirNode {
     XrHirTypeId type;     /* of an expression; zero while unknown */
     uint32_t first, count; /* children in the link table; first is zero-based */
     uint32_t data;
-    uint32_t member;      /* one-based row of the written member name, or of the `for` or the
+    union {
+        uint32_t member;  /* one-based row of the written member name, or of the `for` or the
                            * mark that a FOR_IN or a MARKED node was written with */
+        uint32_t operator_call; /* BINARY: one-based direct call row. Its children stay in source order. */
+    };
 } XrHirNode;
 
 typedef enum XrHirDefKind {
@@ -265,6 +269,7 @@ enum {
     XR_HIR_DEF_GETTER = 1u << 12,
     XR_HIR_DEF_SETTER = 1u << 13,
     XR_HIR_DEF_HAS_CHILD = 1u << 14, /* CLASS: a resolved base of another class */
+    XR_HIR_DEF_COMPARE_FIELDS = 1u << 14, /* FUNCTION: private reader written for a derived comparison */
     XR_HIR_DEF_GENERATOR = 1u << 15,
     XR_HIR_DEF_EXTERN = 1u << 16,
     XR_HIR_DEF_UNSAFE = 1u << 17,
@@ -301,8 +306,17 @@ typedef enum XrHirMaking {
 
 typedef struct XrHirDefinition {
     uint8_t kind;    /* XrHirDefKind */
-    uint8_t mode;    /* XrParamMode of a parameter or receiver */
-    uint8_t making;  /* XrHirMaking of a class */
+    union {
+        uint8_t mode;    /* XrParamMode of a parameter or receiver */
+        uint8_t comparisons; /* CLASS, STRUCT, ENUM: written and derived ones, see xhir_comparison.h */
+        uint8_t equal_need; /* TYPE_PARAMETER: XrHirComparisonNeed for derived equality */
+        uint8_t operator_issue; /* METHOD: XrHirOperatorIssue */
+    };
+    union {
+        uint8_t making;  /* XrHirMaking of a class */
+        uint8_t order_need; /* TYPE_PARAMETER: XrHirComparisonNeed for derived order */
+    };
+    uint8_t operator_code; /* METHOD: one plus XrHirOperator, zero for a named method */
     uint32_t flags;
     uint32_t module; /* zero-based; UINT32_MAX for a built-in name */
     XrHirDefId parent, next, first, last; /* owner, sibling, members */
@@ -349,13 +363,28 @@ typedef struct XrHirBorrowOrigin {
     uint32_t line, column;
 } XrHirBorrowOrigin;
 
+/* A field with a conditional operator. Its arguments are expressed
+ * in the parameters of the type deriving the comparison. */
+typedef struct XrHirComparisonCondition {
+    XrHirTypeId receiver;
+    uint32_t next;
+    bool less;       /* the field's operator */
+    bool order_only; /* whether the enclosing equality can ignore it */
+} XrHirComparisonCondition;
+
 /* What a declaration states beyond its name, members and own type. */
 typedef struct XrHirSignature {
     XrHirSyntaxId result;
     XrHirSyntaxId throws_type; /* zero without a clause */
-    uint32_t throws_line, throws_column;
+    union {
+        struct { uint32_t line, column; } throws_position; /* callable */
+        struct { XrHirDefId equal, less; } comparisons;    /* class, struct or enum */
+    };
     XrHirDefId first_type_parameter; uint32_t type_parameter_count; /* consecutive definitions */
-    XrHirDefId receiver;
+    union {
+        XrHirDefId receiver; /* method */
+        uint32_t comparison_conditions; /* class, struct or enum: first conditional field operator */
+    };
     uint32_t leading;         /* members of a type before its methods, or methods before the properties */
     uint32_t native;          /* one-based attribute row that names the operation behind a declaration */
     XrHirSyntaxId base;       /* class being extended */
@@ -538,6 +567,11 @@ typedef enum XrHirLibrary {
     XR_HIR_LIBRARY_JSON_AS_F64,
     XR_HIR_LIBRARY_JSON_AS_STRING,
     XR_HIR_LIBRARY_JSON_AS_OBJECT,
+    XR_HIR_LIBRARY_EQUAL,       /* same by operator == */
+    XR_HIR_LIBRARY_LESS,        /* strictly less */
+    XR_HIR_LIBRARY_AT_MOST,     /* less or equal, false for unordered values */
+    XR_HIR_LIBRARY_SAME,        /* same value in a collection */
+    XR_HIR_LIBRARY_BEFORE,      /* order of elements in a sorted collection */
     XR_HIR_LIBRARY_COUNT
 } XrHirLibrary;
 
@@ -547,6 +581,7 @@ typedef struct XrHirTreeView {
     const uint32_t *links; uint32_t link_count;
     const XrHirDefinition *definitions; uint32_t definition_count;
     const XrHirSignature *signatures; uint32_t signature_count;
+    const XrHirComparisonCondition *comparison_conditions; uint32_t comparison_condition_count;
     const XrHirAttribute *attributes; uint32_t attribute_count;
     const XrHirBorrowOrigin *origins; uint32_t origin_count;
     const XrHirTypeSyntax *types; uint32_t type_count;
@@ -592,6 +627,7 @@ typedef struct XrHirOutlineFunction {
     bool receives;            /* runs on an object */
     bool rest;                /* the last parameter takes what is left */
     uint8_t receiver;         /* XrParamMode of the object */
+    uint8_t operator_code;    /* one plus XrHirOperator for a declared operator */
     uint32_t type_parameters; /* its own */
     const XrXirConstraint *constraints; /* of these; optional */
     const XrXirConstraint *conditions; /* what it asks of the type parameters of its owner; optional */

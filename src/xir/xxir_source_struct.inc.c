@@ -175,6 +175,9 @@ static bool source_nominal_declare(SourceContext *ctx, SourceNode *node, const c
     *record = (XrXirNominalDeclaration) {{module, (uint32_t) source_text_size(ctx, module)},
         {name, (uint32_t) source_text_size(ctx, name)}, source_is_exported(ctx, node), NULL, 0, NULL, 0, kind, NULL, 0, 0, {0}, 0};
     if (!source_prelude_bind(ctx, symbol, record)) return false;
+    const uint8_t comparisons = source_definition(ctx, node)->comparisons;
+    if (comparisons & XR_HIR_DERIVES_EQUAL) record->flags |= XR_XIR_NOMINAL_DERIVE_EQUAL;
+    if (comparisons & XR_HIR_DERIVES_LESS) record->flags |= XR_XIR_NOMINAL_DERIVE_LESS;
     XrXirTypeNode type = {0}; type.kind = XR_XIR_TYPE_NOMINAL; type.nominal.declaration = symbol->index;
     XrXirConstraint *constraints = count ? source_alloc(ctx, count, sizeof(*constraints)) : NULL;
     XrXirType *arguments = count ? source_alloc(ctx, count, sizeof(*arguments)) : NULL;
@@ -307,20 +310,22 @@ static bool source_check_record_alignments(SourceContext *ctx) {
     if (status == XR_XIR_OK) return true;
     return source_alignment_failure(ctx, status, declaration);
 }
-static bool source_nominal_json_derive(const SourceClassDeclForm *declaration) {
-    if (declaration->attr_count != 1 || !declaration->attributes) return false;
-    const XrHirAttribute *attribute = &declaration->attributes[0];
-    return attribute->kind == ATTR_DERIVE && attribute->derive == XR_DERIVE_JSON;
+static bool source_nominal_derives(const SourceContext *ctx, const SourceNode *node, uint32_t allowed) {
+    const XrHirSignature *signature = source_item_signature(ctx, node);
+    const XrHirAttribute *attribute = source_attributes(ctx, signature);
+    return signature->attribute_count == 1 && attribute && attribute->kind == ATTR_DERIVE &&
+        attribute->derive && !(attribute->derive & ~allowed);
 }
 static bool source_struct_declare(SourceContext *ctx, SourceNode *node) {
     SourceClassDeclForm decl = source_class_decl_form(ctx, node);
     if (decl.type_param_count < 0 || decl.type_param_count > 65536 || decl.super_name ||
-        decl.is_packed || (decl.attr_count && !source_nominal_json_derive(&decl)) || decl.field_count < 0)
+        decl.is_packed || (decl.attr_count && !source_nominal_derives(ctx, node, XR_DERIVE_JSON | XR_DERIVE_EQ | XR_DERIVE_ORD)) ||
+        decl.field_count < 0)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of struct declaration is not supported");
     if (!source_struct_alignment(ctx,node,decl.explicit_align)) return false;
     if (!source_nominal_declare(ctx, node, decl.name, decl.type_params,
         (uint32_t) decl.type_param_count, XR_XIR_NOMINAL_STRUCT)) return false;
-    if (decl.attr_count)
+    if (source_definition(ctx, node)->flags & XR_HIR_DEF_DERIVES_JSON)
         ((XrXirNominalDeclaration *)ctx->nominals.declarations)[ctx->nominals.count - 1].flags |= XR_XIR_NOMINAL_DERIVE_JSON;
     if (source_definition(ctx, node)->flags & XR_HIR_DEF_MOVE_ONLY)
         ((XrXirNominalDeclaration *)ctx->nominals.declarations)[ctx->nominals.count - 1].flags |= XR_XIR_NOMINAL_MOVE_ONLY;
@@ -347,7 +352,8 @@ static bool source_class_open_refused(SourceContext *ctx, SourceNode *node, cons
 static bool source_class_declare(SourceContext *ctx, SourceNode *node) {
     SourceClassDeclForm decl = source_class_decl_form(ctx, node);
     if ((!decl.super_name && decl.super_module) || decl.is_packed ||
-        decl.explicit_align || (decl.attr_count && !source_nominal_json_derive(&decl)) || decl.type_param_count < 0 ||
+        decl.explicit_align || (decl.attr_count && !source_nominal_derives(ctx, node, XR_DERIVE_JSON | XR_DERIVE_EQ | XR_DERIVE_ORD)) ||
+        decl.type_param_count < 0 ||
         decl.type_param_count > 65536 || decl.field_count < 0 || decl.interface_count<0 ||
         (decl.interface_count && !decl.interfaces))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this form of class declaration is not supported");
@@ -367,7 +373,7 @@ static bool source_class_declare(SourceContext *ctx, SourceNode *node) {
     if (!source_nominal_declare(ctx,node,decl.name,decl.type_params,
         (uint32_t)decl.type_param_count,XR_XIR_NOMINAL_CLASS)) return false;
     uint32_t flags=decl.is_open?XR_XIR_NOMINAL_OPEN:0;
-    if (decl.attr_count) flags |= XR_XIR_NOMINAL_DERIVE_JSON;
+    if (source_definition(ctx, node)->flags & XR_HIR_DEF_DERIVES_JSON) flags |= XR_XIR_NOMINAL_DERIVE_JSON;
     if (source_definition(ctx, node)->making == XR_HIR_MAKING_DECODABLE) flags |= XR_XIR_NOMINAL_JSON_DECODABLE;
     for (int i=0;i<decl.interface_count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -384,7 +390,7 @@ static bool source_class_declare(SourceContext *ctx, SourceNode *node) {
             reason = "a constructor that declares errors cannot be inherited yet";
         if (reason) return source_class_open_refused(ctx, node, reason);
     }
-    ((XrXirNominalDeclaration *)ctx->nominals.declarations)[ctx->nominals.count-1].flags=flags;
+    ((XrXirNominalDeclaration *)ctx->nominals.declarations)[ctx->nominals.count-1].flags|=flags;
     return true;
 }
 #include "xxir_source_class_fields.inc.c"

@@ -1,0 +1,11 @@
+struct Token { id: i64 }
+
+@derive(Eq)
+struct Ranked<T> {
+    rank: i64
+    item: T
+    operator <(a: Ranked<T>, b: Ranked<T>) -> bool { return a.rank < b.rank }
+}
+
+const row = Ranked<Token>{rank: 4, item: Token{id: 3}}
+print(row < row)

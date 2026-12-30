@@ -1,0 +1,81 @@
+struct Tag {
+    id: i64
+    note: string
+    operator ==(a: Tag, b: Tag) -> bool { return a.id == b.id }
+}
+
+@derive(Eq)
+struct Samples {
+    values: Array<f64>
+}
+
+@derive(Eq)
+struct Route {
+    tags: Array<Tag>
+    sample: Samples?
+}
+
+fn matches<T: Equal>(a: T, b: T) -> bool { return a == b }
+
+@test
+fn test_nested_arrays_use_the_element_operator() {
+    const a = Tag{id: 7, note: "a"}
+    const b = Tag{id: 7, note: "b"}
+    const c = Tag{id: 8, note: "a"}
+    const left = [a, c]
+    const right = [b, c]
+    expect(left == right && left != [b] && left != [a, b])
+    expect(matches(left, right))
+    expectEqual(left, right)
+    const rows = [left, [c]]
+    expect(rows.contains(right) && rows.indexOf([b]) == -1)
+    const routes = {"home": left}
+    expect(routes.containsValue(right) && !routes.containsValue([a]))
+}
+
+fn sameTag(a: Tag?, b: Tag?) -> bool { return a == b }
+
+@test
+fn test_nullable_comparison_uses_the_element_operator() {
+    const a = Tag{id: 7, note: "a"}
+    const b = Tag{id: 7, note: "b"}
+    const c = Tag{id: 8, note: "a"}
+    expect(sameTag(null, null) && !sameTag(a, null) && !sameTag(null, b))
+    expect(sameTag(a, b) && !sameTag(a, c))
+    const list: Array<Tag?> = [null, a]
+    expect(list.indexOf(b) == 1 && list.contains(null) && !list.contains(c))
+}
+
+@test
+fn test_derived_fields_keep_the_two_nan_rules() {
+    const nan = 0.0 / 0.0
+    const a = Route{tags: [Tag{id: 1, note: "left"}], sample: Samples{values: [nan, -0.0]}}
+    const b = Route{tags: [Tag{id: 1, note: "right"}], sample: Samples{values: [nan, 0.0]}}
+    const c = Route{tags: [Tag{id: 1, note: "left"}], sample: null}
+    expect(a != b && !matches(a, b))
+    expect(c == c && a != c)
+    const paths = [a, c]
+    expect(paths.contains(b) && paths.indexOf(b) == 0)
+}
+
+@derive(Eq)
+struct Rows {
+    marks: Array<Array<u32>?>
+    names: Array<Array<Array<string>?>>?
+}
+
+// An optional element that holds an array of its own.
+@test
+fn test_optional_array_elements() {
+    const marks: Array<Array<u32>?> = [[2, 0], null]
+    const other: Array<Array<u32>?> = [[2, 1], null]
+    const short: Array<Array<u32>?> = [[2, 0]]
+    expect(marks == marks && marks != other && marks != short)
+    expect((marks, 1) == (marks, 1) && (marks, 1) != (other, 1))
+    expectEqual(marks, copy marks)
+    expect([marks, other].contains(other) && [marks, other].indexOf(other) == 1)
+    const names: Array<Array<Array<string>?>>? = [[["a"], null], []]
+    const a = Rows{marks: copy marks, names: copy names}
+    const b = Rows{marks: copy marks, names: null}
+    expect(a == a && a != b && b == b && [b, a].indexOf(a) == 1)
+}

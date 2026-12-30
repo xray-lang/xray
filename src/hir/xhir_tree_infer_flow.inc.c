@@ -161,6 +161,7 @@ static bool runs_program(HirTyper *t, XrHirId node) {
     const XrHirNode row = *node_at(t, node);
     switch ((XrHirNodeKind)row.kind) {
     case XR_HIR_NODE_CALL: return calls_program(t, node);
+    case XR_HIR_NODE_BINARY: return row.operator_call != 0;
     case XR_HIR_NODE_AWAIT: case XR_HIR_NODE_YIELD: case XR_HIR_NODE_SELECT: case XR_HIR_NODE_TASK_SCOPE: return true;
     case XR_HIR_NODE_AGGREGATE: return has_initial_values(t, row.type);
     case XR_HIR_NODE_FOR_IN: {

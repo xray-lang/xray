@@ -11,6 +11,7 @@
  *   Every failed construction releases its initialized ownership prefix.
  */
 #include "xcompile_span.h"
+#include "xty_comparison.h"
 static XrXirStatus nominal_control_poll(XrCompileRequestControl *control) {
     return control ? xir_compile_resource_status(xr_compile_request_control_poll(control)) : XR_XIR_OK;
 }
@@ -135,7 +136,9 @@ static XrXirStatus nominal_variants(const XrXirCompileContext *context, uint32_t
     if (kind == XR_XIR_NOMINAL_ENUM && end != fields) return XR_XIR_BAD_STRUCTURE;
     return count > 1 ? nominal_variant_names_unique(context, variants, count, control) : XR_XIR_OK;
 }
-static bool nominal_flags_valid(uint32_t kind, uint32_t flags) {
+static bool nominal_flags_valid(uint32_t kind, uint32_t flags, uint32_t parent, uint32_t native) {
+    if (!xr_xir_nominal_comparisons_valid(kind, flags, parent, native)) return false;
+    flags &= ~XR_XIR_NOMINAL_COMPARISONS;
     if (kind == XR_XIR_NOMINAL_CLASS)
         return !(flags & ~(XR_XIR_NOMINAL_OPEN | XR_XIR_NOMINAL_SENDABLE | XR_XIR_NOMINAL_DERIVE_JSON |
             XR_XIR_NOMINAL_JSON_DECODABLE)) &&
@@ -201,7 +204,7 @@ static XrXirStatus nominal_declaration(const XrXirNominalDeclaration *d,
     XrXirStatus status = nominal_name(d->module,NULL);
     if (status == XR_XIR_OK) status = nominal_name(d->name,NULL);
     if (status != XR_XIR_OK) return status;
-    if (!nominal_flags_valid(d->kind,d->flags)) return XR_XIR_BAD_STRUCTURE;
+    if (!nominal_flags_valid(d->kind,d->flags,d->parent,d->native.native_id)) return XR_XIR_BAD_STRUCTURE;
     XrXirNominalIdentity native_identity = {d->module,d->name,d->exported,d->parameter_count,
         NULL,d->field_count,d->kind,d->variants,d->variant_count,d->flags,d->native,d->parent};
     status = nominal_native_verify( &native_identity);

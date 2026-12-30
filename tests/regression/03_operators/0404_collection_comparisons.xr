@@ -1,0 +1,122 @@
+@derive(Eq, Ord)
+struct Version {
+    major: i64
+    minor: i64
+}
+
+@test
+fn test_version_sort_and_search() {
+    var all = [Version{major: 2, minor: 1}, Version{major: 1, minor: 9}]
+    all.sort()
+    const least = Version{major: 1, minor: 10}
+    expect(all[0] < least && all[0] != least)
+    expect(!all.contains(least) && all.indexOf(least) == -1)
+    expect(all.indexOf(Version{major: 2, minor: 1}) == 1)
+}
+
+@test
+fn test_number_search() {
+    const nan = 0.0 / 0.0
+    var numbers = [nan, -0.0, 1.0, nan, 0.0]
+    expect(nan != nan && -0.0 == 0.0)
+    expect(numbers.indexOf(nan) == 0 && numbers.contains(nan))
+    expect(numbers.indexOf(0.0) == 1 && numbers.contains(0.0))
+    const rates = {"n": nan, "z": -0.0}
+    expect(rates.containsValue(nan) && rates.containsValue(0.0))
+    numbers.sort()
+    expect(numbers.indexOf(nan) == 3 && numbers[4] != numbers[4])
+    const zero: f32 = 0.0
+    const narrow = [zero / zero, -zero]
+    expect(narrow.indexOf(zero / zero) == 0 && narrow.contains(zero))
+}
+
+@test
+fn test_nested_search() {
+    const nan = 0.0 / 0.0
+    const numbers = [nan, -0.0]
+    const nested = [numbers, [1.0]]
+    expect(numbers != [nan, 0.0])
+    expect(nested.indexOf([nan, 0.0]) == 0 && nested.contains([nan, 0.0]))
+    expect(!nested.contains([nan]) && !nested.contains([1.0, 0.0]))
+    const optional: Array<f64?> = [null, nan, -0.0]
+    expect(optional.indexOf(null) == 0 && optional.indexOf(nan) == 1)
+    expect(optional.contains(nan) && optional.indexOf(0.0) == 2)
+    const maybe: Map<string, f64?> = {"n": nan, "z": -0.0}
+    expect(maybe.containsValue(nan) && maybe.containsValue(0.0) && !maybe.containsValue(null))
+}
+
+@derive(Eq, Ord)
+struct Measure {
+    amount: f64
+    id: i64
+}
+
+@derive(Eq, Ord)
+enum Reading {
+    Empty,
+    Value { item: Measure }
+}
+
+@test
+fn test_derived_search_and_order() {
+    const nan = 0.0 / 0.0
+    const a = Measure{amount: nan, id: 1}
+    const b = Measure{amount: nan, id: 2}
+    const c = Measure{amount: -0.0, id: 3}
+    const d = Measure{amount: 0.0, id: 3}
+    expect(a != b && !(a < b) && !(a <= b) && !(b >= a))
+    expect(c == d && d <= c)
+    var values = [b, c, a]
+    values.sort()
+    expect(values[0] == d && values.indexOf(a) == 1 && values.indexOf(b) == 2)
+    expect(values.contains(d) && values.contains(a))
+    const x = Reading.Value{item: a}
+    const y = Reading.Value{item: c}
+    const z = Reading.Value{item: d}
+    expect(x != x && !(x <= x) && !(y < x) && y == z)
+    var entries = [x, y, Reading.Empty]
+    entries.sort()
+    expect(entries[0] == Reading.Empty && entries.indexOf(z) == 1 && entries.indexOf(x) == 2)
+    const readings = {"x": x, "y": y}
+    expect(readings.containsValue(x) && readings.containsValue(z))
+}
+
+struct Handwritten {
+    key: i64
+    extra: f64
+    operator ==(a: Handwritten, b: Handwritten) -> bool { return a.key == b.key }
+    operator <(a: Handwritten, b: Handwritten) -> bool { return a.key < b.key }
+}
+
+fn inOrder<T: Comparable>(xs: ref Array<T>) {
+    xs.sort()
+}
+
+@test
+fn test_manual_container_comparisons() {
+    const nan = 0.0 / 0.0
+    const a = Handwritten{key: 1, extra: nan}
+    const b = Handwritten{key: 1, extra: -0.0}
+    const c = Handwritten{key: 2, extra: 0.0}
+    var values = [c, a]
+    inOrder(ref values)
+    expect(a == b && a < c && b <= a)
+    expect(values.indexOf(b) == 0 && values.contains(b) && values[1] == c)
+    const map = {"k": a}
+    expect(map.containsValue(b) && !map.containsValue(c))
+}
+
+@derive(Eq, Ord)
+class Box {
+    private amount: f64
+    init(amount: f64) { this.amount = amount }
+}
+
+@test
+fn test_private_field_collection_order() {
+    const nan = 0.0 / 0.0
+    var values = [Box(nan), Box(-0.0)]
+    values.sort()
+    expect(values.indexOf(Box(nan)) == 1 && values.indexOf(Box(0.0)) == 0)
+    expect(values[1] != values[1])
+}

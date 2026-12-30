@@ -1,0 +1,7 @@
+struct Key {
+    value: i64
+}
+
+fn same(a: Key, b: Key) -> bool {
+    return a == b
+}

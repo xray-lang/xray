@@ -60,7 +60,7 @@ export class Path implements Sendable, Hashable {
     hasRoot() -> bool { return lexical.root(this._raw, _windows).rooted }
 
     // Two paths are equal when their text is. Neither side is normalized.
-    equals(other: Path) -> bool { return this._raw == other._raw }
+    operator ==(a: Path, b: Path) -> bool { return a._raw == b._raw }
     hash() -> i64 { return lexical.hash(this._raw) }
 }
 

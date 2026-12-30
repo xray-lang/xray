@@ -1,0 +1,5 @@
+@derive(Eq, Ord)
+enum Outcome {
+    Empty,
+    Data { bytes: Array<i64> }
+}

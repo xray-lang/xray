@@ -166,16 +166,6 @@ export fn some<T>(xs: Array<T>, callback: fn(item: T) -> bool) -> bool {
     return false
 }
 
-export fn indexOf<T: Equal>(xs: Array<T>, value: T) -> i64 {
-    for (i in 0..len(xs)) { if (xs[i] == value) { return i } }
-    return -1
-}
-
-export fn contains<T: Equal>(xs: Array<T>, value: T) -> bool {
-    for (i in 0..len(xs)) { if (xs[i] == value) { return true } }
-    return false
-}
-
 export fn entries<T>(xs: Array<T>) -> Array<(i64, T)> {
     var out = Array<(i64, T)>.withCapacity(len(xs))
     for (i in 0..len(xs)) { out.push((i, copy xs[i])) }

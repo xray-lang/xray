@@ -1,5 +1,5 @@
 {
   "module": "datetime",
   "summary": "Date and time manipulation",
-  "lead": "Date and time manipulation."
+  "lead": "`DateTime` compares timestamps and milliseconds with `==`, `isBefore(other)` and `isAfter(other)`."
 }

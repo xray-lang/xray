@@ -1,0 +1,3 @@
+fn earlier<T: Equal>(a: T, b: T) -> bool {
+    return a < b
+}

@@ -146,9 +146,9 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         self.assertEqual("(): Array<(i64, T)>", actual["entries"]["signature"])
         self.assertEqual("(...arrays: Array<T>): Array<T>", actual["concat"]["signature"])
         self.assertEqual(28, actual["concat"]["native_member_id"])
-        self.assertEqual(36, actual["sort"]["native_member_id"])
-        self.assertEqual("(compareFn?: fn(a: T, b: T) -> i64): Array<T>", actual["sort"]["signature"])
-        self.assertEqual(35, actual["entries"]["native_member_id"])
+        self.assertEqual(34, actual["sort"]["native_member_id"])
+        self.assertEqual("(compareFn?: fn(a: T, b: T) -> bool): Array<T>", actual["sort"]["signature"])
+        self.assertEqual(33, actual["entries"]["native_member_id"])
         for name, identity, result in (("ptr", 6, "Ptr<T>"), ("mutPtr", 7, "MutPtr<T>")):
             with self.subTest(name=name):
                 self.assertEqual(identity, actual[name]["native_member_id"])
@@ -202,7 +202,9 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         files = [path.read_text(encoding="utf-8") for path in sorted((ROOT / "stdlib/types").glob("*.xr"))]
         self.assertEqual(parse.call_args_list, [call(text) for text in files if "// @native-type id=" in text])
         self.assertEqual({row["name"] for row in entries if row["source"] == "stdlib/prelude/map.xr"},
-                         {"forEach", "entries", "containsValue"})
+                         {"forEach", "entries"})
+        self.assertEqual({row["name"] for row in entries if row["source"] == "stdlib/prelude/map_search.xr"},
+                         {"containsValue"})
         for private in ("__allBegin", "__firstBegin"):
             self.assertNotIn(private, {entry["name"] for entry in entries})
         for source in (self.source.replace("get(index: i64)", "get(index: i64"),
@@ -221,7 +223,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
 
     def test_combined_container_and_scalar_owners(self) -> None:
         entries = inventory.collect_native_types(ROOT)
-        library = {"Map": {"forEach", "entries", "containsValue"},
+        library = {"Map": {"forEach", "entries"},
                    "Set": {"forEach", "union", "intersection", "difference", "symmetricDifference", "isSubset",
                            "isSuperset"},
                    "i64": {"parse", "toHex"}, "f64": {"parse"}, "bool": {"parse"}}
@@ -238,8 +240,9 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                 file = name.lower() + ".xr"
                 self.assertEqual({row["name"] for row in rows if row["source"] == "stdlib/prelude/" + file},
                                  library.get(name, set()))
-                self.assertTrue(all(row["source"] in ("stdlib/prelude/" + file, "stdlib/types/" + file)
-                                    for row in rows))
+                sources = {row["source"] for row in rows}
+                self.assertEqual(sources - {"stdlib/prelude/" + file, "stdlib/types/" + file},
+                                 {"stdlib/prelude/map_search.xr"} if name == "Map" else set())
 
 
 class TaskReceiverInventoryTest(unittest.TestCase):

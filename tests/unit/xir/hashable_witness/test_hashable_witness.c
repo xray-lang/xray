@@ -19,7 +19,8 @@
 #include "../xir_source_compile_owner.h"
 static const char producer[]=
     "export struct Token<T:Hashable> implements Hashable {\n"
-    "value:T\nequals(other:Token<T>)->bool{return true}\nhash()->i64{return 0}\n}\n"
+    "value:T\noperator ==(a:Token<T>,b:Token<T>)->bool{return true}\n"
+    "operator <(a:Token<T>,b:Token<T>)->bool{return false}\nhash()->i64{return 0}\n}\n"
     "export fn keyed<K:Hashable>(value:move K)->K{return value}\n";
 static XrXirStatus source(const XrXirCompileContext *compile,const char *logical,
     const char *text,XrXirLinkageKind kind,const XrXirLibraryCatalog *catalog,
@@ -70,7 +71,7 @@ static void forged(const XrXirCompileContext *compile,const XrXirArtifact *artif
     XrXirFunctionIdentity *identities=malloc((size_t)m->function_count*sizeof(*identities));
     CHECK(functions && identities);
     const XrXirTypeNode *node=xr_xir_type_node(m->types,row.nominal_type);
-    for(uint32_t bad=0;bad<14;++bad) {
+    for(uint32_t bad=0;bad<18;++bad) {
         memcpy(functions,m->functions,(size_t)m->function_count*sizeof(*functions));
         memcpy(identities,m->declarations->functions,(size_t)m->function_count*sizeof(*identities));
         XrXirDeclarations d=*m->declarations;d.functions=identities;d.hashable_witnesses=&row;
@@ -81,9 +82,9 @@ static void forged(const XrXirCompileContext *compile,const XrXirArtifact *artif
         XrXirType parameters[2]={row.nominal_type,XR_XIR_I64};
         if(bad==0)row.equals_function=m->function_count;
         else if(bad==1)id->nominal_owner=0;
-        else if(bad==2)id->method_kind=XR_XIR_STATIC_METHOD;
+        else if(bad==2)id->method_kind=XR_XIR_READ_METHOD;
         else if(bad==3)id->member_access=XR_XIR_MEMBER_PRIVATE;
-        else if(bad==4){equals->name="equalz";equals->name_length=6;}
+        else if(bad==4){equals->name="!=";equals->name_length=2;}
         else if(bad==5)equals->parameters=parameters;
         else if(bad==6)equals->result=XR_XIR_I64;
         else if(bad==7)hash->result=XR_XIR_STRING;
@@ -92,7 +93,11 @@ static void forged(const XrXirCompileContext *compile,const XrXirArtifact *artif
         else if(bad==10)equals->escaping_parameter_count=1;
         else if(bad==11)id->promises|=XR_XIR_FUNCTION_REST;
         else if(bad==12)id->capture_count=1;
-        else {hash->name="hashCode";hash->name_length=8;}
+        else if(bad==13){hash->name="hashCode";hash->name_length=8;}
+        else if(bad==14){equals->name="equals";equals->name_length=6;}
+        else if(bad==15)id->promises&=~XR_XIR_FUNCTION_NO_SUSPEND;
+        else if(bad==16)identities[row.hash_function].promises&=~XR_XIR_FUNCTION_NO_SUSPEND;
+        else id->method_kind=XR_XIR_MEMBER_HELPER;
         XirMetadataDomain domain=xir_metadata_domain_from_module(&altered);
         XirMetadataProofContext proof={&domain,{XR_XIR_CONTEXT_NOMINAL,node->nominal.declaration,0}};
         XirHashableTargets untouched={{UINT32_MAX,UINT32_MAX},NULL,999},output=untouched;
@@ -211,11 +216,85 @@ static void closed_origin_refusal(const XrXirCompileContext *compile,const XrXir
 #include "hashable_closed_reader_cases.inc.c"
 #include "hashable_native_owner_cases.inc.c"
 #include "hash_native_declaration_cases.inc.c"
+#include "comparison_checked_cases.inc.c"
+/* The exporting library need not use any comparisons itself. */
+static void derived_library(const XrXirCompileContext *compile) {
+    const char text[]="@derive(Eq, Ord)\nexport struct Box<T> { value:T }\n"
+        "@derive(Eq)\nexport struct Entry { value:Box<i64> }\n"
+        "export struct ById<T>{ id:i64\n item:T\n"
+        "operator ==(a:ById<T>,b:ById<T>)->bool{return a.id==b.id}\n"
+        "operator <(a:ById<T>,b:ById<T>)->bool{return a.id<b.id}\n}\n"
+        "@derive(Eq,Ord)\nexport struct Wrapped<T>{key:ById<T>}\n"
+        "export interface Valued<V> {get()->V}\n"
+        "export struct Tagged<T,V> { id:i64\n value:T\n"
+        "operator ==(a:Tagged<T,V>,b:Tagged<T,V>)->bool where T:Valued<V>{return a.id==b.id}\n}\n"
+        "@derive(Eq)\nexport struct Batch<V,T>{key:Tagged<T,V>}\n"
+        "export struct RankValue implements Valued<i64> { n:i64\nget()->i64{return this.n} }\n"
+        "@derive(Eq)\nexport struct Ranked<V>{key:Tagged<RankValue,V>}\n"
+        "export struct Key<T> { id:i64\n value:T\n"
+        "operator ==(a:Key<T>,b:Key<T>)->bool where T:Equal{return a.id==b.id}\n"
+        "operator <(a:Key<T>,b:Key<T>)->bool where T:Comparable{return a.id<b.id}\n}\n"
+        "@derive(Eq, Ord)\nexport enum Reply { Missing, Found { value:i64 } }\n"
+        "@derive(Eq, Ord)\nexport class Rank { private value:i64\ninit(n:i64){this.value=n} }\n";
+    XrXirSourceResult result={0};
+    CHECK(source(compile,"library.xr",text,XR_XIR_LIBRARY,NULL,NULL,&result)==XR_XIR_OK);
+    CHECK(xr_xir_compile_artifact_module(result.checked)->declarations->module_count==1);
+    XrXirCheckedPacket packet={0};
+    CHECK(xr_xir_compile_checked_write(result.checked,&packet,NULL)==XR_XIR_OK);
+    xr_xir_compile_source_result_free(&result);
+    XrXirLibraryModuleInput binding={{XR_MODULE_IDENTITY_SCRIPT,NULL,HASHABLE_LIBRARY_ROOT},"library.xr"};
+    XrXirLibraryInput input={.packet=packet.bytes,.length=packet.length,.modules=&binding,.module_count=1};
+    xr_sha256(packet.bytes,packet.length,input.sha256);XrXirLibraryCatalog *catalog=NULL;
+    CHECK(xr_xir_compile_library_catalog_new_v2(compile,&input,1,&catalog)==XR_XIR_OK);
+    xr_xir_compile_checked_packet_free(&packet);
+    const char consumer[]="import {Box,Reply,Rank,Key,ById,Wrapped,Valued,Tagged,Batch,RankValue,Ranked} from \"./library\"\n"
+        "struct Marker implements Valued<i64>{ n:i64\nget()->i64{return this.n}}\n"
+        "@derive(Eq)\nstruct Item{batch:Batch<i64,Marker>}\n"
+        "const batch=Batch<i64,Marker>{key:Tagged<Marker,i64>{id:1,value:Marker{n:2}}}\n"
+        "const matchBatch=Item{batch:batch}==Item{batch:batch}\n"
+        "const label=Ranked<i64>{key:Tagged<RankValue,i64>{id:1,value:RankValue{n:2}}}\n"
+        "const matchLabel=label==label\n"
+        "@derive(Eq,Ord)\nstruct Score { n:i64 }\n"
+        "@derive(Eq,Ord)\nstruct Row { key:Key<Score> }\n"
+        "const x=Row{key:Key<Score>{id:1,value:Score{n:9}}}\n"
+        "const y=Row{key:Key<Score>{id:2,value:Score{n:3}}}\n"
+        "const ordered=x<y && x!=y\n"
+        "const a=Box<i64>{value:1}\nconst b=Box<i64>{value:2}\n"
+        "const first=a<b && a!=b\n"
+        "const flags=Box<bool>{value:false}<Box<bool>{value:true}\n"
+        "const letters=Box<rune>{value:'a'}<=Box<rune>{value:'b'}\n"
+        "struct Tag { value:i64 }\n"
+        "const tag=Wrapped<Tag>{key:ById<Tag>{id:1,item:Tag{value:2}}}\n"
+        "const wrapped=tag==tag && tag>=tag\n"
+        "const found=Reply.Found{value:7}\n"
+        "const second=found>=found && Reply.Missing!=found\n"
+        "const third=Rank(1)<Rank(2) && Rank(3)==Rank(3)\n";
+    CHECK(source(compile,"consumer.xr",consumer,XR_XIR_PROGRAM,catalog,NULL,&result)==XR_XIR_OK);
+    xr_xir_compile_library_catalog_free(catalog);
+    XrXirArtifact *closed=NULL;
+    CHECK(xr_xir_compile_specialize(result.checked,&closed,NULL,NULL)==XR_XIR_OK);
+    CHECK(xr_xir_compile_artifact_verify(closed,NULL)==XR_XIR_OK);
+    xr_xir_compile_artifact_free(closed);xr_xir_compile_source_result_free(&result);
+}
 int main(void) {
     hash_native_declarations();
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,true};XrXirCompileContext compile={0};
     CHECK(xr_compile_resources_new(&limits,&compile.resources)==XR_COMPILE_RESOURCE_OK);
     compile.limits=xr_xir_compile_default_limits();
+    comparison_reader_ranges(&compile, false);
+    comparison_reader_ranges(&compile, true);
+    tuple_array_equality(&compile);
+    selected_comparison_failures(&compile);
+    source_failures(&compile,
+        "export interface Valued<V> {get()->V}\n"
+        "export struct Score implements Valued<i64>{n:i64\nget()->i64{return this.n}}\n"
+        "export struct Tag<T,V>{value:T\n"
+        "operator ==(a:Tag<T,V>,b:Tag<T,V>)->bool where T:Valued<V>{return true}\n}\n"
+        "@derive(Eq)\nexport struct Batch<V,T>{key:Tag<T,V>}\n"
+        "@derive(Eq)\nexport struct Page<T,V>{batch:Batch<V,T>}\n"
+        "@derive(Eq)\nexport struct Book{page:Page<Score,i64>}\n");
+    comparison_library(&compile);
+    derived_library(&compile);
     native_storage_discovery(&compile);
     no_nominal_specialization(&compile);
     source_failures(&compile,producer);fprintf(stderr,"Hashable phase unused origin\n");fflush(stderr);
@@ -237,8 +316,19 @@ int main(void) {
     CHECK(xr_xir_compile_library_catalog_new_v2(&compile,&input,1,&catalog)==XR_XIR_OK);
     memset(packet.bytes,0xa5,packet.length);xr_xir_compile_checked_packet_free(&packet);
     memset(&binding,0xa5,sizeof(binding));memset(&input,0xa5,sizeof(input));
+    const char comparisons[]="import {Token} from \"./library\"\n"
+        "fn ordered<T:Comparable>(a:T,b:T)->bool{return a<b || a==b}\n"
+        "const one=Token<i64>{value:7}\nconst two=Token<i64>{value:8}\n"
+        "const forward=one<two && one<=two\nconst reverse=one>two || one>=two\n"
+        "const same=ordered(one,two)\n";
+    CHECK(source(&compile,"comparisons.xr",comparisons,XR_XIR_PROGRAM,catalog,NULL,&result)==XR_XIR_OK);
+    XrXirArtifact *compared=NULL;
+    CHECK(xr_xir_compile_specialize(result.checked,&compared,NULL,NULL)==XR_XIR_OK);
+    xr_xir_compile_artifact_free(compared);xr_xir_compile_source_result_free(&result);
     const char consumer[]="import {Token,keyed} from \"./library\"\n"
-        "const first=keyed(Token<i64>{value:7})\nconst second=keyed(Token<string>{value:\"x\"})\n";
+        "const first=keyed(Token<i64>{value:7})\nconst second=keyed(Token<string>{value:\"x\"})\n"
+        "const matched=first==Token<i64>{value:8}\n"
+        "const changed=second!=Token<string>{value:\"y\"}\n";
     CHECK(source(&compile,"consumer.xr",consumer,XR_XIR_PROGRAM,catalog,NULL,&result)==XR_XIR_OK);
     xr_xir_compile_library_catalog_free(catalog);facts(&compile,result.checked,false);
     XrXirArtifact *closed=NULL;XrXirDiagnostic diagnostic={0};

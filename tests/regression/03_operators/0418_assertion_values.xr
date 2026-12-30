@@ -1,0 +1,84 @@
+// A failed comparison borrows its operands and reports TestFailure.
+fn difference<T: Equal>(a: T, b: T) -> string {
+    try { expectEqual(a, b, "test") }
+    catch (failure: TestFailure) {
+        return match (failure) {
+            TestFailure.Failed { message, line, column } => message
+        }
+    }
+    return "equal"
+}
+
+@derive(Eq)
+struct Row<T> { item: T }
+
+@derive(Eq)
+enum Reading<T> { Missing, Sample { data: T } }
+
+@test
+fn test_shown_tuple_and_payload() {
+    const nan = 0.0 / 0.0
+    expect(difference((nan, -0.0, 'a'), (nan, 0.0, 'b')) ==
+        "test: (nan, -0.0, 'a') != (nan, 0.0, 'b')")
+    const a = Reading<Row<i64>>.Sample{data: Row<i64>{item: 1}}
+    const b = Reading<Row<i64>>.Sample{data: Row<i64>{item: 2}}
+    expect(difference(a, b) == "test: Reading.Sample{data: Row{item: 1}} != Reading.Sample{data: Row{item: 2}}")
+    expect(difference(a, Reading<Row<i64>>.Missing) == "test: Reading.Sample{data: Row{item: 1}} != Reading.Missing")
+}
+
+@derive(Eq)
+class Entry {
+    private secret: string
+    id: i64
+    init(id: i64) { this.secret = "hidden"; this.id = id }
+    toString() -> string { return this.secret }
+}
+
+class Record {
+    protected token: string
+    key: i64
+    init(n: i64) { this.token = "secret"; this.key = n }
+}
+
+class Leaf extends Record {
+    init(n: i64) { super(n) }
+    operator ==(a: Leaf, b: Leaf) -> bool { return a.key == b.key }
+}
+
+@test
+fn test_shown_public_fields_only() {
+    expect(difference(Entry(1), Entry(2)) == "test: Entry{id: 1, ...} != Entry{id: 2, ...}")
+    expect(difference(Leaf(1), Leaf(2)) == "test: Leaf{key: 1, ...} != Leaf{key: 2, ...}")
+    const first: Array<Row<string>?> = [null, Row<string>{item: "a"}]
+    const last: Array<Row<string>?> = [null, Row<string>{item: "b"}]
+    expect(difference(first, last) == "test: [null, Row{item: \"a\"}] != [null, Row{item: \"b\"}]")
+}
+
+move struct Key<T> {
+    id: i64
+    extra: T
+    operator ==(a: Key<T>, b: Key<T>) -> bool { return a.id == b.id }
+}
+
+@test
+fn test_shown_ignored_tuple_needs_no_equal() {
+    const map: Map<string, i64> = {"key": 3}
+    const a = Key<(Map<string, i64>, i64)>{id: 1, extra: (map, 7)}
+    const b = Key<(Map<string, i64>, i64)>{id: 2, extra: (map, 8)}
+    expect(difference(a, b) == "test: Key{id: 1, extra: (..., 7)} != Key{id: 2, extra: (..., 8)}")
+    expect(difference(a, a) == "equal")
+}
+
+@derive(Eq)
+struct Node {
+    id: i64
+    children: Array<Node>
+}
+
+@test
+fn test_shown_recursive_elements() {
+    const a = Node{id: 0, children: [Node{id: 1, children: []}]}
+    const b = Node{id: 0, children: [Node{id: 2, children: []}]}
+    expect(difference(a, b) ==
+        "test: Node{id: 0, children: [Node{id: 1, children: []}]} != Node{id: 0, children: [Node{id: 2, children: []}]}")
+}

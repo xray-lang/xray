@@ -335,6 +335,24 @@ static XrHirTypeId written_function(HirTyper *t, XrHirSyntaxId syntax) {
  * the fields of a tuple. */
 static XrHirTypeId written_members(HirTyper *t, XrHirSyntaxId syntax) {
     XrHirTypeSyntax row = *syntax_at(t, syntax);
+    if (row.kind == XR_HIR_SYNTAX_TUPLE && row.count > HIR_BINDER_LIMIT) {
+        XrXirCallableParameter *fields = NULL;
+        fail(t, xr_compile_resources_calloc(t->tree->resources, row.count, sizeof(*fields), (void **)&fields));
+        if (!fields) return 0;
+        XrHirTypeId result = 0;
+        uint32_t i = 0;
+        for (; i < row.count && healthy(t); ++i) {
+            const XrHirSyntaxId member = HIR_ROWS(LINKS, uint32_t)[row.first + i];
+            const XrHirTypeId type = member ? written_type(t, member) : 0;
+            if (!type) break;
+            fields[i].type = xr_hir_type_of(type);
+        }
+        if (i == row.count)
+            result = xr_hir_pool_add(t->tree, (XrXirTypeNode){.kind = XR_XIR_TYPE_TUPLE,
+                .parameters = fields, .parameter_count = row.count});
+        xr_compile_resources_free(fields);
+        return result;
+    }
     XrXirType members[HIR_BINDER_LIMIT] = {0};
     uint32_t count = 0;
     bool nullable = false;

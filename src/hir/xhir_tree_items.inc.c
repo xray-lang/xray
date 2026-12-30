@@ -40,6 +40,23 @@ static void declare_member(HirBuilder *b, XrHirDefId owner, XrHirDefId member) {
     declare_in(b, owner, member);
 }
 
+/* Keep the symbol for diagnostics. An operator belongs to this type but
+ * does not introduce a name for field or method lookup. */
+static void declare_operator(HirBuilder *b, XrHirDefId owner, XrHirDefId member, uint8_t code) {
+    XrHirDefinition *row = def_at(b, member);
+    row->flags = XR_HIR_DEF_STATIC | XR_HIR_DEF_NO_SUSPEND;
+    row->operator_code = code;
+    uint8_t comparison;
+    switch (code) {
+    case XR_HIR_EQUAL + 1: comparison = XR_HIR_HAS_EQUAL; break;
+    case XR_HIR_LESS + 1: comparison = XR_HIR_HAS_LESS; break;
+    default: fail(b, XR_COMPILE_RESOURCE_BAD_ARGUMENT); return;
+    }
+    if (def_at(b, owner)->comparisons & comparison)
+        row->operator_issue = XR_HIR_OPERATOR_DUPLICATE;
+    def_at(b, owner)->comparisons |= comparison;
+}
+
 static void declare_methods(HirBuilder *b, XrHirDefId owner, AstNode *const *methods, int count) {
     for (int i = 0; i < count && healthy(b); ++i) {
         const AstNode *syntax = methods[i];
@@ -50,6 +67,11 @@ static void declare_methods(HirBuilder *b, XrHirDefId owner, AstNode *const *met
         const char *name = body ? method->name : syntax->as.interface_method.name;
         XrHirDefId member = define(b, body && method->is_constructor ? XR_HIR_DEF_CONSTRUCTOR : XR_HIR_DEF_METHOD,
             owner, name, syntax, name_span(syntax->line, syntax->column, name));
+        if (body && method->operator_kind) {
+            declare_operator(b, owner, member, method->operator_kind == XR_OPERATOR_EQUAL ? XR_HIR_EQUAL + 1 :
+                method->operator_kind == XR_OPERATOR_LESS ? XR_HIR_LESS + 1 : 0);
+            continue;
+        }
         if (body)
             def_at(b, member)->flags = (method->is_static ? XR_HIR_DEF_STATIC : 0u) |
                 (method->is_private ? XR_HIR_DEF_PRIVATE : 0u) | (method->is_protected ? XR_HIR_DEF_PROTECTED : 0u) |
@@ -325,6 +347,20 @@ static void attribute_rows(HirBuilder *b, XrAttribute *const *attributes, int co
     signature->attribute_count = count > 0 ? (uint32_t)count : 0;
 }
 
+static void type_attributes(HirBuilder *b, XrHirDefId owner, XrAttribute *const *attributes, int count,
+                            XrHirSignature *signature) {
+    attribute_rows(b, attributes, count, signature);
+    for (int i = 0; attributes && i < count && healthy(b); ++i) {
+        if (!attributes[i] || attributes[i]->kind != ATTR_DERIVE) continue;
+        uint32_t flags = attributes[i]->derive_flags;
+        XrHirDefinition *row = def_at(b, owner);
+        if ((flags & XR_DERIVE_JSON) && row->kind != XR_HIR_DEF_ENUM)
+            row->flags |= XR_HIR_DEF_DERIVES_JSON;
+        if (flags & XR_DERIVE_EQ) row->comparisons |= XR_HIR_DERIVES_EQUAL;
+        if (flags & XR_DERIVE_ORD) row->comparisons |= XR_HIR_DERIVES_LESS;
+    }
+}
+
 static void origin_rows(HirBuilder *b, const AstBorrowOriginRef *origins, int count, XrHirSignature *signature) {
     signature->first_origin = row_count(b, XR_HIR_TABLE_ORIGINS);
     for (int i = 0; i < count && healthy(b); ++i) {
@@ -510,8 +546,8 @@ static XrHirId build_function(HirBuilder *b, const AstNode *syntax, XrHirDefId d
     HirLoop *outer_loop = b->loop;
     uint32_t outer_alternatives = b->alternatives, scope = scope_begin(b), mark = children_begin(b);
     XrHirSignature signature = {.origin_syntax = callable.origin_syntax,
-        .throws_line = position_span(callable.throws->line, 1).line,
-        .throws_column = position_span(callable.throws->column, 1).line,
+        .throws_position = {position_span(callable.throws->line, 1).line,
+            position_span(callable.throws->column, 1).line},
         .extern_flags = callable.extern_flags};
     type_parameters(b, definition, syntax, callable.types, callable.type_count, &signature);
     b->function = definition;
@@ -583,12 +619,21 @@ static XrHirId build_member_item(HirBuilder *b, const AstNode *syntax, XrHirDefI
     return close_node(b, node, initial, 0, 0, 1);
 }
 
-static void build_members(HirBuilder *b, XrHirDefId *at, AstNode *const *members, int count) {
+static void record_comparison(HirBuilder *b, XrHirDefId member, XrHirSignature *owner) {
+    const uint8_t code = def_at(b, member)->operator_code;
+    if (code == XR_HIR_EQUAL + 1 && !owner->comparisons.equal)
+        owner->comparisons.equal = member;
+    if (code == XR_HIR_LESS + 1 && !owner->comparisons.less)
+        owner->comparisons.less = member;
+}
+
+static void build_members(HirBuilder *b, XrHirDefId *at, AstNode *const *members, int count, XrHirSignature *owner) {
     for (int i = 0; i < count && healthy(b); ++i) {
         const AstNode *syntax = members[i];
         if (!syntax)
             continue;
         XrHirDefId member = next_member(b, at, syntax);
+        record_comparison(b, member, owner);
         bool callable = syntax->type == AST_METHOD_DECL || syntax->type == AST_INTERFACE_METHOD;
         add_child(b, callable ? build_function(b, syntax, member) : build_member_item(b, syntax, member));
         *at = def_at(b, member)->next;
@@ -617,6 +662,30 @@ static XrHirSyntaxId base_type(HirBuilder *b, const ClassDeclNode *decl, const A
     return type;
 }
 
+/* A written order is available only where equality is also available.
+ * Keep that conjunction on the method so direct calls, generated comparison
+ * functions and exported declarations use the same requirements. */
+static void order_conditions(HirBuilder *b, const XrHirSignature *owner) {
+    if (!healthy(b) || !owner->comparisons.equal || !owner->comparisons.less) return;
+    const uint32_t equal = def_at(b, owner->comparisons.equal)->signature;
+    const uint32_t less = def_at(b, owner->comparisons.less)->signature;
+    if (!equal || !less) return;
+    XrHirSignature *rows = b->tree->tables[XR_HIR_TABLE_SIGNATURES].rows;
+    const XrHirSyntaxId extra = rows[equal - 1].conditions;
+    if (!extra) return;
+    const XrHirSyntaxId existing = rows[less - 1].conditions;
+    if (!existing) {
+        rows[less - 1].conditions = extra;
+        return;
+    }
+    const XrHirTypeSyntax left = *type_at(b, existing), right = *type_at(b, extra);
+    const uint32_t mark = children_begin(b);
+    const uint32_t *links = b->tree->tables[XR_HIR_TABLE_LINKS].rows;
+    for (uint32_t i = 0; i < left.count && healthy(b); ++i) add_child(b, links[left.first + i]);
+    for (uint32_t i = 0; i < right.count && healthy(b); ++i) add_child(b, links[right.first + i]);
+    close_type(b, existing, mark);
+}
+
 static XrHirId build_type_item(HirBuilder *b, const AstNode *syntax, XrHirDefId definition) {
     XrHirId node = open_node(b, XR_HIR_NODE_TYPE, syntax);
     node_at(b, node)->data = definition;
@@ -633,32 +702,29 @@ static XrHirId build_type_item(HirBuilder *b, const AstNode *syntax, XrHirDefId 
         const EnumDeclNode *decl = &syntax->as.enum_decl;
         type_parameters(b, definition, syntax, decl->type_params, decl->type_param_count, &signature);
         signature.interfaces = type_list(b, decl->interfaces, decl->interface_count);
-        attribute_rows(b, decl->attributes, decl->attr_count, &signature);
-        build_members(b, &at, decl->members, decl->member_count);
+        type_attributes(b, definition, decl->attributes, decl->attr_count, &signature);
+        build_members(b, &at, decl->members, decl->member_count, &signature);
         signature.leading = b->pending_count - mark;
-        build_members(b, &at, decl->methods, decl->method_count);
+        build_members(b, &at, decl->methods, decl->method_count, &signature);
     } else if (syntax->type == AST_INTERFACE_DECL) {
         const InterfaceDeclNode *decl = &syntax->as.interface_decl;
         type_parameters(b, definition, syntax, decl->type_params, decl->type_param_count, &signature);
         signature.interfaces = type_list(b, decl->extends, decl->extends_count);
-        build_members(b, &at, decl->methods, decl->method_count);
+        build_members(b, &at, decl->methods, decl->method_count, &signature);
         signature.leading = b->pending_count - mark;
-        build_members(b, &at, decl->properties, decl->property_count);
+        build_members(b, &at, decl->properties, decl->property_count, &signature);
     } else {
         const ClassDeclNode *decl = &syntax->as.class_decl;
         type_parameters(b, definition, syntax, decl->type_params, decl->type_param_count, &signature);
         signature.base = base_type(b, decl, syntax);
         signature.interfaces = type_list(b, decl->interfaces, decl->interface_count);
         signature.alignment = decl->explicit_align;
-        attribute_rows(b, decl->attributes, decl->attr_count, &signature);
-        for (int a = 0; a < decl->attr_count; ++a)
-            if (decl->attributes[a] && decl->attributes[a]->kind == ATTR_DERIVE &&
-                decl->attributes[a]->derive_flags & XR_DERIVE_JSON)
-                def_at(b, definition)->flags |= XR_HIR_DEF_DERIVES_JSON;
-        build_members(b, &at, decl->fields, decl->field_count);
+        type_attributes(b, definition, decl->attributes, decl->attr_count, &signature);
+        build_members(b, &at, decl->fields, decl->field_count, &signature);
         signature.leading = b->pending_count - mark;
-        build_members(b, &at, decl->methods, decl->method_count);
+        build_members(b, &at, decl->methods, decl->method_count, &signature);
     }
+    order_conditions(b, &signature);
     set_signature(b, definition, &signature);
     children_end(b, node, mark);
     scope_end(b, scope);

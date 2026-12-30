@@ -12,6 +12,7 @@
  *   them is resolved here. What cannot be told stays unknown.
  */
 #include "../types/xty_pool.h"
+#include "../types/xty_comparison.h"
 
 enum { HIR_OUTLINE_LIMIT = 32 }; /* type arguments or parts of one type */
 
@@ -158,6 +159,7 @@ static void add_bounds(HirBuilder *b, const XrHirOutline *outline, const XrXirCo
         {XR_XIR_CONSTRAINT_HASHABLE, "Hashable"}, {XR_XIR_CONSTRAINT_JSON_ENCODABLE, "JSON.Encodable"},
         {XR_XIR_CONSTRAINT_JSON_DECODABLE, "JSON.Decodable"}, {XR_XIR_CONSTRAINT_COPYABLE, "Copyable"},
         {XR_XIR_CONSTRAINT_INTEGER, "Integer"},
+        {XR_XIR_CONSTRAINT_COMPARABLE, "Comparable"},
     };
     for (size_t i = 0; i < sizeof(known) / sizeof(*known) && healthy(b); ++i)
         if (constraint->markers & known[i].marker)
@@ -300,6 +302,8 @@ static void outline_field(HirBuilder *b, const XrHirOutline *outline, XrHirDefId
 static void outline_members(HirBuilder *b, const XrHirOutline *outline, uint32_t nominal) {
     const XrXirNominalDeclaration *row = &outline->types->nominals->declarations[nominal];
     XrHirDefId definition = outline_nominal(b, outline, nominal);
+    if (row->flags & XR_XIR_NOMINAL_DERIVE_EQUAL) def_at(b, definition)->comparisons |= XR_HIR_DERIVES_EQUAL;
+    if (row->flags & XR_XIR_NOMINAL_DERIVE_LESS) def_at(b, definition)->comparisons |= XR_HIR_DERIVES_LESS;
     XrHirSignature signature = {0};
     outline_parameters(b, outline, definition, row->constraints, row->parameter_count, &signature);
     for (uint32_t v = 0; v < row->variant_count && healthy(b); ++v) {
@@ -353,7 +357,17 @@ static void fill_outline(HirBuilder *b, uint32_t module) {
         XrHirDefId definition = owner ? define_outline(b, row->constructor ? XR_HIR_DEF_CONSTRUCTOR :
             XR_HIR_DEF_METHOD, owner, row->name, row->flags) :
             xr_hir_tree_name_find(b->tree, b->module_def, literal_text(b, row->name));
-        if (owner)
+        if (owner && row->operator_code && healthy(b)) {
+            const uint32_t signature = def_at(b, owner)->signature;
+            if (!signature) {
+                fail(b, XR_COMPILE_RESOURCE_BAD_ARGUMENT);
+                return;
+            }
+            declare_operator(b, owner, definition, row->operator_code);
+            if (!healthy(b)) return;
+            XrHirSignature *signatures = b->tree->tables[XR_HIR_TABLE_SIGNATURES].rows;
+            record_comparison(b, definition, &signatures[signature - 1]);
+        } else if (owner)
             declare_member(b, owner, definition);
         outline_function(b, outline, definition, row);
     }

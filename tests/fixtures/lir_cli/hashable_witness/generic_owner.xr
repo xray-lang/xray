@@ -1,6 +1,6 @@
 struct Token<T:Hashable> implements Hashable {
  value:T
- equals(other:Token<T>)->bool{return true}
+ operator ==(a:Token<T>,b:Token<T>)->bool{return true}
  hash()->i64{return 0}
 }
 fn keyed<K:Hashable>(value:move K)->K{return value}

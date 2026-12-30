@@ -156,7 +156,7 @@ IdContinue ::= IdStart | '0'..'9'
 | `interface` | 接口声明/实现 |
 | `is` | 运行时类型检查 / 转换 |
 | `new` | 保留字；对象构造统一写 `T(...)`（见 §3.14） |
-| `operator` | 保留字；语言不提供运算符重载 |
+| `operator` | 在类型内声明 `==` 或 `<` |
 | `packed` | FFI 布局声明 |
 | `private` | 类/成员修饰符；公开是默认语义，没有 `public` 关键字 |
 | `protected` | 类/成员修饰符；公开是默认语义，没有 `public` 关键字 |
@@ -774,7 +774,7 @@ The current lexer reserves **62 keywords**. Appendix B is generated from the lex
 | `interface` | interface declaration / implementation |
 | `is` | runtime type check / cast |
 | `new` | reserved; construct objects with `T(...)` (see §3.14) |
-| `operator` | reserved; the language has no operator overloading |
+| `operator` | declare `==` or `<` in a type |
 | `packed` | FFI layout declarations |
 | `private` | class/member modifiers; public visibility is the default and has no `public` keyword |
 | `protected` | class/member modifiers; public visibility is the default and has no `public` keyword |

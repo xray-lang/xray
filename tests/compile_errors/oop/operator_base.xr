@@ -1,0 +1,9 @@
+class Child
+    extends Parent {
+    init() { super() }
+}
+
+class Parent {
+    init() {}
+    operator ==(a: Parent, b: Parent) -> bool { return true }
+}

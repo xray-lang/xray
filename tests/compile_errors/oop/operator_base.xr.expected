@@ -1,0 +1,2 @@
+--> 2:5 E0350
+the parent class defines 'operator ==' and cannot have subclasses

@@ -1,0 +1,71 @@
+interface Ranked<V> {
+    rank() -> V
+}
+
+@derive(Eq, Ord)
+struct Score implements Ranked<i64> {
+    value: i64
+    rank() -> i64 { return this.value }
+}
+
+struct Key<T, V> {
+    value: T
+    operator ==(a: Key<T, V>, b: Key<T, V>) -> bool where T: Equal & Ranked<V> {
+        return a.value == b.value
+    }
+    operator <(a: Key<T, V>, b: Key<T, V>) -> bool where T: Comparable & Sendable {
+        return a.value < b.value
+    }
+}
+
+@derive(Eq, Ord)
+struct Batch<V, T> { row: Row<T, V> }
+
+@derive(Eq, Ord)
+struct Row<T, V> { key: Key<T, V> }
+
+@test
+fn test_bounds_survive_reordered_parameters() {
+    const low = Row<Score, i64>{key: Key<Score, i64>{value: Score{value: 1}}}
+    const high = Row<Score, i64>{key: Key<Score, i64>{value: Score{value: 2}}}
+    const a = Batch<i64, Score>{row: low}
+    const b = Batch<i64, Score>{row: high}
+    expect(a == a && a != b && a < b && b >= a)
+    var rows = [b, a]
+    rows.sort()
+    expect(rows[0] == a && rows.indexOf(b) == 1)
+}
+
+struct Numbered<T> {
+    value: T
+    operator ==(a: Numbered<T>, b: Numbered<T>) -> bool where T: Integer {
+        return a.value == b.value
+    }
+}
+
+@derive(Eq)
+struct Field<T> { n: Numbered<T> }
+
+@test
+fn test_integer_requirement() {
+    const a = Field<i64>{n: Numbered<i64>{value: 3}}
+    const b = Field<i64>{n: Numbered<i64>{value: 4}}
+    expect(a == a && a != b && [a].contains(a))
+}
+
+struct Tagged<T> {
+    tag: T
+    id: i64
+    operator ==(a: Tagged<T>, b: Tagged<T>) -> bool { return a.id == b.id }
+    operator <(a: Tagged<T>, b: Tagged<T>) -> bool where T: Integer { return a.id < b.id }
+}
+
+@derive(Eq, Ord)
+struct Stamp<T> { item: Tagged<T> }
+
+@test
+fn test_order_condition_does_not_restrict_equality() {
+    const x = Stamp<bool>{item: Tagged<bool>{tag: true, id: 1}}
+    const y = Stamp<bool>{item: Tagged<bool>{tag: false, id: 1}}
+    expect(x == y && [x].contains(y))
+}

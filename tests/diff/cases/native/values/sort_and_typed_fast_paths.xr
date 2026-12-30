@@ -54,7 +54,7 @@ print(strs.join("|"))           // apple|apple|banana|cherry
 
 // --- comparator: descending ints, and by string length ---
 var desc: Array<i64> = [3, 1, 4, 1, 5, 9, 2, 6]
-desc.sort(fn(a: i64, b: i64) -> i64 { return b - a })
+desc.sort(fn(a: i64, b: i64) -> bool { return b < a })
 print(desc.join(","))           // 9,6,5,4,3,2,1,1
 
 // --- typed fill fast path ---

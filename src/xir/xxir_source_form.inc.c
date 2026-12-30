@@ -247,6 +247,11 @@ static bool source_is_interface_method(const SourceContext *ctx, const SourceNod
 static bool source_is_method(const SourceContext *ctx, const SourceNode *node) {
     return source_is_member_function(ctx, node) && !source_is_interface_method(ctx, node);
 }
+static bool source_operator_body(const SourceContext *ctx, uint32_t function) {
+    if (!ctx->bodies || function >= ctx->function_capacity) return false;
+    const SourceNode *node = ctx->bodies[function].node;
+    return node && source_item(ctx, node) == XR_HIR_DEF_METHOD && source_definition(ctx, node)->operator_code;
+}
 /* The one name that a statement declares. */
 static const char *source_declared_name(const SourceContext *ctx, const SourceNode *node) {
     const uint32_t kind = source_kind(node);
@@ -325,7 +330,7 @@ static SourceGenericParameter **source_written_parameters(const SourceContext *c
 static SourceThrowsClause source_throws(const SourceContext *ctx, const SourceNode *node) {
     const XrHirSignature *signature = source_item_signature(ctx, node);
     return (SourceThrowsClause){source_written_type(ctx, signature->throws_type),
-        (int)signature->throws_line, (int)signature->throws_column};
+        (int)signature->throws_position.line, (int)signature->throws_position.column};
 }
 
 /* ---- Literals ---- */

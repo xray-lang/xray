@@ -1,0 +1,25 @@
+enum Token {
+    Data { item: i64 },
+    Other
+
+    operator ==(a: Token, b: Token) -> bool {
+        print("equal")
+        return a.ordinal == b.ordinal
+    }
+
+    operator <(a: Token, b: Token) -> bool {
+        print("less")
+        print(a.ordinal)
+        print(b.ordinal)
+        return a.ordinal < b.ordinal
+    }
+}
+
+fn read(label: string, value: Token) -> Token {
+    print(label)
+    return value
+}
+
+print(read("left", Token.Other) > read("right", Token.Data{item: 3}))
+print(read("left", Token.Data{item: 3}) <= read("right", Token.Other))
+print(Token.Data{item: 5} != Token.Data{item: 7})

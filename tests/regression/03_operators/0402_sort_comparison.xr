@@ -1,0 +1,31 @@
+struct Row {
+    age: i64
+    index: i64
+}
+
+fn older(a: Row, b: Row) -> bool {
+    return a.age > b.age
+}
+
+@test
+fn test_sort_strict_predicate() {
+    var values = [9223372036854775807, -2, 5]
+    values.sort((a, b) => a < b)
+    expect(values[0] == -2 && values[1] == 5 && values[2] == 9223372036854775807)
+}
+
+@test
+fn test_sort_stable_across_runs() {
+    var rows: Array<Row> = []
+    for (i in 0..64) {
+        rows.push(Row{age: i % 4, index: i})
+    }
+    rows.sort((a, b) => a.age < b.age)
+    for (i in 0..64) {
+        expect(rows[i].index == i / 16 + i % 16 * 4)
+    }
+    rows.sort(older)
+    for (i in 0..64) {
+        expect(rows[i].index == 3 - i / 16 + i % 16 * 4)
+    }
+}

@@ -39,6 +39,7 @@ static const char *derive_word(uint32_t flag) {
         case XR_DERIVE_INSPECT: return "Inspect";
         case XR_DERIVE_JSON: return "JSON";
         case XR_DERIVE_EQ: return "Eq";
+        case XR_DERIVE_ORD: return "Ord";
         case XR_DERIVE_HASH: return "Hash";
         case XR_DERIVE_CLONE: return "Clone";
         default: return NULL;
@@ -351,7 +352,9 @@ static void emit_method(XrFmtContext *ctx, const MethodDeclNode *m) {
         xfmt_write_str(ctx, "protected ");
     if (m->is_override)
         xfmt_write_str(ctx, "override ");
-    if (m->is_static)
+    if (m->operator_kind)
+        xfmt_write_str(ctx, "operator ");
+    else if (m->is_static)
         xfmt_write_str(ctx, "static ");
     else if (!m->is_constructor && m->receiver_mode == XR_PARAM_REF)
         xfmt_write_str(ctx, "ref ");

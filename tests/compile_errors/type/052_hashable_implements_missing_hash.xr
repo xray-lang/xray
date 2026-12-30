@@ -1,5 +1,5 @@
 class EqOnlyImpl implements Hashable {
-    equals(other: EqOnlyImpl) -> bool {
+    operator ==(a: EqOnlyImpl, b: EqOnlyImpl) -> bool {
         return true
     }
 }

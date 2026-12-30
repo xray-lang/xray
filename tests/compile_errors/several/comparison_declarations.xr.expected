@@ -1,0 +1,28 @@
+--> 2:5 E0212
+'!=' is the negation of '=='. Declare 'operator ==' instead
+--> 6:5 E0212
+this comparison follows from '<'. Declare 'operator <' instead
+--> 9:21 E0212
+two operands
+--> 10:21 E0212
+two operands
+--> 11:21 E0212
+without 'ref' or 'move'
+--> 12:21 E0212
+without 'ref' or 'move'
+--> 13:21 E0212
+without defaults
+--> 14:21 E0212
+rest parameter
+--> 15:21 E0212
+an operator cannot throw
+--> 16:21 E0212
+Write '-> bool'
+--> 17:19 E0212
+an operator has no modifiers
+--> 18:20 E0212
+an operator has no modifiers
+--> 19:22 E0212
+an operator has no modifiers
+--> 20:15
+a type cannot define operators

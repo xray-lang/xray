@@ -1,0 +1,13 @@
+struct Missing {
+    value: i64
+}
+
+@derive(Eq)
+struct Box<T> {
+    item: T
+}
+
+@derive(Eq)
+struct Bag {
+    entries: Array<Box<Missing>>
+}

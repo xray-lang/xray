@@ -244,14 +244,13 @@ XR_BUILTIN_ENUM("TaskResult", 2, TASK_RESULT,
  * that the parser, resolver and generic-constraint checker agree on live here. */
 XR_BUILTIN_IFACE("Callable",   1)
 XR_BUILTIN_IFACE("Closeable",  0)
-XR_BUILTIN_IFACE("Comparable", 0)
+XR_BUILTIN_PREDICATE("Comparable", 0, COMPARABLE)
 XR_BUILTIN_PREDICATE("Equal", 0, VALUE_EQUAL)
 XR_BUILTIN_PREDICATE("AtomicValue", 0, ATOMIC_VALUE)
 XR_BUILTIN_PREDICATE("AtomicNumber", 0, ATOMIC_NUMBER)
 XR_BUILTIN_PREDICATE("AtomicBoolean", 0, ATOMIC_BOOLEAN)
 XR_BUILTIN_PREDICATE("Copyable", 0, COPYABLE)
 XR_BUILTIN_PREDICATE("Integer", 0, INTEGER)
-XR_BUILTIN_IFACE("Equatable",  0)
 /* Every enum value satisfies Error, and nothing else does: `throw` already
  * requires an enum error value (E0370), so this is the type of "the error a
  * body raised" -- what `catch (e)` binds and TaskResult.Error stores physically.
@@ -268,7 +267,7 @@ XR_BUILTIN_IFACE("Stringable", 0)
  * declaration of the same name resolves normally and never reaches the hint. */
 XR_BUILTIN_UNDEFINED_HINT("Self",
                           "Xray has no 'Self' type; write the declaring type's own name, "
-                          "e.g. equals(other: Token) -> bool")
+                          "e.g. combine(other: Token) -> Token")
 XR_BUILTIN_UNDEFINED_HINT("Box",
                           "'Box' is not a built-in type; indirect recursive data through a "
                           "class node or a container slot such as Array<T>")

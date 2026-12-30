@@ -1,0 +1,14 @@
+// The members of an array that look for a value. Only a program that calls one
+// loads the comparison of its elements.
+
+import {same} from "./equality"
+
+export fn indexOf<T: Equal>(xs: Array<T>, value: T) -> i64 {
+    for (i in 0..len(xs)) { if (same(xs[i], value)) { return i } }
+    return -1
+}
+
+export fn contains<T: Equal>(xs: Array<T>, value: T) -> bool {
+    for (i in 0..len(xs)) { if (same(xs[i], value)) { return true } }
+    return false
+}

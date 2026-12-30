@@ -1,0 +1,95 @@
+@derive(Eq, Ord)
+struct Version {
+    major: i64
+    minor: i64
+}
+
+@test
+fn test_derived_version_order() {
+    const a = Version{major: 1, minor: 10}
+    const b = Version{major: 2, minor: 1}
+    const c = Version{major: 1, minor: 9}
+    expect(a == a && a != b && a != c)
+    expect(c < a && a < b && b > c)
+    expect(c <= a && a <= a && b >= c && a >= a)
+    expect(!(b <= a) && !(c >= b))
+}
+
+@derive(Eq)
+struct Pair<T> {
+    first: T
+    second: T
+}
+
+@derive(Eq)
+struct Weight {
+    n: i64
+
+    operator <(a: Weight, b: Weight) -> bool {
+        return a.n < b.n
+    }
+}
+
+@test
+fn test_derived_and_written_comparisons() {
+    const a = Pair<i64>{first: 3, second: 5}
+    const b = Pair<i64>{first: 3, second: 8}
+    expect(a != b && b == b)
+    const low = Weight{n: 1}
+    const high = Weight{n: 5}
+    expect(low < high && low != high && low <= low)
+}
+
+@derive(Eq, Ord)
+struct Reading {
+    station: i64
+    value: f64
+}
+
+@test
+fn test_derived_float_order() {
+    const nan = 0.0 / 0.0
+    const a = Reading{station: 1, value: nan}
+    const b = Reading{station: 1, value: -0.0}
+    const c = Reading{station: 1, value: 0.0}
+    const d = Reading{station: 2, value: nan}
+    expect(a != a && a != b && !(a == a))
+    expect(!(a < b) && !(a > b) && !(a <= b) && !(a >= b))
+    expect(!(a <= a) && !(a >= a))
+    expect(b == c && b <= c && b >= c && !(b < c))
+    expect(a < d && a <= d && d > a && d >= a)
+}
+
+@derive(Eq, Ord)
+enum Response {
+    Missing,
+    Count { value: i64 },
+    Rating { score: f64 }
+}
+
+@test
+fn test_derived_enum_order() {
+    const a = Response.Count{value: 42}
+    const b = Response.Count{value: 7}
+    const nan = Response.Rating{score: 0.0 / 0.0}
+    expect(Response.Missing < b && b < a && a < nan)
+    expect(a == a && a != b && b != Response.Missing)
+    expect(nan != nan && !(nan < nan) && !(nan <= nan) && !(nan >= nan))
+    expect(Response.Rating{score: 0.0} == Response.Rating{score: -0.0})
+}
+
+@derive(Eq, Ord)
+class Ticket {
+    private id: i64
+
+    init(id: i64) {
+        this.id = id
+    }
+}
+
+@test
+fn test_derived_private_field() {
+    const a = Ticket(2)
+    const b = Ticket(3)
+    expect(a == Ticket(2) && a != b && a < b && a <= a)
+}

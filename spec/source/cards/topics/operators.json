@@ -7,12 +7,25 @@
     "arithmetic",
     "comparison",
     "logical",
-    "bitwise"
+    "bitwise",
+    "operator ==",
+    "operator <",
+    "@derive",
+    "Comparable"
   ],
   "sections": [
     {
       "heading": "Operator groups",
       "markdown": "### Arithmetic: `+`, `-`, `*`, `/`, `%`, `**` (power)\n### Comparison: `==`, `!=`, `<`, `>`, `<=`, `>=`\n### Logical: `&&`, `||`, `!`\n### Bitwise: `&`, `|`, `^`, `~`, `<<`, `>>`\n### Assignment: `=`, `+=`, `-=`, `*=`, `/=`, `%=`\n### Increment/Decrement: `i++`, `i--` (variables only, not fields)\n### Range: `a..b` (half-open), `a..=b` (inclusive)\n### Null coalescing: `x ?? default`\n### Optional chaining: `obj?.field`\n### Spread: `...arr`\n### Type: `typeOf(x)`, `x is Type`\n### Arrows: `->` introduces a type; `=>` maps to a value or block (lambda, match or select)"
+    },
+    {
+      "heading": "Comparisons on user types",
+      "before_text": "Declare `operator ==` and, for an order, `operator <` on a struct, enum or class (§5.9). Both parameters borrow values of the declaring type. The result is `bool`. A class with comparisons cannot have subclasses.",
+      "fences": [
+        "decl-comparison",
+        "decl-derived-order"
+      ],
+      "markdown": "`@derive(Eq, Ord)` compares fields in declaration order. An enum compares the variant first, then its payload. `!=`, `>`, `<=` and `>=` follow from the declared comparisons. For tuples and derived types an unordered first unequal pair makes all four ordering comparisons false (§3.3.3)."
     },
     {
       "heading": "Range and null-safe operators",

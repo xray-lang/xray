@@ -51,5 +51,13 @@
     "fence": "xray @id=regex-replace-groups @run",
     "code": "const day = re\"(\\d+)-(\\d+)\"\nprint(\"12-25\".replace(day, (m) => m.group(2)! + \"/\" + m.group(1)!))  // 25/12",
     "output": "25/12\n"
+  },
+  "array-comparison": {
+    "fence": "xray @id=array-comparison @run",
+    "code": "const nan = 0.0 / 0.0\nvar samples = [nan, -0.0, 1.0]\nsamples.sort()\nprint(nan == nan, samples.contains(nan), samples.indexOf(nan))\nconst readings = {\"first\": nan, \"last\": -0.0}\nprint(readings.containsValue(nan), readings.containsValue(0.0))\n\nvar scores = [2, 5, 3]\nscores.sort((a, b) => a > b)\nprint(scores[0], scores[1], scores[2])",
+    "output": "false true 2\ntrue true\n5 3 2\n",
+    "trivia": {
+      "en": {}
+    }
   }
 }

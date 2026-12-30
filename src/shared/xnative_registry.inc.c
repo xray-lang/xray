@@ -15,7 +15,7 @@ static const XrNativeShape native_shapes[] = {
     /* 12 */ {.kind=XR_NATIVE_SHAPE_NULLABLE, .count=1, .parts={1}},
     /* 13 */ {.kind=XR_NATIVE_SHAPE_ARRAY, .count=1, .parts={2}},
     /* 14 */ {.kind=XR_NATIVE_SHAPE_FUNCTION, .count=2, .parts={2, 7}},
-    /* 15 */ {.kind=XR_NATIVE_SHAPE_FUNCTION, .count=3, .parts={2, 2, 1}},
+    /* 15 */ {.kind=XR_NATIVE_SHAPE_FUNCTION, .count=3, .parts={2, 2, 7}},
     /* 16 */ {.kind=XR_NATIVE_SHAPE_STRING},
     /* 17 */ {.kind=XR_NATIVE_SHAPE_PTR, .count=1, .parts={2}},
     /* 18 */ {.kind=XR_NATIVE_SHAPE_MUT_PTR, .count=1, .parts={2}},
@@ -143,14 +143,14 @@ static const XrNativeParameter native_array_parameters_30[] = {
 static const XrNativeParameter native_array_parameters_31[] = {
     {"callback", 14, false, false, false},
 };
-static const XrNativeParameter native_array_parameters_32[] = {
-    {"value", 2, false, false, false},
-};
 static const XrNativeParameter native_array_parameters_33[] = {
+    {"compareFn", 15, true, false, false},
+};
+static const XrNativeParameter native_array_parameters_34[] = {
     {"value", 2, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_35[] = {
-    {"compareFn", 15, true, false, false},
+    {"value", 2, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_36[] = {
     {"separator", 16, true, false, false},
@@ -188,10 +188,10 @@ static const XrNativeMemberDeclaration native_array_members[] = {
     {30, "findIndex", "(callback: fn(item: T) -> bool) -> i64", 154, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_29, 1, 1, 0, "findIndex", NULL, "prelude/array.xr", NULL, 0},
     {31, "every", "(callback: fn(item: T) -> bool) -> bool", 159, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_30, 1, 7, 0, "every", NULL, "prelude/array.xr", NULL, 0},
     {32, "some", "(callback: fn(item: T) -> bool) -> bool", 164, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_31, 1, 7, 0, "some", NULL, "prelude/array.xr", NULL, 0},
-    {33, "indexOf", "(value: T) -> i64", 169, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_32, 1, 1, 0, "indexOf", NULL, "prelude/array.xr", NULL, 0},
-    {34, "contains", "(value: T) -> bool", 174, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_33, 1, 7, 0, "contains", NULL, "prelude/array.xr", NULL, 0},
-    {35, "entries", "() -> Array<(i64, T)>", 179, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 26, 0, "entries", NULL, "prelude/array.xr", NULL, 0},
-    {36, "sort", "(compareFn?: fn(a: T, b: T) -> i64) -> Array<T>", 54, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_35, 1, 13, 0, "sort", "sortInOrder", "prelude/array_order.xr", NULL, 0},
+    {33, "entries", "() -> Array<(i64, T)>", 169, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 26, 0, "entries", NULL, "prelude/array.xr", NULL, 0},
+    {34, "sort", "(compareFn?: fn(a: T, b: T) -> bool) -> Array<T>", 56, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_33, 1, 13, 0, "sort", "sortInOrder", "prelude/array_order.xr", NULL, 0},
+    {35, "indexOf", "(value: T) -> i64", 6, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_34, 1, 1, 0, "indexOf", NULL, "prelude/array_search.xr", NULL, 0},
+    {36, "contains", "(value: T) -> bool", 11, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_35, 1, 7, 0, "contains", NULL, "prelude/array_search.xr", NULL, 0},
     {37, "join", "(separator?: string) -> string", 8, 21, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_36, 1, 16, 0, "join", NULL, "prelude/array_text.xr", NULL, 0},
 };
 static const char *const native_array_type_parameters[] = {"T"};
@@ -467,7 +467,7 @@ static const XrNativeMemberDeclaration native_map_members[] = {
     {10, "toString", "() -> string", 25, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_HASH_TO_STRING, NULL, 0, 16, 0, NULL, NULL, NULL, NULL, 0},
     {11, "forEach", "(callback: fn(key: K, value: V)) -> ()", 3, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_map_parameters_10, 1, 9, 0, "forEach", NULL, "prelude/map.xr", NULL, 0},
     {12, "entries", "() -> Array<(K, V)>", 7, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 53, 0, "entries", NULL, "prelude/map.xr", NULL, 0},
-    {13, "containsValue", "(value: V) -> bool", 14, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_map_parameters_12, 1, 7, 0, "containsValue", NULL, "prelude/map.xr", NULL, 0},
+    {13, "containsValue", "(value: V) -> bool", 6, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_map_parameters_12, 1, 7, 0, "containsValue", NULL, "prelude/map_search.xr", NULL, 0},
 };
 static const char *const native_map_type_parameters[] = {"K", "V"};
 static const XrNativeParameter native_set_parameters_0[] = {
@@ -730,7 +730,7 @@ static const XrNativeMemberDeclaration native_try_send_result_members[] = {
 static const char *const native_try_send_result_type_parameters[] = {"T"};
 static const XrNativeTypeDeclaration native_types[] = {
     [1] = {1, XR_NATIVE_DECLARATION_VALUE, "Array", native_array_type_parameters, 1,
-        "stdlib/types/array.xr", "xray-native:prelude/Array", {{249, 133, 188, 71, 40, 200, 108, 220, 95, 51, 120, 72, 209, 135, 24, 9, 45, 157, 209, 109, 94, 81, 163, 37, 215, 132, 18, 45, 142, 209, 31, 77}},
+        "stdlib/types/array.xr", "xray-native:prelude/Array", {{73, 236, 9, 102, 242, 195, 107, 224, 207, 236, 127, 148, 167, 255, 4, 153, 94, 111, 66, 94, 50, 70, 35, 145, 71, 43, 148, 176, 183, 0, 34, 4}},
         2, 8, native_array_members, 37},
     [2] = {2, XR_NATIVE_DECLARATION_VALUE, "string", NULL, 0,
         "stdlib/types/string.xr", "xray-native:prelude/string", {{230, 124, 115, 11, 241, 8, 170, 177, 26, 23, 202, 52, 102, 164, 112, 53, 194, 149, 229, 172, 167, 18, 4, 120, 104, 187, 167, 72, 11, 176, 216, 20}},
@@ -748,7 +748,7 @@ static const XrNativeTypeDeclaration native_types[] = {
         "stdlib/types/iterator.xr", "xray-native:prelude/Iterator", {{20, 113, 93, 164, 209, 180, 23, 160, 133, 66, 150, 125, 88, 83, 137, 64, 67, 125, 41, 65, 227, 132, 105, 113, 69, 220, 49, 102, 129, 190, 146, 8}},
         4, 7, native_iterator_members, 5},
     [10] = {10, XR_NATIVE_DECLARATION_VALUE, "Map", native_map_type_parameters, 2,
-        "stdlib/types/map.xr", "xray-native:prelude/Map", {{205, 209, 99, 193, 224, 88, 55, 13, 145, 85, 154, 208, 35, 149, 122, 249, 89, 248, 247, 228, 107, 172, 117, 96, 196, 231, 54, 49, 235, 61, 74, 141}},
+        "stdlib/types/map.xr", "xray-native:prelude/Map", {{5, 240, 208, 38, 163, 242, 224, 203, 207, 122, 130, 136, 84, 245, 117, 97, 170, 163, 84, 79, 41, 83, 75, 47, 183, 72, 64, 55, 105, 65, 137, 217}},
         2, 8, native_map_members, 13},
     [11] = {11, XR_NATIVE_DECLARATION_VALUE, "Set", native_set_type_parameters, 1,
         "stdlib/types/set.xr", "xray-native:prelude/Set", {{177, 135, 55, 94, 81, 82, 156, 16, 114, 22, 79, 124, 164, 186, 44, 67, 134, 164, 86, 169, 79, 231, 97, 29, 174, 164, 102, 129, 219, 146, 244, 232}},
@@ -775,25 +775,25 @@ static const XrNativeTypeDeclaration native_types[] = {
         "stdlib/types/thread.xr", "xray-native:prelude/Thread", {{113, 84, 151, 94, 186, 108, 74, 69, 128, 164, 52, 31, 161, 103, 30, 171, 237, 148, 249, 114, 29, 23, 41, 193, 253, 66, 21, 157, 145, 119, 118, 121}},
         7, 7, native_thread_members, 2},
     [4] = {4, XR_NATIVE_DECLARATION_VALUE, "Ordering", NULL, 0,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Ordering", {{236, 74, 217, 159, 188, 61, 7, 64, 226, 175, 47, 196, 138, 76, 28, 136, 212, 170, 207, 6, 205, 27, 178, 83, 252, 168, 81, 73, 45, 246, 174, 201}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Ordering", {{111, 47, 7, 152, 105, 209, 49, 31, 47, 6, 70, 146, 197, 198, 110, 166, 204, 95, 24, 86, 32, 144, 156, 207, 205, 162, 252, 231, 87, 41, 120, 148}},
         192, 18, native_ordering_members, 5},
     [7] = {7, XR_NATIVE_DECLARATION_VALUE, "Recv", native_recv_type_parameters, 1,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Recv", {{236, 74, 217, 159, 188, 61, 7, 64, 226, 175, 47, 196, 138, 76, 28, 136, 212, 170, 207, 6, 205, 27, 178, 83, 252, 168, 81, 73, 45, 246, 174, 201}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Recv", {{111, 47, 7, 152, 105, 209, 49, 31, 47, 6, 70, 146, 197, 198, 110, 166, 204, 95, 24, 86, 32, 144, 156, 207, 205, 162, 252, 231, 87, 41, 120, 148}},
         222, 18, native_recv_members, 4},
     [8] = {8, XR_NATIVE_DECLARATION_VALUE, "SendResult", native_send_result_type_parameters, 1,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/SendResult", {{236, 74, 217, 159, 188, 61, 7, 64, 226, 175, 47, 196, 138, 76, 28, 136, 212, 170, 207, 6, 205, 27, 178, 83, 252, 168, 81, 73, 45, 246, 174, 201}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/SendResult", {{111, 47, 7, 152, 105, 209, 49, 31, 47, 6, 70, 146, 197, 198, 110, 166, 204, 95, 24, 86, 32, 144, 156, 207, 205, 162, 252, 231, 87, 41, 120, 148}},
         228, 18, native_send_result_members, 2},
     [17] = {17, XR_NATIVE_DECLARATION_VALUE, "Utf8Error", NULL, 0,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Utf8Error", {{236, 74, 217, 159, 188, 61, 7, 64, 226, 175, 47, 196, 138, 76, 28, 136, 212, 170, 207, 6, 205, 27, 178, 83, 252, 168, 81, 73, 45, 246, 174, 201}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Utf8Error", {{111, 47, 7, 152, 105, 209, 49, 31, 47, 6, 70, 146, 197, 198, 110, 166, 204, 95, 24, 86, 32, 144, 156, 207, 205, 162, 252, 231, 87, 41, 120, 148}},
         199, 18, native_utf8_error_members, 1},
     [18] = {18, XR_NATIVE_DECLARATION_VALUE, "Cancelled", NULL, 0,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Cancelled", {{236, 74, 217, 159, 188, 61, 7, 64, 226, 175, 47, 196, 138, 76, 28, 136, 212, 170, 207, 6, 205, 27, 178, 83, 252, 168, 81, 73, 45, 246, 174, 201}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Cancelled", {{111, 47, 7, 152, 105, 209, 49, 31, 47, 6, 70, 146, 197, 198, 110, 166, 204, 95, 24, 86, 32, 144, 156, 207, 205, 162, 252, 231, 87, 41, 120, 148}},
         202, 18, native_cancelled_members, 1},
     [19] = {19, XR_NATIVE_DECLARATION_VALUE, "TaskResult", native_task_result_type_parameters, 2,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/TaskResult", {{236, 74, 217, 159, 188, 61, 7, 64, 226, 175, 47, 196, 138, 76, 28, 136, 212, 170, 207, 6, 205, 27, 178, 83, 252, 168, 81, 73, 45, 246, 174, 201}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/TaskResult", {{111, 47, 7, 152, 105, 209, 49, 31, 47, 6, 70, 146, 197, 198, 110, 166, 204, 95, 24, 86, 32, 144, 156, 207, 205, 162, 252, 231, 87, 41, 120, 148}},
         237, 18, native_task_result_members, 3},
     [31] = {31, XR_NATIVE_DECLARATION_VALUE, "TrySendResult", native_try_send_result_type_parameters, 1,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/TrySendResult", {{236, 74, 217, 159, 188, 61, 7, 64, 226, 175, 47, 196, 138, 76, 28, 136, 212, 170, 207, 6, 205, 27, 178, 83, 252, 168, 81, 73, 45, 246, 174, 201}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/TrySendResult", {{111, 47, 7, 152, 105, 209, 49, 31, 47, 6, 70, 146, 197, 198, 110, 166, 204, 95, 24, 86, 32, 144, 156, 207, 205, 162, 252, 231, 87, 41, 120, 148}},
         232, 18, native_try_send_result_members, 3},
     [XR_NATIVE_DECLARATION_NET_CONN_STORAGE] = {XR_NATIVE_DECLARATION_NET_CONN_STORAGE, XR_NATIVE_DECLARATION_STORAGE, "__NetConnStorage", NULL, 0,
         "stdlib/defs/core.def", "xray.native-type.v1/net/__NetConnStorage", {{172, 101, 37, 3, 32, 169, 80, 46, 136, 29, 101, 93, 137, 73, 144, 79, 79, 174, 134, 12, 62, 47, 112, 217, 223, 30, 46, 166, 124, 230, 42, 13}},

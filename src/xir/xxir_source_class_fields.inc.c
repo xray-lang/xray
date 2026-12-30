@@ -52,14 +52,30 @@ static bool source_class_parent_open(SourceContext *ctx, SourceName *symbol, uin
     const SourceName *owner = ctx->nominal_sources[parent];
     if (!owner || owner->module >= (uint32_t)ctx->graph->spec_count)
         return source_fail(ctx, symbol->node, XR_XIR_BAD_STRUCTURE, "the parent class has no declaring module");
-    if (!xr_hir_class_can_extend(owner->module == symbol->module, (base->flags & XR_XIR_NOMINAL_OPEN) != 0)) {
-        const XrModuleSpec *module = &ctx->graph->specs[owner->module];
+    const XrModuleSpec *module = &ctx->graph->specs[owner->module];
+    const bool library = module->authority.kind == XR_MODULE_IDENTITY_STDLIB ||
+                         module->authority.kind == XR_MODULE_IDENTITY_PACKAGE || owner->checked_library;
+    const bool can_extend = xr_hir_class_can_extend(owner->module == symbol->module,
+        (base->flags & XR_XIR_NOMINAL_OPEN) != 0);
+    /* Clients cannot change a closed library class. For editable parents a
+     * comparison rules out inheritance even if the author adds 'open'. */
+    if (owner->node && (can_extend || !library)) {
+        const char *refusal = xr_hir_comparison_parent_refusal(source_definition(ctx, owner->node));
+        if (refusal) {
+            const XrHirSyntaxId clause = source_item_signature(ctx, symbol->node)->base;
+            if (clause) {
+                const XrHirTypeSyntax *site = &ctx->tree->view.types[clause - 1];
+                return source_fail_position(ctx, symbol->node, (int)site->line, (int)site->column,
+                    XR_XIR_BAD_TYPE, refusal);
+            }
+            return source_fail(ctx, symbol->node, XR_XIR_BAD_TYPE, refusal);
+        }
+    }
+    if (!can_extend) {
         char text[sizeof(ctx->diagnostic.message)];
         const char *message = text;
         int size = (int)base->name.length;
         const char *name = (const char *)base->name.bytes;
-        bool library = module->authority.kind == XR_MODULE_IDENTITY_STDLIB ||
-                       module->authority.kind == XR_MODULE_IDENTITY_PACKAGE || owner->checked_library;
         if (library) {
             if (source_format(ctx, text, sizeof(text),
                     "E0350: the library does not open class '%.*s' for inheritance. "

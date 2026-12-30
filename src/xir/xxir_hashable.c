@@ -167,7 +167,12 @@ static XrXirStatus hashable_method(const XrXirCompileContext *work,const XirMeta
     if(!d->signature || !d->signature_owner || !d->declarations->functions || index>=d->function_count)
         return XR_XIR_BAD_TYPE;
     const XrXirFunctionIdentity *id=&d->declarations->functions[index];
-    if(id->nominal_owner!=node->nominal.declaration+1 || id->method_kind!=XR_XIR_READ_METHOD ||
+    const bool derived=equals && id->method_kind==XR_XIR_MEMBER_HELPER;
+    if(id->nominal_owner!=node->nominal.declaration+1 ||
+        (!derived && id->method_kind!=(uint32_t)(equals?XR_XIR_STATIC_METHOD:XR_XIR_READ_METHOD)) ||
+        !(id->promises&XR_XIR_FUNCTION_NO_SUSPEND) ||
+        (derived && (id->exported || (id->promises&XR_XIR_FUNCTION_DECLARED_NO_SUSPEND))) ||
+        (equals && !derived && !(id->promises&XR_XIR_FUNCTION_DECLARED_NO_SUSPEND)) ||
         id->member_access==XR_XIR_MEMBER_PRIVATE || id->member_access>XR_XIR_MEMBER_PROTECTED ||
         id->native_callable || 
         id->capture_owner || id->capture_count || id->test_role ||
@@ -185,8 +190,9 @@ static XrXirStatus hashable_method(const XrXirCompileContext *work,const XirMeta
     if(order)return XR_XIR_BAD_TYPE;
     XirMetadataFunctionSignature f={0};s=d->signature(d->signature_owner,work,index,read,control,&f);
     if(s!=XR_XIR_OK)return s;
-    uint32_t length=equals?6u:4u;
-    if(f.name_length!=length || !f.name || memcmp(f.name,equals?"equals":"hash",length) ||
+    const char *name=derived?"equalFields":equals?"==":"hash";
+    const uint32_t length=(uint32_t)strlen(name);
+    if(f.name_length!=length || !f.name || memcmp(f.name,name,length) ||
         f.parameter_count!=(equals?2u:1u) || !f.parameters ||
         f.parameters[0]!=row->nominal_type || (equals && f.parameters[1]!=row->nominal_type) ||
         f.result!=(equals?XR_XIR_BOOL:XR_XIR_I64) || f.error_type!=XR_XIR_NEVER ||

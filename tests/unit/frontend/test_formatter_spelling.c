@@ -81,6 +81,18 @@ TEST(literals_outside_expressions_keep_their_text) {
                "fn f(x = 0x1, y = 'a', z: string = \"\\x41\") {\n}\n");
 }
 
+TEST(comparisons_keep_their_symbols_and_conditions) {
+    ASSERT_TRUE(becomes("struct V{operator ==(a:V,b:V)->bool{return true}\n"
+                        "operator <(a:V,b:V)->bool{return false}}\n",
+                        "struct V {\n    operator ==(a: V, b: V) -> bool {\n        return true\n    }\n\n"
+                        "    operator <(a: V, b: V) -> bool {\n        return false\n    }\n}\n"));
+    CHECK_KEPT("class V {\n    operator ==(a: V, b: V) -> bool {\n        return true\n    }\n}\n",
+               "@derive(Eq, Ord)\nstruct V {\n    n: i64\n}\n",
+               "enum V {\n    One\n\n    operator ==(a: V, b: V) -> bool {\n        return true\n    }\n}\n",
+               "struct V<T> {\n    operator ==(a: V<T>, b: V<T>) -> bool where T: Equal {\n"
+               "        return true\n    }\n}\n");
+}
+
 TEST(aliases_of_types_keep_their_name) {
     CHECK_KEPT("type Mapper = fn(i64) -> i64\n\nfn f(m: Mapper) -> i64 {\n    return m(0xFF)\n}\n",
                "type StringList = Array<string>\nvar a: StringList = b\nvar c = f<StringList>(StringList())\n",
@@ -180,6 +192,7 @@ TEST(blocks_keep_their_lines) {
 TEST_MAIN_BEGIN()
 RUN_TEST_SUITE("formatter keeps the spelling of the source");
 RUN_TEST(literals_outside_expressions_keep_their_text);
+RUN_TEST(comparisons_keep_their_symbols_and_conditions);
 RUN_TEST(aliases_of_types_keep_their_name);
 RUN_TEST(types_keep_their_parentheses_and_words);
 RUN_TEST(constraints_stay_where_they_are);

@@ -1,0 +1,130 @@
+struct Ticket {
+    key: i64
+    note: i64
+
+    operator ==(a: Ticket, b: Ticket) -> bool {
+        return a.key == b.key
+    }
+
+    operator <(a: Ticket, b: Ticket) -> bool {
+        return a.key < b.key
+    }
+}
+
+fn ticket(key: i64) -> Ticket {
+    return Ticket{key: key, note: 0}
+}
+
+@test
+fn test_comparison_relations() {
+    const a = ticket(5)
+    const b = ticket(9)
+    const c = Ticket{key: 5, note: 42}
+    expect(a == c && !(a != c) && a != b && !(a == b))
+    expect(a < b && !(b < a) && !(a < c))
+    expect(a <= b && !(b <= a) && a <= c)
+    expect(b > a && !(a > b) && !(a > c))
+    expect(b >= a && !(a >= b) && a >= c)
+}
+
+fn mark(log: ref i64, key: i64) -> Ticket {
+    log = log * 10 + key
+    return ticket(key)
+}
+
+struct Rack {
+    slot: Ticket
+}
+
+fn bump(x: ref Ticket) -> Ticket {
+    x = ticket(105)
+    return ticket(9)
+}
+
+@test
+fn test_comparison_reads_before_reordering() {
+    var log = 0
+    expect(mark(ref log, 8) > mark(ref log, 2))
+    expect(mark(ref log, 3) <= mark(ref log, 4))
+    expectEqual(log, 8234)
+
+    var x = ticket(5)
+    expect(!(x > bump(ref x)))
+    expectEqual(x.key, 105)
+    var rack = Rack{slot: ticket(5)}
+    expect(rack.slot <= bump(ref rack.slot))
+    expectEqual(rack.slot.key, 105)
+    var entries = [ticket(5)]
+    expect(entries[0] < bump(ref entries[0]))
+    expectEqual(entries[0].key, 105)
+}
+
+struct Packet<T> {
+    value: T
+
+    operator ==(a: Packet<T>, b: Packet<T>) -> bool where T: Equal {
+        return a.value == b.value
+    }
+}
+
+class Badge {
+    number: i64 = 7
+
+    init() {}
+
+    operator ==(a: Badge, b: Badge) -> bool {
+        return a.number == b.number
+    }
+}
+
+enum Shade {
+    White,
+    Grey,
+    Black
+
+    operator ==(a: Shade, b: Shade) -> bool {
+        return (a.ordinal == 0) == (b.ordinal == 0)
+    }
+}
+
+enum Outcome {
+    Found { index: i64 },
+    Missing
+
+    operator ==(a: Outcome, b: Outcome) -> bool {
+        return a.ordinal == b.ordinal
+    }
+}
+
+@test
+fn test_comparison_on_nominal_types() {
+    expect(Packet<i64>{value: 9} != Packet<i64>{value: 8})
+    expect(Packet<string>{value: "same"} == Packet<string>{value: "same"})
+    expect(Badge() == Badge())
+    expect(Shade.Grey == Shade.Black)
+    expect(Shade.Grey != Shade.White)
+    expect(Outcome.Found{index: 4} == Outcome.Found{index: 6})
+    expect(Outcome.Found{index: 4} != Outcome.Missing)
+}
+
+struct Samples {
+    data: Array<i64>
+
+    operator ==(a: Samples, b: Samples) -> bool {
+        return a.data == b.data
+    }
+}
+
+fn differs(a: Samples, b: Samples) -> bool {
+    return a != b
+}
+
+@test
+fn test_comparison_borrows_both_operands() {
+    const a = Samples{data: [1, 2]}
+    const b = Samples{data: [1, 3]}
+    expect(differs(a, b))
+    expect(!differs(a, a))
+    expectEqual(a.data[1], 2)
+    expectEqual(b.data[1], 3)
+}

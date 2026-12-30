@@ -1,0 +1,56 @@
+struct Tag {
+    value: i64
+}
+
+struct ById<T> {
+    id: i64
+    item: T
+    operator ==(a: ById<T>, b: ById<T>) -> bool { return a.id == b.id }
+    operator <(a: ById<T>, b: ById<T>) -> bool { return a.id < b.id }
+}
+
+@derive(Eq, Ord)
+struct Wrapped<T> {
+    key: ById<T>
+}
+
+@derive(Eq, Ord)
+struct Row<T, U> {
+    key: Wrapped<T>
+    rank: U
+}
+
+@test
+fn test_ignored_and_compared_arguments() {
+    const a = Wrapped<Tag>{key: ById<Tag>{id: 1, item: Tag{value: 7}}}
+    const b = Wrapped<Tag>{key: ById<Tag>{id: 1, item: Tag{value: 8}}}
+    const c = Wrapped<Tag>{key: ById<Tag>{id: 2, item: Tag{value: 7}}}
+    expect(a == b && a < c && c >= b)
+    var rows = [Row<Tag, i64>{key: a, rank: 2}, Row<Tag, i64>{key: b, rank: 1}]
+    rows.sort()
+    expect(rows[0].rank == 1 && rows[0] < rows[1])
+}
+
+@derive(Eq, Ord)
+struct Rank<T> {
+    value: T
+}
+
+struct ByOrder<T> {
+    value: T
+    operator ==(a: ByOrder<T>, b: ByOrder<T>) -> bool where T: Comparable {
+        return !(a.value < b.value || b.value < a.value)
+    }
+}
+
+@derive(Eq)
+struct Entry<T> {
+    key: ByOrder<T>
+}
+
+@test
+fn test_equality_requiring_order() {
+    const a = Entry<Rank<i64>>{key: ByOrder<Rank<i64>>{value: Rank<i64>{value: 1}}}
+    const b = Entry<Rank<i64>>{key: ByOrder<Rank<i64>>{value: Rank<i64>{value: 2}}}
+    expect(a == a && a != b)
+}

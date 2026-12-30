@@ -1,0 +1,4 @@
+@derive(Eq, Ord)
+struct Record {
+    pair: (bool, i64)
+}

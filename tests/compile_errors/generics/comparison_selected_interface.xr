@@ -1,0 +1,21 @@
+interface Valued<T> {
+    get() -> T
+}
+
+struct Score implements Valued<i64> {
+    value: i64
+    get() -> i64 { return this.value }
+}
+
+struct Key<T, V> {
+    id: i64
+    data: T
+    operator ==(a: Key<T, V>, b: Key<T, V>) -> bool where T: Valued<V> {
+        return a.id == b.id
+    }
+}
+
+fn same<T: Equal>(a: T, b: T) -> bool { return a == b }
+
+const x = Key<Score, string>{id: 2, data: Score{value: 3}}
+print(same(x, x))

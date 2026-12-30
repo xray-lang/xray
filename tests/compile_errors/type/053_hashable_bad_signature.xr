@@ -1,5 +1,5 @@
 class BadSig implements Hashable {
-    equals(other: BadSig) -> i64 {
+    same(other: BadSig) -> i64 {
         return 1
     }
 

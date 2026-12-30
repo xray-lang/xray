@@ -1,0 +1,57 @@
+type KeyAlias = Key
+type Truth = bool
+
+struct Key {
+    value: i64
+
+    operator <(a: Key, b: Key) -> bool {
+        return a.value < b.value
+    }
+
+    operator ==(a: KeyAlias, b: Key) -> Truth {
+        return a.value == b.value
+    }
+
+    static byValue(a: Key, b: Key) -> bool {
+        return a.value == b.value
+    }
+}
+
+struct Box<T> {
+    value: T
+
+    operator ==(a: Box<T>, b: Box<T>) -> bool where T: Equal {
+        return a.value == b.value
+    }
+}
+
+class Base {
+    value: i64 = 42
+
+    init() {}
+}
+
+class Leaf extends Base {
+    init() { super() }
+
+    operator ==(a: Leaf, b: Leaf) -> bool {
+        return a.value == b.value
+    }
+}
+
+enum State {
+    Ready,
+    Empty
+
+    operator ==(a: State, b: State) -> bool {
+        return a.ordinal == b.ordinal
+    }
+}
+
+@test
+fn test_named_members_of_types_with_comparisons() {
+    expect(Key.byValue(Key{value: 42}, Key{value: 42}))
+    expectEqual(Box<i64>{value: 9}.value, 9)
+    expectEqual(Leaf().value, 42)
+    expectEqual(State.Ready.ordinal, 0)
+}

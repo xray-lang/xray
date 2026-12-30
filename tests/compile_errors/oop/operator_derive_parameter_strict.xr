@@ -1,0 +1,13 @@
+struct Key<T> {
+    value: T
+    operator ==(a: Key<T>, b: Key<T>) -> bool where T: Equal { return a.value == b.value }
+    operator <(a: Key<T>, b: Key<T>) -> bool where T: Comparable { return a.value < b.value }
+}
+
+@derive(Eq, Ord)
+struct Nested<T> {
+    value: Key<T>
+}
+
+const x = Nested<bool>{value: Key<bool>{value: false}}
+print(x < x)

@@ -1,0 +1,7 @@
+@derive(Eq, Ord)
+enum Record {
+    Missing,
+    Present {
+        key: (i64, (string, rune))
+    }
+}

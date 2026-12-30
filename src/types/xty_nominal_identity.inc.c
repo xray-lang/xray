@@ -61,7 +61,7 @@ static XrXirStatus nominal_identities_verify(const XrXirNominalTable *table, XrX
         XrXirStatus status = nominal_name(d->module,NULL);
         if (status == XR_XIR_OK) status = nominal_name(d->name,NULL);
         if (status != XR_XIR_OK) return status;
-        if (!nominal_flags_valid(d->kind,d->flags)) return XR_XIR_BAD_STRUCTURE;
+        if (!nominal_flags_valid(d->kind,d->flags,d->parent,d->native.native_id)) return XR_XIR_BAD_STRUCTURE;
         status = nominal_native_verify( d);
         if (status != XR_XIR_OK) return status;
         status = nominal_variants(&b, d->kind, d->variants, d->variant_count, d->field_count, NULL);
@@ -146,7 +146,7 @@ XR_FUNC XrXirStatus xr_xir_compile_nominal_project(const XrXirCompileContext *co
     for (uint32_t i = 0; i < table->count; ++i) {
         XrXirStatus polled=nominal_control_poll(control);if (polled!=XR_XIR_OK) return polled;
         const XrXirNominalDeclaration *d = &table->declarations[i];
-        if (!nominal_flags_valid(d->kind,d->flags)) return XR_XIR_BAD_STRUCTURE;
+        if (!nominal_flags_valid(d->kind,d->flags,d->parent,d->native.native_id)) return XR_XIR_BAD_STRUCTURE;
         XrXirNominalIdentity native_identity = nominal_identity_header(table, i);
         XrXirStatus native_status = nominal_native_verify( &native_identity);
         if (native_status != XR_XIR_OK) return native_status;

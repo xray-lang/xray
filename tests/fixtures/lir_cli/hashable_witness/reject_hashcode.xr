@@ -1,7 +1,7 @@
 class Token implements Hashable {
  value:i64
  init(value:i64){this.value=value}
- equals(other:Token)->bool{return this.value==other.value}
+ operator ==(a:Token,b:Token)->bool{return a.value==b.value}
  hashCode()->i64{return this.value}
 }
 var counts:Map<Token,i64>={}

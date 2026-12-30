@@ -1,17 +1,11 @@
 import math
 
-fn hugeAscending(a: i64, b: i64) -> i64 {
-    if (a < b) {
-        return -4294967296
-    }
-    if (a > b) {
-        return 4294967296
-    }
-    return 0
+fn ascending(a: i64, b: i64) -> bool {
+    return a < b
 }
 
 var values: Array<i64> = [4, 1, 3, 2]
-values.sort(hugeAscending)
+values.sort(ascending)
 for (v in values) {
     print(v)
 }

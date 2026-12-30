@@ -1,0 +1,22 @@
+@derive(Eq, Ord)
+struct Rank {
+    id: i64
+}
+
+struct Box<T> {
+    item: T
+    operator ==(a: Box<T>, b: Box<T>) -> bool where T: Equal {
+        return a.item == b.item
+    }
+    operator <(a: Box<T>, b: Box<T>) -> bool where T: Comparable {
+        return a.item < b.item
+    }
+}
+
+@test
+fn test_direct_operator_binds_the_argument_comparison() {
+    const a = Box<Rank>{item: Rank{id: 1}}
+    const b = Box<Rank>{item: Rank{id: 2}}
+    expect(a == a && a != b)
+    expect(a < b && a <= b && b > a && b >= b)
+}

@@ -1,0 +1,36 @@
+@derive(Eq, Ord)
+struct Scalar<T> { field: T }
+
+@derive(Eq, Ord)
+struct Row<T> { key: (T, i64) }
+
+@derive(Eq, Ord)
+struct Nested<T> { key: (i64, Scalar<T>) }
+
+@derive(Eq)
+struct Flags { key: (bool, rune) }
+
+@test
+fn test_tuple_members_use_their_own_comparison() {
+    const low = Row<i64>{key: (5, 1)}
+    const high = Row<i64>{key: (5, 2)}
+    expect(low < high && high >= low)
+    const off = Row<Scalar<bool>>{key: (Scalar<bool>{field: false}, 9)}
+    const on = Row<Scalar<bool>>{key: (Scalar<bool>{field: true}, 1)}
+    expect(off < on && on > off && off != on)
+    const a = Nested<rune>{key: (1, Scalar<rune>{field: 'a'})}
+    const b = Nested<rune>{key: (1, Scalar<rune>{field: 'b'})}
+    var keys = [b, a]
+    keys.sort()
+    expect(a <= b && keys[0] == a && keys[1] == b)
+}
+
+@test
+fn test_tuple_equality_needs_no_order() {
+    const a = Flags{key: (true, 'a')}
+    const b = Flags{key: (false, 'b')}
+    expect(a == a && a != b && [a].contains(a))
+    const x = Row<bool>{key: (true, 1)}
+    const y = Row<bool>{key: (true, 2)}
+    expect(x == x && x != y && [x, y].indexOf(y) == 1)
+}

@@ -1,0 +1,7 @@
+interface Comparable {
+    rank() -> i64
+}
+
+fn before<T: Comparable>(a: T, b: T) -> bool {
+    return a < b
+}

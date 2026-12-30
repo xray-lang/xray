@@ -19,7 +19,7 @@ fn strings() -> () {
     var words = ["b", "a", "c"]
     const before = words
     print(words.sort(), words)
-    print(words.sort(fn(a: string, b: string) -> i64 { return a < b ? 1 : (a == b ? 0 : -1) }))
+    print(words.sort(fn(a: string, b: string) -> bool { return b < a }))
     print(words.reverse(), words)
     words.unshift("z")
     print(words)
@@ -38,7 +38,7 @@ fn strings() -> () {
 fn structs() -> () {
     var points = [Point{x: 3, name: "c"}, Point{x: 1, name: "a"}, Point{x: 3, name: "b"}, Point{x: 2, name: "d"}]
     // Elements that compare equal keep their order.
-    points.sort(fn(a: Point, b: Point) -> i64 { return a.x - b.x })
+    points.sort(fn(a: Point, b: Point) -> bool { return a.x < b.x })
     show(points)
     points.reverse()
     points.unshift(Point{x: 9, name: "u"})
@@ -88,7 +88,7 @@ fn scalars() -> () {
     var numbers = [2.5, -1.0, 0.0]
     print(numbers.sort(), numbers.resize(4, 9.5))
     var runes = ['c', 'a', 'b']
-    runes.sort(fn(a: rune, b: rune) -> i64 { return i64(b) - i64(a) })
+    runes.sort(fn(a: rune, b: rune) -> bool { return i64(b) < i64(a) })
     print(runes.map(fn(r: rune) -> string { return string(r) }))
     runes.sort()
     runes.unshift('z')

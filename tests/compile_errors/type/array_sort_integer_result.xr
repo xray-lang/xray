@@ -1,0 +1,2 @@
+var values = [9223372036854775807, -2, 5]
+values.sort((a, b) => a - b)

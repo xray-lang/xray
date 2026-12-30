@@ -1,0 +1,12 @@
+struct Numbered<T> {
+    value: T
+    operator ==(a: Numbered<T>, b: Numbered<T>) -> bool where T: Integer {
+        return a.value == b.value
+    }
+}
+
+@derive(Eq)
+struct Field<T> { n: Numbered<T> }
+
+const bad = Field<bool>{n: Numbered<bool>{value: true}}
+print(bad == bad)

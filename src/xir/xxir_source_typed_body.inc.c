@@ -34,7 +34,9 @@ static bool source_hir_body_begin(SourceContext *ctx) {
 }
 static XrXirTypedBodyOrigin source_hir_origin(SourceContext *ctx,SourceNode *node,uint32_t binding) {
     XrXirSourceRange range=source_query_range(ctx,node,NULL);
-    return (XrXirTypedBodyOrigin){ctx->function,ctx->module,node?source_origin(ctx, node):0,binding,
+    /* Typed scopes follow the function's physical owner. Source queries
+     * keep the module of the written body, including a generated reader. */
+    return (XrXirTypedBodyOrigin){ctx->function,ctx->identities[ctx->function].module,node?source_origin(ctx, node):0,binding,
         range.line,range.column,range.end_line,range.end_column};
 }
 static bool source_hir_scope_root(SourceContext *ctx) {
@@ -93,7 +95,7 @@ static bool source_hir_binding_register(SourceContext *ctx,SourceName *symbol,Xr
     uint32_t binding_function=symbol->kind==SOURCE_SLOT||symbol->kind==SOURCE_UNIT_SLOT?UINT32_MAX:ctx->function;
     /* Local parameters/captures historically left this unused field zero.
      * Their real producer now records its actual physical declaration module. */
-    if(binding_function!=UINT32_MAX)symbol->module=ctx->bodies[binding_function].module;
+    if(binding_function!=UINT32_MAX)symbol->module=ctx->identities[binding_function].module;
     XrXirTypedBindingKey key={symbol->module,symbol->declaration,symbol->node?source_origin(ctx, symbol->node):0,parent,binding_function,binding_function==UINT32_MAX?symbol->index:UINT32_MAX};
     bool found=false;XrXirStatus lookup=xr_xir_typed_body_binding_find(ctx->typed_body,key,ctx->request,out,&found);
     if(lookup!=XR_XIR_OK)return source_fail(ctx,symbol->node,lookup,"typed declaration lookup interrupted");

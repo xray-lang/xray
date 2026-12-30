@@ -30,6 +30,8 @@ static void source_thread_remedy(const SourceContext *ctx, const XrHirThreadFaul
         snprintf(text, size, "start the task with '%s'", main_thread ? "go(main)" : "go(pinned)");
     else if (around && around->kind != XR_HIR_DEF_FUNCTION && around->kind != XR_HIR_DEF_METHOD)
         snprintf(text, size, "an object can be made anywhere, so call it from a '%s fn'", main_thread ? "main" : "pinned");
+    else if (around && around->operator_code)
+        snprintf(text, size, "an operator cannot be a '%s fn', so do this outside of it", main_thread ? "main" : "pinned");
     else if (*name)
         snprintf(text, size, "declare %s as '%s fn'", name, main_thread ? "main" : "pinned");
     else if (around)

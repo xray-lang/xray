@@ -1,0 +1,18 @@
+// The element function runs for every pair of rows that is compared.
+struct Label {
+    id: i64
+    hidden: i64
+    operator ==(a: Label, b: Label) -> bool {
+        print(a.id)
+        return a.id == b.id
+    }
+}
+fn same<T: Equal>(x: T, y: T) -> bool { return (x, 1) == (y, 1) }
+const a = Label{id: 1, hidden: 2}
+const b = Label{id: 1, hidden: 3}
+const c = Label{id: 2, hidden: 4}
+print(same([[a, b], [a]], [[b, a], [b]]))
+print(same([[a, b], [a]], [[c, a], [b]]))
+print(same([[[0.0]]], [[[-0.0]]]))
+const nan = 0.0 / 0.0
+print(same([[[nan]]], [[[nan]]]))

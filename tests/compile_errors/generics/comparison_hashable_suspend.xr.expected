@@ -1,0 +1,2 @@
+--> 7:9
+a nosuspend function must not suspend: `hash` -> `sleep` -> `__sleep`, which may suspend

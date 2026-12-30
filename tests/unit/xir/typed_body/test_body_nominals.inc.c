@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Owning nominal receivers bind real producer identities and emitted recipes. */
+#include "types/xty_comparison.h"
 static XrXirStatus nominal_resolve(void *owner,const XrXirType *arguments,uint32_t count,XrXirType type,XrXirType *out) {
     (void)owner;(void)arguments;if(count)return XR_XIR_BAD_STRUCTURE;*out=type;return XR_XIR_OK;
 }
@@ -129,10 +130,31 @@ static void nominal_retired_identity(void) {
     CHECK(xr_xir_compile_nominal_structure_verify(&compile,&table,&types)==XR_XIR_BAD_STRUCTURE);
     declaration.flags=33u << XR_XIR_NOMINAL_ALIGN_SHIFT;
     CHECK(xr_xir_compile_nominal_structure_verify(&compile,&table,&types)==XR_XIR_BAD_STRUCTURE);
+    declaration.flags=XR_XIR_NOMINAL_DERIVE_LESS;
+    CHECK(xr_xir_compile_nominal_structure_verify(&compile,&table,&types)==XR_XIR_BAD_STRUCTURE);
+    declaration.flags|=XR_XIR_NOMINAL_DERIVE_EQUAL;
+    CHECK(xr_xir_compile_nominal_structure_verify(&compile,&table,&types)==XR_XIR_OK);
+    declaration.kind=XR_XIR_NOMINAL_CLASS;
+    declaration.flags|=XR_XIR_NOMINAL_OPEN;
+    CHECK(xr_xir_compile_nominal_structure_verify(&compile,&table,&types)==XR_XIR_BAD_STRUCTURE);
+    XrXirNominalDeclaration classes[2]={
+        {.module={"m",1},.name={"Base",4},.kind=XR_XIR_NOMINAL_CLASS},
+        {.module={"m",1},.name={"Child",5},.kind=XR_XIR_NOMINAL_CLASS,.parent=1}};
+    table.declarations=classes;table.count=2;
+    CHECK(xr_xir_compile_nominal_structure_verify(&compile,&table,&types)==XR_XIR_OK);
+    classes[0].flags=XR_XIR_NOMINAL_DERIVE_EQUAL;
+    CHECK(xr_xir_compile_nominal_structure_verify(&compile,&table,&types)!=XR_XIR_OK);
+    classes[0].flags=0;classes[1].flags=XR_XIR_NOMINAL_DERIVE_EQUAL;
+    CHECK(xr_xir_compile_nominal_structure_verify(&compile,&table,&types)!=XR_XIR_OK);
+    table.count=1;
     declaration.flags=0u;table.declarations=NULL;table.identities=&identity;
     CHECK(xr_xir_compile_nominal_structure_verify(&compile,&table,&types)==XR_XIR_OK);
     identity.flags=xr_xir_nominal_alignment_flags(XR_ALIGNMENT_LIMIT*2u);
     CHECK(xr_xir_compile_nominal_structure_verify(&compile,&table,&types)==XR_XIR_BAD_STRUCTURE);
+    identity.flags=XR_XIR_NOMINAL_DERIVE_LESS;
+    CHECK(xr_xir_compile_nominal_structure_verify(&compile,&table,&types)==XR_XIR_BAD_STRUCTURE);
+    identity.flags|=XR_XIR_NOMINAL_DERIVE_EQUAL;
+    CHECK(xr_xir_compile_nominal_structure_verify(&compile,&table,&types)==XR_XIR_OK);
     xr_compile_resources_release(resources);CHECK(!physical_live && !physical_bytes);
 }
 /* Missing nullable fields carry individual producer identities, even when their

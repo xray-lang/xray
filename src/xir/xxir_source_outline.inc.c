@@ -85,9 +85,34 @@ static bool source_outline_function(SourceContext *ctx, SourceOutline *outline, 
     const uint32_t generic = library->generics ? library->generics[index].parameter_count : 0;
     const uint32_t outer = identity->nominal_owner ?
         types->nominals->declarations[identity->nominal_owner - 1].parameter_count : 0;
+    uint8_t comparison = 0;
+    if (identity->nominal_owner && identity->method_kind == XR_XIR_STATIC_METHOD) {
+        if (function->name_length == 2 && !memcmp(function->name, "==", 2)) comparison = XR_HIR_EQUAL + 1;
+        if (function->name_length == 1 && function->name[0] == '<') comparison = XR_HIR_LESS + 1;
+    }
+    if (comparison) {
+        /* Ordinary static functions have no receiver to verify. Before
+         * restoring operator lookup, check both operands against the owner. */
+        const XrXirTypeNode *operand = count == 2 ? xr_xir_type_node(types, function->parameters[0]) : NULL;
+        const XrXirNominalDeclaration *owner = &types->nominals->declarations[identity->nominal_owner - 1];
+        const uint32_t derived = comparison == XR_HIR_EQUAL + 1 ? XR_XIR_NOMINAL_DERIVE_EQUAL : XR_XIR_NOMINAL_DERIVE_LESS;
+        if (!operand || operand->kind != XR_XIR_TYPE_NOMINAL ||
+            (owner->flags & derived) || (owner->kind == XR_XIR_NOMINAL_CLASS && (owner->flags & XR_XIR_NOMINAL_OPEN)) ||
+            operand->nominal.declaration + 1 != identity->nominal_owner || operand->nominal.argument_count != outer ||
+            function->parameters[1] != function->parameters[0] || function->result != XR_XIR_BOOL ||
+            function->error_type != XR_XIR_NEVER || generic != outer || identity->member_access != XR_XIR_MEMBER_PUBLIC ||
+            identity->promises != (XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND) ||
+            identity->native_callable || function->consume_parameter_count || function->escaping_parameter_count ||
+            parameters[0].optional || parameters[1].optional)
+            return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "invalid comparison in library");
+        for (uint32_t i = 0; i < outer; ++i)
+            if (operand->nominal.arguments[i] != (XrXirType)(XR_XIR_TYPE_PARAMETER_BASE + i))
+                return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "invalid comparison owner in library");
+    }
     outline->functions[outline->view.function_count++] = (XrHirOutlineFunction){
         .name = {function->name, function->name_length},
         .nominal_owner = identity->nominal_owner,
+        .operator_code = comparison,
         .flags = (identity->exported ? XR_HIR_DEF_EXPORTED : 0u) | source_outline_promises(identity->promises) |
             (identity->method_kind == XR_XIR_STATIC_METHOD ? XR_HIR_DEF_STATIC : 0u) |
             (identity->member_access == XR_XIR_MEMBER_PRIVATE ? XR_HIR_DEF_PRIVATE : 0u) |

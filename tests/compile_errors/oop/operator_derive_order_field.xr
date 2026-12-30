@@ -1,0 +1,5 @@
+@derive(Eq, Ord)
+struct File {
+    index: i64
+    bytes: Array<u8>
+}
