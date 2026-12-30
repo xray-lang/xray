@@ -286,13 +286,13 @@ static bool source_started_capture(SourceContext *ctx, SourceNode *site, uint32_
     const SourceMethodObject *object) {
     const SourceFunction *body = &ctx->bodies[target];
     if (!source_applied_fields(ctx)) return false;
-    if (!object && (!body->root_capture_lent || ordinal >= body->root_capture_count)) return true;
+    if (!object && (!body->capture_lent || ordinal >= body->capture_count)) return true;
     const uint32_t function = object ? ctx->function : target;
     const XrXirType type = object ? object->type : ctx->functions[target].parameters[ordinal];
-    const uint8_t kind = source_capture_kind(ctx, function, type, object ? object->lent : body->root_capture_lent[ordinal]);
+    const uint8_t kind = source_capture_kind(ctx, function, type, object ? object->lent : body->capture_lent[ordinal]);
     if (kind == XR_XIR_ESCAPE_CAPTURE_FREE) return ctx->diagnostic.status == XR_XIR_OK;
     char message[sizeof(ctx->diagnostic.message)];
-    (void)xr_xir_escape_capture_text(&ctx->types, type, kind, object ? object->name : body->root_capture_names[ordinal],
+    (void)xr_xir_escape_capture_text(&ctx->types, type, kind, object ? object->name : body->capture_names[ordinal],
         "a task or thread", message, sizeof(message));
     return source_fail(ctx, site, XR_XIR_BAD_TYPE, message);
 }

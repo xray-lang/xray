@@ -336,7 +336,7 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
              * execution bounds, so where a type parameter stands for something
              * with a function in it, the contract is the one the values have. */
             expected.inferred=solution && expected.type!=formal && !xr_xir_type_is_callable(&ctx->types,formal) &&
-                source_root_type(ctx,expected.type);
+                source_type_has_callable(ctx,expected.type);
         }
     }
     bool path_root = plan->json_path_root && parameter == 0;

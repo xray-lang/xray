@@ -240,8 +240,8 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
         }
         emitted_blocks[b]=block;
     }
-    SourceRootValue *root_values = seal && live_count ? source_alloc(ctx,live_count,sizeof(*root_values)) : NULL;
-    if (seal && live_count && !root_values) goto done;
+    SourceValueNote *notes = seal && live_count ? source_alloc(ctx,live_count,sizeof(*notes)) : NULL;
+    if (seal && live_count && !notes) goto done;
     uint32_t operand_end=0;emitted=0;
     for (uint32_t b=0;b<live_blocks;++b) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
@@ -256,7 +256,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
             uint32_t value;
             XrXirType type=here->copy?source_recipe_type(ctx,here->value):XR_XIR_UNIT;
             if (!source_region_value(map,value_count,here->value,&value,seal)) goto invalid;
-            if (root_values) root_values[emitted]=(SourceRootValue){.declared=type,.peer=UINT32_MAX};
+            if (notes) notes[emitted]=(SourceValueNote){.argument=XR_XIR_UNIT};
             if (here->copy) {
                 /* The initializer starts with it. */
                 views.points[emitted]=point;point.flags=0;copied=true;
@@ -306,11 +306,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
                 !source_region_id(map,value_count,(uint32_t)op.immediate,&callee)) goto invalid;
             op.immediate=callee;
         }
-        if (root_values) {
-            root_values[emitted] = body->recipes[i].root;
-            if (root_values[emitted].peer != UINT32_MAX &&
-                !source_region_id(map,value_count,root_values[emitted].peer,&root_values[emitted].peer)) goto invalid;
-        }
+        if (notes) notes[emitted]=body->recipes[i].note;
         views.points[emitted]=point;
         instructions[emitted++]=op;
       }
@@ -378,7 +374,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
         }
     }
     if (seal && body->cleanups && !source_region_type_arguments(ctx,instructions,live_count)) goto done;
-    if (seal && !source_region_seal(ctx,map,value_count,root_values,views.points)) goto done;
+    if (seal && !source_region_seal(ctx,map,value_count,notes,views.points)) goto done;
     ok=true;goto done;
 invalid:
     source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source region identity is invalid");

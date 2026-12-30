@@ -70,7 +70,7 @@ static const XrXirEffectCallBinding *effect_contract_indirect_row(const XrXirFun
     const XrXirEffectCallBinding *row=consumer->bindings+first;
     return row->family==XR_XIR_EFFECT_BINDING_INDIRECT && row->instruction==instruction && row->parameter==parameter?row:NULL;
 }
-static const XrXirRootValueIdentity *effect_contract_indirect_identity(const XrXirFunctionEffectContract *consumer,
+static const XrXirEffectValue *effect_contract_indirect_identity(const XrXirFunctionEffectContract *consumer,
     uint32_t producer) {
     uint32_t first=0,last=consumer->value_count;
     while(first<last) {
@@ -121,7 +121,7 @@ XR_FUNC XrXirStatus xir_effect_indirect_binding_candidate(const XrXirCompileCont
         original_copy->args[0]>=(uint64_t)original->parameter_count+original->instruction_count ||
         original_copy->args[0]!=copy->args[0] ||
         copy->type!=xr_xir_operand_type(function,copy->args[0])) return XR_XIR_BAD_TYPE;
-    const XrXirRootValueIdentity *identity=effect_contract_indirect_identity(consumer,producer);
+    const XrXirEffectValue *identity=effect_contract_indirect_identity(consumer,producer);
     if(!identity || identity->mode!=XR_XIR_EFFECT_VALUE_CALL_BIND) return XR_XIR_BAD_TYPE;
     status=xr_xir_compile_callable_weakening(context,source->types,identity->declared_type,original_formal);
     if(status!=XR_XIR_OK) return status;

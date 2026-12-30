@@ -31,7 +31,7 @@ static bool result_throw_recipe(const XrXirModule *m, uint32_t f) {
         function->instruction_count != 8 || !function->instructions) return false;
     const XrXirTypeNode *action = xr_xir_callable_signature(m->types,function->parameters[0]);
     if (!action || action->parameter_count || action->parameters || action->element != XR_XIR_TYPE_PARAMETER_BASE+1 ||
-        action->flags != XR_XIR_CALLABLE_ROOT_UNRESOLVED || action->parameter_span != 2 ||
+        action->flags || action->parameter_span != 2 ||
         action->result != XR_XIR_TYPE_PARAMETER_BASE) return false;
     const XrXirBlock blocks[] = {{.count=1},{.first=1,.count=1},{.first=2,.count=3},{.first=5,.count=3}};
     for (uint32_t b = 0; b < 4; ++b) {

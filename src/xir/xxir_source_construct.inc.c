@@ -398,8 +398,8 @@ typedef struct SourceSuspendExplanation {
 static const char *source_physical_name(SourceContext *ctx, uint32_t function, uint32_t parameter) {
     if (function >= ctx->function_count) return NULL;
     const SourceFunction *body = &ctx->bodies[function];
-    if (parameter < body->root_capture_count && body->root_capture_names)
-        return body->root_capture_names[parameter];
+    if (parameter < body->capture_count && body->capture_names)
+        return body->capture_names[parameter];
     SourceNode *node = body->node;
     SourceParameter *const *parameters = NULL;
     uint32_t count = 0;
@@ -570,72 +570,10 @@ static void source_field_borrow_explain(SourceContext *ctx, const XrXirModule *m
     }
 }
 
-/* Names the calls from an unpinned GO target down to the pinned function
- * that needs a thread of its own, so the reader sees which call to move. */
-static void source_pinned_explain(SourceContext *ctx, const XrXirModule *module,
-    const XrXirEffects *effects, const XrXirDiagnostic *location) {
-    const XrXirFunction *site = &module->functions[location->function];
-    if (location->instruction >= site->instruction_count) return;
-    uint64_t target = (uint64_t)site->instructions[location->instruction].immediate;
-    if (target >= module->function_count) return;
-    XrXirRootCauseTrace *trace = NULL;
-    if (xr_xir_compile_root_cause_trace_copy(&ctx->compile, effects, (uint32_t)target, &trace) != XR_XIR_OK) return;
-    uint32_t count = 0;
-    const XrXirRootCauseStep *steps = xr_xir_root_cause_trace_steps(trace, XR_XIR_ROOT_CHAIN_PINNED, &count);
-    if (!steps || !count) {
-        xr_xir_compile_root_cause_trace_free(trace);
-        return;
-    }
-    const char *prefix = "this task needs a thread of its own: ";
-    const char *tail = steps[count - 1].cause == XR_XIR_ROOT_CAUSE_NATIVE ?
-        " is a pinned foreign function; start it with go(pinned)" :
-        " calls a pinned function value; start it with go(pinned)";
-    char message[sizeof(ctx->diagnostic.message)];
-    bool fits = source_format(ctx, message, sizeof(message), "%s", prefix) == XR_DIAG_OK;
-    size_t used = strlen(prefix);
-    uint32_t previous = UINT32_MAX;
-    for (uint32_t s = 0; fits && s < count; ++s) {
-        uint32_t f = steps[s].function;
-        if (f == previous) continue;
-        if (f >= module->function_count) {
-            xr_xir_compile_root_cause_trace_free(trace);
-            return;
-        }
-        fits = source_format(ctx, message + used, sizeof(message) - used, "%s%s",
-            previous == UINT32_MAX ? "" : " -> ", source_function_label(ctx, f).text) == XR_DIAG_OK;
-        if (fits) used += strlen(message + used);
-        previous = f;
-    }
-    if (fits) fits = source_format(ctx, message + used, sizeof(message) - used, "%s", tail) == XR_DIAG_OK;
-    /* Preserve the start, the reason and the remedy in the receiver's
-     * actual buffer. An incomplete call chain alone is not actionable. */
-    if (!fits) {
-        SourceFunctionLabel first = source_function_label(ctx, steps[0].function);
-        const SourceFunctionLabel last = source_function_label(ctx, steps[count - 1].function);
-        const char *gap = count > 2 ? " -> ... -> " : " -> ";
-        size_t reserved = strlen(prefix) + strlen(gap) + strlen(last.text) + strlen(tail);
-        if (reserved + sizeof("`...`") <= sizeof(message)) {
-            if (strlen(first.text) >= sizeof(message) - reserved)
-                source_shorten_label(&first, sizeof(message) - reserved);
-            fits = source_format(ctx, message, sizeof(message), "%s%s%s%s%s",
-                prefix, first.text, gap, last.text, tail) == XR_DIAG_OK;
-        }
-    }
-    xr_xir_compile_root_cause_trace_free(trace);
-    if (!fits) return;
-    ctx->module = ctx->bodies[location->function].module;
-    source_fail(ctx, ctx->bodies[location->function].node, XR_XIR_BAD_TYPE, message);
-}
-
 /* Diagnostic text is copied before the immutable numeric owner is released. */
 static void source_effect_explain(void *context, const XrXirModule *module,
     const XrXirEffects *effects, const XrXirDiagnostic *location) {
     SourceContext *ctx = context;
-    if (ctx->diagnostic.status == XR_XIR_OK && location->reason == XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED &&
-        location->function < module->function_count) {
-        source_pinned_explain(ctx, module, effects, location);
-        return;
-    }
     if (ctx->diagnostic.status == XR_XIR_OK && location->reason == XR_XIR_DIAGNOSTIC_FIELD_BORROW &&
         location->function < module->function_count) {
         source_field_borrow_explain(ctx, module, effects, location);
@@ -840,35 +778,16 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         site = ctx->bodies[location.function].node;
         ctx->module = ctx->bodies[location.function].module;
     }
-    const bool stream = source_check_operation(ctx, location) == XR_XIR_CHANNEL_PRODUCE;
-    const char *cause = location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED ? stream ?
-        "`produce` cannot run a generator that uses module variables only the main program may use" :
-        "`go` cannot start a function that uses module variables only the main program may use" :
-        location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ? stream ?
-        "`produce` cannot run this generator: what it runs is not known, and it may use variables of the main program" :
-        "`go` cannot start this function: what it runs is not known, and it may use variables of the main program" :
-        location.reason == XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED ? stream ?
-        "`produce` cannot run a generator that needs a thread of its own" :
-        "this task needs a thread of its own; start it with go(pinned)" :
-        location.reason == XR_XIR_DIAGNOSTIC_THREAD_SUSPEND ?
+    const char *cause = location.reason == XR_XIR_DIAGNOSTIC_THREAD_SUSPEND ?
         "sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending" :
-        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_DIRECT ?
-        "a parallel function is called directly, so that its callback can be checked" :
-        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK ?
-        "parallel must know which function it runs; pass a function by name or write a closure here" :
-        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT ?
-        "a parallel callback must not suspend, throw or start tasks" :
-        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_THREAD ?
-        "E0356: a parallel callback cannot require the main thread or a pinned thread. "
-        "Pass a function that can run on any worker" :
-        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE ?
-        "E0358: parallel callback captures must be immutable and Sendable" :
+        location.reason == XR_XIR_DIAGNOSTIC_REDUCE_DIRECT ?
+        "parallel.reduce is called directly, so that its combine function can be checked" :
+        location.reason == XR_XIR_DIAGNOSTIC_REDUCE_UNKNOWN ?
+        "parallel.reduce must know its combine function; pass a function by name or write a closure here" :
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_CAPTURE ?
         "E0358: sendable function captures must be immutable and Sendable" :
-        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE ?
+        location.reason == XR_XIR_DIAGNOSTIC_REDUCE_COMBINE ?
         "parallel.reduce combine requires a side-effect-free scalar function" :
-        location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ?
-        "this function uses module variables only the main program may use, and the function type here does not allow that" :
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH ?
         "another package may override this method, so the method itself must be declared nosuspend" :
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND ?
@@ -921,9 +840,8 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "E0382: the view or ref of a class field conflicts with a call that may use the same field" :
         source_check_cause(ctx, location, status);
     source_fail(ctx, site, status, cause);
-    if (location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ||
-        (status == XR_XIR_UNRESOLVED && location.reason == XR_XIR_DIAGNOSTIC_NONE &&
-            source_check_operation(ctx, location) == XR_XIR_RANGE_BORROW && source_mistake_lost_ref_call(ctx, site)))
+    if (status == XR_XIR_UNRESOLVED && location.reason == XR_XIR_DIAGNOSTIC_NONE &&
+        source_check_operation(ctx, location) == XR_XIR_RANGE_BORROW && source_mistake_lost_ref_call(ctx, site))
         source_mistake_doubt(ctx);
     if (location.function<ctx->function_count &&
         location.instruction<ctx->functions[location.function].instruction_count &&
@@ -943,7 +861,7 @@ static XrXirStatus source_semantic_begin(void *context, const XrXirEffects *effe
 }
 
 static XrXirRootRefiner source_semantic_refiner(SourceContext *ctx) {
-    return (XrXirRootRefiner){.context=ctx,.update=source_root_refine,.explain=source_effect_explain,
+    return (XrXirRootRefiner){.context=ctx,.explain=source_effect_explain,
         .begin=source_semantic_begin,.observe=source_escape_observe,.points=source_escape_points,
         .prepare=source_escape_finish,.admit=source_view_admit};
 }
@@ -971,18 +889,6 @@ static bool source_semantic_prepare(SourceContext *ctx) {
 static bool source_typed_body_finish(SourceContext *ctx) {
     XrXirStatus status=xr_xir_typed_body_finish(ctx->typed_body,ctx->request);
     if (status!=XR_XIR_OK) return source_fail(ctx,NULL,status,"typed body has an unconsumed or unprojected use");
-    /* View normalization can replace the global query list. No temporary
-     * reference to a region-local identity may cross that handoff. */
-    if (ctx->pending_root_queries) {
-        for (uint32_t f=0;f<ctx->pending_root_capacity;++f) {
-            if (!(f%64) && !source_request_poll(ctx,NULL)) return false;
-            if (ctx->pending_root_queries[f])
-                return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"unsealed source query function");
-        }
-        source_release_private(ctx->pending_root_queries);
-        ctx->pending_root_queries=NULL;
-        ctx->pending_root_capacity=0;
-    }
     return true;
 }
 

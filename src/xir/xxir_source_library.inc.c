@@ -422,20 +422,17 @@ static bool source_library_effect(SourceContext *ctx, const XrXirModule *library
     if (!owned || !source_copy_bytes(ctx,NULL,owned,original,sizeof(*owned))) return false;
     owned->parameters = source_library_bytes(ctx,original->parameters,
         original->parameter_count,sizeof(*original->parameters));
-    owned->formula.terms = source_library_bytes(ctx,original->formula.terms,
-        original->formula.term_count,sizeof(*original->formula.terms));
     owned->values = source_library_bytes(ctx,original->values,
         original->value_count,sizeof(*original->values));
     owned->bindings = source_library_bytes(ctx,original->bindings,
         original->binding_count,sizeof(*original->bindings));
     if ((original->parameter_count && !owned->parameters) ||
-        (original->formula.term_count && !owned->formula.terms) ||
         (original->value_count && !owned->values) ||
         (original->binding_count && !owned->bindings)) return false;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     for (uint32_t v=0; v<owned->value_count; ++v)
         if (!source_library_type(ctx,map->unit,original->values[v].declared_type,
-            &((XrXirRootValueIdentity *)owned->values)[v].declared_type)) return false;
+            &((XrXirEffectValue *)owned->values)[v].declared_type)) return false;
     ctx->bodies[target].library_effect = owned;
     return true;
 }

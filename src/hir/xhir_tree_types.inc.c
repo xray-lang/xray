@@ -107,7 +107,7 @@ static void function_type(HirBuilder *b, XrHirSyntaxId type, const XrTypeRef *sy
         return;
     XrHirTypeSyntax *row = type_at(b, type);
     row->first_parameter = first;
-    row->detail = syntax->callable_root;
+    row->detail = syntax->callable_thread;
     row->flags |= (syntax->requires_nosuspend ? XR_HIR_SYNTAX_NO_SUSPEND : 0u) |
         (syntax->function_rest ? XR_HIR_SYNTAX_REST_LAST : 0u) |
         (syntax->borrow_origin_syntax || syntax->borrow_origin_count ? XR_HIR_SYNTAX_LENDS : 0u);

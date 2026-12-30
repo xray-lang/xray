@@ -114,13 +114,8 @@ struct SourceContext {
     const struct XrXirSourceHistoryUnit *history_input, *self_unit;
     struct SourceHistoryReceive *history;
     SourceLibraryUnit *library_units;
-    SourceRootQuery *root_queries;
-    SourceRootQuery **pending_root_queries;
-    uint32_t pending_root_capacity;
     SourceGeneratedDebug *generated_debug;
     uint32_t generated_debug_count;
-    SourceRootFlow *root_flow;
-    const XrXirEffects *root_refinement;
     XrXirProvenance *effect_evidence;
     XrXirFunction *functions;
     SourceFunction *bodies;

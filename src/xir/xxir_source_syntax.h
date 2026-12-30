@@ -309,7 +309,7 @@ typedef struct SourceTypeRefForm {
     int nchildren;
     int line, column;
     bool function_rest, parameter_escaping, requires_nosuspend, lends;
-    XrCallableRootSyntax callable_root;
+    XrCallableThreadSyntax callable_thread;
     SourceThrowsClause throws_clause;
     int fixed_length;
     SourceNode *fixed_length_expr;

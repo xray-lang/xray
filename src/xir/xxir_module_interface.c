@@ -266,20 +266,11 @@ static XrXirStatus interface_project_type(ModuleInterface *context, const XrXirT
     case XR_XIR_TYPE_CALLABLE: case XR_XIR_TYPE_TUPLE:
         if (node->kind == XR_XIR_TYPE_CALLABLE) {
             if (!interface_component(context, &hash, node->element) || node->flags & ~(XR_XIR_CALLABLE_NO_SUSPEND |
-                XR_XIR_CALLABLE_SENDABLE | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_ROOT_MASK)) return XR_XIR_UNSUPPORTED;
+                XR_XIR_CALLABLE_SENDABLE | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_THREAD)) return XR_XIR_UNSUPPORTED;
             /* A returned view needs a lender contract, including when a
              * callback returns it inside a tuple or optional. */
             if (view_flags_at(context->checked->module.types, context->view_flags, node->result)) return XR_XIR_UNSUPPORTED;
-            /* Named exports keep their written parameter and result types.
-             * Only main and pinned state a thread requirement. The implicit
-             * bound for a sendable or unqualified callback adds no flag. */
-            const uint32_t bound = node->flags & XR_XIR_CALLABLE_ROOT_MASK;
-            uint32_t declared = node->flags & ~XR_XIR_CALLABLE_ROOT_MASK;
-            if (bound == XR_XIR_CALLABLE_ROOT_REQUIRED || bound == XR_XIR_CALLABLE_ROOT_PINNED)
-                declared |= bound;
-            else if (bound != (declared & XR_XIR_CALLABLE_SENDABLE ?
-                XR_XIR_CALLABLE_ROOT_NONE : XR_XIR_CALLABLE_ROOT_UNRESOLVED)) return XR_XIR_UNSUPPORTED;
-            interface_integer(&hash, declared);
+            interface_integer(&hash, node->flags);
             if (!interface_component(context, &hash, node->result)) return XR_XIR_UNSUPPORTED;
         }
         interface_integer(&hash, node->parameter_count);

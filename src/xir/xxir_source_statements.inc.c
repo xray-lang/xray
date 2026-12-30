@@ -163,9 +163,8 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
         SourceFunction *body = &ctx->bodies[ctx->function];
         bool generator=(ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR)!=0;
         XrXirType completion=generator ? XR_XIR_UNIT : ctx->functions[ctx->function].result;
-        /* A returned function keeps its own promises. Refinement joins them. */
-        const bool open = body->open_result || (body->refines_result && source_root_type(ctx, completion));
-        SourceExpectedType place = {.present = !open, .type = open ? XR_XIR_UNIT : completion};
+        SourceExpectedType place = {.present = !body->open_result, .inferred = body->infers_result,
+            .type = body->open_result ? XR_XIR_UNIT : completion};
         if (source_return_stmt_form(ctx, node).value_count && !source_expression(ctx, source_return_stmt_form(ctx, node).values[0], place, &value)) return false;
         if (body->open_result) {
             if (body->open_returned && value.type != ctx->functions[ctx->function].result)

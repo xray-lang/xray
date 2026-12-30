@@ -204,8 +204,7 @@ static XrHirTypeId infer_callback(HirTyper *t, const HirPieces *pieces, uint32_t
                     !xr_xir_type_is_c_callable(&t->tree->pool, xr_hir_type_of(shape->parameters[i])), &parameters[i]);
         wanted = known ? xr_hir_pool_add(t->tree, (XrXirTypeNode){.kind = XR_XIR_TYPE_CALLABLE,
             .element = XR_XIR_NEVER, .result = shape->result ? xr_hir_type_of(shape->result) : XR_XIR_UNIT,
-            .parameters = count ? parameters : NULL, .parameter_count = count,
-            .flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED}) : 0;
+            .parameters = count ? parameters : NULL, .parameter_count = count}) : 0;
         t->open_result = wanted && !shape->result;
     }
     XrHirTypeId given = read_piece(t, pieces, at, wanted);

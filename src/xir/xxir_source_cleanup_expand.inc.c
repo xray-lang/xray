@@ -363,7 +363,6 @@ static bool source_cleanup_copy_instruction(SourceCleanupExpansion *x,
     recipe.lexical_scope = source_cleanup_name(shift, recipe.lexical_scope, SOURCE_CLEANUP_SCOPE);
     recipe.lexical_statement = source_cleanup_name(shift, recipe.lexical_statement, SOURCE_CLEANUP_STATEMENT);
     recipe.lexical_parent_statement = source_cleanup_name(shift, recipe.lexical_parent_statement, SOURCE_CLEANUP_STATEMENT);
-    recipe.root.peer = source_cleanup_value(shift, recipe.root.peer);
     if (x->facts && !source_cleanup_environment(ctx, shift, &recipe.debug.environment)) return false;
     return source_recipe_place(ctx, recipe);
 }
@@ -411,7 +410,7 @@ static bool source_cleanup_open(SourceCleanupExpansion *x, SourceCleanupCopy *co
 static bool source_cleanup_place(SourceCleanupExpansion *x, const SourceCleanup *cleanup, XrXirInstruction op) {
     SourceInstructionRecipe recipe = x->body->recipes[cleanup->marker];
     recipe.instruction = op;
-    recipe.root = (SourceRootValue){.declared = op.type, .peer = UINT32_MAX};
+    recipe.note = (SourceValueNote){.argument = XR_XIR_UNIT};
     recipe.debug.flags = 0;
     recipe.lexical_scope = cleanup->scope;
     recipe.lexical_statement = recipe.lexical_parent_statement = 0;

@@ -50,18 +50,15 @@ typedef struct EffectCheckedRoots EffectCheckedRoots;
 static void effect_checked_roots_free(EffectCheckedRoots *roots);
 typedef struct EffectFinalOutcomes {
     XrCompileResources *resources;
-    /* Completed formulas, including those recomputed by refinement. */
     uint32_t count;
     EffectControlSummary *control_summary;
     XrXirFunctionEffectContract *contracts;
 } EffectFinalOutcomes;
 
-/* Every constructed contract owns its current formula, even during refinement. */
 static void effect_contracts_clear(XrXirFunctionEffectContract *contracts,uint32_t count) {
     if (!contracts) return;
     for (uint32_t f=0;f<count;++f) {
         xr_compile_resources_free((void *)contracts[f].parameters);
-        xr_compile_resources_free((void *)contracts[f].formula.terms);
         xr_compile_resources_free((void *)contracts[f].values);
         xr_compile_resources_free((void *)contracts[f].bindings);
     }
@@ -304,7 +301,7 @@ static XrXirStatus effect_source_body_current(const XrXirCompileContext *context
         if (contract->value_count > body->instruction_count ||
             (contract->value_count && !contract->values)) return XR_XIR_BAD_STRUCTURE;
         for (uint32_t v = 0; v < contract->value_count; ++v) {
-            const XrXirRootValueIdentity *identity = &contract->values[v];
+            const XrXirEffectValue *identity = &contract->values[v];
             if (identity->mode != XR_XIR_EFFECT_VALUE_CALL_BIND) continue;
             if (identity->instruction >= body->instruction_count ||
                 identity->instruction >= row->values - row->parameters) return XR_XIR_BAD_STRUCTURE;
@@ -335,4 +332,3 @@ XrXirStatus xr_xir_compile_effects_analyze(const XrXirArtifact *artifact, XrXirE
 }
 
 #include "xxir_effect_input_entries.inc.c"
-#include "xxir_callable_root_obligations.inc.c"

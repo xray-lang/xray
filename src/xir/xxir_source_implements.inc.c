@@ -97,8 +97,8 @@ static bool source_implementation_promises(SourceContext *ctx, uint32_t function
         return source_fail(ctx, ctx->bodies[function].node, escape_status, reason);
     if (requirement.flags & XR_XIR_CALLABLE_NO_SUSPEND)
         ctx->identities[function].promises |= XR_XIR_FUNCTION_NO_SUSPEND;
-    if (xr_xir_callable_root_level(xir_thread_root_flags(ctx->identities[function].promises)) >
-            xr_xir_callable_root_level(requirement.flags))
+    if (xr_xir_callable_thread_level(xir_thread_flags(ctx->identities[function].promises)) >
+            xr_xir_callable_thread_level(requirement.flags))
         return source_thread_mismatch(ctx, function, "the interface method it implements");
     if (ctx->functions[function].parameter_count != requirement.parameter_count + 1) return true;
     for (uint32_t p = 0; p < requirement.parameter_count; ++p) {
@@ -329,8 +329,8 @@ static bool source_implementations_bind(SourceContext *ctx) {
         if ((identity->promises ^ ctx->identities[base->index].promises) & XR_XIR_FUNCTION_UNSAFE)
             return source_unsafe_fail(ctx, ctx->bodies[f].node, f,
                 "override '%.*s' must be unsafe exactly when the method it overrides is");
-        if (xr_xir_callable_root_level(xir_thread_root_flags(identity->promises)) >
-                xr_xir_callable_root_level(xir_thread_root_flags(ctx->identities[base->index].promises)))
+        if (xr_xir_callable_thread_level(xir_thread_flags(identity->promises)) >
+                xr_xir_callable_thread_level(xir_thread_flags(ctx->identities[base->index].promises)))
             return source_thread_mismatch(ctx, f, "the method it overrides");
         if (source_method_promises_no_suspend(ctx, f)) identity->promises |= XR_XIR_FUNCTION_NO_SUSPEND;
     }

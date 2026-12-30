@@ -62,20 +62,17 @@ typedef struct XrXirCallableParameter {
     uint32_t escaping;
 } XrXirCallableParameter;
 
+/* What a function type promises, and which thread it asks for. A function that
+ * asks for none runs wherever its caller does. */
 #define XR_XIR_CALLABLE_NO_SUSPEND 1u
+/* It holds only Sendable values, so any worker may run it. */
+#define XR_XIR_CALLABLE_SENDABLE 2u
+#define XR_XIR_CALLABLE_MAIN 4u
+/* It has to stay on one thread: that of a pinned task or the main one. */
+#define XR_XIR_CALLABLE_PINNED 8u
+#define XR_XIR_CALLABLE_THREAD 12u
 #define XR_XIR_CALLABLE_REST 16u
 #define XR_XIR_CALLABLE_C_ABI 32u
-/* A value guarantee on the bound environment, independent of its execution effects. */
-#define XR_XIR_CALLABLE_SENDABLE 128u
-#define XR_XIR_CALLABLE_ROOT_NONE 2u
-#define XR_XIR_CALLABLE_ROOT_REQUIRED 4u
-#define XR_XIR_CALLABLE_ROOT_UNRESOLVED 8u
-/* Needs a thread of its own: a pinned task, the root or a main task. The
- * root execution implies it, so REQUIRED never carries it as well. */
-#define XR_XIR_CALLABLE_ROOT_PINNED 64u
-#define XR_XIR_CALLABLE_ROOT_MASK 78u
-/* The facts a body publishes, without the explicit NONE marker. */
-#define XR_XIR_CALLABLE_ROOT_FACTS 76u
 /* A Task node with this flag is Thread<T>, the handle of an OS thread: the
  * same runtime record as a task, observed with join, done and detach instead
  * of the Task members. Its error type is always Never. */

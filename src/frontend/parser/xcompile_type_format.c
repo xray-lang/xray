@@ -68,9 +68,9 @@ static void put_function(const TypeWriter *w, const XrTypeRef *t) {
     bool nosuspend_first = w->sink->as_written && t->nosuspend_first;
     if (t->parameter_escaping) put(w, "escaping ");
     if (nosuspend_first) put(w, "nosuspend ");
-    if (t->callable_root == XR_CALLABLE_ROOT_MAIN) put(w, "main ");
-    if (t->callable_root == XR_CALLABLE_ROOT_SENDABLE) put(w, "sendable ");
-    if (t->callable_root == XR_CALLABLE_ROOT_PINNED) put(w, "pinned ");
+    if (t->callable_thread == XR_CALLABLE_THREAD_MAIN) put(w, "main ");
+    if (t->callable_thread == XR_CALLABLE_THREAD_SENDABLE) put(w, "sendable ");
+    if (t->callable_thread == XR_CALLABLE_THREAD_PINNED) put(w, "pinned ");
     if (t->requires_nosuspend && !nosuspend_first) put(w, "nosuspend ");
     put(w, "fn(");
     int count = t->nchildren > 0 ? t->nchildren - 1 : 0;

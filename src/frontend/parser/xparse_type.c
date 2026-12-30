@@ -288,7 +288,7 @@ static XrTypeRef *clone_subst_type_ref(Parser *parser, const XrTypeRef *src,
             result->requires_nothrow = src->requires_nothrow;
             result->parameter_escaping = src->parameter_escaping;
             result->requires_nosuspend = src->requires_nosuspend;
-            result->callable_root = src->callable_root;
+            result->callable_thread = src->callable_thread;
             result->function_rest = src->function_rest;
             result->throws_clause = src->throws_clause;
             if (src->throws_clause.type) {
@@ -454,7 +454,7 @@ static void xr_parse_reject_postfix_param_mode(Parser *parser) {
 }
 
 typedef struct XrFunctionTypePrefix {
-    XrCallableRootSyntax root;
+    XrCallableThreadSyntax root;
     bool nosuspend, nosuspend_first, repeated;
 } XrFunctionTypePrefix;
 
@@ -469,13 +469,13 @@ static bool xr_parse_function_type_prefix(Parser *parser, XrFunctionTypePrefix *
         if (xr_parser_check_name(parser, "nosuspend")) {
             prefix->repeated |= prefix->nosuspend;
             prefix->nosuspend = true;
-            prefix->nosuspend_first = prefix->root == XR_CALLABLE_ROOT_OMITTED;
+            prefix->nosuspend_first = prefix->root == XR_CALLABLE_THREAD_OMITTED;
         } else {
-            XrCallableRootSyntax root = xr_parser_check_name(parser, "main") ? XR_CALLABLE_ROOT_MAIN :
-                xr_parser_check_name(parser, "sendable") ? XR_CALLABLE_ROOT_SENDABLE :
-                xr_parser_check_name(parser, "pinned") ? XR_CALLABLE_ROOT_PINNED : XR_CALLABLE_ROOT_OMITTED;
+            XrCallableThreadSyntax root = xr_parser_check_name(parser, "main") ? XR_CALLABLE_THREAD_MAIN :
+                xr_parser_check_name(parser, "sendable") ? XR_CALLABLE_THREAD_SENDABLE :
+                xr_parser_check_name(parser, "pinned") ? XR_CALLABLE_THREAD_PINNED : XR_CALLABLE_THREAD_OMITTED;
             if (!root) break;
-            prefix->repeated |= prefix->root != XR_CALLABLE_ROOT_OMITTED;
+            prefix->repeated |= prefix->root != XR_CALLABLE_THREAD_OMITTED;
             prefix->root = root;
         }
         xr_parser_advance(parser);
@@ -978,7 +978,7 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
             result->throws_clause = throws_clause;
             result->requires_nosuspend = prefix.nosuspend;
             result->nosuspend_first = prefix.nosuspend_first;
-            result->callable_root = prefix.root;
+            result->callable_thread = prefix.root;
             result->function_rest = function_rest;
         }
         xr_tref_set_source_position(result, function_token.line, function_token.column);

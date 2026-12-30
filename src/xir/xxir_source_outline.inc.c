@@ -130,8 +130,8 @@ static bool source_outline_requirement(SourceContext *ctx, SourceOutline *outlin
         .name = method->name,
         .interface_owner = declaration + 1,
         .flags = (signature->flags & XR_XIR_CALLABLE_NO_SUSPEND ? XR_HIR_DEF_NO_SUSPEND : 0u) |
-            (signature->flags & XR_XIR_CALLABLE_ROOT_REQUIRED ? XR_HIR_DEF_MAIN :
-             signature->flags & XR_XIR_CALLABLE_ROOT_PINNED ? XR_HIR_DEF_PINNED : 0u),
+            (signature->flags & XR_XIR_CALLABLE_MAIN ? XR_HIR_DEF_MAIN :
+             signature->flags & XR_XIR_CALLABLE_PINNED ? XR_HIR_DEF_PINNED : 0u),
         .receives = true,
         .rest = signature->flags & XR_XIR_CALLABLE_REST,
         .receiver = (uint8_t)method->receiver,

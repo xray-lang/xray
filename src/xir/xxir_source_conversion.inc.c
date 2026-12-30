@@ -53,18 +53,14 @@ static bool source_conversion_emit(SourceContext *ctx,const XrXirTypedConversion
             {value->id,0},{0},0,{0}},value))return false;
     } else if(conversion->copy_nullable_element) {
         if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,conversion->source,{value->id,0},{0},0,{0}},value))return false;
-        ctx->bodies[ctx->function].recipes[value->id-ctx->functions[ctx->function].parameter_count].root.kind=1;
     }
     if(conversion->kind==XR_XIR_TYPED_CONVERSION_DATA_UNION && conversion->selected_member!=conversion->source) {
         if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,conversion->selected_member,
             {value->id,0},{0},0,{0}},value))return false;
     }
     if(!source_recipe_record(ctx,xr_xir_typed_conversion_instruction(conversion,value->id),value))return false;
-    if(conversion->root!=XR_XIR_TYPED_CONVERSION_ROOT_NONE) {
-        if(ctx->diagnostic.status!=XR_XIR_OK)return false;
-        SourceRootValue *root=&ctx->bodies[ctx->function].recipes[value->id-ctx->functions[ctx->function].parameter_count].root;
-        if(conversion->root==XR_XIR_TYPED_CONVERSION_ROOT_ARGUMENT) {root->kind=5;root->declared=conversion->declared_bound;}
-        else root->kind=conversion->root==XR_XIR_TYPED_CONVERSION_ROOT_INFERRED?2:1;
-    }
+    if(conversion->argument)
+        ctx->bodies[ctx->function].recipes[value->id-ctx->functions[ctx->function].parameter_count].note.argument=
+            conversion->declared_bound;
     return true;
 }

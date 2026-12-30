@@ -21,25 +21,25 @@ static bool source_effect_argument_bound(SourceContext *ctx, SourceValue value,
         return true;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     SourceInstructionRecipe *producer = &body->recipes[value.id - function->parameter_count];
-    if (producer->root.kind != 5) return true;
+    if (producer->note.argument == XR_XIR_UNIT) return true;
     if (producer->instruction.op != XR_XIR_COPY || producer->instruction.type != value.type)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"callback argument lost its actual COPY producer");
     XrXirTypedConversionInput input={.actual=value.type,.expected=declared,.has_expected=true,.argument_bound=true};
     XrXirTypedConversionContext context={.compile=&ctx->compile,.types=&ctx->types,.control=ctx->request};
     XrXirTypedConversion conversion={0};const char *reason=NULL;
     XrXirStatus status=xr_xir_typed_conversion_check(&context,&input,&conversion,&reason);
-    if(status==XR_XIR_OK && conversion.root!=XR_XIR_TYPED_CONVERSION_ROOT_ARGUMENT)status=XR_XIR_BAD_TYPE;
+    if(status==XR_XIR_OK && !conversion.argument)status=XR_XIR_BAD_TYPE;
     if (status != XR_XIR_OK) return source_fail(ctx,NULL,status,
         "callback argument no longer satisfies the final declaration shape");
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    producer->root.declared = conversion.declared_bound;
+    producer->note.argument = conversion.declared_bound;
     *present = true; return true;
 }
 
-static uint32_t source_effect_value_mode(const XrXirInstruction *op, const SourceRootValue *root) {
+static uint32_t source_effect_value_mode(const XrXirInstruction *op, const SourceValueNote *note) {
     if (op->op == XR_XIR_FUNCTION_WEAKEN) return XR_XIR_EFFECT_VALUE_FIXED;
     if (op->op == XR_XIR_FUNCTION_REF || op->op==XR_XIR_CLASS_METHOD_REF) return XR_XIR_EFFECT_VALUE_AUTHENTIC_REF;
-    if (op->op == XR_XIR_COPY && root && root->kind == 5) return XR_XIR_EFFECT_VALUE_CALL_BIND;
+    if (op->op == XR_XIR_COPY && note && note->argument != XR_XIR_UNIT) return XR_XIR_EFFECT_VALUE_CALL_BIND;
     switch (op->op) {
     case XR_XIR_COPY: case XR_XIR_PHI:
     case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
@@ -48,22 +48,11 @@ static uint32_t source_effect_value_mode(const XrXirInstruction *op, const Sourc
     }
 }
 
-/* Only the existing Source-owned record follows an actual producer change.
- * A missing record is not synthesized here: the complete original records pass
- * still owns membership and capacity. Pre-bottom advertisements remain owned
- * by the effects refinement snapshot; CALL_BIND keeps its consuming bound. */
+/* A copy that became a conversion has the record of a conversion. */
 static bool source_effect_value_refresh(SourceContext *ctx, uint32_t f, uint32_t i) {
-    if (!ctx->effect_evidence || ctx->bodies[f].library_effect) return true;
     SourceFunction *body = &ctx->bodies[f];
-    const XrXirFunction *function = &ctx->functions[f];
-    if (ctx->effect_evidence->contract_count != ctx->function_count ||
-        !ctx->effect_evidence->contracts || i >= function->instruction_count)
-        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"prepared effect record owner changed shape");
-    XrXirFunctionEffectContract *contract = &ctx->effect_evidence->contracts[f];
-    if (contract->value_count != body->effect_value_capacity ||
-        body->effect_value_capacity > function->instruction_count ||
-        !!body->effect_values != !!body->effect_value_capacity ||
-        contract->values != (contract->value_count ? body->effect_values : NULL))
+    const XrXirFunctionEffectContract *contract = &ctx->effect_evidence->contracts[f];
+    if (contract->values != (contract->value_count ? body->effect_values : NULL))
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"prepared effect value storage changed shape");
     uint32_t first = 0, last = contract->value_count;
     while (first < last) {
@@ -71,18 +60,10 @@ static bool source_effect_value_refresh(SourceContext *ctx, uint32_t f, uint32_t
         if (body->effect_values[middle].instruction < i) first = middle + 1;
         else last = middle;
     }
-    const XrXirInstruction *op = &function->instructions[i];
-    const SourceRootValue *root = body->root_values ? &body->root_values[i] : NULL;
-    uint32_t mode = source_effect_value_mode(op,root);
-    if (first == contract->value_count || body->effect_values[first].instruction != i) {
-        if (mode && root && xr_xir_callable_signature(&ctx->types,root->declared))
-            return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"prepared callable producer lost its effect record");
-        return true;
-    }
-    if (!mode || !xr_xir_callable_signature(&ctx->types,op->type))
-        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"prepared effect value lost its callable producer");
-    body->effect_values[first] = (XrXirRootValueIdentity){i,mode,
-        mode == XR_XIR_EFFECT_VALUE_CALL_BIND ? root->declared : op->type};
+    if (first == contract->value_count || body->effect_values[first].instruction != i)
+        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"prepared callable producer lost its effect record");
+    const XrXirInstruction *op = &ctx->functions[f].instructions[i];
+    body->effect_values[first] = (XrXirEffectValue){i,source_effect_value_mode(op,NULL),op->type};
     return true;
 }
 
@@ -93,14 +74,14 @@ static bool source_effect_records(SourceContext *ctx, uint32_t f, bool prepare) 
     for (uint32_t i = 0; i < function->instruction_count; ++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         const XrXirInstruction *op = &function->instructions[i];
-        const SourceRootValue *root = body->root_values ? &body->root_values[i] : NULL;
-        uint32_t mode = source_effect_value_mode(op,root);
+        const SourceValueNote *note = body->value_notes ? &body->value_notes[i] : NULL;
+        uint32_t mode = source_effect_value_mode(op,note);
         if (mode && xr_xir_callable_signature(&ctx->types,op->type)) {
             if (!prepare) {
                 if (values >= body->effect_value_capacity)
                     return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"effect value storage changed shape");
-                body->effect_values[values] = (XrXirRootValueIdentity){i,mode,
-                    mode == XR_XIR_EFFECT_VALUE_CALL_BIND ? root->declared : op->type};
+                body->effect_values[values] = (XrXirEffectValue){i,mode,
+                    mode == XR_XIR_EFFECT_VALUE_CALL_BIND ? note->argument : op->type};
             }
             ++values;
         }
@@ -118,14 +99,13 @@ static bool source_effect_records(SourceContext *ctx, uint32_t f, bool prepare) 
             XR_XIR_EFFECT_BINDING_CAPTURE : xr_xir_op_is_requirement(op->op) ?
             XR_XIR_EFFECT_BINDING_REQUIREMENT : op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT ?
             XR_XIR_EFFECT_BINDING_INDIRECT : 0;
-        if (actual_family != family || !body->root_values) continue;
+        if (actual_family != family || !body->value_notes) continue;
         for (uint32_t p = 0; p < op->args[1]; ++p) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             uint32_t value = function->operands[op->args[0] + p];
             if (value < function->parameter_count || value - function->parameter_count >= function->instruction_count)
                 continue;
-            const SourceRootValue *producer = &body->root_values[value - function->parameter_count];
-            if (producer->kind != 5) continue;
+            if (body->value_notes[value - function->parameter_count].argument == XR_XIR_UNIT) continue;
             if (!prepare) {
                 if (bindings >= body->effect_binding_capacity)
                     return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"effect binding storage changed shape");
@@ -188,7 +168,7 @@ static bool source_effect_prepare(SourceContext *ctx) {
 }
 
 static bool source_effect_fixed_arguments(SourceContext *ctx,
-    const XrXirEffects *effects, uint32_t f, bool *changed) {
+    const XrXirEffects *effects, uint32_t f) {
     XrXirFunctionEffectContract *contract = &ctx->effect_evidence->contracts[f];
     const XrXirFunction *function = &ctx->functions[f];
     uint32_t retained=0;
@@ -208,17 +188,16 @@ static bool source_effect_fixed_arguments(SourceContext *ctx,
             ctx->bodies[f].effect_bindings[retained++]=binding;continue;
         }
         uint32_t i = binding.value - function->parameter_count;
-        SourceRootValue *root = &ctx->bodies[f].root_values[i];
+        XrXirType *declared = &ctx->bodies[f].value_notes[i].argument;
         XrXirInstruction *copy = (XrXirInstruction *)function->instructions + i;
-        if (root->kind != 5 || copy->op != XR_XIR_COPY)
+        if (*declared == XR_XIR_UNIT || copy->op != XR_XIR_COPY)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"fixed callback lost its actual argument COPY");
         XrXirType actual = xr_xir_operand_type(function,copy->args[0]);
         XrXirStatus status = xr_xir_compile_callable_weakening(&ctx->compile,
-            &ctx->types,actual,root->declared);
+            &ctx->types,actual,*declared);
         if (status != XR_XIR_OK) return source_fail(ctx,NULL,status,"fixed callback requires its declared bound");
-        copy->op = XR_XIR_FUNCTION_WEAKEN; copy->type = root->declared; root->kind = 1;
+        copy->op = XR_XIR_FUNCTION_WEAKEN; copy->type = *declared; *declared = XR_XIR_UNIT;
         if (!source_effect_value_refresh(ctx,f,i)) return false;
-        *changed = true;
     }
     contract->binding_count=retained;
     contract->bindings=retained?ctx->bodies[f].effect_bindings:NULL;
@@ -238,85 +217,13 @@ static bool source_effect_library_match(SourceContext *ctx,
         if (derived->parameters[p].kind != stored->parameters[p].kind)
             return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"imported effect parameter facts do not match");
     }
-    if (derived->formula.constant_mask != stored->formula.constant_mask ||
-        derived->formula.term_count != stored->formula.term_count)
-        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"imported effect formula does not match");
-    for (uint32_t t = 0; t < derived->formula.term_count; ++t) {
-        if (derived->formula.terms[t].kind != stored->formula.terms[t].kind ||
-            derived->formula.terms[t].index != stored->formula.terms[t].index)
-            return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"imported effect term does not match");
-    }
-    return true;
-}
-
-/* Only a completed formula needs Source storage. The checker may retire its
- * own terms before the Source contract is copied into a Checked artifact. */
-static XrXirRootTerm *source_effect_terms_copy(SourceContext *ctx, const XrXirRootFormula *formula) {
-    if (!formula->term_count) return NULL;
-    XrXirRootTerm *terms = source_alloc(ctx,formula->term_count,sizeof(*terms));
-    if (!terms) return NULL;
-    if (!source_copy_bytes(ctx,NULL,terms,formula->terms,formula->term_count * sizeof(*terms))) {
-        source_release_private(terms);
-        return NULL;
-    }
-    return terms;
-}
-
-static bool source_effect_formula_sync(SourceContext *ctx, const XrXirFunction *function,
-    XrXirRootFormula *stored, const XrXirRootFormula *derived, bool *changed) {
-    uint64_t limit = (uint64_t)function->parameter_count + function->instruction_count;
-    if (derived->term_count > limit || stored->term_count > limit ||
-        !!derived->term_count != !!derived->terms || !!stored->term_count != !!stored->terms)
-        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"effect formula changed shape");
-    bool replace = stored->term_count != derived->term_count;
-    for (uint32_t t = 0; !replace && t < derived->term_count; ++t) {
-        if (!(t % 64) && !source_request_poll(ctx,NULL)) return false;
-        replace = stored->terms[t].kind != derived->terms[t].kind ||
-            stored->terms[t].index != derived->terms[t].index;
-    }
-    if (!replace && stored->constant_mask == derived->constant_mask) return true;
-    if (replace) {
-        XrXirRootTerm *terms = source_effect_terms_copy(ctx,derived);
-        if (derived->term_count && !terms) return false;
-        /* Imported contracts are checked separately. Only the local contract
-         * owns its previous copy, which remains intact until copying succeeds. */
-        if (stored->terms) source_release_private((void *)stored->terms);
-        stored->terms = terms;
-        stored->term_count = derived->term_count;
-    }
-    stored->constant_mask = derived->constant_mask;
-    *changed = true;
-    return true;
-}
-
-static bool source_effect_sync(SourceContext *ctx, const XrXirEffects *effects, bool *changed) {
-    if (!ctx->effect_evidence || !xir_effects_contract(effects,0)) return true;
-    for (uint32_t f = 0; f < ctx->function_count; ++f) {
-        if (ctx->bodies[f].library_effect) {
-            if (!source_effect_library_match(ctx,effects,f)) return false;
-            continue;
-        }
-        const XrXirFunctionEffectContract *derived = xir_effects_contract(effects,f);
-        XrXirFunctionEffectContract *stored = &ctx->effect_evidence->contracts[f];
-        SourceFunction *body = &ctx->bodies[f];
-        if (!derived || derived->parameter_count != stored->parameter_count)
-            return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"prepared effect owner changed its physical parameters");
-        for (uint32_t p = 0; p < derived->parameter_count; ++p) {
-            if (body->effect_parameters[p].kind != derived->parameters[p].kind) *changed = true;
-            body->effect_parameters[p] = derived->parameters[p];
-        }
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (!source_effect_formula_sync(ctx,&ctx->functions[f],&stored->formula,&derived->formula,changed)) return false;
-        if (!source_effect_records(ctx,f,false)) return false;
-    }
     return true;
 }
 
 static XrXirStatus source_effect_bindings_prepare(void *opaque, const XrXirEffects *effects) {
     SourceContext *ctx = opaque;
-    bool changed = false;
     for (uint32_t f = 0; ctx->effect_evidence && f < ctx->function_count; ++f)
-        if (!ctx->bodies[f].library_effect && !source_effect_fixed_arguments(ctx,effects,f,&changed))
-            return ctx->diagnostic.status;
+        if (!(ctx->bodies[f].library_effect ? source_effect_library_match(ctx,effects,f) :
+                source_effect_fixed_arguments(ctx,effects,f))) return ctx->diagnostic.status;
     return XR_XIR_OK;
 }

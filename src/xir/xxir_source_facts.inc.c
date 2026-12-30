@@ -50,12 +50,9 @@ static XrXirStatus source_facts_contract_match(
     const XrXirFunctionEffectContract *stored,const XrXirFunctionEffectContract *actual, XrCompileRequestControl *control) {
 
     if (stored->parameter_count!=actual->parameter_count ||
-        stored->formula.constant_mask!=actual->formula.constant_mask ||
-        stored->formula.term_count!=actual->formula.term_count ||
         stored->value_count!=actual->value_count || stored->binding_count!=actual->binding_count)
         return XR_XIR_BAD_STRUCTURE;
     if (!!stored->parameters!=!!stored->parameter_count || !!actual->parameters!=!!actual->parameter_count ||
-        !!stored->formula.terms!=!!stored->formula.term_count || !!actual->formula.terms!=!!actual->formula.term_count ||
         !!stored->values!=!!stored->value_count || !!actual->values!=!!actual->value_count ||
         !!stored->bindings!=!!stored->binding_count || !!actual->bindings!=!!actual->binding_count)
         return XR_XIR_BAD_STRUCTURE;
@@ -63,11 +60,6 @@ static XrXirStatus source_facts_contract_match(
     for (uint32_t p=0;p<stored->parameter_count;++p) {
         status=xir_receive_step(control,&progress);if (status!=XR_XIR_OK) return status;
         if (stored->parameters[p].kind!=actual->parameters[p].kind) return XR_XIR_BAD_STRUCTURE;
-    }
-    for (uint32_t t=0;t<stored->formula.term_count;++t) {
-        status=xir_receive_step(control,&progress);if (status!=XR_XIR_OK) return status;
-        if (stored->formula.terms[t].kind!=actual->formula.terms[t].kind ||
-            stored->formula.terms[t].index!=actual->formula.terms[t].index) return XR_XIR_BAD_STRUCTURE;
     }
     for (uint32_t v=0;v<stored->value_count;++v) {
         status=xir_receive_step(control,&progress);if (status!=XR_XIR_OK) return status;

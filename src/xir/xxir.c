@@ -534,14 +534,14 @@ XrXirStatus xr_xir_compile_check_v2(const XrXirCompileContext *context,const XrX
 }
 
 /* Body admission enforces ownership, initialization and type obligations once.
- * Effect refinement reuses that admission; structural replay is paranoid-only. */
+ * Effects reuse that admission; structural replay is paranoid-only. */
 XR_FUNC XrXirStatus xr_xir_compile_check_refined_v2(const XrXirCompileContext *context,
     const XrXirModule *built, const XrXirTarget *target, const XrXirConstruction *construction,
     const XrXirRootRefiner *refiner, XrCompileRequestControl *control, XrXirEffects **pending, XrXirArtifact **output, XrXirDiagnostic *diagnostic) {
     if (!pending || !*pending) return transition_error(XR_XIR_BAD_STRUCTURE,diagnostic);
     XrXirEffects *prepared=*pending;*pending=NULL;
     XrXirStatus status=!xir_compile_context_valid(context) || !output || *output || !refiner ||
-        !refiner->update || !refiner->context ? XR_XIR_BAD_STRUCTURE : lower_control_poll(control);
+        !refiner->context ? XR_XIR_BAD_STRUCTURE : lower_control_poll(control);
     if (status!=XR_XIR_OK) status=transition_error(status,diagnostic);
     if (status==XR_XIR_OK && !xr_xir_target_is_host(target)) status=transition_error(XR_XIR_BAD_LAYOUT,diagnostic);
     if (status==XR_XIR_OK) status=transition_shape(built,XR_XIR_BUILT,context,NULL,diagnostic);

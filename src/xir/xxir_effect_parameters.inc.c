@@ -38,13 +38,6 @@ static XrXirStatus effect_parameters_current(const XrXirCompileContext *work,
             if (derived->parameters[p].kind != stored->parameters[p].kind) return XR_XIR_BAD_TYPE;
         }
 
-        if (derived->formula.constant_mask != stored->formula.constant_mask ||
-            derived->formula.term_count != stored->formula.term_count) return XR_XIR_BAD_TYPE;
-        for (uint32_t t = 0; t < derived->formula.term_count; ++t) {
-
-            if (derived->formula.terms[t].kind != stored->formula.terms[t].kind ||
-                derived->formula.terms[t].index != stored->formula.terms[t].index) return XR_XIR_BAD_TYPE;
-        }
         for (uint32_t b = 0; b < stored->binding_count; ++b) {
 
             const XrXirEffectCallBinding *binding = &stored->bindings[b];

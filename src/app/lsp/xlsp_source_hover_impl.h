@@ -129,7 +129,15 @@ static void hover_type_named(LspHoverBuilder *b,const XrXirSourceView *v,XrXirSo
             continue;
         }
         if(n->kind==XR_XIR_TYPE_CALLABLE||n->kind==XR_XIR_TYPE_TUPLE) {
-            if(!f->stage){hover_text(b,n->kind==XR_XIR_TYPE_CALLABLE?"fn(":"(");f->stage=1;}
+            if(!f->stage) {
+                if(n->kind==XR_XIR_TYPE_CALLABLE) {
+                    if(n->flags&XR_XIR_CALLABLE_NO_SUSPEND)hover_text(b,"nosuspend ");
+                    if(n->flags&XR_XIR_CALLABLE_SENDABLE)hover_text(b,"sendable ");
+                    if(n->flags&XR_XIR_CALLABLE_MAIN)hover_text(b,"main ");
+                    if(n->flags&XR_XIR_CALLABLE_PINNED)hover_text(b,"pinned ");
+                }
+                hover_text(b,n->kind==XR_XIR_TYPE_CALLABLE?"fn(":"(");f->stage=1;
+            }
             if(f->stage==1&&f->index<n->parameter_count) {
                 if(!n->parameters){b->status=XR_XIR_BAD_TYPE;break;}
                 const XrXirCallableParameter *p=&n->parameters[f->index];
@@ -145,18 +153,6 @@ static void hover_type_named(LspHoverBuilder *b,const XrXirSourceView *v,XrXirSo
             if(f->stage==1) {
                 if(n->kind==XR_XIR_TYPE_TUPLE){if(n->parameter_count==1)hover_text(b,",");hover_text(b,")");--count;continue;}
                 hover_text(b,") -> ");f->stage=2;next=n->result;push=true;continue;
-            }
-            if(n->flags&XR_XIR_CALLABLE_NO_SUSPEND)hover_text(b," [no_suspend]");
-            switch(n->flags&XR_XIR_CALLABLE_ROOT_MASK) {
-            case XR_XIR_CALLABLE_ROOT_NONE:hover_text(b," [root: NONE]");break;
-            case XR_XIR_CALLABLE_ROOT_REQUIRED:hover_text(b," [root: REQUIRED]");break;
-            case XR_XIR_CALLABLE_ROOT_UNRESOLVED:hover_text(b," [root: UNRESOLVED]");break;
-            case XR_XIR_CALLABLE_ROOT_PINNED:hover_text(b," [root: PINNED]");break;
-            case XR_XIR_CALLABLE_ROOT_REQUIRED|XR_XIR_CALLABLE_ROOT_UNRESOLVED:
-                hover_text(b," [root: REQUIRED, UNRESOLVED]");break;
-            case XR_XIR_CALLABLE_ROOT_PINNED|XR_XIR_CALLABLE_ROOT_UNRESOLVED:
-                hover_text(b," [root: PINNED, UNRESOLVED]");break;
-            default:b->status=XR_XIR_BAD_TYPE;break;
             }
             --count;continue;
         }

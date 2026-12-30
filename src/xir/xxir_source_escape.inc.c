@@ -2,7 +2,7 @@
  * Source submits complete declaration spellings and consumes HIR diagnostics. */
 /* The objects of the method values that a function makes. */
 static bool source_escape_objects(SourceContext *ctx, uint32_t f, XrXirEscapeDeclaration *declaration) {
-    const SourceRootValue *values = ctx->bodies[f].root_values;
+    const SourceValueNote *values = ctx->bodies[f].value_notes;
     const uint32_t instructions = values ? ctx->functions[f].instruction_count : 0;
     uint32_t count = 0;
     for (uint32_t i = 0; i < instructions; ++i) count += values[i].object != NULL;
@@ -25,11 +25,11 @@ static bool source_escape_prepare(SourceContext *ctx) {
         const SourceFunction *body = &ctx->bodies[f];
         const uint32_t physical = ctx->functions[f].parameter_count;
         const char **names = physical ? source_alloc(ctx, physical, sizeof(*names)) : NULL;
-        uint8_t *captures = body->root_capture_lent && physical ? source_alloc(ctx, physical, sizeof(*captures)) : NULL;
+        uint8_t *captures = body->capture_lent && physical ? source_alloc(ctx, physical, sizeof(*captures)) : NULL;
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
         for (uint32_t p = 0; p < physical; ++p) names[p] = source_physical_name(ctx, f, p);
-        for (uint32_t c = 0; captures && c < body->root_capture_count && c < physical; ++c)
-            captures[c] = source_capture_kind(ctx, f, ctx->functions[f].parameters[c], body->root_capture_lent[c]);
+        for (uint32_t c = 0; captures && c < body->capture_count && c < physical; ++c)
+            captures[c] = source_capture_kind(ctx, f, ctx->functions[f].parameters[c], body->capture_lent[c]);
         declarations[f] = (XrXirEscapeDeclaration){.names = names, .captures = captures};
         if (!source_escape_objects(ctx, f, &declarations[f])) return false;
     }

@@ -37,7 +37,7 @@ static bool source_binding_accessor(SourceContext *ctx,const SourceName *symbol,
         *escaping=0;ctx->functions[function].escaping_parameters=escaping;
         ctx->functions[function].escaping_parameter_count=1;
     }
-    ctx->bodies[function].module=root;ctx->bodies[function].refines_result=true;
+    ctx->bodies[function].module=root;
     ctx->identities[function]=(XrXirFunctionIdentity){.module=root,.exported=1,.promises=XR_XIR_FUNCTION_NO_SUSPEND};
     if(push) {
         SourceValue binding={0};

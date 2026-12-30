@@ -35,12 +35,12 @@ typedef enum XrSourceScopeMode {
     XR_SOURCE_SCOPE_NORMAL = 0, XR_SOURCE_SCOPE_ISOLATED = 2
 } XrSourceScopeMode;
 
-typedef enum XrCallableRootSyntax {
-    XR_CALLABLE_ROOT_OMITTED,
-    XR_CALLABLE_ROOT_MAIN,
-    XR_CALLABLE_ROOT_SENDABLE,
-    XR_CALLABLE_ROOT_PINNED
-} XrCallableRootSyntax;
+typedef enum XrCallableThreadSyntax {
+    XR_CALLABLE_THREAD_OMITTED,
+    XR_CALLABLE_THREAD_MAIN,
+    XR_CALLABLE_THREAD_SENDABLE,
+    XR_CALLABLE_THREAD_PINNED
+} XrCallableThreadSyntax;
 
 typedef enum XrExternFunctionFlags {
     XR_EXTERN_UNSAFE_BLOCK = 1u,

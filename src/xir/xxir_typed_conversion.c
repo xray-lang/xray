@@ -131,17 +131,17 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
             xr_xir_callable_signature(context->types,expected)) {
             status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);
             if(status!=XR_XIR_OK)return conversion_failure(reason,status,xr_xir_callable_mismatch(context->types,input->actual,expected,false));
-            node.kind=XR_XIR_TYPED_CONVERSION_COPY;node.root=XR_XIR_TYPED_CONVERSION_ROOT_ARGUMENT;node.declared_bound=expected;
+            node.kind=XR_XIR_TYPED_CONVERSION_COPY;node.argument=true;node.declared_bound=expected;
         } else if(input->actual==expected) {
             if(!input->inferred && xr_xir_callable_signature(context->types,input->actual)) {
                 status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);
                 if(status!=XR_XIR_OK)return conversion_failure(reason,status,xr_xir_callable_mismatch(context->types,input->actual,expected,false));
-                node.kind=XR_XIR_TYPED_CONVERSION_CALLABLE;node.root=XR_XIR_TYPED_CONVERSION_ROOT_FIXED;
+                node.kind=XR_XIR_TYPED_CONVERSION_CALLABLE;
             } else if(!xr_xir_type_is_cell(context->types,input->actual)) {
                 /* A reference stays the same one. It has no value to copy. */
                 bool contains=false;status=conversion_contains(context->types,input->actual,context->control,0,&contains,reason);
                 if(status!=XR_XIR_OK)return status;
-                if(contains) {node.kind=XR_XIR_TYPED_CONVERSION_COPY;node.root=input->inferred?XR_XIR_TYPED_CONVERSION_ROOT_INFERRED:XR_XIR_TYPED_CONVERSION_ROOT_FIXED;}
+                if(contains)node.kind=XR_XIR_TYPED_CONVERSION_COPY;
             }
         } else {
             node.target=expected;
@@ -183,14 +183,14 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
                 }
             } else if(xr_xir_type_is_callable(context->types,expected) && xr_xir_type_is_callable(context->types,input->actual)) {
                 const XrXirTypeNode *source = xr_xir_callable_signature(context->types, input->actual);
-                uint32_t needs = xr_xir_callable_root_level(source->flags);
-                if (needs > xr_xir_callable_root_level(target->flags))
+                uint32_t needs = xr_xir_callable_thread_level(source->flags);
+                if (needs > xr_xir_callable_thread_level(target->flags))
                     return conversion_failure(reason, XR_XIR_BAD_TYPE, needs == 2 ?
                         "a main function value requires a main function type" :
                         "a pinned function value requires a pinned or main function type");
                 status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);
                 if(status!=XR_XIR_OK)return conversion_failure(reason,status,xr_xir_callable_mismatch(context->types,input->actual,expected,false));
-                node.kind=XR_XIR_TYPED_CONVERSION_CALLABLE;node.root=input->inferred?XR_XIR_TYPED_CONVERSION_ROOT_INFERRED:XR_XIR_TYPED_CONVERSION_ROOT_FIXED;
+                node.kind=XR_XIR_TYPED_CONVERSION_CALLABLE;
             } else if(xr_xir_pointer_writable(context->types,input->actual) &&
                 xr_xir_type_is_pointer(context->types,expected) && !xr_xir_pointer_writable(context->types,expected)) {
                 node.kind=XR_XIR_TYPED_CONVERSION_POINTER;

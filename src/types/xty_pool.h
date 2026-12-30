@@ -18,46 +18,32 @@
 #include "xty_nominal.h"
 #include "xty_description.h"
 #include "../shared/xr_param_mode.h"
-/* Thread requirements accumulate at joins. Main includes a pinned thread,
- * and neither requirement supplies a missing proof. Only a signature carries
- * the explicit NONE marker. */
-static inline uint32_t xr_xir_callable_thread_bound(uint32_t flags) {
-    uint32_t facts = flags & XR_XIR_CALLABLE_ROOT_FACTS;
-    if (facts & XR_XIR_CALLABLE_ROOT_REQUIRED) facts &= ~XR_XIR_CALLABLE_ROOT_PINNED;
-    return facts ? facts : XR_XIR_CALLABLE_ROOT_NONE;
+/* What a callable asks of the thread: nothing, one that stays the same, or the
+ * main thread of the program, which also stays the same. */
+static inline uint32_t xr_xir_callable_thread_level(uint32_t flags) {
+    return flags & XR_XIR_CALLABLE_MAIN ? 2u : flags & XR_XIR_CALLABLE_PINNED ? 1u : 0u;
 }
 static inline bool xr_xir_callable_flags_valid(uint32_t flags) {
-    uint32_t root = flags & XR_XIR_CALLABLE_ROOT_MASK;
-    return !(flags & ~(XR_XIR_CALLABLE_ROOT_MASK | XR_XIR_CALLABLE_NO_SUSPEND |
+    const uint32_t thread = flags & XR_XIR_CALLABLE_THREAD;
+    return !(flags & ~(XR_XIR_CALLABLE_THREAD | XR_XIR_CALLABLE_NO_SUSPEND |
                       XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_SENDABLE)) &&
-        (!(flags & XR_XIR_CALLABLE_SENDABLE) || root == XR_XIR_CALLABLE_ROOT_NONE) &&
+        thread != XR_XIR_CALLABLE_THREAD && (!(flags & XR_XIR_CALLABLE_SENDABLE) || !thread) &&
         (!(flags & XR_XIR_CALLABLE_C_ABI) ||
-            ((flags & XR_XIR_CALLABLE_NO_SUSPEND) && !(flags & XR_XIR_CALLABLE_REST))) &&
-        root == xr_xir_callable_thread_bound(root);
+            ((flags & XR_XIR_CALLABLE_NO_SUSPEND) && !(flags & XR_XIR_CALLABLE_REST)));
 }
-/* Thread requirement levels: any worker, a pinned thread, the main thread. */
-static inline uint32_t xr_xir_callable_root_level(uint32_t flags) {
-    return (flags & XR_XIR_CALLABLE_ROOT_REQUIRED) ? 2u : (flags & XR_XIR_CALLABLE_ROOT_PINNED) ? 1u : 0u;
-}
-/* Compare body facts against a complete target signature. An open target
- * accepts lost precision. A fixed target needs a proof at its own level. */
-static inline bool xr_xir_callable_thread_accepts(uint32_t facts, uint32_t target) {
-    if ((facts & ~XR_XIR_CALLABLE_ROOT_FACTS) || !xr_xir_callable_flags_valid(target)) return false;
-    return (target & XR_XIR_CALLABLE_ROOT_UNRESOLVED) ||
-        (!(facts & XR_XIR_CALLABLE_ROOT_UNRESOLVED) &&
-         xr_xir_callable_root_level(facts) <= xr_xir_callable_root_level(target));
-}
+/* Whether a function of type SOURCE can stand where TARGET is asked for. The
+ * target may ask for more of the thread and promise less. */
 static inline bool xr_xir_callable_flags_compatible(uint32_t source, uint32_t target) {
-    return xr_xir_callable_flags_valid(source) &&
+    return xr_xir_callable_flags_valid(source) && xr_xir_callable_flags_valid(target) &&
         !((source ^ target) & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)) &&
         !(target & ~source & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_SENDABLE)) &&
-        xr_xir_callable_thread_accepts(source & XR_XIR_CALLABLE_ROOT_FACTS, target);
+        xr_xir_callable_thread_level(source) <= xr_xir_callable_thread_level(target);
 }
 static inline bool xr_xir_callable_flags_join(uint32_t left, uint32_t right, uint32_t *output) {
     if (!output || !xr_xir_callable_flags_valid(left) || !xr_xir_callable_flags_valid(right) ||
         ((left ^ right) & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI))) return false;
-    *output = xr_xir_callable_thread_bound(left | right) |
-        (left & right & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_SENDABLE));
+    const uint32_t stricter = xr_xir_callable_thread_level(left) > xr_xir_callable_thread_level(right) ? left : right;
+    *output = (stricter & XR_XIR_CALLABLE_THREAD) | (left & right & ~XR_XIR_CALLABLE_THREAD);
     return true;
 }
 XR_FUNC const XrXirTypeNode *xr_xir_type_node(const XrXirTypes *types, XrXirType type);

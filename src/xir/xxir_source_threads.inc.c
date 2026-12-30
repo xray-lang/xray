@@ -83,7 +83,7 @@ static bool source_threads_check(SourceContext *ctx) {
     for (uint32_t m = 0; ok && m < (uint32_t)ctx->graph->spec_count; ++m) {
         XrHirThreadFaults faults = {0};
         XrCompileResourceStatus status = xr_hir_threads_check(view, ctx->compile.resources, ctx->request, m,
-            (uint32_t)ctx->graph->entry_index, &faults);
+            (uint32_t)ctx->graph->entry_index, source_is_script(ctx), &faults);
         if (status != XR_COMPILE_RESOURCE_OK)
             return source_fail(ctx, NULL, xir_compile_resource_status(status), "the threads of a file were not read");
         for (uint32_t f = 0; ok && f < faults.count; ++f) {

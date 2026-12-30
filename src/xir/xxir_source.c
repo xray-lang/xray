@@ -179,16 +179,14 @@ typedef struct SourceMethodObject {
     SourceLent lent;
 } SourceMethodObject;
 /* What the source knows about the value of one instruction. */
-typedef struct SourceRootValue {
-    uint8_t kind;
-    XrXirType declared;
-    uint32_t peer;
+typedef struct SourceValueNote {
+    XrXirType argument;               /* Declared type of the parameter that this copy of a function is for, or UNIT. */
     const SourceMethodObject *object; /* of a method value, or NULL */
-} SourceRootValue;
+} SourceValueNote;
 typedef struct SourceInstructionRecipe {
     XrXirInstruction instruction;
     uint32_t owner, value;
-    SourceRootValue root;
+    SourceValueNote note;
     XrXirSourceDebugPoint debug;
     uint32_t lexical_scope, lexical_statement, lexical_parent_statement;
     /* One plus the frontier that this exit returns to, or zero. The cleanups
@@ -321,10 +319,10 @@ typedef struct SourceFunction {
     const XrXirFunctionEffectContract *library_effect;
     SourceGenericParameter **type_parameters;
     uint32_t type_parameter_count;
-    /* `refines_result`: what a returned function promises comes from the body.
+    /* `infers_result`: no written type says what this closure returns.
      * `open_result`: nothing tells the result, and the program is refused.
      * `open_returned`: such a function has returned a value of this type before. */
-    bool refines_result, open_result, open_returned;
+    bool infers_result, open_result, open_returned;
     uint32_t module, count, capacity;
     XrXirType *parameters;
     uint32_t *operands, operand_count, operand_capacity;
@@ -351,13 +349,12 @@ typedef struct SourceFunction {
     uint32_t handler_count, route_count;
     XrXirSourceDebugBinding *debug_bindings;
     uint32_t debug_binding_count, debug_binding_capacity;
-    SourceRootValue *root_values;
-    bool *root_captures; uint32_t root_capture_count;
-    XrXirType *root_capture_types; /* what they were given, before refinement */
-    const char **root_capture_names;
-    SourceLent *root_capture_lent; /* what a caller of the function around it lends */
+    SourceValueNote *value_notes;
+    uint32_t capture_count;
+    const char **capture_names;
+    SourceLent *capture_lent; /* what a caller of the function around it lends */
     XrXirEffectParameter *effect_parameters;
-    XrXirRootValueIdentity *effect_values;
+    XrXirEffectValue *effect_values;
     XrXirEffectCallBinding *effect_bindings;
     uint32_t effect_value_capacity, effect_binding_capacity;
     uint32_t declaration, generic_owner, parameter_scope;
@@ -417,12 +414,6 @@ typedef struct SourceTypeScope {
     uint32_t count, generic_owner;
     uint32_t interface_member;
 } SourceTypeScope;
-typedef struct SourceRootFlow SourceRootFlow;
-typedef struct SourceRootQuery {
-    struct SourceRootQuery *next, *pending;
-    uint32_t function, value, record;
-    bool expression;
-} SourceRootQuery;
 typedef struct SourceLibraryUnit SourceLibraryUnit;
 typedef struct SourceSemanticEnvironment SourceSemanticEnvironment;
 typedef struct SourceComptimeSite SourceComptimeSite;
@@ -830,42 +821,9 @@ static bool source_query_declare(SourceContext *ctx, SourceName *symbol,
         ((XrXirSourceDeclarationSyntax *)ctx->syntax.declarations)[symbol->declaration-1].flags|=XR_XIR_SOURCE_SYNTAX_INFERRED_BINDING;
     return true;
 }
-static bool source_root_type(SourceContext *ctx, XrXirType type);
-/* Keep refinement order independent of nested body completion and speculative
- * body snapshots. Allocate the index on the first callable observation.
- * No pointer to an index slot survives growth of the declaration inventory. */
-static bool source_root_query_record(SourceContext *ctx, uint32_t value, uint32_t record,
-    bool expression) {
-    if (value == UINT32_MAX) return true;
-    if (ctx->function >= ctx->function_count || ctx->function_count > ctx->function_capacity)
-        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source query function is invalid");
-    if (ctx->function >= ctx->pending_root_capacity) {
-        if (!source_request_poll(ctx,NULL)) return false;
-        SourceRootQuery **heads = source_alloc(ctx,ctx->function_capacity,sizeof(*heads));
-        if (!heads) return false;
-        if (ctx->pending_root_queries) {
-            if (!source_copy_bytes(ctx,NULL,heads,ctx->pending_root_queries,
-                    (size_t)ctx->pending_root_capacity*sizeof(*heads))) {
-                source_release_private(heads);
-                return false;
-            }
-            source_release_private(ctx->pending_root_queries);
-        }
-        ctx->pending_root_queries = heads;
-        ctx->pending_root_capacity = ctx->function_capacity;
-    }
-    SourceRootQuery *binding = source_alloc(ctx,1,sizeof(*binding));
-    if (!binding) return false;
-    *binding = (SourceRootQuery){ctx->root_queries,ctx->pending_root_queries[ctx->function],
-        ctx->function,value,record,expression};
-    ctx->pending_root_queries[ctx->function] = binding;
-    ctx->root_queries = binding; return true;
-}
 static void source_query_binding_type(SourceContext *ctx, SourceName *symbol) {
     XrXirSourceDeclaration *records = (XrXirSourceDeclaration *) ctx->query.declarations;
     if (symbol->declaration) records[symbol->declaration - 1].type = source_query_type(ctx, symbol->type);
-    if (symbol->declaration && symbol->kind == SOURCE_LOCAL && source_root_type(ctx,symbol->type))
-        (void)source_root_query_record(ctx,symbol->index,symbol->declaration - 1,false);
 }
 static bool source_query_reference(SourceContext *ctx, SourceNode *node, SourceName *binding,
     SourceName *target, XrXirSourceAccess access) {
@@ -1017,17 +975,13 @@ static bool source_callable_type(SourceContext *ctx, SourceTypeRef *ref, XrXirTy
         !source_error_clause_type(ctx, &throws, &error)) return false;
     --ctx->depth;
     if (!source_signature(ctx, parameters, count, result, error, type)) return false;
-    if (!source_type_ref_form(ctx, ref).requires_nosuspend && !source_type_ref_form(ctx, ref).function_rest && !source_type_ref_form(ctx, ref).callable_root) return true;
+    if (!source_type_ref_form(ctx, ref).requires_nosuspend && !source_type_ref_form(ctx, ref).function_rest && !source_type_ref_form(ctx, ref).callable_thread) return true;
     XrXirTypeNode qualified = *xr_xir_callable_signature(&ctx->types, *type);
     if (source_type_ref_form(ctx, ref).requires_nosuspend) qualified.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
     if (source_type_ref_form(ctx, ref).function_rest) qualified.flags |= XR_XIR_CALLABLE_REST;
-    if (source_type_ref_form(ctx, ref).callable_root == XR_CALLABLE_ROOT_MAIN)
-        qualified.flags = (qualified.flags & ~XR_XIR_CALLABLE_ROOT_MASK) | XR_XIR_CALLABLE_ROOT_REQUIRED;
-    if (source_type_ref_form(ctx, ref).callable_root == XR_CALLABLE_ROOT_SENDABLE)
-        qualified.flags = (qualified.flags & ~XR_XIR_CALLABLE_ROOT_MASK) |
-            XR_XIR_CALLABLE_ROOT_NONE | XR_XIR_CALLABLE_SENDABLE;
-    if (source_type_ref_form(ctx, ref).callable_root == XR_CALLABLE_ROOT_PINNED)
-        qualified.flags = (qualified.flags & ~XR_XIR_CALLABLE_ROOT_MASK) | XR_XIR_CALLABLE_ROOT_PINNED;
+    if (source_type_ref_form(ctx, ref).callable_thread == XR_CALLABLE_THREAD_MAIN) qualified.flags |= XR_XIR_CALLABLE_MAIN;
+    if (source_type_ref_form(ctx, ref).callable_thread == XR_CALLABLE_THREAD_SENDABLE) qualified.flags |= XR_XIR_CALLABLE_SENDABLE;
+    if (source_type_ref_form(ctx, ref).callable_thread == XR_CALLABLE_THREAD_PINNED) qualified.flags |= XR_XIR_CALLABLE_PINNED;
     return source_intern_type(ctx, qualified, type);
 }
 static bool source_c_callable_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type) {
@@ -1040,10 +994,10 @@ static bool source_c_callable_type(SourceContext *ctx, SourceTypeRef *ref, XrXir
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "CFn callbacks must not throw business errors");
     if (found->flags & XR_XIR_CALLABLE_REST)
         return source_fail_feature(ctx, NULL, XR_XIR_BAD_TYPE, "variadic C callback type");
-    if (found->flags & XR_XIR_CALLABLE_ROOT_REQUIRED)
+    if (found->flags & XR_XIR_CALLABLE_MAIN)
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "CFn callbacks cannot require the main execution domain");
     /* C may call back on any thread, so nothing pins the callback's thread. */
-    if (found->flags & XR_XIR_CALLABLE_ROOT_PINNED)
+    if (found->flags & XR_XIR_CALLABLE_PINNED)
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "CFn callbacks cannot require a pinned thread");
     XrXirTypeNode signature = *found;
     signature.flags |= XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_NO_SUSPEND;
@@ -1317,7 +1271,7 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
         op,
         ctx->function,
         ctx->functions[ctx->function].parameter_count + body->count,
-        {.declared = op.type, .peer = UINT32_MAX},
+        {.argument = XR_XIR_UNIT},
         ctx->debug_function == ctx->function ? ctx->debug_point
                                              : (XrXirSourceDebugPoint) {.flags = 0},
         lexical_scope.index,
@@ -1327,24 +1281,14 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
         body->recipes[body->count].debug.flags=XR_XIR_SOURCE_DEBUG_ENTRY;
         ctx->debug_entry=false;
     }
-    uint32_t own = ctx->functions[ctx->function].parameter_count + body->count;
     if (op.op == XR_XIR_PHI || op.op == XR_XIR_ARRAY_NEW) {
         for (uint32_t a = op.op == XR_XIR_PHI ? 1 : 0; a < op.args[1]; a += op.op == XR_XIR_PHI ? 2 : 1) {
             uint32_t input = body->operands[op.args[0] + a], parameters = ctx->functions[ctx->function].parameter_count;
-            if (input < parameters || input - parameters >= body->count) continue;
-            SourceInstructionRecipe *copy = &body->recipes[input - parameters];
             /* A branch of a conditional argument meets the other one first and
              * is no argument itself. */
-            if (copy->root.kind == 5)
-                copy->root = (SourceRootValue){.kind = 2, .declared = copy->instruction.type, .peer = UINT32_MAX,
-                    .object = copy->root.object};
-            if (copy->root.kind == 2) copy->root.peer = own;
+            if (input >= parameters && input - parameters < body->count)
+                body->recipes[input - parameters].note.argument = XR_XIR_UNIT;
         }
-    } else if (xr_xir_op_starts_binding(op.op) || (op.op == XR_XIR_PLACE_WRITE && source_recipe_is_binding(ctx, op.args[0]))) {
-        bool construct=op.op == XR_XIR_LOCAL_NEW;
-        uint32_t input = op.args[construct?0:1], parameters = ctx->functions[ctx->function].parameter_count;
-        if (input >= parameters && input - parameters < body->count && body->recipes[input - parameters].root.kind == 2)
-            body->recipes[input - parameters].root.peer = construct ? own : op.args[0];
     }
     ++body->count; ++body->blocks[body->current_block.identity].block.count; --ctx->remaining_instructions;
     return true;
@@ -1364,7 +1308,7 @@ static bool source_leave(SourceContext *ctx, uint32_t target, uint32_t frontier)
 #include "xxir_source_invoke.inc.c"
 static bool source_slot_fact(SourceContext *,uint32_t,const char *,uint32_t,uint32_t);
 #include "xxir_source_binding_cell.inc.c"
-static bool source_root_type(SourceContext *ctx, XrXirType type) {
+static bool source_type_has_callable(SourceContext *ctx, XrXirType type) {
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;
     bool contains=false;const char *reason=NULL;
     XrXirStatus status=xr_xir_typed_conversion_contains_callable(&ctx->types,type,ctx->request,&contains,&reason);
@@ -1372,10 +1316,8 @@ static bool source_root_type(SourceContext *ctx, XrXirType type) {
     return status==XR_XIR_OK && contains;
 }
 static bool source_root_join_record(SourceContext *ctx, SourceValue *value) {
-    if (!source_root_type(ctx,value->type)) return ctx->diagnostic.status == XR_XIR_OK;
-    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,value->type,{value->id},{0},0,{0}},value)) return false;
-    ctx->bodies[ctx->function].recipes[value->id - ctx->functions[ctx->function].parameter_count].root.kind = 2;
-    return true;
+    if (!source_type_has_callable(ctx,value->type)) return ctx->diagnostic.status == XR_XIR_OK;
+    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,value->type,{value->id},{0},0,{0}},value);
 }
 static bool expression(SourceContext *ctx, SourceNode *node, SourceValue *value);
 static bool source_expression(SourceContext *ctx, SourceNode *node, SourceExpectedType context, SourceValue *value);
@@ -1859,8 +1801,7 @@ static bool source_function_call(SourceContext *ctx,SourceNode *node,SourceName 
 }
 /* Records the value of a callee that a call evaluated apart from its object. */
 static bool source_callee_recorded(SourceContext *ctx, SourceNode *callee, SourceValue value) {
-    return source_query_expression(ctx, callee, value.type) &&
-        source_root_query_record(ctx, value.id, ctx->query.expression_count - 1, true);
+    return source_query_expression(ctx, callee, value.type);
 }
 #include "xxir_source_task_call.inc.c"
 #include "xxir_source_thread.inc.c"
@@ -4029,12 +3970,11 @@ static bool capture_scan(SourceNode *node, void *pointer) {
 }
 static bool source_capture_parameters(SourceContext *ctx, SourceNode *node, const SourceCaptureScan *scan) {
     SourceFunction *body = &ctx->bodies[ctx->function];
-    body->root_capture_count = scan->count;
+    body->capture_count = scan->count;
     ctx->identities[ctx->function].capture_count = scan->count;
-    body->root_captures = scan->count ? source_alloc(ctx,scan->count,sizeof(*body->root_captures)) : NULL;
-    body->root_capture_names = scan->count ? source_alloc(ctx,scan->count,sizeof(*body->root_capture_names)) : NULL;
-    body->root_capture_lent = scan->count ? source_alloc(ctx,scan->count,sizeof(*body->root_capture_lent)) : NULL;
-    if (scan->count && (!body->root_captures || !body->root_capture_names || !body->root_capture_lent)) return false;
+    body->capture_names = scan->count ? source_alloc(ctx,scan->count,sizeof(*body->capture_names)) : NULL;
+    body->capture_lent = scan->count ? source_alloc(ctx,scan->count,sizeof(*body->capture_lent)) : NULL;
+    if (scan->count && (!body->capture_names || !body->capture_lent)) return false;
     for (SourceCapture *p = scan->captures; p; p = p->next) {
         SourceName *symbol = add_name(ctx, &ctx->locals, p->source->name, node);
         if (!symbol) return false;
@@ -4050,14 +3990,11 @@ static bool source_capture_parameters(SourceContext *ctx, SourceNode *node, cons
             if(!source_hir_value_declared(ctx,node,symbol,(SourceValue){.id=UINT32_MAX,.type=XR_XIR_UNIT,.place={0}}))return false;
             continue;
         }
-        body->root_capture_names[p->index] = p->source->name;
-        body->root_capture_lent[p->index] = p->lent;
+        body->capture_names[p->index] = p->source->name;
+        body->capture_lent[p->index] = p->lent;
         /* A closure reaches a mutable binding of the function around it through a Cell. */
         XrXirType type = symbol->type;
         if (symbol->mutable && !symbol->direct_borrowed && !source_cell_type(ctx, type, &type)) return false;
-        /* A captured value keeps its own type, whatever introduced its name.
-         * Only a Cell can have a type that the program wrote for its variable. */
-        body->root_captures[p->index] = p->source->inferred || !xr_xir_type_is_cell(&ctx->types, type);
         body->parameters[p->index] = type;
         XrXirTypedBodyBinding binding={0};if(!source_hir_binding_register(ctx,symbol,&binding))return false;
         XrXirTypedBindingAction action;
@@ -4138,7 +4075,7 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     body->generic_owner = ctx->bodies[outer].generic_owner;
     body->type_parameters = ctx->bodies[outer].type_parameters;
     body->type_parameter_count = ctx->bodies[outer].type_parameter_count;
-    body->refines_result = source_is(node, XR_HIR_NODE_CLOSURE) && !decl.return_type && !context;
+    body->infers_result = source_is(node, XR_HIR_NODE_CLOSURE) && !decl.return_type && !context;
     ctx->generics[index].parameter_count = ctx->generics[outer].parameter_count;
     ctx->generics[index].constraints = ctx->generics[outer].constraints;
     ctx->generics[index].parameter_kinds = ctx->generics[outer].parameter_kinds;
@@ -4192,7 +4129,7 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
         if (decl.return_type) ok = source_type(ctx, decl.return_type, &ctx->functions[index].result);
         else if (context) ctx->functions[index].result = context->result;
         else if (known) ctx->functions[index].result = known->result;
-        else body->open_result = body->refines_result;
+        else body->open_result = body->infers_result;
     }
     /* A declaration states its result, so its signature is known before the body
      * and the body can name the function it belongs to. */
@@ -4217,6 +4154,8 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
             ctx->functions[factory].error_type, &type));
     if(ok&&(ctx->identities[factory].promises&XR_XIR_FUNCTION_REST))ok=source_signature_rest(ctx,&type);
     if (ok) ok = source_authentic_reference_context(ctx, index, context, no_suspend, &type);
+    if (ok && context && (context->flags & XR_XIR_CALLABLE_SENDABLE))
+        ok = source_captures_share(ctx, node, index, "a `sendable fn`", false);
     body=&ctx->bodies[index];
     if (ok && body->open_result && !context)
         ok = source_fail(ctx, node, XR_XIR_BAD_TYPE, "the program does not tell what this function returns; write its result type");

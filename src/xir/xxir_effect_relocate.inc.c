@@ -13,7 +13,6 @@ typedef struct EffectRelocation {
     const XirViewNormalization *normalization;
     EffectCheckFunction *functions;
     EffectCheckNode *nodes;
-    EffectRootWitnesses *root_witnesses;
     uint32_t *values;
     uint32_t count;
     XrCompileRequestControl *control;
@@ -146,7 +145,6 @@ static void effect_relocation_clear(EffectRelocation *relocation) {
     }
     xr_compile_resources_free(relocation->functions);
     xr_compile_resources_free(relocation->nodes);
-    xr_compile_resources_free(relocation->root_witnesses);
     xr_compile_resources_free(relocation->values);
 }
 
@@ -208,12 +206,9 @@ static XrXirStatus effect_relocation_allocate(const XrXirCompileContext *memory,
             relocation->values[(uint32_t)first_tail + a] = next_tail + a;
         nodes += expressions;
     }
-    if (nodes > SIZE_MAX / sizeof(*relocation->nodes) ||
-        nodes > SIZE_MAX / sizeof(*relocation->root_witnesses)) return XR_XIR_OVERFLOW;
+    if (nodes > SIZE_MAX / sizeof(*relocation->nodes)) return XR_XIR_OVERFLOW;
     relocation->count = (uint32_t)nodes;
     relocation->nodes = xir_compile_alloc(memory, (size_t)nodes * sizeof(*relocation->nodes), &relocation->status);
-    relocation->root_witnesses = xir_compile_calloc(memory, (size_t)nodes, sizeof(*relocation->root_witnesses),
-        &relocation->status);
     return relocation->status;
 }
 
@@ -233,13 +228,6 @@ static XrXirStatus effect_relocation_nodes(EffectRelocation *relocation) {
                 node.suspend_instruction[bit] = effect_relocation_instruction(relocation, f, node.suspend_instruction[bit]);
                 node.suspend_order[bit] = effect_relocation_instruction(relocation, f, node.suspend_order[bit]);
                 node.suspend_seed_instruction[bit] = effect_relocation_instruction(relocation, f, node.suspend_seed_instruction[bit]);
-            }
-            for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit) {
-                node.reason[bit] = effect_relocation_node(relocation, node.reason[bit]);
-                XrXirRootEffectWitness witness = roots->root_witnesses[n][bit];
-                if (witness.cause && (witness.instruction != 0 || old.values != old.parameters))
-                    witness.instruction = effect_relocation_instruction(relocation, f, witness.instruction);
-                relocation->root_witnesses[target][bit] = witness;
             }
             relocation->nodes[target] = node;
             memcpy(effect_equation_row(&next, target), effect_equation_row(&old, n),
@@ -384,11 +372,9 @@ XR_FUNC XrXirStatus xir_effects_relocate_prepared(const XrXirCompileContext *mem
         }
         xr_compile_resources_free(roots->function);
         xr_compile_resources_free(roots->node);
-        xr_compile_resources_free(roots->root_witnesses);
         roots->function = relocation.functions; relocation.functions = NULL;
         roots->node = relocation.nodes; relocation.nodes = NULL;
-        roots->root_witnesses = relocation.root_witnesses; relocation.root_witnesses = NULL;
-        roots->nodes = roots->node_capacity = roots->root_witness_capacity = relocation.count;
+        roots->nodes = roots->node_capacity = relocation.count;
         roots->function_capacity = roots->functions;
         roots->borrowed_types = module->types;
         if (roots->storage) status = xir_execution_refresh_storage(roots);

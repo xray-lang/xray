@@ -7,7 +7,7 @@
  * xxir_effect_control_internal.h - Owned projections of numeric semantic summaries
  *
  * KEY CONCEPT:
- *   Numeric ROOT equations produce control facts and causes once.
+ *   Numeric equations produce control facts and causes once.
  *   Retained projections own values independently of all body storage.
  */
 #ifndef XXIR_EFFECT_CONTROL_INTERNAL_H

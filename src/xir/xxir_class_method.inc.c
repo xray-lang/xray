@@ -488,8 +488,8 @@ static XrXirStatus class_declaration_method(const XirClassMethodRead *input, uin
     const XrXirFunctionIdentity *identity = &input->domain->declarations->functions[entry];
     if ((identity->promises ^ input->domain->declarations->functions[parent].promises) & XR_XIR_FUNCTION_UNSAFE)
         return XR_XIR_BAD_TYPE;
-    if (xr_xir_callable_root_level(xir_thread_root_flags(identity->promises)) >
-            xr_xir_callable_root_level(xir_thread_root_flags(input->domain->declarations->functions[parent].promises)))
+    if (xr_xir_callable_thread_level(xir_thread_flags(identity->promises)) >
+            xr_xir_callable_thread_level(xir_thread_flags(input->domain->declarations->functions[parent].promises)))
         return XR_XIR_BAD_TYPE;
     return promised && !(identity->promises & XR_XIR_FUNCTION_NO_SUSPEND) ? XR_XIR_BAD_TYPE : XR_XIR_OK;
 }

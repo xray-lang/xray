@@ -71,7 +71,7 @@ static uint8_t effect_pending_facts(const EffectCheckBuild *build, const EffectC
         signature = xr_xir_callable_signature(types, pending->receiver_type);
         opaque = pending->opaque_effects;
         if (!pending->linked) value = effect_value_facts(roots, pending->receiver);
-    } else if (pending->kind == EFFECT_CHECK_REQUIREMENT && (!pending->linked || pending->root_linked)) {
+    } else if (pending->kind == EFFECT_CHECK_REQUIREMENT && !pending->linked) {
         signature = xr_xir_callable_signature(types,
             types->interfaces->declarations[pending->selector].methods[pending->member].signature);
         opaque = true;

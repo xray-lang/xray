@@ -81,24 +81,19 @@ static bool source_view_debug(SourceContext *ctx,uint32_t f,const XirViewNormali
     body->debug_bindings=bindings;body->debug_throws=throws;
     return source_view_debug_handlers(ctx,map,old->parameter_count,body);
 }
-static bool source_view_roots(SourceContext *ctx,uint32_t f,const XirViewNormalization *n,SourceFunction *body) {
+static bool source_view_values(SourceContext *ctx,uint32_t f,const XirViewNormalization *n,SourceFunction *body) {
     const XrXirFunction *old=ctx->functions+f,*function=n->bodies+f;
     const XirViewNormalizedFunction *map=n->functions+f;
-    if (body->root_values && body->count!=old->instruction_count)
-        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"Source lifetime root inventory is stale");
-    SourceRootValue *roots=source_alloc(ctx,function->instruction_count,sizeof(*roots));
-    if (!roots) return false;
-    for (uint32_t i=0;i<function->instruction_count;++i) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        roots[i]=(SourceRootValue){.declared=XR_XIR_UNIT,.peer=UINT32_MAX};
+    if (body->value_notes) {
+        if (body->count!=old->instruction_count)
+            return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"Source lifetime value inventory is stale");
+        SourceValueNote *notes=source_alloc(ctx,function->instruction_count,sizeof(*notes));
+        if (!notes) return false;
+        for (uint32_t i=0;i<function->instruction_count;++i) notes[i]=(SourceValueNote){.argument=XR_XIR_UNIT};
+        for (uint32_t i=0;i<old->instruction_count;++i)
+            notes[map->values[old->parameter_count+i]-old->parameter_count]=body->value_notes[i];
+        body->value_notes=notes;
     }
-    for (uint32_t i=0;i<old->instruction_count;++i) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        uint32_t at=map->values[old->parameter_count+i]-old->parameter_count;
-        roots[at]=body->root_values?body->root_values[i]:(SourceRootValue){.declared=old->instructions[i].type,.peer=UINT32_MAX};
-        if (!source_view_value(ctx,map,old->parameter_count,&roots[at].peer)) return false;
-    }
-    body->root_values=roots;
     if (body->constructor_places) {
         uint32_t nominal=ctx->identities[f].nominal_owner;
         if (!nominal || nominal>ctx->nominals.count)
@@ -133,18 +128,6 @@ static bool source_view_regions(SourceContext *ctx,const XirViewNormalizedFuncti
         copy->parent=parent;
     }
     return true;
-}
-static SourceRootQuery *source_view_queries(SourceContext *ctx,const XirViewNormalization *n) {
-    SourceRootQuery *head=NULL,**next=&head;
-    for (SourceRootQuery *q=ctx->root_queries;q;q=q->next) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return NULL;
-        SourceRootQuery *copy=source_view_copy(ctx,q,1,sizeof(*q));if (!copy) return NULL;
-        if (q->function>=ctx->function_count) {source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"Source lifetime query function is invalid");return NULL;}
-        const XirViewNormalizedFunction *map=n->functions+q->function;
-        if (map->instructions && !source_view_value(ctx,map,ctx->functions[q->function].parameter_count,&copy->value)) return NULL;
-        copy->next=NULL;*next=copy;next=&copy->next;
-    }
-    return head;
 }
 /* Uses that no view or pointer allows, whatever else borrows the same data. */
 static const char *source_view_use_refused(const SourceContext *ctx,const XrXirDiagnostic *diagnostic) {
@@ -226,29 +209,19 @@ static bool source_view_effect_contract(SourceContext *ctx,uint32_t f,const XirV
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"checked library effect coordinates changed");
     uint32_t parameters=ctx->functions[f].parameter_count;
     uint64_t capacity=(uint64_t)parameters+n->bodies[f].instruction_count;
-    if (capacity>UINT32_MAX || contract->formula.term_count>capacity ||
-        !!contract->formula.terms!=!!contract->formula.term_count ||
-        contract->value_count!=body->effect_value_capacity || contract->binding_count>body->effect_binding_capacity ||
+    if (capacity>UINT32_MAX || contract->value_count!=body->effect_value_capacity || contract->binding_count>body->effect_binding_capacity ||
         contract->values!=(contract->value_count?body->effect_values:NULL) ||
         contract->bindings!=(contract->binding_count?body->effect_bindings:NULL))
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"Source effect lifetime inventory changed shape");
-    XrXirRootTerm *terms=source_effect_terms_copy(ctx,&contract->formula);
     body->effect_values=source_view_copy(ctx,contract->values,contract->value_count,sizeof(*body->effect_values));
     body->effect_bindings=source_view_copy(ctx,contract->bindings,contract->binding_count,sizeof(*body->effect_bindings));
-    if ((contract->formula.term_count&&!terms) || (contract->value_count&&!body->effect_values) ||
-        (contract->binding_count&&!body->effect_bindings)) return false;
+    if ((contract->value_count&&!body->effect_values) || (contract->binding_count&&!body->effect_bindings)) return false;
     body->effect_binding_capacity=contract->binding_count;
-    for (uint32_t t=0;t<contract->formula.term_count;++t) {
-        if (!(t%64) && !source_request_poll(ctx,NULL)) return false;
-        if (terms[t].kind==XR_XIR_ROOT_TERM_CONTEXT_CALL &&
-            !source_view_instruction(ctx,map,parameters,&terms[t].index)) return false;
-    }
     for (uint32_t v=0;v<contract->value_count;++v)
         if (!source_view_instruction(ctx,map,parameters,&body->effect_values[v].instruction)) return false;
     for (uint32_t b=0;b<contract->binding_count;++b)
         if (!source_view_instruction(ctx,map,parameters,&body->effect_bindings[b].instruction) ||
             !source_view_value(ctx,map,parameters,&body->effect_bindings[b].value)) return false;
-    contract->formula.terms=terms;
     contract->values=contract->value_count?body->effect_values:NULL;
     contract->bindings=contract->binding_count?body->effect_bindings:NULL;
     return true;
@@ -292,12 +265,11 @@ static XrXirStatus source_view_normalize(SourceContext *ctx,const XrXirModule *m
         functions[f].blocks=source_view_copy(ctx,functions[f].blocks,functions[f].block_count,sizeof(*functions[f].blocks));
         functions[f].operands=source_view_copy(ctx,functions[f].operands,functions[f].operand_count,sizeof(*functions[f].operands));
         if (!functions[f].instructions || !functions[f].blocks || (functions[f].operand_count && !functions[f].operands) ||
-            !source_view_roots(ctx,f,n,bodies+f) || !source_view_regions(ctx,n->functions+f,functions[f].parameter_count,bodies+f) ||
+            !source_view_values(ctx,f,n,bodies+f) || !source_view_regions(ctx,n->functions+f,functions[f].parameter_count,bodies+f) ||
             !source_view_debug(ctx,f,n,bodies+f)) goto source_failure;
         bodies[f].count=functions[f].instruction_count;bodies[f].operands=(uint32_t *)functions[f].operands;
         bodies[f].operand_count=bodies[f].operand_capacity=functions[f].operand_count;
     }
-    SourceRootQuery *queries=source_view_queries(ctx,n);if (ctx->diagnostic.status!=XR_XIR_OK) goto source_failure;
     XrXirProvenance *effect_evidence=NULL;
     if (!source_view_effects(ctx,n,bodies,&effect_evidence)) goto source_failure;
     XrXirModule replacement=*module;replacement.functions=functions;replacement.provenance=effect_evidence;
@@ -325,7 +297,7 @@ static XrXirStatus source_view_normalize(SourceContext *ctx,const XrXirModule *m
         ctx->view_normalized=true;
         ctx->construction=construction;construction=NULL;
         ctx->effect_evidence=effect_evidence;
-        ctx->functions=functions;ctx->bodies=bodies;ctx->root_queries=queries;ctx->remaining_instructions-=(uint32_t)added;
+        ctx->functions=functions;ctx->bodies=bodies;ctx->remaining_instructions-=(uint32_t)added;
     }
     xr_xir_compile_construction_free(construction);xir_compile_view_normalization_free(n);return status;
 source_failure:

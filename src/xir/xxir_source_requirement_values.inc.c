@@ -126,7 +126,7 @@ static bool source_method_value_record(SourceContext *ctx, SourceNode *object, X
         taken->lent = place.parts ? SOURCE_LENT_ELEMENTS : SOURCE_LENT_WHOLE;
     if (read && (taken->lent || xr_hir_tree_placed(&ctx->tree->view, read, &place)))
         taken->name = source_root_name(ctx, place.root);
-    ctx->bodies[ctx->function].recipes[value->id - ctx->functions[ctx->function].parameter_count].root.object = taken;
+    ctx->bodies[ctx->function].recipes[value->id - ctx->functions[ctx->function].parameter_count].note.object = taken;
     return true;
 }
 static bool source_requirement_value(SourceContext *ctx, SourceNode *node,

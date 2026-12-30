@@ -296,7 +296,7 @@ static SourceTypeRefForm source_type_ref_form(const SourceContext *ctx, const So
         .name_span = row->range,
         .fixed_length_expr = row->length ? (SourceNode *)&ctx->tree->view.nodes[row->length - 1] : NULL};
     if (callable) {
-        form.callable_root = (XrCallableRootSyntax)row->detail;
+        form.callable_thread = (XrCallableThreadSyntax)row->detail;
         form.throws_clause.type = form.children[form.nchildren];
         /* The result stands behind the parameters. */
         if (form.nchildren > 1) form.function_params = &ctx->tree->view.arguments[row->first_parameter];

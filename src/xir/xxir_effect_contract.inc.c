@@ -9,7 +9,7 @@
  *
  * KEY CONCEPT:
  *   Canonical records reference actual instructions and physical parameters.
- *   Shape alone never proves their derived formula or permission.
+ *   Shape alone never proves what they were derived from.
  */
 #include "xxir_generic.h"
 #include "xxir_instruction_flow.h"
@@ -187,46 +187,6 @@ static XrXirStatus effect_contract_vector(
     return !!data == !!count ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
 }
 
-static bool effect_contract_context_op(XrXirOp op) {
-    return op == XR_XIR_CALL || op == XR_XIR_CALL_DEFAULT ||
-        op == XR_XIR_CALL_REQUIREMENT || op == XR_XIR_CALL_INDIRECT || xr_xir_op_is_call_invoke(op) ||
-        xr_xir_op_advances_iterator(op);
-}
-
-static XrXirStatus effect_contract_formula(
-    const XrXirTypes *types, const XrXirFunction *function, const XrXirFunctionEffectContract *contract) {
-    const XrXirRootFormula *formula = &contract->formula;
-
-    if (formula->constant_mask & ~XR_XIR_CALLABLE_ROOT_FACTS)
-        return XR_XIR_BAD_STRUCTURE;
-    XrXirStatus status = effect_contract_vector( formula->terms,
-        formula->term_count, sizeof(*formula->terms));
-    if (status != XR_XIR_OK) return status;
-    if ((uint64_t)formula->term_count > (uint64_t)function->parameter_count + function->instruction_count)
-        return XR_XIR_BAD_STRUCTURE;
-    for (uint32_t t = 0; t < formula->term_count; ++t) {
-
-        const XrXirRootTerm *term = &formula->terms[t];
-        if (t && (formula->terms[t - 1].kind > term->kind ||
-            (formula->terms[t - 1].kind == term->kind && formula->terms[t - 1].index >= term->index)))
-            return XR_XIR_BAD_STRUCTURE;
-        if (term->kind == XR_XIR_ROOT_TERM_PARAMETER) {
-            if (term->index >= function->parameter_count ||
-                contract->parameters[term->index].kind == XR_XIR_EFFECT_PARAMETER_FIXED)
-                return XR_XIR_BAD_STRUCTURE;
-        } else if (term->kind == XR_XIR_ROOT_TERM_CONTEXT_CALL) {
-            if (term->index >= function->instruction_count ||
-                !effect_contract_context_op(function->instructions[term->index].op))
-                return XR_XIR_BAD_STRUCTURE;
-        } else if (term->kind == XR_XIR_ROOT_TERM_CELL_PARAMETER) {
-            if (term->index>=function->parameter_count ||
-                !xr_xir_type_is_cell(types,function->parameters[term->index]))
-                return XR_XIR_BAD_STRUCTURE;
-        } else return XR_XIR_BAD_STRUCTURE;
-    }
-    return XR_XIR_OK;
-}
-
 static XrXirStatus effect_contract_parameters(
     const XrXirModule *module, uint32_t function, const XrXirFunctionEffectContract *contract) {
     const XrXirFunction *definition = &module->functions[function];
@@ -256,7 +216,7 @@ static XrXirStatus effect_contract_values(
     if (contract->value_count > definition->instruction_count) return XR_XIR_BAD_STRUCTURE;
     for (uint32_t v = 0; v < contract->value_count; ++v) {
 
-        const XrXirRootValueIdentity *value = &contract->values[v];
+        const XrXirEffectValue *value = &contract->values[v];
         if (value->instruction >= definition->instruction_count ||
             (v && contract->values[v - 1].instruction >= value->instruction) ||
             value->mode < XR_XIR_EFFECT_VALUE_FIXED || value->mode > XR_XIR_EFFECT_VALUE_AUTHENTIC_REF)
@@ -311,7 +271,6 @@ static XrXirStatus effect_contract_template(
 
         const XrXirFunctionEffectContract *contract = &p->contracts[f];
         status = effect_contract_parameters( module, f, contract);
-        if (status == XR_XIR_OK) status = effect_contract_formula( module->types, &module->functions[f], contract);
         if (status == XR_XIR_OK) status = effect_contract_values( module, f, contract);
         if (status == XR_XIR_OK) status = effect_contract_bindings( &module->functions[f], contract);
         if (status != XR_XIR_OK) return status;
@@ -526,7 +485,7 @@ static XrXirStatus effect_contract_instance_candidate(const XrXirCompileContext 
     const XrXirFunctionEffectContract *consumer=&template->contracts[origin->function];
     if (!!consumer->values!=!!consumer->value_count || !!consumer->bindings!=!!consumer->binding_count)
         return XR_XIR_BAD_STRUCTURE;
-    const XrXirRootValueIdentity *identity=NULL;
+    const XrXirEffectValue *identity=NULL;
     uint32_t matches=0;
     for (uint32_t v=0;v<consumer->value_count;++v) {
 
@@ -619,7 +578,7 @@ XR_FUNC XrXirStatus xir_effect_call_binding_candidate(const XrXirCompileContext 
     uint32_t producer = actual - function->parameter_count;
     const XrXirInstruction *copy = &function->instructions[producer];
     if (copy->op != XR_XIR_COPY || copy->args[0] >= values) return XR_XIR_BAD_TYPE;
-    const XrXirRootValueIdentity *identity = NULL;
+    const XrXirEffectValue *identity = NULL;
     for (uint32_t v = 0; v < consumer->value_count; ++v) {
 
         if (consumer->values[v].instruction == producer) identity = &consumer->values[v];

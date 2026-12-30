@@ -30,11 +30,11 @@ static void *source_compact_array(SourceContext *ctx,const void *array,uint32_t 
 
 /* This sole production call follows every complete declaration/body builder
  * and precedes source_module_view. No active frame retains table elements.
- * SourceRootQuery, SourceName and comptime sites retain ordinals, while their
+ * SourceName and comptime sites retain ordinals, while their
  * strings, parameters and other child allocations stay on the same ledger. */
 static bool source_quiescent_storage(SourceContext *ctx) {
     if (!ctx || ctx->diagnostic.status!=XR_XIR_OK) return false;
-    if (ctx->root_flow || ctx->function_count>ctx->function_capacity ||
+    if (ctx->function_count>ctx->function_capacity ||
         ctx->next_closure!=ctx->closure_limit)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source storage still has active construction readers");
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;

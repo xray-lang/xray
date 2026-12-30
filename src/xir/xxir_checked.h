@@ -12,8 +12,8 @@
 #ifndef XXIR_CHECKED_H
 #define XXIR_CHECKED_H
 #include "xxir.h"
-#define XR_XIR_CHECKED_SCHEMA 54u
-#define XR_XIR_EVALUATION_SCHEMA 9u
+#define XR_XIR_CHECKED_SCHEMA 55u
+#define XR_XIR_EVALUATION_SCHEMA 10u
 #define XR_XIR_CHECKED_CONTRACT 177u
 typedef struct XrXirCheckedPacket {
     uint8_t *bytes;

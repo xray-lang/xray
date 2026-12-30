@@ -100,10 +100,10 @@ typedef struct XrXirFunctionIdentity {
 /* Every caller has to stay on one thread; never together with MAIN. */
 #define XR_XIR_FUNCTION_PINNED 512u
 #define XR_XIR_FUNCTION_THREAD_FLAGS (XR_XIR_FUNCTION_MAIN | XR_XIR_FUNCTION_PINNED)
-/* The root bits of a function type for what a function asks of its callers. */
-static inline uint32_t xir_thread_root_flags(uint32_t promises) {
-    return promises & XR_XIR_FUNCTION_MAIN ? XR_XIR_CALLABLE_ROOT_REQUIRED :
-        promises & XR_XIR_FUNCTION_PINNED ? XR_XIR_CALLABLE_ROOT_PINNED : XR_XIR_CALLABLE_ROOT_UNRESOLVED;
+/* The flags of a function type for the thread that a function asks for. */
+static inline uint32_t xir_thread_flags(uint32_t promises) {
+    return promises & XR_XIR_FUNCTION_MAIN ? XR_XIR_CALLABLE_MAIN :
+        promises & XR_XIR_FUNCTION_PINNED ? XR_XIR_CALLABLE_PINNED : 0u;
 }
 #define XR_XIR_FUNCTION_PACKAGE_C_FLAGS (XR_XIR_FUNCTION_PACKAGE_C | XR_XIR_FUNCTION_PACKAGE_C_BLOCKS)
 typedef struct XrXirSlot {

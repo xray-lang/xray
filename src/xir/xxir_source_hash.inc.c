@@ -32,8 +32,7 @@ static XrXirSourceType source_hash_shape(SourceContext *ctx, uint32_t type,
         for (uint32_t i = 0; i < count; ++i)
             parameters[i] = (XrXirCallableParameter){(XrXirType)(XR_XIR_TYPE_PARAMETER_BASE + i), XR_PARAM_READ,0};
         if (!source_hash_query_intern(ctx,query,(XrXirTypeNode){.kind=XR_XIR_TYPE_CALLABLE,
-            .element=XR_XIR_NEVER,.parameters=parameters,.parameter_count=count,
-            .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED},&output)) return (XrXirSourceType){0};
+            .element=XR_XIR_NEVER,.parameters=parameters,.parameter_count=count},&output)) return (XrXirSourceType){0};
         break;
     }
     case XR_NATIVE_SHAPE_SET: case XR_NATIVE_SHAPE_NULLABLE:

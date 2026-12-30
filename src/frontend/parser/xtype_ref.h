@@ -82,7 +82,7 @@ typedef struct XrTypeRef {
     bool requires_nosuspend;           /* FUNCTION: explicit source type qualifier */
     bool nosuspend_first;              /* FUNCTION: written before the execution bound */
     uint16_t groups;                   /* Parentheses that the source wrote around the type. */
-    XrCallableRootSyntax callable_root; /* FUNCTION: explicit root execution bound */
+    XrCallableThreadSyntax callable_thread; /* FUNCTION: explicit root execution bound */
     XrThrowsClause throws_clause;      /* FUNCTION: explicit source error clause */
     int fixed_length;                  /* FIXED_ARRAY: literal length if known, 0 otherwise */
     struct AstNode *fixed_length_expr; /* FIXED_ARRAY: source expression for N */

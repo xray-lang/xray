@@ -27,17 +27,13 @@ typedef enum XrXirTypedConversionKind {
     XR_XIR_TYPED_CONVERSION_POINTER,XR_XIR_TYPED_CONVERSION_DATA_UNION,XR_XIR_TYPED_CONVERSION_JSON,
     XR_XIR_TYPED_CONVERSION_INTERFACE
 } XrXirTypedConversionKind;
-typedef enum XrXirTypedConversionRoot {
-    XR_XIR_TYPED_CONVERSION_ROOT_NONE,XR_XIR_TYPED_CONVERSION_ROOT_FIXED,
-    XR_XIR_TYPED_CONVERSION_ROOT_INFERRED,XR_XIR_TYPED_CONVERSION_ROOT_ARGUMENT
-} XrXirTypedConversionRoot;
 typedef struct XrXirTypedConversion {
     XrXirTypedConversionOrigin origin;
     /* For nullable injection the bound is the exact inner type. A distinct
      * bound records the one checked ancestor view to form before SOME. */
     XrXirType source,target,declared_bound;
     XrXirTypedConversionKind kind;
-    XrXirTypedConversionRoot root;
+    bool argument; /* The copy of a function that a call passes; it keeps the type that the function has. */
     bool copy_nullable_element;
     union {
         /* Exact active member after any numeric widening, before union injection. */

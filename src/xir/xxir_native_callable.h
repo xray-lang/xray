@@ -63,7 +63,7 @@ static inline bool xir_native_storage_is(const XrXirTypes *types, uint32_t stora
 static inline bool xir_native_handler_is(const XrXirTypes *types, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
     return node && node->kind == XR_XIR_TYPE_CALLABLE && !node->parameter_count && node->result == XR_XIR_UNIT &&
-        node->element == XR_XIR_NEVER && node->flags == XR_XIR_CALLABLE_ROOT_UNRESOLVED;
+        node->element == XR_XIR_NEVER && !node->flags;
 }
 static inline bool xir_native_value_is(const XrXirTypes *types, XrNativeValue value, XrXirType type) {
     const uint32_t storage = xr_native_value_storage(value);

@@ -20,7 +20,7 @@ static bool source_match_arm_flat(SourceContext *ctx, SourceNode *node, const So
     const SourceMatchArmForm arm = source_match_arm_form(ctx, node);
     if (arm.guard || source_is_block(arm.body) || !source_pattern_flat_variant(pattern)) return false;
     for (const SourceName *symbol = pattern->bindings; symbol; symbol = symbol->next)
-        if (source_root_type(ctx, symbol->type)) return false;
+        if (source_type_has_callable(ctx, symbol->type)) return false;
     return true;
 }
 static bool source_match_prepare(SourceContext *ctx, SourceNode *node, XrXirType type, SourceMatchPlan *output) {

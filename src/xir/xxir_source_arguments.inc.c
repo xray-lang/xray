@@ -80,8 +80,8 @@ static bool source_default_callback(const SourceContext *ctx, uint32_t owner, ui
     const XrXirFunction *function = &ctx->functions[owner];
     XrXirType type = function->parameters[parameter];
     const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types,type);
-    return signature && (signature->flags & XR_XIR_CALLABLE_ROOT_MASK) == XR_XIR_CALLABLE_ROOT_UNRESOLVED &&
-        !(signature->flags & XR_XIR_CALLABLE_C_ABI) && !xr_xir_function_parameter_escaping(function,parameter) &&
+    return signature && !(signature->flags & (XR_XIR_CALLABLE_THREAD | XR_XIR_CALLABLE_SENDABLE | XR_XIR_CALLABLE_C_ABI)) &&
+        !xr_xir_function_parameter_escaping(function,parameter) &&
         xr_xir_declared_parameter_mode(&ctx->types,type,function->consume_parameters,function->consume_parameter_count,parameter) == XR_PARAM_READ;
 }
 static bool source_argument_default(SourceContext *ctx, SourceNode *node, uint32_t index, uint32_t parameter,

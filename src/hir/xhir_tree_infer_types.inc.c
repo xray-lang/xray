@@ -319,13 +319,12 @@ static XrHirTypeId written_function(HirTyper *t, XrHirSyntaxId syntax) {
     XrHirTypeId error = error_type(t, HIR_ROWS(LINKS, uint32_t)[row.first + count + 1]);
     if (!result || !error)
         return 0;
-    static const uint32_t roots[] = {
-        [XR_CALLABLE_ROOT_OMITTED] = XR_XIR_CALLABLE_ROOT_UNRESOLVED,
-        [XR_CALLABLE_ROOT_MAIN] = XR_XIR_CALLABLE_ROOT_REQUIRED,
-        [XR_CALLABLE_ROOT_SENDABLE] = XR_XIR_CALLABLE_ROOT_NONE | XR_XIR_CALLABLE_SENDABLE,
-        [XR_CALLABLE_ROOT_PINNED] = XR_XIR_CALLABLE_ROOT_PINNED,
+    static const uint32_t threads[] = {
+        [XR_CALLABLE_THREAD_MAIN] = XR_XIR_CALLABLE_MAIN,
+        [XR_CALLABLE_THREAD_SENDABLE] = XR_XIR_CALLABLE_SENDABLE,
+        [XR_CALLABLE_THREAD_PINNED] = XR_XIR_CALLABLE_PINNED,
     };
-    uint32_t flags = (row.detail < sizeof(roots) / sizeof(*roots) ? roots[row.detail] : 0) |
+    uint32_t flags = (row.detail < sizeof(threads) / sizeof(*threads) ? threads[row.detail] : 0) |
         (row.flags & XR_HIR_SYNTAX_NO_SUSPEND ? XR_XIR_CALLABLE_NO_SUSPEND : 0u) |
         (row.flags & XR_HIR_SYNTAX_REST_LAST ? XR_XIR_CALLABLE_REST : 0u);
     return xr_hir_pool_add(t->tree, (XrXirTypeNode){.kind = XR_XIR_TYPE_CALLABLE, .element = xr_hir_type_of(error),

@@ -178,7 +178,7 @@ static bool source_interface_method(SourceContext *ctx, SourceName *owner,
     if (method.is_nosuspend || method.thread) {
         XrXirTypeNode declared = *xr_xir_callable_signature(&ctx->types, signature);
         if (method.is_nosuspend) declared.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
-        if (method.thread) declared.flags = (declared.flags & ~XR_XIR_CALLABLE_ROOT_MASK) | xir_thread_root_flags(method.thread);
+        if (method.thread) declared.flags = (declared.flags & ~XR_XIR_CALLABLE_THREAD) | xir_thread_flags(method.thread);
         if (!source_intern_type(ctx, declared, &signature)) return false;
     }
     *output = (XrXirInterfaceMethod){{method.name,(uint32_t)source_text_size(ctx, method.name)},signature,0,own,constraints};

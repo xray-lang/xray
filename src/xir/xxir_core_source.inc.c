@@ -44,7 +44,7 @@ static bool source_core_contract(SourceContext *ctx) {
                 return source_fail(ctx,node,XR_XIR_BAD_TYPE,"core equality declaration is invalid");
         } else if (f==3) {
             const XrXirTypeNode *action=xr_xir_callable_signature(&ctx->types,owner->parameters[0]);
-            if (!action || action->parameter_count || action->flags!=XR_XIR_CALLABLE_ROOT_UNRESOLVED ||
+            if (!action || action->parameter_count || action->flags ||
                 action->element!=XR_XIR_TYPE_PARAMETER_BASE+1 || action->result!=XR_XIR_TYPE_PARAMETER_BASE ||
                 generic->parameter_count!=2 || xr_xir_binder_kind(generic,0)!=XR_XIR_BINDER_RESULT_VARIABLE ||
                 xr_xir_binder_kind(generic,1)!=XR_XIR_BINDER_TYPE ||
@@ -70,7 +70,6 @@ static bool source_core_contract(SourceContext *ctx) {
     return true;
 }
 
-#include "xxir_source_root_refine.inc.c"
 #include "xxir_source_construct.inc.c"
 
 static void source_core_dispose(SourceContext *ctx,SourceContext *parent) {

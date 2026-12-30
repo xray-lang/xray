@@ -63,7 +63,7 @@ static inline bool xir_stringable_schema(const XrXirTypes *types,const XrXirDecl
     const XrXirInterfaceMethod *method=interface->methods;
     const XrXirTypeNode *signature=xr_xir_callable_signature(types,method->signature);
     if (!xir_stringable_literal(method->name,"toString") || method->receiver || method->own_parameter_count ||
-        method->constraints || !signature || signature->flags!=XR_XIR_CALLABLE_ROOT_UNRESOLVED || signature->parameter_span ||
+        method->constraints || !signature || signature->flags || signature->parameter_span ||
         signature->parameter_count || signature->parameters || signature->result!=XR_XIR_STRING ||
         signature->element!=XR_XIR_NEVER) return false;
     uint32_t selected=UINT32_MAX;

@@ -21,7 +21,6 @@ XR_FUNC void xr_xir_compile_provenance_free(XrXirProvenance *provenance) {
     for (uint32_t i = 0; provenance->contracts && i < provenance->contract_count; ++i) {
         const XrXirFunctionEffectContract *contract = &provenance->contracts[i];
         xr_compile_resources_free((void *)contract->parameters);
-        xr_compile_resources_free((void *)contract->formula.terms);
         xr_compile_resources_free((void *)contract->values);
         xr_compile_resources_free((void *)contract->bindings);
     }
@@ -48,8 +47,6 @@ static XrXirStatus provenance_contract_storage_shape(const XrXirCompileContext *
     const XrXirFunctionEffectContract *contract) {
     XrXirStatus status = provenance_vector_shape(context, contract->parameters,
         contract->parameter_count, sizeof(*contract->parameters));
-    if (status == XR_XIR_OK) status = provenance_vector_shape(context, contract->formula.terms,
-        contract->formula.term_count, sizeof(*contract->formula.terms));
     if (status == XR_XIR_OK) status = provenance_vector_shape(context, contract->values,
         contract->value_count, sizeof(*contract->values));
     if (status == XR_XIR_OK) status = provenance_vector_shape(context, contract->bindings,
@@ -57,7 +54,7 @@ static XrXirStatus provenance_contract_storage_shape(const XrXirCompileContext *
     return status;
 }
 
-/* Storage shape is necessary for copying; it proves no formula or origin. */
+/* Storage shape is necessary for copying; it proves no origin. */
 static XrXirStatus provenance_storage_shape(const XrXirCompileContext *context,
     const XrXirProvenance *source,XrCompileRequestControl *control) {
     if (!source) return XR_XIR_BAD_STRUCTURE;
@@ -110,16 +107,11 @@ static bool provenance_contract_clone(const XrXirCompileContext *context,
     XrXirStatus *allocation_status, XrCompileRequestControl *control) {
 
     to->parameter_count = from->parameter_count;
-    to->formula.constant_mask = from->formula.constant_mask;
-    to->formula.term_count = from->formula.term_count;
     to->value_count = from->value_count;
     to->binding_count = from->binding_count;
     to->parameters = lower_copy_bytes(context, from->parameters,
         (size_t)from->parameter_count * sizeof(*from->parameters), allocation_status,control);
     if (from->parameter_count && !to->parameters) return false;
-    to->formula.terms = lower_copy_bytes(context, from->formula.terms,
-        (size_t)from->formula.term_count * sizeof(*from->formula.terms), allocation_status,control);
-    if (from->formula.term_count && !to->formula.terms) return false;
     to->values = lower_copy_bytes(context, from->values,
         (size_t)from->value_count * sizeof(*from->values), allocation_status,control);
     if (from->value_count && !to->values) return false;

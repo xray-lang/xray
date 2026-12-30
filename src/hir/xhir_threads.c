@@ -39,6 +39,7 @@ typedef struct Threads {
     XrCompileRequestControl *control;
     XrCompileResourceStatus status;
     uint32_t module, entry; /* the one that is read, and the one the program starts with */
+    bool script;            /* the entry has statements that run */
     XrHirId first, end;
     ThreadState *states;
     XrHirThreadFaults found;
@@ -100,8 +101,8 @@ static const XrXirTypeNode *callable_type(const Threads *t, XrHirTypeId type) {
 }
 
 static XrHirThreadLevel type_level(const XrXirTypeNode *type) {
-    return !type ? XR_HIR_THREAD_ANY : type->flags & XR_XIR_CALLABLE_ROOT_REQUIRED ? XR_HIR_THREAD_MAIN :
-        type->flags & XR_XIR_CALLABLE_ROOT_PINNED ? XR_HIR_THREAD_PINNED : XR_HIR_THREAD_ANY;
+    return !type ? XR_HIR_THREAD_ANY : type->flags & XR_XIR_CALLABLE_MAIN ? XR_HIR_THREAD_MAIN :
+        type->flags & XR_XIR_CALLABLE_PINNED ? XR_HIR_THREAD_PINNED : XR_HIR_THREAD_ANY;
 }
 
 /* The declaration that a name or a member stands for, or zero. */
@@ -163,7 +164,7 @@ static bool lends_argument(const Threads *t, const XrHirCall *call, XrHirId call
         type = callable_type(t, xr_hir_type_id(signature->parameters[parameter - 1].type));
         escaping = signature->parameters[parameter - 1].escaping;
     }
-    return type && !escaping && (type->flags & XR_XIR_CALLABLE_ROOT_MASK) == XR_XIR_CALLABLE_ROOT_UNRESOLVED;
+    return type && !escaping && !(type->flags & (XR_XIR_CALLABLE_THREAD | XR_XIR_CALLABLE_SENDABLE));
 }
 
 /* What a value asks of the code that calls it. */
@@ -207,14 +208,15 @@ static void read_call(Threads *t, XrHirId node, const XrHirNode *row, ThreadStat
     }
 }
 
-/* A variable of a library file outlives every caller and has one place for the
- * whole program, so only the main thread uses it. The statements of its own
- * file run before anything else can. */
+/* A variable of a file that only declares outlives every caller and has one
+ * place for the whole program, so only the main thread uses it. The statements
+ * of its own file run before anything else can. What the functions of a script
+ * capture of it has rules of its own. */
 static void read_variable(Threads *t, XrHirId node, const XrHirNode *row, const ThreadState *state) {
     const XrHirDefId named = named_declaration(t, row);
     const XrHirDefinition *variable = named ? def_of(t, named) : NULL;
     if (state->level == XR_HIR_THREAD_MAIN || !variable || variable->kind != XR_HIR_DEF_BINDING ||
-        !(variable->flags & XR_HIR_DEF_MUTABLE) || variable->module == t->entry || !variable->parent ||
+        !(variable->flags & XR_HIR_DEF_MUTABLE) || (t->script && variable->module == t->entry) || !variable->parent ||
         def_of(t, variable->parent)->kind != XR_HIR_DEF_MODULE || (variable->module == t->module && !state->around))
         return;
     refuse(t, (XrHirThreadFault){XR_HIR_THREAD_VARIABLE, XR_HIR_THREAD_MAIN, node, named, state->around, state->task});
@@ -241,7 +243,7 @@ static uint8_t closure_level(const Threads *t, const XrHirNode *row, const Threa
     if (state->place == THREAD_CALLED)
         return state->runs;
     return stated == XR_HIR_THREAD_ANY && state->place == THREAD_LENT &&
-        !(type && type->flags & XR_XIR_CALLABLE_ROOT_NONE) ? state->level : (uint8_t)stated;
+        !(type && type->flags & XR_XIR_CALLABLE_SENDABLE) ? state->level : (uint8_t)stated;
 }
 
 static void read_node(Threads *t, XrHirId node) {
@@ -303,7 +305,7 @@ static void read_node(Threads *t, XrHirId node) {
 }
 
 XR_FUNC XrCompileResourceStatus xr_hir_threads_check(const XrHirTreeView *view, XrCompileResources *resources,
-    XrCompileRequestControl *control, uint32_t module, uint32_t entry, XrHirThreadFaults *output) {
+    XrCompileRequestControl *control, uint32_t module, uint32_t entry, bool script, XrHirThreadFaults *output) {
     if (!view || !resources || !output || output->rows || module >= view->module_count)
         return XR_COMPILE_RESOURCE_BAD_ARGUMENT;
     const XrHirModule *row = &view->modules[module];
@@ -311,7 +313,7 @@ XR_FUNC XrCompileResourceStatus xr_hir_threads_check(const XrHirTreeView *view, 
         return XR_COMPILE_RESOURCE_OK;
     XR_CHECK(row->root == row->first_node, "the nodes of a module start with the module");
     Threads t = {.view = view, .resources = resources, .control = control,
-        .module = module, .entry = entry,
+        .module = module, .entry = entry, .script = script,
         .first = row->first_node, .end = row->first_node + row->node_count};
     t.status = xr_compile_resources_calloc(resources, row->node_count, sizeof(*t.states), (void **)&t.states);
     if (t.status != XR_COMPILE_RESOURCE_OK)

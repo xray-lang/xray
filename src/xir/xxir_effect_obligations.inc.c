@@ -12,7 +12,7 @@
 #include "../types/xty_constraints.h"
 #include "xxir_class_method_internal.h"
 #include "xxir_implementation.h"
-#include "xxir_parallel_obligations.inc.c"
+#include "xxir_reduce_obligations.inc.c"
 /* The Source entry follows its synchronous access callback. Raw and external
  * collectors complete the same access admission using their fresh owner. */
 typedef enum EffectDeclarationAdmission {
@@ -179,26 +179,55 @@ static bool declaration_effects_present(const XrXirModule *module) {
                 xr_xir_op_advances_iterator(op) || op == XR_XIR_ITERATOR_CLOSE) return true;
             if (module->declarations->slot_count && (op == XR_XIR_CALL || op == XR_XIR_INVOKE ||
                 op == XR_XIR_CALL_INDIRECT || op == XR_XIR_INVOKE_INDIRECT || xr_xir_op_is_requirement(op))) return true;
-            if (xir_parallel_range_call(module, &module->functions[f].instructions[i])) return true;
+            if (xir_reduce_call(module, &module->functions[f].instructions[i])) return true;
         }
     }
     return false;
 }
 
+/* A `sendable fn` runs on any worker, so all it captures is Sendable. Any other
+ * function value stays with the task that made it. */
+static XrXirStatus declaration_callable_captures_verify(XirEffectInput input,
+    XrXirCompileContext *remaining, XrXirDiagnostic *diagnostic) {
+    const XrXirModule *module = input.module;
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrXirFunction *function = &module->functions[f];
+        XrXirStatus status = xir_receive_poll(input.control);
+        if (status != XR_XIR_OK) return status;
+        for (uint32_t i = 0; i < function->instruction_count; ++i) {
+            const XrXirInstruction *op = &function->instructions[i];
+            if (op->op != XR_XIR_FUNCTION_REF && op->op != XR_XIR_CLASS_METHOD_REF) continue;
+            const XrXirTypeNode *signature = xr_xir_callable_signature(module->types, op->type);
+            if (!signature) return XR_XIR_BAD_STRUCTURE;
+            if (!(signature->flags & XR_XIR_CALLABLE_SENDABLE)) continue;
+            const bool method = op->op == XR_XIR_CLASS_METHOD_REF;
+            const uint32_t count = method ? 1 : op->args[1];
+            XrXirProofContext proof = {module, {XR_XIR_CONTEXT_FUNCTION, f, 0}};
+            for (uint32_t p = 0; p < count; ++p) {
+                uint32_t argument = method ? op->args[0] : function->operands[op->args[0] + p];
+                status = xr_xir_compile_type_markers_prove(remaining, &proof, xr_xir_operand_type(function, argument),
+                    XR_XIR_CONSTRAINT_SENDABLE);
+                if (status == XR_XIR_OK) continue;
+                *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i, XR_XIR_DIAGNOSTIC_CALLABLE_CAPTURE, 0};
+                return status;
+            }
+        }
+    }
+    return XR_XIR_OK;
+}
+
 static XrXirStatus declaration_calls_verify(XirEffectInput input, XrXirCompileContext *remaining,
     XrXirDiagnostic *diagnostic, const XrXirEffects *facts) {
     const XrXirModule *module = input.module;
-    XrXirStatus status = xir_effects_verify_callable_roots_input(input, facts, remaining, diagnostic);
+    XrXirStatus status = declaration_callable_captures_verify(input, remaining, diagnostic);
     for (uint32_t f = 0; status == XR_XIR_OK && f < module->function_count; ++f) {
         const XrXirFunction *function = &module->functions[f];
         for (uint32_t i = 0; status == XR_XIR_OK && i < function->instruction_count; ++i) {
             const XrXirInstruction *op = &function->instructions[i];
-            if (xir_parallel_range_call(module, op)) {
-                XrXirDiagnosticReason reason = XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK;
-                if (op->op == XR_XIR_FUNCTION_REF) {
-                    reason = XR_XIR_DIAGNOSTIC_PARALLEL_DIRECT;
-                    status = XR_XIR_BAD_TYPE;
-                } else status = xir_parallel_callback(remaining, module, facts, f, op, &reason);
+            if (xir_reduce_call(module, op)) {
+                XrXirDiagnosticReason reason = XR_XIR_DIAGNOSTIC_REDUCE_DIRECT;
+                status = op->op == XR_XIR_FUNCTION_REF ? XR_XIR_BAD_TYPE :
+                    xir_reduce_combine(remaining, module, f, op, &reason);
                 if (status != XR_XIR_OK) *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i, reason, 0};
                 continue;
             }
@@ -207,14 +236,11 @@ static XrXirStatus declaration_calls_verify(XirEffectInput input, XrXirCompileCo
                 const uint32_t callee = (uint32_t)xr_xir_started_call(function, op)->immediate;
                 status = xir_compile_task_arguments_verified(remaining, module, callee);
                 if (status == XR_XIR_BAD_TYPE) reason = XR_XIR_DIAGNOSTIC_TASK_SENDABLE;
-                if (status == XR_XIR_OK) status = xir_effects_generator_verify(remaining, facts, callee, &reason);
                 if (status != XR_XIR_OK) *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i, reason, 0};
                 continue;
             }
             if (!xr_xir_op_is_spawn(op->op)) continue;
-            if (!xr_xir_op_is_main_spawn(op->op))
-                status = xir_effects_spawn_verify(remaining, facts, f, i, xr_xir_op_is_pinned_spawn(op->op), &reason);
-            if (status == XR_XIR_OK) status = xir_compile_worker_error_verify(remaining,module,(uint32_t)op->immediate);
+            status = xir_compile_worker_error_verify(remaining,module,(uint32_t)op->immediate);
             /* A thread's body runs on its own OS thread to its end. */
             if (status == XR_XIR_OK && xr_xir_type_is_thread(module->types, op->type)) {
                 XrXirFunctionEffects body;

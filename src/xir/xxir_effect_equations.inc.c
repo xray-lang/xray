@@ -4,143 +4,36 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_effect_equations.inc.c - Apply control and execution requirements
+ * xxir_effect_equations.inc.c - Join what calls and values do to their users
  *
  * KEY CONCEPT:
  *   Call substitution, instruction queries and cause traces use the same
  *   parameter order and the same mapping from formals to caller values.
  */
 
+/* A Cell parameter is a captured variable of a closure or an argument lent to
+ * a call, never both. What it holds is known only through a capture. */
 static XrXirStatus effect_check_cell_roles(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
     for (uint32_t f = 0; f < roots->functions; ++f) {
         const EffectCheckFunction *function = &roots->function[f];
         for (uint32_t p = 0; p < function->parameters; ++p) {
             const EffectCheckNode *node = &roots->node[function->first + p];
-            uint32_t bit = function->parameters + p + EFFECT_ROOT_FACTS, suspend = function->parameters + p + 2;
-            bool cell = (effect_check_bits(roots, function->first + p)[bit / 64] &
-                (UINT64_C(1) << (bit % 64))) != 0;
-            if (cell && (node->cell_use & 1u) && (node->cell_use & 6u)) return XR_XIR_BAD_TYPE;
-            if (cell && (node->cell_use & 4u) && (node->cell_use & 3u)) return XR_XIR_BAD_TYPE;
-            if (cell && (node->cell_use & 1u)) {
-                effect_check_bits(roots, function->first + p)[bit / 64] &= ~(UINT64_C(1) << (bit % 64));
-                roots->node[function->first + p].parameter_seed = 0;
-                roots->node[function->first + p].origin = XR_XIR_CELL_ORIGIN_OWNED;
-                roots->node[function->first + p].bound = 0;
-            }
-            if (cell && !(node->cell_use & 1u) && p >= function->capture_count) {
-                uint64_t *contents = effect_check_suspend_bits(roots, function->contents + p);
-                contents[suspend / 64] &= ~(UINT64_C(1) << (suspend % 64));
-                roots->node[function->contents + p].suspend_parameter_seed = 0;
-                effect_check_suspend_seed(roots, function->contents + p,
-                    roots->node[function->contents + p].suspend_bound, UINT32_MAX);
-            }
-            roots->node[function->first + p].closed = node->cell_use == 1 ? 0 : node->bound;
+            if (!node->cell_parameter) continue;
+            if ((node->cell_use & 1u) && (node->cell_use & 6u)) return XR_XIR_BAD_TYPE;
+            if ((node->cell_use & 4u) && (node->cell_use & 3u)) return XR_XIR_BAD_TYPE;
+            if ((node->cell_use & 1u) || p < function->capture_count) continue;
+            uint32_t bit = function->parameters + p + 2;
+            effect_check_suspend_bits(roots, function->contents + p)[bit / 64] &= ~(UINT64_C(1) << (bit % 64));
+            roots->node[function->contents + p].suspend_parameter_seed = 0;
+            effect_check_suspend_seed(roots, function->contents + p,
+                roots->node[function->contents + p].suspend_bound, UINT32_MAX);
         }
     }
     return XR_XIR_OK;
 }
 
-/* A constant has one first proof. Carry it on the edge that admitted the
- * fact. Two calls can share a target but only one may contribute effects.
- * Local aliases keep the first step; the reason still links the full path. */
-static void effect_check_inherit(EffectCheckedRoots *roots, uint32_t target, uint32_t source,
-    uint32_t mask, uint32_t instruction) {
-    for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit) {
-        if (!(mask & (1u << bit)) || roots->node[target].reason[bit] != UINT32_MAX) continue;
-        XrXirRootEffectWitness witness = roots->root_witnesses[source][bit];
-        uint32_t function = roots->node[source].function;
-        if (function != roots->node[target].function && witness.cause)
-            witness = (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_CALL, instruction,
-                roots->function[function].declaration, UINT32_MAX, witness.distance + 1};
-        roots->node[target].reason[bit] = source;
-        roots->root_witnesses[target][bit] = witness;
-    }
-}
-
-static bool effect_check_merge(EffectCheckedRoots *roots, uint32_t target, uint32_t source) {
-    const EffectCheckFunction *function = &roots->function[roots->node[target].function];
-    uint64_t *to = effect_check_bits(roots, target), *from = effect_check_bits(roots, source);
-    bool changed = false;
-    uint8_t origin = roots->node[target].origin | roots->node[source].origin;
-    if (origin != roots->node[target].origin) {
-        roots->node[target].origin = origin;
-        changed = true;
-    }
-    if (roots->node[source].deferred && !roots->node[target].deferred) {
-        roots->node[target].deferred = true;
-        changed = true;
-    }
-    for (uint32_t w = 0; w < effect_root_words(function->parameters); ++w) {
-        uint64_t combined = to[w] | from[w];
-        changed |= combined != to[w];
-        to[w] = combined;
-    }
-    effect_check_inherit(roots, target, source, from[0] & EFFECT_ROOT_MASK, UINT32_MAX);
-    return changed;
-}
-
-/* Discharge only the dependency on the callback's single scoped Cell. New
- * facts discovered by the solver retain the ordinary closed callable bound. */
-static bool effect_check_scoped_callback(EffectCheckedRoots *roots, const EffectCheckCall *call, uint64_t term) {
-    if (!call->protected_callback || term != 1) return false;
-    const EffectCheckFunction *callback = &roots->function[call->protected_callback - 1];
-    const EffectCheckNode *node = &roots->node[callback->root];
-    if (callback->parameters != 1 || !effect_equation_storage_valid(callback)) return false;
-    uint64_t cell = UINT64_C(1) << (EFFECT_ROOT_FACTS + callback->parameters);
-    return !node->deferred && !node->access_denied && !(effect_check_bits(roots, callback->root)[0] & ~cell);
-}
-/* A selected term contributes both its formula and its current closed
- * requirement. Missing arguments keep the declared bound as well as the
- * symbolic fallback. Constant bits and deferral already reach OUTPUT. */
-static bool effect_check_apply(EffectCheckedRoots *roots, uint32_t output, const EffectCheckCall *call,
-    uint8_t *closed) {
-    if (call->fixed_effects) return false;
-    const EffectCheckFunction *callee = &roots->function[roots->node[call->target].function];
-    uint64_t *to = effect_check_bits(roots, output), *from = effect_check_bits(roots, call->target);
-    uint64_t constant = from[0] & EFFECT_ROOT_MASK;
-    bool changed = (to[0] | constant) != to[0];
-    if (roots->node[call->target].deferred && !roots->node[output].deferred) {
-        roots->node[output].deferred = true;
-        changed = true;
-    }
-    to[0] |= constant;
-    effect_check_inherit(roots, output, call->target, (uint32_t)constant, call->instruction);
-    for (uint32_t w = 0; w < effect_root_words(callee->parameters); ++w) {
-        uint64_t terms = effect_root_term_word(from, w);
-        while (terms) {
-            uint64_t bit = effect_root_take(w, &terms);
-            if (bit >= (uint64_t)callee->parameters * 3) continue;
-            uint32_t parameter = (uint32_t)(bit % callee->parameters);
-            if (parameter >= call->count) {
-                if (call->protocol == 1) {
-                    if (effect_check_invocation_class_cell(call, callee->parameters, bit)) continue;
-                    uint32_t formal = bit >= (uint64_t)callee->parameters * 2 ? callee->contents : callee->first;
-                    uint8_t bound = roots->node[formal + parameter].bound;
-                    *closed |= bound;
-                    uint64_t mask = bit < callee->parameters ? EFFECT_ROOT_UNRESOLVED :
-                        bit < (uint64_t)callee->parameters * 2 ? EFFECT_ROOT_REQUIRED : bound;
-                    if (!mask) continue;
-                    changed |= (to[0] | mask) != to[0];
-                    effect_check_derived_seed(roots, output, (uint32_t)mask, (XrXirRootEffectWitness){
-                        bit < callee->parameters ? XR_XIR_ROOT_CAUSE_PARAMETER :
-                            bit < (uint64_t)callee->parameters * 2 ? XR_XIR_ROOT_CAUSE_CELL_PARAMETER : XR_XIR_ROOT_CAUSE_INDIRECT,
-                        call->instruction, callee->declaration, parameter, 0});
-                }
-                continue;
-            }
-            if (effect_check_scoped_callback(roots, call, bit)) continue;
-            uint32_t actual = roots->argument[call->first + parameter];
-            if (bit >= (uint64_t)callee->parameters * 2) actual = effect_check_actual_contents(roots, actual);
-            changed |= effect_check_merge(roots, output, actual);
-            *closed |= roots->node[actual].closed;
-        }
-    }
-    return changed;
-}
-
-/* Suspension equations share the ROOT graph and its component schedule. Only
- * execution aliases and actual call substitutions transfer this property. */
+/* Only execution aliases and actual call substitutions transfer suspension. */
 typedef struct EffectSuspendEdge {
     uint32_t source, call, parameter, instruction;
 } EffectSuspendEdge;
@@ -304,7 +197,7 @@ static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
     bool changed = false;
     EffectCheckNode *result = &roots->node[node];
     uint32_t root = roots->function[result->function].root;
-    uint8_t mask = result->closed, access_denied = result->access_denied;
+    uint8_t access_denied = result->access_denied;
     for (uint32_t a = result->aliases; a != UINT32_MAX; a = roots->alias[a].next) {
         const EffectCheckAlias *alias = &roots->alias[a];
         if (alias->suspension)
@@ -313,10 +206,6 @@ static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
                 effect_suspend_contract(roots, alias->source), true, alias->dispatch_legality);
         else if (alias->dispatch_legality || (node != root && alias->callable_origin))
             changed |= effect_check_package_dispatch_merge(roots, node, alias->source);
-        if (alias->root) {
-            changed |= effect_check_merge(roots, node, alias->source);
-            mask |= roots->node[alias->source].closed;
-        }
     }
     for (uint32_t c = result->calls; c != UINT32_MAX; c = roots->call[c].next) {
         const EffectCheckCall *call = &roots->call[c];
@@ -326,26 +215,11 @@ static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
         if (node == root && call->protocol == 2 && call->target == roots->function[source->function].root)
             access_denied |= source->access_denied;
         changed |= effect_check_suspend_apply(roots, node, c);
-        changed |= effect_check_apply(roots, node, call, &mask);
     }
     for (uint32_t w = result->captured_writes; w != UINT32_MAX; w = roots->captured_write[w].next)
         changed |= effect_check_suspend_substitute(roots, node, roots->captured_write[w].call,
             roots->captured_write[w].source);
-    mask |= (uint8_t)(effect_check_bits(roots, node)[0] & EFFECT_ROOT_MASK);
-    if (result->deferred) mask |= EFFECT_ROOT_UNRESOLVED;
-    for (uint32_t b = result->bindings; b != UINT32_MAX; b = roots->binding[b].next) {
-        uint32_t source = roots->binding[b].source;
-        uint8_t actual = roots->node[source].closed;
-        mask |= actual;
-        if (result->capture_contents) {
-            uint64_t before = effect_check_bits(roots, node)[0];
-            effect_check_derived_seed(roots, node, actual,
-                (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, 0, UINT32_MAX, UINT32_MAX, 0});
-            changed |= before != effect_check_bits(roots, node)[0];
-        }
-    }
-    changed |= mask != result->closed || access_denied != result->access_denied;
+    changed |= access_denied != result->access_denied;
     result->access_denied = access_denied;
-    result->closed = mask;
     return changed;
 }

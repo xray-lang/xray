@@ -56,6 +56,33 @@ static XrXirStatus effect_cell_read_variable(void *opaque, uint32_t variable) {
     return XR_XIR_OK;
 }
 
+/* Joins are taken again from what the bodies themselves do and from what
+ * their parameters stand for. */
+static void effect_suspend_reset(EffectCheckedRoots *roots) {
+    for (uint32_t f = 0; f < roots->functions; ++f) {
+        EffectCheckFunction row = roots->function[f];
+        for (uint32_t id = row.first; id <= row.last; ++id) {
+            EffectCheckNode *node = &roots->node[id];
+            uint64_t *suspension = effect_check_suspend_bits(roots,id);
+            memset(suspension, 0, (size_t)effect_suspend_words(row.parameters) * sizeof(*suspension));
+            suspension[0] = node->suspend_seed;
+            uint32_t bit = node->suspend_parameter_seed;
+            if (bit) suspension[bit/64] |= UINT64_C(1) << (bit%64);
+            for (uint32_t b = 0; b < 2; ++b) {
+                bool seed = !!(node->suspend_seed & (1u << b));
+                node->suspend_reason[b] = seed ? id : UINT32_MAX;
+                node->suspend_call[b] = node->suspend_parameter[b] = UINT32_MAX;
+                node->suspend_instruction[b] = node->suspend_order[b] = seed ? node->suspend_seed_instruction[b] : UINT32_MAX;
+                node->suspend_distance[b] = seed ? 0 : UINT32_MAX;
+            }
+        }
+        for (uint32_t p = 0; p < row.parameters; ++p) {
+            uint32_t bit = roots->node[row.first+p].suspend_parameter_seed;
+            if (bit) effect_check_suspend_bits(roots,row.root)[bit/64] |= UINT64_C(1) << (bit%64);
+        }
+    }
+}
+
 static XrXirStatus effect_cell_reads_project(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
     if (!roots->storage) return XR_XIR_OK;

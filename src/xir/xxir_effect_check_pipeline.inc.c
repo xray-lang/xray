@@ -41,12 +41,8 @@ static XrXirStatus effect_checked_parameters(const XrXirCompileContext *memory,
     return status;
 }
 
-static XrXirStatus effect_checked_bound_cause(const XrXirCompileContext *memory,
-    const EffectCheckedRoots *roots, uint32_t node, uint32_t fact, EffectCheckCause *output);
-
 static const EffectCheckFunction *effect_checked_root_row(const EffectCheckedRoots *roots, uint32_t function) {
-    if (!roots || !roots->function || !roots->node || !roots->root_witnesses ||
-        roots->root_witness_capacity < roots->nodes || function >= roots->templates ||
+    if (!roots || !roots->function || !roots->node || function >= roots->templates ||
         function >= roots->functions) return NULL;
     /* Instantiation and relocation keep the result contents, root and result
      * immediately after the value and contents banks, in that order. */
@@ -95,11 +91,6 @@ XR_FUNC XrXirStatus xr_xir_checked_control(const XrXirArtifact *artifact, uint32
     return output ? effect_artifact_row(artifact, function, output) : XR_XIR_BAD_STRUCTURE;
 }
 
-_Static_assert((1u << XR_XIR_ROOT_CHAIN_ROOT) == EFFECT_ROOT_REQUIRED &&
-    (1u << XR_XIR_ROOT_CHAIN_UNRESOLVED) == EFFECT_ROOT_UNRESOLVED &&
-    (1u << XR_XIR_ROOT_CHAIN_PINNED) == EFFECT_ROOT_PINNED &&
-    XR_XIR_ROOT_CHAIN_PINNED + 1 == EFFECT_ROOT_FACTS, "Each closed fact has one cause chain");
-
 static bool effect_projection_open(const XrXirCompileContext *memory, const XrXirEffects *effects) {
     return effects->outcomes_owner && effects->outcomes_work.contracts &&
         !effects->outcomes_work.control_summary && effects->checked_roots &&
@@ -109,57 +100,11 @@ static bool effect_projection_open(const XrXirCompileContext *memory, const XrXi
 static XrXirStatus effect_checked_project(const XrXirCompileContext *memory, XrXirEffects *effects) {
     EffectFinalOutcomes *records = &effects->outcomes_work;
     EffectCheckedRoots *roots = effects->checked_roots;
-    XrXirStatus status = XR_XIR_OK;
     if (!effect_projection_open(memory, effects)) return XR_XIR_BAD_STRUCTURE;
     records->count = 0;
-    for (uint32_t f = 0; f < effects->count; ++f) {
+    for (uint32_t f = 0; f < effects->count; ++f)
         if (!effect_checked_root_row(roots, f)) return XR_XIR_BAD_STRUCTURE;
-        XrXirRootFormula *formula = &records->contracts[f].formula;
-        xr_compile_resources_free((void *)formula->terms);
-        *formula = (XrXirRootFormula){0};
-        status = effect_checked_root_formula(memory, roots, f, formula);
-        if (status == XR_XIR_UNRESOLVED) {
-            /* The owning summary retains the symbolic requirement. Its
-             * presentation remains unqualified until program closure. */
-            formula->constant_mask = XR_XIR_CALLABLE_ROOT_UNRESOLVED;
-            status = XR_XIR_OK;
-        }
-        if (status != XR_XIR_OK) return status;
-    }
     records->count = effects->count;
-    return XR_XIR_OK;
-}
-
-/* Constants already carry their first cause. Only a symbolic requirement
- * needs its final binding or context after the last refinement. */
-static XrXirStatus effect_checked_root_causes(const XrXirCompileContext *memory,
-    EffectCheckedRoots *roots, const XrXirFunctionEffectContract *contracts) {
-    for (uint32_t f = 0; f < roots->templates; ++f) {
-        uint32_t node = roots->function[f].root;
-        uint8_t mask = roots->node[node].closed;
-        const XrXirRootFormula *formula = &contracts[f].formula;
-        for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit) {
-            if (!(mask & (1u << bit))) continue;
-            EffectCheckCause cause = {0};
-            XrXirStatus status = effect_checked_first_cause(roots, node, NULL, 0, bit, &cause);
-            if (status == XR_XIR_UNRESOLVED && !roots->node[node].deferred)
-                status = effect_checked_bound_cause(memory, roots, node, bit, &cause);
-            if (status == XR_XIR_UNRESOLVED) {
-                uint32_t instruction = UINT32_MAX;
-                for (uint32_t t = 0; t < formula->term_count; ++t)
-                    if (formula->terms[t].kind == XR_XIR_ROOT_TERM_CONTEXT_CALL) {
-                        instruction = formula->terms[t].index;
-                        break;
-                    }
-                cause.witness = (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_CONTEXT_CALL,
-                    instruction, UINT32_MAX, UINT32_MAX, 0};
-                status = XR_XIR_OK;
-            }
-            if (status != XR_XIR_OK) return status;
-            if (!(effect_check_bits(roots, node)[0] & (UINT64_C(1) << bit)))
-                roots->root_witnesses[node][bit] = cause.witness;
-        }
-    }
     return XR_XIR_OK;
 }
 
@@ -188,47 +133,6 @@ XR_FUNC XrXirStatus xir_effects_view_loan_facts(const XrXirCompileContext *conte
     return XR_XIR_OK;
 }
 
-static XrXirStatus effect_checked_reference_read(const XrXirEffects *effects, uint32_t function,
-    uint32_t instruction, uint32_t *output) {
-    if (!output || function >= effects->count) return XR_XIR_BAD_STRUCTURE;
-    const EffectCheckedRoots *roots = effects->checked_roots;
-    const EffectCheckFunction *row = effect_checked_root_row(roots, function);
-    if (!row || instruction >= row->values - row->parameters) return XR_XIR_BAD_STRUCTURE;
-    uint32_t node = row->first + row->parameters + instruction;
-    if (roots->node[node].function != function) return XR_XIR_BAD_STRUCTURE;
-    XrXirStatus status = effect_checked_root_mask(roots, node, NULL, 0, output);
-    if (status == XR_XIR_UNRESOLVED) {
-        *output = XR_XIR_CALLABLE_ROOT_UNRESOLVED;
-        return XR_XIR_OK;
-    }
-    return status;
-}
-
-/* The target supplies identity. Only the reference node knows the captured
- * environment, including substitutions and closed method dispatch. */
-XR_FUNC XirEffectReference xir_effects_construction_reference(const XrXirCompileContext *context,
-    const XrXirEffects *effects, uint32_t functions, uint32_t function, uint32_t instruction, int64_t immediate) {
-    XirEffectReference read = {.status=XR_XIR_BAD_STRUCTURE, .target=UINT32_MAX};
-    if (!xir_effects_context_matches(context, effects, functions) || !effects->outcomes_owner ||
-        !effects->outcomes_work.contracts || effects->outcomes_work.count != functions ||
-        (uint64_t)immediate >= functions ||
-        !effect_checked_root_row(effects->checked_roots, (uint32_t)immediate)) return read;
-    read.target = (uint32_t)immediate;
-    read.status = effect_checked_reference_read(effects, function, instruction, &read.mask);
-    return read;
-}
-
-static XrXirStatus effect_checked_reference_current(const XrXirCompileContext *context,
-    const XrXirEffects *effects,const XrXirModule *module,
-    uint32_t function,uint32_t instruction,uint32_t *output) {
-    if (!module || !xir_effects_context_matches(context,effects,module->function_count) ||
-        function>=module->function_count || instruction>=module->functions[function].instruction_count)
-        return XR_XIR_BAD_STRUCTURE;
-    XrXirOp op=module->functions[function].instructions[instruction].op;
-    if (op!=XR_XIR_FUNCTION_REF && op!=XR_XIR_CLASS_METHOD_REF) return XR_XIR_BAD_STRUCTURE;
-    return effect_checked_reference_read(effects, function, instruction, output);
-}
-
 /* Declaration checks may borrow the constructor before publication. Check
  * the owner and the function once before using either of its two rows. */
 static const EffectCheckNode *effect_declaration_body(const XrXirCompileContext *context,
@@ -251,41 +155,6 @@ XR_FUNC XrXirStatus xir_effects_declaration_read(const XrXirCompileContext *cont
     return XR_XIR_OK;
 }
 
-/* A spawn binds arguments at the site. A generator pump and a parallel
- * lane run a selected body on an ordinary worker. */
-static XrXirStatus effect_worker_admit(uint8_t closed, bool pinned, XrXirDiagnosticReason *reason) {
-    XrXirDiagnosticReason failure = closed & EFFECT_ROOT_REQUIRED ? XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED :
-        closed & EFFECT_ROOT_UNRESOLVED ? XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED :
-        !pinned && (closed & EFFECT_ROOT_PINNED) ? XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED : XR_XIR_DIAGNOSTIC_NONE;
-    if (reason) *reason = failure;
-    return failure == XR_XIR_DIAGNOSTIC_NONE ? XR_XIR_OK : XR_XIR_BAD_TYPE;
-}
-XR_FUNC XrXirStatus xir_effects_spawn_verify(const XrXirCompileContext *context, const XrXirEffects *effects,
-    uint32_t function, uint32_t instruction, bool pinned, XrXirDiagnosticReason *reason) {
-    if (!reason || !effects || function >= effects->count ||
-        !xir_effects_context_matches(context, effects, effects->count)) return XR_XIR_BAD_STRUCTURE;
-    const EffectCheckFunction *row = effect_checked_root_row(effects->checked_roots, function);
-    if (!row || instruction >= row->values - row->parameters) return XR_XIR_BAD_STRUCTURE;
-    const EffectCheckNode *node = &effects->checked_roots->node[row->first + row->parameters + instruction];
-    if (!node->spawn || node->function != function) return XR_XIR_BAD_STRUCTURE;
-    return effect_worker_admit(node->closed, pinned, reason);
-}
-XR_FUNC XrXirStatus xir_effects_generator_verify(const XrXirCompileContext *context, const XrXirEffects *effects,
-    uint32_t function, XrXirDiagnosticReason *reason) {
-    const EffectCheckNode *body = effect_declaration_body(context, effects, function, NULL);
-    if (!reason || !body) return XR_XIR_BAD_STRUCTURE;
-    return effect_worker_admit(body->closed, false, reason);
-}
-
-XR_FUNC XrXirStatus xir_effects_parallel_verify(const XrXirCompileContext *context, const XrXirEffects *effects,
-    uint32_t function) {
-    const EffectControlRow *control;
-    const EffectCheckNode *body = effect_declaration_body(context, effects, function, &control);
-    if (!body) return XR_XIR_BAD_STRUCTURE;
-    if (control->facts.suspend != XR_XIR_EFFECT_NONE || body->task_creation) return XR_XIR_BAD_TYPE;
-    return effect_worker_admit(body->closed, false, NULL);
-}
-
 XR_FUNC XrXirStatus xir_effects_scalar_witness(const XrXirCompileContext *context,
     const XrXirEffects *effects, uint32_t interface, uint32_t member, XrXirType receiver, uint32_t *output) {
     if (!output || !effects || !effect_final_outcomes(effects) || !effects->checked_roots ||
@@ -297,176 +166,6 @@ XR_FUNC XrXirStatus xir_effects_scalar_witness(const XrXirCompileContext *contex
     if (function >= roots->templates) return XR_XIR_BAD_STRUCTURE;
     *output = function;
     return XR_XIR_OK;
-}
-
-typedef struct EffectCheckTraceWalk {
-    const EffectCheckedRoots *roots;
-    uint8_t *visited;
-} EffectCheckTraceWalk;
-
-static XrXirStatus effect_checked_trace_next(EffectCheckTraceWalk *walk,
-    uint32_t node, uint32_t bit, uint32_t *next, XrXirRootEffectWitness *witness) {
-    const EffectCheckedRoots *roots = walk->roots;
-    EffectCheckFunction function = roots->function[roots->node[node].function];
-    uint32_t wanted = 1u << bit;
-    *next = UINT32_MAX;
-    if (effect_check_bits(roots, node)[0] & wanted) {
-        uint32_t reason = roots->node[node].reason[bit];
-        if (reason >= roots->nodes) return XR_XIR_BAD_STRUCTURE;
-        if (reason != node) *next = reason;
-        if (reason == node || roots->node[reason].function != roots->node[node].function) {
-            *witness = roots->root_witnesses[node][bit];
-            return witness->cause ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
-        }
-        return XR_XIR_OK;
-    }
-    if (node < function.first + function.parameters) {
-        uint32_t parameter = node - function.first;
-        *witness = (XrXirRootEffectWitness){roots->node[node].cell_parameter ?
-            XR_XIR_ROOT_CAUSE_CELL_PARAMETER : XR_XIR_ROOT_CAUSE_PARAMETER,
-            UINT32_MAX, UINT32_MAX, parameter, 0};
-        for (uint32_t b = roots->node[node].bindings; b != UINT32_MAX; b = roots->binding[b].next) {
-            uint32_t source = roots->binding[b].source;
-            if ((roots->node[source].closed & wanted) && !walk->visited[source]) { *next = source; break; }
-        }
-        return XR_XIR_OK;
-    }
-    for (uint32_t a = roots->node[node].aliases; a != UINT32_MAX; a = roots->alias[a].next) {
-        if (!roots->alias[a].root) continue;
-        uint32_t source = roots->alias[a].source;
-        if ((roots->node[source].closed & wanted) && !walk->visited[source]) { *next = source; return XR_XIR_OK; }
-    }
-    for (uint32_t c = roots->node[node].calls; c != UINT32_MAX; c = roots->call[c].next) {
-        EffectCheckCall call = roots->call[c];
-        if (call.fixed_effects) continue;
-        EffectCheckFunction callee = roots->function[roots->node[call.target].function];
-        const uint64_t *bits = effect_check_bits(roots, call.target);
-        for (uint64_t p = 0; p < (uint64_t)callee.parameters * 3; ++p) {
-            uint64_t term = p + EFFECT_ROOT_FACTS;
-            if (!(bits[term / 64] & (UINT64_C(1) << (term % 64)))) continue;
-            uint32_t parameter = (uint32_t)(p % callee.parameters);
-            if (parameter >= call.count) continue;
-            uint32_t source = roots->argument[call.first + parameter];
-            if (p >= (uint64_t)callee.parameters * 2) source = effect_check_actual_contents(roots, source);
-            if (!(roots->node[source].closed & wanted) || walk->visited[source]) continue;
-            *next = source;
-            *witness = (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_PARAMETER,
-                call.instruction, callee.declaration, parameter, 0};
-            return XR_XIR_OK;
-        }
-    }
-    if (bit == 1 && roots->node[node].deferred) {
-        uint32_t instruction = UINT32_MAX;
-        for (uint32_t p = 0; p < function.pending_count; ++p) {
-            const EffectCheckPending *pending = &roots->pending[function.pending_first + p];
-            if (!pending->linked && pending->node == node) {
-                instruction = pending->instruction;
-                break;
-            }
-        }
-        *witness = (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_CONTEXT_CALL,
-            instruction, UINT32_MAX, UINT32_MAX, 0};
-        return XR_XIR_OK;
-    }
-    return XR_XIR_BAD_STRUCTURE;
-}
-
-/* A hidden capture can obtain its closed bit from an actual outer binding
- * after its local symbolic Cell term was discharged. Read that same numeric
- * relation used by full traces without turning it into a constant effect. */
-static XrXirStatus effect_checked_bound_cause(const XrXirCompileContext *memory,
-    const EffectCheckedRoots *roots, uint32_t node, uint32_t fact, EffectCheckCause *output) {
-    XrXirStatus status = XR_XIR_OK;
-    EffectCheckTraceWalk walk = {.roots = roots};
-    walk.visited = xir_compile_calloc(memory, roots->nodes, sizeof(*walk.visited), &status);
-    if (!walk.visited) return status;
-    uint32_t function = roots->function[roots->node[node].function].declaration;
-    status = XR_XIR_BAD_STRUCTURE;
-    while (node != UINT32_MAX && node < roots->nodes && !walk.visited[node]) {
-        walk.visited[node] = 1;
-        uint32_t next = UINT32_MAX;
-        XrXirRootEffectWitness witness = {0};
-        status = effect_checked_trace_next(&walk, node, fact, &next, &witness);
-        if (status != XR_XIR_OK) break;
-        if (witness.cause) {
-            *output = (EffectCheckCause){.function = function, .witness = witness};
-            break;
-        }
-        node = next;
-        status = XR_XIR_BAD_STRUCTURE;
-    }
-    xr_compile_resources_free(walk.visited);
-    return status;
-}
-
-/* Measure and fill the same immutable chain. Only the visit marks scale
- * with the equation graph, even when several permissions share a cause. */
-static XrXirStatus effect_checked_trace_domain(EffectCheckTraceWalk *walk, uint32_t node, uint32_t bit,
-    XrXirRootCauseStep *steps, uint32_t *count) {
-    const EffectCheckedRoots *roots = walk->roots;
-    memset(walk->visited, 0, roots->nodes);
-    uint32_t used = 0;
-    while (node != UINT32_MAX) {
-        if (node >= roots->nodes || walk->visited[node]) return XR_XIR_BAD_STRUCTURE;
-        walk->visited[node] = 1;
-        XrXirRootEffectWitness witness = {0};
-        uint32_t next = UINT32_MAX;
-        XrXirStatus status = effect_checked_trace_next(walk, node, bit, &next, &witness);
-        if (status != XR_XIR_OK) return status;
-        if (witness.cause) {
-            if (steps) {
-                if (used >= *count) return XR_XIR_BAD_STRUCTURE;
-                steps[used] = (XrXirRootCauseStep){roots->function[roots->node[node].function].declaration,
-                    witness.instruction, witness.callee, witness.slot, *count - used - 1, witness.cause};
-            }
-            ++used;
-        }
-        node = next;
-    }
-    if (!used || (steps && used != *count)) return XR_XIR_BAD_STRUCTURE;
-    *count = used;
-    return XR_XIR_OK;
-}
-
-XR_FUNC XrXirStatus xr_xir_compile_root_cause_trace_copy(const XrXirCompileContext *context,
-    const XrXirEffects *effects, uint32_t function, XrXirRootCauseTrace **output) {
-    if (!output || *output || !effects || !effect_final_outcomes(effects) || function >= effects->count ||
-        !xir_effects_context_matches(context, effects, effects->count)) return XR_XIR_BAD_STRUCTURE;
-    const EffectCheckedRoots *roots = effects->checked_roots;
-    const EffectCheckFunction *row = effect_checked_root_row(roots, function);
-    if (!row) return XR_XIR_BAD_STRUCTURE;
-    XrXirStatus status = XR_XIR_OK;
-    uint8_t mask = roots->node[row->root].closed;
-    EffectCheckTraceWalk walk = {.roots = roots};
-    if (mask) {
-        walk.visited = xir_compile_alloc(context, roots->nodes, &status);
-        if (!walk.visited) return status;
-    }
-    XrXirRootCauseTrace layout = {0};
-    uint64_t total = 0;
-    for (uint32_t bit = 0; status == XR_XIR_OK && bit < EFFECT_ROOT_FACTS; ++bit) {
-        if (!(mask & (1u << bit))) continue;
-        status = effect_checked_trace_domain(&walk, row->root, bit, NULL, &layout.counts[bit]);
-        total += layout.counts[bit];
-    }
-    if (total > UINT32_MAX || total > (SIZE_MAX - sizeof(layout)) / sizeof(XrXirRootCauseStep))
-        status = XR_XIR_OVERFLOW;
-    XrXirRootCauseTrace *trace = NULL;
-    if (status == XR_XIR_OK)
-        trace = xir_compile_alloc(context, sizeof(layout) + (size_t)total * sizeof(XrXirRootCauseStep), &status);
-    if (trace) {
-        *trace = layout;
-        XrXirRootCauseStep *steps = effect_root_trace_storage(trace);
-        for (uint32_t bit = 0; status == XR_XIR_OK && bit < EFFECT_ROOT_FACTS; ++bit) {
-            if (!trace->counts[bit]) continue;
-            status = effect_checked_trace_domain(&walk, row->root, bit, steps, &trace->counts[bit]);
-            steps += trace->counts[bit];
-        }
-        if (status == XR_XIR_OK) *output = trace;
-        else xr_compile_resources_free(trace);
-    }
-    xr_compile_resources_free(walk.visited);
-    return status;
 }
 
 static uint8_t effect_checked_suspend_mask(const EffectCheckedRoots *roots, uint32_t node) {
@@ -555,8 +254,6 @@ static XrXirStatus effect_checked_control_finish(const XrXirCompileContext *memo
     EffectControlSummary *summary = NULL;
     XrXirStatus status = effect_checked_control_project(memory, roots, &summary);
     if (status != XR_XIR_OK) return status;
-    status = effect_checked_root_causes(memory, roots, records->contracts);
-    if (status != XR_XIR_OK) { xr_compile_resources_free(summary); return status; }
     records->control_summary = summary;
     return XR_XIR_OK;
 }
@@ -753,7 +450,7 @@ XR_FUNC XrXirStatus xir_effects_prepare_verified_input(const XrXirCompileContext
     if (status == XR_XIR_OK && refiner && refiner->begin)
         status = refiner->begin(refiner->context, effects);
     if (status == XR_XIR_OK) status = effect_checked_roots_build(memory, input,
-        effects->outcomes_work.contracts, refiner, &effects->checked_roots, false,&location);
+        refiner, &effects->checked_roots, false,&location);
     if (status == XR_XIR_OK && refiner && refiner->prepare) {
         XirRestrictionReceiver receiver = {effects->checked_roots, effect_check_restrictions_receive};
         status = refiner->prepare(refiner->context, effects->checked_roots, effects->checked_roots->storage, &receiver);
@@ -777,7 +474,6 @@ XR_FUNC XirStorageFlow *xir_effects_prepared_storage(const XrXirEffects *effects
     return roots ? roots->storage : NULL;
 }
 
-#include "xxir_effect_refinement.inc.c"
 #include "xxir_effect_cell_read.inc.c"
 
 XR_FUNC XrXirStatus xir_effects_defer_lifetime(const XrXirCompileContext *memory,
@@ -910,15 +606,6 @@ XR_FUNC XrXirStatus xir_effects_finish_prepared_input(const XrXirCompileContext 
     if (status == XR_XIR_OK)
         status=effect_checked_task_transfers(memory,input.module,effects->checked_roots,input.control,diagnostic);
     if (status == XR_XIR_OK) status = effect_checked_project(memory, effects);
-    if (status == XR_XIR_OK && refiner && refiner->update) {
-        bool changed = false;
-        status = refiner->update(refiner->context, effects, &changed);
-        if (status == XR_XIR_OK && XR_XIR_PARANOID && changed) {
-            changed = false;
-            status = refiner->update(refiner->context, effects, &changed);
-            XR_CHECK(status != XR_XIR_OK || !changed, "Refinement of the closed SSA summary is idempotent");
-        }
-    }
     if (status == XR_XIR_OK) status = effect_checked_control_finish(memory, effects);
     if (status == XR_XIR_OK) {
         status = xir_compile_local_errors_verify(memory, input.module, diagnostic);

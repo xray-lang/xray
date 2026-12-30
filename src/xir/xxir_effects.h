@@ -25,21 +25,7 @@ typedef struct XrXirEffectWitness {
     uint32_t instruction, callee, distance;
 } XrXirEffectWitness;
 
-typedef enum XrXirRootEffectCause {
-    XR_XIR_ROOT_CAUSE_NONE, XR_XIR_ROOT_CAUSE_MUTABLE_SLOT,
-    XR_XIR_ROOT_CAUSE_NON_SENDABLE_CONST, XR_XIR_ROOT_CAUSE_INITIALIZER,
-    XR_XIR_ROOT_CAUSE_INDIRECT, XR_XIR_ROOT_CAUSE_REQUIREMENT,
-    XR_XIR_ROOT_CAUSE_CALL,
-    XR_XIR_ROOT_CAUSE_PARAMETER, XR_XIR_ROOT_CAUSE_CONTEXT_CALL,
-    XR_XIR_ROOT_CAUSE_CELL_ACCESS, XR_XIR_ROOT_CAUSE_CELL_PARAMETER,
-    XR_XIR_ROOT_CAUSE_NATIVE, XR_XIR_ROOT_CAUSE_MAIN_SPAWN
-} XrXirRootEffectCause;
 typedef struct XrXirEffects XrXirEffects;
-typedef struct XrXirRootCauseTrace XrXirRootCauseTrace;
-typedef struct XrXirRootCauseStep {
-    uint32_t function, instruction, callee, slot, distance;
-    XrXirRootEffectCause cause;
-} XrXirRootCauseStep;
 /* Construction owns temporary compiler memory and retains current input.
  * Success publishes into an empty output; every failure preserves it. */
 XR_FUNC XrXirStatus xr_xir_compile_effects_analyze(const XrXirArtifact *artifact, XrXirEffects **output);
@@ -54,19 +40,5 @@ XR_FUNC XrXirEffectFacts xr_xir_effects_read(const XrXirEffects *effects,uint32_
 /* Read only the published control of this Checked function. Failure
  * preserves the caller's output. */
 XR_FUNC XrXirStatus xr_xir_checked_control(const XrXirArtifact *, uint32_t function, XrXirFunctionEffects *output);
-/* Copy every existing cause chain into one independent owner on the same
- * compiler memory owner. Invalid/occupied outputs remain intact. */
-XR_FUNC XrXirStatus xr_xir_compile_root_cause_trace_copy(
-    const XrXirCompileContext *context, const XrXirEffects *effects,
-    uint32_t function, XrXirRootCauseTrace **output);
-/* The trace owns a nonempty chain for each recorded fact. Only the trace
- * must outlive the returned steps. An absent chain writes zero;
- * invalid trace/chain/count arguments leave count untouched. */
-typedef enum XrXirRootChain {
-    XR_XIR_ROOT_CHAIN_ROOT, XR_XIR_ROOT_CHAIN_UNRESOLVED, XR_XIR_ROOT_CHAIN_PINNED
-} XrXirRootChain;
-XR_FUNC const XrXirRootCauseStep *xr_xir_root_cause_trace_steps(
-    const XrXirRootCauseTrace *trace, XrXirRootChain chain, uint32_t *count);
-XR_FUNC void xr_xir_compile_root_cause_trace_free(XrXirRootCauseTrace *trace);
 XR_FUNC void xr_xir_compile_effects_free(XrXirEffects *effects);
 #endif // XXIR_EFFECTS_H

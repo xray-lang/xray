@@ -34,7 +34,7 @@ static bool source_region_type_arguments(SourceContext *ctx,XrXirInstruction *in
     return true;
 }
 static bool source_region_seal(SourceContext *ctx,const uint32_t *map,uint32_t value_count,
-    SourceRootValue *root_values,const XrXirSourceDebugPoint *points) {
+    SourceValueNote *notes,const XrXirSourceDebugPoint *points) {
     SourceFunction *body=&ctx->bodies[ctx->function];
     uint32_t parameters=ctx->functions[ctx->function].parameter_count;
     if (!source_throw_map(ctx,map,value_count,parameters) || !source_handler_map(ctx,map,value_count,parameters,points)) return false;
@@ -52,28 +52,11 @@ static bool source_region_seal(SourceContext *ctx,const uint32_t *map,uint32_t v
             source_fail(ctx,body->node,XR_XIR_BAD_STRUCTURE,message);return false;
         }
     }
-    /* Remap only this body's pending observations, in their original order.
-     * Refinement still walks the independent global chain. */
-    if (ctx->function < ctx->pending_root_capacity) {
-        SourceRootQuery **head = &ctx->pending_root_queries[ctx->function];
-        while (*head) {
-            SourceRootQuery *query = *head;
-            if (!source_request_poll(ctx,NULL)) return false;
-            bool live = source_region_id(map,value_count,query->value,&query->value);
-            if (query->function != ctx->function || (!live && !body->cleanups))
-                return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source region identity is invalid");
-            *head = query->pending;
-            /* A value of a cleanup that no exit runs has no type to refine. */
-            for (SourceRootQuery **at = &ctx->root_queries; !live && *at; at = &(*at)->next)
-                if (*at == query) { *at = query->next; break; }
-            query->pending = NULL;
-        }
-    }
     source_retire_array(ctx,body->operands);
     body->operands=NULL;body->operand_count=body->operand_capacity=0;
     /* From here on the region is what it emitted, without its templates. */
     body->count=ctx->functions[ctx->function].instruction_count;
-    body->region_sealed=true; body->root_values=root_values;body->debug_points=points;
+    body->region_sealed=true; body->value_notes=notes;body->debug_points=points;
     body->typed_projections=NULL;
     while (body->recipe_storage) {
         SourceRecipeStorage *storage=body->recipe_storage;body->recipe_storage=storage->next;

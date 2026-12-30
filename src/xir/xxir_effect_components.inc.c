@@ -88,11 +88,8 @@ static XrXirStatus effect_check_schedule_calls(EffectCheckBuild *build, uint32_t
         if (c >= roots->calls) return XR_XIR_BAD_STRUCTURE;
         const EffectCheckCall *call = &roots->call[c];
         if (call->target >= roots->nodes || call->output != output || call->next <= c ||
-            call->protected_callback > roots->functions || call->first > roots->arguments ||
+            call->first > roots->arguments ||
             call->count > roots->arguments - call->first) return XR_XIR_BAD_STRUCTURE;
-        if (call->protected_callback &&
-            !effect_check_schedule_input(build, roots->function[call->protected_callback - 1].root, output))
-            return build->status;
         for (uint32_t p = 0; p < call->count; ++p) {
             if (!effect_check_poll(build)) return build->status;
             uint32_t actual = roots->argument[call->first + p];
@@ -225,8 +222,8 @@ static bool effect_check_discover(EffectCheckBuild *build, EffectCheckSearch *se
     return true;
 }
 
-/* Imported summaries normally close before their users. A refined argument
- * or captured binding can add a reverse edge. Follow it so a real cycle
+/* Imported summaries normally close before their users. An argument or a
+ * captured binding can add a reverse edge. Follow it so a real cycle
  * always has a single work queue, even across an import boundary. */
 static void effect_check_visit(EffectCheckBuild *build, EffectCheckSearch *search, uint32_t start) {
     EffectCheckedRoots *roots = build->roots;

@@ -89,12 +89,10 @@ static bool source_expression_finish(SourceContext *ctx, SourceNode *node,
          * place. A more precise callback used to solve the call belongs to
          * the execution value, not to the written conditional. */
         const SourceExpression *argument = ctx->effect_argument;
-        bool joined = conversion->root == XR_XIR_TYPED_CONVERSION_ROOT_ARGUMENT &&
+        bool joined = conversion->argument &&
             argument && argument->syntax == node && (source_is(node, XR_HIR_NODE_CONDITIONAL) ||
                 (argument->parent && source_is(argument->parent->syntax, XR_HIR_NODE_CONDITIONAL)));
         if (!source_query_expression(ctx, node, joined ? conversion->declared_bound : value->type)) return false;
-        if (!joined && source_root_type(ctx, value->type) &&
-            !source_root_query_record(ctx, value->id, ctx->query.expression_count - 1, true)) return false;
     }
     value->static_type = own;
     return ctx->diagnostic.status == XR_XIR_OK;

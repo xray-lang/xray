@@ -727,25 +727,13 @@ static void checked_effect_parameters(CheckedCursor *c, XrXirFunctionEffectContr
         if (c->reading) parameters[p] = value;
     }
 }
-static void checked_root_formula(CheckedCursor *c, XrXirRootFormula *formula) {
-    formula->constant_mask = checked_u32(c, formula->constant_mask);
-    formula->term_count = checked_u32(c, formula->term_count);
-    XrXirRootTerm *terms = checked_array(c, formula->terms, formula->term_count, sizeof(*terms), 8);
-    if (c->reading) formula->terms = terms;
-    for (uint32_t t = 0; t < formula->term_count && c->status == XR_XIR_OK; ++t) {
-        XrXirRootTerm term = terms[t];
-        term.kind = checked_u32(c, term.kind);
-        term.index = checked_u32(c, term.index);
-        if (c->reading) terms[t] = term;
-    }
-}
 static void checked_effect_values(CheckedCursor *c, XrXirFunctionEffectContract *contract) {
     contract->value_count = checked_u32(c, contract->value_count);
-    XrXirRootValueIdentity *values = checked_array(c, contract->values,
+    XrXirEffectValue *values = checked_array(c, contract->values,
         contract->value_count, sizeof(*values), 12);
     if (c->reading) contract->values = values;
     for (uint32_t v = 0; v < contract->value_count && c->status == XR_XIR_OK; ++v) {
-        XrXirRootValueIdentity value = values[v];
+        XrXirEffectValue value = values[v];
         value.instruction = checked_u32(c, value.instruction);
         value.mode = checked_u32(c, value.mode);
         value.declared_type = (XrXirType)checked_u32(c, (uint32_t)value.declared_type);
@@ -770,7 +758,7 @@ static void checked_effect_contracts(CheckedCursor *c, XrXirModule *module, XrXi
     uint32_t count = checked_u32(c, p->contract_count);
     if (c->status == XR_XIR_OK && count != module->function_count) c->status = XR_XIR_BAD_STRUCTURE;
     XrXirFunctionEffectContract *contracts = checked_array(c, p->contracts, count,
-        sizeof(*contracts), 20);
+        sizeof(*contracts), 12);
     if (c->reading) { p->contracts = contracts; p->contract_count = contracts ? count : 0; }
     for (uint32_t f = 0; f < count && c->status == XR_XIR_OK; ++f) {
         XrXirFunctionEffectContract contract = contracts[f];
@@ -778,7 +766,6 @@ static void checked_effect_contracts(CheckedCursor *c, XrXirModule *module, XrXi
         if (c->status == XR_XIR_OK && contract.parameter_count != module->functions[f].parameter_count)
             c->status = XR_XIR_BAD_STRUCTURE;
         checked_effect_parameters(c, &contract);
-        checked_root_formula(c, &contract.formula);
         checked_effect_values(c, &contract);
         checked_effect_bindings(c, &contract);
         if (c->reading) contracts[f] = contract;

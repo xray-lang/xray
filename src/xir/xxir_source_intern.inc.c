@@ -303,7 +303,7 @@ static bool source_signature(SourceContext *ctx, const XrXirCallableParameter *p
     if (error_type==XR_XIR_UNIT)
         return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"what this function throws is not known here yet");
     return source_intern_type(ctx, (XrXirTypeNode) {XR_XIR_TYPE_CALLABLE, error_type,
-        parameters, count, result, XR_XIR_CALLABLE_ROOT_UNRESOLVED, 0, {0}}, type);
+        parameters, count, result, 0, 0, {0}}, type);
 }
 static bool source_signature_rest(SourceContext *ctx,XrXirType *type) {
     const XrXirTypeNode *actual=xr_xir_callable_signature(&ctx->types,*type);
@@ -311,17 +311,14 @@ static bool source_signature_rest(SourceContext *ctx,XrXirType *type) {
     XrXirTypeNode signature=*actual;signature.flags|=XR_XIR_CALLABLE_REST;
     return source_intern_type(ctx,signature,type);
 }
-/* A fresh reference has a body witness. Its initial contextual bound lets
- * conversion proceed before the checked root pass resolves that witness. */
+/* A function that becomes a value here has the type that the place asks for.
+ * The thread check and the capture proof hold its body to that type. */
 static bool source_authentic_reference_context(SourceContext *ctx, uint32_t function,
     const XrXirTypeNode *context, bool no_suspend, XrXirType *type) {
-    uint32_t root = context ? context->flags & XR_XIR_CALLABLE_ROOT_MASK :
-        xir_thread_root_flags(ctx->identities[function].promises);
-    if (root == XR_XIR_CALLABLE_ROOT_UNRESOLVED && !no_suspend) return true;
+    const uint32_t place = context ? context->flags & (XR_XIR_CALLABLE_THREAD | XR_XIR_CALLABLE_SENDABLE) :
+        xir_thread_flags(ctx->identities[function].promises);
     XrXirTypeNode signature = *xr_xir_callable_signature(&ctx->types, *type);
-    signature.flags = (signature.flags & ~XR_XIR_CALLABLE_ROOT_MASK) | root;
-    if (context) signature.flags |= context->flags & XR_XIR_CALLABLE_SENDABLE;
-    if (no_suspend) signature.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
+    signature.flags = (signature.flags & ~XR_XIR_CALLABLE_THREAD) | place | (no_suspend ? XR_XIR_CALLABLE_NO_SUSPEND : 0u);
     return source_intern_type(ctx, signature, type);
 }
 static bool source_captures_share(SourceContext *ctx, SourceNode *site, uint32_t function, const char *worker,
@@ -348,9 +345,9 @@ static bool source_reference_promise(SourceContext *ctx, SourceNode *node,
                 actual->parameters[p].mode != context->parameters[p].mode)
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a CFn needs a function with its signature that cannot throw");
         XrXirTypeNode signature = *actual;
-        signature.flags = (signature.flags & ~XR_XIR_CALLABLE_ROOT_MASK) |
+        signature.flags = (signature.flags & ~XR_XIR_CALLABLE_THREAD) |
             XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_NO_SUSPEND |
-            (context->flags & (XR_XIR_CALLABLE_ROOT_MASK | XR_XIR_CALLABLE_SENDABLE));
+            (context->flags & (XR_XIR_CALLABLE_THREAD | XR_XIR_CALLABLE_SENDABLE));
         if (!source_intern_type(ctx, signature, type)) return false;
         ctx->identities[function].promises |= XR_XIR_FUNCTION_NO_SUSPEND;
         return true;

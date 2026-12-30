@@ -29,8 +29,7 @@ XR_FUNC XrXirStatus xr_xir_typed_conditional_check(const XrXirTypedConversionCon
         }
     }
     XrXirTypedConditional node={.result=common};
-    /* Distinct callback inputs must first form one typed join. Its copies
-     * can refine together. Only the joined result is the actual argument. */
+    /* Distinct callback inputs must first form one typed join. Only the joined result is the actual argument. */
     bool join=input->argument_bound && yes!=no && xr_xir_type_is_callable(context->types,yes) &&
         xr_xir_type_is_callable(context->types,no) && xr_xir_type_is_callable(context->types,common);
     XrXirTypedConversionInput conversion={.origin=input->origin,.actual=yes,.expected=common,
@@ -41,7 +40,7 @@ XR_FUNC XrXirStatus xr_xir_typed_conditional_check(const XrXirTypedConversionCon
     conversion.actual=no;
     status=xr_xir_typed_conversion_check(context,&conversion,&node.no,reason);
     if(status==XR_XIR_OK) {
-        if (node.yes.root==XR_XIR_TYPED_CONVERSION_ROOT_ARGUMENT) node.result=node.yes.target;
+        if (node.yes.argument) node.result=node.yes.target;
         *output=node;
     }
     return status;

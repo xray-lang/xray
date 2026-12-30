@@ -8,7 +8,7 @@
  * xxir_effect_contract_internal.h - Owned symbolic callable effect evidence
  *
  * KEY CONCEPT:
- *   Stored formulas and origins describe independently checked correspondence.
+ *   Stored values and origins describe independently checked correspondence.
  *   Their presence does not grant declaration or execution authority.
  */
 
@@ -29,12 +29,6 @@ typedef enum XrXirEffectParameterKind {
     XR_XIR_EFFECT_PARAMETER_FIXED = 0,
     XR_XIR_EFFECT_PARAMETER_VARIABLE = 1
 } XrXirEffectParameterKind;
-
-typedef enum XrXirRootTermKind {
-    XR_XIR_ROOT_TERM_PARAMETER = 1,
-    XR_XIR_ROOT_TERM_CONTEXT_CALL = 2,
-    XR_XIR_ROOT_TERM_CELL_PARAMETER = 3
-} XrXirRootTermKind;
 
 typedef enum XrXirEffectValueMode {
     XR_XIR_EFFECT_VALUE_FIXED = 1,
@@ -60,22 +54,11 @@ typedef struct XrXirEffectParameter {
     uint32_t kind;
 } XrXirEffectParameter;
 
-typedef struct XrXirRootTerm {
-    uint32_t kind;
-    uint32_t index;
-} XrXirRootTerm;
-
-typedef struct XrXirRootFormula {
-    uint32_t constant_mask;
-    uint32_t term_count;
-    const XrXirRootTerm *terms;
-} XrXirRootFormula;
-
-typedef struct XrXirRootValueIdentity {
+typedef struct XrXirEffectValue {
     uint32_t instruction;
     uint32_t mode;
     XrXirType declared_type;
-} XrXirRootValueIdentity;
+} XrXirEffectValue;
 
 typedef struct XrXirEffectCallBinding {
     uint32_t family;
@@ -87,9 +70,8 @@ typedef struct XrXirEffectCallBinding {
 typedef struct XrXirFunctionEffectContract {
     uint32_t parameter_count;
     const XrXirEffectParameter *parameters;
-    XrXirRootFormula formula;
     uint32_t value_count;
-    const XrXirRootValueIdentity *values;
+    const XrXirEffectValue *values;
     uint32_t binding_count;
     const XrXirEffectCallBinding *bindings;
 } XrXirFunctionEffectContract;
@@ -141,11 +123,6 @@ XR_FUNC XrXirStatus xir_effect_binding_proof_lookup(const XrXirCompileContext *c
     const XrXirProvenance *instance,const XrXirEffectBindingProof *wanted,bool *output);
 
 struct XrXirEffects;
-
-/* Verify all real reference edges in one synchronous read of the same input.
- * Individual root masks never leave the owner. */
-XR_FUNC XrXirStatus xir_effects_verify_callable_roots_input(XirEffectInput input,
-    const struct XrXirEffects *effects, XrXirCompileContext *remaining, XrXirDiagnostic *diagnostic);
 
 /* A producer view names a real instruction from the sealed owned body. It
  * contains no permission bit, and a consumer keeps its Effects owner alive. */

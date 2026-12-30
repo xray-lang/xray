@@ -120,30 +120,6 @@ XR_FUNC XrXirStatus xir_effect_callable_bound_matches_definition(const XrXirComp
 /* These values borrow only the current verified effects owner. */
 XR_FUNC const XrXirFunctionEffectContract *xir_effects_contract(
     const XrXirEffects *effects, uint32_t function);
-/* A genuine Source constructor reads the previous completed derivation.
- * UINT32_MAX identifies a failure before the target was validated. Only a
- * successful read supplies the reference's contextual permissions. */
-typedef struct XirEffectReference {
-    XrXirStatus status;
-    uint32_t target, mask;
-} XirEffectReference;
-XR_FUNC XirEffectReference xir_effects_construction_reference(const XrXirCompileContext *context,
-    const XrXirEffects *effects, uint32_t functions, uint32_t function, uint32_t instruction, int64_t immediate);
-/* Source emits only changed conversion metadata to its unpublished equations.
- * Closing consumes those changes on the same dependency owner. */
-typedef struct XirEffectConversion {
-    XrXirOp operation;
-    uint32_t root_mask;
-    bool may_suspend;
-} XirEffectConversion;
-XR_FUNC XrXirStatus xir_effects_construction_conversion(const XrXirCompileContext *,
-    const XrXirEffects *,uint32_t function,uint32_t instruction,const XirEffectConversion *);
-/* Takes the bounds that the types of BODY now set, for its parameters, its
- * values and what they hold. Facts with another source stay as recorded. */
-XR_FUNC XrXirStatus xir_effects_construction_types(const XrXirCompileContext *,
-    const XrXirEffects *,uint32_t function,const XrXirTypes *types,const XrXirFunction *body);
-XR_FUNC XrXirStatus xir_effects_construction_close(const XrXirCompileContext *,
-    const XrXirEffects *,XrCompileRequestControl *);
 /* A ledger identity guard grants no source, type or execution proof. */
 XR_FUNC bool xir_effects_context_matches(const XrXirCompileContext *context,
     const XrXirEffects *effects, uint32_t functions);
@@ -240,14 +216,13 @@ XR_FUNC XrXirStatus xir_artifact_settle(XrXirArtifact *artifact, const XirSettle
 /* Private construction preparation grants no artifact or execution authority. */
 typedef struct XrXirRootRefiner {
     void *context;
-    XrXirStatus (*update)(void *, const XrXirEffects *, bool *);
     /* The diagnostic consumer copies its presentation before the owner expires. */
     void (*explain)(void *, const XrXirModule *, const XrXirEffects *, const XrXirDiagnostic *);
     XrXirStatus (*begin)(void *, const XrXirEffects *);
     XrXirStatus (*observe)(void *, const XrXirModule *, uint32_t, uint32_t, const XrXirInstruction *);
     XrXirStatus (*points)(void *, const XirExecutionOwner *, struct XirStorageFlow *, bool, bool *);
     XrXirStatus (*prepare)(void *, const XirExecutionOwner *, struct XirStorageFlow *, const XirRestrictionReceiver *);
-    /* Reads closed numeric equations before refinement and publication.
+    /* Reads closed numeric equations before publication.
      * Neither borrowed module nor provisional semantic owner may escape. */
     XrXirStatus (*admit)(void *, const XrXirModule *, const XrXirEffects *, XrXirDiagnostic *);
 } XrXirRootRefiner;
@@ -335,12 +310,6 @@ XR_FUNC XrXirStatus xr_xir_compile_check_refined_v2(const XrXirCompileContext *c
  * Checked import and specialization rebuild it from authentic declarations. */
 XR_FUNC XrXirStatus xir_compile_worker_error_verify(const XrXirCompileContext *context,
     const XrXirModule *module,uint32_t function);
-XR_FUNC XrXirStatus xir_effects_spawn_verify(const XrXirCompileContext *, const XrXirEffects *,
-    uint32_t function, uint32_t instruction, bool pinned, XrXirDiagnosticReason *reason);
-XR_FUNC XrXirStatus xir_effects_generator_verify(const XrXirCompileContext *, const XrXirEffects *,
-    uint32_t function, XrXirDiagnosticReason *reason);
-XR_FUNC XrXirStatus xir_effects_parallel_verify(const XrXirCompileContext *, const XrXirEffects *,
-    uint32_t function);
 /* The module checker admitted these scalar adapters before retiring bodies. */
 XR_FUNC XrXirStatus xir_effects_scalar_witness(const XrXirCompileContext *context,
     const XrXirEffects *effects, uint32_t interface, uint32_t member, XrXirType receiver, uint32_t *output);

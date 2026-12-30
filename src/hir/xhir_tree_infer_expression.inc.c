@@ -22,9 +22,8 @@ static XrHirTypeId closure_type(HirTyper *t, XrHirDefId callable, XrHirTypeId re
     }
     return xr_hir_pool_add(t->tree, (XrXirTypeNode){.kind = XR_XIR_TYPE_CALLABLE, .element = xr_hir_type_of(error),
         .result = xr_hir_type_of(result), .parameters = rows, .parameter_count = parameters.count,
-        .flags = (def_at(t, callable)->flags & XR_HIR_DEF_MAIN ? XR_XIR_CALLABLE_ROOT_REQUIRED :
-                def_at(t, callable)->flags & XR_HIR_DEF_PINNED ? XR_XIR_CALLABLE_ROOT_PINNED :
-                XR_XIR_CALLABLE_ROOT_UNRESOLVED) |
+        .flags = (def_at(t, callable)->flags & XR_HIR_DEF_MAIN ? XR_XIR_CALLABLE_MAIN :
+                def_at(t, callable)->flags & XR_HIR_DEF_PINNED ? XR_XIR_CALLABLE_PINNED : 0u) |
             (def_at(t, callable)->flags & XR_HIR_DEF_NO_SUSPEND ? XR_XIR_CALLABLE_NO_SUSPEND : 0u) |
             (parameters.rest ? XR_XIR_CALLABLE_REST : 0u)});
 }
@@ -43,13 +42,13 @@ static XrHirTypeId named_function(HirTyper *t, XrHirTypeId type, XrHirTypeId wan
     if (!from || from->kind != XR_XIR_TYPE_CALLABLE || !to || to->kind != XR_XIR_TYPE_CALLABLE)
         return type;
     XrXirTypeNode made = *from;
-    const uint32_t root = XR_XIR_CALLABLE_ROOT_MASK, sendable = XR_XIR_CALLABLE_SENDABLE;
+    const uint32_t place = XR_XIR_CALLABLE_THREAD | XR_XIR_CALLABLE_SENDABLE;
     const uint32_t foreign = XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_NO_SUSPEND;
     if (to->flags & XR_XIR_CALLABLE_C_ABI)
         made.flags |= foreign;
     else if (!(to->flags & XR_XIR_CALLABLE_NO_SUSPEND))
         made.flags &= ~(uint32_t)XR_XIR_CALLABLE_NO_SUSPEND;
-    made.flags = (made.flags & ~root) | (to->flags & (root | sendable));
+    made.flags = (made.flags & ~place) | (to->flags & place);
     return xr_hir_pool_add(t->tree, made);
 }
 
@@ -99,8 +98,7 @@ static XrHirTypeId assertion_type(HirTyper *t) {
     XrXirCallableParameter parameters[] = {{.type = XR_XIR_BOOL, .mode = XR_PARAM_READ},
         {.type = XR_XIR_STRING, .mode = XR_PARAM_READ}};
     return xr_hir_pool_add(t->tree, (XrXirTypeNode){.kind = XR_XIR_TYPE_CALLABLE, .element = XR_XIR_NEVER,
-        .result = XR_XIR_UNIT, .parameters = parameters, .parameter_count = 2,
-        .flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED});
+        .result = XR_XIR_UNIT, .parameters = parameters, .parameter_count = 2});
 }
 
 static XrHirTypeId infer_reference(HirTyper *t, XrHirId node, XrHirTypeId wanted) {

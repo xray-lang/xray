@@ -442,7 +442,7 @@ static void effect_module_conflict_target(EffectModuleTarget target, XirModuleBo
     else conflict->slot = target.identity;
 }
 
-static bool effect_module_conflict_member(const EffectCheckedRoots *roots, EffectModuleMember member,
+static bool effect_module_conflict_member(const EffectCheckedRoots *roots, const XrXirTypes *types, EffectModuleMember member,
     uint32_t function, EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
     if (member.kind == EFFECT_MODULE_CALLBACK) {
         EffectCheckFunction row = roots->function[function];
@@ -451,7 +451,7 @@ static bool effect_module_conflict_member(const EffectCheckedRoots *roots, Effec
             conflict->unknown = true;
             return true;
         }
-        if (!effect_module_unknown(&roots->node[row.first + member.identity])) return false;
+        if (!effect_module_unknown(roots, types, row.first + member.identity)) return false;
         conflict->unknown = true;
     } else if (member.kind == EFFECT_MODULE_UNKNOWN) {
         conflict->unknown = true;
@@ -464,14 +464,14 @@ static bool effect_module_conflict_member(const EffectCheckedRoots *roots, Effec
     return true;
 }
 
-static bool effect_module_conflict_set(const EffectCheckedRoots *roots, uint32_t node, uint8_t property,
+static bool effect_module_conflict_set(const EffectCheckedRoots *roots, const XrXirTypes *types, uint32_t node, uint8_t property,
     uint32_t function, EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
     for (uint32_t m = roots->node[node].module_sets[property]; m != UINT32_MAX; m = roots->module_member[m].next)
-        if (effect_module_conflict_member(roots, roots->module_member[m], function, target, conflict)) return true;
+        if (effect_module_conflict_member(roots, types, roots->module_member[m], function, target, conflict)) return true;
     return false;
 }
 
-static bool effect_module_conflict_call(const EffectCheckedRoots *roots, EffectCheckCall call,
+static bool effect_module_conflict_call(const EffectCheckedRoots *roots, const XrXirTypes *types, EffectCheckCall call,
     EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
     if (call.fixed_effects) return false;
     EffectCheckFunction callee = roots->function[roots->node[call.target].function];
@@ -484,12 +484,25 @@ static bool effect_module_conflict_call(const EffectCheckedRoots *roots, EffectC
             if (member.identity >= call.count) continue;
             uint32_t actual = roots->argument[call.first + member.identity];
             uint8_t property = member.kind == EFFECT_MODULE_CALLBACK ? target.property : EFFECT_MODULE_ORIGIN;
-            if (effect_module_conflict_set(roots, actual, property, caller, target, conflict)) return true;
-        } else if (effect_module_conflict_member(roots, member, caller, target, conflict)) {
+            if (effect_module_conflict_set(roots, types, actual, property, caller, target, conflict)) return true;
+        } else if (effect_module_conflict_member(roots, types, member, caller, target, conflict)) {
             return true;
         }
     }
     return false;
+}
+
+/* Checks the function that NODE of FUNCTION stands for. */
+static bool effect_module_conflict_run(const EffectCheckedRoots *roots, const XrXirTypes *types, uint32_t node,
+    uint32_t function, EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
+    if (!xr_xir_type_is_callable(types, roots->node[node].type)) return false;
+    if (!roots->node[node].erased && !roots->node[node].callable_opaque)
+        return effect_module_conflict_set(roots, types, node, target.property, function, target, conflict);
+    if (!effect_module_unknown(roots, types, node)) return false;
+    effect_module_conflict_target(target, conflict);
+    conflict->callee = UINT32_MAX;
+    conflict->unknown = true;
+    return true;
 }
 
 /* Checks the code one call instruction runs against one lent target. */
@@ -502,24 +515,18 @@ static bool effect_module_borrow_conflict(const EffectCheckedRoots *roots, const
         EffectCheckFunction callee = roots->function[roots->node[call.target].function];
         if (call.instruction != instruction || call.target != callee.root || call.protocol != 2 ||
             ((op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE) && argument < callee.capture_count)) continue;
-        if (effect_module_conflict_call(roots, call, target, conflict)) return true;
+        if (effect_module_conflict_call(roots, types, call, target, conflict)) return true;
     }
     for (uint32_t p = 0; p < row.pending_count; ++p) {
         EffectCheckPending pending = roots->pending[row.pending_first + p];
         if (pending.instruction != instruction) continue;
         if (pending.kind == EFFECT_CHECK_HIGHER_ORDER) {
-            if (roots->alias[pending.receiver_alias].module_transfer & EFFECT_MODULE_TRANSFER_EXECUTE) {
-                EffectCheckNode receiver = roots->node[pending.receiver];
-                if ((receiver.erased || receiver.callable_opaque) && effect_module_unknown(&receiver)) {
-                    effect_module_conflict_target(target, conflict);
-                    conflict->callee = UINT32_MAX;
-                    conflict->unknown = true;
-                    return true;
-                }
-                if (!receiver.erased && !receiver.callable_opaque &&
-                    effect_module_conflict_set(roots, pending.receiver, target.property,
-                        function, target, conflict)) return true;
-            }
+            if (!(roots->alias[pending.receiver_alias].module_transfer & EFFECT_MODULE_TRANSFER_EXECUTE)) continue;
+            if (effect_module_conflict_run(roots, types, pending.receiver, function, target, conflict)) return true;
+            /* A target that is not known can also call the functions it is given. */
+            for (uint32_t a = 0; !pending.receiver_only && a < pending.argument_count; ++a)
+                if (effect_module_conflict_run(roots, types, roots->argument[pending.argument_first + a], function,
+                    target, conflict)) return true;
         } else if (!pending.linked && effect_module_requirement_unknown(types, pending)) {
             effect_module_conflict_target(target, conflict);
             conflict->callee = UINT32_MAX;
