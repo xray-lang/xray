@@ -88,6 +88,12 @@
     "stderr": "",
     "set_env": {"XRAY_WORKERS": "2"}
   },
+  "busy_after_wake": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
   "event_count_workers": {
     "exit": 0,
     "stdout": "12\n12\ntrue\n12\n12\ntrue\n12\n12\ntrue\n",

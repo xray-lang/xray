@@ -298,9 +298,9 @@ static void sched_report_cancels(XrtScheduler *s, const struct XrtCancelWatch *r
 }
 
 /* Under the lock: a runner whose step has lasted SCHED_LONG_NS is a long
- * computation. With an idle runner about, that one is woken to take the
- * queue the step holds up. Otherwise, while work waits and no processor is
- * free, one more processor circulates until the step ends, at most one per
+ * computation. Wake an idle runner or put a free processor to work on
+ * the queue the step holds up. Otherwise, while work waits and no processor
+ * is free, one more processor circulates until the step ends, at most one per
  * circulating base processor. A step's start is the first sample that saw it, so a
  * waiting task starts within the threshold and one monitor period. Returns
  * how soon to look again, or 0. */
@@ -339,14 +339,17 @@ static uint64_t sched_monitor_long(XrtScheduler *s, bool halted) {
         /* A dedicated processor holds no ordinary work up. */
         if (halted || runner_dedicated(w)) continue;
         bool queued = !queue_empty(&w->proc->queue);
-        if (atomic_load_explicit(&m->idle, memory_order_relaxed)) {
+        /* The entry may have lent a processor after this step woke a peer.
+         * A next-task slot alone is invisible to that handoff. */
+        if (atomic_load_explicit(&m->idle, memory_order_relaxed) ||
+            atomic_load_explicit(&m->free_count, memory_order_relaxed) >
+                atomic_load_explicit(&m->wanted, memory_order_relaxed)) {
             if (queued) sched_wakep(s);
             continue;
         }
         bool waiting = queued || sched_work_visible(s) || sched_proc_wanted(m);
         if (!waiting || atomic_load_explicit(&m->spinning, memory_order_relaxed) || !m->overflow_spare ||
-            m->overflow_live >= m->proc_quota || atomic_load_explicit(&m->free_count, memory_order_relaxed) >
-                atomic_load_explicit(&m->wanted, memory_order_relaxed)) continue;
+            m->overflow_live >= m->proc_quota) continue;
         sched_overflow_add(s, w);
     }
     return next;

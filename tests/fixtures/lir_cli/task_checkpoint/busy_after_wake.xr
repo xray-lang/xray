@@ -1,0 +1,31 @@
+// Keep the entry processor until the background sender has woken the
+// receiver. Awaiting that receiver then leaves a processor free to run it.
+// The polling loops have no cancellation or scheduling checkpoint.
+fn receive(input: Receiver<i64>, ready: Atomic<bool>, received: Atomic<bool>) -> i64 {
+    ready.store(true)
+    const value = input.recvOr(0)
+    received.store(true)
+    return value
+}
+
+fn busy(output: Sender<i64>, sent: Atomic<bool>, received: Atomic<bool>) {
+    _ = output.send(42)
+    sent.store(true)
+    while (!received.load()) {}
+}
+
+fn run() {
+    const (output, input) = Channel<i64>(1)
+    const ready = Atomic(false)
+    const sent = Atomic(false)
+    const received = Atomic(false)
+    const peer = go receive(input, ready, received)
+    while (!ready.load()) {}
+    const sender = go(background) busy(output, sent, received)
+    while (!sent.load()) {}
+    const result = await peer
+    await sender
+    print(result)
+}
+
+run()
