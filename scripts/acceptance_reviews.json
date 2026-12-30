@@ -883,7 +883,7 @@
   "tests/diff/cases/semantics/coro/defer_runs_on_cancel.xr": {"input": "12fec02bd3955a5de49b9a3325b67c6726a84efe1bdb7fcd1f51e32cbd317232"},
   "tests/diff/cases/semantics/coro/deferred_sleep_after_branch_loan.xr": {"input": "fa34ea1de84bebe407913f8fb906d45696883ddea4d06753e5f35908d25ccc38"},
   "tests/diff/cases/semantics/coro/deterministic_timer_schedule_order.xr": {"input": "6d16f9122d6769944147fcabf78b3545d6f76ef502074babf314bba50db19593"},
-  "tests/diff/cases/semantics/coro/fixed_records_across_waits.xr": {"input": "4b945e1705bfa43dc366e890977c4238676255241a7e26e5dc2d878b6902fd43"},
+  "tests/diff/cases/semantics/coro/fixed_records_across_waits.xr": {"input": "f5e3dfcd4be647fe0e4baeb9f5510ab5a7bdf2c1bd17c338d970a17bd9f2255e"},
   "tests/diff/cases/semantics/coro/generic_error_task.xr": {"input": "22315086d5e62c3c50aa54fdb694e10d537195649289d03e722ecb2eb0ad88a2"},
   "tests/diff/cases/semantics/coro/go_literal_captures_and_arguments.xr": {"input": "51e36c568c92f27b049b94f5207ce842ca84d7ce70b8a9965e807e79d6dc3e31"},
   "tests/diff/cases/semantics/coro/go_methods.xr": {"input": "a677d9cca52b08d50c272288ead9d89b8775dac8f27503d7ee0c803e2ecc225c"},
