@@ -337,11 +337,12 @@ static const char *c_step_resume_symbol(const LirC *c) {
     return c_step_restores(c) ? "xrl_restore" : "xrl_f";
 }
 /* The scheduler callback of a step with arguments: it resumes TARGET, which
- * reads them from the frame. */
+ * reads them from the frame. Without the frame there would be neither, and the
+ * C compiler must know that no such run exists. */
 static void c_step_restore(LirC *c, const char *target) {
     uint32_t id = c->function.id, count = c->view.parameter_count;
     c_format(c, "static XrtTaskStep xrl_restore%" PRIu32 "(void *frame, XrtTaskResult result) {\n"
-        "    return %s%" PRIu32 "(frame, result, NULL%s);\n}\n", id, target, id,
+        "    XRT_TASK_RESUMED(frame);\n    return %s%" PRIu32 "(frame, result, NULL%s);\n}\n", id, target, id,
         count && c->view.parameter_types[count - 1] == XR_LIR_STATE &&
         (count > 1 || c_step_implicit_result_arg(c, id)) ? ", NULL" : "");
 }
@@ -1422,9 +1423,21 @@ static void c_task_frame(LirC *c) {
     c_text(c, "    xrt_native_task_frame_free(frame);\n}\n");
 }
 
+static uint32_t c_task_boundaries(const LirC *c, const XrLirFunctionData *f) {
+    uint32_t count = 0;
+    for (uint32_t b = 0; b < f->block_count; ++b)
+        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i)
+            count += c_task_boundary(c, &f->blocks[b].instructions[i].view);
+    return count;
+}
+
+/* A saved frame always goes on where it waited. The last place is therefore
+ * not compared, so no path of a resumed step leads to the start of the body,
+ * where its arguments would be missing. */
 static void c_task_dispatch(LirC *c) {
     if (!c->task_live) return;
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
+    const uint32_t last = c_task_boundaries(c, f);
     c_format(c, "    XrlTaskFrame%" PRIu32 " *frame = saved;\n", c->function.id);
     if (c_direct_step_result_target(c, c->function.id))
         c_text(c, "    XrlDirectStepResult *xrl_result_out = frame ? frame->result_out : args ? args->result_out : NULL;\n"
@@ -1440,7 +1453,9 @@ static void c_task_dispatch(LirC *c) {
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             if (!c_task_boundary(c, &block->instructions[i].view)) continue;
             ++pc;
-            c_format(c, "        if (frame->pc == %" PRIu32 ") {\n", pc);
+            if (pc < last) c_format(c, "        if (frame->pc == %" PRIu32 ")", pc);
+            else c_text(c, "       ");
+            c_text(c, " {\n");
             for (uint32_t id = 1; id <= f->value_count; ++id)
                 if (c_task_spilled(c, id, pc) && !c->task_live[id].parked_aggregate && !c_task_managed_leaf(c,id) &&
                     !c_task_moved_ends(c, id)) {

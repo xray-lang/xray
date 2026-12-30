@@ -155,6 +155,14 @@ typedef enum XrtScopeExit {
  * valid until drop, and may itself park the caller. Drop on all exit paths. */
 XRAY_API XrtTaskHandle xrt_native_scope_leave(XrtTaskScope *, XrtScopeExit, XrtTaskResult body, uint32_t source_id);
 XRAY_API void xrt_native_scope_drop(XrtTaskScope *);
+/* A step that the scheduler goes on with always has the frame it saved. */
+#if defined(_MSC_VER) && !defined(__clang__)
+#define XRT_TASK_RESUMED(frame) __assume((frame) != NULL)
+#elif defined(__GNUC__) || defined(__clang__)
+#define XRT_TASK_RESUMED(frame) ((frame) ? (void)0 : __builtin_unreachable())
+#else
+#define XRT_TASK_RESUMED(frame) ((void)(frame))
+#endif
 typedef struct XrtTaskStep XrtTaskStep;
 typedef XrtTaskStep (*XrtTaskResume)(void *frame, XrtTaskResult dependency);
 typedef void (*XrtTaskFrameDrop)(void *frame);
