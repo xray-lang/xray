@@ -23,7 +23,8 @@ class AttemptFolderTest(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
-        self.parent = Path(scratch.name)
+        # A runner names the folder that the system resolves it to.
+        self.parent = Path(scratch.name).resolve()
         environment = patch.dict(os.environ)
         environment.start()
         self.addCleanup(environment.stop)
