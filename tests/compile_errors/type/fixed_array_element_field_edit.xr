@@ -1,0 +1,12 @@
+struct Row { id: i64; title: string }
+fn show() {
+    var rows: [Row; 2] = [Row{ id: 1, title: "x" }, Row{ id: 2, title: "y" }]
+    var first = rows[0]
+    first.id = 5
+    rows[0] = first
+    print(rows[0].id)
+    rows[1].id = 6
+}
+show()
+const kept: [Row; 1] = [Row{ id: 1, title: "x" }]
+kept[0].id = 2

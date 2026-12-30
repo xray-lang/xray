@@ -1,0 +1,55 @@
+// A fixed array of records with owned fields stays whole while a task, a
+// generator or a callback waits, and function values can take and return one.
+import time
+
+struct Row { id: i64; title: string }
+fn row(n: i64) -> Row { return Row{ id: n, title: "r${n}" } }
+fn pair(n: i64) -> [Row; 2] { return [row(n), row(n + 1)] }
+
+fn constant(n: i64) -> string {
+    const rows = pair(n)
+    Task.yieldNow()
+    return rows[0].title + rows[1].title
+}
+fn edited(n: i64) -> string {
+    var rows = pair(n)
+    Task.yieldNow()
+    rows[1] = row(n + 8)
+    Task.yieldNow()
+    return rows[0].title + rows[1].title
+}
+fn parameter(rows: [Row; 2]) -> i64 {
+    Task.yieldNow()
+    return rows[1].id
+}
+fn titles(n: i64) -> Iterator<string> {
+    const rows = pair(n)
+    for (i in 0..2) { yield rows[i].title }
+}
+fn cancelled(n: i64) -> string {
+    const rows = pair(n)
+    defer { print("left", rows[0].title) }
+    time.sleep(60000)
+    return rows[1].title
+}
+fn through(call: fn([Row; 2]) -> i64) -> i64 { return call(pair(3)) }
+
+fn main_part() {
+    print(constant(1), edited(1), parameter(pair(5)))
+    for (title in titles(7)) { print(title) }
+    var task = go cancelled(9)
+    Task.yieldNow()
+    task.cancel()
+    print(match (task.awaitResult()) {
+        TaskResult.Cancelled => "cancelled",
+        _ => "finished",
+    })
+    const make = fn(n: i64) -> [Row; 2] { return pair(n) }
+    print(make(2)[1].title)
+    print(through(fn(rows: [Row; 2]) -> i64 { return rows[0].id }))
+    print(through(fn(rows: [Row; 2]) -> i64 {
+        Task.yieldNow()
+        return rows[1].id
+    }))
+}
+main_part()

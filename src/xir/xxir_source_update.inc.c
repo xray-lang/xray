@@ -29,6 +29,12 @@ static bool source_member_place(SourceContext *ctx, SourceNode *node, SourceNode
         !source_hir_place_emitted(ctx,&route,NULL,ctx->bodies[ctx->function].count))return false;
     if(route.object_root) {
         if (!expression(ctx,object,&member->place)) return false;
+        /* The path of a place ends at an element of a fixed array. */
+        const SourceName *kept = source_ref_binding(ctx,object);
+        if (kept && xr_xir_type_is_struct(&ctx->types,member->place.type))
+            return !kept->mutable ? source_fail(ctx,node,XR_XIR_BAD_TYPE,source_read_only(ctx,kept)) :
+                source_fail(ctx,node,XR_XIR_UNSUPPORTED,"a field of a fixed array element cannot be changed in place yet; "
+                    "change a copy of the element and store it back");
         XrXirTypedPlaceAction identity,field;
         if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_TEMPORARY,
             .type=member->place.type,.base=member->place.id},&identity)||

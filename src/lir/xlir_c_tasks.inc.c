@@ -1295,7 +1295,8 @@ static void c_task_frame(LirC *c) {
         XrLirTypeView shape;
         bool plain_local = xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
             (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_SUM ||
-             shape.kind == XR_LIR_TYPE_NULLABLE || shape.kind == XR_LIR_TYPE_CLASS);
+             shape.kind == XR_LIR_TYPE_NULLABLE || shape.kind == XR_LIR_TYPE_CLASS ||
+             xr_lir_fixed_record_array(c->request->module, type));
         bool state_context = definition && definition->op == XR_LIR_FUNCTION_REF &&
             c_callable_state_context(c, definition);
         if (c->step_callables && definition && definition->op == XR_LIR_FUNCTION_REF &&
@@ -1334,6 +1335,7 @@ static void c_task_frame(LirC *c) {
             (shape.kind == XR_LIR_TYPE_NULLABLE || shape.kind == XR_LIR_TYPE_SUM ||
              shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_RECORD ||
              shape.kind == XR_LIR_TYPE_CALLABLE || shape.kind == XR_LIR_TYPE_CLASS ||
+             xr_lir_fixed_record_array(c->request->module, type) ||
              xr_lir_cell_value_type(c->request->module, type, NULL));
         const XrLirHomeBindingKind binding = c->homes && c->homes->bindings ?
             c->homes->bindings[id].kind : XR_LIR_HOME_BINDING_NONE;

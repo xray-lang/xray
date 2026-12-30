@@ -11,7 +11,8 @@ static bool rbc_lir_inline_signature_home_type(const XrLirModule *input, XrLirTy
     XrLirTypeView shape = {0};
     while (type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(input, type, &shape) == XR_LIR_OK) {
         if (shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_SUM ||
-            (shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(input, type))) return true;
+            (shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(input, type)) ||
+            xr_lir_fixed_record_array(input, type)) return true;
         if (shape.kind != XR_LIR_TYPE_NULLABLE || shape.element >= type) return false;
         type = shape.element;
         if (type == XR_LIR_STRING || xr_lir_hash_type(input, type) || xr_lir_runtime_handle(input, type) ||

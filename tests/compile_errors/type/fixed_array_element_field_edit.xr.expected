@@ -1,0 +1,4 @@
+--> 8:5
+a field of a fixed array element cannot be changed in place yet; change a copy of the element and store it back
+--> 12:1 E0353
+only a `var`, or a field or element of one, can be changed here
