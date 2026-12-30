@@ -1658,7 +1658,7 @@ typedef struct BusySlotProbe {
 static void wait_for_peer(const BusySlotProbe *probe) {
     const uint64_t start = xr_time_monotonic_ns();
     while (!atomic_load_explicit(&probe->peer.ran, memory_order_acquire)) {
-        CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+        CHECK(xr_time_monotonic_ns() - start < blocking_probe_deadline_ns);
         xr_thread_yield();
     }
 }
@@ -1693,12 +1693,12 @@ static void busy_slot_handoff(void *context) {
     CHECK(xrt_sched_spawn(s, blocking_peer_park, &probe.peer, 0, NULL, 0, &peer) == XRT_MANAGED_OK);
     const uint64_t start = xr_time_monotonic_ns();
     while (xrt_park_phase(atomic_load_explicit(&record_of(peer)->park, memory_order_acquire)) != XRT_PARK_PARKED) {
-        CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+        CHECK(xr_time_monotonic_ns() - start < blocking_probe_deadline_ns);
         xr_thread_yield();
     }
     CHECK(xrt_sched_spawn(s, busy_after_wake, &probe, 0, NULL, 0, &busy) == XRT_MANAGED_OK);
     while (!atomic_load_explicit(&probe.published, memory_order_acquire)) {
-        CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+        CHECK(xr_time_monotonic_ns() - start < blocking_probe_deadline_ns);
         xr_thread_yield();
     }
     /* In the quota case the entry keeps its processor until the peer runs. */
@@ -1707,7 +1707,194 @@ static void busy_slot_handoff(void *context) {
     xrt_native_task_await(busy, 1);
     xrt_native_task_release(peer, 1);
     xrt_native_task_release(busy, 1);
-    CHECK(!xrt_sched_live(s) && sched_settles(s));
+    CHECK(sched_settles(s));
+    CHECK(!xrt_sched_live(s));
+}
+
+static XrtTaskStep denied_overflow_busy(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    BusySlotProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    xrt_sched_lock(s);
+    CHECK(!count && xrt_sched_threads(s) == 2 && !xrt_sched_long_stats(s).overflow_live);
+    xrt_billing_owner_fail_after(s->billing, 0);
+    CHECK(xrt_sched_unpark(s, probe->peer.sleeper.park));
+    xrt_sched_unlock(s);
+    atomic_store_explicit(&probe->published, true, memory_order_release);
+    wait_for_peer(probe);
+    return (XrtTaskStep){0};
+}
+
+static void denied_overflow_slot(void *unused) {
+    (void)unused;
+    BusySlotProbe probe = {0};
+    XrtScheduler *s = xrt_execution_tasks();
+    s->cpu_limit = NULL;
+    s->requested_workers = 2;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    /* One ordinary processor, and a dedicated entry which cannot acquire
+     * overflow while waiting for the worker to pick up its first task. */
+    xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=1, .limit=1});
+    OrdinaryAllocationProbe main = {0};
+    XrtTaskHandle starter = 0, peer = 0, busy = 0;
+    CHECK(xrt_sched_spawn_main_at(s, ordinary_allocation_task, &main, 0, NULL, 0, 1, NULL, 0, NULL, &starter)
+        == XRT_MANAGED_OK);
+    CHECK(xrt_native_task_await(starter, 1).value == 42);
+    xrt_native_task_release(starter, 1);
+    CHECK(xrt_sched_proc_stats(s).circulating == 1);
+    CHECK(xrt_sched_spawn(s, blocking_peer_park, &probe.peer, 0, NULL, 0, &peer) == XRT_MANAGED_OK);
+    const uint64_t start = xr_time_monotonic_ns();
+    while (xrt_park_phase(atomic_load_explicit(&record_of(peer)->park, memory_order_acquire)) != XRT_PARK_PARKED) {
+        CHECK(xr_time_monotonic_ns() - start < blocking_probe_deadline_ns);
+        xr_thread_yield();
+    }
+    CHECK(sched_settles(s));
+    CHECK(xrt_sched_spawn(s, denied_overflow_busy, &probe, 0, NULL, 0, &busy) == XRT_MANAGED_OK);
+    while (!atomic_load_explicit(&probe.published, memory_order_acquire) || !xrt_sched_long_stats(s).overflow_live) {
+        CHECK(xr_time_monotonic_ns() - start < blocking_probe_deadline_ns);
+        xr_thread_yield();
+    }
+    /* Reading the stats takes the core after the failed worker start.
+     * Only the monitor can now put the free processor to work. */
+    CHECK(xrt_sched_threads(s) == 2 && !atomic_load(&probe.peer.ran));
+    xrt_billing_owner_fail_after(s->billing, SIZE_MAX);
+    wait_for_peer(&probe);
+    CHECK(xrt_native_task_await(peer, 1).value == 42);
+    xrt_native_task_await(busy, 1);
+    xrt_native_task_release(peer, 1);
+    xrt_native_task_release(busy, 1);
+    CHECK(sched_settles(s));
+    CHECK(!xrt_sched_live(s));
+}
+
+typedef struct SaturatedSlotProbe {
+    BusySlotProbe slot;
+    atomic_bool pinned, release;
+    unsigned initial_threads;
+    XrtTaskHandle peer, busy;
+} SaturatedSlotProbe;
+
+static XrtTaskStep saturated_slot_busy(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    SaturatedSlotProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    CHECK(!count);
+    CHECK(xrt_park_phase(atomic_load_explicit(&record_of(probe->peer)->park, memory_order_acquire)) == XRT_PARK_PARKED);
+    atomic_store_explicit(&probe->slot.published, true, memory_order_release);
+    const uint64_t start = xr_time_monotonic_ns();
+    /* The entry settles its startup grant on entering await. */
+    while (xrt_sched_long_stats(s).overflow_live) {
+        CHECK(xr_time_monotonic_ns() - start < blocking_probe_deadline_ns);
+        xr_thread_yield();
+    }
+    uint64_t queued_at = 0;
+    for (;;) {
+        /* Only the entry can return a processor here. A quota cut takes
+         * that processor immediately if free. Otherwise its deferred cut
+         * is undone under the same lock before any runner can retire. */
+        xrt_sched_lock(s);
+        CHECK(xrt_sched_long_stats(s).overflow_live == 0 && xrt_sched_threads(s) == probe->initial_threads);
+        xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=1,.limit=1});
+        const bool lent = xrt_sched_proc_stats(s).circulating == 1;
+        if (lent) {
+            queued_at = xr_time_monotonic_ns();
+            CHECK(xrt_sched_unpark(s, probe->slot.peer.sleeper.park));
+        }
+        xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=2,.limit=2});
+        CHECK(xrt_sched_proc_stats(s).circulating == 2 && xrt_sched_threads(s) == probe->initial_threads);
+        xrt_sched_unlock(s);
+        if (lent) break;
+        CHECK(xr_time_monotonic_ns() - start < blocking_probe_deadline_ns);
+        xr_thread_yield();
+    }
+    wait_for_peer(&probe->slot);
+    CHECK(queued_at && xr_time_monotonic_ns() - queued_at >= blocking_probe_stalled_ns);
+    return (XrtTaskStep){0};
+}
+
+static XrtTaskStep saturated_slot_blocker(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    SaturatedSlotProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    XrtBlockingCall call = {.policy=XRT_BLOCKING_PEER,.operation="wait for parked peer",.source_id=1};
+    xrt_sched_lock(s);
+    CHECK(!count && xrt_sched_long_stats(s).overflow_live == 1);
+    CHECK(xrt_sched_spawn(s, blocking_peer_park, &probe->slot.peer, 0, NULL, 0, &probe->peer) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_spawn(s, saturated_slot_busy, probe, 0, NULL, 0, &probe->busy) == XRT_MANAGED_OK);
+    xrt_blocking_enter(&call);
+    /* The entry is excluded, the monitor is included. The replacement
+     * worker must take this runner's ring in order: peer, then busy. */
+    CHECK(call.runner && xrt_sched_threads(s) == probe->initial_threads);
+    xrt_sched_unlock(s);
+    wait_for_peer(&probe->slot);
+    xrt_blocking_leave(&call);
+    return (XrtTaskStep){0};
+}
+
+static XrtTaskStep saturated_pin(void *context) {
+    SaturatedSlotProbe *probe = context;
+    atomic_store_explicit(&probe->pinned, true, memory_order_release);
+    uint64_t start = xr_time_monotonic_ns();
+    while (!atomic_load_explicit(&probe->release, memory_order_acquire)) {
+        CHECK(xr_time_monotonic_ns() - start < blocking_probe_deadline_ns);
+        xr_thread_yield();
+    }
+    return (XrtTaskStep){0};
+}
+
+static void saturated_pin_drop(void *context) { (void)context; }
+
+static void saturated_slot_handoff(void *with_pin) {
+    SaturatedSlotProbe probe = {0};
+    XrtScheduler *s = xrt_execution_tasks();
+    s->cpu_limit = NULL;
+    s->requested_workers = 2;
+    s->blocking_limits = (XrtBlockingLimits){.initial=1,.increment=1,.maximum=2,.stalled_ns=blocking_probe_stalled_ns};
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    /* Start with the entry holding the sole ordinary processor. An eager
+     * call with no queued work starts the monitor. The first worker must
+     * therefore use the entry's one overflow grant, even on a slow host. */
+    xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=1,.limit=1});
+    XrtBlockingCall start_monitor = {.policy=XRT_BLOCKING_EAGER,.operation="start monitor",.source_id=1};
+    xrt_blocking_enter(&start_monitor);
+    xrt_blocking_leave(&start_monitor);
+    CHECK(xrt_sched_threads(s) == 1 && xrt_sched_proc_stats(s).circulating == 1);
+    XrtTaskHandle blocked = 0, pinned = 0;
+    probe.initial_threads = with_pin ? 4 : 3;
+    if (with_pin) {
+        CHECK(xrt_sched_spawn_owned(s, saturated_pin, &probe, saturated_pin_drop, 0, 1u | XRT_TASK_SITE_PINNED,
+            NULL, 0, NULL, &pinned) == XRT_MANAGED_OK);
+        const uint64_t before = xr_time_monotonic_ns();
+        while (!atomic_load_explicit(&probe.pinned, memory_order_acquire)) {
+            CHECK(xr_time_monotonic_ns() - before < blocking_probe_deadline_ns);
+            xr_thread_yield();
+        }
+    }
+    CHECK(xrt_sched_spawn(s, saturated_slot_blocker, &probe, 0, NULL, 0, &blocked) == XRT_MANAGED_OK);
+    const uint64_t start = xr_time_monotonic_ns();
+    while (!atomic_load_explicit(&probe.slot.published, memory_order_acquire)) {
+        CHECK(xr_time_monotonic_ns() - start < blocking_probe_deadline_ns);
+        xr_thread_yield();
+    }
+    /* Both ordinary queues are empty. The newly free processor goes to
+     * settle the entry's grant when the entry ends this step to await. */
+    CHECK(xrt_sched_long_stats(s).overflow_live == 1);
+    xrt_sched_follow_cpu_limit(s, (XrOsCpuLimit){.available=2,.limit=2});
+    xrt_native_task_await(blocked, 1);
+    CHECK(xrt_native_task_await(probe.peer, 1).value == 42);
+    xrt_native_task_await(probe.busy, 1);
+    xrt_native_task_release(probe.peer, 1);
+    xrt_native_task_release(probe.busy, 1);
+    xrt_native_task_release(blocked, 1);
+    CHECK(xrt_sched_threads(s) > probe.initial_threads);
+    if (with_pin) {
+        atomic_store_explicit(&probe.release, true, memory_order_release);
+        xrt_native_task_await(pinned, 1);
+        xrt_native_task_release(pinned, 1);
+        /* The dedicated runner releases its own reference after publishing the result. */
+    }
+    CHECK(sched_settles(s));
+    CHECK(!xrt_sched_live(s));
 }
 
 #include "sched_record_cases.h"
@@ -2207,6 +2394,9 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations, &failure, blocking_peer_handoff, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations, &failure, busy_slot_handoff, &failure) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations, &failure, busy_slot_handoff, NULL) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, denied_overflow_slot, NULL) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, saturated_slot_handoff, NULL) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, saturated_slot_handoff, &failure) == XRT_EXECUTION_COMPLETED);
     BlockingPeerCase denied_handoffs[] = {
         {XRT_BLOCKING_PEER, false}, {XRT_BLOCKING_EAGER, false},
         {XRT_BLOCKING_PEER, true}, {XRT_BLOCKING_EAGER, true}

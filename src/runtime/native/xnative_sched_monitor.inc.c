@@ -215,21 +215,20 @@ static XR_NORET void sched_exhausted(XrtScheduler *s) {
  * raises the thread limit once it has stalled long enough; at the maximum
  * it ends the process after the exhaustion delay when the execution asks
  * for that. Returns how soon the monitor must look again, or 0. */
-static uint64_t sched_capacity(XrtScheduler *s, bool demand) {
+static uint64_t sched_capacity(XrtScheduler *s, bool demand, bool long_work) {
     XrtSchedCore *m = s->core;
     unsigned free = atomic_load_explicit(&m->free_count, memory_order_relaxed);
     unsigned claimed = atomic_load_explicit(&m->wanted, memory_order_relaxed) + m->spare_wakes + m->parking;
-    if (!demand || free <= claimed) {
+    if ((!demand && !long_work) || free <= claimed) {
         m->saturated_since = 0;
         return 0;
     }
-    if (m->spares > m->spare_wakes ||
-        m->started < atomic_load_explicit(&m->proc_live, memory_order_relaxed) + sched_limit(s)) {
+    if (m->spares > m->spare_wakes || sched_can_start_worker(s)) {
         m->saturated_since = 0;
-        /* A failed allocation or thread start leaves the processor free
-         * but its call already marked retaken. There is no second handoff
-         * to wake the monitor when resources become available again. */
-        if (m->calls_out && !sched_start_proc(s)) return SCHED_MONITOR_MAX_NS;
+        /* A failed start leaves a free processor after a call is retaken
+         * or a long step gets an overflow processor. Neither event repeats
+         * when resources become available again. */
+        if ((m->calls_out || long_work) && !sched_start_proc(s)) return SCHED_MONITOR_MAX_NS;
         return 0;
     }
     uint64_t now = xr_time_monotonic_ns();
@@ -304,16 +303,20 @@ static void sched_report_cancels(XrtScheduler *s, const struct XrtCancelWatch *r
  * circulating base processor. A step's start is the first sample that saw it, so a
  * waiting task starts within the threshold and one monitor period. Returns
  * how soon to look again, or 0. */
-static uint64_t sched_monitor_long(XrtScheduler *s, bool halted) {
+static uint64_t sched_monitor_long(XrtScheduler *s, bool halted, bool *long_work) {
     XrtSchedCore *m = s->core;
     uint64_t now = 0, next = 0;
     for (XrtRunner *w = &m->entry; w; w = w == &m->entry ? m->workers : w->next) {
         uint32_t steps = atomic_load_explicit(&w->steps, memory_order_seq_cst);
-        if (atomic_load_explicit(&w->long_held, memory_order_seq_cst)) {
-            if (steps == w->steps_seen) continue;
+        bool held = atomic_load_explicit(&w->long_held, memory_order_seq_cst);
+        if (held && steps != w->steps_seen) {
             /* The runner missed the mark as its step ended. */
             if (atomic_exchange_explicit(&w->long_held, false, memory_order_acq_rel)) sched_long_settle(s, true);
+            held = false;
         }
+        /* Returning from a foreign call restarts the timer within a step,
+         * but a step already counted as long is still the same step. */
+        if (steps != w->steps_seen) w->long_counted = false;
         if (!(steps & 1u) || !w->proc || (atomic_load_explicit(&w->calls, memory_order_relaxed) & 1u)) {
             w->steps_seen = steps;
             w->steps_since = 0;
@@ -323,7 +326,6 @@ static uint64_t sched_monitor_long(XrtScheduler *s, bool halted) {
         if (steps != w->steps_seen || !w->steps_since) {
             w->steps_seen = steps;
             w->steps_since = now;
-            w->long_counted = false;
             if (!next || SCHED_LONG_NS < next) next = SCHED_LONG_NS;
             continue;
         }
@@ -339,14 +341,19 @@ static uint64_t sched_monitor_long(XrtScheduler *s, bool halted) {
         /* A dedicated processor holds no ordinary work up. */
         if (halted || runner_dedicated(w)) continue;
         bool queued = !queue_empty(&w->proc->queue);
-        /* The entry may have lent a processor after this step woke a peer.
-         * A next-task slot alone is invisible to that handoff. */
-        if (atomic_load_explicit(&m->idle, memory_order_relaxed) ||
-            atomic_load_explicit(&m->free_count, memory_order_relaxed) >
-                atomic_load_explicit(&m->wanted, memory_order_relaxed)) {
+        if (atomic_load_explicit(&m->idle, memory_order_relaxed)) {
             if (queued) sched_wakep(s);
             continue;
         }
+        /* A free processor still needs a thread. Include the next-task
+         * slot in the capacity check even if the overflow grant is old. */
+        if (atomic_load_explicit(&m->free_count, memory_order_relaxed) >
+            atomic_load_explicit(&m->wanted, memory_order_relaxed)) {
+            if ((queued || (held && sched_work_visible(s))) &&
+                !atomic_load_explicit(&m->spinning, memory_order_relaxed)) *long_work = true;
+            continue;
+        }
+        if (held) continue;
         bool waiting = queued || sched_work_visible(s) || sched_proc_wanted(m);
         if (!waiting || atomic_load_explicit(&m->spinning, memory_order_relaxed) || !m->overflow_spare ||
             m->overflow_live >= m->proc_quota) continue;
@@ -397,9 +404,10 @@ static bool sched_monitor_tick(XrtScheduler *s, uint64_t *hint, bool *any_open) 
             break;
         }
     }
-    *hint = sched_capacity(s, demand);
+    bool long_work = false;
+    uint64_t long_hint = sched_monitor_long(s, halted, &long_work);
+    *hint = sched_capacity(s, demand, long_work);
     if (recheck) *hint = SCHED_MONITOR_MAX_NS;
-    uint64_t long_hint = sched_monitor_long(s, halted);
     if (long_hint && (!*hint || long_hint < *hint)) *hint = long_hint;
     uint64_t cancel_hint = sched_monitor_cancels(s);
     if (cancel_hint && (!*hint || cancel_hint < *hint)) *hint = cancel_hint;

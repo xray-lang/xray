@@ -281,6 +281,14 @@ static unsigned sched_limit(const XrtScheduler *s) {
     return m->limit;
 }
 
+/* Under the lock: dedicated processors do not take ordinary work. The
+ * monitor must see the same limit as the thread it is trying to start. */
+static bool sched_can_start_worker(const XrtScheduler *s) {
+    const XrtSchedCore *m = s->core;
+    unsigned live = atomic_load_explicit(&m->proc_live, memory_order_relaxed);
+    return m->started < live - m->dedicated_live + sched_limit(s);
+}
+
 /* Under the lock: a thread for a free processor, a parked spare's or a new
  * one, unless returning threads claim every free processor. The new thread
  * cannot claim anything before the caller releases the lock. Woken spares
@@ -300,8 +308,7 @@ static bool sched_start_proc(XrtScheduler *s) {
         sched_signal(m, &m->spare, false);
         return true;
     }
-    if (m->started >= atomic_load_explicit(&m->proc_live, memory_order_relaxed) - m->dedicated_live + sched_limit(s))
-        return false;
+    if (!sched_can_start_worker(s)) return false;
     if (XR_UNLIKELY(runner_on_pinned(s))) {
         ++m->starts_owed;
         sched_monitor_request(m);
