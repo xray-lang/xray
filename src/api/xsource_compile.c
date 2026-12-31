@@ -219,31 +219,8 @@ XR_FUNC XrSourceCompileStatus xr_source_compile_diagnostic_render(
     const XrSourceCompileDiagnostic *d,XrCompileResources *resources,char **output) {
     if(!d||!resources||!output||*output)return XR_SOURCE_COMPILE_BAD_ARGUMENT;
     XrFrontendReportInfo info={0};
-    if(xr_frontend_report_info(d->source.failure.report,&info)&&info.roots) {
-        bool located=false;
-        for(uint32_t i=0;i<info.roots;++i) {
-            XrFrontendRoot root={0};
-            if(!xr_frontend_report_root(d->source.failure.report,i,&root))return XR_SOURCE_COMPILE_BAD_ARGUMENT;
-            located|=root.primary.path&&*root.primary.path&&(root.primary.flags&XR_FRONTEND_LOCATION_LINE);
-        }
-        char *rendered=NULL;
-        XrSourceCompileStatus status=xr_source_compile_from_resource(xr_frontend_report_render(d->source.failure.report,&rendered));
-        if(status!=XR_SOURCE_COMPILE_OK)return status;
-        if(located){*output=rendered;return XR_SOURCE_COMPILE_OK;}
-        int prefix=snprintf(NULL,0,"source build failed (stage=%u status=%s)\n",
-            (unsigned)d->stage,xr_source_compile_status_name(d->status));
-        size_t length=strlen(rendered);
-        if(prefix<0 || length>SIZE_MAX-(size_t)prefix-1){xr_compile_resources_free(rendered);return XR_SOURCE_COMPILE_OVERFLOW;}
-        char *text=NULL;status=xr_source_compile_from_resource(xr_compile_resources_alloc(resources,(size_t)prefix+length+1,(void **)&text));
-        if(status==XR_SOURCE_COMPILE_OK) {
-            /* An unavailable location must not hide the actual first root. */
-            memcpy(text,rendered,length);
-            (void)snprintf(text+length,(size_t)prefix+1,"source build failed (stage=%u status=%s)\n",
-                (unsigned)d->stage,xr_source_compile_status_name(d->status));
-            *output=text;
-        }
-        xr_compile_resources_free(rendered);return status;
-    }
+    if(xr_frontend_report_info(d->source.failure.report,&info)&&info.roots)
+        return xr_source_compile_from_resource(xr_frontend_report_render(d->source.failure.report,output));
     int size=snprintf(NULL,0,"source build failed (stage=%u status=%s)\n",
         (unsigned)d->stage,xr_source_compile_status_name(d->status));
     if(size<0)return XR_SOURCE_COMPILE_BAD_ARGUMENT;
