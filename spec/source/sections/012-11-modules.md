@@ -61,7 +61,7 @@ ModuleName    ::= Identifier
 <!-- /xr-source -->
 
 <!-- xr-source:example modules-import -->
-```xray @id=modules-import
+```xray @id=modules-import @fragment
 // 1. stdlib：裸标识符；没有 `as` 时别名等于模块名
 import time
 import datetime
@@ -69,7 +69,7 @@ import http as httpClient
 
 // 2. 第三方包：引号 + owner/name 形式
 import "alice/utils"
-import "bob/http_client" as httpClient
+import "bob/http_client" as client
 
 // 3. 文件路径或目录路径：字符串字面量，可显式 alias，也可从路径尾段推导（不含 .xr 扩展名）
 import "./modules/mod_a" as a
@@ -117,7 +117,7 @@ ExportSpec ::= Identifier ('as' Identifier)?
 <!-- /xr-source -->
 
 <!-- xr-source:example modules-export -->
-```xray @id=modules-export
+```xray @id=modules-export @fragment
 // 1. 声明自身携带 export 可见性
 export fn helper() { return }
 export class MyClass {
@@ -176,7 +176,7 @@ XRAY_API void register_time_module(xray_vm_t* vm) {
 xray 端用法相同：
 
 <!-- xr-source:example modules-use -->
-```xray @id=modules-use
+```xray @id=modules-use @check
 import time
 var t = time.now()
 time.sleep(100)
@@ -189,16 +189,20 @@ time.sleep(100)
 从标准库按需导入与命名空间导入：
 
 <!-- xr-source:example 012-11-modules-example-004 -->
-```xray
+```xray @run
 import { sha256 } from crypto
 import math
 
 fn main() {
     print(math.sqrt(144.0))   // 输出：12.0
-    print(sha256("xray"))     // 输出：1a46e6a6...（SHA-256 摘要）
+    print(sha256("xray"))     // SHA-256 摘要
 }
 
 main()
+```
+```output
+12.0
+1a46e6a68c37e8f969bab5d6fe6ce7b4deda2a17d80e1a7142e9c005b108f608
 ```
 <!-- /xr-source -->
 <!-- /xr-spec:cn -->
@@ -261,7 +265,7 @@ ModuleName    ::= Identifier
 <!-- /xr-source -->
 
 <!-- xr-source:example modules-import -->
-```xray @id=modules-import
+```xray @id=modules-import @fragment
 // 1. stdlib: bare identifier; without `as`, the alias equals the module name
 import time
 import datetime
@@ -269,7 +273,7 @@ import http as httpClient
 
 // 2. third-party packages: quoted owner/name form
 import "alice/utils"
-import "bob/http_client" as httpClient
+import "bob/http_client" as client
 
 // 3. path: string literal, optional explicit alias, otherwise inferred from the trailing path segment (no .xr extension)
 import "./modules/mod_a" as a
@@ -316,7 +320,7 @@ ExportSpec ::= Identifier ('as' Identifier)?
 <!-- /xr-source -->
 
 <!-- xr-source:example modules-export -->
-```xray @id=modules-export
+```xray @id=modules-export @fragment
 // 1. visibility belongs to the declaration
 export fn helper() { return }
 export class MyClass {
@@ -377,7 +381,7 @@ XRAY_API void register_time_module(xray_vm_t* vm) {
 Usage from Xray code is identical:
 
 <!-- xr-source:example modules-use -->
-```xray @id=modules-use
+```xray @id=modules-use @check
 import time
 var t = time.now()
 time.sleep(100)
@@ -390,16 +394,20 @@ time.sleep(100)
 Selective import and namespace import from the standard library:
 
 <!-- xr-source:example 012-11-modules-example-004 -->
-```xray
+```xray @run
 import { sha256 } from crypto
 import math
 
 fn main() {
     print(math.sqrt(144.0))   // prints 12.0
-    print(sha256("xray"))     // prints 1a46e6a6... (SHA-256 digest)
+    print(sha256("xray"))     // SHA-256 digest
 }
 
 main()
+```
+```output
+12.0
+1a46e6a68c37e8f969bab5d6fe6ce7b4deda2a17d80e1a7142e9c005b108f608
 ```
 <!-- /xr-source -->
 <!-- /xr-spec:en -->

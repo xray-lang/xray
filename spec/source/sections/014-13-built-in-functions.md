@@ -59,7 +59,7 @@ order: 014
 全局只读环境值不是函数：`__file__`、`__dir__`。它们由真实文件/项目入口初始化。程序参数使用 `os.args()`（§16.5）。
 
 <!-- xr-source:example builtin-typeOf-is -->
-```xray @id=builtin-typeOf-is
+```xray @id=builtin-typeOf-is @pending
 var x = 42
 print(typeOf(x) == Type.i64)    // true
 print(typeName(x))              // "i64"
@@ -184,7 +184,7 @@ Generic Array<T>/callable<T> family names are available at the definition. Queri
 The global read-only environment values are not functions: `__file__` and `__dir__`. They are initialized for a real file/project entry. Use `os.args()` for program arguments (§16.5).
 
 <!-- xr-source:example builtin-typeOf-is -->
-```xray @id=builtin-typeOf-is
+```xray @id=builtin-typeOf-is @pending
 var x = 42
 print(typeOf(x) == Type.i64)    // true
 print(typeName(x))              // "i64"

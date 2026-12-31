@@ -47,7 +47,7 @@ xray 的求值顺序**完全确定**：语言不存在未指定（unspecified）
 **E11（语句）**：语句按源码顺序求值。`defer` 在注册处建立静态 cleanup 边，块内外部绑定在 cleanup 执行时读取；执行时机见 §4.9。
 
 <!-- xr-source:example eval-order-rules -->
-```xray @id=eval-order-rules
+```xray @id=eval-order-rules @run
 fn t(tag: string, v: i64) -> i64 { print(tag); return v }
 fn add(a: i64, b: i64) -> i64 { return a + b }
 fn pick(tag: string) -> fn(i64, i64) -> i64 { print(tag); return add }
@@ -67,6 +67,15 @@ arr[t("index", 0)] = t("value", 5)                     // index, value
 
 // E6：复杂 receiver 只求值一次
 mk("receiver").hits += t("delta", 1)                   // receiver, delta
+```
+```output
+callee
+arg1
+arg2
+index
+value
+receiver
+delta
 ```
 <!-- /xr-source -->
 
@@ -123,8 +132,8 @@ UnaryExpr ::= ('-' | '+' | '!' | '~') UnaryExpr
 `unsafe { ... }` 是显式 FFI/裸指针边界表达式。块内允许调用 `extern "C"` 函数和 `unsafe fn`（§5.2）、读取/写入 `Ptr<T>` / `MutPtr<T>` 指向的外部内存，以及调用需要裸指针解引用的 `deref()`。
 
 <!-- xr-source:example 004-3-expressions-example-002 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn malloc(n: usize) -> MutPtr<u8>
     fn free(p: MutPtr<u8>)
 }
@@ -153,7 +162,7 @@ unsafe {
 在函数体中，已知整数局部绑定 `const k = 1` 可直接用于 `pair[k]`。`comptime k` 会建立独立的求值作用域，当前不能读取外围局部绑定。求值器不运行模块的初始化。整数、bool 或 rune 类型的模块 `const`，初值在编译期已知时可以读取；其他模块 `const` 和模块 `var` 目前仍被拒绝。要强制执行计算，可以把所需局部声明放在同一 `comptime { ... }` 块内。
 
 <!-- xr-source:example 004-3-expressions-example-003 -->
-```xray
+```xray @check
 fn fact(n:i64)->i64 { return n==0 ? 1 : n*fact(n-1) }
 export fn run()->i64 { return comptime fact(6) }
 ```
@@ -162,7 +171,7 @@ export fn run()->i64 { return comptime fact(6) }
 块内的普通局部声明、赋值、条件与循环仍按普通Source语义检查。最后一个表达式语句产生块值；空块或以普通语句结束的块产生Unit。`return`不能从comptime块跳回外围函数，且不能以它替代尾表达式。块不隐式捕获外围运行期局部变量或参数。泛型源作用域中的comptime不捕获外围运行期值。外围类型参数保留原lexical含义；依赖它们的Program表达式先进入普通泛型检查，经实际特化和唯一Lowered CTFE逐关闭实例执行，再以完整规范键接回私有literal provider（17.78）。自身完全关闭的thunk仍按17.71执行。Library未来泛型实例仍待完整重定位，不能以一个站点单一Value或运行期fallback代替实际结果。
 
 <!-- xr-source:example 004-3-expressions-example-004 -->
-```xray
+```xray @check
 fn noop() {}
 export fn run()->i64 { return comptime { comptime noop(); 42 } }
 ```
@@ -239,7 +248,9 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 #### 3.3.5 空值合并 `??`
 
 <!-- xr-source:example expr-null-coalesce -->
-```xray @id=expr-null-coalesce
+```xray @id=expr-null-coalesce @check
+var nullable_expr: i64? = null
+var default_value = 5
 var v = nullable_expr ?? default_value
 ```
 <!-- /xr-source -->
@@ -286,7 +297,9 @@ TernaryExpr ::= NullCoalesceExpr ('?' Expression ':' Expression)?
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-006 -->
-```xray
+```xray @check
+var a = 3
+var b = 5
 var max = a > b ? a : b
 ```
 <!-- /xr-source -->
@@ -309,11 +322,16 @@ OptionalChain ::= Primary ('?.' Identifier | '?.' '(' ArgList? ')' | '?[' Expres
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-optional-chain -->
-```xray @id=expr-optional-chain
-var city = user?.address        // 可选属性访问
-var item = arr?[0]              // 可选索引
-var value = callback?.(input)   // 可选函数调用
-var road = user?.address.street // 整链短路：user 为 null 时结果为 null
+```xray @id=expr-optional-chain @check
+struct Address { street: string }
+struct User { address: Address }
+
+fn read(user: User?, arr: Array<i64>?, callback: (fn(i64) -> i64)?) {
+    var address = user?.address     // 可选属性访问
+    var item = arr?[0]              // 可选索引
+    var value = callback?.(1)       // 可选函数调用
+    var road = user?.address.street // 整链短路：user 为 null 时结果为 null
+}
 ```
 <!-- /xr-source -->
 
@@ -333,7 +351,8 @@ var road = user?.address.street // 整链短路：user 为 null 时结果为 nul
 #### 强制解包 `expr!`
 
 <!-- xr-source:example 004-3-expressions-example-008 -->
-```xray
+```xray @check
+var nullable_int: i64? = 42
 var v: i64 = nullable_int!      // null 时触发强制解包 panic (E0413)
 ```
 <!-- /xr-source -->
@@ -373,10 +392,14 @@ IsExpr ::= UnaryExpr 'is' Type
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-009 -->
-```xray
-if (v is User) {
-    // 此分支内 v 窄化为 User
-    print(v.name)
+```xray @check
+struct User { name: string }
+
+fn show(v: User | string) {
+    if (v is User) {
+        // 此分支内 v 窄化为 User
+        print(v.name)
+    }
 }
 ```
 <!-- /xr-source -->
@@ -396,9 +419,11 @@ AsExpr ::= UnaryExpr 'as' Type
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-010 -->
-```xray
-var n = v as i64           // 失败抛 TypeError
-var n = v as i64?          // 失败返回 null（"as nullable" 安全形式）
+```xray @pending
+fn cast(v: JSON.Value) {
+    var n = v as i64           // 失败抛 TypeError
+    var m = v as i64?          // 失败返回 null（"as nullable" 安全形式）
+}
 ```
 <!-- /xr-source -->
 
@@ -424,7 +449,7 @@ RangeExpr   ::= ShiftExpr (('..' | '..=') ShiftExpr)?
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-range -->
-```xray @id=expr-range
+```xray @id=expr-range @check
 var halfOpen = 0..10   // 左闭右开（包含 0，不包含 10）
 var closed = 0..=10    // 闭区间（包含 0 和 10）
 var r = 1..100
@@ -573,11 +598,20 @@ MemberAccess ::= Primary '.' Identifier
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-017 -->
-```xray
-obj.field
-obj.method(args)
-ClassName.staticMethod()
-EnumName.MemberName
+```xray @check
+enum Color { Red, Green }
+
+class Account {
+    owner: string = "Ada"
+    static bank() -> string { return "Xray" }
+    greet(name: string) -> string { return "${name}: ${this.owner}" }
+}
+
+var account = Account()
+var owner = account.owner             // obj.field
+var greeting = account.greet("Hi")    // obj.method(args)
+var bank = Account.bank()             // ClassName.staticMethod()
+var color = Color.Red                 // EnumName.MemberName
 ```
 <!-- /xr-source -->
 
@@ -595,12 +629,16 @@ IndexAccess ::= Primary '[' Expression ']'
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-index-access -->
-```xray @id=expr-index-access
-arr[0]
-arr[0] = 10
-map["key"]
-var bytes: Slice<u8> = text.bytes()
-bytes[i]                // 显式 byte 视图索引
+```xray @id=expr-index-access @check
+fn read(text: string, i: i64) {
+    var arr = [1, 2, 3]
+    var map = {"key": 1}
+    var first = arr[0]
+    arr[0] = 10
+    var value = map["key"]
+    var bytes: Slice<u8> = text.bytes()
+    var byte = bytes[i]     // 显式 byte 视图索引
+}
 ```
 <!-- /xr-source -->
 
@@ -611,7 +649,7 @@ bytes[i]                // 显式 byte 视图索引
 - 用户类型：不能定义下标；以方法提供元素访问。
 
 <!-- xr-source:example array-read-receiver-snapshot -->
-```xray @id=array-read-receiver-snapshot
+```xray @id=array-read-receiver-snapshot @run
 var a: Array<string> = ["old"]
 fn replaceForIndex() -> i64 {
     print("index")
@@ -621,10 +659,15 @@ fn replaceForIndex() -> i64 {
 print(a[replaceForIndex()])  // 依次输出 index、old
 print(a[0])                 // new
 ```
+```output
+index
+old
+new
+```
 <!-- /xr-source -->
 
 <!-- xr-source:example array-write-current-binding -->
-```xray @id=array-write-current-binding
+```xray @id=array-write-current-binding @run
 var a: Array<string> = ["old"]
 fn index() -> i64 { print("index"); return 1 }
 fn replacement() -> string {
@@ -632,13 +675,18 @@ fn replacement() -> string {
     a = ["new0", "new1"]
     return "stored"
 }
-var written = (a[index()] = replacement())
-print(written, a[1])        // 依次输出 index、rhs、stored stored；旧长度不提前拒绝
+a[index()] = replacement()
+print(a[1])                 // 依次输出 index、rhs、stored；旧长度不提前拒绝
+```
+```output
+index
+rhs
+stored
 ```
 <!-- /xr-source -->
 
 <!-- xr-source:example array-write-current-binding-bounds -->
-```xray @id=array-write-current-binding-bounds
+```xray @id=array-write-current-binding-bounds @check
 var a: Array<string> = ["old0", "old1"]
 fn shrink() -> string { print("rhs"); a = ["new"]; return "stored" }
 a[1] = shrink()             // 输出 rhs 后 E0430 panic；改绑为 ["new"] 不回滚
@@ -646,9 +694,9 @@ a[1] = shrink()             // 输出 rhs 后 E0430 panic；改绑为 ["new"] �
 <!-- /xr-source -->
 
 <!-- xr-source:example array-read-parameter-mutation-rejected -->
-```xray @id=array-read-parameter-mutation-rejected
+```xray @id=array-read-parameter-mutation-rejected @error=E0353
 fn invalid(values: Array<string>) {
-    values.push("x")       // 编译错误：普通 read 参数不是可写 receiver
+    values.push("x")       // error: 普通 read 参数不是可写 receiver
 }
 ```
 <!-- /xr-source -->
@@ -662,12 +710,12 @@ Slice ::= Primary '[' Expression? ':' Expression? ']'
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-slice -->
-```xray @id=expr-slice
-arr[1:4]                // 元素 [1,4)
-arr[:3]                 // 前 3 个
-arr[2:]                 // 从索引 2 到末尾
-arr[:]                  // 全长视图（不是拷贝）
-var view: Slice<i64> = arr[1:4]
+```xray @id=expr-slice @check
+var arr = [10, 20, 30, 40, 50]
+var middle: Slice<i64> = arr[1:4]  // 元素 [1,4)
+var head: Slice<i64> = arr[:3]     // 前 3 个
+var tail: Slice<i64> = arr[2:]     // 从索引 2 到末尾
+var whole: Slice<i64> = arr[:]     // 全长视图（不是拷贝）
 ```
 <!-- /xr-source -->
 
@@ -697,21 +745,32 @@ FnExpression ::= 'fn' TypeParams? '(' ArrowParams? ')' ThrowsClause? ReturnType?
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-lambda-forms -->
-```xray @id=expr-lambda-forms @fragment
+```xray @id=expr-lambda-forms @check
 // ── arrow lambda：每个参数都可独立标注或推断 ──
-arr.map(x => x * 2)
-var add = (x: i64, y) => x + y
+var doubled = [1, 2, 3].map(x => x * 2)
+var add: fn(i64, i64) -> i64 = (x: i64, y) => x + y
 
-// 表达式体隐式返回；ref 只授予可写借用，不会自动写回
-var calculate = (x: ref i64) => x * 2
-var doubleInPlace = (x: ref i64) => { x = x * 2 }
+// 表达式体隐式返回
+var calculate = (x: i64) => x * 2
 
 // ── fn lambda：显式返回类型、泛型或完整参数契约 ──
 var inc = fn(x: i64) -> i64 {
     var y = x + 1
     return y
 }
-var identity = fn<T>(x: move T) -> T { return x }     // 泛型
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example expr-lambda-ref -->
+```xray @check
+// ref 只授予可写借用，不会自动写回
+var doubleInPlace = (x: ref i64) => { x = x * 2 }
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example expr-lambda-generic -->
+```xray @pending
+var identity = fn<T>(x: move T) -> T { return x }     // 泛型 fn lambda
 ```
 <!-- /xr-source -->
 
@@ -774,7 +833,13 @@ ConstructExpr ::= Identifier TypeArgs? '(' ArgList? ')'
 构造与普通函数调用同形：`TypeName(args)`。`new` 是保留字，不构成合法表达式。
 
 <!-- xr-source:example expr-new -->
-```xray @id=expr-new
+```xray @id=expr-new @check
+class Point {
+    x: f64
+    y: f64
+    init(x: f64, y: f64) { this.x = x; this.y = y }
+}
+
 var p = Point(1.0, 2.0)
 var arr = Array<i64>()
 const (tx, rx) = Channel<i64>(10)
@@ -802,7 +867,11 @@ var p = Point{x: 1, y: 2}      // struct literal
 详见 §1.6.5。简要：
 
 <!-- xr-source:example expr-string-interpolation -->
-```xray @id=expr-string-interpolation
+```xray @id=expr-string-interpolation @check
+struct User { age: i64 }
+
+var name = "Ada"
+var user = User{age: 36}
 var greeting = "Hello, ${name}! Age: ${user.age + 1}"
 ```
 <!-- /xr-source -->
@@ -814,8 +883,12 @@ var greeting = "Hello, ${name}! Age: ${user.age + 1}"
 ### 3.16 `yield` 语句
 
 <!-- xr-source:example expr-yield -->
-```xray @id=expr-yield
-yield expr                  // 生成器产出一个值并挂起
+```xray @id=expr-yield @check
+fn countTo(n: i64) -> Iterator<i64> {
+    for (i in 1..=n) {
+        yield i             // 生成器产出一个值并挂起
+    }
+}
 ```
 <!-- /xr-source -->
 
@@ -886,7 +959,7 @@ The initial execution subset may restrict a GET-place index to a literal or ordi
 **E11 (statements)**: statements are evaluated in source order. A `defer` establishes a static cleanup edge where it appears, while its outer bindings are read when cleanup executes; see §4.9 for timing.
 
 <!-- xr-source:example eval-order-rules -->
-```xray @id=eval-order-rules
+```xray @id=eval-order-rules @run
 fn t(tag: string, v: i64) -> i64 { print(tag); return v }
 fn add(a: i64, b: i64) -> i64 { return a + b }
 fn pick(tag: string) -> fn(i64, i64) -> i64 { print(tag); return add }
@@ -906,6 +979,15 @@ arr[t("index", 0)] = t("value", 5)                     // index, value
 
 // E6: a complex receiver is evaluated exactly once
 mk("receiver").hits += t("delta", 1)                   // receiver, delta
+```
+```output
+callee
+arg1
+arg2
+index
+value
+receiver
+delta
 ```
 <!-- /xr-source -->
 
@@ -962,8 +1044,8 @@ UnaryExpr ::= ('-' | '+' | '!' | '~') UnaryExpr
 `unsafe { ... }` is an explicit FFI/raw-pointer boundary expression. Inside the block, xray permits calls to `extern "C"` functions and to `unsafe fn` functions (§5.2), reads/writes through `Ptr<T>` / `MutPtr<T>` foreign memory, and `deref()` calls that dereference raw pointers.
 
 <!-- xr-source:example 004-3-expressions-example-002 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn malloc(n: usize) -> MutPtr<u8>
     fn free(p: MutPtr<u8>)
 }
@@ -992,7 +1074,7 @@ Exportable results are admitted scalars, String, Unit, Tuple, Nullable, Array an
 A known local integer such as `const k = 1` can be used directly in `pair[k]`. The expression `comptime k` establishes a separate evaluation scope, which currently cannot read an enclosing local binding. Evaluation runs no module initializer. It can read a module `const` of an integer type, bool or rune whose initial value is known at compile time. Every other module `const` and every module `var` is currently rejected. Put the required local declarations inside the same `comptime { ... }` block to require evaluation of the calculation.
 
 <!-- xr-source:example 004-3-expressions-example-003 -->
-```xray
+```xray @check
 fn fact(n:i64)->i64 { return n==0 ? 1 : n*fact(n-1) }
 export fn run()->i64 { return comptime fact(6) }
 ```
@@ -1001,7 +1083,7 @@ export fn run()->i64 { return comptime fact(6) }
 Ordinary block locals, assignments, conditions and loops retain ordinary Source checking. A trailing expression statement produces the block value; an empty block or a block ending in an ordinary statement produces Unit. Return cannot jump from a comptime block into its enclosing function or substitute for its trailing expression. A block does not implicitly capture enclosing runtime locals or parameters. Comptime in a generic source scope captures no enclosing runtime values. Enclosing type parameters retain their lexical meaning. Program expressions depending on them undergo ordinary generic checking, actual specialization and the sole Lowered CTFE for each closed instance, then bind private literal providers through complete canonical keys (17.78). Already closed thunks follow17.71. Future Library instances still require complete relocation; neither one Value per syntax site nor runtime fallback represents actual instance results.
 
 <!-- xr-source:example 004-3-expressions-example-004 -->
-```xray
+```xray @check
 fn noop() {}
 export fn run()->i64 { return comptime { comptime noop(); 42 } }
 ```
@@ -1078,7 +1160,9 @@ An operand made of literals only has no type of its own. Such an operand is buil
 #### 3.3.5 Null Coalescing `??`
 
 <!-- xr-source:example expr-null-coalesce -->
-```xray @id=expr-null-coalesce
+```xray @id=expr-null-coalesce @check
+var nullable_expr: i64? = null
+var default_value = 5
 var v = nullable_expr ?? default_value
 ```
 <!-- /xr-source -->
@@ -1125,7 +1209,9 @@ TernaryExpr ::= NullCoalesceExpr ('?' Expression ':' Expression)?
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-006 -->
-```xray
+```xray @check
+var a = 3
+var b = 5
 var max = a > b ? a : b
 ```
 <!-- /xr-source -->
@@ -1148,11 +1234,16 @@ OptionalChain ::= Primary ('?.' Identifier | '?.' '(' ArgList? ')' | '?[' Expres
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-optional-chain -->
-```xray @id=expr-optional-chain
-var city = user?.address        // optional property access
-var item = arr?[0]              // optional index
-var value = callback?.(input)   // optional function call
-var road = user?.address.street // whole-chain short-circuit: null when user is null
+```xray @id=expr-optional-chain @check
+struct Address { street: string }
+struct User { address: Address }
+
+fn read(user: User?, arr: Array<i64>?, callback: (fn(i64) -> i64)?) {
+    var address = user?.address     // optional property access
+    var item = arr?[0]              // optional index
+    var value = callback?.(1)       // optional function call
+    var road = user?.address.street // whole-chain short-circuit: null when user is null
+}
 ```
 <!-- /xr-source -->
 
@@ -1172,7 +1263,8 @@ var road = user?.address.street // whole-chain short-circuit: null when user is 
 #### Force unwrap `expr!`
 
 <!-- xr-source:example 004-3-expressions-example-008 -->
-```xray
+```xray @check
+var nullable_int: i64? = 42
 var v: i64 = nullable_int!      // panics with E0413 when null
 ```
 <!-- /xr-source -->
@@ -1212,10 +1304,14 @@ IsExpr ::= UnaryExpr 'is' Type
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-009 -->
-```xray
-if (v is User) {
-    // v is narrowed to User in this branch
-    print(v.name)
+```xray @check
+struct User { name: string }
+
+fn show(v: User | string) {
+    if (v is User) {
+        // v is narrowed to User in this branch
+        print(v.name)
+    }
 }
 ```
 <!-- /xr-source -->
@@ -1235,9 +1331,11 @@ AsExpr ::= UnaryExpr 'as' Type
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-010 -->
-```xray
-var n = v as i64           // throws TypeError on failure
-var n = v as i64?          // returns null on failure (the "as nullable" safe form)
+```xray @pending
+fn cast(v: JSON.Value) {
+    var n = v as i64           // throws TypeError on failure
+    var m = v as i64?          // returns null on failure (the "as nullable" safe form)
+}
 ```
 <!-- /xr-source -->
 
@@ -1263,7 +1361,7 @@ RangeExpr   ::= ShiftExpr (('..' | '..=') ShiftExpr)?
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-range -->
-```xray @id=expr-range
+```xray @id=expr-range @check
 var halfOpen = 0..10   // left-closed right-open (includes 0, excludes 10)
 var closed = 0..=10    // closed interval (includes both 0 and 10)
 var r = 1..100
@@ -1412,11 +1510,20 @@ MemberAccess ::= Primary '.' Identifier
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-017 -->
-```xray
-obj.field
-obj.method(args)
-ClassName.staticMethod()
-EnumName.MemberName
+```xray @check
+enum Color { Red, Green }
+
+class Account {
+    owner: string = "Ada"
+    static bank() -> string { return "Xray" }
+    greet(name: string) -> string { return "${name}: ${this.owner}" }
+}
+
+var account = Account()
+var owner = account.owner             // obj.field
+var greeting = account.greet("Hi")    // obj.method(args)
+var bank = Account.bank()             // ClassName.staticMethod()
+var color = Color.Red                 // EnumName.MemberName
 ```
 <!-- /xr-source -->
 
@@ -1434,12 +1541,16 @@ IndexAccess ::= Primary '[' Expression ']'
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-index-access -->
-```xray @id=expr-index-access
-arr[0]
-arr[0] = 10
-map["key"]
-var bytes: Slice<u8> = text.bytes()
-bytes[i]                // explicit byte-view index
+```xray @id=expr-index-access @check
+fn read(text: string, i: i64) {
+    var arr = [1, 2, 3]
+    var map = {"key": 1}
+    var first = arr[0]
+    arr[0] = 10
+    var value = map["key"]
+    var bytes: Slice<u8> = text.bytes()
+    var byte = bytes[i]     // explicit byte-view index
+}
 ```
 <!-- /xr-source -->
 
@@ -1450,7 +1561,7 @@ bytes[i]                // explicit byte-view index
 - User types: cannot define indexing; element access is provided through methods.
 
 <!-- xr-source:example array-read-receiver-snapshot -->
-```xray @id=array-read-receiver-snapshot
+```xray @id=array-read-receiver-snapshot @run
 var a: Array<string> = ["old"]
 fn replaceForIndex() -> i64 {
     print("index")
@@ -1460,10 +1571,15 @@ fn replaceForIndex() -> i64 {
 print(a[replaceForIndex()])  // Prints index, then old
 print(a[0])                 // new
 ```
+```output
+index
+old
+new
+```
 <!-- /xr-source -->
 
 <!-- xr-source:example array-write-current-binding -->
-```xray @id=array-write-current-binding
+```xray @id=array-write-current-binding @run
 var a: Array<string> = ["old"]
 fn index() -> i64 { print("index"); return 1 }
 fn replacement() -> string {
@@ -1471,13 +1587,18 @@ fn replacement() -> string {
     a = ["new0", "new1"]
     return "stored"
 }
-var written = (a[index()] = replacement())
-print(written, a[1])        // Prints index, rhs, then stored stored; no old-length rejection
+a[index()] = replacement()
+print(a[1])                 // Prints index, rhs, then stored; no old-length rejection
+```
+```output
+index
+rhs
+stored
 ```
 <!-- /xr-source -->
 
 <!-- xr-source:example array-write-current-binding-bounds -->
-```xray @id=array-write-current-binding-bounds
+```xray @id=array-write-current-binding-bounds @check
 var a: Array<string> = ["old0", "old1"]
 fn shrink() -> string { print("rhs"); a = ["new"]; return "stored" }
 a[1] = shrink()             // Prints rhs, then E0430 panic; rebinding to ["new"] remains
@@ -1485,9 +1606,9 @@ a[1] = shrink()             // Prints rhs, then E0430 panic; rebinding to ["new"
 <!-- /xr-source -->
 
 <!-- xr-source:example array-read-parameter-mutation-rejected -->
-```xray @id=array-read-parameter-mutation-rejected
+```xray @id=array-read-parameter-mutation-rejected @error=E0353
 fn invalid(values: Array<string>) {
-    values.push("x")       // Compile error: a read parameter is not a writable receiver
+    values.push("x")       // error: a read parameter is not a writable receiver
 }
 ```
 <!-- /xr-source -->
@@ -1501,12 +1622,12 @@ Slice ::= Primary '[' Expression? ':' Expression? ']'
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-slice -->
-```xray @id=expr-slice
-arr[1:4]                // elements [1, 4)
-arr[:3]                 // first 3
-arr[2:]                 // from index 2 to the end
-arr[:]                  // full-length view (not a copy)
-var view: Slice<i64> = arr[1:4]
+```xray @id=expr-slice @check
+var arr = [10, 20, 30, 40, 50]
+var middle: Slice<i64> = arr[1:4]  // elements [1, 4)
+var head: Slice<i64> = arr[:3]     // first 3
+var tail: Slice<i64> = arr[2:]     // from index 2 to the end
+var whole: Slice<i64> = arr[:]     // full-length view (not a copy)
 ```
 <!-- /xr-source -->
 
@@ -1536,21 +1657,32 @@ FnExpression ::= 'fn' TypeParams? '(' ArrowParams? ')' ThrowsClause? ReturnType?
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-lambda-forms -->
-```xray @id=expr-lambda-forms @fragment
+```xray @id=expr-lambda-forms @check
 // ── Arrow lambda: each parameter may be annotated or inferred independently ──
-arr.map(x => x * 2)
-var add = (x: i64, y) => x + y
+var doubled = [1, 2, 3].map(x => x * 2)
+var add: fn(i64, i64) -> i64 = (x: i64, y) => x + y
 
-// Expression bodies return implicitly; ref only grants a writable loan
-var calculate = (x: ref i64) => x * 2
-var doubleInPlace = (x: ref i64) => { x = x * 2 }
+// Expression bodies return implicitly
+var calculate = (x: i64) => x * 2
 
 // ── fn lambda: explicit return type, generics, or a full parameter contract ──
 var inc = fn(x: i64) -> i64 {
     var y = x + 1
     return y
 }
-var identity = fn<T>(x: move T) -> T { return x }     // generic
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example expr-lambda-ref -->
+```xray @check
+// ref only grants a writable loan
+var doubleInPlace = (x: ref i64) => { x = x * 2 }
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example expr-lambda-generic -->
+```xray @pending
+var identity = fn<T>(x: move T) -> T { return x }     // generic fn lambda
 ```
 <!-- /xr-source -->
 
@@ -1613,7 +1745,13 @@ ConstructExpr ::= Identifier TypeArgs? '(' ArgList? ')'
 Construction has the same form as a function call: `TypeName(args)`. `new` is reserved and does not form an expression.
 
 <!-- xr-source:example expr-new -->
-```xray @id=expr-new
+```xray @id=expr-new @check
+class Point {
+    x: f64
+    y: f64
+    init(x: f64, y: f64) { this.x = x; this.y = y }
+}
+
 var p = Point(1.0, 2.0)
 var arr = Array<i64>()
 const (tx, rx) = Channel<i64>(10)
@@ -1641,7 +1779,11 @@ var p = Point{x: 1, y: 2}      // struct literal
 See §1.6.5. In brief:
 
 <!-- xr-source:example expr-string-interpolation -->
-```xray @id=expr-string-interpolation
+```xray @id=expr-string-interpolation @check
+struct User { age: i64 }
+
+var name = "Ada"
+var user = User{age: 36}
 var greeting = "Hello, ${name}! Age: ${user.age + 1}"
 ```
 <!-- /xr-source -->
@@ -1653,8 +1795,12 @@ var greeting = "Hello, ${name}! Age: ${user.age + 1}"
 ### 3.16 `yield` Statement
 
 <!-- xr-source:example expr-yield -->
-```xray @id=expr-yield
-yield expr                  // produce one generator value and suspend
+```xray @id=expr-yield @check
+fn countTo(n: i64) -> Iterator<i64> {
+    for (i in 1..=n) {
+        yield i             // the generator produces a value and suspends
+    }
+}
 ```
 <!-- /xr-source -->
 

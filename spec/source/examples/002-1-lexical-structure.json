@@ -1,35 +1,35 @@
 {
   "002-1-lexical-structure-example-001": {
-    "fence": "xray",
-    "code": "var x = a\n!b            // 两条语句；不是 var x = a!",
+    "fence": "xray @error=E0208",
+    "code": "const a = true\nconst b = false\nvar x = a\n!b            // error: 另一条语句，没有效果；不是 var x = a!",
     "trivia": {
       "en": {
-        "6": "            // two statements; NOT var x = a!"
+        "14": "            // error: another statement, which has no effect; NOT var x = a!"
       }
     }
   },
   "002-1-lexical-structure-example-002": {
-    "fence": "xray",
-    "code": "var ok = check(a)\n    && check(b)      // 续行\n\nvar total = base +\n            extra    // 运算符置于行尾，续行\n\nvar quotient = total\n    / 2              // 除法只有中缀角色，续行",
+    "fence": "xray @check",
+    "code": "fn check(n: i64) -> bool { return n > 0 }\n\nvar ok = check(1)\n    && check(2)      // 续行\n\nvar total = 10 +\n            20       // 运算符置于行尾，续行\n\nvar quotient = total\n    / 2              // 除法只有中缀角色，续行",
     "trivia": {
       "en": {
-        "12": "      // continuation\n\n",
-        "18": "    // operator parked at end of line; continuation\n\n",
-        "24": "              // division has only an infix role; continuation"
+        "29": "      // continuation\n\n",
+        "35": "       // operator parked at end of line; continuation\n\n",
+        "41": "              // division has only an infix role; continuation"
       }
     }
   },
   "002-1-lexical-structure-example-003": {
-    "fence": "xray",
-    "code": "var d = (total\n    - used)          // 括号组内行结尾透明",
+    "fence": "xray @check",
+    "code": "var total = 10\nvar used = 3\nvar d = (total\n    - used)          // 括号组内行结尾透明",
     "trivia": {
       "en": {
-        "8": "          // line endings are transparent inside a bracket group"
+        "16": "          // line endings are transparent inside a bracket group"
       }
     }
   },
   "002-1-lexical-structure-example-004": {
-    "fence": "xray",
+    "fence": "xray @check",
     "code": "// 行注释，从 // 到行尾\n/* 块注释，\n   可跨行；\n   支持 /* 嵌套 */ 到任意合理深度 */",
     "trivia": {
       "en": {
@@ -38,17 +38,21 @@
     }
   },
   "002-1-lexical-structure-example-005": {
-    "fence": "xray",
-    "code": "42\n0xFF\n0b1010\n0o77\n1_000_000      // 一百万",
+    "fence": "xray @check",
+    "code": "var decimal = 42\nvar hex = 0xFF\nvar binary = 0b1010\nvar octal = 0o77\nvar million = 1_000_000      // 一百万",
     "trivia": {
       "en": {
-        "6": "      // one million"
+        "20": "      // one million"
       }
     }
   },
   "002-1-lexical-structure-example-006": {
-    "fence": "xray",
-    "code": "3.14\n1.0e10\n2.5E-3\n.5             // 等价 0.5",
+    "fence": "xray @check",
+    "code": "var ratio = 3.14\nvar large = 1.0e10\nvar small = 2.5E-3"
+  },
+  "002-1-lexical-structure-example-006-leading-dot": {
+    "fence": "xray @pending",
+    "code": "var half = .5             // 等价 0.5",
     "trivia": {
       "en": {
         "5": "             // equivalent to 0.5"
@@ -56,48 +60,50 @@
     }
   },
   "002-1-lexical-structure-example-008": {
-    "fence": "xray",
-    "code": "true\nfalse\nnull"
+    "fence": "xray @check",
+    "code": "var yes = true\nvar no = false\nvar nothing: string? = null"
   },
   "002-1-lexical-structure-example-009": {
-    "fence": "xray",
-    "code": "\"hello\"\n\"Hello, ${name}! ${1 + 2}\"\n\"tab\\there\\nnewline\"\n\"\\u4F60\\u597D\"        // \"你好\"\n\"\\u{1F600}\"            // emoji"
+    "fence": "xray @check",
+    "code": "var name = \"Ada\"\nvar plain = \"hello\"\nvar greeting = \"Hello, ${name}! ${1 + 2}\"\nvar escaped = \"tab\\there\\nnewline\"\nvar chinese = \"\\u4F60\\u597D\"        // \"你好\"\nvar emoji = \"\\u{1F600}\""
   },
   "002-1-lexical-structure-example-010": {
-    "fence": "xray",
-    "code": "r\"C:\\path\\to\\file\"          // 字面量包含两个反斜杠\nr\"C:\\Users\\${USER}\"         // 反斜杠不转义，但 ${USER} 仍插值",
+    "fence": "xray @check",
+    "code": "var USER = \"ada\"\nvar file = r\"C:\\path\\to\\file\"       // 字面量包含三个反斜杠\nvar home = r\"C:\\Users\\${USER}\"      // 反斜杠不转义，但 ${USER} 仍插值",
     "trivia": {
       "en": {
-        "1": "          // literal contains two backslashes\n",
-        "2": "         // backslash is not escaped, but ${USER} still interpolates"
+        "8": "       // literal contains three backslashes\n",
+        "12": "      // backslash is not escaped, but ${USER} still interpolates"
       }
     }
   },
   "002-1-lexical-structure-example-011": {
-    "fence": "xray",
-    "code": "\"Hello, ${name}!\"\nr\"C:\\\\path\\\\${name}\"   // 反斜杠原样，仍插值\nb\"\\\\x89PNG\"              // escaped [u8; 4]\nbr\"${HOME}\\\\bin\"         // raw bytes；`${HOME}` 不插值\nc\"puts\"                   // [u8; 5]，最后一项是 appended NUL\ncr\"C:\\\\assets\"           // raw C bytes + appended NUL",
+    "fence": "xray @check",
+    "code": "var name = \"Ada\"\nvar greeting = \"Hello, ${name}!\"\nvar path = r\"C:\\path\\${name}\"       // 反斜杠原样，仍插值\nvar magic = b\"\\x89PNG\"              // [u8; 4]，处理转义\nvar bin = br\"${HOME}\\bin\"           // 原样字节；`${HOME}` 不插值\nvar symbol = c\"puts\"                // [u8; 5]，最后一项是追加的 NUL\nvar assets = cr\"C:\\assets\"          // 原样的 C 字节，追加 NUL",
     "trivia": {
       "en": {
-        "2": "   // backslashes are raw; interpolation remains active\n",
-        "4": "         // raw bytes; `${HOME}` does not interpolate\n",
-        "5": "                   // [u8; 5], ending in the appended NUL\n"
+        "12": "       // backslashes unchanged; interpolation remains\n",
+        "16": "              // [u8; 4], escapes processed\n",
+        "20": "           // raw bytes; `${HOME}` is not interpolated\n",
+        "24": "                // [u8; 5]; the last element is an appended NUL\n",
+        "28": "          // raw C bytes plus an appended NUL"
       }
     }
   },
   "002-1-lexical-structure-example-012": {
-    "fence": "xray",
-    "code": "\"\" r\"\" b\"\" br\"\" c\"\" cr\"\""
+    "fence": "xray @pending",
+    "code": "var text = \"\"\nvar rawText = r\"\"\nvar bytes = b\"\"\nvar rawBytes = br\"\"\nvar cText = c\"\"\nvar rawCText = cr\"\""
   },
   "002-1-lexical-structure-example-013": {
-    "fence": "xray",
-    "code": "const HTML = r\"\"\"\n<div class=\"card\">\n  ${title}\n</div>\n\"\"\"\n\nconst SCRIPT = br\"\"\"\"\necho ${HOME}\n\"\"\"\n\"\"\"\""
+    "fence": "xray @check",
+    "code": "const title = \"Xray\"\nconst HTML = r\"\"\"\n<div class=\"card\">\n  ${title}\n</div>\n\"\"\"\n\nconst SCRIPT = br\"\"\"\"\necho ${HOME}\n\"\"\"\n\"\"\"\""
   },
   "002-1-lexical-structure-example-014": {
-    "fence": "xray",
+    "fence": "xray @check",
     "code": "var a: rune = 'a'\nvar zh: rune = '中'\nvar smile: rune = '\\u{1F600}'"
   },
   "002-1-lexical-structure-example-015": {
-    "fence": "xray @fragment",
+    "fence": "xray @check",
     "code": "var letters = re\"(?i)[a-z]+\"\nvar decimal = re\"\\d+\\.\\d+\""
   },
   "002-1-lexical-structure-example-016": {

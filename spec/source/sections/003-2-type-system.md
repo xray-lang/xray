@@ -86,7 +86,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `OsRwLock` | prelude |
 | `Path` | prelude |
 | `Ptr<T>` | 解析器内建 |
-| `Range` | prelude |
+| `Range<T>` | prelude |
 | `Receiver<T>` | 解析器内建 |
 | `Sender<T>` | 解析器内建 |
 | `Set<T>` | prelude |
@@ -107,7 +107,6 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `StringSliceError` | `InvalidByteRange` |
 | `CompressionError` | `InvalidData` \| `OutputLimitExceeded` |
 | `CryptoError` | `InvalidLength` |
-| `RegexError` | `Pattern` \| `Flag` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
 | `SendResult<T>` | `Sent` \| `Closed` |
 | `TrySendResult<T>` | `Sent` \| `Closed` \| `Full` |
@@ -137,6 +136,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `AtomicBoolean` |
 | `AtomicNumber` |
 | `AtomicValue` |
+| `Copyable` |
 | `Equal` |
 | `Integer` |
 
@@ -212,23 +212,24 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 `&&` / `||` / `!` 的操作数必须是 `bool`；不要把 `T?` 直接放进 `&&` / `||`。
 
 <!-- xr-source:example types-explicit-conditions -->
-```xray @id=types-explicit-conditions
-var ok = true
-if (ok) { }
+```xray @id=types-explicit-conditions @check
+struct User { name: string }
 
-var user: User? = findUser()
-if (user != null) {      // 显式存在性检查
-    print(user.name)     // 此分支 user 窄化为 User
+fn show(user: User?, flag: bool?, s: string) {
+    var ok = true
+    if (ok) { }
+
+    if (user != null) {      // 显式存在性检查
+        print(user.name)     // 此分支 user 窄化为 User
+    }
+
+    if (flag == true) { }    // OK
+    if (flag != null) { }    // OK
+    // if (flag) { }         // 编译错误：裸 bool? 不能作条件
+
+    if (len(s) != 0) { }     // OK
+    // if (s) { }            // 编译错误
 }
-
-var flag: bool? = maybeFlag()
-if (flag == true) { }    // OK
-if (flag != null) { }    // OK
-// if (flag) { }         // 编译错误：裸 bool? 不能作条件
-
-var s = ""
-if (len(s) != 0) { }     // OK
-// if (s) { }            // 编译错误
 ```
 <!-- /xr-source -->
 
@@ -243,12 +244,16 @@ if (len(s) != 0) { }     // OK
 `rune` 表示一个 Unicode scalar value（有效范围 `U+0000..U+10FFFF`，排除 surrogate 区间 `U+D800..U+DFFF`）。它是独立的原始类型，**不是**数值类型，也**不是** `u32` 的别名。
 
 <!-- xr-source:example 003-2-type-system-example-002 -->
-```xray
+```xray @run
 var a: rune = 'a'
 var zh = '中'
 var smile = '\u{1F600}'
-print(typeName(a))        // "rune"
+print(typeName(a))        // rune
 print(smile.toUInt32())   // 128512
+```
+```output
+rune
+128512
 ```
 <!-- /xr-source -->
 
@@ -264,7 +269,7 @@ print(smile.toUInt32())   // 128512
 xray 用 **0-元组 `()`** 表示"无返回值"（Unit 类型）：
 
 <!-- xr-source:example 003-2-type-system-example-003 -->
-```xray
+```xray @check
 fn log(msg: string) -> () { print(msg) }   // 显式 Unit 返回
 fn ping() { print("pong") }                  // 省略返回类型 = ()
 var r: () = log("hi")                        // 允许；r 是 Unit 值
@@ -289,8 +294,8 @@ xray 的 C FFI 使用一组显式边界类型，避免把普通 xray 对象隐�
 裸指针值可以安全地保存、传递、比较和用 `offset(i)` 做按元素宽度缩放的指针偏移；真正读写外部内存必须写在 `unsafe { }` 内：
 
 <!-- xr-source:example 003-2-type-system-example-004 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn malloc(n: usize) -> MutPtr<u8>
     fn free(p: MutPtr<u8>)
 }
@@ -317,7 +322,7 @@ unsafe {
 `Array<T>` 是有序、可增长的值类型。赋值、保存参数和返回值保留独立的逻辑副本；实现可以共享元素存储，但经一个可写绑定修改或追加元素不得改变其他逻辑副本。复制沿值语义部分递归，在 class 或同步身份处只复制引用，不复制或冻结所引用的对象。方法见 §14.7，所有权规则见 §2.14。
 
 <!-- xr-source:example types-array -->
-```xray @id=types-array
+```xray @id=types-array @check
 var a: Array<i64> = [1, 2, 3]
 var b = a                        // b 是逻辑副本
 b[0] = 9                         // a[0] 仍为 1
@@ -372,7 +377,7 @@ owner 必须是可证明存活的具名局部 place、参数或 receiver 字段�
 `MutSlice<T>` 赋值转移借用，普通调用暂时重借用。`MutSlice<T>` 到 `Slice<T>` 是共享重借用；派生的只读视图存活期间，原可写视图不能写入。子切片也必须遵守同一借用权限。
 
 <!-- xr-source:example types-slice -->
-```xray @id=types-slice
+```xray @id=types-slice @run
 fn main() {
     var arr: Array<i64> = [10, 20, 30, 40]
     var view: Slice<i64> = arr[1:3]
@@ -386,6 +391,11 @@ fn main() {
 }
 
 main()
+```
+```output
+20
+31
+2
 ```
 <!-- /xr-source -->
 
@@ -459,7 +469,7 @@ var empty = Set<i64>()
 协程间通信的发送端和接收端见 §10.5。端点使用稳定 `const` 绑定；其同步内部可变能力来自受审计 registry（见 §10.5）。
 
 <!-- xr-source:example types-channel -->
-```xray @id=types-channel
+```xray @id=types-channel @check
 const (tx, rx) = Channel<i64>(10)
 ```
 <!-- /xr-source -->
@@ -469,7 +479,7 @@ const (tx, rx) = Channel<i64>(10)
 类型化字节缓冲。语义等价 `Array<u8>`，但底层是连续内存。
 
 <!-- xr-source:example 003-2-type-system-example-010 -->
-```xray
+```xray @check
 var buf = Array<u8>(1024)
 var init = Array<u8>([72, 101, 108, 108, 111])
 ```
@@ -510,7 +520,7 @@ Map 的裸标识符键是变量值，不能把 `{name: value}` 当作命名字�
 - `a..=b` 是闭区间 `[a, b]`，包含终点 `b`。
 
 <!-- xr-source:example types-range -->
-```xray @id=types-range
+```xray @id=types-range @run
 var halfOpen = 1..4       // 1, 2, 3
 var inclusive = 1..=4     // 1, 2, 3, 4
 
@@ -521,6 +531,14 @@ print(inclusive.toArray())        // [1, 2, 3, 4]
 for (i in 3..=5) {
     print(i)
 }
+```
+```output
+3
+true
+[1, 2, 3, 4]
+3
+4
+5
 ```
 <!-- /xr-source -->
 
@@ -564,10 +582,10 @@ null 测试始终观察本次 R 的最外层；同一 binding 的第一次测试
 这是语言合同；各 Source／VM／native 声明族的实际执行资格与未完成表面见 §17，具体测试与剩余门由同批实现记录说明。
 
 <!-- xr-source:example types-nullable -->
-```xray @id=types-nullable
+```xray @id=types-nullable @error=E0352
 var x: i64? = null      // OK
 var y: i64? = 42        // OK
-var z: i64 = null       // 编译错误：null 不是 i64
+var z: i64 = null       // error: null 不是 i64
 ```
 <!-- /xr-source -->
 
@@ -580,22 +598,34 @@ var z: i64 = null       // 编译错误：null 不是 i64
 #### 解包
 
 <!-- xr-source:example 003-2-type-system-example-014 -->
-```xray
-// 1. 空合并
-var v = x ?? 0
+```xray @check
+struct Address { city: string }
+struct User { address: Address }
 
-// 2. 可选链（整链短路，结果可空）
-var city = user?.address.city
+fn unwrap(x: i64?, user: User?) {
+    // 1. 空合并
+    var v = x ?? 0
 
-// 3. 强制解包
-var v: i64 = x!           // 若 x 为 null，运行时 panic NullError
+    // 2. 可选链（整链短路，结果可空）
+    var city = user?.address.city
 
-// 4. 流敏感收窄（完整规则见 §2.13）
-if (x != null) {
-    print(x + 1)          // 此分支内 x 已收窄为 i64
+    // 3. 强制解包
+    var w: i64 = x!           // 若 x 为 null，运行时 panic NullError
+
+    // 4. 流敏感收窄（完整规则见 §2.13）
+    if (x != null) {
+        print(x + 1)          // 此分支内 x 已收窄为 i64
+    }
 }
-if (x is i64) {
-    print(x + 1)
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 003-2-type-system-example-014-is -->
+```xray @pending
+fn show(x: i64?) {
+    if (x is i64) {
+        print(x + 1)          // `is` 同样把 x 收窄为 i64
+    }
 }
 ```
 <!-- /xr-source -->
@@ -603,7 +633,7 @@ if (x is i64) {
 ### 2.6 Union 类型
 
 <!-- xr-source:example types-union-basic -->
-```xray @id=types-union-basic
+```xray @id=types-union-basic @check
 var v: i64 | string = 42
 v = "hello"             // OK
 ```
@@ -625,11 +655,12 @@ v = "hello"             // OK
 处理 union 值需用 `match` 或 `is` 窄化：
 
 <!-- xr-source:example 003-2-type-system-example-016 -->
-```xray @fragment
-var v: i64 | string = 1
-match (v) {
-    is i64    => print("i64: ${v}"),
-    is string => print("str: ${v}"),
+```xray @check
+fn show(v: i64 | string) {
+    match (v) {
+        is i64    => print("i64: ${v}"),
+        is string => print("str: ${v}"),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -641,7 +672,7 @@ match (v) {
 - 其余情况报类型不匹配（E0352）：不做隐式数值转换，也不做子类上转。
 
 <!-- xr-source:example 003-2-type-system-example-017 -->
-```xray
+```xray @check
 var a: i64 | f64 = 1        // 整数字面量在整数族中选中 i64
 var b: i64 | f64 = 1.0      // 浮点字面量在浮点族中选中 f64
 var c: i32 | string = 7       // 唯一的整数族成员：i32
@@ -662,7 +693,7 @@ var d: f32 | string = 1.5     // 唯一的浮点族成员：f32
 xray 的元组**是头等公民**——可以作为任意值出现、作为字段保存、嵌套。
 
 <!-- xr-source:example types-tuple -->
-```xray @id=types-tuple
+```xray @id=types-tuple @check
 // 字面量
 var t = (1, 2, 3)                 // 类型推断为 (i64, i64, i64)
 var h = (10, "hi", true)          // 异构元组
@@ -704,7 +735,7 @@ Sendable 按全部字段合取；本族不自动增加 Tuple 的 Equal 资格。
 #### 完整可运行示例
 
 <!-- xr-source:example 003-2-type-system-example-019 -->
-```xray
+```xray @run
 fn main() {
     var pair = (1, "hello")
     print(pair[0])   // 输出：1
@@ -715,6 +746,12 @@ fn main() {
 }
 
 main()
+```
+```output
+1
+hello
+1
+hello
 ```
 <!-- /xr-source -->
 
@@ -734,7 +771,10 @@ type Mapper2<T, U> = fn(T) -> U
 别名是**纯语法**等价，不产生新类型，也不产生运行时元数据或 AOT 分支。泛型别名在使用处按类型实参做语法代入：
 
 <!-- xr-source:example 003-2-type-system-example-021 -->
-```xray @fragment
+```xray @check
+type Pair<T> = (T, T)
+type Mapper2<T, U> = fn(T) -> U
+
 var p: Pair<i64> = (1, 2)                 // 等价于 (i64, i64)
 var f: Mapper2<i64, string> = (n) => string(n)
 ```
@@ -764,7 +804,7 @@ var f: Mapper2<i64, string> = (n) => string(n)
 - 不逃逸参数越过期限时在违规使用处报告 `E0398`，指出参数名和去向，并提示相应参数改为 `escaping fn(...)`。`throws` 继续由签名陈述，错误类型不按 callback 实参推导。
 
 <!-- xr-source:example types-nonescaping-parameters -->
-```xray @id=types-nonescaping-parameters
+```xray @id=types-nonescaping-parameters @check
 fn apply(callback: fn() -> i64) -> i64 {
     const thunk = fn() -> i64 { return callback() + 1 }
     return thunk()
@@ -786,7 +826,7 @@ fn compose(f: escaping fn(i64) -> i64, g: escaping fn(i64) -> i64) -> fn(i64) ->
 fn lambda 显式写 `throws(E)` 时，先按该子句检查自身函数体，再按错误子集规则匹配期望类型；期望类型不能放宽显式声明。无显式子句的闭包有期望函数类型时按该类型检查，没有期望类型时才从自身函数体局部推导错误类型。箭头 lambda 不书写该子句。外层 `try` 区域不会延伸到嵌套闭包体。泛型错误参数 `E: Error` 由调用实参推导：传入不抛错函数时可推出 `E = Never`；调用按完整实例化后的错误签名传播。例如 `throws(E | IoErr)` 在 `E = Never` 时仍可能抛出 `IoErr`。
 
 <!-- xr-source:example 003-2-type-system-example-023 -->
-```xray @fragment
+```xray @check
 fn map<T, U, E: Error>(xs: Array<T>, f: fn(T) throws(E) -> U) throws(E) -> Array<U> {
     var out: Array<U> = []
     for (x in xs) { out.push(f(x)) }
@@ -838,9 +878,11 @@ var f = (x: i64) => x   // f: fn(i64) -> i64 —— 箭头参数显式、返回�
 #### 2.10.2 显式 `as`
 
 <!-- xr-source:example types-cast -->
-```xray @id=types-cast
-var n = x as i64        // 失败抛 TypeError
-var n = x as i64?       // 失败返回 null（安全转换）
+```xray @id=types-cast @pending
+fn cast(x: JSON.Value) {
+    var n = x as i64        // 失败抛 TypeError
+    var m = x as i64?       // 失败返回 null（安全转换）
+}
 ```
 <!-- /xr-source -->
 
@@ -858,9 +900,13 @@ var n = x as i64?       // 失败返回 null（安全转换）
 #### 2.10.3 `is` 检查
 
 <!-- xr-source:example 003-2-type-system-example-026 -->
-```xray
-if (v is User) {
-    // 编译器在此分支窄化 v 的类型为 User
+```xray @check
+struct User { name: string }
+
+fn show(v: User | string) {
+    if (v is User) {
+        print(v.name)       // 编译器在此分支窄化 v 的类型为 User
+    }
 }
 ```
 <!-- /xr-source -->
@@ -870,9 +916,10 @@ if (v is User) {
 ### 2.11 typeOf / typeName / Type 枚举
 
 <!-- xr-source:example 003-2-type-system-example-027 -->
-```xray
-typeOf(value)     // 返回 Type 枚举值（i64 表示）
-typeName(value)   // 返回类型名字符串
+```xray @pending
+var value = 42
+var kind = typeOf(value)     // 返回 Type 枚举值（i64 表示）
+var name = typeName(value)   // 返回类型名字符串
 ```
 <!-- /xr-source -->
 
@@ -915,7 +962,7 @@ Xray 默认只保留最小类型身份层：
 **N-3** 需要对不可收窄位置做流敏感处理时，先提取一个局部绑定：
 
 <!-- xr-source:example narrowing-extract-binding -->
-```xray @id=narrowing-extract-binding
+```xray @id=narrowing-extract-binding @check
 class Address { city: string
     init(city: string) { this.city = city } }
 class User { address: Address?
@@ -950,7 +997,7 @@ fn show(u: User) {
 **N-5（短路继承）** `e1 && e2` 的 `e2` 在 `e1` 的 true 事实下分析；`e1 \|\| e2` 的 `e2` 在 `e1` 的 false 事实下分析。由于 `T?` 不能直接作条件（§2.5），这条规则使下面两种写法成为处理可空值的标准形式：
 
 <!-- xr-source:example narrowing-short-circuit -->
-```xray @id=narrowing-short-circuit
+```xray @id=narrowing-short-circuit @check
 fn check(a: string?) -> bool {
     if (a != null && len(a) > 0) { return true }     // e2 在 a: string 下分析
     if (a == null || len(a) == 0) { return false }   // e2 在 a: string 下分析
@@ -968,7 +1015,7 @@ fn check(a: string?) -> bool {
 **N-8（早返回）** 当分支必然终止（`return` / `throw` / `break` / `continue`），其后的代码继承该条件的相反方向事实：
 
 <!-- xr-source:example narrowing-early-return -->
-```xray @id=narrowing-early-return
+```xray @id=narrowing-early-return @check
 fn nameLen(s: string?) -> i64 {
     if (s == null) { return 0 }
     return len(s)                 // 此处 s 已收窄为 string
@@ -981,7 +1028,7 @@ fn nameLen(s: string?) -> i64 {
 **N-10（循环）** 循环头的类型是入口边与所有回边的并集。回边上若存在对该绑定的赋值，则该回边贡献被赋值表达式的类型；若一条回边回到循环头时**没有**经过任何赋值，则绑定的值未变，该回边不向并集贡献任何类型。因此循环体内对该绑定的赋值会使下一轮迭代的条件收窄按合流后的类型重新计算，而循环前建立的收窄在循环体不写该绑定时保持有效：
 
 <!-- xr-source:example narrowing-loop -->
-```xray @id=narrowing-loop
+```xray @id=narrowing-loop @check
 fn drain(first: string?) {
     var cur = first
     while (cur != null) {         // 循环体入口 cur: string
@@ -1010,8 +1057,9 @@ fn drain(first: string?) {
 **N-11.2（`defer` 体）** `defer` 体在作用域结束时才运行，所以只沿用登记处已知、到那时仍成立的事实：`const` 绑定和整个函数里都没有被改写的参数保留收窄，`var` 不保留。体内的事实不流出。
 
 <!-- xr-source:example narrowing-invalidation -->
-```xray @id=narrowing-invalidation
-fn f(a: string?) {
+```xray @id=narrowing-invalidation @check
+fn f(input: string?) {
+    var a = input
     if (a != null) {
         print(len(a))             // OK
         a = null                  // 赋值使收窄失效
@@ -1062,7 +1110,7 @@ class 实例和同步对象具有身份。复制其引用仍指向同一个对�
 拥有一个值的绑定不写任何词就可以给出逻辑副本（超过 128 字节的值除外，见下文；声明为 `move` 的类型没有副本，见 §5.4.3）：`var b = a`、返回本函数自己的 Array、把它存入另一个合法容器或聚合，均不建立对源数组可变存储的语言级别名。它们不会把源绑定标为永久 `ESCAPED`，也不要求其他副本先结束存活期才能修改源值。底层存储的唯一性只可用于省略分离或复制的优化。
 
 <!-- xr-source:example 003-2-type-system-example-033 -->
-```xray
+```xray @run
 var a = [1, 2, 3]
 var b = a
 const snapshot = a
@@ -1072,6 +1120,12 @@ print(snapshot[0])          // 1
 print(len(snapshot))        // 3
 print(b[0])                 // 9
 print(len(a))               // 4
+```
+```output
+1
+3
+9
+4
 ```
 <!-- /xr-source -->
 
@@ -1235,7 +1289,7 @@ main()
 数组：
 
 <!-- xr-source:example 003-2-type-system-example-034 -->
-```xray
+```xray @run
 fn main() {
     var nums = [1, 2, 3]
     nums.push(4)
@@ -1248,6 +1302,12 @@ fn main() {
 }
 
 main()
+```
+```output
+[1, 2, 3, 4]
+4
+[2, 4, 6, 8]
+[2, 4]
 ```
 <!-- /xr-source -->
 
@@ -1284,7 +1344,7 @@ true
 可空类型与 `??`：
 
 <!-- xr-source:example 003-2-type-system-example-036 -->
-```xray
+```xray @run
 fn main() {
     var name: string? = null
     print(name ?? "anonymous")   // 输出：anonymous
@@ -1293,6 +1353,10 @@ fn main() {
 }
 
 main()
+```
+```output
+anonymous
+NYC
 ```
 <!-- /xr-source -->
 <!-- /xr-spec:cn -->
@@ -1380,7 +1444,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `OsRwLock` | prelude |
 | `Path` | prelude |
 | `Ptr<T>` | resolver built-in |
-| `Range` | prelude |
+| `Range<T>` | prelude |
 | `Receiver<T>` | resolver built-in |
 | `Sender<T>` | resolver built-in |
 | `Set<T>` | prelude |
@@ -1401,7 +1465,6 @@ This table lists names available without an import. It is generated from `stdlib
 | `StringSliceError` | `InvalidByteRange` |
 | `CompressionError` | `InvalidData` \| `OutputLimitExceeded` |
 | `CryptoError` | `InvalidLength` |
-| `RegexError` | `Pattern` \| `Flag` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
 | `SendResult<T>` | `Sent` \| `Closed` |
 | `TrySendResult<T>` | `Sent` \| `Closed` \| `Full` |
@@ -1431,6 +1494,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `AtomicBoolean` |
 | `AtomicNumber` |
 | `AtomicValue` |
+| `Copyable` |
 | `Equal` |
 | `Integer` |
 
@@ -1519,23 +1583,24 @@ Runtime `f64` values admit every binary64 payload, including signed, payload-bea
 Operands of `&&` / `||` / `!` must be `bool`; do not place `T?` directly into `&&` / `||`.
 
 <!-- xr-source:example types-explicit-conditions -->
-```xray @id=types-explicit-conditions
-var ok = true
-if (ok) { }
+```xray @id=types-explicit-conditions @check
+struct User { name: string }
 
-var user: User? = findUser()
-if (user != null) {      // explicit presence check
-    print(user.name)     // user is narrowed to User here
+fn show(user: User?, flag: bool?, s: string) {
+    var ok = true
+    if (ok) { }
+
+    if (user != null) {      // explicit presence check
+        print(user.name)     // user is narrowed to User in this branch
+    }
+
+    if (flag == true) { }    // OK
+    if (flag != null) { }    // OK
+    // compile error: a bare bool? is not a condition
+
+    if (len(s) != 0) { }     // OK
+    // compile error
 }
-
-var flag: bool? = maybeFlag()
-if (flag == true) { }    // OK
-if (flag != null) { }    // OK
-// if (flag) { }         // compile error: bare bool? cannot be a condition
-
-var s = ""
-if (len(s) != 0) { }     // OK
-// if (s) { }            // compile error
 ```
 <!-- /xr-source -->
 
@@ -1550,12 +1615,16 @@ Strings preserve logical value copies across tasks under the Sendable and public
 `rune` represents one Unicode scalar value (valid range `U+0000..U+10FFFF`, excluding the surrogate range `U+D800..U+DFFF`). It is an independent primitive type, **not** a numeric type and **not** an alias of `u32`.
 
 <!-- xr-source:example 003-2-type-system-example-002 -->
-```xray
+```xray @run
 var a: rune = 'a'
 var zh = '中'
 var smile = '\u{1F600}'
-print(typeName(a))        // "rune"
+print(typeName(a))        // rune
 print(smile.toUInt32())   // 128512
+```
+```output
+rune
+128512
 ```
 <!-- /xr-source -->
 
@@ -1571,7 +1640,7 @@ print(smile.toUInt32())   // 128512
 Xray uses the **0-tuple `()`** to represent "no return value" (the Unit type):
 
 <!-- xr-source:example 003-2-type-system-example-003 -->
-```xray
+```xray @check
 fn log(msg: string) -> () { print(msg) }   // explicit Unit return
 fn ping() { print("pong") }                  // omitted return type = ()
 var r: () = log("hi")                        // allowed; r is a Unit value
@@ -1596,8 +1665,8 @@ Xray's C FFI uses explicit boundary types so ordinary xray objects are not impli
 Raw pointer values may be stored, passed, compared, and offset with `offset(i)` using element-width scaling in safe code; actually reading or writing foreign memory must be inside `unsafe { }`:
 
 <!-- xr-source:example 003-2-type-system-example-004 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn malloc(n: usize) -> MutPtr<u8>
     fn free(p: MutPtr<u8>)
 }
@@ -1624,7 +1693,7 @@ unsafe {
 `Array<T>` is an ordered, growable value type. Assignment, saving a parameter, and returning a value preserve distinct logical copies. Implementations may share element storage, but mutation or append through one writable binding must not change other logical copies. Copying follows value-semantic components and copies only references at class or synchronized identity boundaries; it neither copies nor freezes the referenced objects. See §14.7 for methods and §2.14 for ownership.
 
 <!-- xr-source:example types-array -->
-```xray @id=types-array
+```xray @id=types-array @check
 var a: Array<i64> = [1, 2, 3]
 var b = a                        // b is a logical copy
 b[0] = 9                         // a[0] is still 1
@@ -1679,7 +1748,7 @@ When the path passes through a class object, the borrow starts at the object nea
 Assignment of a `MutSlice<T>` transfers its borrow; ordinary calls temporarily reborrow it. Conversion from `MutSlice<T>` to `Slice<T>` is a shared reborrow. The original writable view cannot write while the derived read-only view is live. Subslices obey the same borrow permissions.
 
 <!-- xr-source:example types-slice -->
-```xray @id=types-slice
+```xray @id=types-slice @run
 fn main() {
     var arr: Array<i64> = [10, 20, 30, 40]
     var view: Slice<i64> = arr[1:3]
@@ -1693,6 +1762,11 @@ fn main() {
 }
 
 main()
+```
+```output
+20
+31
+2
 ```
 <!-- /xr-source -->
 
@@ -1766,7 +1840,7 @@ var empty = Set<i64>()
 Directional endpoints for inter-coroutine communication (§10.5). A named endpoint uses a stable `const` binding; its synchronized interior-mutation capability comes from the audited registry (see §10.5).
 
 <!-- xr-source:example types-channel -->
-```xray @id=types-channel
+```xray @id=types-channel @check
 const (tx, rx) = Channel<i64>(10)
 ```
 <!-- /xr-source -->
@@ -1776,7 +1850,7 @@ const (tx, rx) = Channel<i64>(10)
 Typed byte buffer. Semantically equivalent to `Array<u8>`, but stored as contiguous memory.
 
 <!-- xr-source:example 003-2-type-system-example-010 -->
-```xray
+```xray @check
 var buf = Array<u8>(1024)
 var init = Array<u8>([72, 101, 108, 108, 111])
 ```
@@ -1817,7 +1891,7 @@ A bare Map key reads a variable; `{name: value}` is not named-field construction
 - `a..=b` is the inclusive interval `[a, b]` and includes `b`.
 
 <!-- xr-source:example types-range -->
-```xray @id=types-range
+```xray @id=types-range @run
 var halfOpen = 1..4       // 1, 2, 3
 var inclusive = 1..=4     // 1, 2, 3, 4
 
@@ -1828,6 +1902,14 @@ print(inclusive.toArray())        // [1, 2, 3, 4]
 for (i in 3..=5) {
     print(i)
 }
+```
+```output
+3
+true
+[1, 2, 3, 4]
+3
+4
+5
 ```
 <!-- /xr-source -->
 
@@ -1871,10 +1953,10 @@ Laziness controls runtime evaluation only. Even an unreachable default must unde
 This is the language contract. See §17 for execution qualification and unfinished Source/VM/native declaration families; implementation records identify the actual tests and remaining gates.
 
 <!-- xr-source:example types-nullable -->
-```xray @id=types-nullable
+```xray @id=types-nullable @error=E0352
 var x: i64? = null      // OK
 var y: i64? = 42        // OK
-var z: i64 = null       // compile error: null is not i64
+var z: i64 = null       // error: null is not i64
 ```
 <!-- /xr-source -->
 
@@ -1887,22 +1969,34 @@ var z: i64 = null       // compile error: null is not i64
 #### Unwrapping
 
 <!-- xr-source:example 003-2-type-system-example-014 -->
-```xray
-// 1. Null coalescing
-var v = x ?? 0
+```xray @check
+struct Address { city: string }
+struct User { address: Address }
 
-// 2. Optional chaining (whole-chain short-circuit, nullable result)
-var city = user?.address.city
+fn unwrap(x: i64?, user: User?) {
+    // 1. null coalescing
+    var v = x ?? 0
 
-// 3. Force unwrap
-var v: i64 = x!           // panics with NullError at runtime if x is null
+    // 2. optional chaining (whole-chain short-circuit, nullable result)
+    var city = user?.address.city
 
-// 4. Flow-sensitive narrowing (full rules in §2.13)
-if (x != null) {
-    print(x + 1)          // x is narrowed to i64 in this branch
+    // 3. force unwrap
+    var w: i64 = x!           // panics NullError at runtime when x is null
+
+    // 4. flow-sensitive narrowing (full rules in §2.13)
+    if (x != null) {
+        print(x + 1)          // x is narrowed to i64 in this branch
+    }
 }
-if (x is i64) {
-    print(x + 1)
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 003-2-type-system-example-014-is -->
+```xray @pending
+fn show(x: i64?) {
+    if (x is i64) {
+        print(x + 1)          // `is` narrows x to i64 as well
+    }
 }
 ```
 <!-- /xr-source -->
@@ -1910,7 +2004,7 @@ if (x is i64) {
 ### 2.6 Union Types
 
 <!-- xr-source:example types-union-basic -->
-```xray @id=types-union-basic
+```xray @id=types-union-basic @check
 var v: i64 | string = 42
 v = "hello"             // OK
 ```
@@ -1932,11 +2026,12 @@ Implementation status (not a language rule): scalar, `string`, Class identity, s
 Working with a union value requires `match` or `is`-based narrowing:
 
 <!-- xr-source:example 003-2-type-system-example-016 -->
-```xray @fragment
-var v: i64 | string = 1
-match (v) {
-    is i64    => print("i64: ${v}"),
-    is string => print("str: ${v}"),
+```xray @check
+fn show(v: i64 | string) {
+    match (v) {
+        is i64    => print("i64: ${v}"),
+        is string => print("str: ${v}"),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -1948,7 +2043,7 @@ match (v) {
 - Anything else is a type mismatch (E0352): there is no implicit numeric conversion and no subclass upcast.
 
 <!-- xr-source:example 003-2-type-system-example-017 -->
-```xray
+```xray @check
 var a: i64 | f64 = 1        // integer literal selects i64 within the integer family
 var b: i64 | f64 = 1.0      // float literal selects f64 within the float family
 var c: i32 | string = 7       // sole integer-family member: i32
@@ -1969,7 +2064,7 @@ Named enums keep explicit construction; auto-wrap is not extended to named enums
 Xray's tuples are **first-class** — they may appear as any value, be stored as fields, and nest.
 
 <!-- xr-source:example types-tuple -->
-```xray @id=types-tuple
+```xray @id=types-tuple @check
 // Literals
 var t = (1, 2, 3)                 // type inferred as (i64, i64, i64)
 var h = (10, "hi", true)          // heterogeneous tuple
@@ -2011,7 +2106,7 @@ Sendable is the conjunction of all fields; this family does not automatically ex
 #### Worked Examples
 
 <!-- xr-source:example 003-2-type-system-example-019 -->
-```xray
+```xray @run
 fn main() {
     var pair = (1, "hello")
     print(pair[0])   // prints 1
@@ -2022,6 +2117,12 @@ fn main() {
 }
 
 main()
+```
+```output
+1
+hello
+1
+hello
 ```
 <!-- /xr-source -->
 
@@ -2043,7 +2144,10 @@ runtime metadata, or AOT branches. A generic alias is substituted at its use
 site:
 
 <!-- xr-source:example 003-2-type-system-example-021 -->
-```xray @fragment
+```xray @check
+type Pair<T> = (T, T)
+type Mapper2<T, U> = fn(T) -> U
+
 var p: Pair<i64> = (1, 2)                 // equivalent to (i64, i64)
 var f: Mapper2<i64, string> = (n) => string(n)
 ```
@@ -2087,7 +2191,7 @@ Function-typed parameters are non-escaping by default, including parameters insi
 - A non-escaping parameter crossing its invocation reports `E0398` at the offending use with the parameter name, destination and a suggested `escaping fn(...)` declaration. `throws` remains declared in the signature and is not inferred from callback arguments.
 
 <!-- xr-source:example types-nonescaping-parameters -->
-```xray @id=types-nonescaping-parameters
+```xray @id=types-nonescaping-parameters @check
 fn apply(callback: fn() -> i64) -> i64 {
     const thunk = fn() -> i64 { return callback() + 1 }
     return thunk()
@@ -2109,7 +2213,7 @@ When parameters, parameter modes, and results meet their existing matching rules
 A fn lambda with explicit `throws(E)` first checks its body against that clause, then matches an expected type by error subset; the expected type cannot widen its explicit declaration. A closure without an explicit clause uses its expected function type, or infers its errors locally from its own body when there is no expected type. An arrow lambda cannot write the clause. An outer `try` region does not extend into a nested closure body. An `E: Error` generic parameter is inferred from call arguments: a non-throwing argument can infer `E = Never`. A call propagates the complete instantiated error bound. For example, `throws(E | IoErr)` can still raise `IoErr` when `E = Never`.
 
 <!-- xr-source:example 003-2-type-system-example-023 -->
-```xray @fragment
+```xray @check
 fn map<T, U, E: Error>(xs: Array<T>, f: fn(T) throws(E) -> U) throws(E) -> Array<U> {
     var out: Array<U> = []
     for (x in xs) { out.push(f(x)) }
@@ -2161,9 +2265,11 @@ Fixed-field types convert by nominal identity. Matching field sets grant neither
 #### 2.10.2 Explicit `as`
 
 <!-- xr-source:example types-cast -->
-```xray @id=types-cast
-var n = x as i64        // throws TypeError on failure
-var n = x as i64?       // returns null on failure (safe cast)
+```xray @id=types-cast @pending
+fn cast(x: JSON.Value) {
+    var n = x as i64        // throws TypeError on failure
+    var m = x as i64?       // returns null on failure (safe cast)
+}
 ```
 <!-- /xr-source -->
 
@@ -2181,9 +2287,13 @@ An integer as operand is typed independently of the target. A direct positive li
 #### 2.10.3 `is` Check
 
 <!-- xr-source:example 003-2-type-system-example-026 -->
-```xray
-if (v is User) {
-    // In this branch the compiler narrows v's type to User
+```xray @check
+struct User { name: string }
+
+fn show(v: User | string) {
+    if (v is User) {
+        print(v.name)       // the compiler narrows v to User in this branch
+    }
 }
 ```
 <!-- /xr-source -->
@@ -2193,9 +2303,10 @@ Acts only as a type guard; does not change the value.
 ### 2.11 typeOf / typeName / Type Enum
 
 <!-- xr-source:example 003-2-type-system-example-027 -->
-```xray
-typeOf(value)     // returns a Type enum value (an i64 representation)
-typeName(value)   // returns the type name as a string
+```xray @pending
+var value = 42
+var kind = typeOf(value)     // returns a Type enum value (represented as i64)
+var name = typeName(value)   // returns the type name as a string
 ```
 <!-- /xr-source -->
 
@@ -2238,7 +2349,7 @@ Rules `N-1` … `N-13` in this section are normative. Each has a conformance cas
 **N-3** To get flow sensitivity for a non-narrowable position, extract a local binding first:
 
 <!-- xr-source:example narrowing-extract-binding -->
-```xray @id=narrowing-extract-binding
+```xray @id=narrowing-extract-binding @check
 class Address { city: string
     init(city: string) { this.city = city } }
 class User { address: Address?
@@ -2273,7 +2384,7 @@ fn show(u: User) {
 **N-5 (short-circuit inheritance)** In `e1 && e2`, `e2` is analyzed under the true fact of `e1`; in `e1 || e2`, `e2` is analyzed under the false fact of `e1`. Because `T?` cannot be used directly as a condition (§2.5), this rule makes the two forms below the standard way to work with nullable values:
 
 <!-- xr-source:example narrowing-short-circuit -->
-```xray @id=narrowing-short-circuit
+```xray @id=narrowing-short-circuit @check
 fn check(a: string?) -> bool {
     if (a != null && len(a) > 0) { return true }     // e2 analyzed with a: string
     if (a == null || len(a) == 0) { return false }   // e2 analyzed with a: string
@@ -2291,7 +2402,7 @@ fn check(a: string?) -> bool {
 **N-8 (early exit)** When a branch necessarily terminates (`return` / `throw` / `break` / `continue`), the code after it inherits the opposite-direction fact:
 
 <!-- xr-source:example narrowing-early-return -->
-```xray @id=narrowing-early-return
+```xray @id=narrowing-early-return @check
 fn nameLen(s: string?) -> i64 {
     if (s == null) { return 0 }
     return len(s)                 // s is narrowed to string here
@@ -2304,7 +2415,7 @@ fn nameLen(s: string?) -> i64 {
 **N-10 (loops)** The type at a loop header is the union of the entry edge and every back edge. A back edge that assigns the binding contributes the assigned expression's type; a back edge that reaches the header **without** an assignment leaves the value unchanged and contributes nothing to the union. An assignment inside the loop body therefore makes the next iteration re-derive the condition narrowing from the joined type, while a narrowing established before the loop survives a body that never writes the binding:
 
 <!-- xr-source:example narrowing-loop -->
-```xray @id=narrowing-loop
+```xray @id=narrowing-loop @check
 fn drain(first: string?) {
     var cur = first
     while (cur != null) {         // cur is string at loop-body entry
@@ -2333,8 +2444,9 @@ fn drain(first: string?) {
 **N-11.2 (`defer` bodies)** A `defer` body runs when its scope ends, so it keeps only the facts that are known where it is registered and still hold then: a `const` binding, and a parameter that nothing in the function writes, stay narrowed; a `var` does not. Facts inside the body do not escape it.
 
 <!-- xr-source:example narrowing-invalidation -->
-```xray @id=narrowing-invalidation
-fn f(a: string?) {
+```xray @id=narrowing-invalidation @check
+fn f(input: string?) {
+    var a = input
     if (a != null) {
         print(len(a))             // OK
         a = null                  // assignment invalidates the narrowing
@@ -2385,7 +2497,7 @@ Initialization and consumption are control-flow facts, permissions come from bin
 A binding that owns a value gives logical copies without a word, except that a type declared `move` has no copies at all (§5.4.3): `var b = a`, returning an Array of the function itself, and storing it in another permitted container or aggregate. They do not create a language-level alias to the source array's mutable storage, do not permanently mark its binding `ESCAPED`, and do not require other copies to die before the source can be mutated. Backing-store uniqueness may only optimize away detachment or copying.
 
 <!-- xr-source:example 003-2-type-system-example-033 -->
-```xray
+```xray @run
 var a = [1, 2, 3]
 var b = a
 const snapshot = a
@@ -2395,6 +2507,12 @@ print(snapshot[0])          // 1
 print(len(snapshot))        // 3
 print(b[0])                 // 9
 print(len(a))               // 4
+```
+```output
+1
+3
+9
+4
 ```
 <!-- /xr-source -->
 
@@ -2558,7 +2676,7 @@ Self-contained programs that run as-is and pass `xray check` (comments show the 
 Arrays:
 
 <!-- xr-source:example 003-2-type-system-example-034 -->
-```xray
+```xray @run
 fn main() {
     var nums = [1, 2, 3]
     nums.push(4)
@@ -2571,6 +2689,12 @@ fn main() {
 }
 
 main()
+```
+```output
+[1, 2, 3, 4]
+4
+[2, 4, 6, 8]
+[2, 4]
 ```
 <!-- /xr-source -->
 
@@ -2607,7 +2731,7 @@ true
 Nullable types with `??`:
 
 <!-- xr-source:example 003-2-type-system-example-036 -->
-```xray
+```xray @run
 fn main() {
     var name: string? = null
     print(name ?? "anonymous")   // prints anonymous
@@ -2616,6 +2740,10 @@ fn main() {
 }
 
 main()
+```
+```output
+anonymous
+NYC
 ```
 <!-- /xr-source -->
 <!-- /xr-spec:en -->

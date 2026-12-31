@@ -33,11 +33,11 @@ Xray 采用**词法作用域**：名字的可见性由源代码结构决定。
 - 同名重复声明：同作用域内 2 个同名变量 → 编译错误（嵌套作用域可 shadow）。
 
 <!-- xr-source:example 008-7-scoping-and-name-resolution-example-001 -->
-```xray
+```xray @error=E0372
 main()                    // OK：使用提升后的 fn
-fn main() { ... }
+fn main() { print("hi") }
 
-var y = x                 // 错误：x 未声明
+var y = x                 // error: x 尚未声明
 var x = 10
 ```
 <!-- /xr-source -->
@@ -47,13 +47,17 @@ var x = 10
 嵌套块可 shadow 外层同名变量：
 
 <!-- xr-source:example 008-7-scoping-and-name-resolution-example-002 -->
-```xray
+```xray @run
 var x = 1
 {
     var x = "hello"           // shadow：OK
-    print(x)                 // "hello"
+    print(x)                 // hello
 }
 print(x)                     // 1
+```
+```output
+hello
+1
 ```
 <!-- /xr-source -->
 
@@ -66,8 +70,8 @@ print(x)                     // 1
 可变 `var` 按 **共享 cell 引用捕获**，`const` 按值捕获：
 
 <!-- xr-source:example 008-7-scoping-and-name-resolution-example-003 -->
-```xray
-fn make_counter() -> (() -> i64) {
+```xray @run
+fn make_counter() -> fn() -> i64 {
     var count = 0
     return fn() -> i64 {
         count += 1                  // 修改外层 count
@@ -78,6 +82,10 @@ fn make_counter() -> (() -> i64) {
 var c = make_counter()
 print(c())      // 1
 print(c())      // 2
+```
+```output
+1
+2
 ```
 <!-- /xr-source -->
 
@@ -156,11 +164,11 @@ Xray uses **lexical scoping**: a name's visibility is determined entirely by the
 - Duplicate names: declaring two same-named variables in the same scope is a compile error (nested scopes may shadow).
 
 <!-- xr-source:example 008-7-scoping-and-name-resolution-example-001 -->
-```xray
+```xray @error=E0372
 main()                    // OK: uses the hoisted fn
-fn main() { ... }
+fn main() { print("hi") }
 
-var y = x                 // error: x is not declared
+var y = x                 // error: x is not declared yet
 var x = 10
 ```
 <!-- /xr-source -->
@@ -170,13 +178,17 @@ var x = 10
 A nested block may shadow a same-named variable in an outer scope:
 
 <!-- xr-source:example 008-7-scoping-and-name-resolution-example-002 -->
-```xray
+```xray @run
 var x = 1
 {
     var x = "hello"           // shadow: OK
-    print(x)                 // "hello"
+    print(x)                 // hello
 }
 print(x)                     // 1
+```
+```output
+hello
+1
 ```
 <!-- /xr-source -->
 
@@ -189,8 +201,8 @@ A closure captures variables from outer scopes as **upvalues**.
 Ordinary `var` captures retain a shared cell; copyable non-view `const` and ordinary read parameters are captured by logical value copy:
 
 <!-- xr-source:example 008-7-scoping-and-name-resolution-example-003 -->
-```xray
-fn make_counter() -> (() -> i64) {
+```xray @run
+fn make_counter() -> fn() -> i64 {
     var count = 0
     return fn() -> i64 {
         count += 1                  // mutates the outer count
@@ -201,6 +213,10 @@ fn make_counter() -> (() -> i64) {
 var c = make_counter()
 print(c())      // 1
 print(c())      // 2
+```
+```output
+1
+2
 ```
 <!-- /xr-source -->
 

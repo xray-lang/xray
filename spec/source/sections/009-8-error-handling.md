@@ -61,15 +61,17 @@ throw AppErr.InvalidInput { message: "bad format" } // ✅ 带载荷的 ADT 枚�
 #### 8.1.2 `try` / `catch`
 
 <!-- xr-source:example 009-8-error-handling-example-002 -->
-```xray @fragment
+```xray @check
 enum IOErr { Timeout, Refused { reason: string } }
 
+fn connect(host: string) throws(IOErr) { throw IOErr.Refused { reason: host } }
+
 try {
-    connect(host)
+    connect("example.com")
 } catch (e) {
     match (e) {
-        IOErr.Timeout => log("timeout"),
-        IOErr.Refused { reason } => log("refused: " + reason),
+        IOErr.Timeout => print("timeout"),
+        IOErr.Refused { reason } => print("refused: " + reason),
     }
 }
 ```
@@ -86,18 +88,20 @@ try {
 `catch` 变量可带类型注解 `catch (e: T)`，运行时用 `is T` 判断枚举类型是否匹配。支持多个 `catch` 子句，按声明顺序匹配：
 
 <!-- xr-source:example 009-8-error-handling-example-003 -->
-```xray @fragment
+```xray @check
 enum NetErr { Timeout, Refused }
 enum DbErr { ConnLost, QueryFailed { query: string } }
+
+fn riskyIO() throws(Error) { throw NetErr.Timeout }
 
 try {
     riskyIO()
 } catch (e: NetErr) {
-    log("network:", e)
+    print("network:", e)
 } catch (e: DbErr) {
-    log("database:", e)
+    print("database")
 } catch (e) {
-    log("unexpected:", e)
+    print("unexpected")
 }
 ```
 <!-- /xr-source -->
@@ -118,13 +122,16 @@ catch 绑定仅在对应 handler 内可见，绑定及其值语义部分只读�
 普通 `catch` 的头部始终写在括号内。括号内是标识符且后跟 `:` 或 `)` 时为绑定（`catch (e)`、`catch (e: T)`），否则为 enum variant pattern：
 
 <!-- xr-source:example 009-8-error-handling-example-004 -->
-```xray @fragment
+```xray @check
 enum DbErr { ConnLost, Timeout, QueryFailed { query: string, code: i64 } }
+
+fn runQuery() throws(DbErr) { throw DbErr.Timeout }
+fn retry() { print("retry") }
 
 try {
     runQuery()
 } catch (DbErr.QueryFailed { query, code: 500..=599 }) {
-    log("server rejected:", query)
+    print("server rejected:", query)
 } catch (DbErr.ConnLost, DbErr.Timeout) {
     retry()
 }
@@ -155,14 +162,16 @@ main()
 `catch` 块内可重抛原错误或抛出不同枚举的新错误：
 
 <!-- xr-source:example 009-8-error-handling-example-006 -->
-```xray @fragment
+```xray @check
 enum LowErr { Fail }
 enum HighErr { Upstream }
+
+fn lowLevelCall() throws(LowErr) { throw LowErr.Fail }
 
 try {
     lowLevelCall()
 } catch (e: LowErr) {
-    log("low-level failed")
+    print("low-level failed")
     throw HighErr.Upstream
 }
 ```
@@ -173,7 +182,7 @@ try {
 定义业务错误推荐使用 ADT enum，载荷携带上下文信息：
 
 <!-- xr-source:example 009-8-error-handling-example-007 -->
-```xray @fragment
+```xray @check
 enum HttpErr {
     NotFound { message: string },
     ServerError { code: i64, message: string },
@@ -186,18 +195,20 @@ enum ParseErr {
     Overflow,
 }
 
+struct User { id: i64 }
+
 fn fetchUser(id: i64) throws(HttpErr) -> User {
     if (id <= 0) { throw HttpErr.NotFound { message: "user not found" } }
-    // ...
+    return User{id: id}
 }
 
 try {
     var user = fetchUser(-1)
 } catch (e: HttpErr) {
     match (e) {
-        HttpErr.NotFound { message: msg } => log("404:", msg),
-        HttpErr.ServerError { code, message: msg } => log(string(code) + ":", msg),
-        HttpErr.Timeout => log("timeout"),
+        HttpErr.NotFound { message: msg } => print("404:", msg),
+        HttpErr.ServerError { code, message: msg } => print(string(code) + ":", msg),
+        HttpErr.Timeout => print("timeout"),
     }
 }
 ```
@@ -214,8 +225,10 @@ ADT enum 可让 `match` 在编译期检查错因穷举性。
 - 默认 scope 在子任务失败时取消兄弟。isolated 保留兄弟执行，仅把子任务业务错误汇总为 `TaskFailures<E>`。两者都等待全体结束。主体错误 B 与直接子任务错误 E 分别组成 `B | E` 和 `B | TaskFailures<E>`，由外围签名或 `catch` 覆盖。详见 §10.7。
 
 <!-- xr-source:example 009-8-error-handling-example-008 -->
-```xray @fragment
-var task = go fetch(url)
+```xray @check
+fn fetch(url: string) -> string { return url }
+
+var task = go fetch("https://a")
 var value = await task
 var outcome = task.awaitResult()
 ```
@@ -274,9 +287,17 @@ main()
 <!-- xr-source:example 009-8-error-handling-example-014 -->
 ```xray @error=E0336
 fn add(a: i64, b: i64) -> i64 { return a + b }
-fn worker() -> i64 { return 1 }
 fn main() {
     print(try? add(1, 2))   // error: redundant try
+}
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 009-8-error-handling-example-014-await -->
+```xray @error=E0336
+fn worker() -> i64 { return 1 }
+fn main() {
     var t = go worker()
     print(try! await t)     // error: redundant try, the task cannot fail
 }
@@ -379,9 +400,16 @@ panic 发生在业务错误传播途中执行的 `defer` 里时（§8.2.5），�
 cleanup 块在退出时读取外部绑定。被读取的变量在每条运行该块的退出路径上都必须有值：`move` 之后未重新赋值就离开，报 `E0396`（§4.9）。需要注册时值时必须先创建显式副本。这条规则与下述错误通道规则相互独立。
 
 <!-- xr-source:example 009-8-error-handling-example-019 -->
-```xray @fragment
-fn fetch(url: string) throws(IoErr | FetchErr) -> string {
-    var conn = open(url)
+```xray @check
+enum FetchErr { Empty }
+
+class Conn {
+    read() -> string { return "" }
+    close() { print("closed") }
+}
+
+fn fetch() throws(FetchErr) -> string {
+    var conn = Conn()
     defer { conn.close() }                   // 无论后续如何，conn 一定关闭
 
     var data = conn.read()
@@ -596,9 +624,16 @@ payload
 #### 模式 3：`??` 提供默认值
 
 <!-- xr-source:example 009-8-error-handling-example-024 -->
-```xray @fragment
-var port = config?.port ?? 8080
-var user = db.findUser(id) ?? guestUser
+```xray @check
+struct Config { port: i64 }
+struct User { name: string }
+
+fn findUser(id: i64) -> User? { return null }
+
+fn start(config: Config?, guestUser: User) {
+    var port = config?.port ?? 8080
+    var user = findUser(7) ?? guestUser
+}
 ```
 <!-- /xr-source -->
 
@@ -609,7 +644,7 @@ var user = db.findUser(id) ?? guestUser
 #### 示例 1：`throw` / `catch` / `match`
 
 <!-- xr-source:example 009-8-error-handling-example-026 -->
-```xray @run @check
+```xray @run
 enum ParseErr { Empty, BadChar { value: string } }
 
 fn parseDigit(s: string) throws(ParseErr) -> i64 {
@@ -727,15 +762,17 @@ A same-proof mixed debug Program must receive the generator's current observatio
 #### 8.1.2 `try` / `catch`
 
 <!-- xr-source:example 009-8-error-handling-example-002 -->
-```xray @fragment
+```xray @check
 enum IOErr { Timeout, Refused { reason: string } }
 
+fn connect(host: string) throws(IOErr) { throw IOErr.Refused { reason: host } }
+
 try {
-    connect(host)
+    connect("example.com")
 } catch (e) {
     match (e) {
-        IOErr.Timeout => log("timeout"),
-        IOErr.Refused { reason } => log("refused: " + reason),
+        IOErr.Timeout => print("timeout"),
+        IOErr.Refused { reason } => print("refused: " + reason),
     }
 }
 ```
@@ -752,18 +789,20 @@ try {
 A `catch` variable may be typed `catch (e: T)`; the runtime uses `is T` to test the enum type. Multiple `catch` clauses are matched in declaration order:
 
 <!-- xr-source:example 009-8-error-handling-example-003 -->
-```xray @fragment
+```xray @check
 enum NetErr { Timeout, Refused }
 enum DbErr { ConnLost, QueryFailed { query: string } }
+
+fn riskyIO() throws(Error) { throw NetErr.Timeout }
 
 try {
     riskyIO()
 } catch (e: NetErr) {
-    log("network:", e)
+    print("network:", e)
 } catch (e: DbErr) {
-    log("database:", e)
+    print("database")
 } catch (e) {
-    log("unexpected:", e)
+    print("unexpected")
 }
 ```
 <!-- /xr-source -->
@@ -784,13 +823,16 @@ Catch bindings are visible only in their handler, and both the binding and its v
 An ordinary `catch` header is always parenthesized. Inside the parentheses, an identifier followed by `:` or `)` is a binding (`catch (e)`, `catch (e: T)`); anything else is an enum variant pattern:
 
 <!-- xr-source:example 009-8-error-handling-example-004 -->
-```xray @fragment
+```xray @check
 enum DbErr { ConnLost, Timeout, QueryFailed { query: string, code: i64 } }
+
+fn runQuery() throws(DbErr) { throw DbErr.Timeout }
+fn retry() { print("retry") }
 
 try {
     runQuery()
 } catch (DbErr.QueryFailed { query, code: 500..=599 }) {
-    log("server rejected:", query)
+    print("server rejected:", query)
 } catch (DbErr.ConnLost, DbErr.Timeout) {
     retry()
 }
@@ -821,14 +863,16 @@ main()
 A `catch` block may rethrow the original error or throw a different enum variant:
 
 <!-- xr-source:example 009-8-error-handling-example-006 -->
-```xray @fragment
+```xray @check
 enum LowErr { Fail }
 enum HighErr { Upstream }
+
+fn lowLevelCall() throws(LowErr) { throw LowErr.Fail }
 
 try {
     lowLevelCall()
 } catch (e: LowErr) {
-    log("low-level failed")
+    print("low-level failed")
     throw HighErr.Upstream
 }
 ```
@@ -839,7 +883,7 @@ try {
 Define business errors as ADT enums with context-carrying payloads:
 
 <!-- xr-source:example 009-8-error-handling-example-007 -->
-```xray @fragment
+```xray @check
 enum HttpErr {
     NotFound { message: string },
     ServerError { code: i64, message: string },
@@ -852,18 +896,20 @@ enum ParseErr {
     Overflow,
 }
 
+struct User { id: i64 }
+
 fn fetchUser(id: i64) throws(HttpErr) -> User {
     if (id <= 0) { throw HttpErr.NotFound { message: "user not found" } }
-    // ...
+    return User{id: id}
 }
 
 try {
     var user = fetchUser(-1)
 } catch (e: HttpErr) {
     match (e) {
-        HttpErr.NotFound { message: msg } => log("404:", msg),
-        HttpErr.ServerError { code, message: msg } => log(string(code) + ":", msg),
-        HttpErr.Timeout => log("timeout"),
+        HttpErr.NotFound { message: msg } => print("404:", msg),
+        HttpErr.ServerError { code, message: msg } => print(string(code) + ":", msg),
+        HttpErr.Timeout => print("timeout"),
     }
 }
 ```
@@ -880,8 +926,10 @@ ADT enums allow `match` to check exhaustiveness at compile time.
 - Default scope cancels siblings on child failure. Isolated scope lets siblings continue and aggregates child business errors as `TaskFailures<E>`. Both forms drain all members before exit. Body errors B and child errors E form `B | E` and `B | TaskFailures<E>` respectively, for the enclosing signature or a catch clause to cover. See §10.7.
 
 <!-- xr-source:example 009-8-error-handling-example-008 -->
-```xray @fragment
-var task = go fetch(url)
+```xray @check
+fn fetch(url: string) -> string { return url }
+
+var task = go fetch("https://a")
 var value = await task
 var outcome = task.awaitResult()
 ```
@@ -940,9 +988,17 @@ Sources include direct `throw`, calls declared to throw, and `await` or `scope` 
 <!-- xr-source:example 009-8-error-handling-example-014 -->
 ```xray @error=E0336
 fn add(a: i64, b: i64) -> i64 { return a + b }
-fn worker() -> i64 { return 1 }
 fn main() {
     print(try? add(1, 2))   // error: redundant try
+}
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 009-8-error-handling-example-014-await -->
+```xray @error=E0336
+fn worker() -> i64 { return 1 }
+fn main() {
     var t = go worker()
     print(try! await t)     // error: redundant try, the task cannot fail
 }
@@ -1057,9 +1113,16 @@ A panic during `defer` terminates the process immediately, without further clean
 A cleanup block reads its outer bindings at exit. Each variable that it reads must hold a value on every exit path that runs it: leaving after a move of the variable without assigning it again reports `E0396` (§4.9). Code that needs a registration-time value must create an explicit copy first. This rule is independent of the error-channel rules below.
 
 <!-- xr-source:example 009-8-error-handling-example-019 -->
-```xray @fragment
-fn fetch(url: string) throws(IoErr | FetchErr) -> string {
-    var conn = open(url)
+```xray @check
+enum FetchErr { Empty }
+
+class Conn {
+    read() -> string { return "" }
+    close() { print("closed") }
+}
+
+fn fetch() throws(FetchErr) -> string {
+    var conn = Conn()
     defer { conn.close() }                   // conn is guaranteed to close
 
     var data = conn.read()
@@ -1274,9 +1337,16 @@ Current implementation qualification of complete type and operation families is 
 #### Pattern 3: `??` for default values
 
 <!-- xr-source:example 009-8-error-handling-example-024 -->
-```xray @fragment
-var port = config?.port ?? 8080
-var user = db.findUser(id) ?? guestUser
+```xray @check
+struct Config { port: i64 }
+struct User { name: string }
+
+fn findUser(id: i64) -> User? { return null }
+
+fn start(config: Config?, guestUser: User) {
+    var port = config?.port ?? 8080
+    var user = findUser(7) ?? guestUser
+}
 ```
 <!-- /xr-source -->
 
@@ -1287,7 +1357,7 @@ These self-contained target-language examples state expected stdout in `output` 
 #### Example 1: `throw` / `catch` / `match`
 
 <!-- xr-source:example 009-8-error-handling-example-026 -->
-```xray @run @check
+```xray @run
 enum ParseErr { Empty, BadChar { value: string } }
 
 fn parseDigit(s: string) throws(ParseErr) -> i64 {

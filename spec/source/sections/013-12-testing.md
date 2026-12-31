@@ -21,7 +21,9 @@ TestDecl ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral | 'panics' ':' 
 <!-- /xr-source -->
 
 <!-- xr-source:example testing-basic -->
-```xray @id=testing-basic
+```xray @id=testing-basic @check
+fn compute() -> i64 { return 42 }
+
 @test
 fn test_addition() {
     expectEqual(1 + 1, 2)
@@ -74,7 +76,10 @@ xray test -j 4 tests/                      # 文件级并行
 `@test` 函数体内可使用 `go`、`await` 及 `Task.all` / `Task.first` 等聚合等待（§10.3）：
 
 <!-- xr-source:example testing-async -->
-```xray @id=testing-async
+```xray @id=testing-async @check
+struct Response { status: i64 }
+fn fetch_data(url: string) -> Response { return Response{status: 200} }
+
 @test
 fn test_async_fetch() {
     var task = go fetch_data("http://...")
@@ -110,7 +115,9 @@ xray 的公开注解来自唯一 attribute registry；可用 `xray language attr
 effect、native identity、C export、link symbol 和 freestanding entry 都由推导结果或 typed manifest plan 表示，不是源码注解。外部 C 函数声明使用 `extern "C" ... {}` 块。
 
 <!-- xr-source:example testing-attributes -->
-```xray @id=testing-attributes
+```xray @id=testing-attributes @check
+fn resetState() { }
+
 @test                                 // 标记测试
 fn test_basic() { return }
 
@@ -119,7 +126,11 @@ fn test_wip() { return }
 
 @before_each
 fn reset_fixture() { resetState() }
+```
+<!-- /xr-source -->
 
+<!-- xr-source:example other-public-attributes -->
+```xray @pending
 @deprecated("use newAPI() instead")
 fn oldAPI() { return }
 
@@ -162,7 +173,9 @@ TestDecl ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral | 'panics' ':' 
 <!-- /xr-source -->
 
 <!-- xr-source:example testing-basic -->
-```xray @id=testing-basic
+```xray @id=testing-basic @check
+fn compute() -> i64 { return 42 }
+
 @test
 fn test_addition() {
     expectEqual(1 + 1, 2)
@@ -215,7 +228,10 @@ The optional argument `msg` has non-nullable type `string` and defaults to `""`.
 A `@test` function body may use `go`, `await`, and aggregate waits such as `Task.all` / `Task.first` (§10.3):
 
 <!-- xr-source:example testing-async -->
-```xray @id=testing-async
+```xray @id=testing-async @check
+struct Response { status: i64 }
+fn fetch_data(url: string) -> Response { return Response{status: 200} }
+
 @test
 fn test_async_fetch() {
     var task = go fetch_data("http://...")
@@ -251,7 +267,9 @@ Other public attributes include `@deprecated("...")`, `@derive(Inspect, JSON, Eq
 Effects, native identity, C exports, link symbols, and freestanding entries are inferred facts or typed manifest plans, not source attributes. External C functions use an `extern "C" ... {}` declaration block.
 
 <!-- xr-source:example testing-attributes -->
-```xray @id=testing-attributes
+```xray @id=testing-attributes @check
+fn resetState() { }
+
 @test                                 // mark as a test
 fn test_basic() { return }
 
@@ -260,7 +278,11 @@ fn test_wip() { return }
 
 @before_each
 fn reset_fixture() { resetState() }
+```
+<!-- /xr-source -->
 
+<!-- xr-source:example other-public-attributes -->
+```xray @pending
 @deprecated("use newAPI() instead")
 fn oldAPI() { return }
 

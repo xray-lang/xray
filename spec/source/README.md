@@ -12,7 +12,7 @@
 - 同一规则只保留一个可编辑定义。已接受目标细则整合进参考章节时，删除细则的重复正文，保留引用和决定来历。
 - 现存明确的取代关系继续生效；没有说明的规范矛盾必须修复或登记为缺陷，不能以代码、文件日期或任务编号静默裁决。
 - 解析、检查、VM、AOT 的支持情况分别来自实际测试报告，并带源码/产物/平台身份。没有证据即未验证；不把声明存在、生成成功或无新增失败算作功能完成。
-- `@run`、`@check`、`@error`、`@fragment` 保持各自验证强度；尚未实现的目标验收材料不冒充当前可运行教程。完整 G13 是否符合与棘轮是否通过分别报告。
+- 每个示例恰有一个模式：`@check`、`@run`、`@error=Exxxx`、`@fragment`，或表示编译器尚未支持的 `@pending`。含义见 `scripts/check_spec_examples.py`，它检查两种语言的全部示例；编译器支持后，`@pending` 必须改为 `@check` 或 `@run`。
 
 ## 共享定义
 
@@ -112,7 +112,7 @@ card 中的 `fences` 字段引用 `sections/*.md` 里带 `@id` 的代码块；�
 
 ## 质量门禁
 
-`tests/mcp/test_knowledge_generation.py` 会检查生成后的 SPEC、docs/knowledge 和 MCP C 表是否保持最新，并确保不会低于当前质量基线：
+`tests/unit/mcp/test_knowledge_generation.py` 会检查生成后的 SPEC、docs/knowledge 和 MCP C 表是否保持最新，并确保不会低于当前质量基线：
 
 - 非空内容行数
 - 标题数量

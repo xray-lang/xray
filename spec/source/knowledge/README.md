@@ -165,7 +165,7 @@ python3 scripts/gen_mcp_knowledge.py \
 cmake --build build --target api-inventory
 ```
 
-`tests/mcp/test_knowledge_generation.py` 会检查：
+`tests/unit/mcp/test_knowledge_generation.py` 会检查：
 
 * `LANGUAGE_SPEC_CN.md` / `LANGUAGE_SPEC.md` 和 `docs/knowledge` 必须由
   `spec/source` 生成且保持最新。

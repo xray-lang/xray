@@ -1,37 +1,38 @@
 {
   "types-explicit-conditions": {
-    "fence": "xray @id=types-explicit-conditions",
-    "code": "var ok = true\nif (ok) { }\n\nvar user: User? = findUser()\nif (user != null) {      // 显式存在性检查\n    print(user.name)     // 此分支 user 窄化为 User\n}\n\nvar flag: bool? = maybeFlag()\nif (flag == true) { }    // OK\nif (flag != null) { }    // OK\n// if (flag) { }         // 编译错误：裸 bool? 不能作条件\n\nvar s = \"\"\nif (len(s) != 0) { }     // OK\n// if (s) { }            // 编译错误",
+    "fence": "xray @id=types-explicit-conditions @check",
+    "code": "struct User { name: string }\n\nfn show(user: User?, flag: bool?, s: string) {\n    var ok = true\n    if (ok) { }\n\n    if (user != null) {      // 显式存在性检查\n        print(user.name)     // 此分支 user 窄化为 User\n    }\n\n    if (flag == true) { }    // OK\n    if (flag != null) { }    // OK\n    // if (flag) { }         // 编译错误：裸 bool? 不能作条件\n\n    if (len(s) != 0) { }     // OK\n    // if (s) { }            // 编译错误\n}",
     "trivia": {
       "en": {
-        "26": "      // explicit presence check\n    ",
-        "32": "     // user is narrowed to User here\n",
-        "58": "    // OK\n// if (flag) { }         // compile error: bare bool? cannot be a condition\n\n",
-        "73": "     // OK\n// if (s) { }            // compile error"
+        "43": "      // explicit presence check\n        ",
+        "49": "     // user is narrowed to User in this branch\n    ",
+        "68": "    // OK\n    // compile error: a bare bool? is not a condition\n\n    ",
+        "80": "     // OK\n    // compile error\n"
       }
     }
   },
   "003-2-type-system-example-002": {
-    "fence": "xray",
-    "code": "var a: rune = 'a'\nvar zh = '中'\nvar smile = '\\u{1F600}'\nprint(typeName(a))        // \"rune\"\nprint(smile.toUInt32())   // 128512"
+    "fence": "xray @run",
+    "code": "var a: rune = 'a'\nvar zh = '中'\nvar smile = '\\u{1F600}'\nprint(typeName(a))        // rune\nprint(smile.toUInt32())   // 128512",
+    "output": "rune\n128512\n"
   },
   "003-2-type-system-example-003": {
-    "fence": "xray",
+    "fence": "xray @check",
     "code": "fn log(msg: string) -> () { print(msg) }   // 显式 Unit 返回\nfn ping() { print(\"pong\") }                  // 省略返回类型 = ()\nvar r: () = log(\"hi\")                        // 允许；r 是 Unit 值",
     "trivia": {
       "en": {
-        "16": "   // explicit Unit return\n",
-        "26": "                  // omitted return type = ()\n",
-        "36": "                        // allowed; r is a Unit value"
+        "17": "   // explicit Unit return\n",
+        "27": "                  // omitted return type = ()\n",
+        "37": "                        // allowed; r is a Unit value"
       }
     }
   },
   "003-2-type-system-example-004": {
-    "fence": "xray",
-    "code": "extern \"C\" {\n    fn malloc(n: usize) -> MutPtr<u8>\n    fn free(p: MutPtr<u8>)\n}\n\nvar p = unsafe { malloc(4) }\nunsafe {\n    p[0] = 42\n    print(p.deref())\n    free(p)\n}"
+    "fence": "xray @fragment",
+    "code": "unsafe extern \"C\" {\n    fn malloc(n: usize) -> MutPtr<u8>\n    fn free(p: MutPtr<u8>)\n}\n\nvar p = unsafe { malloc(4) }\nunsafe {\n    p[0] = 42\n    print(p.deref())\n    free(p)\n}"
   },
   "types-array": {
-    "fence": "xray @id=types-array",
+    "fence": "xray @id=types-array @check",
     "code": "var a: Array<i64> = [1, 2, 3]\nvar b = a                        // b 是逻辑副本\nb[0] = 9                         // a[0] 仍为 1\nvar c: Array<string> = []         // 显式空数组",
     "trivia": {
       "en": {
@@ -42,7 +43,7 @@
     }
   },
   "types-slice": {
-    "fence": "xray @id=types-slice",
+    "fence": "xray @id=types-slice @run",
     "code": "fn main() {\n    var arr: Array<i64> = [10, 20, 30, 40]\n    var view: Slice<i64> = arr[1:3]\n    print(view[0])                         // 20；view 的最后一次使用\n    var writable: MutSlice<i64> = arr[1:3]\n    writable[1] = 31                       // writable 的最后一次使用\n    print(arr[2])                          // 31\n    var owned: Array<i64> = copy arr[1:3] // 物化拥有式副本\n    arr.push(50)                           // 没有存活借用\n    print(len(owned))                      // 2\n}\n\nmain()",
     "trivia": {
       "en": {
@@ -51,7 +52,8 @@
         "85": " // materialize an owned copy\n    ",
         "91": "                           // no live borrow\n    "
       }
-    }
+    },
+    "output": "20\n31\n2\n"
   },
   "types-map": {
     "fence": "xray @id=types-map @check",
@@ -62,11 +64,11 @@
     "code": "var s: Set<i64> = Set([1, 2, 3])\nvar empty = Set<i64>()"
   },
   "types-channel": {
-    "fence": "xray @id=types-channel",
+    "fence": "xray @id=types-channel @check",
     "code": "const (tx, rx) = Channel<i64>(10)"
   },
   "003-2-type-system-example-010": {
-    "fence": "xray",
+    "fence": "xray @check",
     "code": "var buf = Array<u8>(1024)\nvar init = Array<u8>([72, 101, 108, 108, 111])"
   },
   "types-json-object": {
@@ -74,53 +76,63 @@
     "code": "struct User {\n    name: string\n    age: i64\n}\nvar user = User{name: \"Alice\", age: 30}\nvar data: JSON.Object = {\"name\": \"Alice\", \"age\": 30}\ndata[\"traceId\"] = \"req-1\""
   },
   "types-range": {
-    "fence": "xray @id=types-range",
-    "code": "var halfOpen = 1..4       // 1, 2, 3\nvar inclusive = 1..=4     // 1, 2, 3, 4\n\nprint(len(halfOpen))              // 3\nprint(inclusive.contains(4))      // true\nprint(inclusive.toArray())        // [1, 2, 3, 4]\n\nfor (i in 3..=5) {\n    print(i)\n}"
+    "fence": "xray @id=types-range @run",
+    "code": "var halfOpen = 1..4       // 1, 2, 3\nvar inclusive = 1..=4     // 1, 2, 3, 4\n\nprint(len(halfOpen))              // 3\nprint(inclusive.contains(4))      // true\nprint(inclusive.toArray())        // [1, 2, 3, 4]\n\nfor (i in 3..=5) {\n    print(i)\n}",
+    "output": "3\ntrue\n[1, 2, 3, 4]\n3\n4\n5\n"
   },
   "types-nullable": {
-    "fence": "xray @id=types-nullable",
-    "code": "var x: i64? = null      // OK\nvar y: i64? = 42        // OK\nvar z: i64 = null       // 编译错误：null 不是 i64",
+    "fence": "xray @id=types-nullable @error=E0352",
+    "code": "var x: i64? = null      // OK\nvar y: i64? = 42        // OK\nvar z: i64 = null       // error: null 不是 i64",
     "trivia": {
       "en": {
-        "20": "       // compile error: null is not i64"
+        "20": "       // error: null is not i64"
       }
     }
   },
   "003-2-type-system-example-014": {
-    "fence": "xray",
-    "code": "// 1. 空合并\nvar v = x ?? 0\n\n// 2. 可选链（整链短路，结果可空）\nvar city = user?.address.city\n\n// 3. 强制解包\nvar v: i64 = x!           // 若 x 为 null，运行时 panic NullError\n\n// 4. 流敏感收窄（完整规则见 §2.13）\nif (x != null) {\n    print(x + 1)          // 此分支内 x 已收窄为 i64\n}\nif (x is i64) {\n    print(x + 1)\n}",
+    "fence": "xray @check",
+    "code": "struct Address { city: string }\nstruct User { address: Address }\n\nfn unwrap(x: i64?, user: User?) {\n    // 1. 空合并\n    var v = x ?? 0\n\n    // 2. 可选链（整链短路，结果可空）\n    var city = user?.address.city\n\n    // 3. 强制解包\n    var w: i64 = x!           // 若 x 为 null，运行时 panic NullError\n\n    // 4. 流敏感收窄（完整规则见 §2.13）\n    if (x != null) {\n        print(x + 1)          // 此分支内 x 已收窄为 i64\n    }\n}",
     "trivia": {
       "en": {
-        "0": "// 1. Null coalescing\n",
-        "6": "\n\n// 2. Optional chaining (whole-chain short-circuit, nullable result)\n",
-        "14": "\n\n// 3. Force unwrap\n",
-        "21": "           // panics with NullError at runtime if x is null\n\n// 4. Flow-sensitive narrowing (full rules in §2.13)\n",
-        "34": "          // x is narrowed to i64 in this branch\n"
+        "28": "\n    // 1. null coalescing\n    ",
+        "35": "\n\n    // 2. optional chaining (whole-chain short-circuit, nullable result)\n    ",
+        "44": "\n\n    // 3. force unwrap\n    ",
+        "51": "           // panics NullError at runtime when x is null\n\n    // 4. flow-sensitive narrowing (full rules in §2.13)\n    ",
+        "65": "          // x is narrowed to i64 in this branch\n    "
+      }
+    }
+  },
+  "003-2-type-system-example-014-is": {
+    "fence": "xray @pending",
+    "code": "fn show(x: i64?) {\n    if (x is i64) {\n        print(x + 1)          // `is` 同样把 x 收窄为 i64\n    }\n}",
+    "trivia": {
+      "en": {
+        "22": "          // `is` narrows x to i64 as well\n    "
       }
     }
   },
   "types-union-basic": {
-    "fence": "xray @id=types-union-basic",
+    "fence": "xray @id=types-union-basic @check",
     "code": "var v: i64 | string = 42\nv = \"hello\"             // OK"
   },
   "003-2-type-system-example-016": {
-    "fence": "xray @fragment",
-    "code": "var v: i64 | string = 1\nmatch (v) {\n    is i64    => print(\"i64: ${v}\"),\n    is string => print(\"str: ${v}\"),\n}"
+    "fence": "xray @check",
+    "code": "fn show(v: i64 | string) {\n    match (v) {\n        is i64    => print(\"i64: ${v}\"),\n        is string => print(\"str: ${v}\"),\n    }\n}"
   },
   "003-2-type-system-example-017": {
-    "fence": "xray",
+    "fence": "xray @check",
     "code": "var a: i64 | f64 = 1        // 整数字面量在整数族中选中 i64\nvar b: i64 | f64 = 1.0      // 浮点字面量在浮点族中选中 f64\nvar c: i32 | string = 7       // 唯一的整数族成员：i32\nvar d: f32 | string = 1.5     // 唯一的浮点族成员：f32",
     "trivia": {
       "en": {
         "8": "        // integer literal selects i64 within the integer family\n",
-        "16": "      // float literal selects f64 within the float family\n",
-        "24": "       // sole integer-family member: i32\n",
-        "32": "     // sole float-family member: f32"
+        "18": "      // float literal selects f64 within the float family\n",
+        "26": "       // sole integer-family member: i32\n",
+        "36": "     // sole float-family member: f32"
       }
     }
   },
   "types-tuple": {
-    "fence": "xray @id=types-tuple",
+    "fence": "xray @id=types-tuple @check",
     "code": "// 字面量\nvar t = (1, 2, 3)                 // 类型推断为 (i64, i64, i64)\nvar h = (10, \"hi\", true)          // 异构元组\nvar single = (99,)                // 单元素元组：注意尾逗号\n\n// 类型注解\nvar p: (i64, string) = (7, \"ok\")\n\n// 字段下标从 0 开始，可以是编译期整数表达式\nvar first = t[0]                   // 1\nconst FIRST = 0\nvar mid   = t[FIRST + 1]                   // 2\nvar nest  = ((1, 2), (3, 4))\nvar a     = nest[0][0]              // 1\nvar b     = nest[1][1]              // 4\n\n// 函数返回与解构\nfn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }\nvar (q, r) = divmod(17, 5)        // tuple destructure\n\n// 泛型\nfn pair<A, B>(a: move A, b: move B) -> (A, B) { return (move a, move b) }\nvar p2 = pair(1, \"x\")             // (i64, string)",
     "trivia": {
       "en": {
@@ -130,12 +142,12 @@
         "27": "                // single-element tuple: note trailing comma\n\n// Type annotation\n",
         "41": "\n\n// Zero-based fields accept compile-time integer expressions\n",
         "97": "              // 4\n\n// Function return and destructuring\n",
-        "139": "        // tuple destructure\n\n// Generic\n"
+        "140": "        // tuple destructure\n\n// Generic\n"
       }
     }
   },
   "003-2-type-system-example-019": {
-    "fence": "xray",
+    "fence": "xray @run",
     "code": "fn main() {\n    var pair = (1, \"hello\")\n    print(pair[0])   // 输出：1\n    print(pair[1])   // 输出：hello\n    var (a, b) = pair    // 解构\n    print(a)        // 输出：1\n    print(b)        // 输出：hello\n}\n\nmain()",
     "trivia": {
       "en": {
@@ -145,27 +157,28 @@
         "39": "        // prints 1\n    ",
         "43": "        // prints hello\n"
       }
-    }
+    },
+    "output": "1\nhello\n1\nhello\n"
   },
   "types-alias": {
     "fence": "xray @id=types-alias @check",
     "code": "type Result = i64 | string\ntype Mapper = fn(i64) -> i64\nstruct Point { x: f64; y: f64 }\ntype Position = Point\ntype Pair<T> = (T, T)\ntype Mapper2<T, U> = fn(T) -> U"
   },
   "003-2-type-system-example-021": {
-    "fence": "xray @fragment",
-    "code": "var p: Pair<i64> = (1, 2)                 // 等价于 (i64, i64)\nvar f: Mapper2<i64, string> = (n) => string(n)",
+    "fence": "xray @check",
+    "code": "type Pair<T> = (T, T)\ntype Mapper2<T, U> = fn(T) -> U\n\nvar p: Pair<i64> = (1, 2)                 // 等价于 (i64, i64)\nvar f: Mapper2<i64, string> = (n) => string(n)",
     "trivia": {
       "en": {
-        "13": "                 // equivalent to (i64, i64)\n"
+        "39": "                 // equivalent to (i64, i64)\n"
       }
     }
   },
   "types-nonescaping-parameters": {
-    "fence": "xray @id=types-nonescaping-parameters",
+    "fence": "xray @id=types-nonescaping-parameters @check",
     "code": "fn apply(callback: fn() -> i64) -> i64 {\n    const thunk = fn() -> i64 { return callback() + 1 }\n    return thunk()\n}\nfn compose(f: escaping fn(i64) -> i64, g: escaping fn(i64) -> i64) -> fn(i64) -> i64 {\n    return fn(x: i64) -> i64 { return f(g(x)) }\n}"
   },
   "003-2-type-system-example-023": {
-    "fence": "xray @fragment",
+    "fence": "xray @check",
     "code": "fn map<T, U, E: Error>(xs: Array<T>, f: fn(T) throws(E) -> U) throws(E) -> Array<U> {\n    var out: Array<U> = []\n    for (x in xs) { out.push(f(x)) }\n    return out\n}"
   },
   "types-inference": {
@@ -173,118 +186,119 @@
     "code": "var x = 1               // x: i64\nvar y = 1.5             // y: f64\nvar z = \"hello\"         // z: string\nvar a = [1, 2, 3]       // a: Array<i64>\nvar m = {\"a\": 1}    // m: Map<string, i64>\nstruct Named { name: string }\nvar p = Named{name: \"A\"} // p: Named\nvar f = (x: i64) => x   // f: fn(i64) -> i64 —— 箭头参数显式、返回类型推断",
     "trivia": {
       "en": {
-        "56": "   // f: fn(i64) -> i64 — explicit parameter, inferred return"
+        "59": "   // f: fn(i64) -> i64 — explicit parameter, inferred return"
       }
     }
   },
   "types-cast": {
-    "fence": "xray @id=types-cast",
-    "code": "var n = x as i64        // 失败抛 TypeError\nvar n = x as i64?       // 失败返回 null（安全转换）",
+    "fence": "xray @id=types-cast @pending",
+    "code": "fn cast(x: JSON.Value) {\n    var n = x as i64        // 失败抛 TypeError\n    var m = x as i64?       // 失败返回 null（安全转换）\n}",
     "trivia": {
       "en": {
-        "6": "        // throws TypeError on failure\n",
-        "13": "       // returns null on failure (safe cast)"
+        "16": "        // throws TypeError on failure\n    ",
+        "23": "       // returns null on failure (safe cast)\n"
       }
     }
   },
   "003-2-type-system-example-026": {
-    "fence": "xray",
-    "code": "if (v is User) {\n    // 编译器在此分支窄化 v 的类型为 User\n}",
+    "fence": "xray @check",
+    "code": "struct User { name: string }\n\nfn show(v: User | string) {\n    if (v is User) {\n        print(v.name)       // 编译器在此分支窄化 v 的类型为 User\n    }\n}",
     "trivia": {
       "en": {
-        "7": "\n    // In this branch the compiler narrows v's type to User\n"
+        "30": "       // the compiler narrows v to User in this branch\n    "
       }
     }
   },
   "003-2-type-system-example-027": {
-    "fence": "xray",
-    "code": "typeOf(value)     // 返回 Type 枚举值（i64 表示）\ntypeName(value)   // 返回类型名字符串",
+    "fence": "xray @pending",
+    "code": "var value = 42\nvar kind = typeOf(value)     // 返回 Type 枚举值（i64 表示）\nvar name = typeName(value)   // 返回类型名字符串",
     "trivia": {
       "en": {
-        "4": "     // returns a Type enum value (an i64 representation)\n",
-        "8": "   // returns the type name as a string"
+        "11": "     // returns a Type enum value (represented as i64)\n",
+        "18": "   // returns the type name as a string"
       }
     }
   },
   "narrowing-extract-binding": {
-    "fence": "xray @id=narrowing-extract-binding",
+    "fence": "xray @id=narrowing-extract-binding @check",
     "code": "class Address { city: string\n    init(city: string) { this.city = city } }\nclass User { address: Address?\n    init(address: Address?) { this.address = address } }\n\nfn show(u: User) {\n    var addr = u.address          // 提取为简单绑定\n    if (addr != null) {\n        print(addr.city)          // OK：addr 已收窄为 Address\n    }\n}",
     "trivia": {
       "en": {
         "56": "          // extract into a simple binding\n    ",
-        "69": "          // OK: addr is narrowed to Address\n    "
+        "70": "          // OK: addr is narrowed to Address\n    "
       }
     }
   },
   "narrowing-short-circuit": {
-    "fence": "xray @id=narrowing-short-circuit",
+    "fence": "xray @id=narrowing-short-circuit @check",
     "code": "fn check(a: string?) -> bool {\n    if (a != null && len(a) > 0) { return true }     // e2 在 a: string 下分析\n    if (a == null || len(a) == 0) { return false }   // e2 在 a: string 下分析\n    return true\n}",
     "trivia": {
       "en": {
-        "28": "     // e2 analyzed with a: string\n    ",
-        "45": "   // e2 analyzed with a: string\n    "
+        "31": "     // e2 analyzed with a: string\n    ",
+        "51": "   // e2 analyzed with a: string\n    "
       }
     }
   },
   "narrowing-early-return": {
-    "fence": "xray @id=narrowing-early-return",
+    "fence": "xray @id=narrowing-early-return @check",
     "code": "fn nameLen(s: string?) -> i64 {\n    if (s == null) { return 0 }\n    return len(s)                 // 此处 s 已收窄为 string\n}",
     "trivia": {
       "en": {
-        "26": "                 // s is narrowed to string here\n"
+        "28": "                 // s is narrowed to string here\n"
       }
     }
   },
   "narrowing-loop": {
-    "fence": "xray @id=narrowing-loop",
+    "fence": "xray @id=narrowing-loop @check",
     "code": "fn drain(first: string?) {\n    var cur = first\n    while (cur != null) {         // 循环体入口 cur: string\n        print(cur)\n        cur = null                // 回边贡献 null，循环头重新合流\n    }\n}",
     "trivia": {
       "en": {
-        "20": "         // cur is string at loop-body entry\n        ",
-        "27": "                // back edge contributes null; header re-joins\n    "
+        "21": "         // cur is string at loop-body entry\n        ",
+        "28": "                // back edge contributes null; header re-joins\n    "
       }
     }
   },
   "narrowing-invalidation": {
-    "fence": "xray @id=narrowing-invalidation",
-    "code": "fn f(a: string?) {\n    if (a != null) {\n        print(len(a))             // OK\n        a = null                  // 赋值使收窄失效\n        print(a ?? \"\")            // 必须重新解包\n    }\n}",
+    "fence": "xray @id=narrowing-invalidation @check",
+    "code": "fn f(input: string?) {\n    var a = input\n    if (a != null) {\n        print(len(a))             // OK\n        a = null                  // 赋值使收窄失效\n        print(a ?? \"\")            // 必须重新解包\n    }\n}",
     "trivia": {
       "en": {
-        "26": "                  // assignment invalidates the narrowing\n        ",
-        "32": "            // must be unwrapped again\n    "
+        "31": "                  // assignment invalidates the narrowing\n        ",
+        "38": "            // must be unwrapped again\n    "
       }
     }
   },
   "003-2-type-system-example-033": {
-    "fence": "xray",
+    "fence": "xray @run",
     "code": "var a = [1, 2, 3]\nvar b = a\nconst snapshot = a\nb[0] = 9\na.push(a[0])                 // 先求值实参，再建立 ref receiver 的独占访问\nprint(snapshot[0])          // 1\nprint(len(snapshot))        // 3\nprint(b[0])                 // 9\nprint(len(a))               // 4",
     "trivia": {
       "en": {
         "33": "                 // evaluate arguments before exclusive receiver access\n"
       }
-    }
+    },
+    "output": "1\n3\n9\n4\n"
   },
   "types-lent-container": {
     "fence": "xray @id=types-lent-container @error=E0383",
     "code": "fn sorted(xs: Array<i64>) -> Array<i64> {\n    var result = xs             // error: xs 是借来的，写 copy xs\n    result.sort()\n    return result\n}\n\nprint(sorted([2, 1]))",
     "trivia": {
       "en": {
-        "20": "             // error: xs is borrowed; write copy xs\n    "
+        "21": "             // error: xs is borrowed; write copy xs\n    "
       }
     }
   },
   "types-lent-container-kept": {
     "fence": "xray @id=types-lent-container-kept @run",
     "code": "class Store {\n    items: Array<i64>\n    init(items: move Array<i64>) { this.items = items }   // 接过调用方的数组\n}\n\nfn sorted(xs: Array<i64>) -> Array<i64> {\n    var result = copy xs        // 自己的一份\n    result.sort()\n    return result\n}\n\nfn total(rows: Array<Array<i64>>) -> i64 {\n    var sum = 0\n    for (row in rows) {\n        const cells = ref row   // 就地使用，不复制\n        for (cell in cells) { sum += cell }\n    }\n    return sum\n}\n\nfn main() {\n    const xs = [2, 1]\n    const same = xs             // xs 归本函数，不用写\n    print(sorted(xs), same, total([xs, [3]]), Store(copy xs).items)\n}\n\nmain()",
-    "output": "[1, 2] [2, 1] 6 [2, 1]\n",
     "trivia": {
       "en": {
         "26": "   // takes the caller's array over\n",
-        "48": "        // a value of its own\n    ",
-        "87": "   // used in place, not copied\n        ",
-        "119": "             // main owns xs, so no word is needed\n    "
+        "49": "        // a value of its own\n    ",
+        "90": "   // used in place, not copied\n        ",
+        "123": "             // main owns xs, so no word is needed\n    "
       }
-    }
+    },
+    "output": "[1, 2] [2, 1] 6 [2, 1]\n"
   },
   "types-large-value": {
     "fence": "xray @id=types-large-value @error=E0330",
@@ -298,50 +312,52 @@
   "types-large-value-kept": {
     "fence": "xray @id=types-large-value-kept @run",
     "code": "struct Grid { cells: [i64; 17] }\n\nfn sum(grid: Grid) -> i64 {    // 普通参数只是借用\n    var total = 0\n    for (i in 0..len(grid.cells)) { total += grid.cells[i] }\n    return total\n}\n\nfn main() {\n    var a = Grid{cells: [1; 17]}\n    const view = ref a          // 就地使用\n    print(sum(view), view.cells[3])\n    const b = copy a            // 另一份\n    a.cells[0] = 5\n    const c = Grid{...a}        // 也是另一份\n    const d = move a            // a 从这里起不能再用\n    print(b.cells[0], c.cells[0], sum(d))\n}\n\nmain()",
-    "output": "17 1\n1 5 21\n",
     "trivia": {
       "en": {
-        "21": "    // an ordinary parameter only borrows\n    ",
-        "75": "          // used in place\n    ",
-        "94": "            // a second one\n    ",
-        "110": "        // a second one as well\n    ",
-        "115": "            // a is gone from here on\n    "
+        "22": "    // an ordinary parameter only borrows\n    ",
+        "77": "          // used in place\n    ",
+        "96": "            // a second one\n    ",
+        "114": "        // a second one as well\n    ",
+        "119": "            // a is gone from here on\n    "
       }
-    }
+    },
+    "output": "17 1\n1 5 21\n"
   },
   "003-2-type-system-example-034": {
-    "fence": "xray",
+    "fence": "xray @run",
     "code": "fn main() {\n    var nums = [1, 2, 3]\n    nums.push(4)\n    print(nums)          // 输出：[1, 2, 3, 4]\n    print(len(nums))     // 输出：4\n    var doubled = nums.map(fn(x: i64) -> i64 { return x * 2 })\n    print(doubled)       // 输出：[2, 4, 6, 8]\n    var evens = nums.filter(fn(x: i64) -> bool { return x % 2 == 0 })\n    print(evens)         // 输出：[2, 4]\n}\n\nmain()",
     "trivia": {
       "en": {
         "25": "          // prints [1, 2, 3, 4]\n    ",
         "32": "     // prints 4\n    ",
-        "58": "       // prints [2, 4, 6, 8]\n    ",
-        "86": "         // prints [2, 4]\n"
+        "59": "       // prints [2, 4, 6, 8]\n    ",
+        "89": "         // prints [2, 4]\n"
       }
-    }
+    },
+    "output": "[1, 2, 3, 4]\n4\n[2, 4, 6, 8]\n[2, 4]\n"
   },
   "types-map-set-usage": {
     "fence": "xray @id=types-map-set-usage @run",
     "code": "fn main() {\n    var scores = {\"alice\": 95, \"bob\": 88}\n    scores.set(\"carol\", 77)\n    print(scores.get(\"alice\") ?? 0)   // 输出：95\n    print(len(scores))                 // 输出：3\n\n    var seen = Set<i64>()\n    seen.add(1)\n    seen.add(2)\n    seen.add(2)\n    print(len(seen))          // 输出：2\n    print(seen.contains(1))   // 输出：true\n}\n\nmain()",
     "trivia": {
       "en": {
-        "36": "   // prints 95\n    ",
-        "43": "                 // prints 3\n\n    ",
-        "77": "          // prints 2\n    ",
-        "86": "   // prints true\n"
+        "37": "   // prints 95\n    ",
+        "44": "                 // prints 3\n\n    ",
+        "78": "          // prints 2\n    ",
+        "87": "   // prints true\n"
       }
     },
     "output": "95\n3\n2\ntrue\n"
   },
   "003-2-type-system-example-036": {
-    "fence": "xray",
+    "fence": "xray @run",
     "code": "fn main() {\n    var name: string? = null\n    print(name ?? \"anonymous\")   // 输出：anonymous\n    var city: string? = \"NYC\"\n    print(city ?? \"unknown\")     // 输出：NYC\n}\n\nmain()",
     "trivia": {
       "en": {
-        "18": "   // prints anonymous\n    ",
-        "31": "     // prints NYC\n"
+        "19": "   // prints anonymous\n    ",
+        "33": "     // prints NYC\n"
       }
-    }
+    },
+    "output": "anonymous\nNYC\n"
   }
 }

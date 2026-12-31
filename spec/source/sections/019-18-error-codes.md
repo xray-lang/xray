@@ -35,6 +35,7 @@ order: 019
 | `E0208` | `XR_ERR_SYN_EFFECTLESS_STMT` | 表达式语句没有任何效果，结果被丢弃（见 §1.2.1） |
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | 需要 `try { ... }`、`try?` 或 `try!` |
 | `E0210` | `XR_ERR_SYN_THROWS_TYPE` | `throws` 后面没有写错误类型；允许任意错误时写 `throws(Error)`（见 §5.2.1.1） |
+| `E0211` | `XR_ERR_SYN_CLASS_MODIFIER` | 类或方法的修饰词不存在、位置不对，或不能这样组合 |
 
 ### 18.2 编译与静态分析
 
@@ -175,6 +176,7 @@ order: 019
 | `E0442` | `XR_ERR_MATCH_FAILURE` | 运行时 match 失败 |
 | `E0444` | `XR_ERR_DEFER_ASYNC` | defer cleanup 尝试创建任务或抵达调度器；在任何该类侧效前失败关闭 |
 | `E0445` | `XR_ERR_ASSERTION_FAILED` | 断言失败的 panic |
+| `E0446` | `XR_ERR_TRY_ASSERT_FAILED` | `try!` 遇到错误时的 panic |
 | `E0450` | `XR_ERR_WRONG_ARG_COUNT` | 运行时实参数量错误 |
 | `E0451` | `XR_ERR_INVALID_ARG_TYPE` | 运行时实参类型错误 |
 | `E0452` | `XR_ERR_INVALID_ARG_VALUE` | 非法实参值的保留编号；当前没有发射点 |
@@ -259,6 +261,7 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 | `E0208` | `XR_ERR_SYN_EFFECTLESS_STMT` | expression statement has no effect; its result is discarded (see §1.2.1) |
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | Expected `try { ... }`, `try?` or `try!`. |
 | `E0210` | `XR_ERR_SYN_THROWS_TYPE` | `throws` names no error type; write `throws(Error)` to permit every error (see §5.2.1.1) |
+| `E0211` | `XR_ERR_SYN_CLASS_MODIFIER` | a modifier of a class or method does not exist, stands in the wrong place, or cannot be combined this way |
 
 ### 18.2 Compilation and Static Analysis
 
@@ -399,6 +402,7 @@ The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freesta
 | `E0442` | `XR_ERR_MATCH_FAILURE` | runtime match failure |
 | `E0444` | `XR_ERR_DEFER_ASYNC` | defer cleanup attempted to create a task or reach the scheduler; fails closed before any such side effect |
 | `E0445` | `XR_ERR_ASSERTION_FAILED` | Assertion-failure panic |
+| `E0446` | `XR_ERR_TRY_ASSERT_FAILED` | Panic of a `try!` that meets an error |
 | `E0450` | `XR_ERR_WRONG_ARG_COUNT` | runtime argument-count mismatch |
 | `E0451` | `XR_ERR_INVALID_ARG_TYPE` | runtime argument-type mismatch |
 | `E0452` | `XR_ERR_INVALID_ARG_VALUE` | Reserved invalid argument value code; currently no emitter |

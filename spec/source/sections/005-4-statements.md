@@ -25,13 +25,16 @@ Block    ::= '{' Statement* '}'
 <!-- /xr-source -->
 
 <!-- xr-source:example 005-4-statements-example-001 -->
-```xray
-foo()                  // 表达式语句
+```xray @check
+fn foo() -> i64 { return 1 }
+
+var x = 0
+foo()                  // 表达式语句；结果被丢弃
 x = 1                  // 赋值语句；不产生值
 x++                    // 自增语句；不产生表达式值
 {                      // 块
     var y = 2
-    y + 1              // 表达式但结果被丢弃
+    print(x + y)
 }
 ```
 <!-- /xr-source -->
@@ -53,7 +56,8 @@ ElseClause  ::= 'else' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-if -->
-```xray @id=stmt-if
+```xray @id=stmt-if @check
+var x = 3
 if (x > 0) {
     print("positive")
 } else if (x == 0) {
@@ -80,7 +84,7 @@ WhileStmt ::= LoopLabel? 'while' '(' Expression ')' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-while -->
-```xray @id=stmt-while
+```xray @id=stmt-while @check
 var i = 0
 while (i < 10) {
     print(i)
@@ -104,7 +108,7 @@ ForStep ::= Assignment | Expression | Identifier ('++' | '--')
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-for-c -->
-```xray @id=stmt-for-c
+```xray @id=stmt-for-c @check
 for (var i = 0; i < 10; i++) {
     print(i)
 }
@@ -131,17 +135,30 @@ ForInStmt ::= LoopLabel? 'for' '(' Identifier 'in' Expression ')' Block
 内建 `Array<T>` 的集合表达式求值一次，遍历拥有该次逻辑值的快照；循环内修改或重绑原数组不改变当前序列。双变量索引是从零开始的 `i64`，`_` 不建立可引用绑定。元素为 class 时保留对象身份，不作对象深复制（§14.7）。绑定不接受类型注解。
 
 <!-- xr-source:example stmt-for-in -->
-```xray @id=stmt-for-in
+```xray @id=stmt-for-in @check
+const n = 3
+var count = 0
+var someMap = {"a": 1, "b": 2}
+var jsonObject: JSON.Object = {"name": "Alice"}
+
 for (item in [1, 2, 3]) { print(item) }
 for (i in 0..n) { print(i) }                  // 范围迭代（半开区间）
 for (ch in "hello") { print(ch) }             // 字符串字符（按 Unicode scalar）
 for (key in someMap) { print(key) }           // Map 单变量 → key
 for (key in jsonObject) { print(key) }        // JSON.Object 即 Map，单变量 → key
+for (_ in 0..n) { count++ }                   // 占位符忽略
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example stmt-for-in-enum -->
+```xray @pending
+enum Color { Red, Green, Blue }
+enum Event { Opened { id: i64 }, Closed }
+
 for (color in Color) { print(color.name) }    // 仅无 payload enum；产出 Color 值
 for (variant in Event.variants) {             // 任意具体 enum；产出 EnumVariant<Event>
     print(variant.name)
 }
-for (_ in 0..n) { count++ }                   // 占位符忽略
 ```
 <!-- /xr-source -->
 
@@ -157,15 +174,18 @@ ForInTupleStmt ::= LoopLabel? 'for' '(' '(' Identifier ',' Identifier ')' 'in' E
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-for-pairs -->
-```xray @id=stmt-for-pairs
+```xray @id=stmt-for-pairs @check
+var someMap = {"a": 1, "b": 2}
+var someArray = ["x", "y"]
+
 // 形式 A：直接两标识符（更常见）
 for (k, v in someMap) { print("${k}=${v}") }     // Map → (key, value)
 for (i, e in someArray) { print("${i}: ${e}") }  // Array → (index, element)
 for (i, c in "hello") { print("${i}:${c}") }     // string → (index, rune)
 
 // 形式 B：元组括号包裹（与 .entries() 配合）
+for ((k, v) in someMap.entries()) { print("${k}-${v}") }
 for ((i, e) in someArray.entries()) { print("${i}=${e}") }
-for ((i, c) in "hi".entries()) { print("${i}-${c}") }
 ```
 <!-- /xr-source -->
 
@@ -221,16 +241,23 @@ MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assi
 - 守卫条件 `if` 后的表达式必须用括号：`n if (n > 0)`。
 
 <!-- xr-source:example stmt-match -->
-```xray @id=stmt-match @fragment
-match (x) { 1 => print("one"), _ => print("other"), }
+```xray @id=stmt-match @check
+import log
 
-match (action) {
-    "start" => {
-        log.info("starting")
-        start_engine()
-    },
-    "stop" => stop_engine(),
-    _ => log.warn("unknown"),
+fn start_engine() { print("running") }
+fn stop_engine() { print("stopped") }
+
+fn handle(x: i64, action: string) {
+    match (x) { 1 => print("one"), _ => print("other"), }
+
+    match (action) {
+        "start" => {
+            log.info("starting")
+            start_engine()
+        },
+        "stop" => stop_engine(),
+        _ => log.warn("unknown"),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -242,16 +269,13 @@ match (action) {
 ### 4.6 `break` / `continue`
 
 <!-- xr-source:example stmt-break-continue -->
-```xray @id=stmt-break-continue
-break                  // 跳出最内层循环
-continue               // 进入最内层循环的下一次迭代
-break outer            // 跳出标签为 outer 的循环
-continue outer         // 进入标签为 outer 的循环的下一次迭代
-
+```xray @id=stmt-break-continue @check
 outer: for (i in 0..10) {
     for (j in 0..10) {
-        if (j == 3) { continue outer }
-        if (i * j > 20) { break outer }
+        if (j == 2) { continue }              // 进入最内层循环的下一次迭代
+        if (j == 8) { break }                 // 跳出最内层循环
+        if (i * j == 12) { continue outer }   // 进入标签为 outer 的循环的下一次迭代
+        if (i * j > 20) { break outer }       // 跳出标签为 outer 的循环
     }
 }
 ```
@@ -274,7 +298,7 @@ ReturnValue ::= Expression | '(' Expression (',' Expression)+ ')'
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-return -->
-```xray @id=stmt-return
+```xray @id=stmt-return @check
 fn done() {
     return                 // 隐式返回 ()（Unit）
 }
@@ -308,7 +332,9 @@ CatchHeader ::= Identifier (':' Type)?
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-try -->
-```xray @id=stmt-try @fragment
+```xray @id=stmt-try @check
+import log
+
 enum AppError { NotFound, Timeout { milliseconds: i64 } }
 
 // 可恢复错误：enum 值经值返回通道传播，由 catch (e) 捕获
@@ -345,21 +371,33 @@ DeferStmt ::= 'defer' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-defer -->
-```xray @id=stmt-defer
-fn read_file(path: string) -> string {
-    var f = open(path)
-    defer { f.close() }              // 函数返回前必执行
-    return f.readAll()
+```xray @id=stmt-defer @check
+import io
+import log
+import { Path } from path
+
+fn read_first(path: string) throws(Error) -> string? {
+    var reader = io.BufReader(io.File.open(Path(path)))
+    defer {                          // 函数返回前必执行
+        try { reader.close() } catch (e) { log.warn("not closed") }
+    }
+    return reader.readLine()
 }
+
+fn cleanup() { print("clean") }
 
 fn process() {
     defer {
         log.info("done")
         cleanup()
     }
-    do_work()
+    print("working")
 }
+```
+<!-- /xr-source -->
 
+<!-- xr-source:example stmt-defer-late-binding -->
+```xray @run
 fn late_binding_and_copy() {
     var n = 1
     defer { print("late", n) }        // 退出时读取 2
@@ -367,6 +405,12 @@ fn late_binding_and_copy() {
     defer { print("saved", saved) }   // 显式副本保持 1
     n = 2
 }                                      // 输出 saved 1，再输出 late 2
+
+late_binding_and_copy()
+```
+```output
+saved 1
+late 2
 ```
 <!-- /xr-source -->
 
@@ -389,11 +433,24 @@ fn late_binding_and_copy() {
 `print` / `dump` 是**内置全局函数**（非关键字，详见 §13.1），列于此处便于查阅：
 
 <!-- xr-source:example stmt-print-dump -->
-```xray @id=stmt-print-dump
+```xray @id=stmt-print-dump @run
+const a = 1
+const b = true
+
 print("hello")                 // 追加恰好一个换行
 print("a:", a, "b:", b)        // 多参以恰好一个空格分隔
 print()                        // 只输出一个换行
-dump(some_obj)                 // 调试输出，含类型信息与结构布局
+```
+```output
+hello
+a: 1 b: true
+
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example stmt-dump -->
+```xray @pending
+dump([1, 2])                   // 调试输出，含类型信息与结构布局
 ```
 <!-- /xr-source -->
 
@@ -411,7 +468,7 @@ dump(some_obj)                 // 调试输出，含类型信息与结构布局
 综合 `if` / `match` / `for-in` 的控制流：
 
 <!-- xr-source:example 005-4-statements-example-013 -->
-```xray @check
+```xray @run
 fn classify(n: i64) -> string {
     if (n < 0) { return "negative" }
     return match (n) {
@@ -429,16 +486,13 @@ fn main() {
 
 main()
 ```
-<!-- /xr-source -->
-
-输出：
-
-```
+```output
 negative
 zero
 small
 large
 ```
+<!-- /xr-source -->
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -463,13 +517,16 @@ Block    ::= '{' Statement* '}'
 <!-- /xr-source -->
 
 <!-- xr-source:example 005-4-statements-example-001 -->
-```xray
-foo()                  // expression statement
+```xray @check
+fn foo() -> i64 { return 1 }
+
+var x = 0
+foo()                  // expression statement; its result is discarded
 x = 1                  // assignment statement; produces no value
 x++                    // increment statement; produces no expression value
 {                      // block
     var y = 2
-    y + 1              // expression with discarded result
+    print(x + y)
 }
 ```
 <!-- /xr-source -->
@@ -491,7 +548,8 @@ ElseClause  ::= 'else' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-if -->
-```xray @id=stmt-if
+```xray @id=stmt-if @check
+var x = 3
 if (x > 0) {
     print("positive")
 } else if (x == 0) {
@@ -518,7 +576,7 @@ WhileStmt ::= LoopLabel? 'while' '(' Expression ')' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-while -->
-```xray @id=stmt-while
+```xray @id=stmt-while @check
 var i = 0
 while (i < 10) {
     print(i)
@@ -542,7 +600,7 @@ ForStep ::= Assignment | Expression | Identifier ('++' | '--')
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-for-c -->
-```xray @id=stmt-for-c
+```xray @id=stmt-for-c @check
 for (var i = 0; i < 10; i++) {
     print(i)
 }
@@ -569,17 +627,30 @@ The `for-in` iteration variable is a fresh immutable binding for each iteration;
 The collection expression of a built-in `Array<T>` is evaluated once and iteration owns a snapshot of that logical value. Mutating or rebinding the original array in the loop does not change the sequence being traversed. A pair binding uses a zero-based `i64` index; `_` creates no referenceable binding. Class elements preserve object identity rather than deeply copying objects (§14.7). Binding type annotations are not accepted.
 
 <!-- xr-source:example stmt-for-in -->
-```xray @id=stmt-for-in
+```xray @id=stmt-for-in @check
+const n = 3
+var count = 0
+var someMap = {"a": 1, "b": 2}
+var jsonObject: JSON.Object = {"name": "Alice"}
+
 for (item in [1, 2, 3]) { print(item) }
 for (i in 0..n) { print(i) }                  // range iteration (half-open)
 for (ch in "hello") { print(ch) }             // string characters (by Unicode scalar)
 for (key in someMap) { print(key) }           // single variable over Map → key
 for (key in jsonObject) { print(key) }        // JSON.Object is a Map; single variable → key
+for (_ in 0..n) { count++ }                   // discard with placeholder
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example stmt-for-in-enum -->
+```xray @pending
+enum Color { Red, Green, Blue }
+enum Event { Opened { id: i64 }, Closed }
+
 for (color in Color) { print(color.name) }    // unit-only enum; yields Color values
 for (variant in Event.variants) {             // any concrete enum; yields EnumVariant<Event>
     print(variant.name)
 }
-for (_ in 0..n) { count++ }                   // discard with placeholder
 ```
 <!-- /xr-source -->
 
@@ -595,15 +666,18 @@ ForInTupleStmt ::= LoopLabel? 'for' '(' '(' Identifier ',' Identifier ')' 'in' E
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-for-pairs -->
-```xray @id=stmt-for-pairs
+```xray @id=stmt-for-pairs @check
+var someMap = {"a": 1, "b": 2}
+var someArray = ["x", "y"]
+
 // Form A: two bare identifiers (more common)
 for (k, v in someMap) { print("${k}=${v}") }     // Map → (key, value)
 for (i, e in someArray) { print("${i}: ${e}") }  // Array → (index, element)
 for (i, c in "hello") { print("${i}:${c}") }     // string → (index, rune)
 
 // Form B: tuple-parenthesized (pairs well with .entries())
+for ((k, v) in someMap.entries()) { print("${k}-${v}") }
 for ((i, e) in someArray.entries()) { print("${i}=${e}") }
-for ((i, c) in "hi".entries()) { print("${i}-${c}") }
 ```
 <!-- /xr-source -->
 
@@ -659,16 +733,23 @@ MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assi
 - Guard expressions following `if` must be parenthesized: `n if (n > 0)`.
 
 <!-- xr-source:example stmt-match -->
-```xray @id=stmt-match @fragment
-match (x) { 1 => print("one"), _ => print("other"), }
+```xray @id=stmt-match @check
+import log
 
-match (action) {
-    "start" => {
-        log.info("starting")
-        start_engine()
-    },
-    "stop" => stop_engine(),
-    _ => log.warn("unknown"),
+fn start_engine() { print("running") }
+fn stop_engine() { print("stopped") }
+
+fn handle(x: i64, action: string) {
+    match (x) { 1 => print("one"), _ => print("other"), }
+
+    match (action) {
+        "start" => {
+            log.info("starting")
+            start_engine()
+        },
+        "stop" => stop_engine(),
+        _ => log.warn("unknown"),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -680,16 +761,13 @@ For pattern details see [§6](#6-patterns).
 ### 4.6 `break` / `continue`
 
 <!-- xr-source:example stmt-break-continue -->
-```xray @id=stmt-break-continue
-break                  // exit the innermost loop
-continue               // proceed to the innermost loop's next iteration
-break outer            // exit the loop labeled outer
-continue outer         // proceed to the next iteration of the loop labeled outer
-
+```xray @id=stmt-break-continue @check
 outer: for (i in 0..10) {
     for (j in 0..10) {
-        if (j == 3) { continue outer }
-        if (i * j > 20) { break outer }
+        if (j == 2) { continue }              // proceed to the innermost loop's next iteration
+        if (j == 8) { break }                 // exit the innermost loop
+        if (i * j == 12) { continue outer }   // proceed to the next iteration of the loop labeled outer
+        if (i * j > 20) { break outer }       // exit the loop labeled outer
     }
 }
 ```
@@ -712,7 +790,7 @@ ReturnValue ::= Expression | '(' Expression (',' Expression)+ ')'
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-return -->
-```xray @id=stmt-return
+```xray @id=stmt-return @check
 fn done() {
     return                 // implicitly returns () (Unit)
 }
@@ -746,7 +824,9 @@ CatchHeader ::= Identifier (':' Type)?
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-try -->
-```xray @id=stmt-try @fragment
+```xray @id=stmt-try @check
+import log
+
 enum AppError { NotFound, Timeout { milliseconds: i64 } }
 
 // Recoverable errors: enum values flow through the value-return channel,
@@ -784,21 +864,33 @@ DeferStmt ::= 'defer' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-defer -->
-```xray @id=stmt-defer
-fn read_file(path: string) -> string {
-    var f = open(path)
-    defer { f.close() }              // always runs before the function returns
-    return f.readAll()
+```xray @id=stmt-defer @check
+import io
+import log
+import { Path } from path
+
+fn read_first(path: string) throws(Error) -> string? {
+    var reader = io.BufReader(io.File.open(Path(path)))
+    defer {                          // always runs before the function returns
+        try { reader.close() } catch (e) { log.warn("not closed") }
+    }
+    return reader.readLine()
 }
+
+fn cleanup() { print("clean") }
 
 fn process() {
     defer {
         log.info("done")
         cleanup()
     }
-    do_work()
+    print("working")
 }
+```
+<!-- /xr-source -->
 
+<!-- xr-source:example stmt-defer-late-binding -->
+```xray @run
 fn late_binding_and_copy() {
     var n = 1
     defer { print("late", n) }        // reads 2 at exit
@@ -806,6 +898,12 @@ fn late_binding_and_copy() {
     defer { print("saved", saved) }   // explicit copy remains 1
     n = 2
 }                                      // prints saved 1, then late 2
+
+late_binding_and_copy()
+```
+```output
+saved 1
+late 2
 ```
 <!-- /xr-source -->
 
@@ -828,11 +926,24 @@ fn late_binding_and_copy() {
 `print` / `dump` are **built-in global functions** (not keywords; see §13.1), listed here for convenience:
 
 <!-- xr-source:example stmt-print-dump -->
-```xray @id=stmt-print-dump
+```xray @id=stmt-print-dump @run
+const a = 1
+const b = true
+
 print("hello")                 // appends exactly one newline
 print("a:", a, "b:", b)        // arguments separated by exactly one space
 print()                        // writes just that newline
-dump(some_obj)                 // debug output, with type info and structure
+```
+```output
+hello
+a: 1 b: true
+
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example stmt-dump -->
+```xray @pending
+dump([1, 2])                   // debug output, with type info and structure
 ```
 <!-- /xr-source -->
 
@@ -850,7 +961,7 @@ dump(some_obj)                 // debug output, with type info and structure
 Combining `if` / `match` / `for-in` control flow:
 
 <!-- xr-source:example 005-4-statements-example-013 -->
-```xray @check
+```xray @run
 fn classify(n: i64) -> string {
     if (n < 0) { return "negative" }
     return match (n) {
@@ -868,14 +979,11 @@ fn main() {
 
 main()
 ```
-<!-- /xr-source -->
-
-Output:
-
-```
+```output
 negative
 zero
 small
 large
 ```
+<!-- /xr-source -->
 <!-- /xr-spec:en -->

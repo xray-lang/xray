@@ -27,7 +27,7 @@ DeclarationPattern ::= Identifier
 #### 5.1.1 `var` — 可变绑定
 
 <!-- xr-source:example decl-var -->
-```xray @id=decl-var
+```xray @id=decl-var @check
 var x = 1                         // 类型推断为 i64
 var name: string = "Alice"        // 显式类型
 var count: i64                    // 仅声明无初值：使用零值
@@ -62,7 +62,7 @@ var empty: string = ""            // string 必须显式初始化
 上述保证针对初始化表达式的计算。字符串作为运行时值使用时仍遵守字符串字面量的装载和生命周期规则。`var x = comptime f()` 同样在编译期计算右侧，之后读取可变名字 `x` 取其当时的值。解构和实例的 `const` 字段按各自规则建立只读权限。
 
 <!-- xr-source:example decl-const -->
-```xray @id=decl-const
+```xray @id=decl-const @check
 const PI = 3.14159
 const MAX_LEN: i64 = 1024
 ```
@@ -76,7 +76,7 @@ const MAX_LEN: i64 = 1024
 - 从只读可复制值保存到 `var` 时得到可写的逻辑副本；不能借此取得原 place 的可写借用，或解除 class 对象自身的权限限制。
 
 <!-- xr-source:example decl-capability -->
-```xray @id=decl-capability
+```xray @id=decl-capability @run
 const (tx, rx) = Channel<i64>(16)
 const counter = Atomic(0)
 
@@ -88,6 +88,10 @@ current.push(4)
 print(snapshot[0])          // 1
 print(len(snapshot))        // 3
 ```
+```output
+1
+3
+```
 <!-- /xr-source -->
 
 `const` 只修饰绑定或字段。通用类型形式 `const T` 已删除：参数、返回类型、类型别名、字段类型、函数类型、元组、union 和泛型实参中的旧拼写均为语法错误，不产生类型身份、隐式转换或兼容别名。只读权限沿值语义部分传播，并在 class 或同步身份边界停止。普通值复制不要求显式 `copy value` 或 `move value`；这两种前缀表达式的规则见 §2.14.5。
@@ -97,14 +101,14 @@ print(len(snapshot))        // 3
 #### 5.1.3 解构绑定
 
 <!-- xr-source:example decl-destructuring -->
-```xray @id=decl-destructuring @fragment
+```xray @id=decl-destructuring @check
 // 数组解构
 var [a, b, c] = [1, 2, 3]
 var [first, , third] = [10, 20, 30]         // 跳过元素
 
 // 元组解构（多返回值）
+fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)
-
 ```
 <!-- /xr-source -->
 
@@ -190,7 +194,7 @@ AttrList ::= PublicAttribute*
 #### 5.2.1 基本形式
 
 <!-- xr-source:example decl-fn-basic -->
-```xray @id=decl-fn-basic
+```xray @id=decl-fn-basic @check
 fn add(a: i64, b: i64) -> i64 {
     return a + b
 }
@@ -232,7 +236,7 @@ fn runAll() throws(Error) { /* body omitted */ }
 #### 5.2.2 默认参数值与命名实参
 
 <!-- xr-source:example decl-fn-default -->
-```xray @id=decl-fn-default
+```xray @id=decl-fn-default @run
 fn connect(host: string, port: i64 = 8080, tls: bool = false) {
     print(host, port, tls)
 }
@@ -240,6 +244,11 @@ fn connect(host: string, port: i64 = 8080, tls: bool = false) {
 connect("localhost")              // port=8080, tls=false
 connect("localhost", 443)         // tls=false
 connect("localhost", 443, true)
+```
+```output
+localhost 8080 false
+localhost 443 false
+localhost 443 true
 ```
 <!-- /xr-source -->
 
@@ -276,7 +285,7 @@ request(url: "https://a", followRedirects: false)
 #### 5.2.3 多返回值
 
 <!-- xr-source:example decl-fn-multi-return -->
-```xray @id=decl-fn-multi-return
+```xray @id=decl-fn-multi-return @check
 fn divmod(a: i64, b: i64) -> (i64, i64) {
     return (a / b, a % b)
 }
@@ -296,7 +305,9 @@ var result = divmod(10, 3)        // result 类型 (i64, i64)
 普通参数默认为 READ；写借用使用 `name: ref T`，取得值的持有权使用 `name: move T`，包括可复制值与不可复制资源。参数模式属于声明合同，不由具体 ABI 是传值、指针还是句柄决定。
 
 <!-- xr-source:example decl-fn-param-modes -->
-```xray @id=decl-fn-param-modes
+```xray @id=decl-fn-param-modes @check
+struct Vec2 { x: f64; y: f64 }
+
 fn length_sq(v: Vec2) -> f64 {
     return v.x * v.x + v.y * v.y
 }
@@ -312,6 +323,7 @@ fn appended(xs: Array<string>, value: string) -> Array<string> {
     return result
 }
 
+var point = Vec2{x: 3.0, y: 4.0}
 translate(ref point, 1.0, 2.0)
 ```
 <!-- /xr-source -->
@@ -395,7 +407,7 @@ READ Array 参数不能直接索引写入、调用 `push` 或重绑参数；写 
 #### 5.2.5 rest 参数
 
 <!-- xr-source:example decl-fn-rest -->
-```xray @id=decl-fn-rest
+```xray @id=decl-fn-rest @check
 fn sum(...nums: i64) -> i64 {
     var total = 0
     for (n in nums) { total += n }
@@ -416,10 +428,10 @@ sum(1, 2, 3)        // total = 6
 #### 5.2.6 函数提升
 
 <!-- xr-source:example 006-5-declarations-example-012 -->
-```xray
+```xray @check
 main()                       // OK：函数声明被提升
 
-fn main() { ... }
+fn main() { print("hi") }
 ```
 <!-- /xr-source -->
 
@@ -431,7 +443,7 @@ fn main() { ... }
 Xi 优化器会把可证明的自尾调用改写为循环；VM 也有常量栈空间的 tail-call opcode。不要把这一点理解为所有后端、所有间接/互递归调用的通用常量栈保证：构造调用和无法证明安全的调用仍按普通调用执行。详见 [§17](#17-编译流水线-compilation-pipeline)。
 
 <!-- xr-source:example 006-5-declarations-example-013 -->
-```xray
+```xray @check
 fn factorial(n: i64, acc: i64 = 1) -> i64 {
     if (n <= 1) { return acc }
     return factorial(n - 1, acc * n)     // 尾调用：自动优化为循环
@@ -444,11 +456,15 @@ fn factorial(n: i64, acc: i64 = 1) -> i64 {
 xray **没有固定的 `main` 入口函数**。程序从**入口文件**的顶层开始顺序执行：遇到 `fn` 声明被提升注册，遇到表达式或语句立即执行。
 
 <!-- xr-source:example 006-5-declarations-example-014 -->
-```xray
+```xray @run
 // hello.xr（入口文件）
 print("loading")          // 顶层语句，立即执行
 fn greet() { print("hi") }
 greet()                   // 必须显式调用
+```
+```output
+loading
+hi
 ```
 <!-- /xr-source -->
 
@@ -471,14 +487,14 @@ greet()                   // 必须显式调用
 var count = 0
 fn increment() { count += 1 }
 fn work() { increment() }
-go work()
+go work()                 // error: work → increment → count
 ```
 <!-- /xr-source -->
 
 - `fn main()` 没有任何特殊含义，和其他具名函数遵守同一规则：省略 `throws` 即不抛错。入口文件顶层可直接调用 `main()`：
 
 <!-- xr-source:example 006-5-declarations-example-015 -->
-```xray
+```xray @check
 enum ConfigErr { Missing }
 
 fn loadPort(path: string) throws(ConfigErr) -> i64 {
@@ -509,8 +525,8 @@ main()
 `extern "C"` 块只声明共享 C ABI 的外部**函数符号**。外部函数没有 Xray 函数体，调用点必须显式写在 `unsafe { }` 内：
 
 <!-- xr-source:example 006-5-declarations-example-016 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn malloc(n: usize) -> MutPtr<u8>
     fn free(p: MutPtr<u8>)
     fn cos(x: f64) -> f64
@@ -530,7 +546,7 @@ unsafe {
 C ABI 聚合使用普通 Xray struct，并由 manifest 的 `[[native.layout]]` 绑定 C header/type。构建器生成 `sizeof`、`_Alignof` 与 `offsetof` 静态断言；任何不一致都在链接前失败：
 
 <!-- xr-source:example 006-5-declarations-example-017 -->
-```xray
+```xray @pending
 import mem
 
 struct CHeader {
@@ -556,8 +572,8 @@ print(mem.offsetOf<CHeader>("count"))
 - 当前 `CFn` 实参必须是模块级、非捕获、签名精确匹配的 xray 函数；匿名函数、捕获闭包和 extern 函数本身会被拒绝。
 
 <!-- xr-source:example 006-5-declarations-example-018 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn bsearch(
         key: Ptr<u8>,
         base: Ptr<u8>,
@@ -580,7 +596,7 @@ fn zeroCmp(a: Ptr<u8>, b: Ptr<u8>) -> i32 {
 模块级 Xray 函数在源码中保持普通 `fn`；是否导出 C ABI、导出符号与可见性都由 `xray.toml` 的 typed export plan 指定：
 
 <!-- xr-source:example 006-5-declarations-example-019 -->
-```xray
+```xray @check
 fn add(a: i32, b: i32) -> i32 {
     return a + b
 }
@@ -638,7 +654,7 @@ allow = []
 有些函数的前提编译器查不了，例如"这个地址起的 `count` 个字节可读"。用 `unsafe fn` 声明它们，调用处就必须写 `unsafe { }`：
 
 <!-- xr-source:example decl-unsafe-fn -->
-```xray @id=decl-unsafe-fn
+```xray @id=decl-unsafe-fn @run
 import mem
 
 // 调用者保证：从 address 起的 count 个字节有效。
@@ -662,6 +678,9 @@ fn main() {
 }
 
 main()
+```
+```output
+8
 ```
 <!-- /xr-source -->
 
@@ -747,7 +766,7 @@ helper()
 闭包捕获与高阶函数：
 
 <!-- xr-source:example 006-5-declarations-example-020 -->
-```xray
+```xray @run
 fn apply(f: fn(i64) -> i64, x: i64) -> i64 {
     return f(x)
 }
@@ -761,12 +780,16 @@ fn main() {
 
 main()
 ```
+```output
+15
+17
+```
 <!-- /xr-source -->
 
 多返回值（元组）：
 
 <!-- xr-source:example 006-5-declarations-example-021 -->
-```xray
+```xray @run
 fn divmod(a: i64, b: i64) -> (i64, i64) {
     return (a / b, a % b)
 }
@@ -778,6 +801,10 @@ fn main() {
 }
 
 main()
+```
+```output
+3
+2
 ```
 <!-- /xr-source -->
 
@@ -817,7 +844,7 @@ Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
 #### 5.3.1 基本类
 
 <!-- xr-source:example decl-class-basic -->
-```xray @id=decl-class-basic
+```xray @id=decl-class-basic @check
 class Animal {
     name: string                       // 字段
     private _age: i64 = 0              // 私有字段，可有默认值
@@ -844,7 +871,13 @@ print(Animal.create("Bob").name)
 #### 5.3.2 继承
 
 <!-- xr-source:example decl-class-inheritance -->
-```xray @id=decl-class-inheritance
+```xray @id=decl-class-inheritance @check
+class Animal {
+    name: string
+    init(name: string) { this.name = name }
+    speak() -> string { return "..." }
+}
+
 class Dog extends Animal {
     init(name: string) {
         super(name)                    // **必须**首语句（仅限派生类）
@@ -895,7 +928,7 @@ class Dog extends Animal {
 构造器可以声明 `init(...) throws(E)`；省略子句表示不抛错。构造调用 `Type(...)` 按该签名传播业务错误；构造失败不发布部分初始化的值。方法（包括 static、enum 与运算符方法）采用同样的 `throws(E)` 位置和局部检查规则。
 
 <!-- xr-source:example 006-5-declarations-example-024 -->
-```xray
+```xray @check
 class Point {
     x: f64
     y: f64
@@ -936,7 +969,7 @@ class Vector2 {
 `Iterator<T>` 是 prelude 内建接口，是 `for-in` 的拉取协议，也是生成器函数（§3.16）的返回类型：
 
 <!-- xr-source:example decl-iterator-protocol -->
-```xray @id=decl-iterator-protocol
+```xray @id=decl-iterator-protocol @fragment
 interface Iterator<T> {
     hasNext() -> bool       // 是否还有下一个元素；不消费元素
     next() -> T             // 取下一个元素并前进
@@ -967,7 +1000,7 @@ interface Iterable<T> {
 继承与显式覆写：
 
 <!-- xr-source:example 006-5-declarations-example-027 -->
-```xray
+```xray @run
 class Animal {
     name: string
     init(name: string) { this.name = name }
@@ -986,6 +1019,10 @@ fn main() {
 }
 
 main()
+```
+```output
+Rex
+woof
 ```
 <!-- /xr-source -->
 
@@ -1008,7 +1045,7 @@ StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | 
 <!-- /xr-source -->
 
 <!-- xr-source:example decl-struct-point -->
-```xray @id=decl-struct-point
+```xray @id=decl-struct-point @check
 struct Point {
     x: f64
     y: f64
@@ -1042,7 +1079,7 @@ b.x = 99.0
 - **`union` 例外**：union 的成员共享同一块存储，同时只有一个成员是活的，因此 union 字面量必须**恰好**设置一个成员。设置 0 个（活成员未定义）或多个（写入互相覆盖）都是 `E0381`。
 
 <!-- xr-source:example 006-5-declarations-example-029 -->
-```xray
+```xray @check
 struct Config {
     host: string
     port: i64 = 8080        // 声明默认值：字面量中可省
@@ -1078,7 +1115,7 @@ var c = Config{host: "localhost"}    // OK
 可复制 `struct` 是值类型，赋值与保存参数按字段保留逻辑副本；普通 READ 参数只读访问该值，允许保存副本，不强制某一种物理 ABI：
 
 <!-- xr-source:example 006-5-declarations-example-030 -->
-```xray
+```xray @run
 struct Point {
     x: i64
     y: i64
@@ -1093,6 +1130,10 @@ fn main() {
 }
 
 main()
+```
+```output
+3
+99
 ```
 <!-- /xr-source -->
 
@@ -1171,7 +1212,7 @@ InterfaceMember ::= ('nosuspend'? ThreadModifier? 'fn')? Identifier TypeParams? 
 <!-- /xr-source -->
 
 <!-- xr-source:example decl-interface-shape -->
-```xray @id=decl-interface-shape
+```xray @id=decl-interface-shape @check
 interface Shape {
     area() -> f64
     perimeter() -> f64
@@ -1200,9 +1241,29 @@ class Logger implements Shape, Greeter {
     log() { print("logging") }
 }
 
-fn describe(s: Shape) -> string {
+fn describe<S: Shape>(s: S) -> string {
     return "area=${s.area()}, perimeter=${s.perimeter()}"
 }
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example interface-as-value-type -->
+```xray @pending
+interface Shape {
+    area() -> f64
+}
+
+class Square implements Shape {
+    side: f64
+    init(side: f64) { this.side = side }
+    area() -> f64 { return this.side * this.side }
+}
+
+fn describe(s: Shape) -> string {     // 接口作为参数的类型
+    return "area=${s.area()}"
+}
+
+print(describe(Square(2.0)))
 ```
 <!-- /xr-source -->
 
@@ -1236,22 +1297,19 @@ Checked 拥有约束、接口应用、要求身份和显式实现映射。单态
 当前新 XIR 已接通普通 read receiver 方法、显式 struct/enum 实现与定义处泛型成员调用：Checked 保存原要求身份及实现映射，在 Checked 上选择见证、特化并复验后进入 Lowered。泛型 struct/enum 的实现受其名义声明前提约束，方法额外条件不得补足缺失的类型前提。enum 普通 READ/static 方法复用名义方法机制，载荷先经 match 解构；方法及内建成员碰撞按 §5.6.7 在声明处拒绝。该子集已有 Windows VM/native 独立预期验证，不代表完整声明族或全部安全资格完成。接口方法自身泛型的完整显式列表、内联/where条件及调用值形状推断已取得上述Windows范围验证；晚结果上下文补足和显式方法取值为下一验证族，完整双向和函数值上下文推断仍OPEN。属性、其他 receiver、未接通的 enum name/toString/variants 消费、class/override 和接口值仍须分别实现和验证，未接通的表面明确拒绝；上述语言目标不因此缩减。
 
 <!-- xr-source:example 006-5-declarations-example-032 -->
-```xray
-// 属性签名 + 接口继承
+```xray @check
+// 接口继承
 interface HasLength {
-    length: i64
+    length() -> i64
 }
 interface SizedCollection<T> extends HasLength {
     first() -> T
 }
 
 class Buffer implements SizedCollection<i64> {
-    length: i64                       // 实现属性签名
     private data: Array<i64>
-    init(n: i64) {
-        this.length = n
-        this.data = []
-    }
+    init(first: i64) { this.data = [first] }
+    length() -> i64 { return len(this.data) }
     first() -> i64 { return this.data[0] }
 }
 ```
@@ -1285,13 +1343,13 @@ EnumMethod     ::= 'ref'? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList?
 #### 5.6.1 简单枚举（0-payload enum）
 
 <!-- xr-source:example decl-enum-simple -->
-```xray @id=decl-enum-simple @fragment
+```xray @id=decl-enum-simple @run
 enum Color { Red, Green, Blue }
 
-Color.Red.ordinal     // 0
-Color.Blue.ordinal    // 2
-Color.Red.name        // "Red"
-Color.Red.toString()  // "Color.Red"
+print(Color.Red.ordinal)     // 0
+print(Color.Blue.ordinal)    // 2
+print(Color.Red.name)        // Red
+print(Color.Red.toString())  // Color.Red
 
 enum HttpStatus {
     OK,
@@ -1307,6 +1365,12 @@ enum HttpStatus {
     }
 }
 ```
+```output
+0
+2
+Red
+Color.Red
+```
 <!-- /xr-source -->
 
 enum variant 使用声明顺序形成稳定的 `ordinal`，不声明额外 backing value。协议数值、字符串符号等外部表示通过 `const`、方法或显式转换函数表达。
@@ -1316,7 +1380,7 @@ enum variant 使用声明顺序形成稳定的 `ordinal`，不声明额外 backi
 payload 变体使用具名记录字段；每个字段必须有非空且唯一的名称：
 
 <!-- xr-source:example decl-enum-payload -->
-```xray @id=decl-enum-payload
+```xray @id=decl-enum-payload @check
 enum Option<T> {
     Some { value: T },
     None,
@@ -1332,8 +1396,8 @@ enum NetEvent {
 // 递归 enum 的 payload 必须经 class 节点间接化
 class ExprNode {
     expr: Expr
-    init(expr: Expr) { this.expr = expr }
-    get() -> Expr { return this.expr }
+    init(expr: move Expr) { this.expr = move expr }
+    get() -> Expr { return copy this.expr }
 }
 
 enum Expr {
@@ -1356,24 +1420,49 @@ enum Expr {
 构造：
 
 <!-- xr-source:example 006-5-declarations-example-035 -->
-```xray
+```xray @check
+enum Color { Red, Green, Blue }
+enum Option<T> { Some { value: T }, None }
+enum NetEvent {
+    Connected,
+    DataReceived { bytes: Array<u8> },
+    Error { code: i64, message: string },
+}
+
 var c = Color.Red
-var r1 = Option.Some { value: 42 }
-var e1 = NetEvent.DataReceived { bytes: b }
+var r1 = Option<i64>.Some { value: 42 }
+var e1 = NetEvent.DataReceived { bytes: [1, 2] }
 var e2 = NetEvent.Error { code: 404, message: "not found" }
 var e3 = NetEvent.Connected                         // unit 变体不写 braces
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 006-5-declarations-example-035-inferred -->
+```xray @pending
+enum Option<T> { Some { value: T }, None }
+
+var r1 = Option.Some { value: 42 }                  // 由载荷推断 T=i64
 ```
 <!-- /xr-source -->
 
 解构（match）：
 
 <!-- xr-source:example decl-enum-match -->
-```xray @id=decl-enum-match @fragment
-match (event) {
-    NetEvent.Connected                         => print("connected"),
-    NetEvent.Disconnected { reason }           => print("by:", reason),
-    NetEvent.DataReceived { bytes }            => process(bytes),
-    NetEvent.Error { code, message: msg }      => log.error(code, msg),
+```xray @id=decl-enum-match @check
+enum NetEvent {
+    Connected,
+    Disconnected { reason: string },
+    DataReceived { bytes: Array<u8> },
+    Error { code: i64, message: string },
+}
+
+fn handle(event: NetEvent) {
+    match (event) {
+        NetEvent.Connected                         => print("connected"),
+        NetEvent.Disconnected { reason }           => print("by:", reason),
+        NetEvent.DataReceived { bytes }            => print(len(bytes)),
+        NetEvent.Error { code, message: msg }      => print(code, msg),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -1385,10 +1474,17 @@ match (event) {
 实例属性（作用在枚举值上）：
 
 <!-- xr-source:example decl-enum-properties -->
-```xray @id=decl-enum-properties
-Color.Red.name        // "Red"          变体名 (string)
-Color.Red.ordinal     // 0              声明顺序 tag (i64，从 0)
-Color.Red.toString()  // "Color.Red"    "<EnumName>.<VariantName>" 格式
+```xray @id=decl-enum-properties @run
+enum Color { Red, Green, Blue }
+
+print(Color.Red.name)        // 变体名 (string)
+print(Color.Red.ordinal)     // 声明顺序 tag (i64，从 0)
+print(Color.Red.toString())  // "<EnumName>.<VariantName>" 格式
+```
+```output
+Red
+0
+Color.Red
 ```
 <!-- /xr-source -->
 
@@ -1399,7 +1495,13 @@ enum 值提供 `name`、`ordinal` 与 `toString()`。name只返回活动变体�
 仅由无 payload 变体组成的具体 enum 可以直接迭代实际 enum 值；任意具体 enum 都可通过 `.variants` 迭代声明级描述符：
 
 <!-- xr-source:example decl-enum-iteration -->
-```xray @id=decl-enum-iteration
+```xray @id=decl-enum-iteration @pending
+enum Color { Red, Green, Blue }
+enum NetEvent {
+    Connected,
+    Error { code: i64, message: string },
+}
+
 for (color in Color) {
     print(color.name)                     // color: Color；Red、Green、Blue
 }
@@ -1449,7 +1551,9 @@ unit-only enum 的实际值与带载荷 enum 具有相同的名义身份规则�
 默认不支持 `Enum(value)` 或从 backing value 反查 enum。协议解析应写成显式函数：
 
 <!-- xr-source:example 006-5-declarations-example-039 -->
-```xray
+```xray @check
+enum HttpStatus { OK, NotFound, InternalError }
+
 fn statusFromCode(code: i64) -> HttpStatus? {
     if (code == 200) { return HttpStatus.OK }
     if (code == 404) { return HttpStatus.NotFound }
@@ -1466,7 +1570,7 @@ fn statusFromCode(code: i64) -> HttpStatus? {
 `enum` 体内可定义实例方法和静态方法，语法与 `class` 内的方法一致（不引入 `impl` 关键字）。实例方法在所有变体上可调用；方法体内通过 `match (this)` 区分变体行为：
 
 <!-- xr-source:example 006-5-declarations-example-040 -->
-```xray @fragment
+```xray @run
 import math
 
 enum Shape {
@@ -1497,12 +1601,16 @@ var s = Shape.Circle { radius: 1.0 }
 print(s.area())          // 3.14159
 print(s.isRound())       // true
 ```
+```output
+3.14159
+true
+```
 <!-- /xr-source -->
 
 静态方法使用 `static name(...)`；实例方法默认 READ receiver，修改值语义部分使用 `ref` receiver；完整声明族的准入见 §17。enum 方法不写 `fn`：
 
 <!-- xr-source:example 006-5-declarations-example-041 -->
-```xray
+```xray @run
 enum Color {
     Red, Green, Blue
 
@@ -1517,7 +1625,10 @@ enum Color {
     }
 }
 
-print(Color.fromInt(2).label())     // "Green"
+print(Color.fromInt(2).label())     // Green
+```
+```output
+Green
 ```
 <!-- /xr-source -->
 
@@ -1576,20 +1687,20 @@ type Pair<T> = (T, T)                               // 无标签 tuple 的泛型
 详见 [§11](#11-模块系统-modules)。语法要点：
 
 <!-- xr-source:example 006-5-declarations-example-043 -->
-```xray
+```xray @fragment
 // stdlib / 第三方包：裸标识符，可自动生成别名
 import time
 import http
-import alice/utils as utils
+import "alice/utils" as utils
 
 // 文件路径或目录路径：字符串，可显式 `as`，否则从路径尾段推导别名
-import "./modules/mod_a.xr" as a
-import "../utils/string_utils.xr" as utils
+import "./modules/mod_a" as a
+import "../utils/string_utils" as strings
 import "models/user" as user
 
 // 命名 import：支持 quoted path 或裸模块名，成员可用 `as` 重命名
 import { readFile, writeFile as write } from io
-import { publicFn } from "./modules/mod_a.xr"
+import { helper } from "./modules/mod_a"
 
 // 导出
 export fn publicFn() -> string { return "hi" }
@@ -1628,7 +1739,7 @@ DeclarationPattern ::= Identifier
 #### 5.1.1 `var` — mutable binding
 
 <!-- xr-source:example decl-var -->
-```xray @id=decl-var
+```xray @id=decl-var @check
 var x = 1                         // type inferred as i64
 var name: string = "Alice"        // explicit type
 var count: i64                    // no initializer: zero value used
@@ -1663,7 +1774,7 @@ Implicit constant operations use values established when the declaration is chec
 These guarantees concern computation of the initializer. A string used at runtime still follows the loading and lifetime rules for string literals. In `var x = comptime f()` the right-hand side is evaluated at compile time, and subsequent reads of the mutable name observe its current value. Destructuring and immutable instance fields retain the read-only permissions specified for those forms.
 
 <!-- xr-source:example decl-const -->
-```xray @id=decl-const
+```xray @id=decl-const @check
 const PI = 3.14159
 const MAX_LEN: i64 = 1024
 ```
@@ -1677,7 +1788,7 @@ const MAX_LEN: i64 = 1024
 - Saving a copyable read-only value into `var` produces a writable logical copy. It does not acquire a writable borrow of the original place or remove the referenced class object's own permission restrictions.
 
 <!-- xr-source:example decl-capability -->
-```xray @id=decl-capability
+```xray @id=decl-capability @run
 const (tx, rx) = Channel<i64>(16)
 const counter = Atomic(0)
 
@@ -1689,6 +1800,10 @@ current.push(4)
 print(snapshot[0])          // 1
 print(len(snapshot))        // 3
 ```
+```output
+1
+3
+```
 <!-- /xr-source -->
 
 `const` modifies only bindings or fields. The general `const T` type form is removed: its old spelling in parameters, return types, aliases, field types, function types, tuples, unions, and generic arguments is a syntax error, with no type identity, implicit conversion, or compatibility alias. Read-only permissions follow value components and stop at class or synchronization identity boundaries. Ordinary value copying requires neither explicit `copy value` nor `move value`; see §2.14.5 for these prefix expressions.
@@ -1698,14 +1813,14 @@ These are language contracts. See §17 for current new XIR implementation qualif
 #### 5.1.3 Destructuring bindings
 
 <!-- xr-source:example decl-destructuring -->
-```xray @id=decl-destructuring @fragment
+```xray @id=decl-destructuring @check
 // array destructuring
 var [a, b, c] = [1, 2, 3]
 var [first, , third] = [10, 20, 30]         // skip elements
 
 // tuple destructuring (multi-return)
+fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)
-
 ```
 <!-- /xr-source -->
 
@@ -1791,7 +1906,7 @@ AttrList ::= PublicAttribute*
 #### 5.2.1 Basic form
 
 <!-- xr-source:example decl-fn-basic -->
-```xray @id=decl-fn-basic
+```xray @id=decl-fn-basic @check
 fn add(a: i64, b: i64) -> i64 {
     return a + b
 }
@@ -1833,7 +1948,7 @@ Throwing public standard-library APIs must declare typed `throws(E)`, which may 
 #### 5.2.2 Default Values and Named Arguments
 
 <!-- xr-source:example decl-fn-default -->
-```xray @id=decl-fn-default
+```xray @id=decl-fn-default @run
 fn connect(host: string, port: i64 = 8080, tls: bool = false) {
     print(host, port, tls)
 }
@@ -1841,6 +1956,11 @@ fn connect(host: string, port: i64 = 8080, tls: bool = false) {
 connect("localhost")              // port=8080, tls=false
 connect("localhost", 443)         // tls=false
 connect("localhost", 443, true)
+```
+```output
+localhost 8080 false
+localhost 443 false
+localhost 443 true
 ```
 <!-- /xr-source -->
 
@@ -1877,7 +1997,7 @@ Evaluate the receiver/callee first, explicit arguments in written order, then om
 #### 5.2.3 Multiple return values
 
 <!-- xr-source:example decl-fn-multi-return -->
-```xray @id=decl-fn-multi-return
+```xray @id=decl-fn-multi-return @check
 fn divmod(a: i64, b: i64) -> (i64, i64) {
     return (a / b, a % b)
 }
@@ -1897,7 +2017,9 @@ var result = divmod(10, 3)        // result has type (i64, i64)
 Ordinary parameters default to READ. Writable borrowing uses `name: ref T`; acquiring ownership of a value uses `name: move T`, for copyable values as well as noncopyable resources. A parameter mode is a declaration contract, independent of whether the concrete ABI passes a value, pointer, or handle.
 
 <!-- xr-source:example decl-fn-param-modes -->
-```xray @id=decl-fn-param-modes
+```xray @id=decl-fn-param-modes @check
+struct Vec2 { x: f64; y: f64 }
+
 fn length_sq(v: Vec2) -> f64 {
     return v.x * v.x + v.y * v.y
 }
@@ -1913,6 +2035,7 @@ fn appended(xs: Array<string>, value: string) -> Array<string> {
     return result
 }
 
+var point = Vec2{x: 3.0, y: 4.0}
 translate(ref point, 1.0, 2.0)
 ```
 <!-- /xr-source -->
@@ -1996,7 +2119,7 @@ Ordinary outputs use return values, tuples, or structs. Business errors follow �
 #### 5.2.5 Rest parameters
 
 <!-- xr-source:example decl-fn-rest -->
-```xray @id=decl-fn-rest
+```xray @id=decl-fn-rest @check
 fn sum(...nums: i64) -> i64 {
     var total = 0
     for (n in nums) { total += n }
@@ -2017,10 +2140,10 @@ sum(1, 2, 3)        // total = 6
 #### 5.2.6 Function hoisting
 
 <!-- xr-source:example 006-5-declarations-example-012 -->
-```xray
+```xray @check
 main()                       // OK: the function declaration is hoisted
 
-fn main() { ... }
+fn main() { print("hi") }
 ```
 <!-- /xr-source -->
 
@@ -2032,7 +2155,7 @@ fn main() { ... }
 The Xi optimizer rewrites proven self-tail calls into loops, and the VM also has constant-stack tail-call opcodes. This is not a blanket constant-stack guarantee for every back end or every indirect/mutually-recursive call: constructors and calls that cannot be proven safe remain ordinary calls. See [§17](#17-compilation-pipeline).
 
 <!-- xr-source:example 006-5-declarations-example-013 -->
-```xray
+```xray @check
 fn factorial(n: i64, acc: i64 = 1) -> i64 {
     if (n <= 1) { return acc }
     return factorial(n - 1, acc * n)     // tail call: optimized to a loop
@@ -2045,11 +2168,15 @@ fn factorial(n: i64, acc: i64 = 1) -> i64 {
 xray has **no fixed `main` entry function**. A program runs the top level of its **entry file** in order: `fn` declarations are hoisted and registered; expressions and statements run immediately.
 
 <!-- xr-source:example 006-5-declarations-example-014 -->
-```xray
+```xray @run
 // hello.xr (entry file)
 print("loading")          // top-level statement, runs immediately
 fn greet() { print("hi") }
 greet()                   // must be called explicitly
+```
+```output
+loading
+hi
 ```
 <!-- /xr-source -->
 
@@ -2072,14 +2199,14 @@ The diagnostic names the functions on the way, here `work → increment → coun
 var count = 0
 fn increment() { count += 1 }
 fn work() { increment() }
-go work()
+go work()                 // error: work → increment → count
 ```
 <!-- /xr-source -->
 
 - `fn main()` has no special meaning and follows the same rules as any named function: omitting `throws` means it does not throw. The entry file can call `main()` directly at top level:
 
 <!-- xr-source:example 006-5-declarations-example-015 -->
-```xray
+```xray @check
 enum ConfigErr { Missing }
 
 fn loadPort(path: string) throws(ConfigErr) -> i64 {
@@ -2110,8 +2237,8 @@ A foreign function may write `pinned` before `fn` (for example `pinned safe fn g
 An `extern "C"` block declares external **function symbols** that share the C ABI. External functions have no Xray body, and calls must appear explicitly inside `unsafe { }`:
 
 <!-- xr-source:example 006-5-declarations-example-016 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn malloc(n: usize) -> MutPtr<u8>
     fn free(p: MutPtr<u8>)
     fn cos(x: f64) -> f64
@@ -2131,7 +2258,7 @@ Libraries, targets, symbol renames, native sources/objects, typed flags, hashes,
 C ABI aggregates use ordinary Xray structs bound to a C header/type by `[[native.layout]]`. Before linking, the builder compiles static assertions for `sizeof`, `_Alignof`, and every `offsetof`; any mismatch fails closed:
 
 <!-- xr-source:example 006-5-declarations-example-017 -->
-```xray
+```xray @pending
 import mem
 
 struct CHeader {
@@ -2156,8 +2283,8 @@ Rules:
 - C callbacks use `CFn<fn(A, B) -> R>`, not ordinary Xray function types. A `CFn` value must be a module-level, noncapturing Xray function with an exact signature match.
 
 <!-- xr-source:example 006-5-declarations-example-018 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn bsearch(
         key: Ptr<u8>,
         base: Ptr<u8>,
@@ -2180,7 +2307,7 @@ fn zeroCmp(a: Ptr<u8>, b: Ptr<u8>) -> i32 {
 A module-level Xray function remains an ordinary `fn` in source. Its C ABI export name and visibility are selected by the typed export plan in `xray.toml`:
 
 <!-- xr-source:example 006-5-declarations-example-019 -->
-```xray
+```xray @check
 fn add(a: i32, b: i32) -> i32 {
     return a + b
 }
@@ -2232,7 +2359,7 @@ Write `nosuspend fn` on a module-level function, class method or interface metho
 Some functions have preconditions the compiler cannot check, such as "`count` bytes starting at this address are readable". Declare them `unsafe fn`, and every call must appear in `unsafe { }`:
 
 <!-- xr-source:example decl-unsafe-fn -->
-```xray @id=decl-unsafe-fn
+```xray @id=decl-unsafe-fn @run
 import mem
 
 // The caller promises that count bytes starting at address are valid.
@@ -2257,6 +2384,9 @@ fn main() {
 }
 
 main()
+```
+```output
+8
 ```
 <!-- /xr-source -->
 
@@ -2342,7 +2472,7 @@ A default argument expression uses the parameter's declared expected type and is
 Closure capture and higher-order functions:
 
 <!-- xr-source:example 006-5-declarations-example-020 -->
-```xray
+```xray @run
 fn apply(f: fn(i64) -> i64, x: i64) -> i64 {
     return f(x)
 }
@@ -2356,12 +2486,16 @@ fn main() {
 
 main()
 ```
+```output
+15
+17
+```
 <!-- /xr-source -->
 
 Multiple return values (a tuple):
 
 <!-- xr-source:example 006-5-declarations-example-021 -->
-```xray
+```xray @run
 fn divmod(a: i64, b: i64) -> (i64, i64) {
     return (a / b, a % b)
 }
@@ -2373,6 +2507,10 @@ fn main() {
 }
 
 main()
+```
+```output
+3
+2
 ```
 <!-- /xr-source -->
 
@@ -2412,7 +2550,7 @@ Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
 #### 5.3.1 Basic class
 
 <!-- xr-source:example decl-class-basic -->
-```xray @id=decl-class-basic
+```xray @id=decl-class-basic @check
 class Animal {
     name: string                       // field
     private _age: i64 = 0              // private field with default value
@@ -2439,7 +2577,13 @@ print(Animal.create("Bob").name)
 #### 5.3.2 Inheritance
 
 <!-- xr-source:example decl-class-inheritance -->
-```xray @id=decl-class-inheritance
+```xray @id=decl-class-inheritance @check
+class Animal {
+    name: string
+    init(name: string) { this.name = name }
+    speak() -> string { return "..." }
+}
+
 class Dog extends Animal {
     init(name: string) {
         super(name)                    // **must** be the first statement (derived classes only)
@@ -2490,7 +2634,7 @@ Direct static calls obey the trailing default-argument, left-to-right evaluation
 An initializer can declare `init(...) throws(E)`; omission means non-throwing. Its `Type(...)` call propagates business errors according to that signature, and failure does not publish a partially initialized value. Methods, including static, enum, and operator methods, use the same clause position and local checking rules.
 
 <!-- xr-source:example 006-5-declarations-example-024 -->
-```xray
+```xray @check
 class Point {
     x: f64
     y: f64
@@ -2532,7 +2676,7 @@ class Vector2 {
 `Iterator<T>` is a built-in prelude interface. It is the pull protocol behind `for-in` and the return type of a generator function (§3.16):
 
 <!-- xr-source:example decl-iterator-protocol -->
-```xray @id=decl-iterator-protocol
+```xray @id=decl-iterator-protocol @fragment
 interface Iterator<T> {
     hasNext() -> bool       // is another element available; does not consume one
     next() -> T             // take the next element and advance
@@ -2563,7 +2707,7 @@ Self-contained programs that run as-is and pass `xray check` (comments show the 
 Inheritance with explicit override:
 
 <!-- xr-source:example 006-5-declarations-example-027 -->
-```xray
+```xray @run
 class Animal {
     name: string
     init(name: string) { this.name = name }
@@ -2582,6 +2726,10 @@ fn main() {
 }
 
 main()
+```
+```output
+Rex
+woof
 ```
 <!-- /xr-source -->
 
@@ -2604,7 +2752,7 @@ StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | 
 <!-- /xr-source -->
 
 <!-- xr-source:example decl-struct-point -->
-```xray @id=decl-struct-point
+```xray @id=decl-struct-point @check
 struct Point {
     x: f64
     y: f64
@@ -2638,7 +2786,7 @@ b.x = 99.0
 - **`union` is the exception**: its members share one storage location and exactly one is live, so a union literal sets **exactly one** member. Setting none (which member is live would be undefined) or several (the writes overwrite one another) is `E0381`.
 
 <!-- xr-source:example 006-5-declarations-example-029 -->
-```xray
+```xray @check
 struct Config {
     host: string
     port: i64 = 8080        // declaration default: omittable in a literal
@@ -2674,7 +2822,7 @@ var c = Config{host: "localhost"}    // OK
 A copyable `struct` is a value type: assignment and saving a parameter preserve logical copies field by field. An ordinary READ parameter accesses the value read-only and may save a copy, without requiring a particular physical ABI.
 
 <!-- xr-source:example 006-5-declarations-example-030 -->
-```xray
+```xray @run
 struct Point {
     x: i64
     y: i64
@@ -2689,6 +2837,10 @@ fn main() {
 }
 
 main()
+```
+```output
+3
+99
 ```
 <!-- /xr-source -->
 
@@ -2767,7 +2919,7 @@ InterfaceMember ::= ('nosuspend'? ThreadModifier? 'fn')? Identifier TypeParams? 
 <!-- /xr-source -->
 
 <!-- xr-source:example decl-interface-shape -->
-```xray @id=decl-interface-shape
+```xray @id=decl-interface-shape @check
 interface Shape {
     area() -> f64
     perimeter() -> f64
@@ -2796,9 +2948,29 @@ class Logger implements Shape, Greeter {
     log() { print("logging") }
 }
 
-fn describe(s: Shape) -> string {
+fn describe<S: Shape>(s: S) -> string {
     return "area=${s.area()}, perimeter=${s.perimeter()}"
 }
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example interface-as-value-type -->
+```xray @pending
+interface Shape {
+    area() -> f64
+}
+
+class Square implements Shape {
+    side: f64
+    init(side: f64) { this.side = side }
+    area() -> f64 { return this.side * this.side }
+}
+
+fn describe(s: Shape) -> string {     // an interface as the type of a parameter
+    return "area=${s.area()}"
+}
+
+print(describe(Square(2.0)))
 ```
 <!-- /xr-source -->
 
@@ -2832,22 +3004,19 @@ Checked owns constraints, interface applications, requirement identities and exp
 New XIR now admits ordinary read-receiver methods, explicit struct/enum implementations, and generic member calls checked at definition time. Checked retains original requirement identities and implementation mappings; witness selection and specialization occur on Checked and are reverified before Lowered. Generic struct/enum implementations depend on their nominal declaration premises; additional method conditions cannot supply missing type premises. Ordinary enum READ/static methods reuse nominal method production and require match before payload extraction; method and builtin member collisions reject at declaration time under §5.6.7. This subset has Windows VM/native validation against independent expectations, without claiming complete declaration-family or safety qualification. Complete explicit own arguments and inline conditions of generic interface methods have the Windows scope qualification above. Own where and value-shape inference have Windows scope qualification; late result completion and explicit method values form the next qualification family. Full bidirectional and contextual function-value inference remain OPEN. Properties, other receivers, unimplemented enum name/toString/variants consumers, class/override, and interface values still require separate implementation and verification. Unimplemented surfaces reject explicitly; these language objectives remain unchanged.
 
 <!-- xr-source:example 006-5-declarations-example-032 -->
-```xray
-// property signatures + interface inheritance
+```xray @check
+// interface inheritance
 interface HasLength {
-    length: i64
+    length() -> i64
 }
 interface SizedCollection<T> extends HasLength {
     first() -> T
 }
 
 class Buffer implements SizedCollection<i64> {
-    length: i64                       // implements the property signature
     private data: Array<i64>
-    init(n: i64) {
-        this.length = n
-        this.data = []
-    }
+    init(first: i64) { this.data = [first] }
+    length() -> i64 { return len(this.data) }
     first() -> i64 { return this.data[0] }
 }
 ```
@@ -2881,13 +3050,13 @@ An enum type is identified by its declaring module, declaration and ordered type
 #### 5.6.1 Simple enums (0-payload enum)
 
 <!-- xr-source:example decl-enum-simple -->
-```xray @id=decl-enum-simple @fragment
+```xray @id=decl-enum-simple @run
 enum Color { Red, Green, Blue }
 
-Color.Red.ordinal     // 0
-Color.Blue.ordinal    // 2
-Color.Red.name        // "Red"
-Color.Red.toString()  // "Color.Red"
+print(Color.Red.ordinal)     // 0
+print(Color.Blue.ordinal)    // 2
+print(Color.Red.name)        // Red
+print(Color.Red.toString())  // Color.Red
 
 enum HttpStatus {
     OK,
@@ -2903,6 +3072,12 @@ enum HttpStatus {
     }
 }
 ```
+```output
+0
+2
+Red
+Color.Red
+```
 <!-- /xr-source -->
 
 Enum variants use declaration order for their stable `ordinal` and do not declare a separate backing value. Express protocol numbers, string symbols, and similar external representations with `const`, methods, or explicit conversion functions.
@@ -2912,7 +3087,7 @@ Enum variants use declaration order for their stable `ordinal` and do not declar
 Payload variants use named record fields. Every field has a non-empty name unique within the variant:
 
 <!-- xr-source:example decl-enum-payload -->
-```xray @id=decl-enum-payload
+```xray @id=decl-enum-payload @check
 enum Option<T> {
     Some { value: T },
     None,
@@ -2928,8 +3103,8 @@ enum NetEvent {
 // A recursive enum payload must be indirected through a class node
 class ExprNode {
     expr: Expr
-    init(expr: Expr) { this.expr = expr }
-    get() -> Expr { return this.expr }
+    init(expr: move Expr) { this.expr = move expr }
+    get() -> Expr { return copy this.expr }
 }
 
 enum Expr {
@@ -2952,24 +3127,49 @@ A directly recursive enum payload would have infinite size and is rejected at co
 Construction:
 
 <!-- xr-source:example 006-5-declarations-example-035 -->
-```xray
+```xray @check
+enum Color { Red, Green, Blue }
+enum Option<T> { Some { value: T }, None }
+enum NetEvent {
+    Connected,
+    DataReceived { bytes: Array<u8> },
+    Error { code: i64, message: string },
+}
+
 var c = Color.Red
-var r1 = Option.Some { value: 42 }
-var e1 = NetEvent.DataReceived { bytes: b }
+var r1 = Option<i64>.Some { value: 42 }
+var e1 = NetEvent.DataReceived { bytes: [1, 2] }
 var e2 = NetEvent.Error { code: 404, message: "not found" }
 var e3 = NetEvent.Connected                         // unit variant: no braces
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 006-5-declarations-example-035-inferred -->
+```xray @pending
+enum Option<T> { Some { value: T }, None }
+
+var r1 = Option.Some { value: 42 }                  // the payload gives T=i64
 ```
 <!-- /xr-source -->
 
 Destructuring (match):
 
 <!-- xr-source:example decl-enum-match -->
-```xray @id=decl-enum-match @fragment
-match (event) {
-    NetEvent.Connected                         => print("connected"),
-    NetEvent.Disconnected { reason }           => print("by:", reason),
-    NetEvent.DataReceived { bytes }            => process(bytes),
-    NetEvent.Error { code, message: msg }      => log.error(code, msg),
+```xray @id=decl-enum-match @check
+enum NetEvent {
+    Connected,
+    Disconnected { reason: string },
+    DataReceived { bytes: Array<u8> },
+    Error { code: i64, message: string },
+}
+
+fn handle(event: NetEvent) {
+    match (event) {
+        NetEvent.Connected                         => print("connected"),
+        NetEvent.Disconnected { reason }           => print("by:", reason),
+        NetEvent.DataReceived { bytes }            => print(len(bytes)),
+        NetEvent.Error { code, message: msg }      => print(code, msg),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -2981,10 +3181,17 @@ See §6.3.
 Instance properties (act on the enum value):
 
 <!-- xr-source:example decl-enum-properties -->
-```xray @id=decl-enum-properties
-Color.Red.name        // "Red"          variant name (string)
-Color.Red.ordinal     // 0              declaration-order tag (i64, zero-based)
-Color.Red.toString()  // "Color.Red"    "<EnumName>.<VariantName>" format
+```xray @id=decl-enum-properties @run
+enum Color { Red, Green, Blue }
+
+print(Color.Red.name)        // variant name (string)
+print(Color.Red.ordinal)     // declaration-order tag (i64, zero-based)
+print(Color.Red.toString())  // "<EnumName>.<VariantName>" format
+```
+```output
+Red
+0
+Color.Red
 ```
 <!-- /xr-source -->
 
@@ -2995,7 +3202,13 @@ Enum values provide `name`, `ordinal`, and `toString()`. name returns the active
 A concrete enum containing only payload-free variants can be iterated directly as actual enum values. Every concrete enum can expose declaration metadata through `.variants`:
 
 <!-- xr-source:example decl-enum-iteration -->
-```xray @id=decl-enum-iteration
+```xray @id=decl-enum-iteration @pending
+enum Color { Red, Green, Blue }
+enum NetEvent {
+    Connected,
+    Error { code: i64, message: string },
+}
+
 for (color in Color) {
     print(color.name)                     // color: Color; Red, Green, Blue
 }
@@ -3045,7 +3258,9 @@ Generic code must identify a concrete enum layout. `Option<i64>.variants` is val
 `Enum(value)` and reverse lookup from backing values are not supported by default. Protocol parsing should be written as an explicit function:
 
 <!-- xr-source:example 006-5-declarations-example-039 -->
-```xray
+```xray @check
+enum HttpStatus { OK, NotFound, InternalError }
+
 fn statusFromCode(code: i64) -> HttpStatus? {
     if (code == 200) { return HttpStatus.OK }
     if (code == 404) { return HttpStatus.NotFound }
@@ -3062,7 +3277,7 @@ An enum resolves members separately in its type-access and value-access domains.
 Instance and static methods may be defined inside `enum` bodies with the same syntax as `class` methods (no `impl` keyword is introduced). Instance methods are callable on every variant; method bodies typically `match (this)` to dispatch on the variant:
 
 <!-- xr-source:example 006-5-declarations-example-040 -->
-```xray @fragment
+```xray @run
 import math
 
 enum Shape {
@@ -3093,12 +3308,16 @@ var s = Shape.Circle { radius: 1.0 }
 print(s.area())          // 3.14159
 print(s.isRound())       // true
 ```
+```output
+3.14159
+true
+```
 <!-- /xr-source -->
 
 Static methods use `static name(...)`. Instance methods have a READ receiver by default, use `ref` to mutate value-semantic components; see §17 for qualification of complete declaration families. Enum methods do not write `fn`:
 
 <!-- xr-source:example 006-5-declarations-example-041 -->
-```xray
+```xray @run
 enum Color {
     Red, Green, Blue
 
@@ -3113,7 +3332,10 @@ enum Color {
     }
 }
 
-print(Color.fromInt(2).label())     // "Green"
+print(Color.fromInt(2).label())     // Green
+```
+```output
+Green
 ```
 <!-- /xr-source -->
 
@@ -3172,20 +3394,20 @@ See §2.4.7 and [§2.8](#28-type-aliases).
 See [§11](#11-modules). Syntax highlights:
 
 <!-- xr-source:example 006-5-declarations-example-043 -->
-```xray
+```xray @fragment
 // stdlib / third-party packages: bare identifiers; alias auto-derived
 import time
 import http
-import alice/utils as utils
+import "alice/utils" as utils
 
 // File path or directory path: string, with explicit `as` or alias derived from the trailing segment
-import "./modules/mod_a.xr" as a
-import "../utils/string_utils.xr" as utils
+import "./modules/mod_a" as a
+import "../utils/string_utils" as strings
 import "models/user" as user
 
 // Named import: supports quoted paths or bare module names; members may be renamed with `as`
 import { readFile, writeFile as write } from io
-import { publicFn } from "./modules/mod_a.xr"
+import { helper } from "./modules/mod_a"
 
 // Exports
 export fn publicFn() -> string { return "hi" }

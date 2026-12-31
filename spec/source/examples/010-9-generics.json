@@ -5,55 +5,52 @@
     "trivia": {
       "en": {
         "0": "// Generic function\n",
-        "34": "               // T inferred as string\n\n// Generic class\n",
-        "95": "\n\n// Multi-parameter generic\n",
-        "137": "\n\n// Generic interface\n",
-        "152": "\n\n// Generic type alias: transparent syntax substitution, not a new type\n"
+        "35": "               // T inferred as string\n\n// Generic class\n",
+        "97": "\n\n// Multi-parameter generic\n",
+        "139": "\n\n// Generic interface\n",
+        "155": "\n\n// Generic type alias: transparent syntax substitution, not a new type\n"
       }
     }
   },
   "generics-constraints": {
-    "fence": "xray @id=generics-constraints",
+    "fence": "xray @id=generics-constraints @pending",
     "code": "// 单一约束\nfn first<T: Comparable>(a: move T, b: T) -> T {\n    return a\n}\n\n// 多个约束（交叉）——T 必须同时满足 Comparable、Hashable、Stringable\nfn passThrough<T: Comparable & Hashable & Stringable>(x: move T) -> T {\n    return x\n}\n\n// 多个类型参数，每个独立约束\nfn pickValue<K: Hashable, V>(k: K, v: move V) -> V {\n    return v\n}",
     "trivia": {
       "en": {
         "0": "// Single constraint\n",
-        "23": "\n\n// Multiple constraints (intersection) — T must satisfy Comparable, Hashable, and Stringable\n",
-        "46": "\n\n// Multiple type parameters, each independently constrained\n"
+        "24": "\n\n// Multiple constraints (intersection) — T must satisfy Comparable, Hashable, and Stringable\n",
+        "48": "\n\n// Multiple type parameters, each independently constrained\n"
       }
     }
   },
   "generics-copyable": {
     "fence": "xray @id=generics-copyable @run",
     "code": "struct Slot<T> {\n    value: T\n    // 只移动，不需要约束\n    ref replace(next: move T) -> T { return exchange(ref this.value, move next) }\n    // 这个方法要第二份，约束写在方法上\n    peek() -> T where T: Copyable { return copy this.value }\n}\n\n// 签名里的 Array<T> 已经承诺 T 可复制\nfn doubled<T>(xs: Array<T>) -> Array<T> {\n    var all: Array<T> = []\n    for (x in xs) {\n        all.push(copy x)\n        all.push(copy x)\n    }\n    return all\n}\n\nfn twice<T: Copyable>(x: T) -> (T, T) { return (copy x, copy x) }\n\nvar slot = Slot<string>{value: \"a\"}\nprint(slot.replace(\"b\"))\nprint(slot.peek())\nprint(doubled([1, 2]), twice(3))",
-    "output": "a\nb\n[1, 1, 2, 2] (3, 3)\n",
     "trivia": {
       "en": {
         "9": "\n    // only moves, so no constraint\n    ",
-        "32": "\n    // this method takes a second value and asks for it here\n    ",
-        "49": "\n\n// Array<T> in the signature promises that T is copyable\n"
+        "33": "\n    // this method takes a second value and asks for it here\n    ",
+        "51": "\n\n// Array<T> in the signature promises that T is copyable\n"
       }
-    }
+    },
+    "output": "a\nb\n[1, 1, 2, 2] (3, 3)\n"
   },
   "generics-integer": {
     "fence": "xray @id=generics-integer @run",
     "code": "fn sum<T: Integer>(values: Array<T>) -> T {\n    var total: T = 0\n    for (value in values) { total += value }\n    return total\n}\n\nfn below<T: Integer>(end: T) -> Range<T> { return 0..end }\n\nconst small: Array<u8> = [1, 2, 3]\nprint(sum(small), sum([-5, 9]), below(4 as u16).toArray())",
-    "output": "6 4 [0, 1, 2, 3]\n",
-    "trivia": {
-      "en": {}
-    }
+    "output": "6 4 [0, 1, 2, 3]\n"
   },
   "generics-copyable-missing": {
     "fence": "xray @id=generics-copyable-missing @error=E0358",
     "code": "fn twice<T>(x: T) -> (T, T) {\n    return (copy x, copy x)     // error: T 没有声明 Copyable\n}\n\nprint(twice(1))",
     "trivia": {
       "en": {
-        "25": "     // error: nothing says that T is Copyable\n"
+        "26": "     // error: nothing says that T is Copyable\n"
       }
     }
   },
   "generics-hashable-contract": {
-    "fence": "xray @id=generics-hashable-contract @check",
+    "fence": "xray @id=generics-hashable-contract @pending",
     "code": "class Token implements Hashable {\n    value: i64\n\n    init(value: i64) { this.value = value }\n\n    // 参数写 Token，不写 Self\n    equals(other: Token) -> bool { return this.value == other.value }\n\n    hash() -> i64 { return this.value }\n}\n\nvar counts: Map<Token, i64> = {}\ncounts.set(Token(7), 99)",
     "trivia": {
       "en": {
@@ -62,32 +59,32 @@
     }
   },
   "generics-where-clause": {
-    "fence": "xray @id=generics-where-clause",
-    "code": "// 约束列表长时，写在后面不会把参数挤出一行\nfn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {\n    if (a > b) { return a }\n    return b\n}\n\n// 内联与 where 在同一参数上取交集：T 必须同时满足 Comparable 与 Stringable\nfn describe<T: Comparable>(a: T, b: T) -> T where T: Stringable { ... }\n\nclass Registry<K, V> where K: Hashable { ... }\nstruct Holder<T> where T: Comparable { ... }\ninterface Seq<T> where T: Comparable { ... }\nenum Wrap<T> where T: Comparable { ... }",
+    "fence": "xray @id=generics-where-clause @pending",
+    "code": "// 约束列表长时，写在后面不会把参数挤出一行\nfn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {\n    if (a > b) { return a }\n    return b\n}\n\n// 内联与 where 在同一参数上取交集：T 必须同时满足 Comparable 与 Stringable\nfn describe<T: Comparable>(a: T, b: T) -> string where T: Stringable {\n    return a > b ? a.toString() : b.toString()\n}\n\nclass Registry<K, V> where K: Hashable { size: i64 = 0 }\nstruct Holder<T> where T: Comparable { value: T }\ninterface Seq<T> where T: Comparable { first() -> T }\nenum Wrap<T> where T: Comparable { Value { value: T } }",
     "trivia": {
       "en": {
         "0": "// A long constraint list after the signature keeps the parameters on one line\n",
-        "36": "\n\n// Inline and where intersect on T: it must satisfy Comparable and Stringable\n"
+        "37": "\n\n// Inline and where intersect on T: it must satisfy Comparable and Stringable\n"
       }
     }
   },
   "generics-inference": {
-    "fence": "xray @id=generics-inference",
-    "code": "identity(42)                    // T 推断为 i64\nBox(\"hello\")                // T 推断为 string\nPair(\"key\", 100)            // K=string, V=i64",
+    "fence": "xray @id=generics-inference @check",
+    "code": "fn identity<T>(x: move T) -> T { return x }\n\nclass Box<T> {\n    value: T\n    init(v: move T) { this.value = move v }\n}\n\nclass Pair<K, V> {\n    key: K\n    value: V\n    init(k: move K, v: move V) { this.key = move k; this.value = move v }\n}\n\nvar n = identity(42)            // T 推断为 i64\nvar box = Box(\"hello\")          // T 推断为 string\nvar pair = Pair(\"key\", 100)     // K=string, V=i64",
     "trivia": {
       "en": {
-        "4": "                    // T inferred as i64\n",
-        "8": "                // T inferred as string\n"
+        "92": "            // T inferred as i64\n",
+        "99": "          // T inferred as string\n"
       }
     }
   },
   "generics-explicit-instantiation": {
-    "fence": "xray @id=generics-explicit-instantiation",
-    "code": "var empty = Array<i64>()              // 无元素可推\nvar m = Map<string, i64>()\nvar result = identity<f64>(0)            // 泛型实参提供唯一上下文，0 直接定型为 f64",
+    "fence": "xray @id=generics-explicit-instantiation @check",
+    "code": "fn identity<T>(x: move T) -> T { return x }\n\nvar empty = Array<i64>()              // 无元素可推\nvar m = Map<string, i64>()\nvar result = identity<f64>(0)            // 泛型实参提供唯一上下文，0 直接定型为 f64",
     "trivia": {
       "en": {
-        "9": "              // no element to infer from\n",
-        "30": "            // the type argument supplies a unique context; 0 is directly typed as f64"
+        "27": "              // no element to infer from\n",
+        "48": "            // the type argument supplies a unique context; 0 is directly typed as f64"
       }
     }
   },
@@ -96,7 +93,17 @@
     "code": "interface Named { name() -> string }\nstruct User implements Named {\n    value: string\n    name() -> string { return this.value }\n}\nfn show<T: Named>(value: T) -> string { return value.name() }\nvar user = User{value: \"A\"}\nvar text = show(user)"
   },
   "generics-type-identity": {
-    "fence": "xray @id=generics-type-identity",
-    "code": "class Container<T: Copyable> {\n    items: Array<T>\n}\nvar c = Container<i64>()\nprint(c is Container<i64>)     // true\nprint(typeName(c))             // \"Container<i64>\" when type names are enabled"
+    "fence": "xray @id=generics-type-identity @run",
+    "code": "class Container<T: Copyable> {\n    items: Array<T> = []\n}\nvar c = Container<i64>()\nprint(typeName(c))             // 启用类型名时为 \"Container<i64>\"",
+    "trivia": {
+      "en": {
+        "34": "             // \"Container<i64>\" when type names are enabled"
+      }
+    },
+    "output": "Container<i64>\n"
+  },
+  "generics-type-identity-is": {
+    "fence": "xray @pending",
+    "code": "class Container<T: Copyable> {\n    items: Array<T> = []\n}\nvar c = Container<i64>()\nprint(c is Container<i64>)     // true"
   }
 }

@@ -1,13 +1,13 @@
 {
   "coro-go-forms": {
-    "fence": "xray @id=coro-go-forms @fragment",
-    "code": "// 形式 1：调用一个已声明的函数\nvar t1 = go worker(0, channel)\n\n// 内联逻辑：lambda 也必须形成完整调用，并显式传参\nvar t2 = go fn(d: JSON.Object) -> i64 {\n    return d.value * 2\n}(payload)\n\n// 无参数内联逻辑仍写成零参 lambda 调用；不存在 go { ... } 语法\nvar t3 = go fn() -> i64 {\n    return compute()\n}()\n\n// 可选调试名称\nvar named = go(name: \"worker-1\") worker(1, channel)",
+    "fence": "xray @id=coro-go-forms @check",
+    "code": "fn worker(id: i64, out: Sender<i64>) { _ = out.send(id) }\nfn compute() -> i64 { return 42 }\n\nconst (channel, results) = Channel<i64>(2)\nvar payload = [21]\n\n// 形式 1：调用一个已声明的函数\nvar t1 = go worker(0, channel)\n\n// 内联逻辑：lambda 也必须形成完整调用，并显式传参\nvar t2 = go fn(d: Array<i64>) -> i64 {\n    return d[0] * 2\n}(payload)\n\n// 无参数内联逻辑仍写成零参 lambda 调用；不存在 go { ... } 语法\nvar t3 = go fn() -> i64 {\n    return compute()\n}()\n\n// 可选调试名称\nvar named = go(name: \"worker-1\") worker(1, channel)",
     "trivia": {
       "en": {
-        "0": "// Form 1: call an existing function\n",
-        "10": "\n\n// Inline logic: a lambda must still form a complete call with explicit arguments\n",
-        "35": "\n\n// Parameterless inline logic is still a zero-argument lambda call; go { ... } does not exist\n",
-        "52": "\n\n// Optional debugging name\n"
+        "55": "\n\n// Form 1: call an existing function\n",
+        "65": "\n\n// Inline logic: a lambda must still form a complete call with explicit arguments\n",
+        "93": "\n\n// Parameterless inline logic is still a zero-argument lambda call; go { ... } does not exist\n",
+        "111": "\n\n// Optional debugging name\n"
       }
     }
   },
@@ -16,30 +16,34 @@
     "code": "var data = [10]\nvar task = go fn(d: Array<i64>) -> i64 {\n    return d[0] + 1\n}(data)            // 保存逻辑副本，调用方 data 仍可使用",
     "trivia": {
       "en": {
-        "33": "            // retain a logical copy; the caller can still use data"
+        "34": "            // retain a logical copy; the caller can still use data"
       }
     }
   },
   "011-10-concurrency-and-coroutines-example-003": {
-    "fence": "xray",
+    "fence": "xray @check",
     "code": "var n = 10\nvar task = go fn(x: i64) -> i64 {\n    return x + 1\n}(n)"
   },
   "coro-await-forms": {
-    "fence": "xray @id=coro-await-forms @fragment",
-    "code": "var job = go compute(1)            // Task<i64, Never>\nvar n = await job                  // 不抛业务错误\n\nvar task = go fetch(url)           // fetch 声明了 throws(FetchErr)\nvar result = await task\n\nvar tasks = [go fetch(a), go fetch(b), go fetch(c)]\nvar results = Task.all(tasks)\nvar first = Task.first(tasks)\nvar firstOk = Task.firstSuccess(tasks)\nvar bounded = Task.timeout(task, 1000)",
+    "fence": "xray @id=coro-await-forms @check",
+    "code": "enum FetchErr { Offline }\n\nfn compute(n: i64) -> i64 { return n * 2 }\nfn fetch(url: string) throws(FetchErr) -> string { return url }\n\nfn run(a: string, b: string, c: string) throws(Error) {\n    var job = go compute(1)            // Task<i64, Never>\n    var n = await job                  // 不抛业务错误\n\n    var task = go fetch(a)             // fetch 声明了 throws(FetchErr)\n    var result = await task\n\n    var tasks = [go fetch(a), go fetch(b), go fetch(c)]\n    var results = Task.all(tasks)\n    var first = Task.first(tasks)\n    var bounded = Task.timeout(task, 1000)\n}",
     "trivia": {
       "en": {
-        "13": "                  // no business error\n\n",
-        "21": "           // fetch declares throws(FetchErr)\n"
+        "72": "                  // no business error\n\n    ",
+        "80": "             // fetch declares throws(FetchErr)\n    "
       }
     }
   },
+  "coro-first-success": {
+    "fence": "xray @pending",
+    "code": "fn fetch(url: string) -> string { return url }\n\nvar tasks = [go fetch(\"a\"), go fetch(\"b\")]\nvar firstOk = Task.firstSuccess(tasks)"
+  },
   "coro-task-handle": {
-    "fence": "xray @id=coro-task-handle @fragment",
-    "code": "var t = go fetch(url)\nif (t.poll() == null) { print(\"running\") }\nvar outcome = t.awaitResult()"
+    "fence": "xray @id=coro-task-handle @check",
+    "code": "fn fetch(url: string) -> string { return url }\n\nvar t = go fetch(\"https://a\")\nif (t.poll() == null) { print(\"running\") }\nvar outcome = t.awaitResult()"
   },
   "channel-decl-variants": {
-    "fence": "xray @id=channel-decl-variants",
+    "fence": "xray @id=channel-decl-variants @check",
     "code": "const (tx, rx) = Channel<i64>(10)    // 有缓冲，capacity = 10\nconst (tx0, rx0) = Channel<i64>(0)     // 无缓冲（同步握手）\nconst pair: (Sender<i64>, Receiver<i64>) = Channel(3)   // 元素类型由类型上下文给出",
     "trivia": {
       "en": {
@@ -50,28 +54,28 @@
     }
   },
   "channel-param-type": {
-    "fence": "xray @id=channel-param-type",
+    "fence": "xray @id=channel-param-type @check",
     "code": "fn producer(tx: Sender<i64>) {\n    _ = tx.send(42)\n}"
   },
   "channel-send-closed": {
     "fence": "xray @id=channel-send-closed @run",
     "code": "fn deliver(tx: Sender<string>, text: string) -> string {\n    return match (tx.send(text)) {\n        SendResult.Sent => \"sent\",\n        SendResult.Closed { value } => \"kept \" + value,\n    }\n}\n\nconst (tx, rx) = Channel<string>(1)\nprint(deliver(tx, \"first\"))\nrx.close()\nprint(deliver(tx, \"second\"))\n_ = tx.send(\"third\")        // 明确丢弃：不关心是否送达",
-    "output": "sent\nkept second\n",
     "trivia": {
       "en": {
-        "92": "        // dropped on purpose: delivery does not matter"
+        "95": "        // dropped on purpose: delivery does not matter"
       }
-    }
+    },
+    "output": "sent\nkept second\n"
   },
   "coro-select": {
-    "fence": "xray @id=coro-select @fragment",
+    "fence": "xray @id=coro-select @check",
     "code": "const (tx1, rx1) = Channel<i64>(2)\nconst (tx2, rx2) = Channel<i64>(2)\n\nselect {\n    msg from rx1 => { print(\"got from rx1:\", msg) }      // 接收分支\n    msg from rx2 => { print(\"got from rx2:\", msg) }      // 接收分支\n    100  to   tx1 => { print(\"sent 100 to tx1\") }        // 发送分支\n    closed rx1 => { print(\"rx1 closed\") }\n    closed tx1 => { print(\"tx1 closed\") }\n    _ => { print(\"no channel ready\") }                   // 默认分支（非阻塞）\n}",
     "trivia": {
       "en": {
-        "42": "      // receive arm\n    ",
-        "54": "      // receive arm\n    ",
-        "64": "        // send arm\n    ",
-        "90": "                   // default arm (non-blocking)\n"
+        "43": "      // receive arm\n    ",
+        "56": "      // receive arm\n    ",
+        "67": "        // send arm\n    ",
+        "96": "                   // default arm (non-blocking)\n"
       }
     }
   },
@@ -84,15 +88,16 @@
     "code": "export struct TaskFailure<E: Error> {\n    name: string\n    position: i64\n    error: E\n}\nexport enum TaskFailures<E: Error> { Failed { errors: Array<TaskFailure<E>> } }"
   },
   "coro-scope-isolated": {
-    "fence": "xray @id=coro-scope-isolated @check",
-    "code": "enum Refused { Missing, Limit { most: i64 } }\nfn load(part: i64) throws(Refused) {\n    if (part == 1) { throw Refused.Missing }\n    if (part == 2) { throw Refused.Limit { most: 8 } }\n}\nfn loadAll() throws(TaskFailures<Refused>) {\n    scope(isolated) {\n        go load(0)\n        go(name: \"second\") load(1)\n        go load(2)\n    }\n}\nfn main() {\n    try { loadAll() } catch (e) {\n        for (failure in e.errors) {\n            print(failure.position, failure.name)   // 1 second，然后 2 load\n        }\n    }\n}\nmain()"
+    "fence": "xray @id=coro-scope-isolated @run",
+    "code": "enum Refused { Missing, Limit { most: i64 } }\nfn load(part: i64) throws(Refused) {\n    if (part == 1) { throw Refused.Missing }\n    if (part == 2) { throw Refused.Limit { most: 8 } }\n}\nfn loadAll() throws(TaskFailures<Refused>) {\n    scope(isolated) {\n        go load(0)\n        go(name: \"second\") load(1)\n        go load(2)\n    }\n}\nfn main() {\n    try { loadAll() } catch (e) {\n        for (failure in e.errors) {\n            print(failure.position, failure.name)   // 1 second，然后 2 load\n        }\n    }\n}\nmain()",
+    "output": "1 second\n2 load\n"
   },
   "011-10-concurrency-and-coroutines-example-010": {
-    "fence": "xray",
+    "fence": "xray @check",
     "code": "const counter = Atomic(0)         // Atomic<i64>\nconst flag = Atomic(false)        // Atomic<bool>\nconst rate = Atomic(3.14)         // Atomic<f64>"
   },
   "011-10-concurrency-and-coroutines-example-011": {
-    "fence": "xray",
+    "fence": "xray @fragment",
     "code": "enum Ordering {\n    Relaxed,          // 无跨线程排序保证\n    Acquire,          // 读屏障\n    Release,          // 写屏障\n    AcquireRelease,   // 读写屏障\n    SeqCst,           // 顺序一致（默认）\n}",
     "trivia": {
       "en": {
@@ -105,20 +110,20 @@
     }
   },
   "011-10-concurrency-and-coroutines-example-012": {
-    "fence": "xray",
+    "fence": "xray @check",
     "code": "const counter = Atomic(0)\ncounter.store(42, Ordering.Release)\nvar val = counter.load(Ordering.Acquire)"
   },
   "coro-yield-loop": {
-    "fence": "xray @id=coro-yield-loop @fragment",
-    "code": "for (i in 0..1000) {\n    do_chunk(i)\n    Task.yieldNow()                // 主动 safepoint，让其他协程有机会跑\n}",
+    "fence": "xray @id=coro-yield-loop @check",
+    "code": "fn do_chunk(i: i64) { }\n\nfor (i in 0..1000) {\n    do_chunk(i)\n    Task.yieldNow()                // 主动 safepoint，让其他协程有机会跑\n}",
     "trivia": {
       "en": {
-        "19": "                // explicit safepoint, lets other coroutines run\n"
+        "28": "                // explicit safepoint, lets other coroutines run\n"
       }
     }
   },
   "coro-produce-worker-pool": {
-    "fence": "xray @id=coro-produce-worker-pool @fragment",
+    "fence": "xray @id=coro-produce-worker-pool @check",
     "code": "fn jobs(n: i64) -> Iterator<i64> {\n    for (i in 0..n) { yield i }\n}\nfn worker(id: i64, jobs: Receiver<i64>) {\n    for (job in jobs) { print(\"worker-${id}: ${job}\") }\n}\nconst queue = produce(10, jobs(9))\nscope {\n    for (id in 1..4) { go worker(id, queue) }\n}"
   },
   "011-10-concurrency-and-coroutines-example-015": {

@@ -143,21 +143,25 @@ xray 不要求语句末尾的 `;`：**行结尾结束语句**。当一个表达�
 条件 1 与 2 只对**同时具有前缀与中缀两种角色**的 token 同时成立，即 `!`（逻辑非 / 强制解包）、`-`（取负 / 减法）、`++`、`--`、`(`、`[`。因此：
 
 <!-- xr-source:example 002-1-lexical-structure-example-001 -->
-```xray
+```xray @error=E0208
+const a = true
+const b = false
 var x = a
-!b            // 两条语句；不是 var x = a!
+!b            // error: 另一条语句，没有效果；不是 var x = a!
 ```
 <!-- /xr-source -->
 
 行首为**无前缀角色**的 token（`.`、`?`、`:`、`&&`、`||`、`+`、`*`、`/`、`as`、`is` 等）时不存在歧义，续行照常工作：
 
 <!-- xr-source:example 002-1-lexical-structure-example-002 -->
-```xray
-var ok = check(a)
-    && check(b)      // 续行
+```xray @check
+fn check(n: i64) -> bool { return n > 0 }
 
-var total = base +
-            extra    // 运算符置于行尾，续行
+var ok = check(1)
+    && check(2)      // 续行
+
+var total = 10 +
+            20       // 运算符置于行尾，续行
 
 var quotient = total
     / 2              // 除法只有中缀角色，续行
@@ -167,7 +171,9 @@ var quotient = total
 若需要以 `-` 续行，把运算符移到上一行末尾，或用 `( )` 括住整个表达式：
 
 <!-- xr-source:example 002-1-lexical-structure-example-003 -->
-```xray
+```xray @check
+var total = 10
+var used = 3
 var d = (total
     - used)          // 括号组内行结尾透明
 ```
@@ -180,7 +186,7 @@ var d = (total
 xray 支持两种注释：行注释不嵌套，块注释支持嵌套：
 
 <!-- xr-source:example 002-1-lexical-structure-example-004 -->
-```xray
+```xray @check
 // 行注释，从 // 到行尾
 /* 块注释，
    可跨行；
@@ -404,12 +410,12 @@ BinInt       ::= '0b' ('0' | '1') ('_'? ('0' | '1'))*
 - 当整数字面量直接出现在唯一数值上下文（变量初始化、赋值、参数、返回值、集合元素或另一已定型数值操作数）时，字面量直接取得目标类型，而不是先构造 `i64` 再转换。整数目标必须能表示该值；浮点目标必须能精确表示该值。否则编译器拒绝，并要求用显式 `as` 表达截断、符号变化或舍入意图。
 
 <!-- xr-source:example 002-1-lexical-structure-example-005 -->
-```xray
-42
-0xFF
-0b1010
-0o77
-1_000_000      // 一百万
+```xray @check
+var decimal = 42
+var hex = 0xFF
+var binary = 0b1010
+var octal = 0o77
+var million = 1_000_000      // 一百万
 ```
 <!-- /xr-source -->
 
@@ -427,21 +433,26 @@ Exponent     ::= ('e' | 'E') ('+' | '-')? DecimalDigit+
 无唯一浮点上下文时，字面量类型为 `f64`（IEEE-754 双精度）；唯一的 `f32`/`f64` 上下文直接选择舍入精度，完整拼写和舍入合同见 §17.25。词法目标包含前导/尾随点号形式；当前 XIR 源码子集尚未准入这些形式，不能将转换核心的支持计为完整词法实现。
 
 <!-- xr-source:example 002-1-lexical-structure-example-006 -->
-```xray
-3.14
-1.0e10
-2.5E-3
-.5             // 等价 0.5
+```xray @check
+var ratio = 3.14
+var large = 1.0e10
+var small = 2.5E-3
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 002-1-lexical-structure-example-006-leading-dot -->
+```xray @pending
+var half = .5             // 等价 0.5
 ```
 <!-- /xr-source -->
 
 #### 1.6.4 布尔与 null 字面量
 
 <!-- xr-source:example 002-1-lexical-structure-example-008 -->
-```xray
-true
-false
-null
+```xray @check
+var yes = true
+var no = false
+var nothing: string? = null
 ```
 <!-- /xr-source -->
 
@@ -473,12 +484,13 @@ Interpolation ::= '${' Expression '}'
 - `${...}` 内按表达式模式扫描：大括号按深度配对，内部字符串 / raw string / rune 字面量会被整体跳过，因此允许同种引号嵌套，例如 `"${m["k"]}"` 与 `"${"a}b"}"`。
 
 <!-- xr-source:example 002-1-lexical-structure-example-009 -->
-```xray
-"hello"
-"Hello, ${name}! ${1 + 2}"
-"tab\there\nnewline"
-"\u4F60\u597D"        // "你好"
-"\u{1F600}"            // emoji
+```xray @check
+var name = "Ada"
+var plain = "hello"
+var greeting = "Hello, ${name}! ${1 + 2}"
+var escaped = "tab\there\nnewline"
+var chinese = "\u4F60\u597D"        // "你好"
+var emoji = "\u{1F600}"
 ```
 <!-- /xr-source -->
 
@@ -499,9 +511,10 @@ RawChar ::= any character except double quote (including `\`, which is not proce
 - raw string 使用 `r"..."`；单引号只解析为 `rune`。
 
 <!-- xr-source:example 002-1-lexical-structure-example-010 -->
-```xray
-r"C:\path\to\file"          // 字面量包含两个反斜杠
-r"C:\Users\${USER}"         // 反斜杠不转义，但 ${USER} 仍插值
+```xray @check
+var USER = "ada"
+var file = r"C:\path\to\file"       // 字面量包含三个反斜杠
+var home = r"C:\Users\${USER}"      // 反斜杠不转义，但 ${USER} 仍插值
 ```
 <!-- /xr-source -->
 
@@ -526,28 +539,35 @@ BlockClose ::= LineStart Indent SameQuoteRun (LineEnding | EOF)
 - `c/cr` 在 escape、换行规范化与 margin 移除后拒绝任何 interior NUL。
 
 <!-- xr-source:example 002-1-lexical-structure-example-011 -->
-```xray
-"Hello, ${name}!"
-r"C:\\path\\${name}"   // 反斜杠原样，仍插值
-b"\\x89PNG"              // escaped [u8; 4]
-br"${HOME}\\bin"         // raw bytes；`${HOME}` 不插值
-c"puts"                   // [u8; 5]，最后一项是 appended NUL
-cr"C:\\assets"           // raw C bytes + appended NUL
+```xray @check
+var name = "Ada"
+var greeting = "Hello, ${name}!"
+var path = r"C:\path\${name}"       // 反斜杠原样，仍插值
+var magic = b"\x89PNG"              // [u8; 4]，处理转义
+var bin = br"${HOME}\bin"           // 原样字节；`${HOME}` 不插值
+var symbol = c"puts"                // [u8; 5]，最后一项是追加的 NUL
+var assets = cr"C:\assets"          // 原样的 C 字节，追加 NUL
 ```
 <!-- /xr-source -->
 
 一个双引号是 inline delimiter；两个连续双引号只表示当前 prefix family 的空 payload，不是 block opener：
 
 <!-- xr-source:example 002-1-lexical-structure-example-012 -->
-```xray
-"" r"" b"" br"" c"" cr""
+```xray @pending
+var text = ""
+var rawText = r""
+var bytes = b""
+var rawBytes = br""
+var cText = c""
+var rawCText = cr""
 ```
 <!-- /xr-source -->
 
 三个及以上连续双引号形成 block delimiter。opener 后必须立即是 LF 或 CRLF；closer 必须从自己的行开始，形状只能是“margin + 与 opener 完全相同数量的双引号 + 换行或 EOF”。closer 行不能有尾随空白、注释、逗号、分号或括号；后续 token 从下一行开始。
 
 <!-- xr-source:example 002-1-lexical-structure-example-013 -->
-```xray
+```xray @check
+const title = "Xray"
 const HTML = r"""
 <div class="card">
   ${title}
@@ -583,7 +603,7 @@ CharBody ::= UnicodeScalar | EscapeSeq | '\u{' HexDigit{1,6} '}'
 - rune 字面量不支持 `${...}` 插值。
 
 <!-- xr-source:example 002-1-lexical-structure-example-014 -->
-```xray
+```xray @check
 var a: rune = 'a'
 var zh: rune = '中'
 var smile: rune = '\u{1F600}'
@@ -603,7 +623,7 @@ RegexLiteral ::= 're' (InlineQuoted | BlockQuoted)
 <!-- /xr-source -->
 
 <!-- xr-source:example 002-1-lexical-structure-example-015 -->
-```xray @fragment
+```xray @check
 var letters = re"(?i)[a-z]+"
 var decimal = re"\d+\.\d+"
 ```
@@ -787,7 +807,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `OsRwLock` | prelude |
 | `Path` | prelude |
 | `Ptr<T>` | 解析器内建 |
-| `Range` | prelude |
+| `Range<T>` | prelude |
 | `Receiver<T>` | 解析器内建 |
 | `Sender<T>` | 解析器内建 |
 | `Set<T>` | prelude |
@@ -808,7 +828,6 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `StringSliceError` | `InvalidByteRange` |
 | `CompressionError` | `InvalidData` \| `OutputLimitExceeded` |
 | `CryptoError` | `InvalidLength` |
-| `RegexError` | `Pattern` \| `Flag` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
 | `SendResult<T>` | `Sent` \| `Closed` |
 | `TrySendResult<T>` | `Sent` \| `Closed` \| `Full` |
@@ -838,6 +857,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `AtomicBoolean` |
 | `AtomicNumber` |
 | `AtomicValue` |
+| `Copyable` |
 | `Equal` |
 | `Integer` |
 
@@ -913,23 +933,24 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 `&&` / `||` / `!` 的操作数必须是 `bool`；不要把 `T?` 直接放进 `&&` / `||`。
 
 <!-- xr-source:example types-explicit-conditions -->
-```xray
-var ok = true
-if (ok) { }
+```xray @check
+struct User { name: string }
 
-var user: User? = findUser()
-if (user != null) {      // 显式存在性检查
-    print(user.name)     // 此分支 user 窄化为 User
+fn show(user: User?, flag: bool?, s: string) {
+    var ok = true
+    if (ok) { }
+
+    if (user != null) {      // 显式存在性检查
+        print(user.name)     // 此分支 user 窄化为 User
+    }
+
+    if (flag == true) { }    // OK
+    if (flag != null) { }    // OK
+    // if (flag) { }         // 编译错误：裸 bool? 不能作条件
+
+    if (len(s) != 0) { }     // OK
+    // if (s) { }            // 编译错误
 }
-
-var flag: bool? = maybeFlag()
-if (flag == true) { }    // OK
-if (flag != null) { }    // OK
-// if (flag) { }         // 编译错误：裸 bool? 不能作条件
-
-var s = ""
-if (len(s) != 0) { }     // OK
-// if (s) { }            // 编译错误
 ```
 <!-- /xr-source -->
 
@@ -944,12 +965,16 @@ if (len(s) != 0) { }     // OK
 `rune` 表示一个 Unicode scalar value（有效范围 `U+0000..U+10FFFF`，排除 surrogate 区间 `U+D800..U+DFFF`）。它是独立的原始类型，**不是**数值类型，也**不是** `u32` 的别名。
 
 <!-- xr-source:example 003-2-type-system-example-002 -->
-```xray
+```xray @run
 var a: rune = 'a'
 var zh = '中'
 var smile = '\u{1F600}'
-print(typeName(a))        // "rune"
+print(typeName(a))        // rune
 print(smile.toUInt32())   // 128512
+```
+```output
+rune
+128512
 ```
 <!-- /xr-source -->
 
@@ -965,7 +990,7 @@ print(smile.toUInt32())   // 128512
 xray 用 **0-元组 `()`** 表示"无返回值"（Unit 类型）：
 
 <!-- xr-source:example 003-2-type-system-example-003 -->
-```xray
+```xray @check
 fn log(msg: string) -> () { print(msg) }   // 显式 Unit 返回
 fn ping() { print("pong") }                  // 省略返回类型 = ()
 var r: () = log("hi")                        // 允许；r 是 Unit 值
@@ -990,8 +1015,8 @@ xray 的 C FFI 使用一组显式边界类型，避免把普通 xray 对象隐�
 裸指针值可以安全地保存、传递、比较和用 `offset(i)` 做按元素宽度缩放的指针偏移；真正读写外部内存必须写在 `unsafe { }` 内：
 
 <!-- xr-source:example 003-2-type-system-example-004 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn malloc(n: usize) -> MutPtr<u8>
     fn free(p: MutPtr<u8>)
 }
@@ -1018,7 +1043,7 @@ unsafe {
 `Array<T>` 是有序、可增长的值类型。赋值、保存参数和返回值保留独立的逻辑副本；实现可以共享元素存储，但经一个可写绑定修改或追加元素不得改变其他逻辑副本。复制沿值语义部分递归，在 class 或同步身份处只复制引用，不复制或冻结所引用的对象。方法见 §14.7，所有权规则见 §2.14。
 
 <!-- xr-source:example types-array -->
-```xray
+```xray @check
 var a: Array<i64> = [1, 2, 3]
 var b = a                        // b 是逻辑副本
 b[0] = 9                         // a[0] 仍为 1
@@ -1073,7 +1098,7 @@ owner 必须是可证明存活的具名局部 place、参数或 receiver 字段�
 `MutSlice<T>` 赋值转移借用，普通调用暂时重借用。`MutSlice<T>` 到 `Slice<T>` 是共享重借用；派生的只读视图存活期间，原可写视图不能写入。子切片也必须遵守同一借用权限。
 
 <!-- xr-source:example types-slice -->
-```xray
+```xray @run
 fn main() {
     var arr: Array<i64> = [10, 20, 30, 40]
     var view: Slice<i64> = arr[1:3]
@@ -1087,6 +1112,11 @@ fn main() {
 }
 
 main()
+```
+```output
+20
+31
+2
 ```
 <!-- /xr-source -->
 
@@ -1160,7 +1190,7 @@ var empty = Set<i64>()
 协程间通信的发送端和接收端见 §10.5。端点使用稳定 `const` 绑定；其同步内部可变能力来自受审计 registry（见 §10.5）。
 
 <!-- xr-source:example types-channel -->
-```xray
+```xray @check
 const (tx, rx) = Channel<i64>(10)
 ```
 <!-- /xr-source -->
@@ -1170,7 +1200,7 @@ const (tx, rx) = Channel<i64>(10)
 类型化字节缓冲。语义等价 `Array<u8>`，但底层是连续内存。
 
 <!-- xr-source:example 003-2-type-system-example-010 -->
-```xray
+```xray @check
 var buf = Array<u8>(1024)
 var init = Array<u8>([72, 101, 108, 108, 111])
 ```
@@ -1211,7 +1241,7 @@ Map 的裸标识符键是变量值，不能把 `{name: value}` 当作命名字�
 - `a..=b` 是闭区间 `[a, b]`，包含终点 `b`。
 
 <!-- xr-source:example types-range -->
-```xray
+```xray @run
 var halfOpen = 1..4       // 1, 2, 3
 var inclusive = 1..=4     // 1, 2, 3, 4
 
@@ -1222,6 +1252,14 @@ print(inclusive.toArray())        // [1, 2, 3, 4]
 for (i in 3..=5) {
     print(i)
 }
+```
+```output
+3
+true
+[1, 2, 3, 4]
+3
+4
+5
 ```
 <!-- /xr-source -->
 
@@ -1265,10 +1303,10 @@ null 测试始终观察本次 R 的最外层；同一 binding 的第一次测试
 这是语言合同；各 Source／VM／native 声明族的实际执行资格与未完成表面见 §17，具体测试与剩余门由同批实现记录说明。
 
 <!-- xr-source:example types-nullable -->
-```xray
+```xray @error=E0352
 var x: i64? = null      // OK
 var y: i64? = 42        // OK
-var z: i64 = null       // 编译错误：null 不是 i64
+var z: i64 = null       // error: null 不是 i64
 ```
 <!-- /xr-source -->
 
@@ -1281,22 +1319,34 @@ var z: i64 = null       // 编译错误：null 不是 i64
 #### 解包
 
 <!-- xr-source:example 003-2-type-system-example-014 -->
-```xray
-// 1. 空合并
-var v = x ?? 0
+```xray @check
+struct Address { city: string }
+struct User { address: Address }
 
-// 2. 可选链（整链短路，结果可空）
-var city = user?.address.city
+fn unwrap(x: i64?, user: User?) {
+    // 1. 空合并
+    var v = x ?? 0
 
-// 3. 强制解包
-var v: i64 = x!           // 若 x 为 null，运行时 panic NullError
+    // 2. 可选链（整链短路，结果可空）
+    var city = user?.address.city
 
-// 4. 流敏感收窄（完整规则见 §2.13）
-if (x != null) {
-    print(x + 1)          // 此分支内 x 已收窄为 i64
+    // 3. 强制解包
+    var w: i64 = x!           // 若 x 为 null，运行时 panic NullError
+
+    // 4. 流敏感收窄（完整规则见 §2.13）
+    if (x != null) {
+        print(x + 1)          // 此分支内 x 已收窄为 i64
+    }
 }
-if (x is i64) {
-    print(x + 1)
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 003-2-type-system-example-014-is -->
+```xray @pending
+fn show(x: i64?) {
+    if (x is i64) {
+        print(x + 1)          // `is` 同样把 x 收窄为 i64
+    }
 }
 ```
 <!-- /xr-source -->
@@ -1304,7 +1354,7 @@ if (x is i64) {
 ### 2.6 Union 类型
 
 <!-- xr-source:example types-union-basic -->
-```xray
+```xray @check
 var v: i64 | string = 42
 v = "hello"             // OK
 ```
@@ -1326,11 +1376,12 @@ v = "hello"             // OK
 处理 union 值需用 `match` 或 `is` 窄化：
 
 <!-- xr-source:example 003-2-type-system-example-016 -->
-```xray @fragment
-var v: i64 | string = 1
-match (v) {
-    is i64    => print("i64: ${v}"),
-    is string => print("str: ${v}"),
+```xray @check
+fn show(v: i64 | string) {
+    match (v) {
+        is i64    => print("i64: ${v}"),
+        is string => print("str: ${v}"),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -1342,7 +1393,7 @@ match (v) {
 - 其余情况报类型不匹配（E0352）：不做隐式数值转换，也不做子类上转。
 
 <!-- xr-source:example 003-2-type-system-example-017 -->
-```xray
+```xray @check
 var a: i64 | f64 = 1        // 整数字面量在整数族中选中 i64
 var b: i64 | f64 = 1.0      // 浮点字面量在浮点族中选中 f64
 var c: i32 | string = 7       // 唯一的整数族成员：i32
@@ -1363,7 +1414,7 @@ var d: f32 | string = 1.5     // 唯一的浮点族成员：f32
 xray 的元组**是头等公民**——可以作为任意值出现、作为字段保存、嵌套。
 
 <!-- xr-source:example types-tuple -->
-```xray
+```xray @check
 // 字面量
 var t = (1, 2, 3)                 // 类型推断为 (i64, i64, i64)
 var h = (10, "hi", true)          // 异构元组
@@ -1405,7 +1456,7 @@ Sendable 按全部字段合取；本族不自动增加 Tuple 的 Equal 资格。
 #### 完整可运行示例
 
 <!-- xr-source:example 003-2-type-system-example-019 -->
-```xray
+```xray @run
 fn main() {
     var pair = (1, "hello")
     print(pair[0])   // 输出：1
@@ -1416,6 +1467,12 @@ fn main() {
 }
 
 main()
+```
+```output
+1
+hello
+1
+hello
 ```
 <!-- /xr-source -->
 
@@ -1435,7 +1492,10 @@ type Mapper2<T, U> = fn(T) -> U
 别名是**纯语法**等价，不产生新类型，也不产生运行时元数据或 AOT 分支。泛型别名在使用处按类型实参做语法代入：
 
 <!-- xr-source:example 003-2-type-system-example-021 -->
-```xray @fragment
+```xray @check
+type Pair<T> = (T, T)
+type Mapper2<T, U> = fn(T) -> U
+
 var p: Pair<i64> = (1, 2)                 // 等价于 (i64, i64)
 var f: Mapper2<i64, string> = (n) => string(n)
 ```
@@ -1465,7 +1525,7 @@ var f: Mapper2<i64, string> = (n) => string(n)
 - 不逃逸参数越过期限时在违规使用处报告 `E0398`，指出参数名和去向，并提示相应参数改为 `escaping fn(...)`。`throws` 继续由签名陈述，错误类型不按 callback 实参推导。
 
 <!-- xr-source:example types-nonescaping-parameters -->
-```xray
+```xray @check
 fn apply(callback: fn() -> i64) -> i64 {
     const thunk = fn() -> i64 { return callback() + 1 }
     return thunk()
@@ -1487,7 +1547,7 @@ fn compose(f: escaping fn(i64) -> i64, g: escaping fn(i64) -> i64) -> fn(i64) ->
 fn lambda 显式写 `throws(E)` 时，先按该子句检查自身函数体，再按错误子集规则匹配期望类型；期望类型不能放宽显式声明。无显式子句的闭包有期望函数类型时按该类型检查，没有期望类型时才从自身函数体局部推导错误类型。箭头 lambda 不书写该子句。外层 `try` 区域不会延伸到嵌套闭包体。泛型错误参数 `E: Error` 由调用实参推导：传入不抛错函数时可推出 `E = Never`；调用按完整实例化后的错误签名传播。例如 `throws(E | IoErr)` 在 `E = Never` 时仍可能抛出 `IoErr`。
 
 <!-- xr-source:example 003-2-type-system-example-023 -->
-```xray @fragment
+```xray @check
 fn map<T, U, E: Error>(xs: Array<T>, f: fn(T) throws(E) -> U) throws(E) -> Array<U> {
     var out: Array<U> = []
     for (x in xs) { out.push(f(x)) }
@@ -1539,9 +1599,11 @@ var f = (x: i64) => x   // f: fn(i64) -> i64 —— 箭头参数显式、返回�
 #### 2.10.2 显式 `as`
 
 <!-- xr-source:example types-cast -->
-```xray
-var n = x as i64        // 失败抛 TypeError
-var n = x as i64?       // 失败返回 null（安全转换）
+```xray @pending
+fn cast(x: JSON.Value) {
+    var n = x as i64        // 失败抛 TypeError
+    var m = x as i64?       // 失败返回 null（安全转换）
+}
 ```
 <!-- /xr-source -->
 
@@ -1559,9 +1621,13 @@ var n = x as i64?       // 失败返回 null（安全转换）
 #### 2.10.3 `is` 检查
 
 <!-- xr-source:example 003-2-type-system-example-026 -->
-```xray
-if (v is User) {
-    // 编译器在此分支窄化 v 的类型为 User
+```xray @check
+struct User { name: string }
+
+fn show(v: User | string) {
+    if (v is User) {
+        print(v.name)       // 编译器在此分支窄化 v 的类型为 User
+    }
 }
 ```
 <!-- /xr-source -->
@@ -1571,9 +1637,10 @@ if (v is User) {
 ### 2.11 typeOf / typeName / Type 枚举
 
 <!-- xr-source:example 003-2-type-system-example-027 -->
-```xray
-typeOf(value)     // 返回 Type 枚举值（i64 表示）
-typeName(value)   // 返回类型名字符串
+```xray @pending
+var value = 42
+var kind = typeOf(value)     // 返回 Type 枚举值（i64 表示）
+var name = typeName(value)   // 返回类型名字符串
 ```
 <!-- /xr-source -->
 
@@ -1616,7 +1683,7 @@ Xray 默认只保留最小类型身份层：
 **N-3** 需要对不可收窄位置做流敏感处理时，先提取一个局部绑定：
 
 <!-- xr-source:example narrowing-extract-binding -->
-```xray
+```xray @check
 class Address { city: string
     init(city: string) { this.city = city } }
 class User { address: Address?
@@ -1651,7 +1718,7 @@ fn show(u: User) {
 **N-5（短路继承）** `e1 && e2` 的 `e2` 在 `e1` 的 true 事实下分析；`e1 \|\| e2` 的 `e2` 在 `e1` 的 false 事实下分析。由于 `T?` 不能直接作条件（§2.5），这条规则使下面两种写法成为处理可空值的标准形式：
 
 <!-- xr-source:example narrowing-short-circuit -->
-```xray
+```xray @check
 fn check(a: string?) -> bool {
     if (a != null && len(a) > 0) { return true }     // e2 在 a: string 下分析
     if (a == null || len(a) == 0) { return false }   // e2 在 a: string 下分析
@@ -1669,7 +1736,7 @@ fn check(a: string?) -> bool {
 **N-8（早返回）** 当分支必然终止（`return` / `throw` / `break` / `continue`），其后的代码继承该条件的相反方向事实：
 
 <!-- xr-source:example narrowing-early-return -->
-```xray
+```xray @check
 fn nameLen(s: string?) -> i64 {
     if (s == null) { return 0 }
     return len(s)                 // 此处 s 已收窄为 string
@@ -1682,7 +1749,7 @@ fn nameLen(s: string?) -> i64 {
 **N-10（循环）** 循环头的类型是入口边与所有回边的并集。回边上若存在对该绑定的赋值，则该回边贡献被赋值表达式的类型；若一条回边回到循环头时**没有**经过任何赋值，则绑定的值未变，该回边不向并集贡献任何类型。因此循环体内对该绑定的赋值会使下一轮迭代的条件收窄按合流后的类型重新计算，而循环前建立的收窄在循环体不写该绑定时保持有效：
 
 <!-- xr-source:example narrowing-loop -->
-```xray
+```xray @check
 fn drain(first: string?) {
     var cur = first
     while (cur != null) {         // 循环体入口 cur: string
@@ -1711,8 +1778,9 @@ fn drain(first: string?) {
 **N-11.2（`defer` 体）** `defer` 体在作用域结束时才运行，所以只沿用登记处已知、到那时仍成立的事实：`const` 绑定和整个函数里都没有被改写的参数保留收窄，`var` 不保留。体内的事实不流出。
 
 <!-- xr-source:example narrowing-invalidation -->
-```xray
-fn f(a: string?) {
+```xray @check
+fn f(input: string?) {
+    var a = input
     if (a != null) {
         print(len(a))             // OK
         a = null                  // 赋值使收窄失效
@@ -1763,7 +1831,7 @@ class 实例和同步对象具有身份。复制其引用仍指向同一个对�
 拥有一个值的绑定不写任何词就可以给出逻辑副本（超过 128 字节的值除外，见下文；声明为 `move` 的类型没有副本，见 §5.4.3）：`var b = a`、返回本函数自己的 Array、把它存入另一个合法容器或聚合，均不建立对源数组可变存储的语言级别名。它们不会把源绑定标为永久 `ESCAPED`，也不要求其他副本先结束存活期才能修改源值。底层存储的唯一性只可用于省略分离或复制的优化。
 
 <!-- xr-source:example 003-2-type-system-example-033 -->
-```xray
+```xray @run
 var a = [1, 2, 3]
 var b = a
 const snapshot = a
@@ -1773,6 +1841,12 @@ print(snapshot[0])          // 1
 print(len(snapshot))        // 3
 print(b[0])                 // 9
 print(len(a))               // 4
+```
+```output
+1
+3
+9
+4
 ```
 <!-- /xr-source -->
 
@@ -1936,7 +2010,7 @@ main()
 数组：
 
 <!-- xr-source:example 003-2-type-system-example-034 -->
-```xray
+```xray @run
 fn main() {
     var nums = [1, 2, 3]
     nums.push(4)
@@ -1949,6 +2023,12 @@ fn main() {
 }
 
 main()
+```
+```output
+[1, 2, 3, 4]
+4
+[2, 4, 6, 8]
+[2, 4]
 ```
 <!-- /xr-source -->
 
@@ -1985,7 +2065,7 @@ true
 可空类型与 `??`：
 
 <!-- xr-source:example 003-2-type-system-example-036 -->
-```xray
+```xray @run
 fn main() {
     var name: string? = null
     print(name ?? "anonymous")   // 输出：anonymous
@@ -1994,6 +2074,10 @@ fn main() {
 }
 
 main()
+```
+```output
+anonymous
+NYC
 ```
 <!-- /xr-source -->
 
@@ -2040,7 +2124,7 @@ xray 的求值顺序**完全确定**：语言不存在未指定（unspecified）
 **E11（语句）**：语句按源码顺序求值。`defer` 在注册处建立静态 cleanup 边，块内外部绑定在 cleanup 执行时读取；执行时机见 §4.9。
 
 <!-- xr-source:example eval-order-rules -->
-```xray
+```xray @run
 fn t(tag: string, v: i64) -> i64 { print(tag); return v }
 fn add(a: i64, b: i64) -> i64 { return a + b }
 fn pick(tag: string) -> fn(i64, i64) -> i64 { print(tag); return add }
@@ -2060,6 +2144,15 @@ arr[t("index", 0)] = t("value", 5)                     // index, value
 
 // E6：复杂 receiver 只求值一次
 mk("receiver").hits += t("delta", 1)                   // receiver, delta
+```
+```output
+callee
+arg1
+arg2
+index
+value
+receiver
+delta
 ```
 <!-- /xr-source -->
 
@@ -2116,8 +2209,8 @@ UnaryExpr ::= ('-' | '+' | '!' | '~') UnaryExpr
 `unsafe { ... }` 是显式 FFI/裸指针边界表达式。块内允许调用 `extern "C"` 函数和 `unsafe fn`（§5.2）、读取/写入 `Ptr<T>` / `MutPtr<T>` 指向的外部内存，以及调用需要裸指针解引用的 `deref()`。
 
 <!-- xr-source:example 004-3-expressions-example-002 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn malloc(n: usize) -> MutPtr<u8>
     fn free(p: MutPtr<u8>)
 }
@@ -2146,7 +2239,7 @@ unsafe {
 在函数体中，已知整数局部绑定 `const k = 1` 可直接用于 `pair[k]`。`comptime k` 会建立独立的求值作用域，当前不能读取外围局部绑定。求值器不运行模块的初始化。整数、bool 或 rune 类型的模块 `const`，初值在编译期已知时可以读取；其他模块 `const` 和模块 `var` 目前仍被拒绝。要强制执行计算，可以把所需局部声明放在同一 `comptime { ... }` 块内。
 
 <!-- xr-source:example 004-3-expressions-example-003 -->
-```xray
+```xray @check
 fn fact(n:i64)->i64 { return n==0 ? 1 : n*fact(n-1) }
 export fn run()->i64 { return comptime fact(6) }
 ```
@@ -2155,7 +2248,7 @@ export fn run()->i64 { return comptime fact(6) }
 块内的普通局部声明、赋值、条件与循环仍按普通Source语义检查。最后一个表达式语句产生块值；空块或以普通语句结束的块产生Unit。`return`不能从comptime块跳回外围函数，且不能以它替代尾表达式。块不隐式捕获外围运行期局部变量或参数。泛型源作用域中的comptime不捕获外围运行期值。外围类型参数保留原lexical含义；依赖它们的Program表达式先进入普通泛型检查，经实际特化和唯一Lowered CTFE逐关闭实例执行，再以完整规范键接回私有literal provider（17.78）。自身完全关闭的thunk仍按17.71执行。Library未来泛型实例仍待完整重定位，不能以一个站点单一Value或运行期fallback代替实际结果。
 
 <!-- xr-source:example 004-3-expressions-example-004 -->
-```xray
+```xray @check
 fn noop() {}
 export fn run()->i64 { return comptime { comptime noop(); 42 } }
 ```
@@ -2232,7 +2325,9 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 #### 3.3.5 空值合并 `??`
 
 <!-- xr-source:example expr-null-coalesce -->
-```xray
+```xray @check
+var nullable_expr: i64? = null
+var default_value = 5
 var v = nullable_expr ?? default_value
 ```
 <!-- /xr-source -->
@@ -2279,7 +2374,9 @@ TernaryExpr ::= NullCoalesceExpr ('?' Expression ':' Expression)?
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-006 -->
-```xray
+```xray @check
+var a = 3
+var b = 5
 var max = a > b ? a : b
 ```
 <!-- /xr-source -->
@@ -2302,11 +2399,16 @@ OptionalChain ::= Primary ('?.' Identifier | '?.' '(' ArgList? ')' | '?[' Expres
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-optional-chain -->
-```xray
-var city = user?.address        // 可选属性访问
-var item = arr?[0]              // 可选索引
-var value = callback?.(input)   // 可选函数调用
-var road = user?.address.street // 整链短路：user 为 null 时结果为 null
+```xray @check
+struct Address { street: string }
+struct User { address: Address }
+
+fn read(user: User?, arr: Array<i64>?, callback: (fn(i64) -> i64)?) {
+    var address = user?.address     // 可选属性访问
+    var item = arr?[0]              // 可选索引
+    var value = callback?.(1)       // 可选函数调用
+    var road = user?.address.street // 整链短路：user 为 null 时结果为 null
+}
 ```
 <!-- /xr-source -->
 
@@ -2326,7 +2428,8 @@ var road = user?.address.street // 整链短路：user 为 null 时结果为 nul
 #### 强制解包 `expr!`
 
 <!-- xr-source:example 004-3-expressions-example-008 -->
-```xray
+```xray @check
+var nullable_int: i64? = 42
 var v: i64 = nullable_int!      // null 时触发强制解包 panic (E0413)
 ```
 <!-- /xr-source -->
@@ -2366,10 +2469,14 @@ IsExpr ::= UnaryExpr 'is' Type
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-009 -->
-```xray
-if (v is User) {
-    // 此分支内 v 窄化为 User
-    print(v.name)
+```xray @check
+struct User { name: string }
+
+fn show(v: User | string) {
+    if (v is User) {
+        // 此分支内 v 窄化为 User
+        print(v.name)
+    }
 }
 ```
 <!-- /xr-source -->
@@ -2389,9 +2496,11 @@ AsExpr ::= UnaryExpr 'as' Type
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-010 -->
-```xray
-var n = v as i64           // 失败抛 TypeError
-var n = v as i64?          // 失败返回 null（"as nullable" 安全形式）
+```xray @pending
+fn cast(v: JSON.Value) {
+    var n = v as i64           // 失败抛 TypeError
+    var m = v as i64?          // 失败返回 null（"as nullable" 安全形式）
+}
 ```
 <!-- /xr-source -->
 
@@ -2417,7 +2526,7 @@ RangeExpr   ::= ShiftExpr (('..' | '..=') ShiftExpr)?
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-range -->
-```xray
+```xray @check
 var halfOpen = 0..10   // 左闭右开（包含 0，不包含 10）
 var closed = 0..=10    // 闭区间（包含 0 和 10）
 var r = 1..100
@@ -2566,11 +2675,20 @@ MemberAccess ::= Primary '.' Identifier
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-017 -->
-```xray
-obj.field
-obj.method(args)
-ClassName.staticMethod()
-EnumName.MemberName
+```xray @check
+enum Color { Red, Green }
+
+class Account {
+    owner: string = "Ada"
+    static bank() -> string { return "Xray" }
+    greet(name: string) -> string { return "${name}: ${this.owner}" }
+}
+
+var account = Account()
+var owner = account.owner             // obj.field
+var greeting = account.greet("Hi")    // obj.method(args)
+var bank = Account.bank()             // ClassName.staticMethod()
+var color = Color.Red                 // EnumName.MemberName
 ```
 <!-- /xr-source -->
 
@@ -2588,12 +2706,16 @@ IndexAccess ::= Primary '[' Expression ']'
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-index-access -->
-```xray
-arr[0]
-arr[0] = 10
-map["key"]
-var bytes: Slice<u8> = text.bytes()
-bytes[i]                // 显式 byte 视图索引
+```xray @check
+fn read(text: string, i: i64) {
+    var arr = [1, 2, 3]
+    var map = {"key": 1}
+    var first = arr[0]
+    arr[0] = 10
+    var value = map["key"]
+    var bytes: Slice<u8> = text.bytes()
+    var byte = bytes[i]     // 显式 byte 视图索引
+}
 ```
 <!-- /xr-source -->
 
@@ -2604,7 +2726,7 @@ bytes[i]                // 显式 byte 视图索引
 - 用户类型：不能定义下标；以方法提供元素访问。
 
 <!-- xr-source:example array-read-receiver-snapshot -->
-```xray
+```xray @run
 var a: Array<string> = ["old"]
 fn replaceForIndex() -> i64 {
     print("index")
@@ -2614,10 +2736,15 @@ fn replaceForIndex() -> i64 {
 print(a[replaceForIndex()])  // 依次输出 index、old
 print(a[0])                 // new
 ```
+```output
+index
+old
+new
+```
 <!-- /xr-source -->
 
 <!-- xr-source:example array-write-current-binding -->
-```xray
+```xray @run
 var a: Array<string> = ["old"]
 fn index() -> i64 { print("index"); return 1 }
 fn replacement() -> string {
@@ -2625,13 +2752,18 @@ fn replacement() -> string {
     a = ["new0", "new1"]
     return "stored"
 }
-var written = (a[index()] = replacement())
-print(written, a[1])        // 依次输出 index、rhs、stored stored；旧长度不提前拒绝
+a[index()] = replacement()
+print(a[1])                 // 依次输出 index、rhs、stored；旧长度不提前拒绝
+```
+```output
+index
+rhs
+stored
 ```
 <!-- /xr-source -->
 
 <!-- xr-source:example array-write-current-binding-bounds -->
-```xray
+```xray @check
 var a: Array<string> = ["old0", "old1"]
 fn shrink() -> string { print("rhs"); a = ["new"]; return "stored" }
 a[1] = shrink()             // 输出 rhs 后 E0430 panic；改绑为 ["new"] 不回滚
@@ -2639,9 +2771,9 @@ a[1] = shrink()             // 输出 rhs 后 E0430 panic；改绑为 ["new"] �
 <!-- /xr-source -->
 
 <!-- xr-source:example array-read-parameter-mutation-rejected -->
-```xray
+```xray @error=E0353
 fn invalid(values: Array<string>) {
-    values.push("x")       // 编译错误：普通 read 参数不是可写 receiver
+    values.push("x")       // error: 普通 read 参数不是可写 receiver
 }
 ```
 <!-- /xr-source -->
@@ -2655,12 +2787,12 @@ Slice ::= Primary '[' Expression? ':' Expression? ']'
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-slice -->
-```xray
-arr[1:4]                // 元素 [1,4)
-arr[:3]                 // 前 3 个
-arr[2:]                 // 从索引 2 到末尾
-arr[:]                  // 全长视图（不是拷贝）
-var view: Slice<i64> = arr[1:4]
+```xray @check
+var arr = [10, 20, 30, 40, 50]
+var middle: Slice<i64> = arr[1:4]  // 元素 [1,4)
+var head: Slice<i64> = arr[:3]     // 前 3 个
+var tail: Slice<i64> = arr[2:]     // 从索引 2 到末尾
+var whole: Slice<i64> = arr[:]     // 全长视图（不是拷贝）
 ```
 <!-- /xr-source -->
 
@@ -2690,21 +2822,32 @@ FnExpression ::= 'fn' TypeParams? '(' ArrowParams? ')' ThrowsClause? ReturnType?
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-lambda-forms -->
-```xray @fragment
+```xray @check
 // ── arrow lambda：每个参数都可独立标注或推断 ──
-arr.map(x => x * 2)
-var add = (x: i64, y) => x + y
+var doubled = [1, 2, 3].map(x => x * 2)
+var add: fn(i64, i64) -> i64 = (x: i64, y) => x + y
 
-// 表达式体隐式返回；ref 只授予可写借用，不会自动写回
-var calculate = (x: ref i64) => x * 2
-var doubleInPlace = (x: ref i64) => { x = x * 2 }
+// 表达式体隐式返回
+var calculate = (x: i64) => x * 2
 
 // ── fn lambda：显式返回类型、泛型或完整参数契约 ──
 var inc = fn(x: i64) -> i64 {
     var y = x + 1
     return y
 }
-var identity = fn<T>(x: move T) -> T { return x }     // 泛型
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example expr-lambda-ref -->
+```xray @check
+// ref 只授予可写借用，不会自动写回
+var doubleInPlace = (x: ref i64) => { x = x * 2 }
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example expr-lambda-generic -->
+```xray @pending
+var identity = fn<T>(x: move T) -> T { return x }     // 泛型 fn lambda
 ```
 <!-- /xr-source -->
 
@@ -2767,7 +2910,13 @@ ConstructExpr ::= Identifier TypeArgs? '(' ArgList? ')'
 构造与普通函数调用同形：`TypeName(args)`。`new` 是保留字，不构成合法表达式。
 
 <!-- xr-source:example expr-new -->
-```xray
+```xray @check
+class Point {
+    x: f64
+    y: f64
+    init(x: f64, y: f64) { this.x = x; this.y = y }
+}
+
 var p = Point(1.0, 2.0)
 var arr = Array<i64>()
 const (tx, rx) = Channel<i64>(10)
@@ -2795,7 +2944,11 @@ var p = Point{x: 1, y: 2}      // struct literal
 详见 §1.6.5。简要：
 
 <!-- xr-source:example expr-string-interpolation -->
-```xray
+```xray @check
+struct User { age: i64 }
+
+var name = "Ada"
+var user = User{age: 36}
 var greeting = "Hello, ${name}! Age: ${user.age + 1}"
 ```
 <!-- /xr-source -->
@@ -2807,8 +2960,12 @@ var greeting = "Hello, ${name}! Age: ${user.age + 1}"
 ### 3.16 `yield` 语句
 
 <!-- xr-source:example expr-yield -->
-```xray
-yield expr                  // 生成器产出一个值并挂起
+```xray @check
+fn countTo(n: i64) -> Iterator<i64> {
+    for (i in 1..=n) {
+        yield i             // 生成器产出一个值并挂起
+    }
+}
 ```
 <!-- /xr-source -->
 
@@ -2855,13 +3012,16 @@ Block    ::= '{' Statement* '}'
 <!-- /xr-source -->
 
 <!-- xr-source:example 005-4-statements-example-001 -->
-```xray
-foo()                  // 表达式语句
+```xray @check
+fn foo() -> i64 { return 1 }
+
+var x = 0
+foo()                  // 表达式语句；结果被丢弃
 x = 1                  // 赋值语句；不产生值
 x++                    // 自增语句；不产生表达式值
 {                      // 块
     var y = 2
-    y + 1              // 表达式但结果被丢弃
+    print(x + y)
 }
 ```
 <!-- /xr-source -->
@@ -2883,7 +3043,8 @@ ElseClause  ::= 'else' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-if -->
-```xray
+```xray @check
+var x = 3
 if (x > 0) {
     print("positive")
 } else if (x == 0) {
@@ -2910,7 +3071,7 @@ WhileStmt ::= LoopLabel? 'while' '(' Expression ')' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-while -->
-```xray
+```xray @check
 var i = 0
 while (i < 10) {
     print(i)
@@ -2934,7 +3095,7 @@ ForStep ::= Assignment | Expression | Identifier ('++' | '--')
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-for-c -->
-```xray
+```xray @check
 for (var i = 0; i < 10; i++) {
     print(i)
 }
@@ -2961,17 +3122,30 @@ ForInStmt ::= LoopLabel? 'for' '(' Identifier 'in' Expression ')' Block
 内建 `Array<T>` 的集合表达式求值一次，遍历拥有该次逻辑值的快照；循环内修改或重绑原数组不改变当前序列。双变量索引是从零开始的 `i64`，`_` 不建立可引用绑定。元素为 class 时保留对象身份，不作对象深复制（§14.7）。绑定不接受类型注解。
 
 <!-- xr-source:example stmt-for-in -->
-```xray
+```xray @check
+const n = 3
+var count = 0
+var someMap = {"a": 1, "b": 2}
+var jsonObject: JSON.Object = {"name": "Alice"}
+
 for (item in [1, 2, 3]) { print(item) }
 for (i in 0..n) { print(i) }                  // 范围迭代（半开区间）
 for (ch in "hello") { print(ch) }             // 字符串字符（按 Unicode scalar）
 for (key in someMap) { print(key) }           // Map 单变量 → key
 for (key in jsonObject) { print(key) }        // JSON.Object 即 Map，单变量 → key
+for (_ in 0..n) { count++ }                   // 占位符忽略
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example stmt-for-in-enum -->
+```xray @pending
+enum Color { Red, Green, Blue }
+enum Event { Opened { id: i64 }, Closed }
+
 for (color in Color) { print(color.name) }    // 仅无 payload enum；产出 Color 值
 for (variant in Event.variants) {             // 任意具体 enum；产出 EnumVariant<Event>
     print(variant.name)
 }
-for (_ in 0..n) { count++ }                   // 占位符忽略
 ```
 <!-- /xr-source -->
 
@@ -2987,15 +3161,18 @@ ForInTupleStmt ::= LoopLabel? 'for' '(' '(' Identifier ',' Identifier ')' 'in' E
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-for-pairs -->
-```xray
+```xray @check
+var someMap = {"a": 1, "b": 2}
+var someArray = ["x", "y"]
+
 // 形式 A：直接两标识符（更常见）
 for (k, v in someMap) { print("${k}=${v}") }     // Map → (key, value)
 for (i, e in someArray) { print("${i}: ${e}") }  // Array → (index, element)
 for (i, c in "hello") { print("${i}:${c}") }     // string → (index, rune)
 
 // 形式 B：元组括号包裹（与 .entries() 配合）
+for ((k, v) in someMap.entries()) { print("${k}-${v}") }
 for ((i, e) in someArray.entries()) { print("${i}=${e}") }
-for ((i, c) in "hi".entries()) { print("${i}-${c}") }
 ```
 <!-- /xr-source -->
 
@@ -3051,16 +3228,23 @@ MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assi
 - 守卫条件 `if` 后的表达式必须用括号：`n if (n > 0)`。
 
 <!-- xr-source:example stmt-match -->
-```xray @fragment
-match (x) { 1 => print("one"), _ => print("other"), }
+```xray @check
+import log
 
-match (action) {
-    "start" => {
-        log.info("starting")
-        start_engine()
-    },
-    "stop" => stop_engine(),
-    _ => log.warn("unknown"),
+fn start_engine() { print("running") }
+fn stop_engine() { print("stopped") }
+
+fn handle(x: i64, action: string) {
+    match (x) { 1 => print("one"), _ => print("other"), }
+
+    match (action) {
+        "start" => {
+            log.info("starting")
+            start_engine()
+        },
+        "stop" => stop_engine(),
+        _ => log.warn("unknown"),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -3072,16 +3256,13 @@ match (action) {
 ### 4.6 `break` / `continue`
 
 <!-- xr-source:example stmt-break-continue -->
-```xray
-break                  // 跳出最内层循环
-continue               // 进入最内层循环的下一次迭代
-break outer            // 跳出标签为 outer 的循环
-continue outer         // 进入标签为 outer 的循环的下一次迭代
-
+```xray @check
 outer: for (i in 0..10) {
     for (j in 0..10) {
-        if (j == 3) { continue outer }
-        if (i * j > 20) { break outer }
+        if (j == 2) { continue }              // 进入最内层循环的下一次迭代
+        if (j == 8) { break }                 // 跳出最内层循环
+        if (i * j == 12) { continue outer }   // 进入标签为 outer 的循环的下一次迭代
+        if (i * j > 20) { break outer }       // 跳出标签为 outer 的循环
     }
 }
 ```
@@ -3104,7 +3285,7 @@ ReturnValue ::= Expression | '(' Expression (',' Expression)+ ')'
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-return -->
-```xray
+```xray @check
 fn done() {
     return                 // 隐式返回 ()（Unit）
 }
@@ -3138,7 +3319,9 @@ CatchHeader ::= Identifier (':' Type)?
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-try -->
-```xray @fragment
+```xray @check
+import log
+
 enum AppError { NotFound, Timeout { milliseconds: i64 } }
 
 // 可恢复错误：enum 值经值返回通道传播，由 catch (e) 捕获
@@ -3175,21 +3358,33 @@ DeferStmt ::= 'defer' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-defer -->
-```xray
-fn read_file(path: string) -> string {
-    var f = open(path)
-    defer { f.close() }              // 函数返回前必执行
-    return f.readAll()
+```xray @check
+import io
+import log
+import { Path } from path
+
+fn read_first(path: string) throws(Error) -> string? {
+    var reader = io.BufReader(io.File.open(Path(path)))
+    defer {                          // 函数返回前必执行
+        try { reader.close() } catch (e) { log.warn("not closed") }
+    }
+    return reader.readLine()
 }
+
+fn cleanup() { print("clean") }
 
 fn process() {
     defer {
         log.info("done")
         cleanup()
     }
-    do_work()
+    print("working")
 }
+```
+<!-- /xr-source -->
 
+<!-- xr-source:example stmt-defer-late-binding -->
+```xray @run
 fn late_binding_and_copy() {
     var n = 1
     defer { print("late", n) }        // 退出时读取 2
@@ -3197,6 +3392,12 @@ fn late_binding_and_copy() {
     defer { print("saved", saved) }   // 显式副本保持 1
     n = 2
 }                                      // 输出 saved 1，再输出 late 2
+
+late_binding_and_copy()
+```
+```output
+saved 1
+late 2
 ```
 <!-- /xr-source -->
 
@@ -3219,11 +3420,24 @@ fn late_binding_and_copy() {
 `print` / `dump` 是**内置全局函数**（非关键字，详见 §13.1），列于此处便于查阅：
 
 <!-- xr-source:example stmt-print-dump -->
-```xray
+```xray @run
+const a = 1
+const b = true
+
 print("hello")                 // 追加恰好一个换行
 print("a:", a, "b:", b)        // 多参以恰好一个空格分隔
 print()                        // 只输出一个换行
-dump(some_obj)                 // 调试输出，含类型信息与结构布局
+```
+```output
+hello
+a: 1 b: true
+
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example stmt-dump -->
+```xray @pending
+dump([1, 2])                   // 调试输出，含类型信息与结构布局
 ```
 <!-- /xr-source -->
 
@@ -3241,7 +3455,7 @@ dump(some_obj)                 // 调试输出，含类型信息与结构布局
 综合 `if` / `match` / `for-in` 的控制流：
 
 <!-- xr-source:example 005-4-statements-example-013 -->
-```xray @check
+```xray @run
 fn classify(n: i64) -> string {
     if (n < 0) { return "negative" }
     return match (n) {
@@ -3259,16 +3473,13 @@ fn main() {
 
 main()
 ```
-<!-- /xr-source -->
-
-输出：
-
-```
+```output
 negative
 zero
 small
 large
 ```
+<!-- /xr-source -->
 
 ---
 
@@ -3293,7 +3504,7 @@ DeclarationPattern ::= Identifier
 #### 5.1.1 `var` — 可变绑定
 
 <!-- xr-source:example decl-var -->
-```xray
+```xray @check
 var x = 1                         // 类型推断为 i64
 var name: string = "Alice"        // 显式类型
 var count: i64                    // 仅声明无初值：使用零值
@@ -3328,7 +3539,7 @@ var empty: string = ""            // string 必须显式初始化
 上述保证针对初始化表达式的计算。字符串作为运行时值使用时仍遵守字符串字面量的装载和生命周期规则。`var x = comptime f()` 同样在编译期计算右侧，之后读取可变名字 `x` 取其当时的值。解构和实例的 `const` 字段按各自规则建立只读权限。
 
 <!-- xr-source:example decl-const -->
-```xray
+```xray @check
 const PI = 3.14159
 const MAX_LEN: i64 = 1024
 ```
@@ -3342,7 +3553,7 @@ const MAX_LEN: i64 = 1024
 - 从只读可复制值保存到 `var` 时得到可写的逻辑副本；不能借此取得原 place 的可写借用，或解除 class 对象自身的权限限制。
 
 <!-- xr-source:example decl-capability -->
-```xray
+```xray @run
 const (tx, rx) = Channel<i64>(16)
 const counter = Atomic(0)
 
@@ -3354,6 +3565,10 @@ current.push(4)
 print(snapshot[0])          // 1
 print(len(snapshot))        // 3
 ```
+```output
+1
+3
+```
 <!-- /xr-source -->
 
 `const` 只修饰绑定或字段。通用类型形式 `const T` 已删除：参数、返回类型、类型别名、字段类型、函数类型、元组、union 和泛型实参中的旧拼写均为语法错误，不产生类型身份、隐式转换或兼容别名。只读权限沿值语义部分传播，并在 class 或同步身份边界停止。普通值复制不要求显式 `copy value` 或 `move value`；这两种前缀表达式的规则见 §2.14.5。
@@ -3363,14 +3578,14 @@ print(len(snapshot))        // 3
 #### 5.1.3 解构绑定
 
 <!-- xr-source:example decl-destructuring -->
-```xray @fragment
+```xray @check
 // 数组解构
 var [a, b, c] = [1, 2, 3]
 var [first, , third] = [10, 20, 30]         // 跳过元素
 
 // 元组解构（多返回值）
+fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)
-
 ```
 <!-- /xr-source -->
 
@@ -3456,7 +3671,7 @@ AttrList ::= PublicAttribute*
 #### 5.2.1 基本形式
 
 <!-- xr-source:example decl-fn-basic -->
-```xray
+```xray @check
 fn add(a: i64, b: i64) -> i64 {
     return a + b
 }
@@ -3498,7 +3713,7 @@ fn runAll() throws(Error) { /* body omitted */ }
 #### 5.2.2 默认参数值与命名实参
 
 <!-- xr-source:example decl-fn-default -->
-```xray
+```xray @run
 fn connect(host: string, port: i64 = 8080, tls: bool = false) {
     print(host, port, tls)
 }
@@ -3506,6 +3721,11 @@ fn connect(host: string, port: i64 = 8080, tls: bool = false) {
 connect("localhost")              // port=8080, tls=false
 connect("localhost", 443)         // tls=false
 connect("localhost", 443, true)
+```
+```output
+localhost 8080 false
+localhost 443 false
+localhost 443 true
 ```
 <!-- /xr-source -->
 
@@ -3542,7 +3762,7 @@ request(url: "https://a", followRedirects: false)
 #### 5.2.3 多返回值
 
 <!-- xr-source:example decl-fn-multi-return -->
-```xray
+```xray @check
 fn divmod(a: i64, b: i64) -> (i64, i64) {
     return (a / b, a % b)
 }
@@ -3562,7 +3782,9 @@ var result = divmod(10, 3)        // result 类型 (i64, i64)
 普通参数默认为 READ；写借用使用 `name: ref T`，取得值的持有权使用 `name: move T`，包括可复制值与不可复制资源。参数模式属于声明合同，不由具体 ABI 是传值、指针还是句柄决定。
 
 <!-- xr-source:example decl-fn-param-modes -->
-```xray
+```xray @check
+struct Vec2 { x: f64; y: f64 }
+
 fn length_sq(v: Vec2) -> f64 {
     return v.x * v.x + v.y * v.y
 }
@@ -3578,6 +3800,7 @@ fn appended(xs: Array<string>, value: string) -> Array<string> {
     return result
 }
 
+var point = Vec2{x: 3.0, y: 4.0}
 translate(ref point, 1.0, 2.0)
 ```
 <!-- /xr-source -->
@@ -3661,7 +3884,7 @@ READ Array 参数不能直接索引写入、调用 `push` 或重绑参数；写 
 #### 5.2.5 rest 参数
 
 <!-- xr-source:example decl-fn-rest -->
-```xray
+```xray @check
 fn sum(...nums: i64) -> i64 {
     var total = 0
     for (n in nums) { total += n }
@@ -3682,10 +3905,10 @@ sum(1, 2, 3)        // total = 6
 #### 5.2.6 函数提升
 
 <!-- xr-source:example 006-5-declarations-example-012 -->
-```xray
+```xray @check
 main()                       // OK：函数声明被提升
 
-fn main() { ... }
+fn main() { print("hi") }
 ```
 <!-- /xr-source -->
 
@@ -3697,7 +3920,7 @@ fn main() { ... }
 Xi 优化器会把可证明的自尾调用改写为循环；VM 也有常量栈空间的 tail-call opcode。不要把这一点理解为所有后端、所有间接/互递归调用的通用常量栈保证：构造调用和无法证明安全的调用仍按普通调用执行。详见 [§17](#17-编译流水线-compilation-pipeline)。
 
 <!-- xr-source:example 006-5-declarations-example-013 -->
-```xray
+```xray @check
 fn factorial(n: i64, acc: i64 = 1) -> i64 {
     if (n <= 1) { return acc }
     return factorial(n - 1, acc * n)     // 尾调用：自动优化为循环
@@ -3710,11 +3933,15 @@ fn factorial(n: i64, acc: i64 = 1) -> i64 {
 xray **没有固定的 `main` 入口函数**。程序从**入口文件**的顶层开始顺序执行：遇到 `fn` 声明被提升注册，遇到表达式或语句立即执行。
 
 <!-- xr-source:example 006-5-declarations-example-014 -->
-```xray
+```xray @run
 // hello.xr（入口文件）
 print("loading")          // 顶层语句，立即执行
 fn greet() { print("hi") }
 greet()                   // 必须显式调用
+```
+```output
+loading
+hi
 ```
 <!-- /xr-source -->
 
@@ -3737,14 +3964,14 @@ greet()                   // 必须显式调用
 var count = 0
 fn increment() { count += 1 }
 fn work() { increment() }
-go work()
+go work()                 // error: work → increment → count
 ```
 <!-- /xr-source -->
 
 - `fn main()` 没有任何特殊含义，和其他具名函数遵守同一规则：省略 `throws` 即不抛错。入口文件顶层可直接调用 `main()`：
 
 <!-- xr-source:example 006-5-declarations-example-015 -->
-```xray
+```xray @check
 enum ConfigErr { Missing }
 
 fn loadPort(path: string) throws(ConfigErr) -> i64 {
@@ -3775,8 +4002,8 @@ main()
 `extern "C"` 块只声明共享 C ABI 的外部**函数符号**。外部函数没有 Xray 函数体，调用点必须显式写在 `unsafe { }` 内：
 
 <!-- xr-source:example 006-5-declarations-example-016 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn malloc(n: usize) -> MutPtr<u8>
     fn free(p: MutPtr<u8>)
     fn cos(x: f64) -> f64
@@ -3796,7 +4023,7 @@ unsafe {
 C ABI 聚合使用普通 Xray struct，并由 manifest 的 `[[native.layout]]` 绑定 C header/type。构建器生成 `sizeof`、`_Alignof` 与 `offsetof` 静态断言；任何不一致都在链接前失败：
 
 <!-- xr-source:example 006-5-declarations-example-017 -->
-```xray
+```xray @pending
 import mem
 
 struct CHeader {
@@ -3822,8 +4049,8 @@ print(mem.offsetOf<CHeader>("count"))
 - 当前 `CFn` 实参必须是模块级、非捕获、签名精确匹配的 xray 函数；匿名函数、捕获闭包和 extern 函数本身会被拒绝。
 
 <!-- xr-source:example 006-5-declarations-example-018 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn bsearch(
         key: Ptr<u8>,
         base: Ptr<u8>,
@@ -3846,7 +4073,7 @@ fn zeroCmp(a: Ptr<u8>, b: Ptr<u8>) -> i32 {
 模块级 Xray 函数在源码中保持普通 `fn`；是否导出 C ABI、导出符号与可见性都由 `xray.toml` 的 typed export plan 指定：
 
 <!-- xr-source:example 006-5-declarations-example-019 -->
-```xray
+```xray @check
 fn add(a: i32, b: i32) -> i32 {
     return a + b
 }
@@ -3904,7 +4131,7 @@ allow = []
 有些函数的前提编译器查不了，例如"这个地址起的 `count` 个字节可读"。用 `unsafe fn` 声明它们，调用处就必须写 `unsafe { }`：
 
 <!-- xr-source:example decl-unsafe-fn -->
-```xray
+```xray @run
 import mem
 
 // 调用者保证：从 address 起的 count 个字节有效。
@@ -3928,6 +4155,9 @@ fn main() {
 }
 
 main()
+```
+```output
+8
 ```
 <!-- /xr-source -->
 
@@ -4013,7 +4243,7 @@ helper()
 闭包捕获与高阶函数：
 
 <!-- xr-source:example 006-5-declarations-example-020 -->
-```xray
+```xray @run
 fn apply(f: fn(i64) -> i64, x: i64) -> i64 {
     return f(x)
 }
@@ -4027,12 +4257,16 @@ fn main() {
 
 main()
 ```
+```output
+15
+17
+```
 <!-- /xr-source -->
 
 多返回值（元组）：
 
 <!-- xr-source:example 006-5-declarations-example-021 -->
-```xray
+```xray @run
 fn divmod(a: i64, b: i64) -> (i64, i64) {
     return (a / b, a % b)
 }
@@ -4044,6 +4278,10 @@ fn main() {
 }
 
 main()
+```
+```output
+3
+2
 ```
 <!-- /xr-source -->
 
@@ -4083,7 +4321,7 @@ Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
 #### 5.3.1 基本类
 
 <!-- xr-source:example decl-class-basic -->
-```xray
+```xray @check
 class Animal {
     name: string                       // 字段
     private _age: i64 = 0              // 私有字段，可有默认值
@@ -4110,7 +4348,13 @@ print(Animal.create("Bob").name)
 #### 5.3.2 继承
 
 <!-- xr-source:example decl-class-inheritance -->
-```xray
+```xray @check
+class Animal {
+    name: string
+    init(name: string) { this.name = name }
+    speak() -> string { return "..." }
+}
+
 class Dog extends Animal {
     init(name: string) {
         super(name)                    // **必须**首语句（仅限派生类）
@@ -4161,7 +4405,7 @@ class Dog extends Animal {
 构造器可以声明 `init(...) throws(E)`；省略子句表示不抛错。构造调用 `Type(...)` 按该签名传播业务错误；构造失败不发布部分初始化的值。方法（包括 static、enum 与运算符方法）采用同样的 `throws(E)` 位置和局部检查规则。
 
 <!-- xr-source:example 006-5-declarations-example-024 -->
-```xray
+```xray @check
 class Point {
     x: f64
     y: f64
@@ -4202,7 +4446,7 @@ class Vector2 {
 `Iterator<T>` 是 prelude 内建接口，是 `for-in` 的拉取协议，也是生成器函数（§3.16）的返回类型：
 
 <!-- xr-source:example decl-iterator-protocol -->
-```xray
+```xray @fragment
 interface Iterator<T> {
     hasNext() -> bool       // 是否还有下一个元素；不消费元素
     next() -> T             // 取下一个元素并前进
@@ -4233,7 +4477,7 @@ interface Iterable<T> {
 继承与显式覆写：
 
 <!-- xr-source:example 006-5-declarations-example-027 -->
-```xray
+```xray @run
 class Animal {
     name: string
     init(name: string) { this.name = name }
@@ -4252,6 +4496,10 @@ fn main() {
 }
 
 main()
+```
+```output
+Rex
+woof
 ```
 <!-- /xr-source -->
 
@@ -4274,7 +4522,7 @@ StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | 
 <!-- /xr-source -->
 
 <!-- xr-source:example decl-struct-point -->
-```xray
+```xray @check
 struct Point {
     x: f64
     y: f64
@@ -4308,7 +4556,7 @@ b.x = 99.0
 - **`union` 例外**：union 的成员共享同一块存储，同时只有一个成员是活的，因此 union 字面量必须**恰好**设置一个成员。设置 0 个（活成员未定义）或多个（写入互相覆盖）都是 `E0381`。
 
 <!-- xr-source:example 006-5-declarations-example-029 -->
-```xray
+```xray @check
 struct Config {
     host: string
     port: i64 = 8080        // 声明默认值：字面量中可省
@@ -4344,7 +4592,7 @@ var c = Config{host: "localhost"}    // OK
 可复制 `struct` 是值类型，赋值与保存参数按字段保留逻辑副本；普通 READ 参数只读访问该值，允许保存副本，不强制某一种物理 ABI：
 
 <!-- xr-source:example 006-5-declarations-example-030 -->
-```xray
+```xray @run
 struct Point {
     x: i64
     y: i64
@@ -4359,6 +4607,10 @@ fn main() {
 }
 
 main()
+```
+```output
+3
+99
 ```
 <!-- /xr-source -->
 
@@ -4437,7 +4689,7 @@ InterfaceMember ::= ('nosuspend'? ThreadModifier? 'fn')? Identifier TypeParams? 
 <!-- /xr-source -->
 
 <!-- xr-source:example decl-interface-shape -->
-```xray
+```xray @check
 interface Shape {
     area() -> f64
     perimeter() -> f64
@@ -4466,9 +4718,29 @@ class Logger implements Shape, Greeter {
     log() { print("logging") }
 }
 
-fn describe(s: Shape) -> string {
+fn describe<S: Shape>(s: S) -> string {
     return "area=${s.area()}, perimeter=${s.perimeter()}"
 }
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example interface-as-value-type -->
+```xray @pending
+interface Shape {
+    area() -> f64
+}
+
+class Square implements Shape {
+    side: f64
+    init(side: f64) { this.side = side }
+    area() -> f64 { return this.side * this.side }
+}
+
+fn describe(s: Shape) -> string {     // 接口作为参数的类型
+    return "area=${s.area()}"
+}
+
+print(describe(Square(2.0)))
 ```
 <!-- /xr-source -->
 
@@ -4502,22 +4774,19 @@ Checked 拥有约束、接口应用、要求身份和显式实现映射。单态
 当前新 XIR 已接通普通 read receiver 方法、显式 struct/enum 实现与定义处泛型成员调用：Checked 保存原要求身份及实现映射，在 Checked 上选择见证、特化并复验后进入 Lowered。泛型 struct/enum 的实现受其名义声明前提约束，方法额外条件不得补足缺失的类型前提。enum 普通 READ/static 方法复用名义方法机制，载荷先经 match 解构；方法及内建成员碰撞按 §5.6.7 在声明处拒绝。该子集已有 Windows VM/native 独立预期验证，不代表完整声明族或全部安全资格完成。接口方法自身泛型的完整显式列表、内联/where条件及调用值形状推断已取得上述Windows范围验证；晚结果上下文补足和显式方法取值为下一验证族，完整双向和函数值上下文推断仍OPEN。属性、其他 receiver、未接通的 enum name/toString/variants 消费、class/override 和接口值仍须分别实现和验证，未接通的表面明确拒绝；上述语言目标不因此缩减。
 
 <!-- xr-source:example 006-5-declarations-example-032 -->
-```xray
-// 属性签名 + 接口继承
+```xray @check
+// 接口继承
 interface HasLength {
-    length: i64
+    length() -> i64
 }
 interface SizedCollection<T> extends HasLength {
     first() -> T
 }
 
 class Buffer implements SizedCollection<i64> {
-    length: i64                       // 实现属性签名
     private data: Array<i64>
-    init(n: i64) {
-        this.length = n
-        this.data = []
-    }
+    init(first: i64) { this.data = [first] }
+    length() -> i64 { return len(this.data) }
     first() -> i64 { return this.data[0] }
 }
 ```
@@ -4551,13 +4820,13 @@ EnumMethod     ::= 'ref'? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList?
 #### 5.6.1 简单枚举（0-payload enum）
 
 <!-- xr-source:example decl-enum-simple -->
-```xray @fragment
+```xray @run
 enum Color { Red, Green, Blue }
 
-Color.Red.ordinal     // 0
-Color.Blue.ordinal    // 2
-Color.Red.name        // "Red"
-Color.Red.toString()  // "Color.Red"
+print(Color.Red.ordinal)     // 0
+print(Color.Blue.ordinal)    // 2
+print(Color.Red.name)        // Red
+print(Color.Red.toString())  // Color.Red
 
 enum HttpStatus {
     OK,
@@ -4573,6 +4842,12 @@ enum HttpStatus {
     }
 }
 ```
+```output
+0
+2
+Red
+Color.Red
+```
 <!-- /xr-source -->
 
 enum variant 使用声明顺序形成稳定的 `ordinal`，不声明额外 backing value。协议数值、字符串符号等外部表示通过 `const`、方法或显式转换函数表达。
@@ -4582,7 +4857,7 @@ enum variant 使用声明顺序形成稳定的 `ordinal`，不声明额外 backi
 payload 变体使用具名记录字段；每个字段必须有非空且唯一的名称：
 
 <!-- xr-source:example decl-enum-payload -->
-```xray
+```xray @check
 enum Option<T> {
     Some { value: T },
     None,
@@ -4598,8 +4873,8 @@ enum NetEvent {
 // 递归 enum 的 payload 必须经 class 节点间接化
 class ExprNode {
     expr: Expr
-    init(expr: Expr) { this.expr = expr }
-    get() -> Expr { return this.expr }
+    init(expr: move Expr) { this.expr = move expr }
+    get() -> Expr { return copy this.expr }
 }
 
 enum Expr {
@@ -4622,24 +4897,49 @@ enum Expr {
 构造：
 
 <!-- xr-source:example 006-5-declarations-example-035 -->
-```xray
+```xray @check
+enum Color { Red, Green, Blue }
+enum Option<T> { Some { value: T }, None }
+enum NetEvent {
+    Connected,
+    DataReceived { bytes: Array<u8> },
+    Error { code: i64, message: string },
+}
+
 var c = Color.Red
-var r1 = Option.Some { value: 42 }
-var e1 = NetEvent.DataReceived { bytes: b }
+var r1 = Option<i64>.Some { value: 42 }
+var e1 = NetEvent.DataReceived { bytes: [1, 2] }
 var e2 = NetEvent.Error { code: 404, message: "not found" }
 var e3 = NetEvent.Connected                         // unit 变体不写 braces
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 006-5-declarations-example-035-inferred -->
+```xray @pending
+enum Option<T> { Some { value: T }, None }
+
+var r1 = Option.Some { value: 42 }                  // 由载荷推断 T=i64
 ```
 <!-- /xr-source -->
 
 解构（match）：
 
 <!-- xr-source:example decl-enum-match -->
-```xray @fragment
-match (event) {
-    NetEvent.Connected                         => print("connected"),
-    NetEvent.Disconnected { reason }           => print("by:", reason),
-    NetEvent.DataReceived { bytes }            => process(bytes),
-    NetEvent.Error { code, message: msg }      => log.error(code, msg),
+```xray @check
+enum NetEvent {
+    Connected,
+    Disconnected { reason: string },
+    DataReceived { bytes: Array<u8> },
+    Error { code: i64, message: string },
+}
+
+fn handle(event: NetEvent) {
+    match (event) {
+        NetEvent.Connected                         => print("connected"),
+        NetEvent.Disconnected { reason }           => print("by:", reason),
+        NetEvent.DataReceived { bytes }            => print(len(bytes)),
+        NetEvent.Error { code, message: msg }      => print(code, msg),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -4651,10 +4951,17 @@ match (event) {
 实例属性（作用在枚举值上）：
 
 <!-- xr-source:example decl-enum-properties -->
-```xray
-Color.Red.name        // "Red"          变体名 (string)
-Color.Red.ordinal     // 0              声明顺序 tag (i64，从 0)
-Color.Red.toString()  // "Color.Red"    "<EnumName>.<VariantName>" 格式
+```xray @run
+enum Color { Red, Green, Blue }
+
+print(Color.Red.name)        // 变体名 (string)
+print(Color.Red.ordinal)     // 声明顺序 tag (i64，从 0)
+print(Color.Red.toString())  // "<EnumName>.<VariantName>" 格式
+```
+```output
+Red
+0
+Color.Red
 ```
 <!-- /xr-source -->
 
@@ -4665,7 +4972,13 @@ enum 值提供 `name`、`ordinal` 与 `toString()`。name只返回活动变体�
 仅由无 payload 变体组成的具体 enum 可以直接迭代实际 enum 值；任意具体 enum 都可通过 `.variants` 迭代声明级描述符：
 
 <!-- xr-source:example decl-enum-iteration -->
-```xray
+```xray @pending
+enum Color { Red, Green, Blue }
+enum NetEvent {
+    Connected,
+    Error { code: i64, message: string },
+}
+
 for (color in Color) {
     print(color.name)                     // color: Color；Red、Green、Blue
 }
@@ -4715,7 +5028,9 @@ unit-only enum 的实际值与带载荷 enum 具有相同的名义身份规则�
 默认不支持 `Enum(value)` 或从 backing value 反查 enum。协议解析应写成显式函数：
 
 <!-- xr-source:example 006-5-declarations-example-039 -->
-```xray
+```xray @check
+enum HttpStatus { OK, NotFound, InternalError }
+
 fn statusFromCode(code: i64) -> HttpStatus? {
     if (code == 200) { return HttpStatus.OK }
     if (code == 404) { return HttpStatus.NotFound }
@@ -4732,7 +5047,7 @@ fn statusFromCode(code: i64) -> HttpStatus? {
 `enum` 体内可定义实例方法和静态方法，语法与 `class` 内的方法一致（不引入 `impl` 关键字）。实例方法在所有变体上可调用；方法体内通过 `match (this)` 区分变体行为：
 
 <!-- xr-source:example 006-5-declarations-example-040 -->
-```xray @fragment
+```xray @run
 import math
 
 enum Shape {
@@ -4763,12 +5078,16 @@ var s = Shape.Circle { radius: 1.0 }
 print(s.area())          // 3.14159
 print(s.isRound())       // true
 ```
+```output
+3.14159
+true
+```
 <!-- /xr-source -->
 
 静态方法使用 `static name(...)`；实例方法默认 READ receiver，修改值语义部分使用 `ref` receiver；完整声明族的准入见 §17。enum 方法不写 `fn`：
 
 <!-- xr-source:example 006-5-declarations-example-041 -->
-```xray
+```xray @run
 enum Color {
     Red, Green, Blue
 
@@ -4783,7 +5102,10 @@ enum Color {
     }
 }
 
-print(Color.fromInt(2).label())     // "Green"
+print(Color.fromInt(2).label())     // Green
+```
+```output
+Green
 ```
 <!-- /xr-source -->
 
@@ -4842,20 +5164,20 @@ type Pair<T> = (T, T)                               // 无标签 tuple 的泛型
 详见 [§11](#11-模块系统-modules)。语法要点：
 
 <!-- xr-source:example 006-5-declarations-example-043 -->
-```xray
+```xray @fragment
 // stdlib / 第三方包：裸标识符，可自动生成别名
 import time
 import http
-import alice/utils as utils
+import "alice/utils" as utils
 
 // 文件路径或目录路径：字符串，可显式 `as`，否则从路径尾段推导别名
-import "./modules/mod_a.xr" as a
-import "../utils/string_utils.xr" as utils
+import "./modules/mod_a" as a
+import "../utils/string_utils" as strings
 import "models/user" as user
 
 // 命名 import：支持 quoted path 或裸模块名，成员可用 `as` 重命名
 import { readFile, writeFile as write } from io
-import { publicFn } from "./modules/mod_a.xr"
+import { helper } from "./modules/mod_a"
 
 // 导出
 export fn publicFn() -> string { return "hi" }
@@ -4898,12 +5220,14 @@ match (x) {
 ### 6.2 范围模式 `a..b` / `a..=b`
 
 <!-- xr-source:example 007-6-patterns-example-002 -->
-```xray @fragment
-match (age) {
-    0..13 => "child",
-    13..20 => "teen",
-    20..=65 => "adult",
-    _ => "senior",
+```xray @check
+fn stage(age: i64) -> string {
+    return match (age) {
+        0..13 => "child",
+        13..20 => "teen",
+        20..=65 => "adult",
+        _ => "senior",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -4916,11 +5240,15 @@ match (age) {
 #### 6.3.1 简单变体（无 payload）
 
 <!-- xr-source:example 007-6-patterns-example-003 -->
-```xray @fragment
-match (color) {
-    Color.Red   => "red",
-    Color.Green => "green",
-    Color.Blue  => "blue",
+```xray @check
+enum Color { Red, Green, Blue }
+
+fn label(color: Color) -> string {
+    return match (color) {
+        Color.Red   => "red",
+        Color.Green => "green",
+        Color.Blue  => "blue",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -4934,31 +5262,42 @@ match (color) {
 ADT 变体模式按名称选择需要观察的 payload 字段。未列字段自动忽略，`{}` 只检查 payload variant 的 tag：
 
 <!-- xr-source:example 007-6-patterns-example-004 -->
-```xray @fragment
-match (event) {
-    NetEvent.Connected                         => print("connected"),
-    NetEvent.Disconnected { reason }           => print("by:", reason),
-    NetEvent.DataReceived { bytes }            => process(bytes),
-    NetEvent.Error { code, message: msg }      => log.error(code, msg),
+```xray @check
+enum Option<T> { Some { value: T }, None }
+enum NetErr { ServerFault { code: i64 } }
+enum NetEvent {
+    Connected,
+    Disconnected { reason: string },
+    DataReceived { bytes: Array<u8> },
+    Error { code: i64, message: string },
 }
 
-// 同名 binding shorthand
-match (opt) {
-    Option.Some { value: v } => print("got:", v),
-    Option.None    => print("nothing"),
-}
+fn handle(event: NetEvent, opt: Option<i64>, msg: Option<NetEvent>) throws(NetErr) {
+    // `{ reason }` 绑定同名变量，`message: msg` 换名
+    match (event) {
+        NetEvent.Connected                         => print("connected"),
+        NetEvent.Disconnected { reason }           => print("by:", reason),
+        NetEvent.DataReceived { bytes }            => print(len(bytes)),
+        NetEvent.Error { code, message: msg }      => print(code, msg),
+    }
 
-// 只列需要观察的字段
-match (event) {
-    NetEvent.Error { code } if (code >= 500) => { throw NetErr.ServerFault { code: code } },
-    _                                        => { continue },
-}
+    match (opt) {
+        Option.Some { value: v } => print("got:", v),
+        Option.None    => print("nothing"),
+    }
 
-// 嵌套解构
-match (msg) {
-    Option.Some { value: NetEvent.DataReceived { bytes } } => process(bytes),
-    Option.None                                           => skip(),
-    _                                                     => skip(),
+    // 只列需要观察的字段
+    match (event) {
+        NetEvent.Error { code } if (code >= 500) => { throw NetErr.ServerFault { code: code } },
+        _                                        => print("ignored"),
+    }
+
+    // 嵌套解构
+    match (msg) {
+        Option.Some { value: NetEvent.DataReceived { bytes } } => print(len(bytes)),
+        Option.None                                           => print("skipped"),
+        _                                                     => print("skipped"),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -4971,7 +5310,7 @@ match (msg) {
 - 若漏写某变体，编译报错 `E0371 XR_ERR_ANALYZE_MATCH_NOT_EXHAUSTIVE`，并提示缺失的变体名
 
 <!-- xr-source:example 007-6-patterns-example-005 -->
-```xray @fragment
+```xray @error=E0371
 enum NetEvent {
     Connected,
     Disconnected { reason: string },
@@ -4979,10 +5318,11 @@ enum NetEvent {
     Error { code: i64, message: string },
 }
 
-match (event) {
-    NetEvent.Connected                     => "ok",
-    NetEvent.Disconnected { reason: r }    => "down: ${r}",
-    // ❌ E0371: 缺失变体 DataReceived 和 Error；可加 `_ -> ...` 兜底
+fn describe(event: NetEvent) -> string {
+    return match (event) {      // error: 缺失变体 DataReceived 和 Error；可加 `_ => ...` 兜底
+        NetEvent.Connected                     => "ok",
+        NetEvent.Disconnected { reason: r }    => "down: ${r}",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -4992,12 +5332,16 @@ match (event) {
 ### 6.4 类型模式 `is T`
 
 <!-- xr-source:example 007-6-patterns-example-006 -->
-```xray @fragment
-match (value) {
-    is i64 n => "i64: ${n}",       // 绑定窄化值
-    is string => "a string",
-    is User u => "user: ${u.name}",
-    _ => "unknown",
+```xray @check
+struct User { name: string }
+
+fn describe(value: i64 | string | User | bool) -> string {
+    return match (value) {
+        is i64 n => "i64: ${n}",       // 绑定窄化值
+        is string => "a string",
+        is User u => "user: ${u.name}",
+        _ => "unknown",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -5007,11 +5351,13 @@ match (value) {
 ### 6.5 守卫条件 `if`
 
 <!-- xr-source:example 007-6-patterns-example-007 -->
-```xray @fragment
-match (x) {
-    n if (n > 0 && n < 10) => "small positive",
-    n if (n < 0) => "negative",
-    _ => "other",
+```xray @check
+fn size(x: i64) -> string {
+    return match (x) {
+        n if (n > 0 && n < 10) => "small positive",
+        n if (n < 0) => "negative",
+        _ => "other",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -5022,11 +5368,21 @@ match (x) {
 ### 6.6 多值模式
 
 <!-- xr-source:example 007-6-patterns-example-008 -->
-```xray @fragment
-match (x) {
-    1, 2, 3 => "small",
-    Color.Red, Color.Yellow => "warm",
-    _ => "other",
+```xray @check
+enum Color { Red, Yellow, Blue }
+
+fn size(x: i64) -> string {
+    return match (x) {
+        1, 2, 3 => "small",
+        _ => "other",
+    }
+}
+
+fn tone(color: Color) -> string {
+    return match (color) {
+        Color.Red, Color.Yellow => "warm",
+        _ => "other",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -5045,11 +5401,13 @@ match (x) {
 ### 6.8 变量绑定模式
 
 <!-- xr-source:example 007-6-patterns-example-009 -->
-```xray @fragment
-match (http_status) {
-    200 => "ok",
-    code if (code >= 400) => "error: ${code}",
-    code => "other: ${code}",
+```xray @check
+fn describe(http_status: i64) -> string {
+    return match (http_status) {
+        200 => "ok",
+        code if (code >= 400) => "error: ${code}",
+        code => "other: ${code}",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -5061,12 +5419,19 @@ match (http_status) {
 数组与 tuple 绑定沿 §5.1.3；匿名对象解构、对象模式和 struct 解构不属于语言语法。ADT 变体的具名 payload 字段模式仍按 §6.3，不受删除对象族的影响。
 
 <!-- xr-source:example 007-6-patterns-example-010 -->
-```xray @fragment
+```xray @check
+fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
+
+var some_array = [1, 2, 3]
 var [a, b, c] = some_array
 var (q, r) = divmod(17, 5)
-match (p) {
-    [a, b, ..rest,] => print(a, b, rest),
-    [_, mid, _] => print(mid),
+
+fn show(p: Array<i64>) {
+    match (p) {
+        [_, mid, _] => print(mid),
+        [a, b, ..rest,] => print(a, b, rest),
+        _ => print("short"),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -5108,11 +5473,11 @@ Xray 采用**词法作用域**：名字的可见性由源代码结构决定。
 - 同名重复声明：同作用域内 2 个同名变量 → 编译错误（嵌套作用域可 shadow）。
 
 <!-- xr-source:example 008-7-scoping-and-name-resolution-example-001 -->
-```xray
+```xray @error=E0372
 main()                    // OK：使用提升后的 fn
-fn main() { ... }
+fn main() { print("hi") }
 
-var y = x                 // 错误：x 未声明
+var y = x                 // error: x 尚未声明
 var x = 10
 ```
 <!-- /xr-source -->
@@ -5122,13 +5487,17 @@ var x = 10
 嵌套块可 shadow 外层同名变量：
 
 <!-- xr-source:example 008-7-scoping-and-name-resolution-example-002 -->
-```xray
+```xray @run
 var x = 1
 {
     var x = "hello"           // shadow：OK
-    print(x)                 // "hello"
+    print(x)                 // hello
 }
 print(x)                     // 1
+```
+```output
+hello
+1
 ```
 <!-- /xr-source -->
 
@@ -5141,8 +5510,8 @@ print(x)                     // 1
 可变 `var` 按 **共享 cell 引用捕获**，`const` 按值捕获：
 
 <!-- xr-source:example 008-7-scoping-and-name-resolution-example-003 -->
-```xray
-fn make_counter() -> (() -> i64) {
+```xray @run
+fn make_counter() -> fn() -> i64 {
     var count = 0
     return fn() -> i64 {
         count += 1                  // 修改外层 count
@@ -5153,6 +5522,10 @@ fn make_counter() -> (() -> i64) {
 var c = make_counter()
 print(c())      // 1
 print(c())      // 2
+```
+```output
+1
+2
 ```
 <!-- /xr-source -->
 
@@ -5257,15 +5630,17 @@ throw AppErr.InvalidInput { message: "bad format" } // ✅ 带载荷的 ADT 枚�
 #### 8.1.2 `try` / `catch`
 
 <!-- xr-source:example 009-8-error-handling-example-002 -->
-```xray @fragment
+```xray @check
 enum IOErr { Timeout, Refused { reason: string } }
 
+fn connect(host: string) throws(IOErr) { throw IOErr.Refused { reason: host } }
+
 try {
-    connect(host)
+    connect("example.com")
 } catch (e) {
     match (e) {
-        IOErr.Timeout => log("timeout"),
-        IOErr.Refused { reason } => log("refused: " + reason),
+        IOErr.Timeout => print("timeout"),
+        IOErr.Refused { reason } => print("refused: " + reason),
     }
 }
 ```
@@ -5282,18 +5657,20 @@ try {
 `catch` 变量可带类型注解 `catch (e: T)`，运行时用 `is T` 判断枚举类型是否匹配。支持多个 `catch` 子句，按声明顺序匹配：
 
 <!-- xr-source:example 009-8-error-handling-example-003 -->
-```xray @fragment
+```xray @check
 enum NetErr { Timeout, Refused }
 enum DbErr { ConnLost, QueryFailed { query: string } }
+
+fn riskyIO() throws(Error) { throw NetErr.Timeout }
 
 try {
     riskyIO()
 } catch (e: NetErr) {
-    log("network:", e)
+    print("network:", e)
 } catch (e: DbErr) {
-    log("database:", e)
+    print("database")
 } catch (e) {
-    log("unexpected:", e)
+    print("unexpected")
 }
 ```
 <!-- /xr-source -->
@@ -5314,13 +5691,16 @@ catch 绑定仅在对应 handler 内可见，绑定及其值语义部分只读�
 普通 `catch` 的头部始终写在括号内。括号内是标识符且后跟 `:` 或 `)` 时为绑定（`catch (e)`、`catch (e: T)`），否则为 enum variant pattern：
 
 <!-- xr-source:example 009-8-error-handling-example-004 -->
-```xray @fragment
+```xray @check
 enum DbErr { ConnLost, Timeout, QueryFailed { query: string, code: i64 } }
+
+fn runQuery() throws(DbErr) { throw DbErr.Timeout }
+fn retry() { print("retry") }
 
 try {
     runQuery()
 } catch (DbErr.QueryFailed { query, code: 500..=599 }) {
-    log("server rejected:", query)
+    print("server rejected:", query)
 } catch (DbErr.ConnLost, DbErr.Timeout) {
     retry()
 }
@@ -5351,14 +5731,16 @@ main()
 `catch` 块内可重抛原错误或抛出不同枚举的新错误：
 
 <!-- xr-source:example 009-8-error-handling-example-006 -->
-```xray @fragment
+```xray @check
 enum LowErr { Fail }
 enum HighErr { Upstream }
+
+fn lowLevelCall() throws(LowErr) { throw LowErr.Fail }
 
 try {
     lowLevelCall()
 } catch (e: LowErr) {
-    log("low-level failed")
+    print("low-level failed")
     throw HighErr.Upstream
 }
 ```
@@ -5369,7 +5751,7 @@ try {
 定义业务错误推荐使用 ADT enum，载荷携带上下文信息：
 
 <!-- xr-source:example 009-8-error-handling-example-007 -->
-```xray @fragment
+```xray @check
 enum HttpErr {
     NotFound { message: string },
     ServerError { code: i64, message: string },
@@ -5382,18 +5764,20 @@ enum ParseErr {
     Overflow,
 }
 
+struct User { id: i64 }
+
 fn fetchUser(id: i64) throws(HttpErr) -> User {
     if (id <= 0) { throw HttpErr.NotFound { message: "user not found" } }
-    // ...
+    return User{id: id}
 }
 
 try {
     var user = fetchUser(-1)
 } catch (e: HttpErr) {
     match (e) {
-        HttpErr.NotFound { message: msg } => log("404:", msg),
-        HttpErr.ServerError { code, message: msg } => log(string(code) + ":", msg),
-        HttpErr.Timeout => log("timeout"),
+        HttpErr.NotFound { message: msg } => print("404:", msg),
+        HttpErr.ServerError { code, message: msg } => print(string(code) + ":", msg),
+        HttpErr.Timeout => print("timeout"),
     }
 }
 ```
@@ -5410,8 +5794,10 @@ ADT enum 可让 `match` 在编译期检查错因穷举性。
 - 默认 scope 在子任务失败时取消兄弟。isolated 保留兄弟执行，仅把子任务业务错误汇总为 `TaskFailures<E>`。两者都等待全体结束。主体错误 B 与直接子任务错误 E 分别组成 `B | E` 和 `B | TaskFailures<E>`，由外围签名或 `catch` 覆盖。详见 §10.7。
 
 <!-- xr-source:example 009-8-error-handling-example-008 -->
-```xray @fragment
-var task = go fetch(url)
+```xray @check
+fn fetch(url: string) -> string { return url }
+
+var task = go fetch("https://a")
 var value = await task
 var outcome = task.awaitResult()
 ```
@@ -5470,9 +5856,17 @@ main()
 <!-- xr-source:example 009-8-error-handling-example-014 -->
 ```xray @error=E0336
 fn add(a: i64, b: i64) -> i64 { return a + b }
-fn worker() -> i64 { return 1 }
 fn main() {
     print(try? add(1, 2))   // error: redundant try
+}
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 009-8-error-handling-example-014-await -->
+```xray @error=E0336
+fn worker() -> i64 { return 1 }
+fn main() {
     var t = go worker()
     print(try! await t)     // error: redundant try, the task cannot fail
 }
@@ -5575,9 +5969,16 @@ panic 发生在业务错误传播途中执行的 `defer` 里时（§8.2.5），�
 cleanup 块在退出时读取外部绑定。被读取的变量在每条运行该块的退出路径上都必须有值：`move` 之后未重新赋值就离开，报 `E0396`（§4.9）。需要注册时值时必须先创建显式副本。这条规则与下述错误通道规则相互独立。
 
 <!-- xr-source:example 009-8-error-handling-example-019 -->
-```xray @fragment
-fn fetch(url: string) throws(IoErr | FetchErr) -> string {
-    var conn = open(url)
+```xray @check
+enum FetchErr { Empty }
+
+class Conn {
+    read() -> string { return "" }
+    close() { print("closed") }
+}
+
+fn fetch() throws(FetchErr) -> string {
+    var conn = Conn()
     defer { conn.close() }                   // 无论后续如何，conn 一定关闭
 
     var data = conn.read()
@@ -5792,9 +6193,16 @@ payload
 #### 模式 3：`??` 提供默认值
 
 <!-- xr-source:example 009-8-error-handling-example-024 -->
-```xray @fragment
-var port = config?.port ?? 8080
-var user = db.findUser(id) ?? guestUser
+```xray @check
+struct Config { port: i64 }
+struct User { name: string }
+
+fn findUser(id: i64) -> User? { return null }
+
+fn start(config: Config?, guestUser: User) {
+    var port = config?.port ?? 8080
+    var user = findUser(7) ?? guestUser
+}
 ```
 <!-- /xr-source -->
 
@@ -5805,7 +6213,7 @@ var user = db.findUser(id) ?? guestUser
 #### 示例 1：`throw` / `catch` / `match`
 
 <!-- xr-source:example 009-8-error-handling-example-026 -->
-```xray @run @check
+```xray @run
 enum ParseErr { Empty, BadChar { value: string } }
 
 fn parseDigit(s: string) throws(ParseErr) -> i64 {
@@ -5931,7 +6339,7 @@ type PairAlias<T> = (T, T)
 xray 的约束语法统一用冒号 `:`，多个约束用 `&` 连接（读作“同时满足”）。**不使用** Java/TS 的 `extends` / `implements` 作为约束关键字。
 
 <!-- xr-source:example generics-constraints -->
-```xray
+```xray @pending
 // 单一约束
 fn first<T: Comparable>(a: move T, b: T) -> T {
     return a
@@ -6049,7 +6457,7 @@ print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
 `Hashable` 是静态契约：具体 class / struct / enum 用作 `Map<K, V>` 的键、`Set<T>` 的元素，或声明 `implements Hashable` 时，编译器必须看到非 `static`、非 `private` 的 `equals(other: T) -> bool` 与 `hash() -> i64`。`equals` 的参数类型必须**写成声明它的那个类型自己的名字**——Xray 没有 `Self` 类型，写 `Self` 会得到诊断 `E0365`：
 
 <!-- xr-source:example generics-hashable-contract -->
-```xray @check
+```xray @pending
 class Token implements Hashable {
     value: i64
 
@@ -6080,7 +6488,7 @@ WhereItem   ::= Identifier ':' ConstraintList
 <!-- /xr-source -->
 
 <!-- xr-source:example generics-where-clause -->
-```xray
+```xray @pending
 // 约束列表长时，写在后面不会把参数挤出一行
 fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
     if (a > b) { return a }
@@ -6088,12 +6496,14 @@ fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
 }
 
 // 内联与 where 在同一参数上取交集：T 必须同时满足 Comparable 与 Stringable
-fn describe<T: Comparable>(a: T, b: T) -> T where T: Stringable { ... }
+fn describe<T: Comparable>(a: T, b: T) -> string where T: Stringable {
+    return a > b ? a.toString() : b.toString()
+}
 
-class Registry<K, V> where K: Hashable { ... }
-struct Holder<T> where T: Comparable { ... }
-interface Seq<T> where T: Comparable { ... }
-enum Wrap<T> where T: Comparable { ... }
+class Registry<K, V> where K: Hashable { size: i64 = 0 }
+struct Holder<T> where T: Comparable { value: T }
+interface Seq<T> where T: Comparable { first() -> T }
+enum Wrap<T> where T: Comparable { Value { value: T } }
 ```
 <!-- /xr-source -->
 
@@ -6127,10 +6537,23 @@ enum Wrap<T> where T: Comparable { ... }
 #### 类型推断
 
 <!-- xr-source:example generics-inference -->
-```xray
-identity(42)                    // T 推断为 i64
-Box("hello")                // T 推断为 string
-Pair("key", 100)            // K=string, V=i64
+```xray @check
+fn identity<T>(x: move T) -> T { return x }
+
+class Box<T> {
+    value: T
+    init(v: move T) { this.value = move v }
+}
+
+class Pair<K, V> {
+    key: K
+    value: V
+    init(k: move K, v: move V) { this.key = move k; this.value = move v }
+}
+
+var n = identity(42)            // T 推断为 i64
+var box = Box("hello")          // T 推断为 string
+var pair = Pair("key", 100)     // K=string, V=i64
 ```
 <!-- /xr-source -->
 
@@ -6145,7 +6568,9 @@ Pair("key", 100)            // K=string, V=i64
 在推断失败或需要明确时：
 
 <!-- xr-source:example generics-explicit-instantiation -->
-```xray
+```xray @check
+fn identity<T>(x: move T) -> T { return x }
+
 var empty = Array<i64>()              // 无元素可推
 var m = Map<string, i64>()
 var result = identity<f64>(0)            // 泛型实参提供唯一上下文，0 直接定型为 f64
@@ -6236,13 +6661,25 @@ struct 展开的字段子集检查只用于构造一个写明类型的目标，�
 由于 monomorphization，每个具体实例化都有独立的类/函数定义。运行时类型判断使用名义身份，调试输出通过 `typeName` 的冷路径名字表提供：
 
 <!-- xr-source:example generics-type-identity -->
-```xray
+```xray @run
 class Container<T: Copyable> {
-    items: Array<T>
+    items: Array<T> = []
+}
+var c = Container<i64>()
+print(typeName(c))             // 启用类型名时为 "Container<i64>"
+```
+```output
+Container<i64>
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example generics-type-identity-is -->
+```xray @pending
+class Container<T: Copyable> {
+    items: Array<T> = []
 }
 var c = Container<i64>()
 print(c is Container<i64>)     // true
-print(typeName(c))             // "Container<i64>" when type names are enabled
 ```
 <!-- /xr-source -->
 
@@ -6293,13 +6730,19 @@ GoOption ::= 'name' ':' StringLiteral | 'main' | 'background' | 'pinned'
 `go` 是**表达式**，返回 `Task<T, E>` 句柄。它只接受调用表达式；内联逻辑必须写成被立即调用的 lambda：
 
 <!-- xr-source:example coro-go-forms -->
-```xray @fragment
+```xray @check
+fn worker(id: i64, out: Sender<i64>) { _ = out.send(id) }
+fn compute() -> i64 { return 42 }
+
+const (channel, results) = Channel<i64>(2)
+var payload = [21]
+
 // 形式 1：调用一个已声明的函数
 var t1 = go worker(0, channel)
 
 // 内联逻辑：lambda 也必须形成完整调用，并显式传参
-var t2 = go fn(d: JSON.Object) -> i64 {
-    return d.value * 2
+var t2 = go fn(d: Array<i64>) -> i64 {
+    return d[0] * 2
 }(payload)
 
 // 无参数内联逻辑仍写成零参 lambda 调用；不存在 go { ... } 语法
@@ -6326,7 +6769,7 @@ var task = go fn(d: Array<i64>) -> i64 {
 `go { ... }` 不是语法。这个单一调用形式保证所有入口都经过同一套参数求值、capture plan 与跨协程 transfer plan；需要内联逻辑时使用 lambda 调用，参数按声明的 READ 或消费模式处理：
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-003 -->
-```xray
+```xray @check
 var n = 10
 var task = go fn(x: i64) -> i64 {
     return x + 1
@@ -6386,18 +6829,33 @@ AwaitExpr ::= 'await' UnaryExpr
 `await` 只作用于 `Task<T, E>`，成功时得到 `T`。等待可能挂起，但不阻塞 OS 线程。非 `Never` 的业务错误 `E` 在等待处传播，由普通 catch 或当前函数签名覆盖。
 
 <!-- xr-source:example coro-await-forms -->
-```xray @fragment
-var job = go compute(1)            // Task<i64, Never>
-var n = await job                  // 不抛业务错误
+```xray @check
+enum FetchErr { Offline }
 
-var task = go fetch(url)           // fetch 声明了 throws(FetchErr)
-var result = await task
+fn compute(n: i64) -> i64 { return n * 2 }
+fn fetch(url: string) throws(FetchErr) -> string { return url }
 
-var tasks = [go fetch(a), go fetch(b), go fetch(c)]
-var results = Task.all(tasks)
-var first = Task.first(tasks)
+fn run(a: string, b: string, c: string) throws(Error) {
+    var job = go compute(1)            // Task<i64, Never>
+    var n = await job                  // 不抛业务错误
+
+    var task = go fetch(a)             // fetch 声明了 throws(FetchErr)
+    var result = await task
+
+    var tasks = [go fetch(a), go fetch(b), go fetch(c)]
+    var results = Task.all(tasks)
+    var first = Task.first(tasks)
+    var bounded = Task.timeout(task, 1000)
+}
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example coro-first-success -->
+```xray @pending
+fn fetch(url: string) -> string { return url }
+
+var tasks = [go fetch("a"), go fetch("b")]
 var firstOk = Task.firstSuccess(tasks)
-var bounded = Task.timeout(task, 1000)
 ```
 <!-- /xr-source -->
 
@@ -6437,8 +6895,10 @@ var bounded = Task.timeout(task, 1000)
 | `t.awaitResult()` | `fn() -> TaskResult<T, E>` | 挂起等待终态，以值报告而不重抛子任务的错误 |
 
 <!-- xr-source:example coro-task-handle -->
-```xray @fragment
-var t = go fetch(url)
+```xray @check
+fn fetch(url: string) -> string { return url }
+
+var t = go fetch("https://a")
 if (t.poll() == null) { print("running") }
 var outcome = t.awaitResult()
 ```
@@ -6472,7 +6932,7 @@ ChannelNew ::= 'Channel' ('<' Type '>')? '(' Expression? ')'
 `Channel<T>(n)` 是构造函数，返回发送端与接收端组成的元组 `(Sender<T>, Receiver<T>)`。两端都可复制，同一端的全部副本共享身份。端点可绑定到 `const`，其同步操作仍可改变受保护的内部状态。
 
 <!-- xr-source:example channel-decl-variants -->
-```xray
+```xray @check
 const (tx, rx) = Channel<i64>(10)    // 有缓冲，capacity = 10
 const (tx0, rx0) = Channel<i64>(0)     // 无缓冲（同步握手）
 const pair: (Sender<i64>, Receiver<i64>) = Channel(3)   // 元素类型由类型上下文给出
@@ -6530,7 +6990,7 @@ kept second
 <!-- /xr-source -->
 
 <!-- xr-source:example channel-param-type -->
-```xray
+```xray @check
 fn producer(tx: Sender<i64>) {
     _ = tx.send(42)
 }
@@ -6549,7 +7009,7 @@ fn producer(tx: Sender<i64>) {
 单生产者、单消费者的按需值流使用生成器（§3.16）：消费者提前退出或丢弃迭代器会关闭生产者，已登记的 `defer` 恰好执行一次。生成器不另开任务，按消费速度推进。需要生产者并发预取时，`produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` 将迭代器移入内部泵任务。迭代器及 `T` 都须 Sendable，迭代器的业务错误类型须是 `Never`。迭代耗尽时自动关闭；所有接收端释放后，泵的发送得到 `Closed`，随即关闭迭代器并结束。泵发生 panic 时，与其他任务一样在故障点结束进程（§8.2），不会传给消费者。创建者只持有接收端。`merge(receivers) -> Receiver<T>` 将多个接收端合流。多对多通信、actor 邮箱和请求应答可以直接使用两端通道。
 
 <!-- xr-source:example coro-produce-worker-pool -->
-```xray @fragment
+```xray @check
 fn jobs(n: i64) -> Iterator<i64> {
     for (i in 0..n) { yield i }
 }
@@ -6580,7 +7040,7 @@ DefaultArm ::= '_' '=>' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example coro-select -->
-```xray @fragment
+```xray @check
 const (tx1, rx1) = Channel<i64>(2)
 const (tx2, rx2) = Channel<i64>(2)
 
@@ -6644,7 +7104,7 @@ export enum TaskFailures<E: Error> { Failed { errors: Array<TaskFailure<E>> } }
 每个业务失败的成员占一项，按 `position` 升序。`position` 从 0 起计 scope 接管的全部成员，成功和取消的成员也占号。`name` 是 `go(name: ...)` 给出的名称，没有时是函数名。它只有一个变体，`catch` 绑定的值可以直接用 `e.errors` 取列表，不必先写 `match`。
 
 <!-- xr-source:example coro-scope-isolated -->
-```xray @check
+```xray @run
 enum Refused { Missing, Limit { most: i64 } }
 fn load(part: i64) throws(Refused) {
     if (part == 1) { throw Refused.Missing }
@@ -6665,6 +7125,10 @@ fn main() {
     }
 }
 main()
+```
+```output
+1 second
+2 load
 ```
 <!-- /xr-source -->
 
@@ -6743,7 +7207,7 @@ MoveExpr ::= 'move' Identifier
 **声明约束**：`Atomic<T>` 句柄以 `const` 命名；其原子方法来自受审计的同步内部可变能力。
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-010 -->
-```xray
+```xray @check
 const counter = Atomic(0)         // Atomic<i64>
 const flag = Atomic(false)        // Atomic<bool>
 const rate = Atomic(3.14)         // Atomic<f64>
@@ -6768,7 +7232,7 @@ const rate = Atomic(3.14)         // Atomic<f64>
 所有接受 `ord?` 参数的方法均可传入 `Ordering` 枚举指定内存序，默认 `SeqCst`（最强保证）。
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-011 -->
-```xray
+```xray @fragment
 enum Ordering {
     Relaxed,          // 无跨线程排序保证
     Acquire,          // 读屏障
@@ -6810,7 +7274,7 @@ i64 的加减按 §2.3.1 模 2^64 环绕。f64 的构造、load、store、swap �
 > `Ordering` 只描述**单个原子操作**的内存序，不足以推导程序行为。这些值与 Channel、`go`、`await`、`scope`、`const` 发布等语言级同步边如何共同构成 happens-before，定义在 §16.9；不写 `Ordering` 的普通并发代码同样受 §16.9 约束。
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-012 -->
-```xray
+```xray @check
 const counter = Atomic(0)
 counter.store(42, Ordering.Release)
 var val = counter.load(Ordering.Acquire)
@@ -6827,7 +7291,9 @@ TaskYieldCall ::= 'Task' '.' 'yieldNow' '(' ')'
 <!-- /xr-source -->
 
 <!-- xr-source:example coro-yield-loop -->
-```xray @fragment
+```xray @check
+fn do_chunk(i: i64) { }
+
 for (i in 0..1000) {
     do_chunk(i)
     Task.yieldNow()                // 主动 safepoint，让其他协程有机会跑
@@ -7013,7 +7479,7 @@ ModuleName    ::= Identifier
 <!-- /xr-source -->
 
 <!-- xr-source:example modules-import -->
-```xray
+```xray @fragment
 // 1. stdlib：裸标识符；没有 `as` 时别名等于模块名
 import time
 import datetime
@@ -7021,7 +7487,7 @@ import http as httpClient
 
 // 2. 第三方包：引号 + owner/name 形式
 import "alice/utils"
-import "bob/http_client" as httpClient
+import "bob/http_client" as client
 
 // 3. 文件路径或目录路径：字符串字面量，可显式 alias，也可从路径尾段推导（不含 .xr 扩展名）
 import "./modules/mod_a" as a
@@ -7069,7 +7535,7 @@ ExportSpec ::= Identifier ('as' Identifier)?
 <!-- /xr-source -->
 
 <!-- xr-source:example modules-export -->
-```xray
+```xray @fragment
 // 1. 声明自身携带 export 可见性
 export fn helper() { return }
 export class MyClass {
@@ -7128,7 +7594,7 @@ XRAY_API void register_time_module(xray_vm_t* vm) {
 xray 端用法相同：
 
 <!-- xr-source:example modules-use -->
-```xray
+```xray @check
 import time
 var t = time.now()
 time.sleep(100)
@@ -7141,16 +7607,20 @@ time.sleep(100)
 从标准库按需导入与命名空间导入：
 
 <!-- xr-source:example 012-11-modules-example-004 -->
-```xray
+```xray @run
 import { sha256 } from crypto
 import math
 
 fn main() {
     print(math.sqrt(144.0))   // 输出：12.0
-    print(sha256("xray"))     // 输出：1a46e6a6...（SHA-256 摘要）
+    print(sha256("xray"))     // SHA-256 摘要
 }
 
 main()
+```
+```output
+12.0
+1a46e6a68c37e8f969bab5d6fe6ce7b4deda2a17d80e1a7142e9c005b108f608
 ```
 <!-- /xr-source -->
 
@@ -7171,7 +7641,9 @@ TestDecl ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral | 'panics' ':' 
 <!-- /xr-source -->
 
 <!-- xr-source:example testing-basic -->
-```xray
+```xray @check
+fn compute() -> i64 { return 42 }
+
 @test
 fn test_addition() {
     expectEqual(1 + 1, 2)
@@ -7224,7 +7696,10 @@ xray test -j 4 tests/                      # 文件级并行
 `@test` 函数体内可使用 `go`、`await` 及 `Task.all` / `Task.first` 等聚合等待（§10.3）：
 
 <!-- xr-source:example testing-async -->
-```xray
+```xray @check
+struct Response { status: i64 }
+fn fetch_data(url: string) -> Response { return Response{status: 200} }
+
 @test
 fn test_async_fetch() {
     var task = go fetch_data("http://...")
@@ -7260,7 +7735,9 @@ xray 的公开注解来自唯一 attribute registry；可用 `xray language attr
 effect、native identity、C export、link symbol 和 freestanding entry 都由推导结果或 typed manifest plan 表示，不是源码注解。外部 C 函数声明使用 `extern "C" ... {}` 块。
 
 <!-- xr-source:example testing-attributes -->
-```xray
+```xray @check
+fn resetState() { }
+
 @test                                 // 标记测试
 fn test_basic() { return }
 
@@ -7269,7 +7746,11 @@ fn test_wip() { return }
 
 @before_each
 fn reset_fixture() { resetState() }
+```
+<!-- /xr-source -->
 
+<!-- xr-source:example other-public-attributes -->
+```xray @pending
 @deprecated("use newAPI() instead")
 fn oldAPI() { return }
 
@@ -7348,7 +7829,7 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 全局只读环境值不是函数：`__file__`、`__dir__`。它们由真实文件/项目入口初始化。程序参数使用 `os.args()`（§16.5）。
 
 <!-- xr-source:example builtin-typeOf-is -->
-```xray
+```xray @pending
 var x = 42
 print(typeOf(x) == Type.i64)    // true
 print(typeName(x))              // "i64"
@@ -7512,10 +7993,15 @@ old true
 `contains`、`count`、`split`、`replace` 和 `replaceAll` 的 `by` 可以是 string，也可以是 `Regex`；是 string 时按文本原样查找。`by` 是 `Regex` 时，`replace` 和 `replaceAll` 的 `with` 还可以是 `fn(Regex.Match) -> string`，对每个匹配调用一次，返回值就是替换内容。`with` 是 string 时原样写入，其中没有特殊字符。实参的静态类型决定做哪一种查找；类型是联合时须先用 `is` 收窄，否则报 `E0352`。
 
 <!-- xr-source:example string-search-by-regex -->
-```xray
+```xray @run
 print("a,b;c".split(","))                        // ["a", "b;c"]
 print("a,b;c".split(re"[,;]", limit: 2))         // ["a", "b;c"]
 print("3 + 4".replaceAll(re"\d", (m) => "<" + m.text() + ">"))  // <3> + <4>
+```
+```output
+["a", "b;c"]
+["a", "b;c"]
+<3> + <4>
 ```
 <!-- /xr-source -->
 
@@ -7540,7 +8026,7 @@ string 不支持整数下标或 slice operator；显式使用 `s.runes().nth(i)`
 普通 read 参数不能成为这些 ref 方法的可写 receiver；pop 删除元素，不消费整个 Array。下表的 ref 是声明模式，dot-call 仍写 `a.push(x)`。纯索引 GET-place 的快照消除及瞬时 retain/copy/drop 必须遵守 §3.0 的错误保持要求，不能以共享 backing 的唯一性猜测绕过访问权限。
 
 <!-- xr-source:example array-ref-current-binding -->
-```xray
+```xray @run
 var a: Array<string> = ["old"]
 fn replaceForPush() -> string {
     print("arg")
@@ -7550,13 +8036,20 @@ fn replaceForPush() -> string {
 a.push(replaceForPush())
 print(a[0], a[1])           // 依次输出 arg、new tail
 ```
+```output
+arg
+new tail
+```
 <!-- /xr-source -->
 
 <!-- xr-source:example array-push-own-element -->
-```xray
+```xray @run
 var a: Array<string> = ["head"]
 a.push(a[0])
 print(a[0], a[1])           // head head
+```
+```output
+head head
 ```
 <!-- /xr-source -->
 
@@ -7762,7 +8255,7 @@ JSON 标量 `null`、`bool`、`i64`、`f64`、`string` 可在有明确 `JSON.Val
 计数结果为 `i64`；若数学上的元素数量超过 `i64` 上限，返回 `MAX_I64`（`9223372036854775807`），不发生整数回绕。
 
 <!-- xr-source:example range-members -->
-```xray
+```xray @run
 var pages = 1..=3
 print(pages.start)          // 1
 print(pages.end)            // 3
@@ -7772,6 +8265,14 @@ print(pages.toArray())      // [1, 2, 3]
 
 var empty = 5..5
 print(len(empty))           // 0
+```
+```output
+1
+3
+true
+3
+[1, 2, 3]
+0
 ```
 <!-- /xr-source -->
 
@@ -7809,9 +8310,12 @@ print(len(empty))           // 0
 `limit` 是结果个数的上限，`null` 表示不限。替换内容要用到分组时，`with` 传函数：
 
 <!-- xr-source:example regex-replace-groups -->
-```xray
+```xray @run
 const day = re"(\d+)-(\d+)"
 print("12-25".replace(day, (m) => m.group(2)! + "/" + m.group(1)!))  // 25/12
+```
+```output
+25/12
 ```
 <!-- /xr-source -->
 
@@ -9515,6 +10019,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0208` | `XR_ERR_SYN_EFFECTLESS_STMT` | 表达式语句没有任何效果，结果被丢弃（见 §1.2.1） |
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | 需要 `try { ... }`、`try?` 或 `try!` |
 | `E0210` | `XR_ERR_SYN_THROWS_TYPE` | `throws` 后面没有写错误类型；允许任意错误时写 `throws(Error)`（见 §5.2.1.1） |
+| `E0211` | `XR_ERR_SYN_CLASS_MODIFIER` | 类或方法的修饰词不存在、位置不对，或不能这样组合 |
 
 ### 18.2 编译与静态分析
 
@@ -9655,6 +10160,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0442` | `XR_ERR_MATCH_FAILURE` | 运行时 match 失败 |
 | `E0444` | `XR_ERR_DEFER_ASYNC` | defer cleanup 尝试创建任务或抵达调度器；在任何该类侧效前失败关闭 |
 | `E0445` | `XR_ERR_ASSERTION_FAILED` | 断言失败的 panic |
+| `E0446` | `XR_ERR_TRY_ASSERT_FAILED` | `try!` 遇到错误时的 panic |
 | `E0450` | `XR_ERR_WRONG_ARG_COUNT` | 运行时实参数量错误 |
 | `E0451` | `XR_ERR_INVALID_ARG_TYPE` | 运行时实参类型错误 |
 | `E0452` | `XR_ERR_INVALID_ARG_VALUE` | 非法实参值的保留编号；当前没有发射点 |

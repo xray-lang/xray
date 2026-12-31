@@ -37,21 +37,25 @@ xray 不要求语句末尾的 `;`：**行结尾结束语句**。当一个表达�
 条件 1 与 2 只对**同时具有前缀与中缀两种角色**的 token 同时成立，即 `!`（逻辑非 / 强制解包）、`-`（取负 / 减法）、`++`、`--`、`(`、`[`。因此：
 
 <!-- xr-source:example 002-1-lexical-structure-example-001 -->
-```xray
+```xray @error=E0208
+const a = true
+const b = false
 var x = a
-!b            // 两条语句；不是 var x = a!
+!b            // error: 另一条语句，没有效果；不是 var x = a!
 ```
 <!-- /xr-source -->
 
 行首为**无前缀角色**的 token（`.`、`?`、`:`、`&&`、`||`、`+`、`*`、`/`、`as`、`is` 等）时不存在歧义，续行照常工作：
 
 <!-- xr-source:example 002-1-lexical-structure-example-002 -->
-```xray
-var ok = check(a)
-    && check(b)      // 续行
+```xray @check
+fn check(n: i64) -> bool { return n > 0 }
 
-var total = base +
-            extra    // 运算符置于行尾，续行
+var ok = check(1)
+    && check(2)      // 续行
+
+var total = 10 +
+            20       // 运算符置于行尾，续行
 
 var quotient = total
     / 2              // 除法只有中缀角色，续行
@@ -61,7 +65,9 @@ var quotient = total
 若需要以 `-` 续行，把运算符移到上一行末尾，或用 `( )` 括住整个表达式：
 
 <!-- xr-source:example 002-1-lexical-structure-example-003 -->
-```xray
+```xray @check
+var total = 10
+var used = 3
 var d = (total
     - used)          // 括号组内行结尾透明
 ```
@@ -74,7 +80,7 @@ var d = (total
 xray 支持两种注释：行注释不嵌套，块注释支持嵌套：
 
 <!-- xr-source:example 002-1-lexical-structure-example-004 -->
-```xray
+```xray @check
 // 行注释，从 // 到行尾
 /* 块注释，
    可跨行；
@@ -298,12 +304,12 @@ BinInt       ::= '0b' ('0' | '1') ('_'? ('0' | '1'))*
 - 当整数字面量直接出现在唯一数值上下文（变量初始化、赋值、参数、返回值、集合元素或另一已定型数值操作数）时，字面量直接取得目标类型，而不是先构造 `i64` 再转换。整数目标必须能表示该值；浮点目标必须能精确表示该值。否则编译器拒绝，并要求用显式 `as` 表达截断、符号变化或舍入意图。
 
 <!-- xr-source:example 002-1-lexical-structure-example-005 -->
-```xray
-42
-0xFF
-0b1010
-0o77
-1_000_000      // 一百万
+```xray @check
+var decimal = 42
+var hex = 0xFF
+var binary = 0b1010
+var octal = 0o77
+var million = 1_000_000      // 一百万
 ```
 <!-- /xr-source -->
 
@@ -321,21 +327,26 @@ Exponent     ::= ('e' | 'E') ('+' | '-')? DecimalDigit+
 无唯一浮点上下文时，字面量类型为 `f64`（IEEE-754 双精度）；唯一的 `f32`/`f64` 上下文直接选择舍入精度，完整拼写和舍入合同见 §17.25。词法目标包含前导/尾随点号形式；当前 XIR 源码子集尚未准入这些形式，不能将转换核心的支持计为完整词法实现。
 
 <!-- xr-source:example 002-1-lexical-structure-example-006 -->
-```xray
-3.14
-1.0e10
-2.5E-3
-.5             // 等价 0.5
+```xray @check
+var ratio = 3.14
+var large = 1.0e10
+var small = 2.5E-3
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 002-1-lexical-structure-example-006-leading-dot -->
+```xray @pending
+var half = .5             // 等价 0.5
 ```
 <!-- /xr-source -->
 
 #### 1.6.4 布尔与 null 字面量
 
 <!-- xr-source:example 002-1-lexical-structure-example-008 -->
-```xray
-true
-false
-null
+```xray @check
+var yes = true
+var no = false
+var nothing: string? = null
 ```
 <!-- /xr-source -->
 
@@ -367,12 +378,13 @@ Interpolation ::= '${' Expression '}'
 - `${...}` 内按表达式模式扫描：大括号按深度配对，内部字符串 / raw string / rune 字面量会被整体跳过，因此允许同种引号嵌套，例如 `"${m["k"]}"` 与 `"${"a}b"}"`。
 
 <!-- xr-source:example 002-1-lexical-structure-example-009 -->
-```xray
-"hello"
-"Hello, ${name}! ${1 + 2}"
-"tab\there\nnewline"
-"\u4F60\u597D"        // "你好"
-"\u{1F600}"            // emoji
+```xray @check
+var name = "Ada"
+var plain = "hello"
+var greeting = "Hello, ${name}! ${1 + 2}"
+var escaped = "tab\there\nnewline"
+var chinese = "\u4F60\u597D"        // "你好"
+var emoji = "\u{1F600}"
 ```
 <!-- /xr-source -->
 
@@ -393,9 +405,10 @@ RawChar ::= any character except double quote (including `\`, which is not proce
 - raw string 使用 `r"..."`；单引号只解析为 `rune`。
 
 <!-- xr-source:example 002-1-lexical-structure-example-010 -->
-```xray
-r"C:\path\to\file"          // 字面量包含两个反斜杠
-r"C:\Users\${USER}"         // 反斜杠不转义，但 ${USER} 仍插值
+```xray @check
+var USER = "ada"
+var file = r"C:\path\to\file"       // 字面量包含三个反斜杠
+var home = r"C:\Users\${USER}"      // 反斜杠不转义，但 ${USER} 仍插值
 ```
 <!-- /xr-source -->
 
@@ -420,28 +433,35 @@ BlockClose ::= LineStart Indent SameQuoteRun (LineEnding | EOF)
 - `c/cr` 在 escape、换行规范化与 margin 移除后拒绝任何 interior NUL。
 
 <!-- xr-source:example 002-1-lexical-structure-example-011 -->
-```xray
-"Hello, ${name}!"
-r"C:\\path\\${name}"   // 反斜杠原样，仍插值
-b"\\x89PNG"              // escaped [u8; 4]
-br"${HOME}\\bin"         // raw bytes；`${HOME}` 不插值
-c"puts"                   // [u8; 5]，最后一项是 appended NUL
-cr"C:\\assets"           // raw C bytes + appended NUL
+```xray @check
+var name = "Ada"
+var greeting = "Hello, ${name}!"
+var path = r"C:\path\${name}"       // 反斜杠原样，仍插值
+var magic = b"\x89PNG"              // [u8; 4]，处理转义
+var bin = br"${HOME}\bin"           // 原样字节；`${HOME}` 不插值
+var symbol = c"puts"                // [u8; 5]，最后一项是追加的 NUL
+var assets = cr"C:\assets"          // 原样的 C 字节，追加 NUL
 ```
 <!-- /xr-source -->
 
 一个双引号是 inline delimiter；两个连续双引号只表示当前 prefix family 的空 payload，不是 block opener：
 
 <!-- xr-source:example 002-1-lexical-structure-example-012 -->
-```xray
-"" r"" b"" br"" c"" cr""
+```xray @pending
+var text = ""
+var rawText = r""
+var bytes = b""
+var rawBytes = br""
+var cText = c""
+var rawCText = cr""
 ```
 <!-- /xr-source -->
 
 三个及以上连续双引号形成 block delimiter。opener 后必须立即是 LF 或 CRLF；closer 必须从自己的行开始，形状只能是“margin + 与 opener 完全相同数量的双引号 + 换行或 EOF”。closer 行不能有尾随空白、注释、逗号、分号或括号；后续 token 从下一行开始。
 
 <!-- xr-source:example 002-1-lexical-structure-example-013 -->
-```xray
+```xray @check
+const title = "Xray"
 const HTML = r"""
 <div class="card">
   ${title}
@@ -477,7 +497,7 @@ CharBody ::= UnicodeScalar | EscapeSeq | '\u{' HexDigit{1,6} '}'
 - rune 字面量不支持 `${...}` 插值。
 
 <!-- xr-source:example 002-1-lexical-structure-example-014 -->
-```xray
+```xray @check
 var a: rune = 'a'
 var zh: rune = '中'
 var smile: rune = '\u{1F600}'
@@ -497,7 +517,7 @@ RegexLiteral ::= 're' (InlineQuoted | BlockQuoted)
 <!-- /xr-source -->
 
 <!-- xr-source:example 002-1-lexical-structure-example-015 -->
-```xray @fragment
+```xray @check
 var letters = re"(?i)[a-z]+"
 var decimal = re"\d+\.\d+"
 ```
@@ -635,21 +655,25 @@ A line ending **terminates** the current expression if and only if all of the fo
 Conditions 1 and 2 are only ever both true for tokens that carry **both a prefix and an infix role**: `!` (logical not / force unwrap), `-` (negate / subtract), `++`, `--`, `(`, `[`. Hence:
 
 <!-- xr-source:example 002-1-lexical-structure-example-001 -->
-```xray
+```xray @error=E0208
+const a = true
+const b = false
 var x = a
-!b            // two statements; NOT var x = a!
+!b            // error: another statement, which has no effect; NOT var x = a!
 ```
 <!-- /xr-source -->
 
 When a line begins with a token that has **no prefix role** (`.`, `?`, `:`, `&&`, `||`, `+`, `*`, `/`, `as`, `is`, …) there is no ambiguity and continuation works as usual:
 
 <!-- xr-source:example 002-1-lexical-structure-example-002 -->
-```xray
-var ok = check(a)
-    && check(b)      // continuation
+```xray @check
+fn check(n: i64) -> bool { return n > 0 }
 
-var total = base +
-            extra    // operator parked at end of line; continuation
+var ok = check(1)
+    && check(2)      // continuation
+
+var total = 10 +
+            20       // operator parked at end of line; continuation
 
 var quotient = total
     / 2              // division has only an infix role; continuation
@@ -659,7 +683,9 @@ var quotient = total
 To continue a line with `-`, move the operator to the end of the previous line or wrap the whole expression in `( )`:
 
 <!-- xr-source:example 002-1-lexical-structure-example-003 -->
-```xray
+```xray @check
+var total = 10
+var used = 3
 var d = (total
     - used)          // line endings are transparent inside a bracket group
 ```
@@ -672,7 +698,7 @@ var d = (total
 Xray supports two kinds of comments: line comments do not nest; block comments nest:
 
 <!-- xr-source:example 002-1-lexical-structure-example-004 -->
-```xray
+```xray @check
 // line comment, from // to end-of-line
 /* block comment,
    may span lines;
@@ -896,12 +922,12 @@ BinInt       ::= '0b' ('0' | '1') ('_'? ('0' | '1'))*
 - When an integer literal appears directly in a unique numeric context (variable initialization, assignment, argument, return value, collection element, or another already-typed numeric operand), it acquires the target type directly instead of first becoming `i64` and then being converted. An integer target must represent the value; a floating target must represent it exactly. Otherwise compilation fails and an explicit `as` is required to express truncation, sign change, or rounding intent.
 
 <!-- xr-source:example 002-1-lexical-structure-example-005 -->
-```xray
-42
-0xFF
-0b1010
-0o77
-1_000_000      // one million
+```xray @check
+var decimal = 42
+var hex = 0xFF
+var binary = 0b1010
+var octal = 0o77
+var million = 1_000_000      // one million
 ```
 <!-- /xr-source -->
 
@@ -919,21 +945,26 @@ Exponent     ::= ('e' | 'E') ('+' | '-')? DecimalDigit+
 Without a unique floating context the literal type is `f64` (IEEE-754 double precision); a unique `f32`/`f64` context directly selects rounding precision. Complete spelling and rounding follow §17.25. The lexical target includes leading/trailing-dot forms; the current XIR source subset does not yet admit them, and converter support does not qualify the full lexical grammar.
 
 <!-- xr-source:example 002-1-lexical-structure-example-006 -->
-```xray
-3.14
-1.0e10
-2.5E-3
-.5             // equivalent to 0.5
+```xray @check
+var ratio = 3.14
+var large = 1.0e10
+var small = 2.5E-3
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 002-1-lexical-structure-example-006-leading-dot -->
+```xray @pending
+var half = .5             // equivalent to 0.5
 ```
 <!-- /xr-source -->
 
 #### 1.6.4 Boolean and Null Literals
 
 <!-- xr-source:example 002-1-lexical-structure-example-008 -->
-```xray
-true
-false
-null
+```xray @check
+var yes = true
+var no = false
+var nothing: string? = null
 ```
 <!-- /xr-source -->
 
@@ -965,12 +996,13 @@ Interpolation ::= '${' Expression '}'
 - `${...}` is scanned in expression mode: braces are matched by depth, and nested strings / raw strings / rune literals are skipped as a unit, so same-quote nesting is legal, for example `"${m["k"]}"` and `"${"a}b"}"`.
 
 <!-- xr-source:example 002-1-lexical-structure-example-009 -->
-```xray
-"hello"
-"Hello, ${name}! ${1 + 2}"
-"tab\there\nnewline"
-"\u4F60\u597D"        // "你好"
-"\u{1F600}"            // emoji
+```xray @check
+var name = "Ada"
+var plain = "hello"
+var greeting = "Hello, ${name}! ${1 + 2}"
+var escaped = "tab\there\nnewline"
+var chinese = "\u4F60\u597D"        // "你好"
+var emoji = "\u{1F600}"
 ```
 <!-- /xr-source -->
 
@@ -991,9 +1023,10 @@ RawChar ::= any character except double quote (including `\`, which is not proce
 - Raw strings use `r"..."`; single-quoted strings continue to use the ordinary escape rules.
 
 <!-- xr-source:example 002-1-lexical-structure-example-010 -->
-```xray
-r"C:\path\to\file"          // literal contains two backslashes
-r"C:\Users\${USER}"         // backslash is not escaped, but ${USER} still interpolates
+```xray @check
+var USER = "ada"
+var file = r"C:\path\to\file"       // literal contains three backslashes
+var home = r"C:\Users\${USER}"      // backslash is not escaped, but ${USER} still interpolates
 ```
 <!-- /xr-source -->
 
@@ -1018,28 +1051,35 @@ BlockClose ::= LineStart Indent SameQuoteRun (LineEnding | EOF)
 - `c/cr` rejects every interior NUL after escape decoding, newline normalization, and margin removal.
 
 <!-- xr-source:example 002-1-lexical-structure-example-011 -->
-```xray
-"Hello, ${name}!"
-r"C:\\path\\${name}"   // backslashes are raw; interpolation remains active
-b"\\x89PNG"              // escaped [u8; 4]
-br"${HOME}\\bin"         // raw bytes; `${HOME}` does not interpolate
-c"puts"                   // [u8; 5], ending in the appended NUL
-cr"C:\\assets"           // raw C bytes + appended NUL
+```xray @check
+var name = "Ada"
+var greeting = "Hello, ${name}!"
+var path = r"C:\path\${name}"       // backslashes unchanged; interpolation remains
+var magic = b"\x89PNG"              // [u8; 4], escapes processed
+var bin = br"${HOME}\bin"           // raw bytes; `${HOME}` is not interpolated
+var symbol = c"puts"                // [u8; 5]; the last element is an appended NUL
+var assets = cr"C:\assets"          // raw C bytes plus an appended NUL
 ```
 <!-- /xr-source -->
 
 One quote is the inline delimiter. Two consecutive quotes represent only an empty payload in the selected prefix family and never open a block:
 
 <!-- xr-source:example 002-1-lexical-structure-example-012 -->
-```xray
-"" r"" b"" br"" c"" cr""
+```xray @pending
+var text = ""
+var rawText = r""
+var bytes = b""
+var rawBytes = br""
+var cText = c""
+var rawCText = cr""
 ```
 <!-- /xr-source -->
 
 Three or more consecutive quotes form a block delimiter. The opener must be followed immediately by LF or CRLF. The closer must start on its own line and may contain only “margin + exactly the opener's quote count + line ending or EOF”. No trailing whitespace, comment, comma, semicolon, or bracket is allowed on the closer line; subsequent tokens start on the next line.
 
 <!-- xr-source:example 002-1-lexical-structure-example-013 -->
-```xray
+```xray @check
+const title = "Xray"
 const HTML = r"""
 <div class="card">
   ${title}
@@ -1075,7 +1115,7 @@ CharBody ::= UnicodeScalar | EscapeSeq | '\u{' HexDigit{1,6} '}'
 - Char literals do not support `${...}` interpolation.
 
 <!-- xr-source:example 002-1-lexical-structure-example-014 -->
-```xray
+```xray @check
 var a: rune = 'a'
 var zh: rune = '中'
 var smile: rune = '\u{1F600}'
@@ -1095,7 +1135,7 @@ RegexLiteral ::= 're' (InlineQuoted | BlockQuoted)
 <!-- /xr-source -->
 
 <!-- xr-source:example 002-1-lexical-structure-example-015 -->
-```xray @fragment
+```xray @check
 var letters = re"(?i)[a-z]+"
 var decimal = re"\d+\.\d+"
 ```

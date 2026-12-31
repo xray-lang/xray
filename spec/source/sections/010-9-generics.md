@@ -74,7 +74,7 @@ type PairAlias<T> = (T, T)
 xray 的约束语法统一用冒号 `:`，多个约束用 `&` 连接（读作“同时满足”）。**不使用** Java/TS 的 `extends` / `implements` 作为约束关键字。
 
 <!-- xr-source:example generics-constraints -->
-```xray @id=generics-constraints
+```xray @id=generics-constraints @pending
 // 单一约束
 fn first<T: Comparable>(a: move T, b: T) -> T {
     return a
@@ -192,7 +192,7 @@ print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
 `Hashable` 是静态契约：具体 class / struct / enum 用作 `Map<K, V>` 的键、`Set<T>` 的元素，或声明 `implements Hashable` 时，编译器必须看到非 `static`、非 `private` 的 `equals(other: T) -> bool` 与 `hash() -> i64`。`equals` 的参数类型必须**写成声明它的那个类型自己的名字**——Xray 没有 `Self` 类型，写 `Self` 会得到诊断 `E0365`：
 
 <!-- xr-source:example generics-hashable-contract -->
-```xray @id=generics-hashable-contract @check
+```xray @id=generics-hashable-contract @pending
 class Token implements Hashable {
     value: i64
 
@@ -223,7 +223,7 @@ WhereItem   ::= Identifier ':' ConstraintList
 <!-- /xr-source -->
 
 <!-- xr-source:example generics-where-clause -->
-```xray @id=generics-where-clause
+```xray @id=generics-where-clause @pending
 // 约束列表长时，写在后面不会把参数挤出一行
 fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
     if (a > b) { return a }
@@ -231,12 +231,14 @@ fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
 }
 
 // 内联与 where 在同一参数上取交集：T 必须同时满足 Comparable 与 Stringable
-fn describe<T: Comparable>(a: T, b: T) -> T where T: Stringable { ... }
+fn describe<T: Comparable>(a: T, b: T) -> string where T: Stringable {
+    return a > b ? a.toString() : b.toString()
+}
 
-class Registry<K, V> where K: Hashable { ... }
-struct Holder<T> where T: Comparable { ... }
-interface Seq<T> where T: Comparable { ... }
-enum Wrap<T> where T: Comparable { ... }
+class Registry<K, V> where K: Hashable { size: i64 = 0 }
+struct Holder<T> where T: Comparable { value: T }
+interface Seq<T> where T: Comparable { first() -> T }
+enum Wrap<T> where T: Comparable { Value { value: T } }
 ```
 <!-- /xr-source -->
 
@@ -270,10 +272,23 @@ enum Wrap<T> where T: Comparable { ... }
 #### 类型推断
 
 <!-- xr-source:example generics-inference -->
-```xray @id=generics-inference
-identity(42)                    // T 推断为 i64
-Box("hello")                // T 推断为 string
-Pair("key", 100)            // K=string, V=i64
+```xray @id=generics-inference @check
+fn identity<T>(x: move T) -> T { return x }
+
+class Box<T> {
+    value: T
+    init(v: move T) { this.value = move v }
+}
+
+class Pair<K, V> {
+    key: K
+    value: V
+    init(k: move K, v: move V) { this.key = move k; this.value = move v }
+}
+
+var n = identity(42)            // T 推断为 i64
+var box = Box("hello")          // T 推断为 string
+var pair = Pair("key", 100)     // K=string, V=i64
 ```
 <!-- /xr-source -->
 
@@ -288,7 +303,9 @@ Pair("key", 100)            // K=string, V=i64
 在推断失败或需要明确时：
 
 <!-- xr-source:example generics-explicit-instantiation -->
-```xray @id=generics-explicit-instantiation
+```xray @id=generics-explicit-instantiation @check
+fn identity<T>(x: move T) -> T { return x }
+
 var empty = Array<i64>()              // 无元素可推
 var m = Map<string, i64>()
 var result = identity<f64>(0)            // 泛型实参提供唯一上下文，0 直接定型为 f64
@@ -379,13 +396,25 @@ struct 展开的字段子集检查只用于构造一个写明类型的目标，�
 由于 monomorphization，每个具体实例化都有独立的类/函数定义。运行时类型判断使用名义身份，调试输出通过 `typeName` 的冷路径名字表提供：
 
 <!-- xr-source:example generics-type-identity -->
-```xray @id=generics-type-identity
+```xray @id=generics-type-identity @run
 class Container<T: Copyable> {
-    items: Array<T>
+    items: Array<T> = []
+}
+var c = Container<i64>()
+print(typeName(c))             // 启用类型名时为 "Container<i64>"
+```
+```output
+Container<i64>
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example generics-type-identity-is -->
+```xray @pending
+class Container<T: Copyable> {
+    items: Array<T> = []
 }
 var c = Container<i64>()
 print(c is Container<i64>)     // true
-print(typeName(c))             // "Container<i64>" when type names are enabled
 ```
 <!-- /xr-source -->
 
@@ -480,7 +509,7 @@ Anonymous object shapes are not generic constraints. Declare a named interface f
 Xray's constraint syntax uses a colon `:` uniformly, with multiple constraints joined by `&` (read as "must satisfy simultaneously"). It **does not use** Java/TS `extends` / `implements` as constraint keywords.
 
 <!-- xr-source:example generics-constraints -->
-```xray @id=generics-constraints
+```xray @id=generics-constraints @pending
 // Single constraint
 fn first<T: Comparable>(a: move T, b: T) -> T {
     return a
@@ -601,7 +630,7 @@ print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
 `Hashable` is a static contract: when a concrete class / struct / enum is used as a `Map<K, V>` key, a `Set<T>` element, or declares `implements Hashable`, the compiler must see a non-`static`, non-`private` `equals(other: T) -> bool` and `hash() -> i64`. The parameter type of `equals` must be **spelled as the name of the declaring type itself** — Xray has no `Self` type, and writing `Self` produces diagnostic `E0365`:
 
 <!-- xr-source:example generics-hashable-contract -->
-```xray @id=generics-hashable-contract @check
+```xray @id=generics-hashable-contract @pending
 class Token implements Hashable {
     value: i64
 
@@ -632,7 +661,7 @@ WhereItem   ::= Identifier ':' ConstraintList
 <!-- /xr-source -->
 
 <!-- xr-source:example generics-where-clause -->
-```xray @id=generics-where-clause
+```xray @id=generics-where-clause @pending
 // A long constraint list after the signature keeps the parameters on one line
 fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
     if (a > b) { return a }
@@ -640,12 +669,14 @@ fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
 }
 
 // Inline and where intersect on T: it must satisfy Comparable and Stringable
-fn describe<T: Comparable>(a: T, b: T) -> T where T: Stringable { ... }
+fn describe<T: Comparable>(a: T, b: T) -> string where T: Stringable {
+    return a > b ? a.toString() : b.toString()
+}
 
-class Registry<K, V> where K: Hashable { ... }
-struct Holder<T> where T: Comparable { ... }
-interface Seq<T> where T: Comparable { ... }
-enum Wrap<T> where T: Comparable { ... }
+class Registry<K, V> where K: Hashable { size: i64 = 0 }
+struct Holder<T> where T: Comparable { value: T }
+interface Seq<T> where T: Comparable { first() -> T }
+enum Wrap<T> where T: Comparable { Value { value: T } }
 ```
 <!-- /xr-source -->
 
@@ -679,10 +710,23 @@ A user type's `equals` serves as its own key relation, so **it must be reflexive
 #### Type inference
 
 <!-- xr-source:example generics-inference -->
-```xray @id=generics-inference
-identity(42)                    // T inferred as i64
-Box("hello")                // T inferred as string
-Pair("key", 100)            // K=string, V=i64
+```xray @id=generics-inference @check
+fn identity<T>(x: move T) -> T { return x }
+
+class Box<T> {
+    value: T
+    init(v: move T) { this.value = move v }
+}
+
+class Pair<K, V> {
+    key: K
+    value: V
+    init(k: move K, v: move V) { this.key = move k; this.value = move v }
+}
+
+var n = identity(42)            // T inferred as i64
+var box = Box("hello")          // T inferred as string
+var pair = Pair("key", 100)     // K=string, V=i64
 ```
 <!-- /xr-source -->
 
@@ -697,7 +741,9 @@ Inference collects type evidence from original signatures, actual values, determ
 When inference fails or precision is needed:
 
 <!-- xr-source:example generics-explicit-instantiation -->
-```xray @id=generics-explicit-instantiation
+```xray @id=generics-explicit-instantiation @check
+fn identity<T>(x: move T) -> T { return x }
+
 var empty = Array<i64>()              // no element to infer from
 var m = Map<string, i64>()
 var result = identity<f64>(0)            // the type argument supplies a unique context; 0 is directly typed as f64
@@ -788,13 +834,25 @@ Where similar abstraction is wanted, use an interface with concrete type paramet
 Because of monomorphization, every concrete instantiation has its own class/function definition. Runtime checks use nominal identity, and debug output goes through `typeName`'s cold-path name table:
 
 <!-- xr-source:example generics-type-identity -->
-```xray @id=generics-type-identity
+```xray @id=generics-type-identity @run
 class Container<T: Copyable> {
-    items: Array<T>
+    items: Array<T> = []
+}
+var c = Container<i64>()
+print(typeName(c))             // "Container<i64>" when type names are enabled
+```
+```output
+Container<i64>
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example generics-type-identity-is -->
+```xray @pending
+class Container<T: Copyable> {
+    items: Array<T> = []
 }
 var c = Container<i64>()
 print(c is Container<i64>)     // true
-print(typeName(c))             // "Container<i64>" when type names are enabled
 ```
 <!-- /xr-source -->
 

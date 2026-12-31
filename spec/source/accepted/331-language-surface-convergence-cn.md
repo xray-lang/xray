@@ -155,7 +155,7 @@
 - 运行时：等待观察到子任务 `Cancelled` 时转入当前执行自身的不可捕获取消展开，复用已有路径，不再合成业务错误；scope 边界按第 4 条识别“本 scope 因成员失败请求的取消”；根任务输出未捕获取消诊断与退出码。
 - Channel：`send` 对已关闭 channel 走 `E0702` panic 通道；标准库声明去掉 `send` 的业务错误。
 - 迁移（同批原子切换，不留兼容路径）：demos/05-concurrency 的 goroutines、shared_data、select_and_scope 中的 `try await`、`throws(SendResult)` 与 `try ch.send`，README/README_CN 的 #xray-3，标准库中的 `send` 调用，以及依赖 `E | Cancelled` 或捕获 `SendResult.Closed` 的测试夹具（typed_await、task_result、error_union、SDK consumer 等）。按 Task327 §0.2 的先例，这是授权的源码迁移：算法与独立预期输出不变，只改写法。实测原 demos/README/stdlib 中 `try await` 7 处、`try …send` 10 处；其余多余的 `try` 以接通 `E0336` 后的编译结果为准逐一删去。
-- `tests/mcp/test_knowledge_generation.py` 的 explain-error（`ch.send(42)` 不写 `try`）与 concurrency-pattern（`Never` 任务的 `await` 不写 `try`）两个提示词示例本来就按新写法编写，在 `3b72a1f81` 上都因 E0330 失败，是该门在 macOS 上仅有的两项红；实施后应转绿。
+- `tests/unit/mcp/test_knowledge_generation.py` 的 explain-error（`ch.send(42)` 不写 `try`）与 concurrency-pattern（`Never` 任务的 `await` 不写 `try`）两个提示词示例本来就按新写法编写，在 `3b72a1f81` 上都因 E0330 失败，是该门在 macOS 上仅有的两项红；实施后应转绿。
 
 **退出条件**：E=Never 的 `await` 无 `try` 通过，E 非空仍要求标记；子任务被取消后 `await` 使等待方执行 `defer`、不可捕获、其等待者继续传播、根退出码 1 并输出诊断；`awaitResult()` 观察 `Cancelled` 不传播；聚合函数三种情形与 scope 吸收/不吸收两种情形均有正负例；关闭后 `send` 及 `select` 发送分支产生 `E0702`，`trySend` / `sendTimeout` 不变；`E0336` 对 `try`、`try?`、`try!`、`try { }` 四种形式各有正负例，泛型体中错误类型为类型参数的调用不误报。以上 VM 与原生输出一致；迁移后原并发 demos 与 README 例双侧通过、黄金输出不变，冒烟棘轮与首诊断不降。
 

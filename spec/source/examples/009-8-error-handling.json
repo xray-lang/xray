@@ -10,32 +10,32 @@
     }
   },
   "009-8-error-handling-example-002": {
-    "fence": "xray @fragment",
-    "code": "enum IOErr { Timeout, Refused { reason: string } }\n\ntry {\n    connect(host)\n} catch (e) {\n    match (e) {\n        IOErr.Timeout => log(\"timeout\"),\n        IOErr.Refused { reason } => log(\"refused: \" + reason),\n    }\n}"
+    "fence": "xray @check",
+    "code": "enum IOErr { Timeout, Refused { reason: string } }\n\nfn connect(host: string) throws(IOErr) { throw IOErr.Refused { reason: host } }\n\ntry {\n    connect(\"example.com\")\n} catch (e) {\n    match (e) {\n        IOErr.Timeout => print(\"timeout\"),\n        IOErr.Refused { reason } => print(\"refused: \" + reason),\n    }\n}"
   },
   "009-8-error-handling-example-003": {
-    "fence": "xray @fragment",
-    "code": "enum NetErr { Timeout, Refused }\nenum DbErr { ConnLost, QueryFailed { query: string } }\n\ntry {\n    riskyIO()\n} catch (e: NetErr) {\n    log(\"network:\", e)\n} catch (e: DbErr) {\n    log(\"database:\", e)\n} catch (e) {\n    log(\"unexpected:\", e)\n}"
+    "fence": "xray @check",
+    "code": "enum NetErr { Timeout, Refused }\nenum DbErr { ConnLost, QueryFailed { query: string } }\n\nfn riskyIO() throws(Error) { throw NetErr.Timeout }\n\ntry {\n    riskyIO()\n} catch (e: NetErr) {\n    print(\"network:\", e)\n} catch (e: DbErr) {\n    print(\"database\")\n} catch (e) {\n    print(\"unexpected\")\n}"
   },
   "009-8-error-handling-example-004": {
-    "fence": "xray @fragment",
-    "code": "enum DbErr { ConnLost, Timeout, QueryFailed { query: string, code: i64 } }\n\ntry {\n    runQuery()\n} catch (DbErr.QueryFailed { query, code: 500..=599 }) {\n    log(\"server rejected:\", query)\n} catch (DbErr.ConnLost, DbErr.Timeout) {\n    retry()\n}"
+    "fence": "xray @check",
+    "code": "enum DbErr { ConnLost, Timeout, QueryFailed { query: string, code: i64 } }\n\nfn runQuery() throws(DbErr) { throw DbErr.Timeout }\nfn retry() { print(\"retry\") }\n\ntry {\n    runQuery()\n} catch (DbErr.QueryFailed { query, code: 500..=599 }) {\n    print(\"server rejected:\", query)\n} catch (DbErr.ConnLost, DbErr.Timeout) {\n    retry()\n}"
   },
   "009-8-error-handling-example-005": {
     "fence": "xray @error=E0334",
     "code": "enum NetErr { Failed }\nfn work() throws(NetErr) { throw NetErr.Failed }\nfn main() {\n    try { work() } catch (NetErr) { print(\"failed\") } // error: use catch (e: NetErr)\n}\nmain()"
   },
   "009-8-error-handling-example-006": {
-    "fence": "xray @fragment",
-    "code": "enum LowErr { Fail }\nenum HighErr { Upstream }\n\ntry {\n    lowLevelCall()\n} catch (e: LowErr) {\n    log(\"low-level failed\")\n    throw HighErr.Upstream\n}"
+    "fence": "xray @check",
+    "code": "enum LowErr { Fail }\nenum HighErr { Upstream }\n\nfn lowLevelCall() throws(LowErr) { throw LowErr.Fail }\n\ntry {\n    lowLevelCall()\n} catch (e: LowErr) {\n    print(\"low-level failed\")\n    throw HighErr.Upstream\n}"
   },
   "009-8-error-handling-example-007": {
-    "fence": "xray @fragment",
-    "code": "enum HttpErr {\n    NotFound { message: string },\n    ServerError { code: i64, message: string },\n    Timeout,\n}\n\nenum ParseErr {\n    Empty,\n    InvalidChar { value: string, offset: i64 },\n    Overflow,\n}\n\nfn fetchUser(id: i64) throws(HttpErr) -> User {\n    if (id <= 0) { throw HttpErr.NotFound { message: \"user not found\" } }\n    // ...\n}\n\ntry {\n    var user = fetchUser(-1)\n} catch (e: HttpErr) {\n    match (e) {\n        HttpErr.NotFound { message: msg } => log(\"404:\", msg),\n        HttpErr.ServerError { code, message: msg } => log(string(code) + \":\", msg),\n        HttpErr.Timeout => log(\"timeout\"),\n    }\n}"
+    "fence": "xray @check",
+    "code": "enum HttpErr {\n    NotFound { message: string },\n    ServerError { code: i64, message: string },\n    Timeout,\n}\n\nenum ParseErr {\n    Empty,\n    InvalidChar { value: string, offset: i64 },\n    Overflow,\n}\n\nstruct User { id: i64 }\n\nfn fetchUser(id: i64) throws(HttpErr) -> User {\n    if (id <= 0) { throw HttpErr.NotFound { message: \"user not found\" } }\n    return User{id: id}\n}\n\ntry {\n    var user = fetchUser(-1)\n} catch (e: HttpErr) {\n    match (e) {\n        HttpErr.NotFound { message: msg } => print(\"404:\", msg),\n        HttpErr.ServerError { code, message: msg } => print(string(code) + \":\", msg),\n        HttpErr.Timeout => print(\"timeout\"),\n    }\n}"
   },
   "009-8-error-handling-example-008": {
-    "fence": "xray @fragment",
-    "code": "var task = go fetch(url)\nvar value = await task\nvar outcome = task.awaitResult()"
+    "fence": "xray @check",
+    "code": "fn fetch(url: string) -> string { return url }\n\nvar task = go fetch(\"https://a\")\nvar value = await task\nvar outcome = task.awaitResult()"
   },
   "009-8-error-handling-example-009": {
     "fence": "xray @run",
@@ -48,15 +48,19 @@
   },
   "009-8-error-handling-example-014": {
     "fence": "xray @error=E0336",
-    "code": "fn add(a: i64, b: i64) -> i64 { return a + b }\nfn worker() -> i64 { return 1 }\nfn main() {\n    print(try? add(1, 2))   // error: redundant try\n    var t = go worker()\n    print(try! await t)     // error: redundant try, the task cannot fail\n}\nmain()"
+    "code": "fn add(a: i64, b: i64) -> i64 { return a + b }\nfn main() {\n    print(try? add(1, 2))   // error: redundant try\n}\nmain()"
+  },
+  "009-8-error-handling-example-014-await": {
+    "fence": "xray @error=E0336",
+    "code": "fn worker() -> i64 { return 1 }\nfn main() {\n    var t = go worker()\n    print(try! await t)     // error: redundant try, the task cannot fail\n}\nmain()"
   },
   "009-8-error-handling-example-019": {
-    "fence": "xray @fragment",
-    "code": "fn fetch(url: string) throws(IoErr | FetchErr) -> string {\n    var conn = open(url)\n    defer { conn.close() }                   // 无论后续如何，conn 一定关闭\n\n    var data = conn.read()\n    if (len(data) == 0) {\n        throw FetchErr.Empty                 // defer 仍执行\n    }\n    return data\n}",
+    "fence": "xray @check",
+    "code": "enum FetchErr { Empty }\n\nclass Conn {\n    read() -> string { return \"\" }\n    close() { print(\"closed\") }\n}\n\nfn fetch() throws(FetchErr) -> string {\n    var conn = Conn()\n    defer { conn.close() }                   // 无论后续如何，conn 一定关闭\n\n    var data = conn.read()\n    if (len(data) == 0) {\n        throw FetchErr.Empty                 // defer 仍执行\n    }\n    return data\n}",
     "trivia": {
       "en": {
-        "31": "                   // conn is guaranteed to close\n\n    ",
-        "53": "                 // defer still runs\n    "
+        "54": "                   // conn is guaranteed to close\n\n    ",
+        "77": "                 // defer still runs\n    "
       }
     }
   },
@@ -80,22 +84,22 @@
     "trivia": {
       "en": {
         "7": "\n\n// A tiny stand-in \"connection\" so the example runs on its own.\n",
-        "76": "             // runs whether we succeed or throw\n    ",
-        "108": "         // prints closed, then payload\n    "
+        "78": "             // runs whether we succeed or throw\n    ",
+        "110": "         // prints closed, then payload\n    "
       }
     },
     "output": "closed\npayload\n"
   },
   "009-8-error-handling-example-024": {
-    "fence": "xray @fragment",
-    "code": "var port = config?.port ?? 8080\nvar user = db.findUser(id) ?? guestUser"
+    "fence": "xray @check",
+    "code": "struct Config { port: i64 }\nstruct User { name: string }\n\nfn findUser(id: i64) -> User? { return null }\n\nfn start(config: Config?, guestUser: User) {\n    var port = config?.port ?? 8080\n    var user = findUser(7) ?? guestUser\n}"
   },
   "009-8-error-handling-example-026": {
-    "fence": "xray @run @check",
+    "fence": "xray @run",
     "code": "enum ParseErr { Empty, BadChar { value: string } }\n\nfn parseDigit(s: string) throws(ParseErr) -> i64 {\n    if (len(s) == 0) { throw ParseErr.Empty }\n    if (s == \"x\") { throw ParseErr.BadChar { value: s } }\n    return 42\n}\n\nfn main() {\n    try {\n        print(parseDigit(\"\"))\n    } catch (e: ParseErr) {\n        match (e) {\n            ParseErr.Empty => print(\"empty input\"),        // 输出：empty input\n            ParseErr.BadChar { value: c } => print(\"bad char:\", c),\n        }\n    }\n}\n\nmain()",
     "trivia": {
       "en": {
-        "97": "        // prints empty input\n            "
+        "101": "        // prints empty input\n            "
       }
     },
     "output": "empty input\n"

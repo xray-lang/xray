@@ -36,13 +36,19 @@ GoOption ::= 'name' ':' StringLiteral | 'main' | 'background' | 'pinned'
 `go` 是**表达式**，返回 `Task<T, E>` 句柄。它只接受调用表达式；内联逻辑必须写成被立即调用的 lambda：
 
 <!-- xr-source:example coro-go-forms -->
-```xray @id=coro-go-forms @fragment
+```xray @id=coro-go-forms @check
+fn worker(id: i64, out: Sender<i64>) { _ = out.send(id) }
+fn compute() -> i64 { return 42 }
+
+const (channel, results) = Channel<i64>(2)
+var payload = [21]
+
 // 形式 1：调用一个已声明的函数
 var t1 = go worker(0, channel)
 
 // 内联逻辑：lambda 也必须形成完整调用，并显式传参
-var t2 = go fn(d: JSON.Object) -> i64 {
-    return d.value * 2
+var t2 = go fn(d: Array<i64>) -> i64 {
+    return d[0] * 2
 }(payload)
 
 // 无参数内联逻辑仍写成零参 lambda 调用；不存在 go { ... } 语法
@@ -69,7 +75,7 @@ var task = go fn(d: Array<i64>) -> i64 {
 `go { ... }` 不是语法。这个单一调用形式保证所有入口都经过同一套参数求值、capture plan 与跨协程 transfer plan；需要内联逻辑时使用 lambda 调用，参数按声明的 READ 或消费模式处理：
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-003 -->
-```xray
+```xray @check
 var n = 10
 var task = go fn(x: i64) -> i64 {
     return x + 1
@@ -129,18 +135,33 @@ AwaitExpr ::= 'await' UnaryExpr
 `await` 只作用于 `Task<T, E>`，成功时得到 `T`。等待可能挂起，但不阻塞 OS 线程。非 `Never` 的业务错误 `E` 在等待处传播，由普通 catch 或当前函数签名覆盖。
 
 <!-- xr-source:example coro-await-forms -->
-```xray @id=coro-await-forms @fragment
-var job = go compute(1)            // Task<i64, Never>
-var n = await job                  // 不抛业务错误
+```xray @id=coro-await-forms @check
+enum FetchErr { Offline }
 
-var task = go fetch(url)           // fetch 声明了 throws(FetchErr)
-var result = await task
+fn compute(n: i64) -> i64 { return n * 2 }
+fn fetch(url: string) throws(FetchErr) -> string { return url }
 
-var tasks = [go fetch(a), go fetch(b), go fetch(c)]
-var results = Task.all(tasks)
-var first = Task.first(tasks)
+fn run(a: string, b: string, c: string) throws(Error) {
+    var job = go compute(1)            // Task<i64, Never>
+    var n = await job                  // 不抛业务错误
+
+    var task = go fetch(a)             // fetch 声明了 throws(FetchErr)
+    var result = await task
+
+    var tasks = [go fetch(a), go fetch(b), go fetch(c)]
+    var results = Task.all(tasks)
+    var first = Task.first(tasks)
+    var bounded = Task.timeout(task, 1000)
+}
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example coro-first-success -->
+```xray @pending
+fn fetch(url: string) -> string { return url }
+
+var tasks = [go fetch("a"), go fetch("b")]
 var firstOk = Task.firstSuccess(tasks)
-var bounded = Task.timeout(task, 1000)
 ```
 <!-- /xr-source -->
 
@@ -180,8 +201,10 @@ var bounded = Task.timeout(task, 1000)
 | `t.awaitResult()` | `fn() -> TaskResult<T, E>` | 挂起等待终态，以值报告而不重抛子任务的错误 |
 
 <!-- xr-source:example coro-task-handle -->
-```xray @id=coro-task-handle @fragment
-var t = go fetch(url)
+```xray @id=coro-task-handle @check
+fn fetch(url: string) -> string { return url }
+
+var t = go fetch("https://a")
 if (t.poll() == null) { print("running") }
 var outcome = t.awaitResult()
 ```
@@ -215,7 +238,7 @@ ChannelNew ::= 'Channel' ('<' Type '>')? '(' Expression? ')'
 `Channel<T>(n)` 是构造函数，返回发送端与接收端组成的元组 `(Sender<T>, Receiver<T>)`。两端都可复制，同一端的全部副本共享身份。端点可绑定到 `const`，其同步操作仍可改变受保护的内部状态。
 
 <!-- xr-source:example channel-decl-variants -->
-```xray @id=channel-decl-variants
+```xray @id=channel-decl-variants @check
 const (tx, rx) = Channel<i64>(10)    // 有缓冲，capacity = 10
 const (tx0, rx0) = Channel<i64>(0)     // 无缓冲（同步握手）
 const pair: (Sender<i64>, Receiver<i64>) = Channel(3)   // 元素类型由类型上下文给出
@@ -273,7 +296,7 @@ kept second
 <!-- /xr-source -->
 
 <!-- xr-source:example channel-param-type -->
-```xray @id=channel-param-type
+```xray @id=channel-param-type @check
 fn producer(tx: Sender<i64>) {
     _ = tx.send(42)
 }
@@ -292,7 +315,7 @@ fn producer(tx: Sender<i64>) {
 单生产者、单消费者的按需值流使用生成器（§3.16）：消费者提前退出或丢弃迭代器会关闭生产者，已登记的 `defer` 恰好执行一次。生成器不另开任务，按消费速度推进。需要生产者并发预取时，`produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` 将迭代器移入内部泵任务。迭代器及 `T` 都须 Sendable，迭代器的业务错误类型须是 `Never`。迭代耗尽时自动关闭；所有接收端释放后，泵的发送得到 `Closed`，随即关闭迭代器并结束。泵发生 panic 时，与其他任务一样在故障点结束进程（§8.2），不会传给消费者。创建者只持有接收端。`merge(receivers) -> Receiver<T>` 将多个接收端合流。多对多通信、actor 邮箱和请求应答可以直接使用两端通道。
 
 <!-- xr-source:example coro-produce-worker-pool -->
-```xray @id=coro-produce-worker-pool @fragment
+```xray @id=coro-produce-worker-pool @check
 fn jobs(n: i64) -> Iterator<i64> {
     for (i in 0..n) { yield i }
 }
@@ -323,7 +346,7 @@ DefaultArm ::= '_' '=>' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example coro-select -->
-```xray @id=coro-select @fragment
+```xray @id=coro-select @check
 const (tx1, rx1) = Channel<i64>(2)
 const (tx2, rx2) = Channel<i64>(2)
 
@@ -387,7 +410,7 @@ export enum TaskFailures<E: Error> { Failed { errors: Array<TaskFailure<E>> } }
 每个业务失败的成员占一项，按 `position` 升序。`position` 从 0 起计 scope 接管的全部成员，成功和取消的成员也占号。`name` 是 `go(name: ...)` 给出的名称，没有时是函数名。它只有一个变体，`catch` 绑定的值可以直接用 `e.errors` 取列表，不必先写 `match`。
 
 <!-- xr-source:example coro-scope-isolated -->
-```xray @id=coro-scope-isolated @check
+```xray @id=coro-scope-isolated @run
 enum Refused { Missing, Limit { most: i64 } }
 fn load(part: i64) throws(Refused) {
     if (part == 1) { throw Refused.Missing }
@@ -408,6 +431,10 @@ fn main() {
     }
 }
 main()
+```
+```output
+1 second
+2 load
 ```
 <!-- /xr-source -->
 
@@ -486,7 +513,7 @@ MoveExpr ::= 'move' Identifier
 **声明约束**：`Atomic<T>` 句柄以 `const` 命名；其原子方法来自受审计的同步内部可变能力。
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-010 -->
-```xray
+```xray @check
 const counter = Atomic(0)         // Atomic<i64>
 const flag = Atomic(false)        // Atomic<bool>
 const rate = Atomic(3.14)         // Atomic<f64>
@@ -511,7 +538,7 @@ const rate = Atomic(3.14)         // Atomic<f64>
 所有接受 `ord?` 参数的方法均可传入 `Ordering` 枚举指定内存序，默认 `SeqCst`（最强保证）。
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-011 -->
-```xray
+```xray @fragment
 enum Ordering {
     Relaxed,          // 无跨线程排序保证
     Acquire,          // 读屏障
@@ -553,7 +580,7 @@ i64 的加减按 §2.3.1 模 2^64 环绕。f64 的构造、load、store、swap �
 > `Ordering` 只描述**单个原子操作**的内存序，不足以推导程序行为。这些值与 Channel、`go`、`await`、`scope`、`const` 发布等语言级同步边如何共同构成 happens-before，定义在 §16.9；不写 `Ordering` 的普通并发代码同样受 §16.9 约束。
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-012 -->
-```xray
+```xray @check
 const counter = Atomic(0)
 counter.store(42, Ordering.Release)
 var val = counter.load(Ordering.Acquire)
@@ -570,7 +597,9 @@ TaskYieldCall ::= 'Task' '.' 'yieldNow' '(' ')'
 <!-- /xr-source -->
 
 <!-- xr-source:example coro-yield-loop -->
-```xray @id=coro-yield-loop @fragment
+```xray @id=coro-yield-loop @check
+fn do_chunk(i: i64) { }
+
 for (i in 0..1000) {
     do_chunk(i)
     Task.yieldNow()                // 主动 safepoint，让其他协程有机会跑
@@ -733,13 +762,19 @@ GoOption ::= 'name' ':' StringLiteral | 'main' | 'background' | 'pinned'
 `go` is an **expression** returning a `Task<T, E>` handle. It accepts only a call expression; inline logic must be an immediately invoked lambda:
 
 <!-- xr-source:example coro-go-forms -->
-```xray @id=coro-go-forms @fragment
+```xray @id=coro-go-forms @check
+fn worker(id: i64, out: Sender<i64>) { _ = out.send(id) }
+fn compute() -> i64 { return 42 }
+
+const (channel, results) = Channel<i64>(2)
+var payload = [21]
+
 // Form 1: call an existing function
 var t1 = go worker(0, channel)
 
 // Inline logic: a lambda must still form a complete call with explicit arguments
-var t2 = go fn(d: JSON.Object) -> i64 {
-    return d.value * 2
+var t2 = go fn(d: Array<i64>) -> i64 {
+    return d[0] * 2
 }(payload)
 
 // Parameterless inline logic is still a zero-argument lambda call; go { ... } does not exist
@@ -766,7 +801,7 @@ var task = go fn(d: Array<i64>) -> i64 {
 `go { ... }` is not syntax. The single call form guarantees that every entry passes through the same argument evaluation, capture plan, and cross-coroutine transfer plan. Use a lambda call for inline logic and handle arguments through their declared READ or consuming mode:
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-003 -->
-```xray
+```xray @check
 var n = 10
 var task = go fn(x: i64) -> i64 {
     return x + 1
@@ -826,18 +861,33 @@ AwaitExpr ::= 'await' UnaryExpr
 `await` accepts only `Task<T, E>` and produces `T` on success. Waiting may suspend without blocking an OS thread. An error `E` other than `Never` propagates at the await and must be covered by an ordinary catch or the current function signature.
 
 <!-- xr-source:example coro-await-forms -->
-```xray @id=coro-await-forms @fragment
-var job = go compute(1)            // Task<i64, Never>
-var n = await job                  // no business error
+```xray @id=coro-await-forms @check
+enum FetchErr { Offline }
 
-var task = go fetch(url)           // fetch declares throws(FetchErr)
-var result = await task
+fn compute(n: i64) -> i64 { return n * 2 }
+fn fetch(url: string) throws(FetchErr) -> string { return url }
 
-var tasks = [go fetch(a), go fetch(b), go fetch(c)]
-var results = Task.all(tasks)
-var first = Task.first(tasks)
+fn run(a: string, b: string, c: string) throws(Error) {
+    var job = go compute(1)            // Task<i64, Never>
+    var n = await job                  // no business error
+
+    var task = go fetch(a)             // fetch declares throws(FetchErr)
+    var result = await task
+
+    var tasks = [go fetch(a), go fetch(b), go fetch(c)]
+    var results = Task.all(tasks)
+    var first = Task.first(tasks)
+    var bounded = Task.timeout(task, 1000)
+}
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example coro-first-success -->
+```xray @pending
+fn fetch(url: string) -> string { return url }
+
+var tasks = [go fetch("a"), go fetch("b")]
 var firstOk = Task.firstSuccess(tasks)
-var bounded = Task.timeout(task, 1000)
 ```
 <!-- /xr-source -->
 
@@ -877,8 +927,10 @@ The first three functions accept homogeneous `Array<Task<T, E>>`, without implic
 | `t.awaitResult()` | `fn() -> TaskResult<T, E>` | Suspend until terminal; report child business errors as values |
 
 <!-- xr-source:example coro-task-handle -->
-```xray @id=coro-task-handle @fragment
-var t = go fetch(url)
+```xray @id=coro-task-handle @check
+fn fetch(url: string) -> string { return url }
+
+var t = go fetch("https://a")
 if (t.poll() == null) { print("running") }
 var outcome = t.awaitResult()
 ```
@@ -912,7 +964,7 @@ ChannelNew ::= 'Channel' ('<' Type '>')? '(' Expression? ')'
 `Channel<T>(n)` constructs a pair of endpoints, `(Sender<T>, Receiver<T>)`. Both endpoints are copyable. All copies of an endpoint share its identity. A `const` binding permits synchronized operations on the protected internal state.
 
 <!-- xr-source:example channel-decl-variants -->
-```xray @id=channel-decl-variants
+```xray @id=channel-decl-variants @check
 const (tx, rx) = Channel<i64>(10)    // buffered, capacity = 10
 const (tx0, rx0) = Channel<i64>(0)     // unbuffered (synchronous handshake)
 const pair: (Sender<i64>, Receiver<i64>) = Channel(3)   // element type from the type context
@@ -970,7 +1022,7 @@ kept second
 <!-- /xr-source -->
 
 <!-- xr-source:example channel-param-type -->
-```xray @id=channel-param-type
+```xray @id=channel-param-type @check
 fn producer(tx: Sender<i64>) {
     _ = tx.send(42)
 }
@@ -989,7 +1041,7 @@ fn producer(tx: Sender<i64>) {
 Use a generator (§3.16) for an on-demand stream with one producer and one consumer. Early loop exit or dropping the iterator closes the producer and executes its registered `defer` blocks exactly once. Consumption drives production without another task. For concurrent prefetch, `produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` moves the iterator into an internal pump task. The iterator and `T` must be Sendable, and the iterator’s business error type must be `Never`. Exhaustion closes the stream automatically. After every receiver is released, the pump's send gets `Closed`, and the pump closes the iterator and ends. A panic in a pump terminates the process at the fault, as in any other task (§8.2); it is not delivered to the consumer. The creator receives only the receiver. Use `merge(receivers) -> Receiver<T>` to combine streams. The raw endpoint pair supports many-to-many communication, actor mailboxes and request/reply.
 
 <!-- xr-source:example coro-produce-worker-pool -->
-```xray @id=coro-produce-worker-pool @fragment
+```xray @id=coro-produce-worker-pool @check
 fn jobs(n: i64) -> Iterator<i64> {
     for (i in 0..n) { yield i }
 }
@@ -1020,7 +1072,7 @@ DefaultArm ::= '_' '=>' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example coro-select -->
-```xray @id=coro-select @fragment
+```xray @id=coro-select @check
 const (tx1, rx1) = Channel<i64>(2)
 const (tx2, rx2) = Channel<i64>(2)
 
@@ -1084,7 +1136,7 @@ export enum TaskFailures<E: Error> { Failed { errors: Array<TaskFailure<E>> } }
 Each member that ended with a business error has one entry, in the order of `position`. `position` counts every member that the scope took on from 0, including those that succeeded or were cancelled. `name` is the name given by `go(name: ...)`, or that of the function without one. The type has a single variant, so `e.errors` reads the list of a caught value without a `match`.
 
 <!-- xr-source:example coro-scope-isolated -->
-```xray @id=coro-scope-isolated @check
+```xray @id=coro-scope-isolated @run
 enum Refused { Missing, Limit { most: i64 } }
 fn load(part: i64) throws(Refused) {
     if (part == 1) { throw Refused.Missing }
@@ -1105,6 +1157,10 @@ fn main() {
     }
 }
 main()
+```
+```output
+1 second
+2 load
 ```
 <!-- /xr-source -->
 
@@ -1185,7 +1241,7 @@ A thread that holds an OS lock must not wait for another thread, because the two
 **Declaration constraint**: name an `Atomic<T>` handle with `const`; its atomic methods come from an audited synchronized interior-mutation capability.
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-010 -->
-```xray
+```xray @check
 const counter = Atomic(0)         // Atomic<i64>
 const flag = Atomic(false)        // Atomic<bool>
 const rate = Atomic(3.14)         // Atomic<f64>
@@ -1210,7 +1266,7 @@ const rate = Atomic(3.14)         // Atomic<f64>
 All methods accepting an `ord?` parameter take an `Ordering` enum to specify memory ordering. Default is `SeqCst` (strongest guarantee).
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-011 -->
-```xray
+```xray @fragment
 enum Ordering {
     Relaxed,          // No cross-thread ordering guarantee
     Acquire,          // Read barrier
@@ -1252,7 +1308,7 @@ When the target cannot provide lock-free atomics of the required width, a progra
 > `Ordering` describes the memory order of **one atomic operation**; that alone is not enough to derive program behaviour. How these values combine with the language-level synchronisation edges of channels, `go`, `await`, `scope` and `const` publication into happens-before is defined in §16.9, which also governs ordinary concurrent code that never mentions `Ordering`.
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-012 -->
-```xray
+```xray @check
 const counter = Atomic(0)
 counter.store(42, Ordering.Release)
 var val = counter.load(Ordering.Acquire)
@@ -1269,7 +1325,9 @@ TaskYieldCall ::= 'Task' '.' 'yieldNow' '(' ')'
 <!-- /xr-source -->
 
 <!-- xr-source:example coro-yield-loop -->
-```xray @id=coro-yield-loop @fragment
+```xray @id=coro-yield-loop @check
+fn do_chunk(i: i64) { }
+
 for (i in 0..1000) {
     do_chunk(i)
     Task.yieldNow()                // explicit safepoint, lets other coroutines run

@@ -1,103 +1,104 @@
 {
   "eval-order-rules": {
-    "fence": "xray @id=eval-order-rules",
+    "fence": "xray @id=eval-order-rules @run",
     "code": "fn t(tag: string, v: i64) -> i64 { print(tag); return v }\nfn add(a: i64, b: i64) -> i64 { return a + b }\nfn pick(tag: string) -> fn(i64, i64) -> i64 { print(tag); return add }\n\nclass Counter {\n    hits: i64 = 0\n}\n\nfn mk(tag: string) -> Counter { print(tag); return Counter() }\n\n// E2：被调表达式先于实参\nvar sum = pick(\"callee\")(t(\"arg1\", 1), t(\"arg2\", 2))   // callee, arg1, arg2\n\n// E5：place 子表达式先于右值\nvar arr = [0, 0, 0]\narr[t(\"index\", 0)] = t(\"value\", 5)                     // index, value\n\n// E6：复杂 receiver 只求值一次\nmk(\"receiver\").hits += t(\"delta\", 1)                   // receiver, delta",
     "trivia": {
       "en": {
-        "95": "\n\n// E2: the callee is evaluated before the arguments\n",
-        "117": "   // callee, arg1, arg2\n\n// E5: place subexpressions are evaluated before the right-hand side\n",
-        "143": "                     // index, value\n\n// E6: a complex receiver is evaluated exactly once\n"
+        "100": "\n\n// E2: the callee is evaluated before the arguments\n",
+        "122": "   // callee, arg1, arg2\n\n// E5: place subexpressions are evaluated before the right-hand side\n",
+        "148": "                     // index, value\n\n// E6: a complex receiver is evaluated exactly once\n"
       }
-    }
+    },
+    "output": "callee\narg1\narg2\nindex\nvalue\nreceiver\ndelta\n"
   },
   "004-3-expressions-example-002": {
-    "fence": "xray",
-    "code": "extern \"C\" {\n    fn malloc(n: usize) -> MutPtr<u8>\n    fn free(p: MutPtr<u8>)\n}\n\nvar p = unsafe { malloc(1) }      // 块的最后一个表达式作为结果\nunsafe {\n    p[0] = 7                      // MutPtr 写入必须在 unsafe 内\n    print(p.deref())              // 解引用必须在 unsafe 内\n    free(p)                       // extern 调用必须在 unsafe 内\n}",
+    "fence": "xray @fragment",
+    "code": "unsafe extern \"C\" {\n    fn malloc(n: usize) -> MutPtr<u8>\n    fn free(p: MutPtr<u8>)\n}\n\nvar p = unsafe { malloc(1) }      // 块的最后一个表达式作为结果\nunsafe {\n    p[0] = 7                      // MutPtr 写入必须在 unsafe 内\n    print(p.deref())              // 解引用必须在 unsafe 内\n    free(p)                       // extern 调用必须在 unsafe 内\n}",
     "trivia": {
       "en": {
-        "36": "      // the final expression is the block result\n",
-        "44": "                      // MutPtr writes must be inside unsafe\n    ",
-        "52": "              // dereference must be inside unsafe\n    ",
-        "56": "                       // extern calls must be inside unsafe\n"
+        "38": "      // the final expression is the block result\n",
+        "46": "                      // MutPtr writes must be inside unsafe\n    ",
+        "54": "              // dereference must be inside unsafe\n    ",
+        "58": "                       // extern calls must be inside unsafe\n"
       }
     }
   },
   "004-3-expressions-example-003": {
-    "fence": "xray",
+    "fence": "xray @check",
     "code": "fn fact(n:i64)->i64 { return n==0 ? 1 : n*fact(n-1) }\nexport fn run()->i64 { return comptime fact(6) }"
   },
   "004-3-expressions-example-004": {
-    "fence": "xray",
+    "fence": "xray @check",
     "code": "fn noop() {}\nexport fn run()->i64 { return comptime { comptime noop(); 42 } }"
   },
   "expr-null-coalesce": {
-    "fence": "xray @id=expr-null-coalesce",
-    "code": "var v = nullable_expr ?? default_value"
+    "fence": "xray @id=expr-null-coalesce @check",
+    "code": "var nullable_expr: i64? = null\nvar default_value = 5\nvar v = nullable_expr ?? default_value"
   },
   "004-3-expressions-example-006": {
-    "fence": "xray",
-    "code": "var max = a > b ? a : b"
+    "fence": "xray @check",
+    "code": "var a = 3\nvar b = 5\nvar max = a > b ? a : b"
   },
   "expr-optional-chain": {
-    "fence": "xray @id=expr-optional-chain",
-    "code": "var city = user?.address        // 可选属性访问\nvar item = arr?[0]              // 可选索引\nvar value = callback?.(input)   // 可选函数调用\nvar road = user?.address.street // 整链短路：user 为 null 时结果为 null",
+    "fence": "xray @id=expr-optional-chain @check",
+    "code": "struct Address { street: string }\nstruct User { address: Address }\n\nfn read(user: User?, arr: Array<i64>?, callback: (fn(i64) -> i64)?) {\n    var address = user?.address     // 可选属性访问\n    var item = arr?[0]              // 可选索引\n    var value = callback?.(1)       // 可选函数调用\n    var road = user?.address.street // 整链短路：user 为 null 时结果为 null\n}",
     "trivia": {
       "en": {
-        "6": "        // optional property access\n",
-        "14": "              // optional index\n",
-        "22": "   // optional function call\n",
-        "30": " // whole-chain short-circuit: null when user is null"
+        "51": "     // optional property access\n    ",
+        "59": "              // optional index\n    ",
+        "68": "       // optional function call\n    ",
+        "77": " // whole-chain short-circuit: null when user is null\n"
       }
     }
   },
   "004-3-expressions-example-008": {
-    "fence": "xray",
-    "code": "var v: i64 = nullable_int!      // null 时触发强制解包 panic (E0413)",
+    "fence": "xray @check",
+    "code": "var nullable_int: i64? = 42\nvar v: i64 = nullable_int!      // null 时触发强制解包 panic (E0413)",
     "trivia": {
       "en": {
-        "7": "      // panics with E0413 when null"
+        "14": "      // panics with E0413 when null"
       }
     }
   },
   "force-unwrap-place": {
     "fence": "xray @id=force-unwrap-place @run",
     "code": "fn extend(target: ref Array<i64>) { target.push(3) }\n\nfn edit() {\n    var items: Array<i64>? = [1]\n    items!.push(2)              // 就地追加\n    extend(ref items!)          // 借出数组，而不是可空的绑定\n    if (items != null) {\n        items[0] = 9            // 收窄之后不需要 `!`\n        print(items)            // [9, 2, 3]\n    }\n}\nedit()",
-    "output": "[9, 2, 3]\n",
     "trivia": {
       "en": {
         "43": "              // appends in place\n    ",
         "49": "          // lends the array, not the nullable binding\n    ",
-        "62": "            // no `!` after narrowing\n        "
+        "63": "            // no `!` after narrowing\n        "
       }
-    }
+    },
+    "output": "[9, 2, 3]\n"
   },
   "004-3-expressions-example-009": {
-    "fence": "xray",
-    "code": "if (v is User) {\n    // 此分支内 v 窄化为 User\n    print(v.name)\n}",
+    "fence": "xray @check",
+    "code": "struct User { name: string }\n\nfn show(v: User | string) {\n    if (v is User) {\n        // 此分支内 v 窄化为 User\n        print(v.name)\n    }\n}",
     "trivia": {
       "en": {
-        "7": "\n    // v is narrowed to User in this branch\n    "
+        "24": "\n        // v is narrowed to User in this branch\n        "
       }
     }
   },
   "004-3-expressions-example-010": {
-    "fence": "xray",
-    "code": "var n = v as i64           // 失败抛 TypeError\nvar n = v as i64?          // 失败返回 null（\"as nullable\" 安全形式）",
+    "fence": "xray @pending",
+    "code": "fn cast(v: JSON.Value) {\n    var n = v as i64           // 失败抛 TypeError\n    var m = v as i64?          // 失败返回 null（\"as nullable\" 安全形式）\n}",
     "trivia": {
       "en": {
-        "6": "           // throws TypeError on failure\n",
-        "13": "          // returns null on failure (the \"as nullable\" safe form)"
+        "16": "           // throws TypeError on failure\n    ",
+        "23": "          // returns null on failure (the \"as nullable\" safe form)\n"
       }
     }
   },
   "expr-range": {
-    "fence": "xray @id=expr-range",
+    "fence": "xray @id=expr-range @check",
     "code": "var halfOpen = 0..10   // 左闭右开（包含 0，不包含 10）\nvar closed = 0..=10    // 闭区间（包含 0 和 10）\nvar r = 1..100\nvar n = 10\nfor (i in 0..n) { print(i) }\nfor (i in 0..=n) { print(i) }\nfor (i in 0..n+1) { print(i) }   // 端点先算：0..(n+1)",
     "trivia": {
       "en": {
         "7": "   // left-closed right-open (includes 0, excludes 10)\n",
-        "13": "    // closed interval (includes both 0 and 10)\n",
-        "70": "   // endpoint binds first: 0..(n+1)"
+        "15": "    // closed interval (includes both 0 and 10)\n",
+        "74": "   // endpoint binds first: 0..(n+1)"
       }
     }
   },
@@ -122,75 +123,94 @@
     "code": "struct Point { x: i64; y: i64 }\nvar p = Point{x: 1, y: 2}\nvar moved = Point{...p, x: 10}"
   },
   "004-3-expressions-example-017": {
-    "fence": "xray",
-    "code": "obj.field\nobj.method(args)\nClassName.staticMethod()\nEnumName.MemberName"
+    "fence": "xray @check",
+    "code": "enum Color { Red, Green }\n\nclass Account {\n    owner: string = \"Ada\"\n    static bank() -> string { return \"Xray\" }\n    greet(name: string) -> string { return \"${name}: ${this.owner}\" }\n}\n\nvar account = Account()\nvar owner = account.owner             // obj.field\nvar greeting = account.greet(\"Hi\")    // obj.method(args)\nvar bank = Account.bank()             // ClassName.staticMethod()\nvar color = Color.Red                 // EnumName.MemberName"
   },
   "expr-index-access": {
-    "fence": "xray @id=expr-index-access",
-    "code": "arr[0]\narr[0] = 10\nmap[\"key\"]\nvar bytes: Slice<u8> = text.bytes()\nbytes[i]                // 显式 byte 视图索引",
+    "fence": "xray @id=expr-index-access @check",
+    "code": "fn read(text: string, i: i64) {\n    var arr = [1, 2, 3]\n    var map = {\"key\": 1}\n    var first = arr[0]\n    arr[0] = 10\n    var value = map[\"key\"]\n    var bytes: Slice<u8> = text.bytes()\n    var byte = bytes[i]     // 显式 byte 视图索引\n}",
     "trivia": {
       "en": {
-        "31": "                // explicit byte-view index"
+        "70": "     // explicit byte-view index\n"
       }
     }
   },
   "array-read-receiver-snapshot": {
-    "fence": "xray @id=array-read-receiver-snapshot",
+    "fence": "xray @id=array-read-receiver-snapshot @run",
     "code": "var a: Array<string> = [\"old\"]\nfn replaceForIndex() -> i64 {\n    print(\"index\")\n    a = [\"new\"]\n    return 0\n}\nprint(a[replaceForIndex()])  // 依次输出 index、old\nprint(a[0])                 // new",
     "trivia": {
       "en": {
-        "39": "  // Prints index, then old\n"
+        "40": "  // Prints index, then old\n"
       }
-    }
+    },
+    "output": "index\nold\nnew\n"
   },
   "array-write-current-binding": {
-    "fence": "xray @id=array-write-current-binding",
-    "code": "var a: Array<string> = [\"old\"]\nfn index() -> i64 { print(\"index\"); return 1 }\nfn replacement() -> string {\n    print(\"rhs\")\n    a = [\"new0\", \"new1\"]\n    return \"stored\"\n}\nvar written = (a[index()] = replacement())\nprint(written, a[1])        // 依次输出 index、rhs、stored stored；旧长度不提前拒绝",
+    "fence": "xray @id=array-write-current-binding @run",
+    "code": "var a: Array<string> = [\"old\"]\nfn index() -> i64 { print(\"index\"); return 1 }\nfn replacement() -> string {\n    print(\"rhs\")\n    a = [\"new0\", \"new1\"]\n    return \"stored\"\n}\na[index()] = replacement()\nprint(a[1])                 // 依次输出 index、rhs、stored；旧长度不提前拒绝",
     "trivia": {
       "en": {
-        "71": "        // Prints index, rhs, then stored stored; no old-length rejection"
+        "66": "                 // Prints index, rhs, then stored; no old-length rejection"
       }
-    }
+    },
+    "output": "index\nrhs\nstored\n"
   },
   "array-write-current-binding-bounds": {
-    "fence": "xray @id=array-write-current-binding-bounds",
+    "fence": "xray @id=array-write-current-binding-bounds @check",
     "code": "var a: Array<string> = [\"old0\", \"old1\"]\nfn shrink() -> string { print(\"rhs\"); a = [\"new\"]; return \"stored\" }\na[1] = shrink()             // 输出 rhs 后 E0430 panic；改绑为 [\"new\"] 不回滚",
     "trivia": {
       "en": {
-        "42": "             // Prints rhs, then E0430 panic; rebinding to [\"new\"] remains"
+        "43": "             // Prints rhs, then E0430 panic; rebinding to [\"new\"] remains"
       }
     }
   },
   "array-read-parameter-mutation-rejected": {
-    "fence": "xray @id=array-read-parameter-mutation-rejected",
-    "code": "fn invalid(values: Array<string>) {\n    values.push(\"x\")       // 编译错误：普通 read 参数不是可写 receiver\n}",
+    "fence": "xray @id=array-read-parameter-mutation-rejected @error=E0353",
+    "code": "fn invalid(values: Array<string>) {\n    values.push(\"x\")       // error: 普通 read 参数不是可写 receiver\n}",
     "trivia": {
       "en": {
-        "17": "       // Compile error: a read parameter is not a writable receiver\n"
+        "17": "       // error: a read parameter is not a writable receiver\n"
       }
     }
   },
   "expr-slice": {
-    "fence": "xray @id=expr-slice",
-    "code": "arr[1:4]                // 元素 [1,4)\narr[:3]                 // 前 3 个\narr[2:]                 // 从索引 2 到末尾\narr[:]                  // 全长视图（不是拷贝）\nvar view: Slice<i64> = arr[1:4]",
+    "fence": "xray @id=expr-slice @check",
+    "code": "var arr = [10, 20, 30, 40, 50]\nvar middle: Slice<i64> = arr[1:4]  // 元素 [1,4)\nvar head: Slice<i64> = arr[:3]     // 前 3 个\nvar tail: Slice<i64> = arr[2:]     // 从索引 2 到末尾\nvar whole: Slice<i64> = arr[:]     // 全长视图（不是拷贝）",
     "trivia": {
       "en": {
-        "6": "                // elements [1, 4)\n",
-        "11": "                 // first 3\n",
-        "16": "                 // from index 2 to the end\n",
-        "20": "                  // full-length view (not a copy)\n"
+        "28": "  // elements [1, 4)\n",
+        "41": "     // first 3\n",
+        "54": "     // from index 2 to the end\n",
+        "66": "     // full-length view (not a copy)"
       }
     }
   },
   "expr-lambda-forms": {
-    "fence": "xray @id=expr-lambda-forms @fragment",
-    "code": "// ── arrow lambda：每个参数都可独立标注或推断 ──\narr.map(x => x * 2)\nvar add = (x: i64, y) => x + y\n\n// 表达式体隐式返回；ref 只授予可写借用，不会自动写回\nvar calculate = (x: ref i64) => x * 2\nvar doubleInPlace = (x: ref i64) => { x = x * 2 }\n\n// ── fn lambda：显式返回类型、泛型或完整参数契约 ──\nvar inc = fn(x: i64) -> i64 {\n    var y = x + 1\n    return y\n}\nvar identity = fn<T>(x: move T) -> T { return x }     // 泛型",
+    "fence": "xray @id=expr-lambda-forms @check",
+    "code": "// ── arrow lambda：每个参数都可独立标注或推断 ──\nvar doubled = [1, 2, 3].map(x => x * 2)\nvar add: fn(i64, i64) -> i64 = (x: i64, y) => x + y\n\n// 表达式体隐式返回\nvar calculate = (x: i64) => x * 2\n\n// ── fn lambda：显式返回类型、泛型或完整参数契约 ──\nvar inc = fn(x: i64) -> i64 {\n    var y = x + 1\n    return y\n}",
     "trivia": {
       "en": {
         "0": "// ── Arrow lambda: each parameter may be annotated or inferred independently ──\n",
-        "24": "\n\n// Expression bodies return implicitly; ref only grants a writable loan\n",
-        "54": "\n\n// ── fn lambda: explicit return type, generics, or a full parameter contract ──\n",
-        "94": "     // generic"
+        "45": "\n\n// Expression bodies return implicitly\n",
+        "58": "\n\n// ── fn lambda: explicit return type, generics, or a full parameter contract ──\n"
+      }
+    }
+  },
+  "expr-lambda-ref": {
+    "fence": "xray @check",
+    "code": "// ref 只授予可写借用，不会自动写回\nvar doubleInPlace = (x: ref i64) => { x = x * 2 }",
+    "trivia": {
+      "en": {
+        "0": "// ref only grants a writable loan\n"
+      }
+    }
+  },
+  "expr-lambda-generic": {
+    "fence": "xray @pending",
+    "code": "var identity = fn<T>(x: move T) -> T { return x }     // 泛型 fn lambda",
+    "trivia": {
+      "en": {
+        "20": "     // generic fn lambda"
       }
     }
   },
@@ -199,18 +219,18 @@
     "code": "var result = match (x) {\n    1 => \"one\",\n    2, 3, 4 => \"few\",                 // 多值\n    10..20 => \"teen\",                 // 范围\n    n if (n > 100) => \"big\",          // 守卫\n    Color.Red => \"red\",               // 枚举\n    is User => \"a user\",              // 类型模式\n    _ => \"default\",                    // 通配符\n}",
     "trivia": {
       "en": {
-        "20": "                 // multi-value\n    ",
-        "27": "                 // range\n    ",
-        "37": "          // guard\n    ",
-        "43": "               // enum\n    ",
-        "48": "              // type pattern\n    ",
-        "52": "                    // wildcard\n"
+        "22": "                 // multi-value\n    ",
+        "30": "                 // range\n    ",
+        "41": "          // guard\n    ",
+        "48": "               // enum\n    ",
+        "54": "              // type pattern\n    ",
+        "59": "                    // wildcard\n"
       }
     }
   },
   "expr-new": {
-    "fence": "xray @id=expr-new",
-    "code": "var p = Point(1.0, 2.0)\nvar arr = Array<i64>()\nconst (tx, rx) = Channel<i64>(10)\nvar m = Map<string, i64>()"
+    "fence": "xray @id=expr-new @check",
+    "code": "class Point {\n    x: f64\n    y: f64\n    init(x: f64, y: f64) { this.x = x; this.y = y }\n}\n\nvar p = Point(1.0, 2.0)\nvar arr = Array<i64>()\nconst (tx, rx) = Channel<i64>(10)\nvar m = Map<string, i64>()"
   },
   "expr-literal-constructor-relation": {
     "fence": "xray @id=expr-literal-constructor-relation @check",
@@ -223,15 +243,15 @@
     }
   },
   "expr-string-interpolation": {
-    "fence": "xray @id=expr-string-interpolation",
-    "code": "var greeting = \"Hello, ${name}! Age: ${user.age + 1}\""
+    "fence": "xray @id=expr-string-interpolation @check",
+    "code": "struct User { age: i64 }\n\nvar name = \"Ada\"\nvar user = User{age: 36}\nvar greeting = \"Hello, ${name}! Age: ${user.age + 1}\""
   },
   "expr-yield": {
-    "fence": "xray @id=expr-yield",
-    "code": "yield expr                  // 生成器产出一个值并挂起",
+    "fence": "xray @id=expr-yield @check",
+    "code": "fn countTo(n: i64) -> Iterator<i64> {\n    for (i in 1..=n) {\n        yield i             // 生成器产出一个值并挂起\n    }\n}",
     "trivia": {
       "en": {
-        "2": "                  // produce one generator value and suspend"
+        "27": "             // the generator produces a value and suspends\n    "
       }
     }
   }

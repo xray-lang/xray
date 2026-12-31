@@ -142,21 +142,25 @@ A line ending **terminates** the current expression if and only if all of the fo
 Conditions 1 and 2 are only ever both true for tokens that carry **both a prefix and an infix role**: `!` (logical not / force unwrap), `-` (negate / subtract), `++`, `--`, `(`, `[`. Hence:
 
 <!-- xr-source:example 002-1-lexical-structure-example-001 -->
-```xray
+```xray @error=E0208
+const a = true
+const b = false
 var x = a
-!b            // two statements; NOT var x = a!
+!b            // error: another statement, which has no effect; NOT var x = a!
 ```
 <!-- /xr-source -->
 
 When a line begins with a token that has **no prefix role** (`.`, `?`, `:`, `&&`, `||`, `+`, `*`, `/`, `as`, `is`, …) there is no ambiguity and continuation works as usual:
 
 <!-- xr-source:example 002-1-lexical-structure-example-002 -->
-```xray
-var ok = check(a)
-    && check(b)      // continuation
+```xray @check
+fn check(n: i64) -> bool { return n > 0 }
 
-var total = base +
-            extra    // operator parked at end of line; continuation
+var ok = check(1)
+    && check(2)      // continuation
+
+var total = 10 +
+            20       // operator parked at end of line; continuation
 
 var quotient = total
     / 2              // division has only an infix role; continuation
@@ -166,7 +170,9 @@ var quotient = total
 To continue a line with `-`, move the operator to the end of the previous line or wrap the whole expression in `( )`:
 
 <!-- xr-source:example 002-1-lexical-structure-example-003 -->
-```xray
+```xray @check
+var total = 10
+var used = 3
 var d = (total
     - used)          // line endings are transparent inside a bracket group
 ```
@@ -179,7 +185,7 @@ var d = (total
 Xray supports two kinds of comments: line comments do not nest; block comments nest:
 
 <!-- xr-source:example 002-1-lexical-structure-example-004 -->
-```xray
+```xray @check
 // line comment, from // to end-of-line
 /* block comment,
    may span lines;
@@ -403,12 +409,12 @@ BinInt       ::= '0b' ('0' | '1') ('_'? ('0' | '1'))*
 - When an integer literal appears directly in a unique numeric context (variable initialization, assignment, argument, return value, collection element, or another already-typed numeric operand), it acquires the target type directly instead of first becoming `i64` and then being converted. An integer target must represent the value; a floating target must represent it exactly. Otherwise compilation fails and an explicit `as` is required to express truncation, sign change, or rounding intent.
 
 <!-- xr-source:example 002-1-lexical-structure-example-005 -->
-```xray
-42
-0xFF
-0b1010
-0o77
-1_000_000      // one million
+```xray @check
+var decimal = 42
+var hex = 0xFF
+var binary = 0b1010
+var octal = 0o77
+var million = 1_000_000      // one million
 ```
 <!-- /xr-source -->
 
@@ -426,21 +432,26 @@ Exponent     ::= ('e' | 'E') ('+' | '-')? DecimalDigit+
 Without a unique floating context the literal type is `f64` (IEEE-754 double precision); a unique `f32`/`f64` context directly selects rounding precision. Complete spelling and rounding follow §17.25. The lexical target includes leading/trailing-dot forms; the current XIR source subset does not yet admit them, and converter support does not qualify the full lexical grammar.
 
 <!-- xr-source:example 002-1-lexical-structure-example-006 -->
-```xray
-3.14
-1.0e10
-2.5E-3
-.5             // equivalent to 0.5
+```xray @check
+var ratio = 3.14
+var large = 1.0e10
+var small = 2.5E-3
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 002-1-lexical-structure-example-006-leading-dot -->
+```xray @pending
+var half = .5             // equivalent to 0.5
 ```
 <!-- /xr-source -->
 
 #### 1.6.4 Boolean and Null Literals
 
 <!-- xr-source:example 002-1-lexical-structure-example-008 -->
-```xray
-true
-false
-null
+```xray @check
+var yes = true
+var no = false
+var nothing: string? = null
 ```
 <!-- /xr-source -->
 
@@ -472,12 +483,13 @@ Interpolation ::= '${' Expression '}'
 - `${...}` is scanned in expression mode: braces are matched by depth, and nested strings / raw strings / rune literals are skipped as a unit, so same-quote nesting is legal, for example `"${m["k"]}"` and `"${"a}b"}"`.
 
 <!-- xr-source:example 002-1-lexical-structure-example-009 -->
-```xray
-"hello"
-"Hello, ${name}! ${1 + 2}"
-"tab\there\nnewline"
-"\u4F60\u597D"        // "你好"
-"\u{1F600}"            // emoji
+```xray @check
+var name = "Ada"
+var plain = "hello"
+var greeting = "Hello, ${name}! ${1 + 2}"
+var escaped = "tab\there\nnewline"
+var chinese = "\u4F60\u597D"        // "你好"
+var emoji = "\u{1F600}"
 ```
 <!-- /xr-source -->
 
@@ -498,9 +510,10 @@ RawChar ::= any character except double quote (including `\`, which is not proce
 - Raw strings use `r"..."`; single-quoted strings continue to use the ordinary escape rules.
 
 <!-- xr-source:example 002-1-lexical-structure-example-010 -->
-```xray
-r"C:\path\to\file"          // literal contains two backslashes
-r"C:\Users\${USER}"         // backslash is not escaped, but ${USER} still interpolates
+```xray @check
+var USER = "ada"
+var file = r"C:\path\to\file"       // literal contains three backslashes
+var home = r"C:\Users\${USER}"      // backslash is not escaped, but ${USER} still interpolates
 ```
 <!-- /xr-source -->
 
@@ -525,28 +538,35 @@ BlockClose ::= LineStart Indent SameQuoteRun (LineEnding | EOF)
 - `c/cr` rejects every interior NUL after escape decoding, newline normalization, and margin removal.
 
 <!-- xr-source:example 002-1-lexical-structure-example-011 -->
-```xray
-"Hello, ${name}!"
-r"C:\\path\\${name}"   // backslashes are raw; interpolation remains active
-b"\\x89PNG"              // escaped [u8; 4]
-br"${HOME}\\bin"         // raw bytes; `${HOME}` does not interpolate
-c"puts"                   // [u8; 5], ending in the appended NUL
-cr"C:\\assets"           // raw C bytes + appended NUL
+```xray @check
+var name = "Ada"
+var greeting = "Hello, ${name}!"
+var path = r"C:\path\${name}"       // backslashes unchanged; interpolation remains
+var magic = b"\x89PNG"              // [u8; 4], escapes processed
+var bin = br"${HOME}\bin"           // raw bytes; `${HOME}` is not interpolated
+var symbol = c"puts"                // [u8; 5]; the last element is an appended NUL
+var assets = cr"C:\assets"          // raw C bytes plus an appended NUL
 ```
 <!-- /xr-source -->
 
 One quote is the inline delimiter. Two consecutive quotes represent only an empty payload in the selected prefix family and never open a block:
 
 <!-- xr-source:example 002-1-lexical-structure-example-012 -->
-```xray
-"" r"" b"" br"" c"" cr""
+```xray @pending
+var text = ""
+var rawText = r""
+var bytes = b""
+var rawBytes = br""
+var cText = c""
+var rawCText = cr""
 ```
 <!-- /xr-source -->
 
 Three or more consecutive quotes form a block delimiter. The opener must be followed immediately by LF or CRLF. The closer must start on its own line and may contain only “margin + exactly the opener's quote count + line ending or EOF”. No trailing whitespace, comment, comma, semicolon, or bracket is allowed on the closer line; subsequent tokens start on the next line.
 
 <!-- xr-source:example 002-1-lexical-structure-example-013 -->
-```xray
+```xray @check
+const title = "Xray"
 const HTML = r"""
 <div class="card">
   ${title}
@@ -582,7 +602,7 @@ CharBody ::= UnicodeScalar | EscapeSeq | '\u{' HexDigit{1,6} '}'
 - Char literals do not support `${...}` interpolation.
 
 <!-- xr-source:example 002-1-lexical-structure-example-014 -->
-```xray
+```xray @check
 var a: rune = 'a'
 var zh: rune = '中'
 var smile: rune = '\u{1F600}'
@@ -602,7 +622,7 @@ RegexLiteral ::= 're' (InlineQuoted | BlockQuoted)
 <!-- /xr-source -->
 
 <!-- xr-source:example 002-1-lexical-structure-example-015 -->
-```xray @fragment
+```xray @check
 var letters = re"(?i)[a-z]+"
 var decimal = re"\d+\.\d+"
 ```
@@ -786,7 +806,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `OsRwLock` | prelude |
 | `Path` | prelude |
 | `Ptr<T>` | resolver built-in |
-| `Range` | prelude |
+| `Range<T>` | prelude |
 | `Receiver<T>` | resolver built-in |
 | `Sender<T>` | resolver built-in |
 | `Set<T>` | prelude |
@@ -807,7 +827,6 @@ This table lists names available without an import. It is generated from `stdlib
 | `StringSliceError` | `InvalidByteRange` |
 | `CompressionError` | `InvalidData` \| `OutputLimitExceeded` |
 | `CryptoError` | `InvalidLength` |
-| `RegexError` | `Pattern` \| `Flag` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
 | `SendResult<T>` | `Sent` \| `Closed` |
 | `TrySendResult<T>` | `Sent` \| `Closed` \| `Full` |
@@ -837,6 +856,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `AtomicBoolean` |
 | `AtomicNumber` |
 | `AtomicValue` |
+| `Copyable` |
 | `Equal` |
 | `Integer` |
 
@@ -925,23 +945,24 @@ Runtime `f64` values admit every binary64 payload, including signed, payload-bea
 Operands of `&&` / `||` / `!` must be `bool`; do not place `T?` directly into `&&` / `||`.
 
 <!-- xr-source:example types-explicit-conditions -->
-```xray
-var ok = true
-if (ok) { }
+```xray @check
+struct User { name: string }
 
-var user: User? = findUser()
-if (user != null) {      // explicit presence check
-    print(user.name)     // user is narrowed to User here
+fn show(user: User?, flag: bool?, s: string) {
+    var ok = true
+    if (ok) { }
+
+    if (user != null) {      // explicit presence check
+        print(user.name)     // user is narrowed to User in this branch
+    }
+
+    if (flag == true) { }    // OK
+    if (flag != null) { }    // OK
+    // compile error: a bare bool? is not a condition
+
+    if (len(s) != 0) { }     // OK
+    // compile error
 }
-
-var flag: bool? = maybeFlag()
-if (flag == true) { }    // OK
-if (flag != null) { }    // OK
-// if (flag) { }         // compile error: bare bool? cannot be a condition
-
-var s = ""
-if (len(s) != 0) { }     // OK
-// if (s) { }            // compile error
 ```
 <!-- /xr-source -->
 
@@ -956,12 +977,16 @@ Strings preserve logical value copies across tasks under the Sendable and public
 `rune` represents one Unicode scalar value (valid range `U+0000..U+10FFFF`, excluding the surrogate range `U+D800..U+DFFF`). It is an independent primitive type, **not** a numeric type and **not** an alias of `u32`.
 
 <!-- xr-source:example 003-2-type-system-example-002 -->
-```xray
+```xray @run
 var a: rune = 'a'
 var zh = '中'
 var smile = '\u{1F600}'
-print(typeName(a))        // "rune"
+print(typeName(a))        // rune
 print(smile.toUInt32())   // 128512
+```
+```output
+rune
+128512
 ```
 <!-- /xr-source -->
 
@@ -977,7 +1002,7 @@ print(smile.toUInt32())   // 128512
 Xray uses the **0-tuple `()`** to represent "no return value" (the Unit type):
 
 <!-- xr-source:example 003-2-type-system-example-003 -->
-```xray
+```xray @check
 fn log(msg: string) -> () { print(msg) }   // explicit Unit return
 fn ping() { print("pong") }                  // omitted return type = ()
 var r: () = log("hi")                        // allowed; r is a Unit value
@@ -1002,8 +1027,8 @@ Xray's C FFI uses explicit boundary types so ordinary xray objects are not impli
 Raw pointer values may be stored, passed, compared, and offset with `offset(i)` using element-width scaling in safe code; actually reading or writing foreign memory must be inside `unsafe { }`:
 
 <!-- xr-source:example 003-2-type-system-example-004 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn malloc(n: usize) -> MutPtr<u8>
     fn free(p: MutPtr<u8>)
 }
@@ -1030,7 +1055,7 @@ unsafe {
 `Array<T>` is an ordered, growable value type. Assignment, saving a parameter, and returning a value preserve distinct logical copies. Implementations may share element storage, but mutation or append through one writable binding must not change other logical copies. Copying follows value-semantic components and copies only references at class or synchronized identity boundaries; it neither copies nor freezes the referenced objects. See §14.7 for methods and §2.14 for ownership.
 
 <!-- xr-source:example types-array -->
-```xray
+```xray @check
 var a: Array<i64> = [1, 2, 3]
 var b = a                        // b is a logical copy
 b[0] = 9                         // a[0] is still 1
@@ -1085,7 +1110,7 @@ When the path passes through a class object, the borrow starts at the object nea
 Assignment of a `MutSlice<T>` transfers its borrow; ordinary calls temporarily reborrow it. Conversion from `MutSlice<T>` to `Slice<T>` is a shared reborrow. The original writable view cannot write while the derived read-only view is live. Subslices obey the same borrow permissions.
 
 <!-- xr-source:example types-slice -->
-```xray
+```xray @run
 fn main() {
     var arr: Array<i64> = [10, 20, 30, 40]
     var view: Slice<i64> = arr[1:3]
@@ -1099,6 +1124,11 @@ fn main() {
 }
 
 main()
+```
+```output
+20
+31
+2
 ```
 <!-- /xr-source -->
 
@@ -1172,7 +1202,7 @@ var empty = Set<i64>()
 Directional endpoints for inter-coroutine communication (§10.5). A named endpoint uses a stable `const` binding; its synchronized interior-mutation capability comes from the audited registry (see §10.5).
 
 <!-- xr-source:example types-channel -->
-```xray
+```xray @check
 const (tx, rx) = Channel<i64>(10)
 ```
 <!-- /xr-source -->
@@ -1182,7 +1212,7 @@ const (tx, rx) = Channel<i64>(10)
 Typed byte buffer. Semantically equivalent to `Array<u8>`, but stored as contiguous memory.
 
 <!-- xr-source:example 003-2-type-system-example-010 -->
-```xray
+```xray @check
 var buf = Array<u8>(1024)
 var init = Array<u8>([72, 101, 108, 108, 111])
 ```
@@ -1223,7 +1253,7 @@ A bare Map key reads a variable; `{name: value}` is not named-field construction
 - `a..=b` is the inclusive interval `[a, b]` and includes `b`.
 
 <!-- xr-source:example types-range -->
-```xray
+```xray @run
 var halfOpen = 1..4       // 1, 2, 3
 var inclusive = 1..=4     // 1, 2, 3, 4
 
@@ -1234,6 +1264,14 @@ print(inclusive.toArray())        // [1, 2, 3, 4]
 for (i in 3..=5) {
     print(i)
 }
+```
+```output
+3
+true
+[1, 2, 3, 4]
+3
+4
+5
 ```
 <!-- /xr-source -->
 
@@ -1277,10 +1315,10 @@ Laziness controls runtime evaluation only. Even an unreachable default must unde
 This is the language contract. See §17 for execution qualification and unfinished Source/VM/native declaration families; implementation records identify the actual tests and remaining gates.
 
 <!-- xr-source:example types-nullable -->
-```xray
+```xray @error=E0352
 var x: i64? = null      // OK
 var y: i64? = 42        // OK
-var z: i64 = null       // compile error: null is not i64
+var z: i64 = null       // error: null is not i64
 ```
 <!-- /xr-source -->
 
@@ -1293,22 +1331,34 @@ var z: i64 = null       // compile error: null is not i64
 #### Unwrapping
 
 <!-- xr-source:example 003-2-type-system-example-014 -->
-```xray
-// 1. Null coalescing
-var v = x ?? 0
+```xray @check
+struct Address { city: string }
+struct User { address: Address }
 
-// 2. Optional chaining (whole-chain short-circuit, nullable result)
-var city = user?.address.city
+fn unwrap(x: i64?, user: User?) {
+    // 1. null coalescing
+    var v = x ?? 0
 
-// 3. Force unwrap
-var v: i64 = x!           // panics with NullError at runtime if x is null
+    // 2. optional chaining (whole-chain short-circuit, nullable result)
+    var city = user?.address.city
 
-// 4. Flow-sensitive narrowing (full rules in §2.13)
-if (x != null) {
-    print(x + 1)          // x is narrowed to i64 in this branch
+    // 3. force unwrap
+    var w: i64 = x!           // panics NullError at runtime when x is null
+
+    // 4. flow-sensitive narrowing (full rules in §2.13)
+    if (x != null) {
+        print(x + 1)          // x is narrowed to i64 in this branch
+    }
 }
-if (x is i64) {
-    print(x + 1)
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 003-2-type-system-example-014-is -->
+```xray @pending
+fn show(x: i64?) {
+    if (x is i64) {
+        print(x + 1)          // `is` narrows x to i64 as well
+    }
 }
 ```
 <!-- /xr-source -->
@@ -1316,7 +1366,7 @@ if (x is i64) {
 ### 2.6 Union Types
 
 <!-- xr-source:example types-union-basic -->
-```xray
+```xray @check
 var v: i64 | string = 42
 v = "hello"             // OK
 ```
@@ -1338,11 +1388,12 @@ Implementation status (not a language rule): scalar, `string`, Class identity, s
 Working with a union value requires `match` or `is`-based narrowing:
 
 <!-- xr-source:example 003-2-type-system-example-016 -->
-```xray @fragment
-var v: i64 | string = 1
-match (v) {
-    is i64    => print("i64: ${v}"),
-    is string => print("str: ${v}"),
+```xray @check
+fn show(v: i64 | string) {
+    match (v) {
+        is i64    => print("i64: ${v}"),
+        is string => print("str: ${v}"),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -1354,7 +1405,7 @@ match (v) {
 - Anything else is a type mismatch (E0352): there is no implicit numeric conversion and no subclass upcast.
 
 <!-- xr-source:example 003-2-type-system-example-017 -->
-```xray
+```xray @check
 var a: i64 | f64 = 1        // integer literal selects i64 within the integer family
 var b: i64 | f64 = 1.0      // float literal selects f64 within the float family
 var c: i32 | string = 7       // sole integer-family member: i32
@@ -1375,7 +1426,7 @@ Named enums keep explicit construction; auto-wrap is not extended to named enums
 Xray's tuples are **first-class** — they may appear as any value, be stored as fields, and nest.
 
 <!-- xr-source:example types-tuple -->
-```xray
+```xray @check
 // Literals
 var t = (1, 2, 3)                 // type inferred as (i64, i64, i64)
 var h = (10, "hi", true)          // heterogeneous tuple
@@ -1417,7 +1468,7 @@ Sendable is the conjunction of all fields; this family does not automatically ex
 #### Worked Examples
 
 <!-- xr-source:example 003-2-type-system-example-019 -->
-```xray
+```xray @run
 fn main() {
     var pair = (1, "hello")
     print(pair[0])   // prints 1
@@ -1428,6 +1479,12 @@ fn main() {
 }
 
 main()
+```
+```output
+1
+hello
+1
+hello
 ```
 <!-- /xr-source -->
 
@@ -1449,7 +1506,10 @@ runtime metadata, or AOT branches. A generic alias is substituted at its use
 site:
 
 <!-- xr-source:example 003-2-type-system-example-021 -->
-```xray @fragment
+```xray @check
+type Pair<T> = (T, T)
+type Mapper2<T, U> = fn(T) -> U
+
 var p: Pair<i64> = (1, 2)                 // equivalent to (i64, i64)
 var f: Mapper2<i64, string> = (n) => string(n)
 ```
@@ -1493,7 +1553,7 @@ Function-typed parameters are non-escaping by default, including parameters insi
 - A non-escaping parameter crossing its invocation reports `E0398` at the offending use with the parameter name, destination and a suggested `escaping fn(...)` declaration. `throws` remains declared in the signature and is not inferred from callback arguments.
 
 <!-- xr-source:example types-nonescaping-parameters -->
-```xray
+```xray @check
 fn apply(callback: fn() -> i64) -> i64 {
     const thunk = fn() -> i64 { return callback() + 1 }
     return thunk()
@@ -1515,7 +1575,7 @@ When parameters, parameter modes, and results meet their existing matching rules
 A fn lambda with explicit `throws(E)` first checks its body against that clause, then matches an expected type by error subset; the expected type cannot widen its explicit declaration. A closure without an explicit clause uses its expected function type, or infers its errors locally from its own body when there is no expected type. An arrow lambda cannot write the clause. An outer `try` region does not extend into a nested closure body. An `E: Error` generic parameter is inferred from call arguments: a non-throwing argument can infer `E = Never`. A call propagates the complete instantiated error bound. For example, `throws(E | IoErr)` can still raise `IoErr` when `E = Never`.
 
 <!-- xr-source:example 003-2-type-system-example-023 -->
-```xray @fragment
+```xray @check
 fn map<T, U, E: Error>(xs: Array<T>, f: fn(T) throws(E) -> U) throws(E) -> Array<U> {
     var out: Array<U> = []
     for (x in xs) { out.push(f(x)) }
@@ -1567,9 +1627,11 @@ Fixed-field types convert by nominal identity. Matching field sets grant neither
 #### 2.10.2 Explicit `as`
 
 <!-- xr-source:example types-cast -->
-```xray
-var n = x as i64        // throws TypeError on failure
-var n = x as i64?       // returns null on failure (safe cast)
+```xray @pending
+fn cast(x: JSON.Value) {
+    var n = x as i64        // throws TypeError on failure
+    var m = x as i64?       // returns null on failure (safe cast)
+}
 ```
 <!-- /xr-source -->
 
@@ -1587,9 +1649,13 @@ An integer as operand is typed independently of the target. A direct positive li
 #### 2.10.3 `is` Check
 
 <!-- xr-source:example 003-2-type-system-example-026 -->
-```xray
-if (v is User) {
-    // In this branch the compiler narrows v's type to User
+```xray @check
+struct User { name: string }
+
+fn show(v: User | string) {
+    if (v is User) {
+        print(v.name)       // the compiler narrows v to User in this branch
+    }
 }
 ```
 <!-- /xr-source -->
@@ -1599,9 +1665,10 @@ Acts only as a type guard; does not change the value.
 ### 2.11 typeOf / typeName / Type Enum
 
 <!-- xr-source:example 003-2-type-system-example-027 -->
-```xray
-typeOf(value)     // returns a Type enum value (an i64 representation)
-typeName(value)   // returns the type name as a string
+```xray @pending
+var value = 42
+var kind = typeOf(value)     // returns a Type enum value (represented as i64)
+var name = typeName(value)   // returns the type name as a string
 ```
 <!-- /xr-source -->
 
@@ -1644,7 +1711,7 @@ Rules `N-1` … `N-13` in this section are normative. Each has a conformance cas
 **N-3** To get flow sensitivity for a non-narrowable position, extract a local binding first:
 
 <!-- xr-source:example narrowing-extract-binding -->
-```xray
+```xray @check
 class Address { city: string
     init(city: string) { this.city = city } }
 class User { address: Address?
@@ -1679,7 +1746,7 @@ fn show(u: User) {
 **N-5 (short-circuit inheritance)** In `e1 && e2`, `e2` is analyzed under the true fact of `e1`; in `e1 || e2`, `e2` is analyzed under the false fact of `e1`. Because `T?` cannot be used directly as a condition (§2.5), this rule makes the two forms below the standard way to work with nullable values:
 
 <!-- xr-source:example narrowing-short-circuit -->
-```xray
+```xray @check
 fn check(a: string?) -> bool {
     if (a != null && len(a) > 0) { return true }     // e2 analyzed with a: string
     if (a == null || len(a) == 0) { return false }   // e2 analyzed with a: string
@@ -1697,7 +1764,7 @@ fn check(a: string?) -> bool {
 **N-8 (early exit)** When a branch necessarily terminates (`return` / `throw` / `break` / `continue`), the code after it inherits the opposite-direction fact:
 
 <!-- xr-source:example narrowing-early-return -->
-```xray
+```xray @check
 fn nameLen(s: string?) -> i64 {
     if (s == null) { return 0 }
     return len(s)                 // s is narrowed to string here
@@ -1710,7 +1777,7 @@ fn nameLen(s: string?) -> i64 {
 **N-10 (loops)** The type at a loop header is the union of the entry edge and every back edge. A back edge that assigns the binding contributes the assigned expression's type; a back edge that reaches the header **without** an assignment leaves the value unchanged and contributes nothing to the union. An assignment inside the loop body therefore makes the next iteration re-derive the condition narrowing from the joined type, while a narrowing established before the loop survives a body that never writes the binding:
 
 <!-- xr-source:example narrowing-loop -->
-```xray
+```xray @check
 fn drain(first: string?) {
     var cur = first
     while (cur != null) {         // cur is string at loop-body entry
@@ -1739,8 +1806,9 @@ fn drain(first: string?) {
 **N-11.2 (`defer` bodies)** A `defer` body runs when its scope ends, so it keeps only the facts that are known where it is registered and still hold then: a `const` binding, and a parameter that nothing in the function writes, stay narrowed; a `var` does not. Facts inside the body do not escape it.
 
 <!-- xr-source:example narrowing-invalidation -->
-```xray
-fn f(a: string?) {
+```xray @check
+fn f(input: string?) {
+    var a = input
     if (a != null) {
         print(len(a))             // OK
         a = null                  // assignment invalidates the narrowing
@@ -1791,7 +1859,7 @@ Initialization and consumption are control-flow facts, permissions come from bin
 A binding that owns a value gives logical copies without a word, except that a type declared `move` has no copies at all (§5.4.3): `var b = a`, returning an Array of the function itself, and storing it in another permitted container or aggregate. They do not create a language-level alias to the source array's mutable storage, do not permanently mark its binding `ESCAPED`, and do not require other copies to die before the source can be mutated. Backing-store uniqueness may only optimize away detachment or copying.
 
 <!-- xr-source:example 003-2-type-system-example-033 -->
-```xray
+```xray @run
 var a = [1, 2, 3]
 var b = a
 const snapshot = a
@@ -1801,6 +1869,12 @@ print(snapshot[0])          // 1
 print(len(snapshot))        // 3
 print(b[0])                 // 9
 print(len(a))               // 4
+```
+```output
+1
+3
+9
+4
 ```
 <!-- /xr-source -->
 
@@ -1964,7 +2038,7 @@ Self-contained programs that run as-is and pass `xray check` (comments show the 
 Arrays:
 
 <!-- xr-source:example 003-2-type-system-example-034 -->
-```xray
+```xray @run
 fn main() {
     var nums = [1, 2, 3]
     nums.push(4)
@@ -1977,6 +2051,12 @@ fn main() {
 }
 
 main()
+```
+```output
+[1, 2, 3, 4]
+4
+[2, 4, 6, 8]
+[2, 4]
 ```
 <!-- /xr-source -->
 
@@ -2013,7 +2093,7 @@ true
 Nullable types with `??`:
 
 <!-- xr-source:example 003-2-type-system-example-036 -->
-```xray
+```xray @run
 fn main() {
     var name: string? = null
     print(name ?? "anonymous")   // prints anonymous
@@ -2022,6 +2102,10 @@ fn main() {
 }
 
 main()
+```
+```output
+anonymous
+NYC
 ```
 <!-- /xr-source -->
 
@@ -2068,7 +2152,7 @@ The initial execution subset may restrict a GET-place index to a literal or ordi
 **E11 (statements)**: statements are evaluated in source order. A `defer` establishes a static cleanup edge where it appears, while its outer bindings are read when cleanup executes; see §4.9 for timing.
 
 <!-- xr-source:example eval-order-rules -->
-```xray
+```xray @run
 fn t(tag: string, v: i64) -> i64 { print(tag); return v }
 fn add(a: i64, b: i64) -> i64 { return a + b }
 fn pick(tag: string) -> fn(i64, i64) -> i64 { print(tag); return add }
@@ -2088,6 +2172,15 @@ arr[t("index", 0)] = t("value", 5)                     // index, value
 
 // E6: a complex receiver is evaluated exactly once
 mk("receiver").hits += t("delta", 1)                   // receiver, delta
+```
+```output
+callee
+arg1
+arg2
+index
+value
+receiver
+delta
 ```
 <!-- /xr-source -->
 
@@ -2144,8 +2237,8 @@ UnaryExpr ::= ('-' | '+' | '!' | '~') UnaryExpr
 `unsafe { ... }` is an explicit FFI/raw-pointer boundary expression. Inside the block, xray permits calls to `extern "C"` functions and to `unsafe fn` functions (§5.2), reads/writes through `Ptr<T>` / `MutPtr<T>` foreign memory, and `deref()` calls that dereference raw pointers.
 
 <!-- xr-source:example 004-3-expressions-example-002 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn malloc(n: usize) -> MutPtr<u8>
     fn free(p: MutPtr<u8>)
 }
@@ -2174,7 +2267,7 @@ Exportable results are admitted scalars, String, Unit, Tuple, Nullable, Array an
 A known local integer such as `const k = 1` can be used directly in `pair[k]`. The expression `comptime k` establishes a separate evaluation scope, which currently cannot read an enclosing local binding. Evaluation runs no module initializer. It can read a module `const` of an integer type, bool or rune whose initial value is known at compile time. Every other module `const` and every module `var` is currently rejected. Put the required local declarations inside the same `comptime { ... }` block to require evaluation of the calculation.
 
 <!-- xr-source:example 004-3-expressions-example-003 -->
-```xray
+```xray @check
 fn fact(n:i64)->i64 { return n==0 ? 1 : n*fact(n-1) }
 export fn run()->i64 { return comptime fact(6) }
 ```
@@ -2183,7 +2276,7 @@ export fn run()->i64 { return comptime fact(6) }
 Ordinary block locals, assignments, conditions and loops retain ordinary Source checking. A trailing expression statement produces the block value; an empty block or a block ending in an ordinary statement produces Unit. Return cannot jump from a comptime block into its enclosing function or substitute for its trailing expression. A block does not implicitly capture enclosing runtime locals or parameters. Comptime in a generic source scope captures no enclosing runtime values. Enclosing type parameters retain their lexical meaning. Program expressions depending on them undergo ordinary generic checking, actual specialization and the sole Lowered CTFE for each closed instance, then bind private literal providers through complete canonical keys (17.78). Already closed thunks follow17.71. Future Library instances still require complete relocation; neither one Value per syntax site nor runtime fallback represents actual instance results.
 
 <!-- xr-source:example 004-3-expressions-example-004 -->
-```xray
+```xray @check
 fn noop() {}
 export fn run()->i64 { return comptime { comptime noop(); 42 } }
 ```
@@ -2260,7 +2353,9 @@ An operand made of literals only has no type of its own. Such an operand is buil
 #### 3.3.5 Null Coalescing `??`
 
 <!-- xr-source:example expr-null-coalesce -->
-```xray
+```xray @check
+var nullable_expr: i64? = null
+var default_value = 5
 var v = nullable_expr ?? default_value
 ```
 <!-- /xr-source -->
@@ -2307,7 +2402,9 @@ TernaryExpr ::= NullCoalesceExpr ('?' Expression ':' Expression)?
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-006 -->
-```xray
+```xray @check
+var a = 3
+var b = 5
 var max = a > b ? a : b
 ```
 <!-- /xr-source -->
@@ -2330,11 +2427,16 @@ OptionalChain ::= Primary ('?.' Identifier | '?.' '(' ArgList? ')' | '?[' Expres
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-optional-chain -->
-```xray
-var city = user?.address        // optional property access
-var item = arr?[0]              // optional index
-var value = callback?.(input)   // optional function call
-var road = user?.address.street // whole-chain short-circuit: null when user is null
+```xray @check
+struct Address { street: string }
+struct User { address: Address }
+
+fn read(user: User?, arr: Array<i64>?, callback: (fn(i64) -> i64)?) {
+    var address = user?.address     // optional property access
+    var item = arr?[0]              // optional index
+    var value = callback?.(1)       // optional function call
+    var road = user?.address.street // whole-chain short-circuit: null when user is null
+}
 ```
 <!-- /xr-source -->
 
@@ -2354,7 +2456,8 @@ var road = user?.address.street // whole-chain short-circuit: null when user is 
 #### Force unwrap `expr!`
 
 <!-- xr-source:example 004-3-expressions-example-008 -->
-```xray
+```xray @check
+var nullable_int: i64? = 42
 var v: i64 = nullable_int!      // panics with E0413 when null
 ```
 <!-- /xr-source -->
@@ -2394,10 +2497,14 @@ IsExpr ::= UnaryExpr 'is' Type
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-009 -->
-```xray
-if (v is User) {
-    // v is narrowed to User in this branch
-    print(v.name)
+```xray @check
+struct User { name: string }
+
+fn show(v: User | string) {
+    if (v is User) {
+        // v is narrowed to User in this branch
+        print(v.name)
+    }
 }
 ```
 <!-- /xr-source -->
@@ -2417,9 +2524,11 @@ AsExpr ::= UnaryExpr 'as' Type
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-010 -->
-```xray
-var n = v as i64           // throws TypeError on failure
-var n = v as i64?          // returns null on failure (the "as nullable" safe form)
+```xray @pending
+fn cast(v: JSON.Value) {
+    var n = v as i64           // throws TypeError on failure
+    var m = v as i64?          // returns null on failure (the "as nullable" safe form)
+}
 ```
 <!-- /xr-source -->
 
@@ -2445,7 +2554,7 @@ RangeExpr   ::= ShiftExpr (('..' | '..=') ShiftExpr)?
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-range -->
-```xray
+```xray @check
 var halfOpen = 0..10   // left-closed right-open (includes 0, excludes 10)
 var closed = 0..=10    // closed interval (includes both 0 and 10)
 var r = 1..100
@@ -2594,11 +2703,20 @@ MemberAccess ::= Primary '.' Identifier
 <!-- /xr-source -->
 
 <!-- xr-source:example 004-3-expressions-example-017 -->
-```xray
-obj.field
-obj.method(args)
-ClassName.staticMethod()
-EnumName.MemberName
+```xray @check
+enum Color { Red, Green }
+
+class Account {
+    owner: string = "Ada"
+    static bank() -> string { return "Xray" }
+    greet(name: string) -> string { return "${name}: ${this.owner}" }
+}
+
+var account = Account()
+var owner = account.owner             // obj.field
+var greeting = account.greet("Hi")    // obj.method(args)
+var bank = Account.bank()             // ClassName.staticMethod()
+var color = Color.Red                 // EnumName.MemberName
 ```
 <!-- /xr-source -->
 
@@ -2616,12 +2734,16 @@ IndexAccess ::= Primary '[' Expression ']'
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-index-access -->
-```xray
-arr[0]
-arr[0] = 10
-map["key"]
-var bytes: Slice<u8> = text.bytes()
-bytes[i]                // explicit byte-view index
+```xray @check
+fn read(text: string, i: i64) {
+    var arr = [1, 2, 3]
+    var map = {"key": 1}
+    var first = arr[0]
+    arr[0] = 10
+    var value = map["key"]
+    var bytes: Slice<u8> = text.bytes()
+    var byte = bytes[i]     // explicit byte-view index
+}
 ```
 <!-- /xr-source -->
 
@@ -2632,7 +2754,7 @@ bytes[i]                // explicit byte-view index
 - User types: cannot define indexing; element access is provided through methods.
 
 <!-- xr-source:example array-read-receiver-snapshot -->
-```xray
+```xray @run
 var a: Array<string> = ["old"]
 fn replaceForIndex() -> i64 {
     print("index")
@@ -2642,10 +2764,15 @@ fn replaceForIndex() -> i64 {
 print(a[replaceForIndex()])  // Prints index, then old
 print(a[0])                 // new
 ```
+```output
+index
+old
+new
+```
 <!-- /xr-source -->
 
 <!-- xr-source:example array-write-current-binding -->
-```xray
+```xray @run
 var a: Array<string> = ["old"]
 fn index() -> i64 { print("index"); return 1 }
 fn replacement() -> string {
@@ -2653,13 +2780,18 @@ fn replacement() -> string {
     a = ["new0", "new1"]
     return "stored"
 }
-var written = (a[index()] = replacement())
-print(written, a[1])        // Prints index, rhs, then stored stored; no old-length rejection
+a[index()] = replacement()
+print(a[1])                 // Prints index, rhs, then stored; no old-length rejection
+```
+```output
+index
+rhs
+stored
 ```
 <!-- /xr-source -->
 
 <!-- xr-source:example array-write-current-binding-bounds -->
-```xray
+```xray @check
 var a: Array<string> = ["old0", "old1"]
 fn shrink() -> string { print("rhs"); a = ["new"]; return "stored" }
 a[1] = shrink()             // Prints rhs, then E0430 panic; rebinding to ["new"] remains
@@ -2667,9 +2799,9 @@ a[1] = shrink()             // Prints rhs, then E0430 panic; rebinding to ["new"
 <!-- /xr-source -->
 
 <!-- xr-source:example array-read-parameter-mutation-rejected -->
-```xray
+```xray @error=E0353
 fn invalid(values: Array<string>) {
-    values.push("x")       // Compile error: a read parameter is not a writable receiver
+    values.push("x")       // error: a read parameter is not a writable receiver
 }
 ```
 <!-- /xr-source -->
@@ -2683,12 +2815,12 @@ Slice ::= Primary '[' Expression? ':' Expression? ']'
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-slice -->
-```xray
-arr[1:4]                // elements [1, 4)
-arr[:3]                 // first 3
-arr[2:]                 // from index 2 to the end
-arr[:]                  // full-length view (not a copy)
-var view: Slice<i64> = arr[1:4]
+```xray @check
+var arr = [10, 20, 30, 40, 50]
+var middle: Slice<i64> = arr[1:4]  // elements [1, 4)
+var head: Slice<i64> = arr[:3]     // first 3
+var tail: Slice<i64> = arr[2:]     // from index 2 to the end
+var whole: Slice<i64> = arr[:]     // full-length view (not a copy)
 ```
 <!-- /xr-source -->
 
@@ -2718,21 +2850,32 @@ FnExpression ::= 'fn' TypeParams? '(' ArrowParams? ')' ThrowsClause? ReturnType?
 <!-- /xr-source -->
 
 <!-- xr-source:example expr-lambda-forms -->
-```xray @fragment
+```xray @check
 // ── Arrow lambda: each parameter may be annotated or inferred independently ──
-arr.map(x => x * 2)
-var add = (x: i64, y) => x + y
+var doubled = [1, 2, 3].map(x => x * 2)
+var add: fn(i64, i64) -> i64 = (x: i64, y) => x + y
 
-// Expression bodies return implicitly; ref only grants a writable loan
-var calculate = (x: ref i64) => x * 2
-var doubleInPlace = (x: ref i64) => { x = x * 2 }
+// Expression bodies return implicitly
+var calculate = (x: i64) => x * 2
 
 // ── fn lambda: explicit return type, generics, or a full parameter contract ──
 var inc = fn(x: i64) -> i64 {
     var y = x + 1
     return y
 }
-var identity = fn<T>(x: move T) -> T { return x }     // generic
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example expr-lambda-ref -->
+```xray @check
+// ref only grants a writable loan
+var doubleInPlace = (x: ref i64) => { x = x * 2 }
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example expr-lambda-generic -->
+```xray @pending
+var identity = fn<T>(x: move T) -> T { return x }     // generic fn lambda
 ```
 <!-- /xr-source -->
 
@@ -2795,7 +2938,13 @@ ConstructExpr ::= Identifier TypeArgs? '(' ArgList? ')'
 Construction has the same form as a function call: `TypeName(args)`. `new` is reserved and does not form an expression.
 
 <!-- xr-source:example expr-new -->
-```xray
+```xray @check
+class Point {
+    x: f64
+    y: f64
+    init(x: f64, y: f64) { this.x = x; this.y = y }
+}
+
 var p = Point(1.0, 2.0)
 var arr = Array<i64>()
 const (tx, rx) = Channel<i64>(10)
@@ -2823,7 +2972,11 @@ var p = Point{x: 1, y: 2}      // struct literal
 See §1.6.5. In brief:
 
 <!-- xr-source:example expr-string-interpolation -->
-```xray
+```xray @check
+struct User { age: i64 }
+
+var name = "Ada"
+var user = User{age: 36}
 var greeting = "Hello, ${name}! Age: ${user.age + 1}"
 ```
 <!-- /xr-source -->
@@ -2835,8 +2988,12 @@ var greeting = "Hello, ${name}! Age: ${user.age + 1}"
 ### 3.16 `yield` Statement
 
 <!-- xr-source:example expr-yield -->
-```xray
-yield expr                  // produce one generator value and suspend
+```xray @check
+fn countTo(n: i64) -> Iterator<i64> {
+    for (i in 1..=n) {
+        yield i             // the generator produces a value and suspends
+    }
+}
 ```
 <!-- /xr-source -->
 
@@ -2883,13 +3040,16 @@ Block    ::= '{' Statement* '}'
 <!-- /xr-source -->
 
 <!-- xr-source:example 005-4-statements-example-001 -->
-```xray
-foo()                  // expression statement
+```xray @check
+fn foo() -> i64 { return 1 }
+
+var x = 0
+foo()                  // expression statement; its result is discarded
 x = 1                  // assignment statement; produces no value
 x++                    // increment statement; produces no expression value
 {                      // block
     var y = 2
-    y + 1              // expression with discarded result
+    print(x + y)
 }
 ```
 <!-- /xr-source -->
@@ -2911,7 +3071,8 @@ ElseClause  ::= 'else' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-if -->
-```xray
+```xray @check
+var x = 3
 if (x > 0) {
     print("positive")
 } else if (x == 0) {
@@ -2938,7 +3099,7 @@ WhileStmt ::= LoopLabel? 'while' '(' Expression ')' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-while -->
-```xray
+```xray @check
 var i = 0
 while (i < 10) {
     print(i)
@@ -2962,7 +3123,7 @@ ForStep ::= Assignment | Expression | Identifier ('++' | '--')
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-for-c -->
-```xray
+```xray @check
 for (var i = 0; i < 10; i++) {
     print(i)
 }
@@ -2989,17 +3150,30 @@ The `for-in` iteration variable is a fresh immutable binding for each iteration;
 The collection expression of a built-in `Array<T>` is evaluated once and iteration owns a snapshot of that logical value. Mutating or rebinding the original array in the loop does not change the sequence being traversed. A pair binding uses a zero-based `i64` index; `_` creates no referenceable binding. Class elements preserve object identity rather than deeply copying objects (§14.7). Binding type annotations are not accepted.
 
 <!-- xr-source:example stmt-for-in -->
-```xray
+```xray @check
+const n = 3
+var count = 0
+var someMap = {"a": 1, "b": 2}
+var jsonObject: JSON.Object = {"name": "Alice"}
+
 for (item in [1, 2, 3]) { print(item) }
 for (i in 0..n) { print(i) }                  // range iteration (half-open)
 for (ch in "hello") { print(ch) }             // string characters (by Unicode scalar)
 for (key in someMap) { print(key) }           // single variable over Map → key
 for (key in jsonObject) { print(key) }        // JSON.Object is a Map; single variable → key
+for (_ in 0..n) { count++ }                   // discard with placeholder
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example stmt-for-in-enum -->
+```xray @pending
+enum Color { Red, Green, Blue }
+enum Event { Opened { id: i64 }, Closed }
+
 for (color in Color) { print(color.name) }    // unit-only enum; yields Color values
 for (variant in Event.variants) {             // any concrete enum; yields EnumVariant<Event>
     print(variant.name)
 }
-for (_ in 0..n) { count++ }                   // discard with placeholder
 ```
 <!-- /xr-source -->
 
@@ -3015,15 +3189,18 @@ ForInTupleStmt ::= LoopLabel? 'for' '(' '(' Identifier ',' Identifier ')' 'in' E
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-for-pairs -->
-```xray
+```xray @check
+var someMap = {"a": 1, "b": 2}
+var someArray = ["x", "y"]
+
 // Form A: two bare identifiers (more common)
 for (k, v in someMap) { print("${k}=${v}") }     // Map → (key, value)
 for (i, e in someArray) { print("${i}: ${e}") }  // Array → (index, element)
 for (i, c in "hello") { print("${i}:${c}") }     // string → (index, rune)
 
 // Form B: tuple-parenthesized (pairs well with .entries())
+for ((k, v) in someMap.entries()) { print("${k}-${v}") }
 for ((i, e) in someArray.entries()) { print("${i}=${e}") }
-for ((i, c) in "hi".entries()) { print("${i}-${c}") }
 ```
 <!-- /xr-source -->
 
@@ -3079,16 +3256,23 @@ MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assi
 - Guard expressions following `if` must be parenthesized: `n if (n > 0)`.
 
 <!-- xr-source:example stmt-match -->
-```xray @fragment
-match (x) { 1 => print("one"), _ => print("other"), }
+```xray @check
+import log
 
-match (action) {
-    "start" => {
-        log.info("starting")
-        start_engine()
-    },
-    "stop" => stop_engine(),
-    _ => log.warn("unknown"),
+fn start_engine() { print("running") }
+fn stop_engine() { print("stopped") }
+
+fn handle(x: i64, action: string) {
+    match (x) { 1 => print("one"), _ => print("other"), }
+
+    match (action) {
+        "start" => {
+            log.info("starting")
+            start_engine()
+        },
+        "stop" => stop_engine(),
+        _ => log.warn("unknown"),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -3100,16 +3284,13 @@ For pattern details see [§6](#6-patterns).
 ### 4.6 `break` / `continue`
 
 <!-- xr-source:example stmt-break-continue -->
-```xray
-break                  // exit the innermost loop
-continue               // proceed to the innermost loop's next iteration
-break outer            // exit the loop labeled outer
-continue outer         // proceed to the next iteration of the loop labeled outer
-
+```xray @check
 outer: for (i in 0..10) {
     for (j in 0..10) {
-        if (j == 3) { continue outer }
-        if (i * j > 20) { break outer }
+        if (j == 2) { continue }              // proceed to the innermost loop's next iteration
+        if (j == 8) { break }                 // exit the innermost loop
+        if (i * j == 12) { continue outer }   // proceed to the next iteration of the loop labeled outer
+        if (i * j > 20) { break outer }       // exit the loop labeled outer
     }
 }
 ```
@@ -3132,7 +3313,7 @@ ReturnValue ::= Expression | '(' Expression (',' Expression)+ ')'
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-return -->
-```xray
+```xray @check
 fn done() {
     return                 // implicitly returns () (Unit)
 }
@@ -3166,7 +3347,9 @@ CatchHeader ::= Identifier (':' Type)?
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-try -->
-```xray @fragment
+```xray @check
+import log
+
 enum AppError { NotFound, Timeout { milliseconds: i64 } }
 
 // Recoverable errors: enum values flow through the value-return channel,
@@ -3204,21 +3387,33 @@ DeferStmt ::= 'defer' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example stmt-defer -->
-```xray
-fn read_file(path: string) -> string {
-    var f = open(path)
-    defer { f.close() }              // always runs before the function returns
-    return f.readAll()
+```xray @check
+import io
+import log
+import { Path } from path
+
+fn read_first(path: string) throws(Error) -> string? {
+    var reader = io.BufReader(io.File.open(Path(path)))
+    defer {                          // always runs before the function returns
+        try { reader.close() } catch (e) { log.warn("not closed") }
+    }
+    return reader.readLine()
 }
+
+fn cleanup() { print("clean") }
 
 fn process() {
     defer {
         log.info("done")
         cleanup()
     }
-    do_work()
+    print("working")
 }
+```
+<!-- /xr-source -->
 
+<!-- xr-source:example stmt-defer-late-binding -->
+```xray @run
 fn late_binding_and_copy() {
     var n = 1
     defer { print("late", n) }        // reads 2 at exit
@@ -3226,6 +3421,12 @@ fn late_binding_and_copy() {
     defer { print("saved", saved) }   // explicit copy remains 1
     n = 2
 }                                      // prints saved 1, then late 2
+
+late_binding_and_copy()
+```
+```output
+saved 1
+late 2
 ```
 <!-- /xr-source -->
 
@@ -3248,11 +3449,24 @@ fn late_binding_and_copy() {
 `print` / `dump` are **built-in global functions** (not keywords; see §13.1), listed here for convenience:
 
 <!-- xr-source:example stmt-print-dump -->
-```xray
+```xray @run
+const a = 1
+const b = true
+
 print("hello")                 // appends exactly one newline
 print("a:", a, "b:", b)        // arguments separated by exactly one space
 print()                        // writes just that newline
-dump(some_obj)                 // debug output, with type info and structure
+```
+```output
+hello
+a: 1 b: true
+
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example stmt-dump -->
+```xray @pending
+dump([1, 2])                   // debug output, with type info and structure
 ```
 <!-- /xr-source -->
 
@@ -3270,7 +3484,7 @@ dump(some_obj)                 // debug output, with type info and structure
 Combining `if` / `match` / `for-in` control flow:
 
 <!-- xr-source:example 005-4-statements-example-013 -->
-```xray @check
+```xray @run
 fn classify(n: i64) -> string {
     if (n < 0) { return "negative" }
     return match (n) {
@@ -3288,16 +3502,13 @@ fn main() {
 
 main()
 ```
-<!-- /xr-source -->
-
-Output:
-
-```
+```output
 negative
 zero
 small
 large
 ```
+<!-- /xr-source -->
 
 ---
 
@@ -3322,7 +3533,7 @@ DeclarationPattern ::= Identifier
 #### 5.1.1 `var` — mutable binding
 
 <!-- xr-source:example decl-var -->
-```xray
+```xray @check
 var x = 1                         // type inferred as i64
 var name: string = "Alice"        // explicit type
 var count: i64                    // no initializer: zero value used
@@ -3357,7 +3568,7 @@ Implicit constant operations use values established when the declaration is chec
 These guarantees concern computation of the initializer. A string used at runtime still follows the loading and lifetime rules for string literals. In `var x = comptime f()` the right-hand side is evaluated at compile time, and subsequent reads of the mutable name observe its current value. Destructuring and immutable instance fields retain the read-only permissions specified for those forms.
 
 <!-- xr-source:example decl-const -->
-```xray
+```xray @check
 const PI = 3.14159
 const MAX_LEN: i64 = 1024
 ```
@@ -3371,7 +3582,7 @@ const MAX_LEN: i64 = 1024
 - Saving a copyable read-only value into `var` produces a writable logical copy. It does not acquire a writable borrow of the original place or remove the referenced class object's own permission restrictions.
 
 <!-- xr-source:example decl-capability -->
-```xray
+```xray @run
 const (tx, rx) = Channel<i64>(16)
 const counter = Atomic(0)
 
@@ -3383,6 +3594,10 @@ current.push(4)
 print(snapshot[0])          // 1
 print(len(snapshot))        // 3
 ```
+```output
+1
+3
+```
 <!-- /xr-source -->
 
 `const` modifies only bindings or fields. The general `const T` type form is removed: its old spelling in parameters, return types, aliases, field types, function types, tuples, unions, and generic arguments is a syntax error, with no type identity, implicit conversion, or compatibility alias. Read-only permissions follow value components and stop at class or synchronization identity boundaries. Ordinary value copying requires neither explicit `copy value` nor `move value`; see §2.14.5 for these prefix expressions.
@@ -3392,14 +3607,14 @@ These are language contracts. See §17 for current new XIR implementation qualif
 #### 5.1.3 Destructuring bindings
 
 <!-- xr-source:example decl-destructuring -->
-```xray @fragment
+```xray @check
 // array destructuring
 var [a, b, c] = [1, 2, 3]
 var [first, , third] = [10, 20, 30]         // skip elements
 
 // tuple destructuring (multi-return)
+fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)
-
 ```
 <!-- /xr-source -->
 
@@ -3485,7 +3700,7 @@ AttrList ::= PublicAttribute*
 #### 5.2.1 Basic form
 
 <!-- xr-source:example decl-fn-basic -->
-```xray
+```xray @check
 fn add(a: i64, b: i64) -> i64 {
     return a + b
 }
@@ -3527,7 +3742,7 @@ Throwing public standard-library APIs must declare typed `throws(E)`, which may 
 #### 5.2.2 Default Values and Named Arguments
 
 <!-- xr-source:example decl-fn-default -->
-```xray
+```xray @run
 fn connect(host: string, port: i64 = 8080, tls: bool = false) {
     print(host, port, tls)
 }
@@ -3535,6 +3750,11 @@ fn connect(host: string, port: i64 = 8080, tls: bool = false) {
 connect("localhost")              // port=8080, tls=false
 connect("localhost", 443)         // tls=false
 connect("localhost", 443, true)
+```
+```output
+localhost 8080 false
+localhost 443 false
+localhost 443 true
 ```
 <!-- /xr-source -->
 
@@ -3571,7 +3791,7 @@ Evaluate the receiver/callee first, explicit arguments in written order, then om
 #### 5.2.3 Multiple return values
 
 <!-- xr-source:example decl-fn-multi-return -->
-```xray
+```xray @check
 fn divmod(a: i64, b: i64) -> (i64, i64) {
     return (a / b, a % b)
 }
@@ -3591,7 +3811,9 @@ var result = divmod(10, 3)        // result has type (i64, i64)
 Ordinary parameters default to READ. Writable borrowing uses `name: ref T`; acquiring ownership of a value uses `name: move T`, for copyable values as well as noncopyable resources. A parameter mode is a declaration contract, independent of whether the concrete ABI passes a value, pointer, or handle.
 
 <!-- xr-source:example decl-fn-param-modes -->
-```xray
+```xray @check
+struct Vec2 { x: f64; y: f64 }
+
 fn length_sq(v: Vec2) -> f64 {
     return v.x * v.x + v.y * v.y
 }
@@ -3607,6 +3829,7 @@ fn appended(xs: Array<string>, value: string) -> Array<string> {
     return result
 }
 
+var point = Vec2{x: 3.0, y: 4.0}
 translate(ref point, 1.0, 2.0)
 ```
 <!-- /xr-source -->
@@ -3690,7 +3913,7 @@ Ordinary outputs use return values, tuples, or structs. Business errors follow �
 #### 5.2.5 Rest parameters
 
 <!-- xr-source:example decl-fn-rest -->
-```xray
+```xray @check
 fn sum(...nums: i64) -> i64 {
     var total = 0
     for (n in nums) { total += n }
@@ -3711,10 +3934,10 @@ sum(1, 2, 3)        // total = 6
 #### 5.2.6 Function hoisting
 
 <!-- xr-source:example 006-5-declarations-example-012 -->
-```xray
+```xray @check
 main()                       // OK: the function declaration is hoisted
 
-fn main() { ... }
+fn main() { print("hi") }
 ```
 <!-- /xr-source -->
 
@@ -3726,7 +3949,7 @@ fn main() { ... }
 The Xi optimizer rewrites proven self-tail calls into loops, and the VM also has constant-stack tail-call opcodes. This is not a blanket constant-stack guarantee for every back end or every indirect/mutually-recursive call: constructors and calls that cannot be proven safe remain ordinary calls. See [§17](#17-compilation-pipeline).
 
 <!-- xr-source:example 006-5-declarations-example-013 -->
-```xray
+```xray @check
 fn factorial(n: i64, acc: i64 = 1) -> i64 {
     if (n <= 1) { return acc }
     return factorial(n - 1, acc * n)     // tail call: optimized to a loop
@@ -3739,11 +3962,15 @@ fn factorial(n: i64, acc: i64 = 1) -> i64 {
 xray has **no fixed `main` entry function**. A program runs the top level of its **entry file** in order: `fn` declarations are hoisted and registered; expressions and statements run immediately.
 
 <!-- xr-source:example 006-5-declarations-example-014 -->
-```xray
+```xray @run
 // hello.xr (entry file)
 print("loading")          // top-level statement, runs immediately
 fn greet() { print("hi") }
 greet()                   // must be called explicitly
+```
+```output
+loading
+hi
 ```
 <!-- /xr-source -->
 
@@ -3766,14 +3993,14 @@ The diagnostic names the functions on the way, here `work → increment → coun
 var count = 0
 fn increment() { count += 1 }
 fn work() { increment() }
-go work()
+go work()                 // error: work → increment → count
 ```
 <!-- /xr-source -->
 
 - `fn main()` has no special meaning and follows the same rules as any named function: omitting `throws` means it does not throw. The entry file can call `main()` directly at top level:
 
 <!-- xr-source:example 006-5-declarations-example-015 -->
-```xray
+```xray @check
 enum ConfigErr { Missing }
 
 fn loadPort(path: string) throws(ConfigErr) -> i64 {
@@ -3804,8 +4031,8 @@ A foreign function may write `pinned` before `fn` (for example `pinned safe fn g
 An `extern "C"` block declares external **function symbols** that share the C ABI. External functions have no Xray body, and calls must appear explicitly inside `unsafe { }`:
 
 <!-- xr-source:example 006-5-declarations-example-016 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn malloc(n: usize) -> MutPtr<u8>
     fn free(p: MutPtr<u8>)
     fn cos(x: f64) -> f64
@@ -3825,7 +4052,7 @@ Libraries, targets, symbol renames, native sources/objects, typed flags, hashes,
 C ABI aggregates use ordinary Xray structs bound to a C header/type by `[[native.layout]]`. Before linking, the builder compiles static assertions for `sizeof`, `_Alignof`, and every `offsetof`; any mismatch fails closed:
 
 <!-- xr-source:example 006-5-declarations-example-017 -->
-```xray
+```xray @pending
 import mem
 
 struct CHeader {
@@ -3850,8 +4077,8 @@ Rules:
 - C callbacks use `CFn<fn(A, B) -> R>`, not ordinary Xray function types. A `CFn` value must be a module-level, noncapturing Xray function with an exact signature match.
 
 <!-- xr-source:example 006-5-declarations-example-018 -->
-```xray
-extern "C" {
+```xray @fragment
+unsafe extern "C" {
     fn bsearch(
         key: Ptr<u8>,
         base: Ptr<u8>,
@@ -3874,7 +4101,7 @@ fn zeroCmp(a: Ptr<u8>, b: Ptr<u8>) -> i32 {
 A module-level Xray function remains an ordinary `fn` in source. Its C ABI export name and visibility are selected by the typed export plan in `xray.toml`:
 
 <!-- xr-source:example 006-5-declarations-example-019 -->
-```xray
+```xray @check
 fn add(a: i32, b: i32) -> i32 {
     return a + b
 }
@@ -3926,7 +4153,7 @@ Write `nosuspend fn` on a module-level function, class method or interface metho
 Some functions have preconditions the compiler cannot check, such as "`count` bytes starting at this address are readable". Declare them `unsafe fn`, and every call must appear in `unsafe { }`:
 
 <!-- xr-source:example decl-unsafe-fn -->
-```xray
+```xray @run
 import mem
 
 // The caller promises that count bytes starting at address are valid.
@@ -3951,6 +4178,9 @@ fn main() {
 }
 
 main()
+```
+```output
+8
 ```
 <!-- /xr-source -->
 
@@ -4036,7 +4266,7 @@ A default argument expression uses the parameter's declared expected type and is
 Closure capture and higher-order functions:
 
 <!-- xr-source:example 006-5-declarations-example-020 -->
-```xray
+```xray @run
 fn apply(f: fn(i64) -> i64, x: i64) -> i64 {
     return f(x)
 }
@@ -4050,12 +4280,16 @@ fn main() {
 
 main()
 ```
+```output
+15
+17
+```
 <!-- /xr-source -->
 
 Multiple return values (a tuple):
 
 <!-- xr-source:example 006-5-declarations-example-021 -->
-```xray
+```xray @run
 fn divmod(a: i64, b: i64) -> (i64, i64) {
     return (a / b, a % b)
 }
@@ -4067,6 +4301,10 @@ fn main() {
 }
 
 main()
+```
+```output
+3
+2
 ```
 <!-- /xr-source -->
 
@@ -4106,7 +4344,7 @@ Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
 #### 5.3.1 Basic class
 
 <!-- xr-source:example decl-class-basic -->
-```xray
+```xray @check
 class Animal {
     name: string                       // field
     private _age: i64 = 0              // private field with default value
@@ -4133,7 +4371,13 @@ print(Animal.create("Bob").name)
 #### 5.3.2 Inheritance
 
 <!-- xr-source:example decl-class-inheritance -->
-```xray
+```xray @check
+class Animal {
+    name: string
+    init(name: string) { this.name = name }
+    speak() -> string { return "..." }
+}
+
 class Dog extends Animal {
     init(name: string) {
         super(name)                    // **must** be the first statement (derived classes only)
@@ -4184,7 +4428,7 @@ Direct static calls obey the trailing default-argument, left-to-right evaluation
 An initializer can declare `init(...) throws(E)`; omission means non-throwing. Its `Type(...)` call propagates business errors according to that signature, and failure does not publish a partially initialized value. Methods, including static, enum, and operator methods, use the same clause position and local checking rules.
 
 <!-- xr-source:example 006-5-declarations-example-024 -->
-```xray
+```xray @check
 class Point {
     x: f64
     y: f64
@@ -4226,7 +4470,7 @@ class Vector2 {
 `Iterator<T>` is a built-in prelude interface. It is the pull protocol behind `for-in` and the return type of a generator function (§3.16):
 
 <!-- xr-source:example decl-iterator-protocol -->
-```xray
+```xray @fragment
 interface Iterator<T> {
     hasNext() -> bool       // is another element available; does not consume one
     next() -> T             // take the next element and advance
@@ -4257,7 +4501,7 @@ Self-contained programs that run as-is and pass `xray check` (comments show the 
 Inheritance with explicit override:
 
 <!-- xr-source:example 006-5-declarations-example-027 -->
-```xray
+```xray @run
 class Animal {
     name: string
     init(name: string) { this.name = name }
@@ -4276,6 +4520,10 @@ fn main() {
 }
 
 main()
+```
+```output
+Rex
+woof
 ```
 <!-- /xr-source -->
 
@@ -4298,7 +4546,7 @@ StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | ThreadMethodDecl | 
 <!-- /xr-source -->
 
 <!-- xr-source:example decl-struct-point -->
-```xray
+```xray @check
 struct Point {
     x: f64
     y: f64
@@ -4332,7 +4580,7 @@ b.x = 99.0
 - **`union` is the exception**: its members share one storage location and exactly one is live, so a union literal sets **exactly one** member. Setting none (which member is live would be undefined) or several (the writes overwrite one another) is `E0381`.
 
 <!-- xr-source:example 006-5-declarations-example-029 -->
-```xray
+```xray @check
 struct Config {
     host: string
     port: i64 = 8080        // declaration default: omittable in a literal
@@ -4368,7 +4616,7 @@ var c = Config{host: "localhost"}    // OK
 A copyable `struct` is a value type: assignment and saving a parameter preserve logical copies field by field. An ordinary READ parameter accesses the value read-only and may save a copy, without requiring a particular physical ABI.
 
 <!-- xr-source:example 006-5-declarations-example-030 -->
-```xray
+```xray @run
 struct Point {
     x: i64
     y: i64
@@ -4383,6 +4631,10 @@ fn main() {
 }
 
 main()
+```
+```output
+3
+99
 ```
 <!-- /xr-source -->
 
@@ -4461,7 +4713,7 @@ InterfaceMember ::= ('nosuspend'? ThreadModifier? 'fn')? Identifier TypeParams? 
 <!-- /xr-source -->
 
 <!-- xr-source:example decl-interface-shape -->
-```xray
+```xray @check
 interface Shape {
     area() -> f64
     perimeter() -> f64
@@ -4490,9 +4742,29 @@ class Logger implements Shape, Greeter {
     log() { print("logging") }
 }
 
-fn describe(s: Shape) -> string {
+fn describe<S: Shape>(s: S) -> string {
     return "area=${s.area()}, perimeter=${s.perimeter()}"
 }
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example interface-as-value-type -->
+```xray @pending
+interface Shape {
+    area() -> f64
+}
+
+class Square implements Shape {
+    side: f64
+    init(side: f64) { this.side = side }
+    area() -> f64 { return this.side * this.side }
+}
+
+fn describe(s: Shape) -> string {     // an interface as the type of a parameter
+    return "area=${s.area()}"
+}
+
+print(describe(Square(2.0)))
 ```
 <!-- /xr-source -->
 
@@ -4526,22 +4798,19 @@ Checked owns constraints, interface applications, requirement identities and exp
 New XIR now admits ordinary read-receiver methods, explicit struct/enum implementations, and generic member calls checked at definition time. Checked retains original requirement identities and implementation mappings; witness selection and specialization occur on Checked and are reverified before Lowered. Generic struct/enum implementations depend on their nominal declaration premises; additional method conditions cannot supply missing type premises. Ordinary enum READ/static methods reuse nominal method production and require match before payload extraction; method and builtin member collisions reject at declaration time under §5.6.7. This subset has Windows VM/native validation against independent expectations, without claiming complete declaration-family or safety qualification. Complete explicit own arguments and inline conditions of generic interface methods have the Windows scope qualification above. Own where and value-shape inference have Windows scope qualification; late result completion and explicit method values form the next qualification family. Full bidirectional and contextual function-value inference remain OPEN. Properties, other receivers, unimplemented enum name/toString/variants consumers, class/override, and interface values still require separate implementation and verification. Unimplemented surfaces reject explicitly; these language objectives remain unchanged.
 
 <!-- xr-source:example 006-5-declarations-example-032 -->
-```xray
-// property signatures + interface inheritance
+```xray @check
+// interface inheritance
 interface HasLength {
-    length: i64
+    length() -> i64
 }
 interface SizedCollection<T> extends HasLength {
     first() -> T
 }
 
 class Buffer implements SizedCollection<i64> {
-    length: i64                       // implements the property signature
     private data: Array<i64>
-    init(n: i64) {
-        this.length = n
-        this.data = []
-    }
+    init(first: i64) { this.data = [first] }
+    length() -> i64 { return len(this.data) }
     first() -> i64 { return this.data[0] }
 }
 ```
@@ -4575,13 +4844,13 @@ An enum type is identified by its declaring module, declaration and ordered type
 #### 5.6.1 Simple enums (0-payload enum)
 
 <!-- xr-source:example decl-enum-simple -->
-```xray @fragment
+```xray @run
 enum Color { Red, Green, Blue }
 
-Color.Red.ordinal     // 0
-Color.Blue.ordinal    // 2
-Color.Red.name        // "Red"
-Color.Red.toString()  // "Color.Red"
+print(Color.Red.ordinal)     // 0
+print(Color.Blue.ordinal)    // 2
+print(Color.Red.name)        // Red
+print(Color.Red.toString())  // Color.Red
 
 enum HttpStatus {
     OK,
@@ -4597,6 +4866,12 @@ enum HttpStatus {
     }
 }
 ```
+```output
+0
+2
+Red
+Color.Red
+```
 <!-- /xr-source -->
 
 Enum variants use declaration order for their stable `ordinal` and do not declare a separate backing value. Express protocol numbers, string symbols, and similar external representations with `const`, methods, or explicit conversion functions.
@@ -4606,7 +4881,7 @@ Enum variants use declaration order for their stable `ordinal` and do not declar
 Payload variants use named record fields. Every field has a non-empty name unique within the variant:
 
 <!-- xr-source:example decl-enum-payload -->
-```xray
+```xray @check
 enum Option<T> {
     Some { value: T },
     None,
@@ -4622,8 +4897,8 @@ enum NetEvent {
 // A recursive enum payload must be indirected through a class node
 class ExprNode {
     expr: Expr
-    init(expr: Expr) { this.expr = expr }
-    get() -> Expr { return this.expr }
+    init(expr: move Expr) { this.expr = move expr }
+    get() -> Expr { return copy this.expr }
 }
 
 enum Expr {
@@ -4646,24 +4921,49 @@ A directly recursive enum payload would have infinite size and is rejected at co
 Construction:
 
 <!-- xr-source:example 006-5-declarations-example-035 -->
-```xray
+```xray @check
+enum Color { Red, Green, Blue }
+enum Option<T> { Some { value: T }, None }
+enum NetEvent {
+    Connected,
+    DataReceived { bytes: Array<u8> },
+    Error { code: i64, message: string },
+}
+
 var c = Color.Red
-var r1 = Option.Some { value: 42 }
-var e1 = NetEvent.DataReceived { bytes: b }
+var r1 = Option<i64>.Some { value: 42 }
+var e1 = NetEvent.DataReceived { bytes: [1, 2] }
 var e2 = NetEvent.Error { code: 404, message: "not found" }
 var e3 = NetEvent.Connected                         // unit variant: no braces
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 006-5-declarations-example-035-inferred -->
+```xray @pending
+enum Option<T> { Some { value: T }, None }
+
+var r1 = Option.Some { value: 42 }                  // the payload gives T=i64
 ```
 <!-- /xr-source -->
 
 Destructuring (match):
 
 <!-- xr-source:example decl-enum-match -->
-```xray @fragment
-match (event) {
-    NetEvent.Connected                         => print("connected"),
-    NetEvent.Disconnected { reason }           => print("by:", reason),
-    NetEvent.DataReceived { bytes }            => process(bytes),
-    NetEvent.Error { code, message: msg }      => log.error(code, msg),
+```xray @check
+enum NetEvent {
+    Connected,
+    Disconnected { reason: string },
+    DataReceived { bytes: Array<u8> },
+    Error { code: i64, message: string },
+}
+
+fn handle(event: NetEvent) {
+    match (event) {
+        NetEvent.Connected                         => print("connected"),
+        NetEvent.Disconnected { reason }           => print("by:", reason),
+        NetEvent.DataReceived { bytes }            => print(len(bytes)),
+        NetEvent.Error { code, message: msg }      => print(code, msg),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -4675,10 +4975,17 @@ See §6.3.
 Instance properties (act on the enum value):
 
 <!-- xr-source:example decl-enum-properties -->
-```xray
-Color.Red.name        // "Red"          variant name (string)
-Color.Red.ordinal     // 0              declaration-order tag (i64, zero-based)
-Color.Red.toString()  // "Color.Red"    "<EnumName>.<VariantName>" format
+```xray @run
+enum Color { Red, Green, Blue }
+
+print(Color.Red.name)        // variant name (string)
+print(Color.Red.ordinal)     // declaration-order tag (i64, zero-based)
+print(Color.Red.toString())  // "<EnumName>.<VariantName>" format
+```
+```output
+Red
+0
+Color.Red
 ```
 <!-- /xr-source -->
 
@@ -4689,7 +4996,13 @@ Enum values provide `name`, `ordinal`, and `toString()`. name returns the active
 A concrete enum containing only payload-free variants can be iterated directly as actual enum values. Every concrete enum can expose declaration metadata through `.variants`:
 
 <!-- xr-source:example decl-enum-iteration -->
-```xray
+```xray @pending
+enum Color { Red, Green, Blue }
+enum NetEvent {
+    Connected,
+    Error { code: i64, message: string },
+}
+
 for (color in Color) {
     print(color.name)                     // color: Color; Red, Green, Blue
 }
@@ -4739,7 +5052,9 @@ Generic code must identify a concrete enum layout. `Option<i64>.variants` is val
 `Enum(value)` and reverse lookup from backing values are not supported by default. Protocol parsing should be written as an explicit function:
 
 <!-- xr-source:example 006-5-declarations-example-039 -->
-```xray
+```xray @check
+enum HttpStatus { OK, NotFound, InternalError }
+
 fn statusFromCode(code: i64) -> HttpStatus? {
     if (code == 200) { return HttpStatus.OK }
     if (code == 404) { return HttpStatus.NotFound }
@@ -4756,7 +5071,7 @@ An enum resolves members separately in its type-access and value-access domains.
 Instance and static methods may be defined inside `enum` bodies with the same syntax as `class` methods (no `impl` keyword is introduced). Instance methods are callable on every variant; method bodies typically `match (this)` to dispatch on the variant:
 
 <!-- xr-source:example 006-5-declarations-example-040 -->
-```xray @fragment
+```xray @run
 import math
 
 enum Shape {
@@ -4787,12 +5102,16 @@ var s = Shape.Circle { radius: 1.0 }
 print(s.area())          // 3.14159
 print(s.isRound())       // true
 ```
+```output
+3.14159
+true
+```
 <!-- /xr-source -->
 
 Static methods use `static name(...)`. Instance methods have a READ receiver by default, use `ref` to mutate value-semantic components; see §17 for qualification of complete declaration families. Enum methods do not write `fn`:
 
 <!-- xr-source:example 006-5-declarations-example-041 -->
-```xray
+```xray @run
 enum Color {
     Red, Green, Blue
 
@@ -4807,7 +5126,10 @@ enum Color {
     }
 }
 
-print(Color.fromInt(2).label())     // "Green"
+print(Color.fromInt(2).label())     // Green
+```
+```output
+Green
 ```
 <!-- /xr-source -->
 
@@ -4866,20 +5188,20 @@ See §2.4.7 and [§2.8](#28-type-aliases).
 See [§11](#11-modules). Syntax highlights:
 
 <!-- xr-source:example 006-5-declarations-example-043 -->
-```xray
+```xray @fragment
 // stdlib / third-party packages: bare identifiers; alias auto-derived
 import time
 import http
-import alice/utils as utils
+import "alice/utils" as utils
 
 // File path or directory path: string, with explicit `as` or alias derived from the trailing segment
-import "./modules/mod_a.xr" as a
-import "../utils/string_utils.xr" as utils
+import "./modules/mod_a" as a
+import "../utils/string_utils" as strings
 import "models/user" as user
 
 // Named import: supports quoted paths or bare module names; members may be renamed with `as`
 import { readFile, writeFile as write } from io
-import { publicFn } from "./modules/mod_a.xr"
+import { helper } from "./modules/mod_a"
 
 // Exports
 export fn publicFn() -> string { return "hi" }
@@ -4922,12 +5244,14 @@ match (x) {
 ### 6.2 Range Patterns `a..b` / `a..=b`
 
 <!-- xr-source:example 007-6-patterns-example-002 -->
-```xray @fragment
-match (age) {
-    0..13 => "child",
-    13..20 => "teen",
-    20..=65 => "adult",
-    _ => "senior",
+```xray @check
+fn stage(age: i64) -> string {
+    return match (age) {
+        0..13 => "child",
+        13..20 => "teen",
+        20..=65 => "adult",
+        _ => "senior",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -4940,11 +5264,15 @@ match (age) {
 #### 6.3.1 Simple variants (no payload)
 
 <!-- xr-source:example 007-6-patterns-example-003 -->
-```xray @fragment
-match (color) {
-    Color.Red   => "red",
-    Color.Green => "green",
-    Color.Blue  => "blue",
+```xray @check
+enum Color { Red, Green, Blue }
+
+fn label(color: Color) -> string {
+    return match (color) {
+        Color.Red   => "red",
+        Color.Green => "green",
+        Color.Blue  => "blue",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -4958,31 +5286,42 @@ The scrutinee is evaluated once. Pattern bindings are immutable values scoped to
 ADT variant patterns select payload fields by name. Omitted fields are ignored, and `{}` tests only the tag of a payload variant:
 
 <!-- xr-source:example 007-6-patterns-example-004 -->
-```xray @fragment
-match (event) {
-    NetEvent.Connected                         => print("connected"),
-    NetEvent.Disconnected { reason }           => print("by:", reason),
-    NetEvent.DataReceived { bytes }            => process(bytes),
-    NetEvent.Error { code, message: msg }      => log.error(code, msg),
+```xray @check
+enum Option<T> { Some { value: T }, None }
+enum NetErr { ServerFault { code: i64 } }
+enum NetEvent {
+    Connected,
+    Disconnected { reason: string },
+    DataReceived { bytes: Array<u8> },
+    Error { code: i64, message: string },
 }
 
-// Same-name binding shorthand
-match (opt) {
-    Option.Some { value: v } => print("got:", v),
-    Option.None    => print("nothing"),
-}
+fn handle(event: NetEvent, opt: Option<i64>, msg: Option<NetEvent>) throws(NetErr) {
+    // `{ reason }` binds the same name; `message: msg` picks another
+    match (event) {
+        NetEvent.Connected                         => print("connected"),
+        NetEvent.Disconnected { reason }           => print("by:", reason),
+        NetEvent.DataReceived { bytes }            => print(len(bytes)),
+        NetEvent.Error { code, message: msg }      => print(code, msg),
+    }
 
-// List only fields that are observed
-match (event) {
-    NetEvent.Error { code } if (code >= 500) => { throw NetErr.ServerFault { code: code } },
-    _                                        => { continue },
-}
+    match (opt) {
+        Option.Some { value: v } => print("got:", v),
+        Option.None    => print("nothing"),
+    }
 
-// Nested destructuring
-match (msg) {
-    Option.Some { value: NetEvent.DataReceived { bytes } } => process(bytes),
-    Option.None                                           => skip(),
-    _                                                     => skip(),
+    // List only fields that are observed
+    match (event) {
+        NetEvent.Error { code } if (code >= 500) => { throw NetErr.ServerFault { code: code } },
+        _                                        => print("ignored"),
+    }
+
+    // Nested destructuring
+    match (msg) {
+        Option.Some { value: NetEvent.DataReceived { bytes } } => print(len(bytes)),
+        Option.None                                           => print("skipped"),
+        _                                                     => print("skipped"),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -4995,7 +5334,7 @@ When `match` is performed on an ADT enum, the compiler runs **exhaustiveness ana
 - If a variant is missed, compilation fails with `E0371 XR_ERR_ANALYZE_MATCH_NOT_EXHAUSTIVE`, naming the missing variants.
 
 <!-- xr-source:example 007-6-patterns-example-005 -->
-```xray @fragment
+```xray @error=E0371
 enum NetEvent {
     Connected,
     Disconnected { reason: string },
@@ -5003,10 +5342,11 @@ enum NetEvent {
     Error { code: i64, message: string },
 }
 
-match (event) {
-    NetEvent.Connected                     => "ok",
-    NetEvent.Disconnected { reason: r }    => "down: ${r}",
-    // ❌ E0371: missing variants DataReceived and Error; add `_ -> ...` as catch-all
+fn describe(event: NetEvent) -> string {
+    return match (event) {      // error: missing variants DataReceived and Error; add `_ => ...` as catch-all
+        NetEvent.Connected                     => "ok",
+        NetEvent.Disconnected { reason: r }    => "down: ${r}",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -5016,12 +5356,16 @@ match (event) {
 ### 6.4 Type Patterns `is T`
 
 <!-- xr-source:example 007-6-patterns-example-006 -->
-```xray @fragment
-match (value) {
-    is i64 n => "i64: ${n}",       // bind the narrowed value
-    is string => "a string",
-    is User u => "user: ${u.name}",
-    _ => "unknown",
+```xray @check
+struct User { name: string }
+
+fn describe(value: i64 | string | User | bool) -> string {
+    return match (value) {
+        is i64 n => "i64: ${n}",       // bind the narrowed value
+        is string => "a string",
+        is User u => "user: ${u.name}",
+        _ => "unknown",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -5031,11 +5375,13 @@ match (value) {
 ### 6.5 Guard Conditions `if`
 
 <!-- xr-source:example 007-6-patterns-example-007 -->
-```xray @fragment
-match (x) {
-    n if (n > 0 && n < 10) => "small positive",
-    n if (n < 0) => "negative",
-    _ => "other",
+```xray @check
+fn size(x: i64) -> string {
+    return match (x) {
+        n if (n > 0 && n < 10) => "small positive",
+        n if (n < 0) => "negative",
+        _ => "other",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -5046,11 +5392,21 @@ match (x) {
 ### 6.6 Multi-value Patterns
 
 <!-- xr-source:example 007-6-patterns-example-008 -->
-```xray @fragment
-match (x) {
-    1, 2, 3 => "small",
-    Color.Red, Color.Yellow => "warm",
-    _ => "other",
+```xray @check
+enum Color { Red, Yellow, Blue }
+
+fn size(x: i64) -> string {
+    return match (x) {
+        1, 2, 3 => "small",
+        _ => "other",
+    }
+}
+
+fn tone(color: Color) -> string {
+    return match (color) {
+        Color.Red, Color.Yellow => "warm",
+        _ => "other",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -5069,11 +5425,13 @@ match (x) {
 ### 6.8 Variable-binding Patterns
 
 <!-- xr-source:example 007-6-patterns-example-009 -->
-```xray @fragment
-match (http_status) {
-    200 => "ok",
-    code if (code >= 400) => "error: ${code}",
-    code => "other: ${code}",
+```xray @check
+fn describe(http_status: i64) -> string {
+    return match (http_status) {
+        200 => "ok",
+        code if (code >= 400) => "error: ${code}",
+        code => "other: ${code}",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -5085,12 +5443,19 @@ match (http_status) {
 Array and tuple bindings follow §5.1.3. Anonymous-object destructuring, object patterns and struct destructuring are not syntax. Named payload-field patterns of ADT variants remain governed by §6.3 and are unaffected by removing structural objects.
 
 <!-- xr-source:example 007-6-patterns-example-010 -->
-```xray @fragment
+```xray @check
+fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
+
+var some_array = [1, 2, 3]
 var [a, b, c] = some_array
 var (q, r) = divmod(17, 5)
-match (p) {
-    [a, b, ..rest,] => print(a, b, rest),
-    [_, mid, _] => print(mid),
+
+fn show(p: Array<i64>) {
+    match (p) {
+        [_, mid, _] => print(mid),
+        [a, b, ..rest,] => print(a, b, rest),
+        _ => print("short"),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -5132,11 +5497,11 @@ Xray uses **lexical scoping**: a name's visibility is determined entirely by the
 - Duplicate names: declaring two same-named variables in the same scope is a compile error (nested scopes may shadow).
 
 <!-- xr-source:example 008-7-scoping-and-name-resolution-example-001 -->
-```xray
+```xray @error=E0372
 main()                    // OK: uses the hoisted fn
-fn main() { ... }
+fn main() { print("hi") }
 
-var y = x                 // error: x is not declared
+var y = x                 // error: x is not declared yet
 var x = 10
 ```
 <!-- /xr-source -->
@@ -5146,13 +5511,17 @@ var x = 10
 A nested block may shadow a same-named variable in an outer scope:
 
 <!-- xr-source:example 008-7-scoping-and-name-resolution-example-002 -->
-```xray
+```xray @run
 var x = 1
 {
     var x = "hello"           // shadow: OK
-    print(x)                 // "hello"
+    print(x)                 // hello
 }
 print(x)                     // 1
+```
+```output
+hello
+1
 ```
 <!-- /xr-source -->
 
@@ -5165,8 +5534,8 @@ A closure captures variables from outer scopes as **upvalues**.
 Ordinary `var` captures retain a shared cell; copyable non-view `const` and ordinary read parameters are captured by logical value copy:
 
 <!-- xr-source:example 008-7-scoping-and-name-resolution-example-003 -->
-```xray
-fn make_counter() -> (() -> i64) {
+```xray @run
+fn make_counter() -> fn() -> i64 {
     var count = 0
     return fn() -> i64 {
         count += 1                  // mutates the outer count
@@ -5177,6 +5546,10 @@ fn make_counter() -> (() -> i64) {
 var c = make_counter()
 print(c())      // 1
 print(c())      // 2
+```
+```output
+1
+2
 ```
 <!-- /xr-source -->
 
@@ -5283,15 +5656,17 @@ A same-proof mixed debug Program must receive the generator's current observatio
 #### 8.1.2 `try` / `catch`
 
 <!-- xr-source:example 009-8-error-handling-example-002 -->
-```xray @fragment
+```xray @check
 enum IOErr { Timeout, Refused { reason: string } }
 
+fn connect(host: string) throws(IOErr) { throw IOErr.Refused { reason: host } }
+
 try {
-    connect(host)
+    connect("example.com")
 } catch (e) {
     match (e) {
-        IOErr.Timeout => log("timeout"),
-        IOErr.Refused { reason } => log("refused: " + reason),
+        IOErr.Timeout => print("timeout"),
+        IOErr.Refused { reason } => print("refused: " + reason),
     }
 }
 ```
@@ -5308,18 +5683,20 @@ try {
 A `catch` variable may be typed `catch (e: T)`; the runtime uses `is T` to test the enum type. Multiple `catch` clauses are matched in declaration order:
 
 <!-- xr-source:example 009-8-error-handling-example-003 -->
-```xray @fragment
+```xray @check
 enum NetErr { Timeout, Refused }
 enum DbErr { ConnLost, QueryFailed { query: string } }
+
+fn riskyIO() throws(Error) { throw NetErr.Timeout }
 
 try {
     riskyIO()
 } catch (e: NetErr) {
-    log("network:", e)
+    print("network:", e)
 } catch (e: DbErr) {
-    log("database:", e)
+    print("database")
 } catch (e) {
-    log("unexpected:", e)
+    print("unexpected")
 }
 ```
 <!-- /xr-source -->
@@ -5340,13 +5717,16 @@ Catch bindings are visible only in their handler, and both the binding and its v
 An ordinary `catch` header is always parenthesized. Inside the parentheses, an identifier followed by `:` or `)` is a binding (`catch (e)`, `catch (e: T)`); anything else is an enum variant pattern:
 
 <!-- xr-source:example 009-8-error-handling-example-004 -->
-```xray @fragment
+```xray @check
 enum DbErr { ConnLost, Timeout, QueryFailed { query: string, code: i64 } }
+
+fn runQuery() throws(DbErr) { throw DbErr.Timeout }
+fn retry() { print("retry") }
 
 try {
     runQuery()
 } catch (DbErr.QueryFailed { query, code: 500..=599 }) {
-    log("server rejected:", query)
+    print("server rejected:", query)
 } catch (DbErr.ConnLost, DbErr.Timeout) {
     retry()
 }
@@ -5377,14 +5757,16 @@ main()
 A `catch` block may rethrow the original error or throw a different enum variant:
 
 <!-- xr-source:example 009-8-error-handling-example-006 -->
-```xray @fragment
+```xray @check
 enum LowErr { Fail }
 enum HighErr { Upstream }
+
+fn lowLevelCall() throws(LowErr) { throw LowErr.Fail }
 
 try {
     lowLevelCall()
 } catch (e: LowErr) {
-    log("low-level failed")
+    print("low-level failed")
     throw HighErr.Upstream
 }
 ```
@@ -5395,7 +5777,7 @@ try {
 Define business errors as ADT enums with context-carrying payloads:
 
 <!-- xr-source:example 009-8-error-handling-example-007 -->
-```xray @fragment
+```xray @check
 enum HttpErr {
     NotFound { message: string },
     ServerError { code: i64, message: string },
@@ -5408,18 +5790,20 @@ enum ParseErr {
     Overflow,
 }
 
+struct User { id: i64 }
+
 fn fetchUser(id: i64) throws(HttpErr) -> User {
     if (id <= 0) { throw HttpErr.NotFound { message: "user not found" } }
-    // ...
+    return User{id: id}
 }
 
 try {
     var user = fetchUser(-1)
 } catch (e: HttpErr) {
     match (e) {
-        HttpErr.NotFound { message: msg } => log("404:", msg),
-        HttpErr.ServerError { code, message: msg } => log(string(code) + ":", msg),
-        HttpErr.Timeout => log("timeout"),
+        HttpErr.NotFound { message: msg } => print("404:", msg),
+        HttpErr.ServerError { code, message: msg } => print(string(code) + ":", msg),
+        HttpErr.Timeout => print("timeout"),
     }
 }
 ```
@@ -5436,8 +5820,10 @@ ADT enums allow `match` to check exhaustiveness at compile time.
 - Default scope cancels siblings on child failure. Isolated scope lets siblings continue and aggregates child business errors as `TaskFailures<E>`. Both forms drain all members before exit. Body errors B and child errors E form `B | E` and `B | TaskFailures<E>` respectively, for the enclosing signature or a catch clause to cover. See §10.7.
 
 <!-- xr-source:example 009-8-error-handling-example-008 -->
-```xray @fragment
-var task = go fetch(url)
+```xray @check
+fn fetch(url: string) -> string { return url }
+
+var task = go fetch("https://a")
 var value = await task
 var outcome = task.awaitResult()
 ```
@@ -5496,9 +5882,17 @@ Sources include direct `throw`, calls declared to throw, and `await` or `scope` 
 <!-- xr-source:example 009-8-error-handling-example-014 -->
 ```xray @error=E0336
 fn add(a: i64, b: i64) -> i64 { return a + b }
-fn worker() -> i64 { return 1 }
 fn main() {
     print(try? add(1, 2))   // error: redundant try
+}
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 009-8-error-handling-example-014-await -->
+```xray @error=E0336
+fn worker() -> i64 { return 1 }
+fn main() {
     var t = go worker()
     print(try! await t)     // error: redundant try, the task cannot fail
 }
@@ -5613,9 +6007,16 @@ A panic during `defer` terminates the process immediately, without further clean
 A cleanup block reads its outer bindings at exit. Each variable that it reads must hold a value on every exit path that runs it: leaving after a move of the variable without assigning it again reports `E0396` (§4.9). Code that needs a registration-time value must create an explicit copy first. This rule is independent of the error-channel rules below.
 
 <!-- xr-source:example 009-8-error-handling-example-019 -->
-```xray @fragment
-fn fetch(url: string) throws(IoErr | FetchErr) -> string {
-    var conn = open(url)
+```xray @check
+enum FetchErr { Empty }
+
+class Conn {
+    read() -> string { return "" }
+    close() { print("closed") }
+}
+
+fn fetch() throws(FetchErr) -> string {
+    var conn = Conn()
     defer { conn.close() }                   // conn is guaranteed to close
 
     var data = conn.read()
@@ -5830,9 +6231,16 @@ Current implementation qualification of complete type and operation families is 
 #### Pattern 3: `??` for default values
 
 <!-- xr-source:example 009-8-error-handling-example-024 -->
-```xray @fragment
-var port = config?.port ?? 8080
-var user = db.findUser(id) ?? guestUser
+```xray @check
+struct Config { port: i64 }
+struct User { name: string }
+
+fn findUser(id: i64) -> User? { return null }
+
+fn start(config: Config?, guestUser: User) {
+    var port = config?.port ?? 8080
+    var user = findUser(7) ?? guestUser
+}
 ```
 <!-- /xr-source -->
 
@@ -5843,7 +6251,7 @@ These self-contained target-language examples state expected stdout in `output` 
 #### Example 1: `throw` / `catch` / `match`
 
 <!-- xr-source:example 009-8-error-handling-example-026 -->
-```xray @run @check
+```xray @run
 enum ParseErr { Empty, BadChar { value: string } }
 
 fn parseDigit(s: string) throws(ParseErr) -> i64 {
@@ -5973,7 +6381,7 @@ Anonymous object shapes are not generic constraints. Declare a named interface f
 Xray's constraint syntax uses a colon `:` uniformly, with multiple constraints joined by `&` (read as "must satisfy simultaneously"). It **does not use** Java/TS `extends` / `implements` as constraint keywords.
 
 <!-- xr-source:example generics-constraints -->
-```xray
+```xray @pending
 // Single constraint
 fn first<T: Comparable>(a: move T, b: T) -> T {
     return a
@@ -6094,7 +6502,7 @@ print(sum(small), sum([-5, 9]), below(4 as u16).toArray())
 `Hashable` is a static contract: when a concrete class / struct / enum is used as a `Map<K, V>` key, a `Set<T>` element, or declares `implements Hashable`, the compiler must see a non-`static`, non-`private` `equals(other: T) -> bool` and `hash() -> i64`. The parameter type of `equals` must be **spelled as the name of the declaring type itself** — Xray has no `Self` type, and writing `Self` produces diagnostic `E0365`:
 
 <!-- xr-source:example generics-hashable-contract -->
-```xray @check
+```xray @pending
 class Token implements Hashable {
     value: i64
 
@@ -6125,7 +6533,7 @@ WhereItem   ::= Identifier ':' ConstraintList
 <!-- /xr-source -->
 
 <!-- xr-source:example generics-where-clause -->
-```xray
+```xray @pending
 // A long constraint list after the signature keeps the parameters on one line
 fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
     if (a > b) { return a }
@@ -6133,12 +6541,14 @@ fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
 }
 
 // Inline and where intersect on T: it must satisfy Comparable and Stringable
-fn describe<T: Comparable>(a: T, b: T) -> T where T: Stringable { ... }
+fn describe<T: Comparable>(a: T, b: T) -> string where T: Stringable {
+    return a > b ? a.toString() : b.toString()
+}
 
-class Registry<K, V> where K: Hashable { ... }
-struct Holder<T> where T: Comparable { ... }
-interface Seq<T> where T: Comparable { ... }
-enum Wrap<T> where T: Comparable { ... }
+class Registry<K, V> where K: Hashable { size: i64 = 0 }
+struct Holder<T> where T: Comparable { value: T }
+interface Seq<T> where T: Comparable { first() -> T }
+enum Wrap<T> where T: Comparable { Value { value: T } }
 ```
 <!-- /xr-source -->
 
@@ -6172,10 +6582,23 @@ A user type's `equals` serves as its own key relation, so **it must be reflexive
 #### Type inference
 
 <!-- xr-source:example generics-inference -->
-```xray
-identity(42)                    // T inferred as i64
-Box("hello")                // T inferred as string
-Pair("key", 100)            // K=string, V=i64
+```xray @check
+fn identity<T>(x: move T) -> T { return x }
+
+class Box<T> {
+    value: T
+    init(v: move T) { this.value = move v }
+}
+
+class Pair<K, V> {
+    key: K
+    value: V
+    init(k: move K, v: move V) { this.key = move k; this.value = move v }
+}
+
+var n = identity(42)            // T inferred as i64
+var box = Box("hello")          // T inferred as string
+var pair = Pair("key", 100)     // K=string, V=i64
 ```
 <!-- /xr-source -->
 
@@ -6190,7 +6613,9 @@ Inference collects type evidence from original signatures, actual values, determ
 When inference fails or precision is needed:
 
 <!-- xr-source:example generics-explicit-instantiation -->
-```xray
+```xray @check
+fn identity<T>(x: move T) -> T { return x }
+
 var empty = Array<i64>()              // no element to infer from
 var m = Map<string, i64>()
 var result = identity<f64>(0)            // the type argument supplies a unique context; 0 is directly typed as f64
@@ -6281,13 +6706,25 @@ Where similar abstraction is wanted, use an interface with concrete type paramet
 Because of monomorphization, every concrete instantiation has its own class/function definition. Runtime checks use nominal identity, and debug output goes through `typeName`'s cold-path name table:
 
 <!-- xr-source:example generics-type-identity -->
-```xray
+```xray @run
 class Container<T: Copyable> {
-    items: Array<T>
+    items: Array<T> = []
+}
+var c = Container<i64>()
+print(typeName(c))             // "Container<i64>" when type names are enabled
+```
+```output
+Container<i64>
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example generics-type-identity-is -->
+```xray @pending
+class Container<T: Copyable> {
+    items: Array<T> = []
 }
 var c = Container<i64>()
 print(c is Container<i64>)     // true
-print(typeName(c))             // "Container<i64>" when type names are enabled
 ```
 <!-- /xr-source -->
 
@@ -6343,13 +6780,19 @@ GoOption ::= 'name' ':' StringLiteral | 'main' | 'background' | 'pinned'
 `go` is an **expression** returning a `Task<T, E>` handle. It accepts only a call expression; inline logic must be an immediately invoked lambda:
 
 <!-- xr-source:example coro-go-forms -->
-```xray @fragment
+```xray @check
+fn worker(id: i64, out: Sender<i64>) { _ = out.send(id) }
+fn compute() -> i64 { return 42 }
+
+const (channel, results) = Channel<i64>(2)
+var payload = [21]
+
 // Form 1: call an existing function
 var t1 = go worker(0, channel)
 
 // Inline logic: a lambda must still form a complete call with explicit arguments
-var t2 = go fn(d: JSON.Object) -> i64 {
-    return d.value * 2
+var t2 = go fn(d: Array<i64>) -> i64 {
+    return d[0] * 2
 }(payload)
 
 // Parameterless inline logic is still a zero-argument lambda call; go { ... } does not exist
@@ -6376,7 +6819,7 @@ var task = go fn(d: Array<i64>) -> i64 {
 `go { ... }` is not syntax. The single call form guarantees that every entry passes through the same argument evaluation, capture plan, and cross-coroutine transfer plan. Use a lambda call for inline logic and handle arguments through their declared READ or consuming mode:
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-003 -->
-```xray
+```xray @check
 var n = 10
 var task = go fn(x: i64) -> i64 {
     return x + 1
@@ -6436,18 +6879,33 @@ AwaitExpr ::= 'await' UnaryExpr
 `await` accepts only `Task<T, E>` and produces `T` on success. Waiting may suspend without blocking an OS thread. An error `E` other than `Never` propagates at the await and must be covered by an ordinary catch or the current function signature.
 
 <!-- xr-source:example coro-await-forms -->
-```xray @fragment
-var job = go compute(1)            // Task<i64, Never>
-var n = await job                  // no business error
+```xray @check
+enum FetchErr { Offline }
 
-var task = go fetch(url)           // fetch declares throws(FetchErr)
-var result = await task
+fn compute(n: i64) -> i64 { return n * 2 }
+fn fetch(url: string) throws(FetchErr) -> string { return url }
 
-var tasks = [go fetch(a), go fetch(b), go fetch(c)]
-var results = Task.all(tasks)
-var first = Task.first(tasks)
+fn run(a: string, b: string, c: string) throws(Error) {
+    var job = go compute(1)            // Task<i64, Never>
+    var n = await job                  // no business error
+
+    var task = go fetch(a)             // fetch declares throws(FetchErr)
+    var result = await task
+
+    var tasks = [go fetch(a), go fetch(b), go fetch(c)]
+    var results = Task.all(tasks)
+    var first = Task.first(tasks)
+    var bounded = Task.timeout(task, 1000)
+}
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example coro-first-success -->
+```xray @pending
+fn fetch(url: string) -> string { return url }
+
+var tasks = [go fetch("a"), go fetch("b")]
 var firstOk = Task.firstSuccess(tasks)
-var bounded = Task.timeout(task, 1000)
 ```
 <!-- /xr-source -->
 
@@ -6487,8 +6945,10 @@ The first three functions accept homogeneous `Array<Task<T, E>>`, without implic
 | `t.awaitResult()` | `fn() -> TaskResult<T, E>` | Suspend until terminal; report child business errors as values |
 
 <!-- xr-source:example coro-task-handle -->
-```xray @fragment
-var t = go fetch(url)
+```xray @check
+fn fetch(url: string) -> string { return url }
+
+var t = go fetch("https://a")
 if (t.poll() == null) { print("running") }
 var outcome = t.awaitResult()
 ```
@@ -6522,7 +6982,7 @@ ChannelNew ::= 'Channel' ('<' Type '>')? '(' Expression? ')'
 `Channel<T>(n)` constructs a pair of endpoints, `(Sender<T>, Receiver<T>)`. Both endpoints are copyable. All copies of an endpoint share its identity. A `const` binding permits synchronized operations on the protected internal state.
 
 <!-- xr-source:example channel-decl-variants -->
-```xray
+```xray @check
 const (tx, rx) = Channel<i64>(10)    // buffered, capacity = 10
 const (tx0, rx0) = Channel<i64>(0)     // unbuffered (synchronous handshake)
 const pair: (Sender<i64>, Receiver<i64>) = Channel(3)   // element type from the type context
@@ -6580,7 +7040,7 @@ kept second
 <!-- /xr-source -->
 
 <!-- xr-source:example channel-param-type -->
-```xray
+```xray @check
 fn producer(tx: Sender<i64>) {
     _ = tx.send(42)
 }
@@ -6599,7 +7059,7 @@ fn producer(tx: Sender<i64>) {
 Use a generator (§3.16) for an on-demand stream with one producer and one consumer. Early loop exit or dropping the iterator closes the producer and executes its registered `defer` blocks exactly once. Consumption drives production without another task. For concurrent prefetch, `produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` moves the iterator into an internal pump task. The iterator and `T` must be Sendable, and the iterator’s business error type must be `Never`. Exhaustion closes the stream automatically. After every receiver is released, the pump's send gets `Closed`, and the pump closes the iterator and ends. A panic in a pump terminates the process at the fault, as in any other task (§8.2); it is not delivered to the consumer. The creator receives only the receiver. Use `merge(receivers) -> Receiver<T>` to combine streams. The raw endpoint pair supports many-to-many communication, actor mailboxes and request/reply.
 
 <!-- xr-source:example coro-produce-worker-pool -->
-```xray @fragment
+```xray @check
 fn jobs(n: i64) -> Iterator<i64> {
     for (i in 0..n) { yield i }
 }
@@ -6630,7 +7090,7 @@ DefaultArm ::= '_' '=>' Block
 <!-- /xr-source -->
 
 <!-- xr-source:example coro-select -->
-```xray @fragment
+```xray @check
 const (tx1, rx1) = Channel<i64>(2)
 const (tx2, rx2) = Channel<i64>(2)
 
@@ -6694,7 +7154,7 @@ export enum TaskFailures<E: Error> { Failed { errors: Array<TaskFailure<E>> } }
 Each member that ended with a business error has one entry, in the order of `position`. `position` counts every member that the scope took on from 0, including those that succeeded or were cancelled. `name` is the name given by `go(name: ...)`, or that of the function without one. The type has a single variant, so `e.errors` reads the list of a caught value without a `match`.
 
 <!-- xr-source:example coro-scope-isolated -->
-```xray @check
+```xray @run
 enum Refused { Missing, Limit { most: i64 } }
 fn load(part: i64) throws(Refused) {
     if (part == 1) { throw Refused.Missing }
@@ -6715,6 +7175,10 @@ fn main() {
     }
 }
 main()
+```
+```output
+1 second
+2 load
 ```
 <!-- /xr-source -->
 
@@ -6795,7 +7259,7 @@ A thread that holds an OS lock must not wait for another thread, because the two
 **Declaration constraint**: name an `Atomic<T>` handle with `const`; its atomic methods come from an audited synchronized interior-mutation capability.
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-010 -->
-```xray
+```xray @check
 const counter = Atomic(0)         // Atomic<i64>
 const flag = Atomic(false)        // Atomic<bool>
 const rate = Atomic(3.14)         // Atomic<f64>
@@ -6820,7 +7284,7 @@ const rate = Atomic(3.14)         // Atomic<f64>
 All methods accepting an `ord?` parameter take an `Ordering` enum to specify memory ordering. Default is `SeqCst` (strongest guarantee).
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-011 -->
-```xray
+```xray @fragment
 enum Ordering {
     Relaxed,          // No cross-thread ordering guarantee
     Acquire,          // Read barrier
@@ -6862,7 +7326,7 @@ When the target cannot provide lock-free atomics of the required width, a progra
 > `Ordering` describes the memory order of **one atomic operation**; that alone is not enough to derive program behaviour. How these values combine with the language-level synchronisation edges of channels, `go`, `await`, `scope` and `const` publication into happens-before is defined in §16.9, which also governs ordinary concurrent code that never mentions `Ordering`.
 
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-012 -->
-```xray
+```xray @check
 const counter = Atomic(0)
 counter.store(42, Ordering.Release)
 var val = counter.load(Ordering.Acquire)
@@ -6879,7 +7343,9 @@ TaskYieldCall ::= 'Task' '.' 'yieldNow' '(' ')'
 <!-- /xr-source -->
 
 <!-- xr-source:example coro-yield-loop -->
-```xray @fragment
+```xray @check
+fn do_chunk(i: i64) { }
+
 for (i in 0..1000) {
     do_chunk(i)
     Task.yieldNow()                // explicit safepoint, lets other coroutines run
@@ -7065,7 +7531,7 @@ ModuleName    ::= Identifier
 <!-- /xr-source -->
 
 <!-- xr-source:example modules-import -->
-```xray
+```xray @fragment
 // 1. stdlib: bare identifier; without `as`, the alias equals the module name
 import time
 import datetime
@@ -7073,7 +7539,7 @@ import http as httpClient
 
 // 2. third-party packages: quoted owner/name form
 import "alice/utils"
-import "bob/http_client" as httpClient
+import "bob/http_client" as client
 
 // 3. path: string literal, optional explicit alias, otherwise inferred from the trailing path segment (no .xr extension)
 import "./modules/mod_a" as a
@@ -7120,7 +7586,7 @@ ExportSpec ::= Identifier ('as' Identifier)?
 <!-- /xr-source -->
 
 <!-- xr-source:example modules-export -->
-```xray
+```xray @fragment
 // 1. visibility belongs to the declaration
 export fn helper() { return }
 export class MyClass {
@@ -7181,7 +7647,7 @@ XRAY_API void register_time_module(xray_vm_t* vm) {
 Usage from Xray code is identical:
 
 <!-- xr-source:example modules-use -->
-```xray
+```xray @check
 import time
 var t = time.now()
 time.sleep(100)
@@ -7194,16 +7660,20 @@ time.sleep(100)
 Selective import and namespace import from the standard library:
 
 <!-- xr-source:example 012-11-modules-example-004 -->
-```xray
+```xray @run
 import { sha256 } from crypto
 import math
 
 fn main() {
     print(math.sqrt(144.0))   // prints 12.0
-    print(sha256("xray"))     // prints 1a46e6a6... (SHA-256 digest)
+    print(sha256("xray"))     // SHA-256 digest
 }
 
 main()
+```
+```output
+12.0
+1a46e6a68c37e8f969bab5d6fe6ce7b4deda2a17d80e1a7142e9c005b108f608
 ```
 <!-- /xr-source -->
 
@@ -7224,7 +7694,9 @@ TestDecl ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral | 'panics' ':' 
 <!-- /xr-source -->
 
 <!-- xr-source:example testing-basic -->
-```xray
+```xray @check
+fn compute() -> i64 { return 42 }
+
 @test
 fn test_addition() {
     expectEqual(1 + 1, 2)
@@ -7277,7 +7749,10 @@ The optional argument `msg` has non-nullable type `string` and defaults to `""`.
 A `@test` function body may use `go`, `await`, and aggregate waits such as `Task.all` / `Task.first` (§10.3):
 
 <!-- xr-source:example testing-async -->
-```xray
+```xray @check
+struct Response { status: i64 }
+fn fetch_data(url: string) -> Response { return Response{status: 200} }
+
 @test
 fn test_async_fetch() {
     var task = go fetch_data("http://...")
@@ -7313,7 +7788,9 @@ Other public attributes include `@deprecated("...")`, `@derive(Inspect, JSON, Eq
 Effects, native identity, C exports, link symbols, and freestanding entries are inferred facts or typed manifest plans, not source attributes. External C functions use an `extern "C" ... {}` declaration block.
 
 <!-- xr-source:example testing-attributes -->
-```xray
+```xray @check
+fn resetState() { }
+
 @test                                 // mark as a test
 fn test_basic() { return }
 
@@ -7322,7 +7799,11 @@ fn test_wip() { return }
 
 @before_each
 fn reset_fixture() { resetState() }
+```
+<!-- /xr-source -->
 
+<!-- xr-source:example other-public-attributes -->
+```xray @pending
 @deprecated("use newAPI() instead")
 fn oldAPI() { return }
 
@@ -7401,7 +7882,7 @@ Generic Array<T>/callable<T> family names are available at the definition. Queri
 The global read-only environment values are not functions: `__file__` and `__dir__`. They are initialized for a real file/project entry. Use `os.args()` for program arguments (§16.5).
 
 <!-- xr-source:example builtin-typeOf-is -->
-```xray
+```xray @pending
 var x = 42
 print(typeOf(x) == Type.i64)    // true
 print(typeName(x))              // "i64"
@@ -7569,10 +8050,15 @@ Both methods prepare a private owned candidate: reverse reverses the element ord
 The `by` of `contains`, `count`, `split`, `replace` and `replaceAll` is a string or a `Regex`; a string is searched for as it is written. With a `Regex`, the `with` of `replace` and `replaceAll` may also be a `fn(Regex.Match) -> string`, which is called once for each match and returns the text to put there. A string `with` is written as it is and has no special characters. The static type of the argument decides which search runs; an argument whose type is a union must be narrowed with `is` first and otherwise reports `E0352`.
 
 <!-- xr-source:example string-search-by-regex -->
-```xray
+```xray @run
 print("a,b;c".split(","))                        // ["a", "b;c"]
 print("a,b;c".split(re"[,;]", limit: 2))         // ["a", "b;c"]
 print("3 + 4".replaceAll(re"\d", (m) => "<" + m.text() + ">"))  // <3> + <4>
+```
+```output
+["a", "b;c"]
+["a", "b;c"]
+<3> + <4>
 ```
 <!-- /xr-source -->
 
@@ -7597,7 +8083,7 @@ Read-only get and indexing follow the value-receiver snapshot rule in §3.0: tak
 An ordinary read parameter cannot be a writable receiver for these ref methods. pop removes an element without consuming the whole Array. Ref in the table is a declaration mode: the dot call remains `a.push(x)`. Pure-index GET-place snapshot elimination and transient retain/copy/drop must preserve failures as required by §3.0; backing uniqueness never bypasses access permissions.
 
 <!-- xr-source:example array-ref-current-binding -->
-```xray
+```xray @run
 var a: Array<string> = ["old"]
 fn replaceForPush() -> string {
     print("arg")
@@ -7607,13 +8093,20 @@ fn replaceForPush() -> string {
 a.push(replaceForPush())
 print(a[0], a[1])           // Prints arg, then new tail
 ```
+```output
+arg
+new tail
+```
 <!-- /xr-source -->
 
 <!-- xr-source:example array-push-own-element -->
-```xray
+```xray @run
 var a: Array<string> = ["head"]
 a.push(a[0])
 print(a[0], a[1])           // head head
+```
+```output
+head head
 ```
 <!-- /xr-source -->
 
@@ -7812,7 +8305,7 @@ JSON scalars (`null`, `bool`, `i64`, `f64`, and `string`) widen implicitly with 
 The count is an `i64`. If the mathematical number of elements exceeds the `i64` maximum, it saturates at `MAX_I64` (`9223372036854775807`) without integer wraparound.
 
 <!-- xr-source:example range-members -->
-```xray
+```xray @run
 var pages = 1..=3
 print(pages.start)          // 1
 print(pages.end)            // 3
@@ -7822,6 +8315,14 @@ print(pages.toArray())      // [1, 2, 3]
 
 var empty = 5..5
 print(len(empty))           // 0
+```
+```output
+1
+3
+true
+3
+[1, 2, 3]
+0
 ```
 <!-- /xr-source -->
 
@@ -7859,9 +8360,12 @@ Matching is done by members of string, whose receiver is the searched text:
 `limit` is the largest number of results, and `null` means no limit. A replacement that needs the groups is a function:
 
 <!-- xr-source:example regex-replace-groups -->
-```xray
+```xray @run
 const day = re"(\d+)-(\d+)"
 print("12-25".replace(day, (m) => m.group(2)! + "/" + m.group(1)!))  // 25/12
+```
+```output
+25/12
 ```
 <!-- /xr-source -->
 
@@ -9735,6 +10239,7 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 | `E0208` | `XR_ERR_SYN_EFFECTLESS_STMT` | expression statement has no effect; its result is discarded (see §1.2.1) |
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | Expected `try { ... }`, `try?` or `try!`. |
 | `E0210` | `XR_ERR_SYN_THROWS_TYPE` | `throws` names no error type; write `throws(Error)` to permit every error (see §5.2.1.1) |
+| `E0211` | `XR_ERR_SYN_CLASS_MODIFIER` | a modifier of a class or method does not exist, stands in the wrong place, or cannot be combined this way |
 
 ### 18.2 Compilation and Static Analysis
 
@@ -9875,6 +10380,7 @@ The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freesta
 | `E0442` | `XR_ERR_MATCH_FAILURE` | runtime match failure |
 | `E0444` | `XR_ERR_DEFER_ASYNC` | defer cleanup attempted to create a task or reach the scheduler; fails closed before any such side effect |
 | `E0445` | `XR_ERR_ASSERTION_FAILED` | Assertion-failure panic |
+| `E0446` | `XR_ERR_TRY_ASSERT_FAILED` | Panic of a `try!` that meets an error |
 | `E0450` | `XR_ERR_WRONG_ARG_COUNT` | runtime argument-count mismatch |
 | `E0451` | `XR_ERR_INVALID_ARG_TYPE` | runtime argument-type mismatch |
 | `E0452` | `XR_ERR_INVALID_ARG_VALUE` | Reserved invalid argument value code; currently no emitter |

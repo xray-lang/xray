@@ -33,12 +33,14 @@ match (x) {
 ### 6.2 范围模式 `a..b` / `a..=b`
 
 <!-- xr-source:example 007-6-patterns-example-002 -->
-```xray @fragment
-match (age) {
-    0..13 => "child",
-    13..20 => "teen",
-    20..=65 => "adult",
-    _ => "senior",
+```xray @check
+fn stage(age: i64) -> string {
+    return match (age) {
+        0..13 => "child",
+        13..20 => "teen",
+        20..=65 => "adult",
+        _ => "senior",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -51,11 +53,15 @@ match (age) {
 #### 6.3.1 简单变体（无 payload）
 
 <!-- xr-source:example 007-6-patterns-example-003 -->
-```xray @fragment
-match (color) {
-    Color.Red   => "red",
-    Color.Green => "green",
-    Color.Blue  => "blue",
+```xray @check
+enum Color { Red, Green, Blue }
+
+fn label(color: Color) -> string {
+    return match (color) {
+        Color.Red   => "red",
+        Color.Green => "green",
+        Color.Blue  => "blue",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -69,31 +75,42 @@ match (color) {
 ADT 变体模式按名称选择需要观察的 payload 字段。未列字段自动忽略，`{}` 只检查 payload variant 的 tag：
 
 <!-- xr-source:example 007-6-patterns-example-004 -->
-```xray @fragment
-match (event) {
-    NetEvent.Connected                         => print("connected"),
-    NetEvent.Disconnected { reason }           => print("by:", reason),
-    NetEvent.DataReceived { bytes }            => process(bytes),
-    NetEvent.Error { code, message: msg }      => log.error(code, msg),
+```xray @check
+enum Option<T> { Some { value: T }, None }
+enum NetErr { ServerFault { code: i64 } }
+enum NetEvent {
+    Connected,
+    Disconnected { reason: string },
+    DataReceived { bytes: Array<u8> },
+    Error { code: i64, message: string },
 }
 
-// 同名 binding shorthand
-match (opt) {
-    Option.Some { value: v } => print("got:", v),
-    Option.None    => print("nothing"),
-}
+fn handle(event: NetEvent, opt: Option<i64>, msg: Option<NetEvent>) throws(NetErr) {
+    // `{ reason }` 绑定同名变量，`message: msg` 换名
+    match (event) {
+        NetEvent.Connected                         => print("connected"),
+        NetEvent.Disconnected { reason }           => print("by:", reason),
+        NetEvent.DataReceived { bytes }            => print(len(bytes)),
+        NetEvent.Error { code, message: msg }      => print(code, msg),
+    }
 
-// 只列需要观察的字段
-match (event) {
-    NetEvent.Error { code } if (code >= 500) => { throw NetErr.ServerFault { code: code } },
-    _                                        => { continue },
-}
+    match (opt) {
+        Option.Some { value: v } => print("got:", v),
+        Option.None    => print("nothing"),
+    }
 
-// 嵌套解构
-match (msg) {
-    Option.Some { value: NetEvent.DataReceived { bytes } } => process(bytes),
-    Option.None                                           => skip(),
-    _                                                     => skip(),
+    // 只列需要观察的字段
+    match (event) {
+        NetEvent.Error { code } if (code >= 500) => { throw NetErr.ServerFault { code: code } },
+        _                                        => print("ignored"),
+    }
+
+    // 嵌套解构
+    match (msg) {
+        Option.Some { value: NetEvent.DataReceived { bytes } } => print(len(bytes)),
+        Option.None                                           => print("skipped"),
+        _                                                     => print("skipped"),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -106,7 +123,7 @@ match (msg) {
 - 若漏写某变体，编译报错 `E0371 XR_ERR_ANALYZE_MATCH_NOT_EXHAUSTIVE`，并提示缺失的变体名
 
 <!-- xr-source:example 007-6-patterns-example-005 -->
-```xray @fragment
+```xray @error=E0371
 enum NetEvent {
     Connected,
     Disconnected { reason: string },
@@ -114,10 +131,11 @@ enum NetEvent {
     Error { code: i64, message: string },
 }
 
-match (event) {
-    NetEvent.Connected                     => "ok",
-    NetEvent.Disconnected { reason: r }    => "down: ${r}",
-    // ❌ E0371: 缺失变体 DataReceived 和 Error；可加 `_ -> ...` 兜底
+fn describe(event: NetEvent) -> string {
+    return match (event) {      // error: 缺失变体 DataReceived 和 Error；可加 `_ => ...` 兜底
+        NetEvent.Connected                     => "ok",
+        NetEvent.Disconnected { reason: r }    => "down: ${r}",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -127,12 +145,16 @@ match (event) {
 ### 6.4 类型模式 `is T`
 
 <!-- xr-source:example 007-6-patterns-example-006 -->
-```xray @fragment
-match (value) {
-    is i64 n => "i64: ${n}",       // 绑定窄化值
-    is string => "a string",
-    is User u => "user: ${u.name}",
-    _ => "unknown",
+```xray @check
+struct User { name: string }
+
+fn describe(value: i64 | string | User | bool) -> string {
+    return match (value) {
+        is i64 n => "i64: ${n}",       // 绑定窄化值
+        is string => "a string",
+        is User u => "user: ${u.name}",
+        _ => "unknown",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -142,11 +164,13 @@ match (value) {
 ### 6.5 守卫条件 `if`
 
 <!-- xr-source:example 007-6-patterns-example-007 -->
-```xray @fragment
-match (x) {
-    n if (n > 0 && n < 10) => "small positive",
-    n if (n < 0) => "negative",
-    _ => "other",
+```xray @check
+fn size(x: i64) -> string {
+    return match (x) {
+        n if (n > 0 && n < 10) => "small positive",
+        n if (n < 0) => "negative",
+        _ => "other",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -157,11 +181,21 @@ match (x) {
 ### 6.6 多值模式
 
 <!-- xr-source:example 007-6-patterns-example-008 -->
-```xray @fragment
-match (x) {
-    1, 2, 3 => "small",
-    Color.Red, Color.Yellow => "warm",
-    _ => "other",
+```xray @check
+enum Color { Red, Yellow, Blue }
+
+fn size(x: i64) -> string {
+    return match (x) {
+        1, 2, 3 => "small",
+        _ => "other",
+    }
+}
+
+fn tone(color: Color) -> string {
+    return match (color) {
+        Color.Red, Color.Yellow => "warm",
+        _ => "other",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -180,11 +214,13 @@ match (x) {
 ### 6.8 变量绑定模式
 
 <!-- xr-source:example 007-6-patterns-example-009 -->
-```xray @fragment
-match (http_status) {
-    200 => "ok",
-    code if (code >= 400) => "error: ${code}",
-    code => "other: ${code}",
+```xray @check
+fn describe(http_status: i64) -> string {
+    return match (http_status) {
+        200 => "ok",
+        code if (code >= 400) => "error: ${code}",
+        code => "other: ${code}",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -196,12 +232,19 @@ match (http_status) {
 数组与 tuple 绑定沿 §5.1.3；匿名对象解构、对象模式和 struct 解构不属于语言语法。ADT 变体的具名 payload 字段模式仍按 §6.3，不受删除对象族的影响。
 
 <!-- xr-source:example 007-6-patterns-example-010 -->
-```xray @fragment
+```xray @check
+fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
+
+var some_array = [1, 2, 3]
 var [a, b, c] = some_array
 var (q, r) = divmod(17, 5)
-match (p) {
-    [a, b, ..rest,] => print(a, b, rest),
-    [_, mid, _] => print(mid),
+
+fn show(p: Array<i64>) {
+    match (p) {
+        [_, mid, _] => print(mid),
+        [a, b, ..rest,] => print(a, b, rest),
+        _ => print("short"),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -245,12 +288,14 @@ match (x) {
 ### 6.2 Range Patterns `a..b` / `a..=b`
 
 <!-- xr-source:example 007-6-patterns-example-002 -->
-```xray @fragment
-match (age) {
-    0..13 => "child",
-    13..20 => "teen",
-    20..=65 => "adult",
-    _ => "senior",
+```xray @check
+fn stage(age: i64) -> string {
+    return match (age) {
+        0..13 => "child",
+        13..20 => "teen",
+        20..=65 => "adult",
+        _ => "senior",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -263,11 +308,15 @@ match (age) {
 #### 6.3.1 Simple variants (no payload)
 
 <!-- xr-source:example 007-6-patterns-example-003 -->
-```xray @fragment
-match (color) {
-    Color.Red   => "red",
-    Color.Green => "green",
-    Color.Blue  => "blue",
+```xray @check
+enum Color { Red, Green, Blue }
+
+fn label(color: Color) -> string {
+    return match (color) {
+        Color.Red   => "red",
+        Color.Green => "green",
+        Color.Blue  => "blue",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -281,31 +330,42 @@ The scrutinee is evaluated once. Pattern bindings are immutable values scoped to
 ADT variant patterns select payload fields by name. Omitted fields are ignored, and `{}` tests only the tag of a payload variant:
 
 <!-- xr-source:example 007-6-patterns-example-004 -->
-```xray @fragment
-match (event) {
-    NetEvent.Connected                         => print("connected"),
-    NetEvent.Disconnected { reason }           => print("by:", reason),
-    NetEvent.DataReceived { bytes }            => process(bytes),
-    NetEvent.Error { code, message: msg }      => log.error(code, msg),
+```xray @check
+enum Option<T> { Some { value: T }, None }
+enum NetErr { ServerFault { code: i64 } }
+enum NetEvent {
+    Connected,
+    Disconnected { reason: string },
+    DataReceived { bytes: Array<u8> },
+    Error { code: i64, message: string },
 }
 
-// Same-name binding shorthand
-match (opt) {
-    Option.Some { value: v } => print("got:", v),
-    Option.None    => print("nothing"),
-}
+fn handle(event: NetEvent, opt: Option<i64>, msg: Option<NetEvent>) throws(NetErr) {
+    // `{ reason }` binds the same name; `message: msg` picks another
+    match (event) {
+        NetEvent.Connected                         => print("connected"),
+        NetEvent.Disconnected { reason }           => print("by:", reason),
+        NetEvent.DataReceived { bytes }            => print(len(bytes)),
+        NetEvent.Error { code, message: msg }      => print(code, msg),
+    }
 
-// List only fields that are observed
-match (event) {
-    NetEvent.Error { code } if (code >= 500) => { throw NetErr.ServerFault { code: code } },
-    _                                        => { continue },
-}
+    match (opt) {
+        Option.Some { value: v } => print("got:", v),
+        Option.None    => print("nothing"),
+    }
 
-// Nested destructuring
-match (msg) {
-    Option.Some { value: NetEvent.DataReceived { bytes } } => process(bytes),
-    Option.None                                           => skip(),
-    _                                                     => skip(),
+    // List only fields that are observed
+    match (event) {
+        NetEvent.Error { code } if (code >= 500) => { throw NetErr.ServerFault { code: code } },
+        _                                        => print("ignored"),
+    }
+
+    // Nested destructuring
+    match (msg) {
+        Option.Some { value: NetEvent.DataReceived { bytes } } => print(len(bytes)),
+        Option.None                                           => print("skipped"),
+        _                                                     => print("skipped"),
+    }
 }
 ```
 <!-- /xr-source -->
@@ -318,7 +378,7 @@ When `match` is performed on an ADT enum, the compiler runs **exhaustiveness ana
 - If a variant is missed, compilation fails with `E0371 XR_ERR_ANALYZE_MATCH_NOT_EXHAUSTIVE`, naming the missing variants.
 
 <!-- xr-source:example 007-6-patterns-example-005 -->
-```xray @fragment
+```xray @error=E0371
 enum NetEvent {
     Connected,
     Disconnected { reason: string },
@@ -326,10 +386,11 @@ enum NetEvent {
     Error { code: i64, message: string },
 }
 
-match (event) {
-    NetEvent.Connected                     => "ok",
-    NetEvent.Disconnected { reason: r }    => "down: ${r}",
-    // ❌ E0371: missing variants DataReceived and Error; add `_ -> ...` as catch-all
+fn describe(event: NetEvent) -> string {
+    return match (event) {      // error: missing variants DataReceived and Error; add `_ => ...` as catch-all
+        NetEvent.Connected                     => "ok",
+        NetEvent.Disconnected { reason: r }    => "down: ${r}",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -339,12 +400,16 @@ match (event) {
 ### 6.4 Type Patterns `is T`
 
 <!-- xr-source:example 007-6-patterns-example-006 -->
-```xray @fragment
-match (value) {
-    is i64 n => "i64: ${n}",       // bind the narrowed value
-    is string => "a string",
-    is User u => "user: ${u.name}",
-    _ => "unknown",
+```xray @check
+struct User { name: string }
+
+fn describe(value: i64 | string | User | bool) -> string {
+    return match (value) {
+        is i64 n => "i64: ${n}",       // bind the narrowed value
+        is string => "a string",
+        is User u => "user: ${u.name}",
+        _ => "unknown",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -354,11 +419,13 @@ match (value) {
 ### 6.5 Guard Conditions `if`
 
 <!-- xr-source:example 007-6-patterns-example-007 -->
-```xray @fragment
-match (x) {
-    n if (n > 0 && n < 10) => "small positive",
-    n if (n < 0) => "negative",
-    _ => "other",
+```xray @check
+fn size(x: i64) -> string {
+    return match (x) {
+        n if (n > 0 && n < 10) => "small positive",
+        n if (n < 0) => "negative",
+        _ => "other",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -369,11 +436,21 @@ match (x) {
 ### 6.6 Multi-value Patterns
 
 <!-- xr-source:example 007-6-patterns-example-008 -->
-```xray @fragment
-match (x) {
-    1, 2, 3 => "small",
-    Color.Red, Color.Yellow => "warm",
-    _ => "other",
+```xray @check
+enum Color { Red, Yellow, Blue }
+
+fn size(x: i64) -> string {
+    return match (x) {
+        1, 2, 3 => "small",
+        _ => "other",
+    }
+}
+
+fn tone(color: Color) -> string {
+    return match (color) {
+        Color.Red, Color.Yellow => "warm",
+        _ => "other",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -392,11 +469,13 @@ match (x) {
 ### 6.8 Variable-binding Patterns
 
 <!-- xr-source:example 007-6-patterns-example-009 -->
-```xray @fragment
-match (http_status) {
-    200 => "ok",
-    code if (code >= 400) => "error: ${code}",
-    code => "other: ${code}",
+```xray @check
+fn describe(http_status: i64) -> string {
+    return match (http_status) {
+        200 => "ok",
+        code if (code >= 400) => "error: ${code}",
+        code => "other: ${code}",
+    }
 }
 ```
 <!-- /xr-source -->
@@ -408,12 +487,19 @@ match (http_status) {
 Array and tuple bindings follow §5.1.3. Anonymous-object destructuring, object patterns and struct destructuring are not syntax. Named payload-field patterns of ADT variants remain governed by §6.3 and are unaffected by removing structural objects.
 
 <!-- xr-source:example 007-6-patterns-example-010 -->
-```xray @fragment
+```xray @check
+fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
+
+var some_array = [1, 2, 3]
 var [a, b, c] = some_array
 var (q, r) = divmod(17, 5)
-match (p) {
-    [a, b, ..rest,] => print(a, b, rest),
-    [_, mid, _] => print(mid),
+
+fn show(p: Array<i64>) {
+    match (p) {
+        [_, mid, _] => print(mid),
+        [a, b, ..rest,] => print(a, b, rest),
+        _ => print("short"),
+    }
 }
 ```
 <!-- /xr-source -->

@@ -1,20 +1,24 @@
 {
   "testing-basic": {
-    "fence": "xray @id=testing-basic",
-    "code": "@test\nfn test_addition() {\n    expectEqual(1 + 1, 2)\n}\n\n@test\nfn test_with_assertions() {\n    var result = compute()\n    expectEqual(result, 42)\n    expect(result > 0)\n}"
+    "fence": "xray @id=testing-basic @check",
+    "code": "fn compute() -> i64 { return 42 }\n\n@test\nfn test_addition() {\n    expectEqual(1 + 1, 2)\n}\n\n@test\nfn test_with_assertions() {\n    var result = compute()\n    expectEqual(result, 42)\n    expect(result > 0)\n}"
   },
   "testing-async": {
-    "fence": "xray @id=testing-async",
-    "code": "@test\nfn test_async_fetch() {\n    var task = go fetch_data(\"http://...\")\n    var result = await task\n    expectEqual(result.status, 200)\n}"
+    "fence": "xray @id=testing-async @check",
+    "code": "struct Response { status: i64 }\nfn fetch_data(url: string) -> Response { return Response{status: 200} }\n\n@test\nfn test_async_fetch() {\n    var task = go fetch_data(\"http://...\")\n    var result = await task\n    expectEqual(result.status, 200)\n}"
   },
   "testing-attributes": {
-    "fence": "xray @id=testing-attributes",
-    "code": "@test                                 // 标记测试\nfn test_basic() { return }\n\n@test(skip)                           // 跳过此测试\nfn test_wip() { return }\n\n@before_each\nfn reset_fixture() { resetState() }\n\n@deprecated(\"use newAPI() instead\")\nfn oldAPI() { return }\n\n@inline\nfn smallHotHelper(value: u64) -> u64 { return value ^ (value >> 33) }\n\n@noinline\nfn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }",
+    "fence": "xray @id=testing-attributes @check",
+    "code": "fn resetState() { }\n\n@test                                 // 标记测试\nfn test_basic() { return }\n\n@test(skip)                           // 跳过此测试\nfn test_wip() { return }\n\n@before_each\nfn reset_fixture() { resetState() }",
     "trivia": {
       "en": {
-        "2": "                                 // mark as a test\n",
-        "14": "                           // skip this test\n"
+        "8": "                                 // mark as a test\n",
+        "20": "                           // skip this test\n"
       }
     }
+  },
+  "other-public-attributes": {
+    "fence": "xray @pending",
+    "code": "@deprecated(\"use newAPI() instead\")\nfn oldAPI() { return }\n\n@inline\nfn smallHotHelper(value: u64) -> u64 { return value ^ (value >> 33) }\n\n@noinline\nfn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }"
   }
 }

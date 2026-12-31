@@ -100,10 +100,15 @@ order: 015
 `contains`、`count`、`split`、`replace` 和 `replaceAll` 的 `by` 可以是 string，也可以是 `Regex`；是 string 时按文本原样查找。`by` 是 `Regex` 时，`replace` 和 `replaceAll` 的 `with` 还可以是 `fn(Regex.Match) -> string`，对每个匹配调用一次，返回值就是替换内容。`with` 是 string 时原样写入，其中没有特殊字符。实参的静态类型决定做哪一种查找；类型是联合时须先用 `is` 收窄，否则报 `E0352`。
 
 <!-- xr-source:example string-search-by-regex -->
-```xray @id=string-search-by-regex
+```xray @id=string-search-by-regex @run
 print("a,b;c".split(","))                        // ["a", "b;c"]
 print("a,b;c".split(re"[,;]", limit: 2))         // ["a", "b;c"]
 print("3 + 4".replaceAll(re"\d", (m) => "<" + m.text() + ">"))  // <3> + <4>
+```
+```output
+["a", "b;c"]
+["a", "b;c"]
+<3> + <4>
 ```
 <!-- /xr-source -->
 
@@ -128,7 +133,7 @@ string 不支持整数下标或 slice operator；显式使用 `s.runes().nth(i)`
 普通 read 参数不能成为这些 ref 方法的可写 receiver；pop 删除元素，不消费整个 Array。下表的 ref 是声明模式，dot-call 仍写 `a.push(x)`。纯索引 GET-place 的快照消除及瞬时 retain/copy/drop 必须遵守 §3.0 的错误保持要求，不能以共享 backing 的唯一性猜测绕过访问权限。
 
 <!-- xr-source:example array-ref-current-binding -->
-```xray @id=array-ref-current-binding
+```xray @id=array-ref-current-binding @run
 var a: Array<string> = ["old"]
 fn replaceForPush() -> string {
     print("arg")
@@ -138,13 +143,20 @@ fn replaceForPush() -> string {
 a.push(replaceForPush())
 print(a[0], a[1])           // 依次输出 arg、new tail
 ```
+```output
+arg
+new tail
+```
 <!-- /xr-source -->
 
 <!-- xr-source:example array-push-own-element -->
-```xray @id=array-push-own-element
+```xray @id=array-push-own-element @run
 var a: Array<string> = ["head"]
 a.push(a[0])
 print(a[0], a[1])           // head head
+```
+```output
+head head
 ```
 <!-- /xr-source -->
 
@@ -350,7 +362,7 @@ JSON 标量 `null`、`bool`、`i64`、`f64`、`string` 可在有明确 `JSON.Val
 计数结果为 `i64`；若数学上的元素数量超过 `i64` 上限，返回 `MAX_I64`（`9223372036854775807`），不发生整数回绕。
 
 <!-- xr-source:example range-members -->
-```xray @id=range-members
+```xray @id=range-members @run
 var pages = 1..=3
 print(pages.start)          // 1
 print(pages.end)            // 3
@@ -360,6 +372,14 @@ print(pages.toArray())      // [1, 2, 3]
 
 var empty = 5..5
 print(len(empty))           // 0
+```
+```output
+1
+3
+true
+3
+[1, 2, 3]
+0
 ```
 <!-- /xr-source -->
 
@@ -397,9 +417,12 @@ print(len(empty))           // 0
 `limit` 是结果个数的上限，`null` 表示不限。替换内容要用到分组时，`with` 传函数：
 
 <!-- xr-source:example regex-replace-groups -->
-```xray @id=regex-replace-groups
+```xray @id=regex-replace-groups @run
 const day = re"(\d+)-(\d+)"
 print("12-25".replace(day, (m) => m.group(2)! + "/" + m.group(1)!))  // 25/12
+```
+```output
+25/12
 ```
 <!-- /xr-source -->
 
@@ -550,10 +573,15 @@ Both methods prepare a private owned candidate: reverse reverses the element ord
 The `by` of `contains`, `count`, `split`, `replace` and `replaceAll` is a string or a `Regex`; a string is searched for as it is written. With a `Regex`, the `with` of `replace` and `replaceAll` may also be a `fn(Regex.Match) -> string`, which is called once for each match and returns the text to put there. A string `with` is written as it is and has no special characters. The static type of the argument decides which search runs; an argument whose type is a union must be narrowed with `is` first and otherwise reports `E0352`.
 
 <!-- xr-source:example string-search-by-regex -->
-```xray @id=string-search-by-regex
+```xray @id=string-search-by-regex @run
 print("a,b;c".split(","))                        // ["a", "b;c"]
 print("a,b;c".split(re"[,;]", limit: 2))         // ["a", "b;c"]
 print("3 + 4".replaceAll(re"\d", (m) => "<" + m.text() + ">"))  // <3> + <4>
+```
+```output
+["a", "b;c"]
+["a", "b;c"]
+<3> + <4>
 ```
 <!-- /xr-source -->
 
@@ -578,7 +606,7 @@ Read-only get and indexing follow the value-receiver snapshot rule in §3.0: tak
 An ordinary read parameter cannot be a writable receiver for these ref methods. pop removes an element without consuming the whole Array. Ref in the table is a declaration mode: the dot call remains `a.push(x)`. Pure-index GET-place snapshot elimination and transient retain/copy/drop must preserve failures as required by §3.0; backing uniqueness never bypasses access permissions.
 
 <!-- xr-source:example array-ref-current-binding -->
-```xray @id=array-ref-current-binding
+```xray @id=array-ref-current-binding @run
 var a: Array<string> = ["old"]
 fn replaceForPush() -> string {
     print("arg")
@@ -588,13 +616,20 @@ fn replaceForPush() -> string {
 a.push(replaceForPush())
 print(a[0], a[1])           // Prints arg, then new tail
 ```
+```output
+arg
+new tail
+```
 <!-- /xr-source -->
 
 <!-- xr-source:example array-push-own-element -->
-```xray @id=array-push-own-element
+```xray @id=array-push-own-element @run
 var a: Array<string> = ["head"]
 a.push(a[0])
 print(a[0], a[1])           // head head
+```
+```output
+head head
 ```
 <!-- /xr-source -->
 
@@ -793,7 +828,7 @@ JSON scalars (`null`, `bool`, `i64`, `f64`, and `string`) widen implicitly with 
 The count is an `i64`. If the mathematical number of elements exceeds the `i64` maximum, it saturates at `MAX_I64` (`9223372036854775807`) without integer wraparound.
 
 <!-- xr-source:example range-members -->
-```xray @id=range-members
+```xray @id=range-members @run
 var pages = 1..=3
 print(pages.start)          // 1
 print(pages.end)            // 3
@@ -803,6 +838,14 @@ print(pages.toArray())      // [1, 2, 3]
 
 var empty = 5..5
 print(len(empty))           // 0
+```
+```output
+1
+3
+true
+3
+[1, 2, 3]
+0
 ```
 <!-- /xr-source -->
 
@@ -840,9 +883,12 @@ Matching is done by members of string, whose receiver is the searched text:
 `limit` is the largest number of results, and `null` means no limit. A replacement that needs the groups is a function:
 
 <!-- xr-source:example regex-replace-groups -->
-```xray @id=regex-replace-groups
+```xray @id=regex-replace-groups @run
 const day = re"(\d+)-(\d+)"
 print("12-25".replace(day, (m) => m.group(2)! + "/" + m.group(1)!))  // 25/12
+```
+```output
+25/12
 ```
 <!-- /xr-source -->
 
