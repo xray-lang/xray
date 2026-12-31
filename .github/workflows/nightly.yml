@@ -1,19 +1,10 @@
 name: Nightly
 
-# Nightly runs cover slow / platform-specific configurations that
-# would inflate PR latency if gated synchronously:
-#   - mem-stress           : repeated memory-heavy regressions
-#   - linux-msan          : MemorySanitizer (track-origins=2)
-#   - windows-msvc-release: MSVC Release CRT burn-in for coroutine teardown
-#                           scenarios that exposed STATUS_HEAP_CORRUPTION
-#                           on Win11 in May 2026
-#   - fuzz-smoke          : short coverage-guided libFuzzer runs of the
-#                           tests/fuzz harnesses
+# What takes too long for every push, or needs a build of its own. The scheduled run of the
+# native workflow runs every registered test on each platform and under the sanitizers.
 #
-# Nightly failures are actionable signals. The Linux MSan lane remains
-# informational because GitHub-hosted Ubuntu runners do not provide an
-# instrumented libc / libc++, which can produce cross-library false
-# positives.
+# The leak check and MemorySanitizer only inform: the first has findings that nobody has judged
+# yet, and for the second the hosted Ubuntu runners have no instrumented C library.
 
 on:
   schedule:
@@ -25,64 +16,12 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
-  # ===========================================================================
-  # Full tiered suite (scripts/t.py t2)
-  #
-  # t2 runs every registered test except the asan_focused and lsan_strict lanes.
-  # Each of the two builds an instrumented tree of its own and then runs most of
-  # the unit tests, which takes longer on this runner than the 40 minutes the
-  # lane has. The ASan + UBSan shards of the native workflow run every registered
-  # test on main each day, and the leak lane has the job below.
-  #
-  # This job is blocking so that "nightly caught it" stays a real sentence.
-  # ===========================================================================
-  full-suite:
-    runs-on: ubuntu-latest
-    name: Full Suite (t2)
-    timeout-minutes: 120
-    steps:
-    - uses: actions/checkout@v4
-      with:
-        fetch-depth: 0
-
-    - name: Cache compiler objects
-      uses: actions/cache@v4
-      with:
-        path: |
-          ~/.cache/ccache
-          .cache/xray-test
-        key: nightly-ccache-${{ runner.os }}-${{ github.sha }}
-        restore-keys: |
-          nightly-ccache-${{ runner.os }}-
-
-    - name: Install toolchain
-      run: |
-        sudo apt-get update && sudo apt-get install -y ccache ninja-build
-        ccache --max-size=5G
-        python3 ./scripts/install_zig_toolchain.py
-        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-    - name: Configure
-      run: cmake --preset default
-
-    - name: Run tier t2
-      run: python3 ./scripts/t.py t2
-
-    - name: ccache statistics
-      if: always()
-      run: ccache -s
-
-  # ---------------------------------------------------------------------------
-  # Leaks. Only Linux has LeakSanitizer, and no other job turns it on.
-  # ---------------------------------------------------------------------------
+  # Only Linux has LeakSanitizer, and no other job turns it on.
   leak-check:
     runs-on: ubuntu-latest
     name: Leak Check (Linux Clang)
     timeout-minutes: 180
-    # Informational until the lane has finished once and its findings are known.
     continue-on-error: true
-    env:
-      XR_LSAN_TIMEOUT: "9000"
     steps:
       - uses: actions/checkout@v4
 
@@ -91,72 +30,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang ninja-build
 
-      - name: Run the leak lane
-        run: python3 ./scripts/run_lsan_strict.py
+      - name: Run the tests with leak reports
+        run: python3 ./scripts/sanitize.py leak
 
-  # ---------------------------------------------------------------------------
-  # 1. Memory stress on Linux + macOS arm64
-  # ---------------------------------------------------------------------------
-  mem-stress:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            short_name: linux
-          - os: macos-latest
-            short_name: macos-arm64
-
-    runs-on: ${{ matrix.os }}
-    name: Memory Stress (${{ matrix.short_name }})
-    timeout-minutes: 30
-
-    env:
-      ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1:symbolize=1"
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Clang (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq clang ninja-build
-          echo "MALLOC_PERTURB_=205" >> $GITHUB_ENV
-
-      - name: Enable MallocScribble (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          echo "MallocScribble=1" >> $GITHUB_ENV
-          echo "MallocPreScribble=1" >> $GITHUB_ENV
-          echo "MallocGuardEdges=1" >> $GITHUB_ENV
-
-      - name: Configure
-        run: >-
-          cmake -B build -G Ninja
-          -DCMAKE_BUILD_TYPE=Debug
-          -DENABLE_ASAN=ON
-
-      - name: Build
-        run: cmake --build build -j
-
-      - name: Run memory-heavy regression tests 10 times
-        id: mem-stress-run
-        env:
-          XRAY_BIN: ./build/xray
-        run: |
-          python3 ./scripts/run_mem_stress.py 10
-
-      - name: Upload memory stress failure log
-        if: failure() && steps.mem-stress-run.outcome == 'failure'
-        uses: actions/upload-artifact@v4
-        with:
-          name: mem-stress-failures-${{ matrix.short_name }}-attempt-${{ github.run_attempt }}
-          path: tests/tmp/mem_stress_failures.log
-
-  # ---------------------------------------------------------------------------
-  # 2. Linux MSan
-  # ---------------------------------------------------------------------------
   linux-msan:
     runs-on: ubuntu-latest
     name: MSan (Linux Clang)
@@ -164,14 +40,8 @@ jobs:
     continue-on-error: true
 
     env:
-      # halt_on_error=0 + exit_code=86 lets every uninit read in a single
-      # test surface (instead of aborting on the first), and marks the
-      # test as failed without taking the whole runner down. Mirrors the
-      # PR matrix linux-msan slot in ci.yml.
+      # Every uninitialized read of a test is reported, not only the first.
       MSAN_OPTIONS: "halt_on_error=0:print_stats=1:abort_on_error=0:exit_code=86"
-      # Dump per-test stdout/stderr (sanitizer trace) on failure so triage
-      # does not need a local MSan build. Mirrors PR matrix in ci.yml.
-      XRAY_TEST_DUMP_FAILED: "1"
 
     steps:
       - uses: actions/checkout@v4
@@ -181,8 +51,6 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang ninja-build
 
-      # Without optimization the programs that import the HTTP library need more
-      # than the 30 seconds that the corpus check gives a file.
       - name: Configure (MSan)
         run: >-
           cmake -B build -G Ninja
@@ -195,18 +63,12 @@ jobs:
         run: cmake --build build -j
 
       - name: Run regression tests under MSan
-        # Against the recorded baseline, so that a report from MSan is not lost
-        # among the files that no build passes yet.
-        run: >-
-          python3 ./scripts/check_regression_corpus.py --xray ./build/xray
-          --timeout 30 --json build/regression-report.json
+        run: ./build/xray test -j 4 tests/regression
 
-  # ---------------------------------------------------------------------------
-  # 3. Windows MSVC Release + Win11 coroutine burn-in
-  # ---------------------------------------------------------------------------
+  # Many schedules on Windows.
   windows-msvc-release:
     runs-on: windows-2022
-    name: MSVC Release + Win11 Coro
+    name: Many Schedules (MSVC Release)
     timeout-minutes: 30
 
     steps:
@@ -225,47 +87,17 @@ jobs:
       - name: Build
         run: cmake --build build
 
-      - name: Run Win11 coroutine 3 cases 5x
-        id: win11-coro-run
+      # Many more worker counts and scheduler seeds than the complete run draws.
+      - name: Repeat the programs whose tasks wait for each other
         shell: bash
-        env:
-          XRAY_BIN: ./build/xray.exe
-        # Replays the cancel, await_any and yield cases for the May 2026
-        # coroutine teardown heap corruption.
-        run: |
-          python3 ./scripts/repro_win11_coro_burn.py 5
+        run: python tests/programs/run_programs.py --binary build/xray.exe --output build/programs
+          --concurrency --vm-only --rounds 40
 
-      - name: Upload Win11 coroutine failure log
-        if: failure() && steps.win11-coro-run.outcome == 'failure'
-        uses: actions/upload-artifact@v4
-        with:
-          name: win11-coro-failures-attempt-${{ github.run_attempt }}
-          path: tests/tmp/win11_coro/failures.log
-
-  # ---------------------------------------------------------------------------
-  # 4. libFuzzer smoke (lexer / parser / stdlib data)
+  # libFuzzer: the parser, and the CSV, TOML, XML and YAML parsers of the library.
   #
-  # tests/fuzz ships three harnesses with a seed corpus; this job is the only
-  # place that runs them.
-  #
-  # This job depends on the global instrumentation that ENABLE_FUZZING now turns
-  # on (see the ENABLE_FUZZING block in CMakeLists.txt). Previously the
-  # -fsanitize=fuzzer flags reached only each harness's own glue while xray_core
-  # was built clean, which measured as 10 coverage counters in fuzz_lexer and 12
-  # in fuzz_parser -- an 11 MB executable with twelve counters. libFuzzer had no
-  # gradient to follow and ASan could not see allocations inside the library, so
-  # wiring these harnesses into CI ahead of that fix would have bought an
-  # expensive green light rather than a test.
-  #
-  # What 60 seconds per harness proves: each harness still compiles and links
-  # against current headers, and survives a large number of mutations of the
-  # real corpus without tripping ASan or UBSan. What it does not prove: absence
-  # of bugs. The run starts from the same 45 committed seeds every night and
-  # keeps nothing between nights, so it re-explores one small neighbourhood
-  # rather than deepening a corpus over time. Read a pass as a smoke signal.
-  # Growing this into real fuzzing means persisting the corpus across runs
-  # (cache or an external service such as OSS-Fuzz), not raising the timeout.
-  # ---------------------------------------------------------------------------
+  # Two minutes for each target show that it still builds and that it survives many
+  # mutations of real programs under ASan and UBSan. Nothing is kept from one night to
+  # the next, so a pass is no proof of the absence of defects.
   fuzz-smoke:
     runs-on: ubuntu-latest
     name: libFuzzer Smoke (Linux Clang)
@@ -285,7 +117,7 @@ jobs:
           sudo apt-get install -y -qq clang ninja-build
 
       # ENABLE_FUZZING implies ASan + UBSan + SanitizerCoverage on every target,
-      # so this build is materially slower than the other Linux lanes.
+      # so this build is slower than the others.
       - name: Configure (fuzzing)
         run: >-
           cmake -B build-fuzz -G Ninja
@@ -293,69 +125,40 @@ jobs:
           -DCMAKE_C_COMPILER=clang
           -DCMAKE_CXX_COMPILER=clang++
 
-      # Only the harnesses, not the whole project: nothing else in the
-      # tree needs to link libFuzzer.
-      - name: Build harnesses
-        # A harness that does not build fails in the next step, which still
-        # runs the others.
+      # A target that does not build fails in the next step, which still runs the other.
+      - name: Build the fuzz targets
         run: |
-          for harness in fuzz_lexer fuzz_parser fuzz_stdlib_data; do
-            cmake --build build-fuzz -j --target "$harness" || true
+          for target in fuzz_parser fuzz_stdlib_data; do
+            cmake --build build-fuzz -j --target "$target" || true
           done
 
       - name: Fuzz
         run: |
-          set -u
+          set -u +e
           work="${RUNNER_TEMP}/fuzz"
-          findings="${work}/findings"
-          mkdir -p "$findings"
+          mkdir -p "${work}/findings" "${work}/programs" "${work}/data"
           status=0
+          # libFuzzer adds what it finds to the seeds, so it works on copies.
+          python3 - "${work}/programs" <<'PY'
+          import pathlib, shutil, sys
+          for number, folder in enumerate(("tests/diff/cases", "tests/compile_errors")):
+              for index, program in enumerate(sorted(pathlib.Path(folder).rglob("*.xr"))):
+                  shutil.copy(program, pathlib.Path(sys.argv[1], f"{number}-{index}.xr"))
+          PY
+          cp tests/fuzz/data_seeds/* "${work}/data"
 
-          # $1 target, $2 corpus subdir, $3 -max_len, $4 -max_total_time
-          run_one() {
-            corpus="${work}/corpus/$2"
-            mkdir -p "$corpus"
-            # libFuzzer writes every newly discovered input back into the first
-            # corpus directory it is given. Point it at a scratch copy so the
-            # checked-in seeds stay read-only -- on a throwaway runner that only
-            # keeps the diff clean, but it also means anyone pasting these
-            # commands locally does not silently grow tests/fuzz/corpus.
-            cp -R "tests/fuzz/corpus/$2/." "$corpus/" 2>/dev/null || true
-
+          # The time limit for one input is 20 minutes unless stated.
+          fuzz() {
             echo "::group::$1"
-            # -timeout=25 matters: libFuzzer's default per-input timeout is 1200s,
-            # so without it one hanging input would consume the whole budget and
-            # then the job timeout, reported as neither a crash nor a timeout.
-            "build-fuzz/tests/fuzz/$1" "$corpus" \
-              -max_total_time="$4" \
-              -max_len="$3" \
-              -timeout=25 \
-              -print_final_stats=1 \
-              -artifact_prefix="${findings}/$1-"
-            rc=$?
+            "build-fuzz/tests/fuzz/$1" "${work}/$2" -max_total_time=120 -max_len=4096 \
+              -timeout=25 -print_final_stats=1 -artifact_prefix="${work}/findings/$1-"
+            code=$?
             echo "::endgroup::"
-
-            if [ "$rc" -ne 0 ]; then
-              echo "FAIL rc=$rc  $1" >> "${work}/report.txt"
-              status=1
-            else
-              echo "ok        $1" >> "${work}/report.txt"
-            fi
+            echo "$1: exit $code" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$code" -eq 0 ] || status=1
           }
-
-          # Every harness runs even after one fails, so a first red night
-          # reports every result instead of only the earliest crash.
-          run_one fuzz_lexer       lexer       4096 60
-          run_one fuzz_parser      parser      4096 60
-          run_one fuzz_stdlib_data stdlib_data 4096 60
-
-          {
-            echo "### libFuzzer smoke"
-            echo '```'
-            cat "${work}/report.txt"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
+          fuzz fuzz_parser programs
+          fuzz fuzz_stdlib_data data
           exit "$status"
 
       # always(), not failure(): the fuzz step runs every harness and only

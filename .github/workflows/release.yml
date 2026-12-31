@@ -238,10 +238,10 @@ jobs:
         set -euo pipefail
         smoke="$(mktemp -d)"
         trap 'rm -rf "$smoke"' EXIT
-        cp tests/aot/filetests/link/runtime_time.xr "$smoke/runtime_time.xr"
-        cp tests/aot/filetests/link/system_time_queries.xr "$smoke/system_time_queries.xr"
+        cp tests/diff/cases/native/values/runtime_time.xr "$smoke/runtime_time.xr"
+        cp tests/diff/cases/native/values/system_time_queries.xr "$smoke/system_time_queries.xr"
         cat > "$smoke/cross.xr" <<'XR_EOF'
-        fn answer() -> int {
+        fn answer() -> i64 {
             return 42
         }
 
@@ -256,7 +256,7 @@ jobs:
         test "$("$smoke/runtime_time")" = "7"
         (cd "$smoke" && "$xray" build --native system_time_queries.xr -o system_time_queries)
         test "$("$smoke/system_time_queries" | sort -u)" = "true"
-        if grep -Fq "$GITHUB_WORKSPACE/src/aot" "$smoke/native.log"; then
+        if grep -Fq "$GITHUB_WORKSPACE/src" "$smoke/native.log"; then
           echo "release AOT command leaked the checkout path" >&2
           exit 1
         fi
@@ -270,10 +270,10 @@ jobs:
         $ErrorActionPreference = 'Stop'
         $smoke = Join-Path $env:RUNNER_TEMP 'xray-release-smoke'
         New-Item -ItemType Directory -Path $smoke -Force | Out-Null
-        Copy-Item tests\aot\filetests\link\runtime_time.xr $smoke\runtime_time.xr
-        Copy-Item tests\aot\filetests\link\system_time_queries.xr $smoke\system_time_queries.xr
+        Copy-Item tests\diff\cases\native\values\runtime_time.xr $smoke\runtime_time.xr
+        Copy-Item tests\diff\cases\native\values\system_time_queries.xr $smoke\system_time_queries.xr
         @'
-        fn answer() -> int {
+        fn answer() -> i64 {
             return 42
         }
 
