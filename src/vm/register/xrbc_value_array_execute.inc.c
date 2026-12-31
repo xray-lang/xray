@@ -311,7 +311,7 @@ static XrtManagedStatus rbc_value_array_binding_update(const XrRbcModule *module
     const XrtBackingTypes *types=NULL;
     XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source),&types);
     if (status!=XRT_MANAGED_OK) return status;
-    activation->backings_ready=true;
+    rbc_backings_set(stack, activation);
     const uint32_t *args=rbc_value_arguments(activation->code,access);
     XrtExternalOwner external; XrtPlace binding;
     status=rbc_value_binding_place(module,stack,rbc_value_origin(activation,args[0]),&external,&binding,source);
@@ -374,7 +374,7 @@ static XrtManagedStatus rbc_value_array_held(const XrRbcModule *module,XrRbcStac
         const XrtBackingTypes *types=NULL;
         status=xrt_native_values_backings(xrt_value_root_current(source),&types);
         if (status!=XRT_MANAGED_OK) return status;
-        activation->backings_ready=true;
+        rbc_backings_set(stack, activation);
         uint64_t bits=registers[set ? word>>24 : (word>>16)&255u].bits;
         XrtArrayUpdate update={.operation=set ? XRT_ARRAY_UPDATE_SET : XRT_ARRAY_UPDATE_PUSH,.item={.kind=kind}};
         if (set) memcpy(&update.index,&registers[(word>>16)&255u].bits,sizeof(update.index));
@@ -397,7 +397,7 @@ static XrtManagedStatus rbc_value_array_held(const XrRbcModule *module,XrRbcStac
 /* A held String keeps its backing fields current, so its owner home is
  * always an ordinary String; holding only proves the absence of aliases. A
  * landing String lives in its caller's home, staging included. */
-static XrtManagedStatus rbc_value_string_held(RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
+static XrtManagedStatus rbc_value_string_held(XrRbcStack *stack,RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     bool append=access.operation==XR_RBC_VALUE_STRING_HELD_APPEND;
     uint32_t owner=append ? access.source : access.result;
     const XrLirValueHome *home=rbc_value_home(activation->code,owner);
@@ -429,7 +429,7 @@ static XrtManagedStatus rbc_value_string_held(RbcValueActivation *activation,XrR
     const XrtBackingTypes *types=NULL;
     status=xrt_native_values_backings(xrt_value_root_current(source),&types);
     if (status!=XRT_MANAGED_OK) return status;
-    activation->backings_ready=true;
+    rbc_backings_set(stack, activation);
     return xrt_string_backing_append_place(place,types,suffix);
 }
 static XrtManagedStatus rbc_value_array_borrow(XrRbcStack *stack, RbcValueActivation *activation,
@@ -472,7 +472,7 @@ static XrtManagedStatus rbc_value_array_retire(const XrRbcModule *module, XrRbcS
         const XrtBackingTypes *types = NULL;
         status = xrt_native_values_backings(xrt_value_root_current(source), &types);
         if (status == XRT_MANAGED_OK) ops = types->arrays[kind];
-        activation->backings_ready |= status == XRT_MANAGED_OK;
+        if (status == XRT_MANAGED_OK) rbc_backings_set(stack, activation);
     }
     if (status != XRT_MANAGED_OK) return status;
     if (access.index == XR_LIR_ARRAY_OP_CUT) return xrt_array_backing_cut(binding, ops, kind, at[0], at[1]);
@@ -509,7 +509,7 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
     if (create || access.index==XR_LIR_ARRAY_OP_DISPLAY || access.index==XR_LIR_ARRAY_OP_RESERVE) {
         XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source),&types);
         if (status!=XRT_MANAGED_OK) return status;
-        activation->backings_ready=true;
+        rbc_backings_set(stack, activation);
     }
     const XrLirValueHome *result=rbc_value_home(activation->code,access.result);
     if (create) {

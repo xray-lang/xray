@@ -253,7 +253,7 @@ RBC_VALUE_STEP(string_append_owned) {
     return rbc_value_step_checked(stack, rbc_value_string_append(activation, *access, source), pc, source);
 }
 RBC_VALUE_STEP(string_held) {
-    return rbc_value_step_done(stack, rbc_value_string_held(activation, *access, source), pc, source);
+    return rbc_value_step_done(stack, rbc_value_string_held(stack, activation, *access, source), pc, source);
 }
 RBC_VALUE_STEP(string_slice) {
     XrRbcStatus result = rbc_value_string_slice(stack, activation, *access, source);

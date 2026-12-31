@@ -149,7 +149,7 @@ static XrtManagedStatus rbc_hash_column(const XrRbcModule *module, XrRbcStack *s
         column.inline_ops = array.ops;
     } else {
         status = xrt_native_values_backings(xrt_value_root_current(source), &column.types);
-        activation->backings_ready |= status == XRT_MANAGED_OK;
+        if (status == XRT_MANAGED_OK) rbc_backings_set(stack, activation);
     }
     XrtManagedHeader *made = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_hash_column_create(owner, &column, &made);

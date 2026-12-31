@@ -68,9 +68,9 @@ struct RbcValueActivation {
     XrtPlaceEdge *edges;
     RbcValuePublication *publications;
     uint8_t *snapshots;
+    uint64_t backings_at; /* See rbc_backings_ready; zero is never current. */
     size_t edge_capacity, publication_capacity, snapshot_capacity, publication_count;
     bool owned_code; /* Only a genuine immutable code owner supplies sealed plans. */
-    bool backings_ready; /* Set only after this execution's complete backing setup succeeds. */
     bool receiving_call;
     /* The execution's borrowed literal Strings by module literal index. */
     XrtManagedHeader **literals;
@@ -134,11 +134,20 @@ struct XrRbcValueRuntime {
     XrtManagedHeader **literals;
     uint32_t literal_count;
     RbcValueActivation *top;
+    uint64_t indirect_calls;
     RbcValueFunctionCache *functions;
     uint32_t function_count;
     XrtCaptureType **environments;
     uint32_t environment_count;
 };
+/* An activation's backing setup is complete, and no callable whose external
+ * lifetime is not assumed has been called since, by it or by its callees. */
+static inline bool rbc_backings_ready(const XrRbcStack *stack, const RbcValueActivation *activation) {
+    return activation->backings_at == stack->values->indirect_calls + 1;
+}
+static inline void rbc_backings_set(const XrRbcStack *stack, RbcValueActivation *activation) {
+    activation->backings_at = stack->values->indirect_calls + 1;
+}
 static void rbc_value_environment_set_drop(XrRbcValueRuntime *runtime) {
     for (uint32_t n=0;n<runtime->environment_count;++n) xrt_capture_type_drop(&runtime->environments[n]);
     if (runtime->environments) xrt_managed_metadata_free(runtime->billing,runtime->environments,
@@ -470,7 +479,8 @@ static XR_AINLINE void rbc_value_activation_restart(RbcValueActivation *activati
     activation->frame_locations = (XrtManagedFrameLocations){0};
     activation->task_arguments = NULL;
     activation->publication_count = 0;
-    activation->backings_ready = activation->receiving_call = false;
+    activation->backings_at = 0;
+    activation->receiving_call = false;
     activation->invoke_error = activation->invoke_status = 0;
     activation->receiving_slice_call = NULL;
     activation->payload = NULL;
@@ -569,7 +579,7 @@ static XrRbcStatus xr_rbc_values_begin(const XrRbcModule *module, XrRbcStack *st
     RBC_VALUE_PART(edges,leaves,XrtPlaceEdge);
     RBC_VALUE_PART(publications,rows,RbcValuePublication);
     uintptr_t snapshot_start = (uintptr_t)memory + offset;
-    offset += (-snapshot_start) & (snapshot_alignment - 1);
+    offset += (0u - snapshot_start) & (snapshot_alignment - 1);
     activation->snapshots = (uint8_t *)memory + offset;
     offset += snapshots;
     if (code->homes && !code->homes->owned_frame_needed && code->homes->frame.payload_size) {
@@ -1421,7 +1431,7 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
     }
     /* Keep setup evidence across known guest calls, but do not carry it
      * through a callable boundary whose external lifetime is not assumed. */
-    if (indirect) for (RbcValueActivation *a=caller;a;a=a->previous) a->backings_ready=false;
+    if (indirect) ++stack->values->indirect_calls;
     RbcFunctionCall invoked={0};
     if (indirect) {
         XrtFunction binding;
@@ -1593,7 +1603,7 @@ static XrtManagedStatus rbc_value_array_ops(const XrRbcModule *module, XrRbcStac
     }
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source), &types);
-    activation->backings_ready |= status == XRT_MANAGED_OK;
+    if (status == XRT_MANAGED_OK) rbc_backings_set(stack, activation);
     if (status == XRT_MANAGED_OK) *output = types->arrays[kind];
     return status;
 }
@@ -2464,7 +2474,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_map_edit_step(const XrRbcModule *module,
         return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
     if (!activation->owned_code || index >= activation->code->access_count) return XR_RBC_INVALID;
     XrRbcValueAccess access = activation->code->accesses[index];
-    if (activation->backings_ready) {
+    if (rbc_backings_ready(stack, activation)) {
         const uint32_t *args = rbc_value_arguments(activation->code, access);
         bool applied = false;
         XrtManagedStatus status = rbc_value_map_edit_local(stack, activation, access, args, &applied);
