@@ -57,7 +57,7 @@ static bool diagnostic_path(XrValueFormatSink sink, const char *path, size_t len
     static const char hex[] = "0123456789abcdef";
     for (size_t i = 0; i < length; ++i) {
         unsigned char c = (unsigned char)path[i];
-        if (c < 32 || c == 127 || c == '\\') {
+        if (c < 32 || c == 127) {
             char escaped[] = {'\\', 'x', hex[c >> 4], hex[c & 15]};
             if (!xr_value_format_write(sink, escaped, sizeof escaped)) return false;
         } else if (!xr_value_format_write(sink, path + i, 1)) return false;
