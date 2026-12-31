@@ -281,8 +281,18 @@ XR_FUNC void xrt_native_iterators_end(XrtScheduler *s) {
         found = count != 0;
     }
 }
-/* The Iterator moves to another task before its body has started. */
-XR_FUNC XrtManagedStatus xrt_native_iterator_publish(XrtManagedHeader *owner) {
-    XrtProducer *producer = ((NativeIterator *)owner)->producer;
-    return producer ? xrt_producer_publish(producer) : XRT_MANAGED_OK;
+/* Moves the body of OWNER, which has not started, into a new Iterator for
+ * another task. The expression that made OWNER can hold it for longer than that
+ * task lives, and a body ends only on the task that runs it. */
+XR_FUNC XrtManagedStatus xrt_native_iterator_move(XrtManagedHeader *owner, uint32_t source,
+    XrtManagedHeader **output) {
+    NativeIterator *given = (NativeIterator *)owner;
+    XrtProducer *producer = given->producer;
+    XRT_PROVEN(producer && !*output, "a generator that moves to another task has its body");
+    NativeIterator *moved = iterator_new(source);
+    given->producer = NULL;
+    given->phase = ITERATOR_DONE;
+    xrt_producer_own(producer, &moved->producer);
+    *output = &moved->header;
+    return xrt_producer_publish(producer);
 }

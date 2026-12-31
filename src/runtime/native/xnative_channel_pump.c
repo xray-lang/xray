@@ -224,8 +224,9 @@ static XrtTaskStep pump_start(void *context) {
 static const char PUMP_NAME[] = "produce";
 static const char FORWARD_NAME[] = "merge";
 
-/* Spawns one pump that takes over source and one new reference to sender.
- * The handle goes to the stream, which keeps it until the stream is gone. */
+/* Spawns one pump, which gets the body of an Iterator or a new reference to a
+ * receiver, and a new reference to sender. The handle goes to the stream, which
+ * keeps it until the stream is gone. */
 static XrtManagedStatus pump_spawn(XrtScheduler *scheduler, XrtManagedHeader *source, bool iterator,
     XrtManagedHeader *sender, uint32_t source_id, XrtTaskHandle *empty) {
     void *memory = NULL;
@@ -234,23 +235,17 @@ static XrtManagedStatus pump_spawn(XrtScheduler *scheduler, XrtManagedHeader *so
     ChannelPump *pump = memory;
     *pump = (ChannelPump){.billing=scheduler->billing, .source_id=source_id, .iterator=iterator,
         .owners=xrt_channel_endpoint_owner_plan(sender, true) != NULL};
-    if (!xrt_managed_retain(source)) {
-        pump_free(pump);
-        return XRT_MANAGED_REFCOUNT;
-    }
-    pump->source = source;
-    if (!xrt_managed_retain(sender)) {
-        pump_free(pump);
-        return XRT_MANAGED_REFCOUNT;
-    }
-    pump->sender = sender;
-    if (iterator) status = xrt_native_iterator_publish(source);
+    if (iterator) status = xrt_native_iterator_move(source, source_id, &pump->source);
+    else if (xrt_managed_retain(source)) pump->source = source;
+    else status = XRT_MANAGED_REFCOUNT;
+    if (status == XRT_MANAGED_OK && xrt_managed_retain(sender)) pump->sender = sender;
+    else if (status == XRT_MANAGED_OK) status = XRT_MANAGED_REFCOUNT;
     if (status != XRT_MANAGED_OK) {
         pump_free(pump);
         return status;
     }
     XrtManagedPublication publication = {.billing=scheduler->billing};
-    (void)xrt_managed_publication_add(&publication, source);
+    (void)xrt_managed_publication_add(&publication, pump->source);
     (void)xrt_managed_publication_add(&publication, sender);
     status = xrt_managed_publication_commit(&publication);
     if (status != XRT_MANAGED_OK) {

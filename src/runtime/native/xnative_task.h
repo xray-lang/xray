@@ -489,7 +489,7 @@ XR_FUNC void xrt_producer_close(XrtProducer *);
 XR_FUNC void xrt_producer_release(XrtProducer *);
 /* Its Iterator moves to another task before the body has started. */
 XR_FUNC XrtManagedStatus xrt_producer_publish(XrtProducer *);
-XR_FUNC XrtManagedStatus xrt_native_iterator_publish(XrtManagedHeader *);
+XR_FUNC XrtManagedStatus xrt_native_iterator_move(XrtManagedHeader *, uint32_t source, XrtManagedHeader **output);
 /* The program ends. Closes what its variables still hold, in the order of the
  * variables, while each of them is whole. */
 XR_FUNC void xrt_native_iterators_end(XrtScheduler *);
