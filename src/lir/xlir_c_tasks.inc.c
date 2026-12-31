@@ -1449,17 +1449,18 @@ static uint32_t c_task_boundaries(const LirC *c, const XrLirFunctionData *f) {
     return count;
 }
 
-/* What tells a resumed step from a fresh one. The resume entry names no
- * arguments, so a step that has some is told by them: the C compiler sees the
- * constant and drops the start of the body, where they would be missing. */
-static const char *c_step_resumed(const LirC *c) {
-    if (c_compact_task(c, c->function.id)) return "frame";
-    if (xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types)) return "!args";
-    return c->view.parameter_count ? "!p0" : "frame";
+/* The argument that a fresh step always has and the resume entry never names,
+ * or NULL. */
+static const char *c_step_argument(const LirC *c) {
+    if (c_compact_task(c, c->function.id)) return NULL;
+    if (xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types)) return "args";
+    return c->view.parameter_count ? "p0" : NULL;
 }
 
 /* A saved frame always goes on where it waited, so the last place is not
- * compared. */
+ * compared. A step without a frame has its arguments. An entry that passes
+ * neither would run the start of the body on nothing, and a C compiler that
+ * inlines the body there has to be told that it does not. */
 static void c_task_dispatch(LirC *c) {
     if (!c->task_live) return;
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
@@ -1472,7 +1473,7 @@ static void c_task_dispatch(LirC *c) {
     if (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT)
         c_text(c, "    XrtScheduler *xrl_tasks = frame ? frame->tasks : NULL;\n    (void)xrl_tasks;\n");
     c_wait_state(c);
-    c_format(c, "    if (%s) {\n", c_step_resumed(c));
+    c_text(c, "    if (frame) {\n");
     uint32_t pc = 0;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];
@@ -1499,6 +1500,8 @@ static void c_task_dispatch(LirC *c) {
     }
     c->task_pc = 0;
     c_text(c, "    }\n");
+    const char *argument = c_step_argument(c);
+    if (argument) c_format(c, "    if (!%s) XRT_STEP_UNREACHABLE();\n", argument);
 }
 
 /* The function a task of this body starts from: its arguments arrive tagged
@@ -1974,9 +1977,25 @@ static void c_task_save_frame(LirC *c, uint32_t site) {
 
 static void c_task_restore_frame_values(LirC *c);
 
+/* Whether this wait keeps an owner in the managed frame. The frame then exists,
+ * and the resumed step says so: a C compiler that follows a missing frame finds
+ * the drop of the owner at address zero. */
+static bool c_task_keeps_home(LirC *c) {
+    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
+    for (uint32_t id = 1; c->homes && id <= f->value_count; ++id) {
+        const XrLirValueHome *home = &c->homes->values[id];
+        const bool formal = f->values[id - 1].parameter && !f->values[id - 1].block;
+        const bool elsewhere = formal || home->parameter || home->landing || home->field_owner || home->borrow_source;
+        if ((home->owner_count || home->value_home) && !elsewhere && !home->vacant && !c_task_moved_ends(c, id) &&
+            c_task_spilled(c, id, c->task_pc) && (c_task_owned_leaf(c, id) || c->task_live[id].parked_aggregate))
+            return true;
+    }
+    return false;
+}
+
 static void c_task_resume_homes(LirC *c) {
-    c_text(c, "    if (frame->owned) { XrtManagedFrameLocations homes = {0};\n"
-        "        xrl_root = frame->root;\n");
+    c_format(c, "    %s{ XrtManagedFrameLocations homes = {0};\n"
+        "        xrl_root = frame->root;\n", c_task_keeps_home(c) ? "" : "if (frame->owned) ");
     c_text(c, "        xrt_managed_frame_resume(xrl_root, &frame->owned, &homes);\n");
     c_text(c, "        xrl_frame = homes.frame; xrl_payload = homes.payload;\n");
     if (c->binding_forwarding) c_text(c, "        xrl_frame_locations = homes;\n");
@@ -2003,7 +2022,8 @@ static void c_channel_restore_frame(LirC *c, uint32_t site) {
     c_format(c, "xrl_resume%" PRIu32 ": ;\n    { XrtManagedFrameLocations homes = {0};\n"
         "      xrl_i64_answer = xrt_native_channel_i64_resume_status(&frame->wait, dependency, frame->root, &frame->owned, &homes, %" PRIu32 ");\n",
         c->task_pc, site);
-    c_text(c, "      if (homes.frame) { xrl_root = frame->root; xrl_frame = homes.frame; xrl_payload = homes.payload;");
+    c_format(c, "      %s{ xrl_root = frame->root; xrl_frame = homes.frame; xrl_payload = homes.payload;",
+        c_task_keeps_home(c) ? "" : "if (homes.frame) ");
     if (c->binding_forwarding) c_text(c, " xrl_frame_locations = homes;");
     c_text(c, " }\n    }\n");
     c_task_restore_frame_values(c);

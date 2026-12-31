@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #ifdef __cplusplus
 extern "C" {
@@ -155,6 +156,15 @@ typedef enum XrtScopeExit {
  * valid until drop, and may itself park the caller. Drop on all exit paths. */
 XRAY_API XrtTaskHandle xrt_native_scope_leave(XrtTaskScope *, XrtScopeExit, XrtTaskResult body, uint32_t source_id);
 XRAY_API void xrt_native_scope_drop(XrtTaskScope *);
+/* A run that generated code never makes: a step that has arguments starts with
+ * them or goes on from the frame it saved. */
+#if defined(_MSC_VER) && !defined(__clang__)
+#define XRT_STEP_UNREACHABLE() __assume(0)
+#elif defined(__GNUC__) || defined(__clang__)
+#define XRT_STEP_UNREACHABLE() __builtin_unreachable()
+#else
+#define XRT_STEP_UNREACHABLE() abort()
+#endif
 typedef struct XrtTaskStep XrtTaskStep;
 typedef XrtTaskStep (*XrtTaskResume)(void *frame, XrtTaskResult dependency);
 typedef void (*XrtTaskFrameDrop)(void *frame);
