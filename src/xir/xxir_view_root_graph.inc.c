@@ -21,7 +21,6 @@ typedef struct ViewRootCheck {
     ViewRootEdge *edges;
     uint32_t edge_count;
     uint64_t reserved;
-    ViewOriginSet captured;
     XrXirDiagnostic location;
     bool symbolic_parameters;
     XirClassMethodIndex class_methods;
@@ -31,7 +30,6 @@ typedef struct ViewRootQuery {
     XrCompileRequestControl *control;
     uint32_t progress;
     ViewOriginSet sites,tasks,contexts,paths,selections;
-    bool capture;
 } ViewRootQuery;
 static uint64_t view_root_set_bytes(const ViewOriginSet *set) {
     return (uint64_t)set->capacity*(sizeof(ViewOriginPair)+2u*sizeof(uint32_t));
@@ -54,18 +52,6 @@ static void view_root_set_drop(ViewRootCheck *c,ViewOriginSet *set) {
     uint64_t bytes=view_root_set_bytes(set);
     XR_CHECK(c->reserved>=bytes,"root scratch belongs to the same finite metadata owner");
     c->reserved-=bytes;view_origin_set_free(set);
-}
-static XrXirStatus view_root_find(ViewRootCheck *c,ViewOriginPair key,bool *found) {
-    *found=false;if (!c->captured.slot_count) return XR_XIR_OK;
-
-    uint32_t at=view_origin_hash(key.first,key.second)&(c->captured.slot_count-1u);
-    while (c->captured.slots[at]) {
-
-        ViewOriginPair p=c->captured.pairs[c->captured.slots[at]-1u];
-        if (p.first==key.first && p.second==key.second) {*found=true;break;}
-        at=(at+1u)&(c->captured.slot_count-1u);
-    }
-    return XR_XIR_OK;
 }
 static XrXirStatus view_root_target(ViewRootCheck *c,uint32_t f,const XrXirInstruction *op,
     uint32_t *target,uint32_t *prefix) {

@@ -87,9 +87,11 @@ fn run() {
     deepen(ref box.part.grid)
     count(ref box.part.counts, "k")
     more(ref box.part.marks)
-    show(box.part)
+    const grown = box.part
+    show(grown)
     every(ref box.part, 4)
-    show(box.part)
+    const whole = box.part
+    show(whole)
     grow(ref box.parts[1].name)
     choose(ref box.parts[1].maybe)
     mark(ref box.parts[1].mark, "y")
@@ -98,13 +100,16 @@ fn run() {
     deepen(ref box.parts[1].grid)
     count(ref box.parts[1].counts, "k")
     more(ref box.parts[1].marks)
-    show(box.parts[0])
-    show(box.parts[1])
+    const parts = box.parts
+    show(parts[0])
+    show(parts[1])
     every(ref box.parts[1], 6)
-    show(box.parts[1])
+    const last = box.parts[1]
+    show(last)
     mark(ref box.mark, "z")
     second(ref box.pair)
-    print(text(box.mark), box.pair[0], box.pair[1])
+    const marked = box.mark
+    print(text(marked), box.pair[0], box.pair[1])
     var local = part("l")
     every(ref local, 2)
     every(ref local, 3)

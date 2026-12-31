@@ -210,6 +210,10 @@ XR_FUNC void xr_xir_class_publication_commit(XrXirClassPublication *publication)
     }
     publication->committed = true;
 }
+XR_FUNC bool xr_xir_class_lent(const XrXirValue *value) {
+    const XirObject *object=object_pointer(value);
+    return object && object->kind==XIR_OBJECT_CLASS && ((const XirClassObject *)object)->borrow_top!=NULL;
+}
 XR_FUNC bool xr_xir_class_module_storage(const XrXirValue *value) {
     if (!xr_xir_value_valid(value) || !owned_carrier_type((XrXirType)value->type)) return false;
     const XirObject *object = object_pointer(value);

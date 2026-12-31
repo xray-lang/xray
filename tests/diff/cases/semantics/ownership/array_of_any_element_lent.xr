@@ -101,4 +101,6 @@ for (i in 0..3) {
 time.sleep(1)
 rows.push([])
 numbers[0] = 5
-print(len(rows), numbers, rows[1], rows.shift()!, numbers.pop())
+const size = len(rows)
+const (seen, row) = (numbers, rows[1])
+print(size, seen, row, rows.shift()!, numbers.pop())

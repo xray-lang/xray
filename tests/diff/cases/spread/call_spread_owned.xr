@@ -12,7 +12,8 @@ fn inspect(values: Array<string>, text: string, marker: i64) -> i64 {
 
 fn referenceAnswer() -> i64 {
     var parts = (["cedar"], "birch")
-    const result = inspect(...parts, replace(ref parts))
+    const before = parts
+    const result = inspect(...before, replace(ref parts))
     if (parts[0][0] != "other" || parts[1] != "changed") {
         return 0
     }

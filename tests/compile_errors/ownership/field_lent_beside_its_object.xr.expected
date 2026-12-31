@@ -1,0 +1,20 @@
+--> 7:30 E0382
+the call of `mapItems` may change the class field `S.items` while its value is still being read here; keep the value in a `const` first
+
+--> 18:23 E0382
+the call of `count` may change the class field `Node.children` while its value is still being read here; keep the value in a `const` first
+
+--> 25:63 E0382
+the call of `through` may change the class field `S.items` while its value is still being read here; keep the value in a `const` first
+
+--> 26:35 E0382
+the call of `given` may change the class field `S.items` while its value is still being read here; keep the value in a `const` first
+
+--> 27:37 E0382
+the call of `run` may change the class field `S.items` while its value is still being read here; keep the value in a `const` first
+
+--> 28:36 E0382
+the call of `run` may change the class field `S.items` while its value is still being read here; keep the value in a `const` first
+
+--> 30:1 E0382
+the call of `count` may change the class field `Node.children` while its value is still being read here; keep the value in a `const` first

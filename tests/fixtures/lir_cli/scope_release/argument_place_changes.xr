@@ -44,7 +44,8 @@ fn nested(s: string, n: i64) -> string {
 fn all() {
     const n = Node("node" + "0", [1, 2])
     print(n.rename(n.name)); print(n.name)
-    print(n.retag(n.tags)); print(len(n.tags))
+    const tags = n.tags
+    print(n.retag(tags)); print(len(n.tags))
     print(popped(slots[0])); print(outer(module_text))
     var p = Pair{left: "l" + "5", list: [3]}
     const same = p

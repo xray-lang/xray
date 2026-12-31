@@ -61,7 +61,8 @@ fn fields() {
     index.add(2, "deux")
     index.rows[1][0] = "un"
     index.seen.delete(1)
-    print(index.rows, index.seen, index.size())
+    const size = index.size()
+    print(index.rows, index.seen, size)
 }
 
 fn elements() {

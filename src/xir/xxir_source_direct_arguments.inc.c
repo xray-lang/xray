@@ -18,6 +18,7 @@ typedef struct SourceDirectRequest {
     bool runs_member; /* a function of the library that a member of a built-in type runs */
     /* The place syntax of a ref receiver, NULL for a value receiver. */
     SourceNode *reference_receiver;
+    SourceNode *read_receiver; /* The syntax of a value receiver, where it has one. */
     bool json_path_root;
 } SourceDirectRequest;
 typedef struct SourceDirectArguments {
@@ -84,6 +85,10 @@ static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
     bool expectation=source_expectation_owner(ctx,request->function);
     if (expectation && !source_expectation_coordinates(ctx,node,&syntax)) return false;
     syntax.reference_receiver=request->reference_receiver;
+    if (request->receiver) {
+        syntax.read_receiver=request->read_receiver;
+        syntax.read_receiver_type=request->receiver->type;
+    }
     const SourceCallSyntax *call=&syntax;
     uint32_t index = request->function, offset = request->receiver ? 1 : 0;
     XrXirFunction function = ctx->functions[index];

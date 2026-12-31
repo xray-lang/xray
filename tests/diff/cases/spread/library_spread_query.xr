@@ -16,7 +16,8 @@ main fn empty() {
 main fn referenceAnswer() -> i64 {
     trace = 0
     source = [3, 7]
-    const found = source.contains(...searched())
+    const before = source
+    const found = before.contains(...searched())
     const index = source.indexOf(...(11,))
     const joined = ["a\0b", "x"].join(...("|",))
     const indexed = source.entries(...empty())

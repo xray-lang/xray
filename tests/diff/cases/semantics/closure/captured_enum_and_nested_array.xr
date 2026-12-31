@@ -20,7 +20,8 @@ fn payloads() {
     var item = Item.Num { value: 3 }
     var log: Array<string> = []
     each(5, fn(k: i64) {
-        log.push(show(item))
+        const now = item
+        log.push(show(now))
         item = match (k) {
             0 => Item.Text { text: "a${k}" },
             1 => Item.Many { items: [k + 6, 2] },
@@ -29,13 +30,16 @@ fn payloads() {
             _ => Item.Num { value: k }
         }
     })
-    print(log, show(item))
+    const last = item
+    const text = show(last)
+    print(log, text)
 }
 
 fn missing() -> fn() -> string {
     var item: Item? = null
     const step = fn() -> string {
-        const before = item == null ? "empty" : show(item!)
+        const now = item
+        const before = now == null ? "empty" : show(now!)
         item = item == null ? Item.Many { items: [9] } : null
         return before
     }

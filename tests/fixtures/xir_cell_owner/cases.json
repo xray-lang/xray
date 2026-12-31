@@ -39,10 +39,10 @@
     "stdout": "1\n13\n117\n3 117\n119\n"
   },
   "class_project_alias_read": {
-    "source_error": ":8:31: error: E0382: the ref to the class field `Holder.value` conflicts with the call of `illegal`, which may use that field of the same object in `read`"
+    "source_error": ":8:31: error: E0382: the ref to the class field `Holder.value` conflicts with the call of `illegal`, which may use that field of the same object"
   },
   "class_project_alias_write": {
-    "source_error": ":9:31: error: E0382: the ref to the class field `Holder.value` conflicts with the call of `illegal`, which may use that field of the same object in `write`"
+    "source_error": ":9:31: error: E0382: the ref to the class field `Holder.value` conflicts with the call of `illegal`, which may use that field of the same object"
   },
   "indirect_ref_lifecycle": {
     "exit": 1,

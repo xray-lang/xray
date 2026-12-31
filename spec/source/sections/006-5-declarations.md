@@ -151,8 +151,8 @@ work()
 - **不能改指。** `b = ref other` 是错误（`E0207`）；解构声明也不能写 `ref`。名字的类型就是位置的类型。
 - **存活期。** 从声明到最后一次使用，不是到块末尾。期间 `const` 名字允许别处读、不许改，同一位置可以有多个；`var` 名字独占，别处既不能读也不能改。冲突报 `E0382`，规则与视图、`ref` 参数相同（§2.4.2、§2.14.4），包括被调用的代码可能访问的 class 字段和模块变量。可以从它再借：`const c = ref b`、`var c = ref b`、`f(ref b)`，内层用完后外层恢复可用。
 - **不拥有。** 不能 `move`（`E0397`），借用未结束时拥有者也不能 `move`（`E0382`）。需要自己的一份时写 `const own = copy b`。
-- **不保存。** 闭包目前不能使用这种名字，顶层的这种名字不能在函数里使用（`E0363`）；把它作为参数传入。被闭包共享的变量目前也不能这样借出（`E0382`）。
-- **跨挂起。** 位置在当前函数自己的变量里时，可以跨过 `await` 等挂起点。位置在 class 字段或模块变量里时不可以。
+- **不保存。** 闭包目前不能使用这种名字，顶层的这种名字不能在函数里使用（`E0363`）；把它作为参数传入。变量被闭包使用时也可以借出，但名字存活期间不得运行会使用该变量的闭包（`E0382`）。
+- **跨挂起。** 位置在当前函数自己的变量里时，可以跨过 `await` 等挂起点。位置在 class 字段、模块变量或闭包也使用的变量里时不可以。
 
 <!-- xr-source:example decl-ref-name-conflict -->
 ```xray @id=decl-ref-name-conflict @error=E0382
@@ -1981,8 +1981,8 @@ work()
 - **One place.** `b = ref other` is an error (`E0207`), and a destructuring declaration cannot use `ref`. The type of the name is the type of the place.
 - **Lifetime.** From the declaration to the last use, not to the end of the block. Meanwhile a `const` name lets others read the place but not change it, and one place can have several; a `var` name is exclusive, and nothing else can read or change the place. Conflicts report `E0382` under the rules of views and `ref` parameters (§2.4.2, §2.14.4), which include class fields and module variables that called code may access. The name can be lent again: with `const c = ref b`, `var c = ref b` or `f(ref b)`, the outer name is usable again after the last use of the inner one.
 - **No ownership.** The name cannot be moved (`E0397`), and neither can the owner while the name is in use (`E0382`). For a value of its own, write `const own = copy b`.
-- **Not kept.** A closure cannot use such a name yet, and a function cannot use one of the top level (`E0363`); pass it as an argument. A variable that a closure shares cannot be lent this way yet either (`E0382`).
-- **Suspension.** A name for a place in a variable of the current function can stay in use across `await` and other suspension points. A name for a class field or a module variable cannot.
+- **Not kept.** A closure cannot use such a name yet, and a function cannot use one of the top level (`E0363`); pass it as an argument. A variable that a closure uses can be lent too, but no closure that uses it may run while the name is in use (`E0382`).
+- **Suspension.** A name for a place in a variable of the current function can stay in use across `await` and other suspension points. A name for a class field, a module variable or a variable that a closure uses too cannot.
 
 <!-- xr-source:example decl-ref-name-conflict -->
 ```xray @id=decl-ref-name-conflict @error=E0382

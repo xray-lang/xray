@@ -1,12 +1,6 @@
-// Task 259 §5 (ref call-site exclusivity): the two forms that stay LEGAL.
-//
-// 1. A nested argument reads the root before the call begins: arguments are
-//    evaluated first, and the exclusive loan spans only the callee execution,
-//    so `f(ref a, g(a))` is not an overlap.
-// 2. A ref argument that is a strict sub-place of the receiver
-//    (`this.m(ref this.field)`) is outside the first, zero-false-positive cut
-//    of the receiver check; only the receiver place itself (or an ancestor)
-//    conflicts.
+// What a call lends by `ref` is lent while the callee runs. An argument that
+// computes something from the same variable is finished by then, and so is a
+// field that goes into a local variable first.
 
 fn snapshot_len(data: Array<i64>) -> i64 {
     return len(data)
@@ -24,9 +18,10 @@ class Counter {
         slot.push(1)
     }
 
-    bumpSelfField() {
-        // receiver `this`, ref arg `this.hits`: strict sub-place, allowed.
-        this.bump(ref this.hits)
+    bumpOwnField() {
+        var hits = this.hits
+        this.bump(ref hits)
+        this.hits = hits
     }
 }
 
@@ -39,8 +34,8 @@ fn test_nested_read_before_call_is_legal() {
 }
 
 @test
-fn test_ref_to_receiver_subplace_is_legal() {
+fn test_field_through_a_local_is_legal() {
     var c = Counter()
-    c.bumpSelfField()
+    c.bumpOwnField()
     expect(len(c.hits) == 1)
 }

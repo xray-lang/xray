@@ -12,6 +12,7 @@
  */
 #include "xxir_view_loan_transport_internal.h"
 #include "xxir_view_types_internal.h"
+#include "xxir_stored_types.h"
 #include "xxir_class_method_internal.h"
 #include "../base/xhash.h"
 
@@ -362,35 +363,6 @@ static bool view_loan_borrowed(const XirViewLoanTransport *a, XrXirType type) {
         (a->flags[(uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE]&3u)!=0;
 }
 
-static bool view_loan_scalar(XrXirType type) {
-    return type==XR_XIR_UNIT || type==XR_XIR_BOOL || type==XR_XIR_RUNE || type==XR_XIR_STRING ||
-        xr_xir_type_is_integer(type) || type==XR_XIR_F32 || type==XR_XIR_F64;
-}
-/* An actual binding of a scalar or an Array of scalars has no borrowed
- * descendants. Its storage identity can still conflict with a live loan; the
- * access checker owns that separate obligation, and a view may not start at a
- * captured Cell at all. A formal or unknown Cell is not grounded by its type. */
-static bool view_loan_scalar_cell(XirViewLoanTransport *a,XirStorageReference reference,XrXirType type) {
-    const XrXirFunction *function=a->module->functions+reference.function;
-    if (!xr_xir_is_root(a->module->types,function,reference.value)) return false;
-    XrXirType element=xr_xir_contents(a->module->types,type);
-    if (xr_xir_type_is_array(a->module->types,element)) element=xr_xir_array_element(a->module->types,element);
-    else if (xr_xir_type_is_fixed_array(a->module->types, element))
-        element = xr_xir_fixed_array_element(a->module->types, element);
-    else if (element==XR_XIR_STRING) return false;
-    if (!view_loan_scalar(element)) return false;
-    uint32_t value=xr_xir_borrowed_binding(function,reference.value);
-    while (value>=function->parameter_count && view_loan_transport_step(a)) {
-        uint32_t index=value-function->parameter_count;
-        if (index>=function->instruction_count) {a->status=XR_XIR_BAD_STRUCTURE;return false;}
-        const XrXirInstruction *op=function->instructions+index;
-        if (xr_xir_op_is_binding(op->op)) return true;
-        if ((op->op!=XR_XIR_COPY && op->op!=XR_XIR_OWNED_RETAIN) || op->args[0]>=value ||
-            xr_xir_operand_type(function,op->args[0])!=type) return false;
-        value=op->args[0];
-    }
-    return false;
-}
 static bool view_loan_terminal(XirViewLoanTransport *a, uint32_t id, const XirViewLoanDemand *demand) {
     if (a->states[id].grounded) return true;
     XirStorageReference reference=a->states[id].reference;
@@ -405,15 +377,7 @@ static bool view_loan_terminal(XirViewLoanTransport *a, uint32_t id, const XirVi
         (reference.function != demand->function || reference.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT)) {
         a->status=XR_XIR_UNRESOLVED;return false;
     }
-    bool scalar=!binding && view_loan_scalar(type),cell=view_loan_scalar_cell(a,reference,type);
-    if (a->status!=XR_XIR_OK) return false;
-    /* The physical receiver retains its owner at this observation. Access
-     * obligations still consume receiver effects and actual alias facts. */
-    bool receiver=!binding && xr_xir_type_is_class(a->module->types,type) &&
-        reference.function == demand->function && reference.environment == XIR_EXECUTION_CURRENT_ENVIRONMENT;
-    if (!borrowed && !callable && !scalar && !cell && !receiver) {
-        a->status=XR_XIR_UNRESOLVED;return false;
-    }
+    if (!borrowed && !callable) {a->status=XR_XIR_UNRESOLVED;return false;}
     if (callable && !xr_xir_type_is_c_callable(a->module->types,type)) {
         bool complete=false;uint32_t remainder=0;
         ViewLoanCaptures walk={a,id};
@@ -427,6 +391,15 @@ static bool view_loan_terminal(XirViewLoanTransport *a, uint32_t id, const XirVi
 
 static bool view_loan_expand(XirViewLoanTransport *a, uint32_t id, const XirViewLoanDemand *demand) {
     XirStorageReference reference=a->states[id].reference;
+    const XrXirFunction *function=&a->module->functions[reference.function];
+    /* A value that lends nothing leads to no view, wherever it came from. A
+     * variable counts for what it holds: the access checker and the effects of
+     * a call decide about the variable itself. */
+    if (reference.value < a->facts->restrictions.functions[reference.function].physical_values) {
+        XrXirType type=xr_xir_operand_type(function,reference.value);
+        if (xr_xir_type_is_cell(a->module->types,type)) type=xr_xir_contents(a->module->types,type);
+        if (xir_type_lends_nothing(a->module->types,type)) {a->states[id].grounded=true;return true;}
+    }
     bool bound=false;
     if (!view_loan_substitute(a,id,&bound) || bound) return a->status == XR_XIR_OK;
     uint32_t value=view_loan_value(a,reference.function,reference.value);

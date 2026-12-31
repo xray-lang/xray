@@ -581,8 +581,9 @@ XR_FUNC XrXirStatus xir_effects_finish_prepared_input(const XrXirCompileContext 
             XrXirStatus query = xir_effects_module_borrow_site(memory, effects, input.module,
                 diagnostic->function, diagnostic->instruction, &conflict);
             if (query != XR_XIR_OK) status = query;
-            else if (conflict.slot != UINT32_MAX) {
+            else if (conflict.slot != UINT32_MAX || conflict.variable != UINT32_MAX) {
                 XrXirDiagnostic detail = *diagnostic;
+                detail.related = 0;
                 detail.reason = conflict.unknown ? XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN :
                     XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS;
                 refiner->explain(refiner->context, input.module, effects, &detail);

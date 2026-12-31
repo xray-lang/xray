@@ -3,7 +3,7 @@ class Node {
     n: i64 = 0
 }
 
-fn add(list: ref Array<Node>, node: Node) { list.push(node) }
+fn add<T>(list: ref Array<T>, value: move T) { list.push(move value) }
 fn build() -> i64 {
     var node = Node()
     add(ref node.next, node)

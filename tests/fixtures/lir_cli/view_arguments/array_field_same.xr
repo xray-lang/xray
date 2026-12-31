@@ -1,3 +1,5 @@
+// The types of the parameters lead to the field that is lent, so the call is
+// refused although nothing in it changes the field.
 class H {
     buf: Array<u8>
     init() { this.buf = [] }

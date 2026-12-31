@@ -1,0 +1,42 @@
+// A name or a view stays in use until its last use. No function may run before
+// that and change what it stands for, whatever holds the function.
+class Box { items: Array<i64> = [1] }
+class Job { run: fn(); init(run: escaping fn()) { this.run = run } }
+fn call(f: fn()) { f() }
+fn byClosure() {
+    const box = Box()
+    const grow = fn() { box.items.push(1) }
+    const items = ref box.items
+    grow()
+    print(len(items))
+}
+fn byCallee() {
+    const box = Box()
+    const grow = fn() { box.items.push(1) }
+    const items: Slice<i64> = box.items[:]
+    call(grow)
+    print(len(items))
+}
+fn byArray() {
+    const box = Box()
+    const steps: Array<fn()> = [fn() { box.items.push(1) }]
+    const items = ref box.items
+    steps[0]()
+    print(len(items))
+}
+fn byObject() {
+    var list = [1]
+    const job = Job(fn() { list.push(9) })
+    const items = ref list
+    job.run()
+    print(len(items))
+}
+fn byVariable() {
+    var list = [1]
+    const grow = fn() { list.push(1) }
+    const again = fn() { grow() }
+    const items: Slice<i64> = list[:]
+    again()
+    print(len(items))
+}
+byClosure(); byCallee(); byArray(); byObject(); byVariable()

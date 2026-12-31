@@ -1,5 +1,7 @@
-// A closure that a variable keeps may run during the call that borrows it.
+// A function that a variable keeps uses the variable too. A callee that has the
+// variable with `ref` may not run it.
 fn put(slot: ref fn(i64) -> i64, k: i64) {
+    print(slot(k))
     slot = fn(x: i64) -> i64 { return x * k }
 }
 fn main() {

@@ -42,6 +42,7 @@ typedef struct CtfeOwnedState {
     XrXirCellProvenance *cells;
     XrXirValue forbidden_cell;
     XrXirValue forbidden_class;
+    bool held; /* The walk is of a value that the evaluation already holds. */
     XrXirCellAuthority authority;
     void *closure;
     uint8_t *reachable;

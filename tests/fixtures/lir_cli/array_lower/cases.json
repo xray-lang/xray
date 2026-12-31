@@ -882,7 +882,7 @@
     "source_error": ":11:33: error: E0352: this value has another type than this place needs: `OtherReading` instead of `Reading`"
   },
   "reject_array_move_live_slice": {
-    "source_error": ":4:9: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+    "source_error": ":4:9: error: E0382: this use conflicts with `view`, which still borrows the same data"
   },
   "reject_array_move_twice": {
     "source_error": ":4:9: error: E0396: 'source' used after move, on at least one path (moved at line 3)"
@@ -900,7 +900,7 @@
     "source_error": ":3:7: error: this method needs an Array<u8> that can be written"
   },
   "reject_byte_slice_live_write": {
-    "source_error": ":4:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+    "source_error": ":4:5: error: E0382: this use conflicts with `view`, which still borrows the same data"
   },
   "reject_callable_class_ref_module": {
     "source_error": ":5:5: error: E0382: the ref to the module variable `sharedConnection` conflicts with the call of a function value, which may use it too"
@@ -939,7 +939,7 @@
     "source_error": ":8:12: error: E0356: a ref argument must be a `var`, or a field or element of one"
   },
   "reject_class_state_ref_suspend": {
-    "source_error": ":14:1: error: borrow of shared storage may not cross a call or await that can suspend"
+    "source_error": ":14:1: error: E0382: this may wait while the module variable `holder` is still borrowed, and another task could change it meanwhile; end the borrow first"
   },
   "reject_class_state_ref_type": {
     "source_error": ":13:1: error: E0352: this value has another type than this place needs: `ref Other` instead of `ref Holder`"
@@ -1008,7 +1008,7 @@
     "source_error": ":3:14: error: join requires string, number, bool, rune or plain enum elements"
   },
   "reject_local_scalar_ref_callback_write": {
-    "source_error": ":14:12: error: E0382: this ref argument conflicts with a closure that captures the same variable"
+    "source_error": ":14:5: error: E0382: the ref to the variable `value` conflicts with the call of `invoke_local`, which uses it"
   },
   "reject_module_bool_ref": {
     "source_error": ":5:12: error: E0356: a ref argument must be a `var`, or a field or element of one"
@@ -1026,7 +1026,7 @@
     "source_error": ":1:4: error: this view type is not supported here yet: parameters, results and local views accept only Slice<i64>, Slice<u8>, Ptr<u8> and MutPtr<u8>, and local views also MutSlice<i64> and MutSlice<u8>"
   },
   "reject_mutable_byte_view_owner_read": {
-    "source_error": ":4:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+    "source_error": ":4:5: error: E0382: this use conflicts with `view`, which still borrows the same data"
   },
   "reject_nullable_array_cfn": {
     "lowering_error": ":6:11: nullable Array callable requires the Xray ABI is not supported by LIR lowering yet"
@@ -1125,58 +1125,58 @@
     "source_error": ":4:19: error: copy range cannot yet reborrow an exclusive view"
   },
   "reject_view_copy_live_write": {
-    "source_error": ":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+    "source_error": ":5:5: error: E0382: this use conflicts with `part`, which still borrows the same data"
   },
   "reject_view_display_live_write": {
-    "source_error": ":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+    "source_error": ":5:5: error: E0382: this use conflicts with `part`, which still borrows the same data"
   },
   "reject_view_indirect_callback_write": {
-    "source_error": ":11:11: error: borrowing the elements of a captured array is not supported yet"
+    "source_error": ":13:5: error: E0382: the Slice of the variable `values` conflicts with the call of `apply`, which changes it"
   },
   "reject_view_live_write": {
-    "source_error": ":4:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+    "source_error": ":4:5: error: E0382: this use conflicts with `part`, which still borrows the same data"
   },
-  "reject_view_local_byte_capture": {
-    "source_error": ":7:11: error: borrowing the elements of a captured array is not supported yet"
+  "view_local_byte_capture": {
+    "stdout": "2\n"
   },
   "reject_view_local_return": {
     "source_error": ":3:5: error: E0383: this view borrows from a value that ends with the function"
   },
-  "reject_view_map_capture_alias": {
-    "source_error": ":6:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  "view_map_capture_alias": {
+    "stdout": "1\n9\n"
   },
-  "reject_view_map_capture_creator": {
-    "source_error": ":5:11: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  "view_map_capture_creator": {
+    "stdout": "4\n"
   },
   "reject_view_map_capture_escape": {
     "source_error": ":5:5: error: E0383: this function value uses `part`, which is only borrowed here, so it cannot escape through a return; let it use a `copy`"
   },
-  "reject_view_map_capture_forward": {
-    "source_error": ":7:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  "view_map_capture_forward": {
+    "stdout": "1\n4\n"
   },
-  "reject_view_map_capture_frame": {
-    "source_error": ":4:11: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  "view_map_capture_frame": {
+    "stdout": "5\n"
   },
-  "reject_view_map_capture_multiple": {
-    "source_error": ":5:11: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  "view_map_capture_multiple": {
+    "stdout": "1\n4\n"
   },
-  "reject_view_map_capture_nested": {
-    "source_error": ":6:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  "view_map_capture_nested": {
+    "stdout": "1\n4\n"
   },
   "reject_view_map_capture_owner": {
-    "source_error": ":6:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+    "source_error": ":6:5: error: E0382: this use conflicts with `part`, which still borrows the same data"
   },
-  "reject_view_map_capture_phi": {
-    "source_error": ":6:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  "view_map_capture_phi": {
+    "stdout": "1\n1\n"
   },
-  "reject_view_map_capture_source": {
-    "source_error": ":6:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  "view_map_capture_source": {
+    "stdout": "1\n4\n"
   },
-  "reject_view_map_capture_type": {
-    "source_error": ":6:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  "view_map_capture_type": {
+    "stdout": "1\n1\n"
   },
-  "reject_view_map_capture_write": {
-    "source_error": ":6:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+  "view_map_capture_write": {
+    "stdout": "2\n4\n"
   },
   "reject_view_module_alias": {
     "source_error": ":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"

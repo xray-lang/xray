@@ -1,0 +1,8 @@
+--> 8:5 E0382
+this may wait while the variable `list` is still borrowed, and a closure that uses it too could change it meanwhile; end the borrow first
+
+--> 15:5 E0382
+this may wait while the variable `list` is still borrowed, and a closure that uses it too could change it meanwhile; end the borrow first
+
+--> 23:9 E0382
+this may wait while the variable `list` is still borrowed, and a closure that uses it too could change it meanwhile; end the borrow first

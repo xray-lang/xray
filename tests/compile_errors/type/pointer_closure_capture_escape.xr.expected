@@ -1,3 +1,2 @@
---> 6:9 E0383
-misplaced 7:25
+--> 7:25 E0383
 a closure cannot capture a pointer, because nothing keeps its data alive

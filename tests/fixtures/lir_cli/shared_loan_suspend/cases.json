@@ -6,36 +6,36 @@
     "stdout": "3 2\n"
   },
   "generator_pull_view": {
-    "source_error": ":6:11: error: borrow of shared storage may not cross a call or await that can suspend"
+    "source_error": ":6:11: error: E0382: this may wait while the module variable `buf` is still borrowed, and another task could change it meanwhile; end the borrow first"
   },
   "module_ref": {
-    "source_error": ":9:5: error: borrow of shared storage may not cross a call or await that can suspend"
+    "source_error": ":9:5: error: E0382: this may wait while the module variable `buf` is still borrowed, and another task could change it meanwhile; end the borrow first"
   },
   "class_field_ref": {
-    "source_error": ":13:5: error: borrow of shared storage may not cross a call or await that can suspend"
+    "source_error": ":13:5: error: E0382: this may wait while the class field `Model.items` is still borrowed, and another task could change it meanwhile; end the borrow first"
   },
   "module_view": {
-    "source_error": ":6:9: error: borrow of shared storage may not cross a call or await that can suspend"
+    "source_error": ":6:9: error: E0382: this may wait while the module variable `buf` is still borrowed, and another task could change it meanwhile; end the borrow first"
   },
   "module_view_from_call": {
-    "source_error": ":7:9: error: borrow of shared storage may not cross a call or await that can suspend"
+    "source_error": ":7:9: error: E0382: this may wait while this data is still borrowed, and another task could change it meanwhile; end the borrow first"
   },
   "module_constant_view": {
     "stdout": "4\n4\n"
   },
   "returned_wait": {
-    "source_error": ":12:5: error: borrow of shared storage may not cross a call or await that can suspend"
+    "source_error": ":12:5: error: E0382: this may wait while the class field `Box.data` is still borrowed, and another task could change it meanwhile; end the borrow first"
   },
   "returned_ready": {
     "source_error": ":11:5: error: E0382: the Slice of the class field `Box.data` conflicts with the call of a function value, which runs code that may change that field too"
   },
   "returned_ref": {
-    "source_error": ":11:5: error: borrow of shared storage may not cross a call or await that can suspend"
+    "source_error": ":11:5: error: E0382: this may wait while the class field `Box.data` is still borrowed, and another task could change it meanwhile; end the borrow first"
   },
   "returned_local_array": {
     "stdout": "7\n1\n3\n"
   },
   "suspending_callback_storage": {
-    "source_error": ":11:11: error: borrow of shared storage may not cross a call or await that can suspend"
+    "source_error": ":11:11: error: E0382: this may wait while the module variable `buf` is still borrowed, and another task could change it meanwhile; end the borrow first"
   }
 }

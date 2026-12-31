@@ -219,7 +219,7 @@
     "source_error": ":8:5: error: E0383: this function value uses `r`, which is only borrowed here, so it cannot escape through a generic or stored value parameter; let it use a `copy`"
   },
   "function_value_conflicting_ref": {
-    "source_error": ":8:5: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"
+    "source_error": ":8:5: error: E0382: the ref to the variable `n` conflicts with the call of `two`, which may use it too"
   },
   "function_value_handles": {
     "stdout": "true\nfalse\n3\nfalse\ntrue\n1\n2\ntrue\n0.5\n"

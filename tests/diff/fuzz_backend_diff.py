@@ -20,6 +20,11 @@ Verdicts:
   timeout        a process did not finish
   twin-error     the Python twin itself failed; the generator needs a fix
 
+A call is refused if it reads a variable or a field of a class where it is and may
+change the same one, as far as types can tell. The generator does not follow what a
+call can get to. So the harness does what the compiler asks for, and gives such a
+call a copy. The summary counts the programs that needed one.
+
 Anything but `agree` fails the run, unless KNOWN_DEFECTS records the failure and
 tolerates it; those are counted by name. The smallest program of each distinct
 failure is reduced, first by dropping statements and then by simplifying
@@ -45,6 +50,7 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -67,6 +73,9 @@ PANIC = re.compile(rb"\[Uncaught Panic\] (E\d{4})")
 POSITION = re.compile(r"^.*?\.xr:(\d+):(\d+)(-\d+:\d+)?: ")
 # MSVC names a warning that /WX stops at on the line after the error.
 C_ERROR = re.compile(r"\berror(?: C\d+)?: (?!the following warning is treated as an error)(.*)|\bwarning (C\d+: .*)")
+# The statement goes on with a variable or a field that a call in it may change.
+LENT = re.compile(rb"^.*?\.xr:(\d+):\d+[^ ]* error: E0382: .* (?:field|variable) `(\w+\.)?(\w+)`.* is still being read\b")
+COPIES = 100
 # A build with internal checks aborts where a release build reports the refusal.
 REJECTED = re.compile(rb"compiler defect: Checked program rejected by LIR\r?\nprogram: [^\n]*\n([^\n]*)\n")
 
@@ -157,6 +166,7 @@ def draw(seed: str, index: int) -> Drawn:
 class Harness:
     def __init__(self, xray: Path, work: Path, timeout: float):
         self.xray, self.work, self.timeout = xray, work, timeout
+        self.copied: set[Path] = set()  # programs with a copy that the compiler asked for
 
     def execute(self, command: list[str], stem: Path, selected: dict | None = None) -> tuple[int | None, bytes, bytes]:
         """Run one command in its own process tree; None means a timeout."""
@@ -202,8 +212,17 @@ class Harness:
         return self.compare(program.xray(cut), result, stem)
 
     def interpret(self, text: str, stem: Path) -> Outcome:
-        stem.with_suffix(".xr").write_text(text, encoding="utf-8")
-        return self.classify(*self.execute([str(self.xray), "run", str(stem.with_suffix(".xr"))], stem))
+        """Run the source, which stays beside STEM with the copies that it needed."""
+        for _ in range(COPIES):
+            stem.with_suffix(".xr").write_text(text, encoding="utf-8")
+            result = self.execute([str(self.xray), "run", str(stem.with_suffix(".xr"))], stem)
+            refused = LENT.match(result[2]) if result[0] else None
+            copied = copy_lent(text, refused) if refused else None
+            if not copied:
+                break
+            text = copied
+            self.copied.add(stem)
+        return self.classify(*result)
 
     def compare(self, text: str, result: Outcome, stem: Path) -> tuple[str, str]:
         """Run Xray source on both executors and judge them by `result`."""
@@ -295,6 +314,17 @@ class Harness:
                         break
                 if changed:
                     break
+
+
+def copy_lent(text: str, refused: re.Match) -> str | None:
+    """The program with a copy where the refused line reads the variable or field first."""
+    line, owner, name = refused.groups()
+    start = sum(map(len, text.splitlines(keepends=True)[: int(line) - 1]))
+    path = rf"(?:\w+\.)+{name.decode('ascii')}" if owner else rf"(?<!\.){name.decode('ascii')}"
+    # What a statement changes, it needs in its place.
+    read = re.compile(rf"(?<!copy )(?<!ref )\b{path}\b(?!\.(?:push|pop|reverse|clear|sort)\(| = |\[[^\n]*\] = )")
+    found = read.search(text, start)
+    return f"{text[:found.start()]}(copy {found.group()}){text[found.end():]}" if found else None
 
 
 def verdict_of(expected: Outcome, vm: Outcome, native: Outcome) -> tuple[str, str]:
@@ -415,7 +445,8 @@ def main(argv: list[str]) -> int:
     counts = Counter("known defect" if excuse(report) else report.verdict for report in reports)
     panics = sum(report.verdict == AGREE and bool(report.detail) for report in reports)
     summary = ", ".join(f"{count} {verdict}" for verdict, count in sorted(counts.items()))
-    print(f"\nrandom programs: seed {options.seed}, {len(reports)} run: {summary} ({panics} agreed on a panic)")
+    print(f"\nrandom programs: seed {options.seed}, {len(reports)} run: {summary} ({panics} agreed on a panic, "
+          f"{len(harness.copied)} needed a copy)")
     return 1 if groups or stale else 0
 
 

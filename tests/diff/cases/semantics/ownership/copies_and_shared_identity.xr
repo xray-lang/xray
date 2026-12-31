@@ -37,10 +37,12 @@ fn constSnapshot() {
     print(fixed, alias)
 }
 
-// One value may be written through ref and read by value in the same call.
+// A copy that was made before the call keeps what the call changes through ref.
 fn sameArgument() {
     var values: Array<i64> = [0]
-    print(snapshotThenWrite(ref values, values), values)
+    const before = values
+    const first = snapshotThenWrite(ref values, before)
+    print(first, values)
     var number = 1
     readThenWrite(number, ref number)
     print(number)

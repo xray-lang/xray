@@ -16,7 +16,7 @@
     "stdout": "invalid\nA\n"
   },
   "narrowed_slice_rebind": {
-    "source_error": ":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+    "source_error": ":5:5: error: E0382: this use conflicts with `view`, which still borrows the same data"
   },
   "window": {
     "stdout": "A\u0000é\n\na\nA\u0000é\n"

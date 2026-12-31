@@ -18,7 +18,8 @@ fn exchange() {
     net.close(listener)
     net.setReadDeadline(server, time.monotonic() + 3000)
     net.setWriteDeadline(client, time.monotonic() + 3000)
-    assert(net.writeBytes(client, outbox.packet) == 3)
+    const packet = outbox.packet
+    assert(net.writeBytes(client, packet) == 3)
     net.shutdownWrite(client)
     var bytes = Array<u8>(3)
     var received = 0

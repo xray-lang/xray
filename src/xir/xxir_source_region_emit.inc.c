@@ -92,7 +92,8 @@ static bool source_region_output_allocate(SourceContext *ctx,
 /* How many releases and copies go in front of a recipe. */
 static uint32_t source_region_releases(const SourceReleasePlan *plan,uint32_t recipe) {
     uint32_t count=0;
-    for (uint32_t row=plan->count?plan->first[recipe]:SOURCE_RELEASE_NONE;row!=SOURCE_RELEASE_NONE;row=plan->rows[row].next) ++count;
+    for (uint32_t row=plan->count?plan->first[recipe]:SOURCE_RELEASE_NONE;row!=SOURCE_RELEASE_NONE;row=plan->rows[row].next)
+        count+=plan->rows[row].size;
     return count;
 }
 /* A template only interrupts the code around it, so the state in front of it
@@ -157,7 +158,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
         }
     }
     SourceReleasePlan releases={0};
-    uint32_t *map=NULL;
+    uint32_t *map=NULL,*lent=NULL;
     bool ok=false;
     if (!source_release_plan(ctx,seal,&releases)) goto done;
     live_count+=releases.count;
@@ -166,7 +167,8 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
     if (cells>SIZE_MAX/sizeof(uint32_t))
         {source_fail(ctx,NULL,XR_XIR_BUDGET,"source region identity map exhausted");goto done;}
     map=cells ? source_scratch(ctx,(size_t)cells,sizeof(*map),true) : NULL;
-    if (cells && !map) goto done;
+    lent=releases.count ? source_scratch(ctx,value_count,sizeof(*lent),true) : NULL;
+    if ((cells && !map) || (releases.count && !lent)) goto done;
     uint32_t *blocks=map ? map+value_count : NULL,*layout=blocks ? blocks+body->block_count : NULL;
     for (uint32_t i=0;i<value_count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
@@ -254,10 +256,19 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
         for (uint32_t row=releases.count?releases.first[i]:SOURCE_RELEASE_NONE;row!=SOURCE_RELEASE_NONE;row=releases.rows[row].next) {
             const SourceReleaseRow *here=&releases.rows[row];
             uint32_t value;
-            XrXirType type=here->copy?source_recipe_type(ctx,here->value):XR_XIR_UNIT;
+            XrXirType type=here->kind==SOURCE_ROW_COPY?source_recipe_type(ctx,here->value):XR_XIR_UNIT;
             if (!source_region_value(map,value_count,here->value,&value,seal)) goto invalid;
-            if (notes) notes[emitted]=(SourceValueNote){.argument=XR_XIR_UNIT};
-            if (here->copy) {
+            for (uint32_t n=0;notes && n<here->size;++n) notes[emitted+n]=(SourceValueNote){.argument=XR_XIR_UNIT};
+            if (here->kind==SOURCE_ROW_LEND) {
+                if (!source_operand_lend(ctx,map,here->value,instructions,&emitted,lent)) goto done;
+                views.points[emitted-1]=point;
+                continue;
+            }
+            if (here->kind==SOURCE_ROW_USED) {
+                instructions[emitted++]=(XrXirInstruction){.op=XR_XIR_LOAN_OWNER,.type=XR_XIR_UNIT,.args={lent[here->value]}};
+                continue;
+            }
+            if (here->kind==SOURCE_ROW_COPY) {
                 /* The initializer starts with it. */
                 views.points[emitted]=point;point.flags=0;copied=true;
                 instructions[emitted++]=(XrXirInstruction){.op=XR_XIR_COPY,.type=type,.args={value}};
@@ -380,5 +391,6 @@ invalid:
     source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source region identity is invalid");
 done:
     source_release_plan_free(&releases);
+    xr_compile_resources_free(lent);
     xr_compile_resources_free(map);return ok;
 }

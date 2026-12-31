@@ -27,6 +27,7 @@
 #include "xxir_constraint_proof.h"
 #include "xxir_operand_roles.h"
 #include "xxir_stored_types.h"
+#include "xxir_type_reach.h"
 #include "xxir_cell_provenance_internal.h"
 #include "../base/xmalloc.h"
 #include "xxir_escape.h"

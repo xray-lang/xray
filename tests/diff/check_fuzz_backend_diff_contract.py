@@ -141,6 +141,21 @@ class Verdicts(unittest.TestCase):
             self.assertEqual(lane.verdict_of(expected, wrong, expected)[0], "vm-wrong")
             self.assertEqual(lane.verdict_of(expected, wrong, wrong)[0], "both-wrong")
 
+    def copied(self, text: str, line: int, what: str) -> str | None:
+        refusal = lane.LENT.match(f"/a/case1.xr:{line}:7: error: E0382: the call of `f` changes {what} while its "
+                                  "value is still being read here; keep the value in a `const` first\n".encode("utf-8"))
+        return lane.copy_lent(text, refusal)
+
+    def test_what_a_call_may_change_is_copied(self):
+        text = 'v1.fd4.push(f(v1.fd4))\nprint(v1.fd.fd4.every(w => v1.fd3), fd4)\n'
+        field = "the class field `C.fd4`"
+        once = self.copied(text, 1, field)
+        self.assertEqual(once, text.replace("f(v1.fd4)", "f((copy v1.fd4))"))
+        self.assertEqual(self.copied(once, 1, field), once.replace("v1.fd.fd4", "(copy v1.fd.fd4)"))
+        self.assertIsNone(self.copied(text, 2, "the class field `C.fd9`"))
+        for variable in ("the module variable `fd4`", "the module variable `fd4` in `g`"):
+            self.assertEqual(self.copied(text, 1, variable), text.replace(" fd4", " (copy fd4)"))
+
     def test_refusals_for_two_reasons_are_not_one_refusal(self):
         first, second = lane.Outcome("refused", "one"), lane.Outcome("refused", "two")
         self.assertEqual(lane.verdict_of(lane.Outcome("ok"), first, second)[0], "both-wrong")

@@ -9,7 +9,7 @@
     "source_error": ":6:31: error: E0385: a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: the closure at line 6 -> parameter `callback` of `apply1` -> `apply1` -> the closure at line 5, which may suspend\n{source}:11:52: error: E0385: `outer2` needs a function that never suspends for `callback`, see line 10 there: the closure at line 11 -> the closure at line 11, which may suspend\n{source}:16:31: error: E0385: a `fn` in this place must never suspend. Write `suspend fn` in the type, or remove the wait: the closure at line 16 -> parameter `callback` of `apply3` -> the closure at line 16, which may suspend\n{source}:23:52: error: E0385: `call4` needs a function that never suspends for `callback`, see line 22 there: the closure at line 23 -> the closure at line 23, which may suspend"
   },
   "borrowed_capture": {
-    "source_error": ":6:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+    "source_error": ":6:5: error: E0382: this use conflicts with `view`, which still borrows the same data"
   },
   "through_value": {
     "stdout": "14 35 3 15\n"

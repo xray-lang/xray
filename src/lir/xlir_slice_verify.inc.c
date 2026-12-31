@@ -396,8 +396,6 @@ static bool lir_slice_call_conflict(const XrLirModule *m, const XrLirInstruction
     for (size_t n = 0; n < callee.write.count; ++n) {
         XrLirSliceEffect term = facts.terms[callee.write.first + n];
         LirSliceRoot root = {LIR_SLICE_ROOT_UNKNOWN,0};
-        /* No window here names the field of an object by its binding. */
-        if (term.kind == XR_LIR_SLICE_EFFECT_FIELD) continue;
         if (term.kind == XR_LIR_SLICE_EFFECT_SLOT) root = (LirSliceRoot){LIR_SLICE_ROOT_STATE,term.identity};
         else if (term.kind == XR_LIR_SLICE_EFFECT_PARAMETER || term.kind == XR_LIR_SLICE_EFFECT_CAPTURE) {
             if (term.identity >= v->operand_count) return true;

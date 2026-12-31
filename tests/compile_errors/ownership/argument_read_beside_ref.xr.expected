@@ -1,0 +1,14 @@
+--> 11:16 E0382
+this call changes a value and reads it too; keep what it reads in a `const` first
+
+--> 15:11 E0382
+this call changes a value and reads it too; keep what it reads in a `const` first
+
+--> 19:21 E0382
+this call changes a value and reads it too; keep what it reads in a `const` first
+
+--> 23:21 E0382
+this call may change a value and read it too, because an index never proves two places disjoint; keep what it reads in a `const` first
+
+--> 27:16 E0382
+this call changes a value and reads it too; keep what it reads in a `const` first

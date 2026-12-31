@@ -61,12 +61,14 @@ fn whole() {
     const kept = p.all[0]
     p.all[0] = scaled(10)
     p.all.push(scaled(100))
-    print(sum(p.all, 1), kept(1))
+    const all = p.all
+    print(sum(all, 1), kept(1))
     const popped = p.all.pop()
     if (popped != null) { print("popped", popped(2)) }
     const shifted = p.all.shift()
     if (shifted != null) { print("shifted", shifted(2)) }
-    print(len(p.all), sum(p.all, 5))
+    const rest = p.all
+    print(len(rest), sum(rest, 5))
     add(ref p.all, 7)
     print(len(p.all), p.all[1](3))
 }

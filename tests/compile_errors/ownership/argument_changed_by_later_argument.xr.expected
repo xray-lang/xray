@@ -1,0 +1,20 @@
+--> 9:5 E0382
+this may change the variable `data` while its value is still being read here; keep the value in a `const` first
+
+--> 13:5 E0382
+this may change the variable `data` while its value is still being read here; keep the value in a `const` first
+
+--> 17:5 E0382
+this may change the variable `data` while its value is still being read here; keep the value in a `const` first
+
+--> 21:5 E0382
+this may change the variable `r` while its value is still being read here; keep the value in a `const` first
+
+--> 25:5 E0382
+this may change the variable `data` while its value is still being read here; keep the value in a `const` first
+
+--> 30:5 E0382
+the call of the closure at line 29 changes the variable `data` while its value is still being read here; keep the value in a `const` first
+
+--> 39:5 E0382
+this may change the variable `slot` while its value is still being read here; keep the value in a `const` first

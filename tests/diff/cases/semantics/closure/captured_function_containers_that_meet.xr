@@ -31,7 +31,8 @@ fn module_values(b: bool) {
     for ((f, n) in pairs) { print("pair", f() + n) }
     for (k, acts in names) { print("name", k, sum(acts)) }
     print("local", sum((b ? [[moves], plain] : [plain, [adds(1)]])[1]))
-    print("current", sum(current))
+    const now = current
+    print("current", sum(now))
     call("in closure", () => { return sum(b ? rows[0] : names["b"]!) })
 }
 

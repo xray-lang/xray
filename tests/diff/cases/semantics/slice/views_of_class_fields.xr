@@ -35,10 +35,7 @@ class Node {
     }
 }
 
-fn first(view: Slice<i64>, node: Node) -> i64 {
-    node.bump()
-    return view[0] + node.count
-}
+fn first(view: Slice<i64>, count: i64) -> i64 { return view[0] + count }
 
 fn differentFields(node: Node) {
     const left: MutSlice<i64> = node.pair.left[:]
@@ -47,7 +44,7 @@ fn differentFields(node: Node) {
     print(node.pair.left, node.pair.right)
     node.leaves.push(Leaf())
     const leaf: MutSlice<i64> = node.leaves[0].data[:]
-    node.bump()
+    node.count += 1
     leaf[0] = 7
     node.leaves[0].count += 1
     print(node.leaves[0].data, node.leaves[0].count, node.count)
@@ -56,9 +53,11 @@ fn differentFields(node: Node) {
 fn differentObjects(node: Node) {
     const view: Slice<i64> = node.data[:]
     const other = Node(3)
-    node.bump()
+    node.count += 1
     print(len(view), other.count + node.count)
-    print(first(node.data[:], node), node.data)
+    node.bump()
+    const sum = first(node.data[:], node.count)
+    print(sum, node.data)
 }
 
 fn takenBefore(node: Node) {

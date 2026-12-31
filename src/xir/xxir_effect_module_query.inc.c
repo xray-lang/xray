@@ -7,16 +7,15 @@
  * xxir_effect_module_query.inc.c - Exclusive module and class field loans from owned effects
  *
  * KEY CONCEPT:
- *   A ref argument or a view lends either a module binding or a field of a
- *   class object. The call conflicts when the code it runs may touch the same
- *   target by another path. A Slice conflicts only with a write to it, a
- *   MutSlice and a ref with any access; the callee's own body may then treat
- *   module bindings and class fields as apart from its view parameters. A
- *   module binding is named, so such an access is a proven conflict. A class
- *   field is reached through an object that the callee may also hold: the same
- *   field of two objects is not proven apart, so every such call is refused.
- *   A view that stays in use across a call that does not receive it is a loan
- *   that the call must respect in the same way.
+ *   A ref argument or a view lends either a binding or a field of a class
+ *   object. The call conflicts when the code it runs may touch the same target
+ *   by another path. A binding is named, so the terms of that code answer: a
+ *   Slice conflicts only with a write to it, a MutSlice and a ref with any
+ *   access. An object has no name. The code may change every field of a class
+ *   that the types of its arguments, of the module bindings that it uses and of
+ *   what its functions hold lead to, and one object of a class is not proven
+ *   apart from another. A view that stays in use across a call that does not
+ *   receive it is a loan that the call must respect in the same way.
  */
 #include "xxir_effect_module_export_internal.h"
 
@@ -137,6 +136,10 @@ static XrXirStatus effect_module_export_set(const EffectModuleProjection *projec
     for (uint32_t m = roots->node[node].module_sets[property]; m != UINT32_MAX;) {
         if (m >= roots->module_members || visited++ >= roots->module_members || *used == SIZE_MAX) return XR_XIR_BAD_STRUCTURE;
         EffectModuleMember member = roots->module_member[m]; XirModuleEffectTermKind kind;
+        /* Nothing outside of the function can name a variable of it, and loans of
+         * fields are decided here. */
+        if (member.node == node && (member.kind == EFFECT_MODULE_VARIABLE || member.kind == EFFECT_MODULE_CONSTANT ||
+            member.kind == EFFECT_MODULE_OBJECT)) { m = member.next; continue; }
         if (member.node != node || member.property != property || !effect_module_export_kind(member.kind, &kind)) return XR_XIR_BAD_STRUCTURE;
         if (kind == XIR_MODULE_EFFECT_SLOT && member.identity >= projection->slot_count) return XR_XIR_BAD_STRUCTURE;
         if (property == EFFECT_MODULE_ORIGIN && (kind == XIR_MODULE_EFFECT_PARAMETER ||
@@ -424,38 +427,65 @@ XR_FUNC XrXirStatus xir_effects_interface_default_callback(const XrXirArtifact *
     return XR_XIR_OK;
 }
 
-/* property selects ACCESS or WRITE terms of the code a call runs. */
+/* property selects ACCESS or WRITE terms of the code a call runs. REACH says
+ * whether a type leads to the class that declares a field, and is NULL for a
+ * field that has no identity. */
 typedef struct EffectModuleTarget {
     uint8_t kind, property;
     uint32_t identity;
+    XirTypeReach *reach;
 } EffectModuleTarget;
 
-static bool effect_module_target_matches(EffectModuleTarget target, EffectModuleMember member) {
-    if (member.kind != target.kind) return false;
-    if (target.kind != EFFECT_MODULE_FIELD) return member.identity == target.identity || target.identity == UINT32_MAX;
-    return member.identity == target.identity || member.identity == XIR_CLASS_FIELD_ANY ||
-        target.identity == XIR_CLASS_FIELD_ANY;
+static XirReachTarget effect_module_object(EffectModuleTarget target) {
+    return (XirReachTarget) {.declaration = target.identity >> XIR_CLASS_FIELD_BITS};
+}
+
+/* What the questions about one function of the finished module go by. */
+typedef struct EffectModuleQuery {
+    const XrXirCompileContext *context;
+    const EffectCheckedRoots *roots;
+    const XrXirModule *module;
+    uint32_t function;
+    XrXirStatus status;
+} EffectModuleQuery;
+
+static bool effect_module_target_type(EffectModuleTarget target, XrXirType type) {
+    return !target.reach || xir_type_reaches(target.reach, effect_module_object(target), type);
+}
+
+static bool effect_module_target_matches(const EffectModuleQuery *q, EffectModuleTarget target, EffectModuleMember member) {
+    if (target.kind != EFFECT_MODULE_FIELD)
+        return member.kind == target.kind && (member.identity == target.identity || target.identity == UINT32_MAX);
+    if (member.kind == EFFECT_MODULE_OBJECT) return effect_module_target_type(target, (XrXirType) member.identity);
+    const XrXirDeclarations *d = q->module->declarations;
+    return (member.kind == EFFECT_MODULE_SLOT || member.kind == EFFECT_MODULE_CONSTANT) &&
+        (!d || member.identity >= d->slot_count || effect_module_target_type(target, d->slots[member.identity].type));
 }
 
 static void effect_module_conflict_target(EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
     if (target.kind == EFFECT_MODULE_FIELD) conflict->field = target.identity;
-    else conflict->slot = target.identity;
+    else if (target.kind == EFFECT_MODULE_SLOT) conflict->slot = target.identity;
+    else conflict->variable = target.identity;
 }
 
-static bool effect_module_conflict_member(const EffectCheckedRoots *roots, const XrXirTypes *types, EffectModuleMember member,
-    uint32_t function, EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
+static bool effect_module_conflict_member(const EffectModuleQuery *q, EffectModuleMember member,
+    EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
+    const EffectCheckedRoots *roots = q->roots;
     if (member.kind == EFFECT_MODULE_CALLBACK) {
-        EffectCheckFunction row = roots->function[function];
+        const EffectCheckFunction row = roots->function[q->function];
+        /* The caller made this function before the variable existed. */
+        if (target.kind == EFFECT_MODULE_VARIABLE && member.identity < row.parameters) return false;
         if (member.identity >= row.parameters) {
             effect_module_conflict_target(target, conflict);
             conflict->unknown = true;
             return true;
         }
-        if (!effect_module_unknown(roots, types, row.first + member.identity)) return false;
+        if (!effect_iterator_type(q->module->types, roots->node[row.first + member.identity].type) &&
+            !effect_module_unknown(roots, q->module->types, row.first + member.identity)) return false;
         conflict->unknown = true;
     } else if (member.kind == EFFECT_MODULE_UNKNOWN) {
         conflict->unknown = true;
-    } else if (!effect_module_target_matches(target, member)) {
+    } else if (!effect_module_target_matches(q, target, member)) {
         return false;
     }
     effect_module_conflict_target(target, conflict);
@@ -464,70 +494,126 @@ static bool effect_module_conflict_member(const EffectCheckedRoots *roots, const
     return true;
 }
 
-static bool effect_module_conflict_set(const EffectCheckedRoots *roots, const XrXirTypes *types, uint32_t node, uint8_t property,
-    uint32_t function, EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
-    for (uint32_t m = roots->node[node].module_sets[property]; m != UINT32_MAX; m = roots->module_member[m].next)
-        if (effect_module_conflict_member(roots, types, roots->module_member[m], function, target, conflict)) return true;
+static bool effect_module_conflict_set(const EffectModuleQuery *q, uint32_t node, uint8_t property,
+    EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
+    for (uint32_t m = q->roots->node[node].module_sets[property]; m != UINT32_MAX; m = q->roots->module_member[m].next)
+        if (effect_module_conflict_member(q, q->roots->module_member[m], target, conflict)) return true;
     return false;
 }
 
-static bool effect_module_conflict_call(const EffectCheckedRoots *roots, const XrXirTypes *types, EffectCheckCall call,
+static bool effect_module_conflict_call(const EffectModuleQuery *q, EffectCheckCall call,
     EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
     if (call.fixed_effects) return false;
+    const EffectCheckedRoots *roots = q->roots;
     EffectCheckFunction callee = roots->function[roots->node[call.target].function];
-    uint32_t caller = roots->node[call.output].function;
+    XR_DCHECK(roots->node[call.output].function == q->function, "a call belongs to the function that makes it");
     conflict->callee = callee.declaration;
     for (uint32_t m = roots->node[call.target].module_sets[target.property]; m != UINT32_MAX;) {
         EffectModuleMember member = roots->module_member[m];
         m = member.next;
+        if (member.kind == EFFECT_MODULE_VARIABLE) continue; /* One of the callee. */
         if (member.kind == EFFECT_MODULE_CALLBACK || member.kind == EFFECT_MODULE_CAPTURE) {
             if (member.identity >= call.count) continue;
             uint32_t actual = roots->argument[call.first + member.identity];
             uint8_t property = member.kind == EFFECT_MODULE_CALLBACK ? target.property : EFFECT_MODULE_ORIGIN;
-            if (effect_module_conflict_set(roots, types, actual, property, caller, target, conflict)) return true;
-        } else if (effect_module_conflict_member(roots, types, member, caller, target, conflict)) {
+            if (effect_module_conflict_set(q, actual, property, target, conflict)) return true;
+        } else if (effect_module_conflict_member(q, member, target, conflict)) {
             return true;
         }
     }
     return false;
 }
 
-/* Checks the function that NODE of FUNCTION stands for. */
-static bool effect_module_conflict_run(const EffectCheckedRoots *roots, const XrXirTypes *types, uint32_t node,
-    uint32_t function, EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
-    if (!xr_xir_type_is_callable(types, roots->node[node].type)) return false;
-    if (!roots->node[node].erased && !roots->node[node].callable_opaque)
-        return effect_module_conflict_set(roots, types, node, target.property, function, target, conflict);
-    if (!effect_module_unknown(roots, types, node)) return false;
+/* Checks the objects that the function value NODE holds. The terms of a known
+ * function leave them out, because each value holds its own. */
+static bool effect_module_conflict_held(const EffectModuleQuery *q, uint32_t node, EffectModuleTarget target,
+    XirModuleBorrowConflict *conflict) {
+    for (uint32_t m = q->roots->node[node].module_sets[EFFECT_MODULE_ACCESS]; m != UINT32_MAX; m = q->roots->module_member[m].next)
+        if (q->roots->module_member[m].kind == EFFECT_MODULE_OBJECT &&
+            effect_module_conflict_member(q, q->roots->module_member[m], target, conflict)) return true;
+    return false;
+}
+
+/* Checks the function that NODE stands for. */
+static bool effect_module_conflict_run(const EffectModuleQuery *q, uint32_t node,
+    EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
+    const EffectCheckNode *run = &q->roots->node[node];
+    if (!xr_xir_type_is_callable(q->module->types, run->type)) return false;
+    if (!run->erased && !run->callable_opaque) return effect_module_conflict_set(q, node, target.property, target, conflict);
+    if (!effect_module_unknown(q->roots, q->module->types, node)) return false;
     effect_module_conflict_target(target, conflict);
     conflict->callee = UINT32_MAX;
     conflict->unknown = true;
     return true;
 }
 
-/* Checks the code one call instruction runs against one lent target. */
-static bool effect_module_borrow_conflict(const EffectCheckedRoots *roots, const XrXirTypes *types,
-    const XrXirInstruction *op, uint32_t function, uint32_t instruction, uint32_t argument, EffectModuleTarget target,
+/* Whether an interface lets the code of CALLEE call methods of the types that only its caller knows. */
+static bool effect_module_calls_through_types(const XrXirModule *module, int64_t callee) {
+    const XrXirGeneric *generic = module->generics ? &module->generics[callee] : NULL;
+    for (uint32_t p = 0; generic && generic->constraints && p < generic->parameter_count; ++p)
+        if (generic->constraints[p].interface_count) return true;
+    return false;
+}
+
+/* Checks what the operands lead to. A generic function can do nothing with a
+ * value of a type parameter but what the constraints say. Without an interface
+ * the types that the callee declares count, and it can hand the value to a
+ * function that it was given. What a function holds, it says by its terms where
+ * it runs. */
+static bool effect_module_conflict_operands(const EffectModuleQuery *q, const XrXirInstruction *op, EffectModuleTarget target,
     XirModuleBorrowConflict *conflict) {
-    EffectCheckFunction row = roots->function[function];
+    const XrXirFunction *body = &q->module->functions[q->function];
+    const XrXirFunction *callee = (op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE) && op->immediate >= 0 &&
+        op->immediate < q->module->function_count ? &q->module->functions[op->immediate] : NULL;
+    const bool declared = callee && !effect_module_calls_through_types(q->module, op->immediate);
+    for (uint32_t a = 0; a < op->args[1]; ++a) {
+        const uint32_t operand = body->operands[op->args[0] + a];
+        const XrXirType given = xr_xir_place_type(q->module->types, body, operand);
+        const XrXirType type = declared && a < callee->parameter_count ? callee->parameters[a] : given;
+        if (!(effect_module_object_type(q->module->types, type) && effect_module_target_type(target, type)) &&
+            !(target.reach && xir_type_reaches_by_running(target.reach, effect_module_object(target), given))) continue;
+        effect_module_conflict_target(target, conflict);
+        if (callee) conflict->callee = (uint32_t) op->immediate;
+        return true;
+    }
+    return false;
+}
+
+/* Checks the code one call instruction runs against one lent target. */
+static bool effect_module_borrow_conflict(EffectModuleQuery *q, const XrXirInstruction *op, uint32_t instruction,
+    uint32_t argument, EffectModuleTarget target, XirModuleBorrowConflict *conflict) {
+    const EffectCheckedRoots *roots = q->roots;
+    const EffectCheckFunction row = roots->function[q->function];
+    /* The template of an instance has the answer. There a type parameter hides
+     * the objects behind it, which the types of the instance would show. */
+    if (target.kind == EFFECT_MODULE_FIELD && xir_effect_evidence_is_closed(q->module)) return false;
+    if (target.kind == EFFECT_MODULE_FIELD && target.identity != XIR_CLASS_FIELD_ANY) {
+        target.reach = xir_type_reach(q->context, q->module->types, roots->reach, &q->status);
+        if (!target.reach) return false;
+    }
+    if (target.kind == EFFECT_MODULE_FIELD && effect_module_borrow_op(op->op) &&
+        effect_module_conflict_operands(q, op, target, conflict)) return true;
     for (uint32_t c = roots->node[row.root].calls; c != UINT32_MAX; c = roots->call[c].next) {
         EffectCheckCall call = roots->call[c];
         EffectCheckFunction callee = roots->function[roots->node[call.target].function];
         if (call.instruction != instruction || call.target != callee.root || call.protocol != 2 ||
             ((op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE) && argument < callee.capture_count)) continue;
-        if (effect_module_conflict_call(roots, types, call, target, conflict)) return true;
+        if (effect_module_conflict_call(q, call, target, conflict)) return true;
     }
+    /* A step of an Iterator runs the body of the generator that made it. */
+    if (xr_xir_op_advances_iterator(op->op) || op->op == XR_XIR_ITERATOR_CLOSE)
+        return effect_module_conflict_set(q, row.first + op->args[0], target.property, target, conflict);
     for (uint32_t p = 0; p < row.pending_count; ++p) {
         EffectCheckPending pending = roots->pending[row.pending_first + p];
         if (pending.instruction != instruction) continue;
         if (pending.kind == EFFECT_CHECK_HIGHER_ORDER) {
+            if (effect_module_conflict_held(q, pending.receiver, target, conflict)) return true;
             if (!(roots->alias[pending.receiver_alias].module_transfer & EFFECT_MODULE_TRANSFER_EXECUTE)) continue;
-            if (effect_module_conflict_run(roots, types, pending.receiver, function, target, conflict)) return true;
+            if (effect_module_conflict_run(q, pending.receiver, target, conflict)) return true;
             /* A target that is not known can also call the functions it is given. */
             for (uint32_t a = 0; !pending.receiver_only && a < pending.argument_count; ++a)
-                if (effect_module_conflict_run(roots, types, roots->argument[pending.argument_first + a], function,
-                    target, conflict)) return true;
-        } else if (!pending.linked && effect_module_requirement_unknown(types, pending)) {
+                if (effect_module_conflict_run(q, roots->argument[pending.argument_first + a], target, conflict)) return true;
+        } else if (!pending.linked && effect_module_requirement_unknown(q->module->types, pending)) {
             effect_module_conflict_target(target, conflict);
             conflict->callee = UINT32_MAX;
             conflict->unknown = true;
@@ -545,10 +631,20 @@ static uint8_t effect_module_view_mode(const XrXirTypes *types, XrXirType type) 
 
 /* What a call must leave alone while a view of this origin is in use. */
 static EffectModuleTarget effect_module_view_target(EffectModuleMember origin, uint8_t view) {
-    return (EffectModuleTarget){origin.kind == EFFECT_MODULE_FIELD ? EFFECT_MODULE_FIELD : EFFECT_MODULE_SLOT,
-        view == 1 ? EFFECT_MODULE_WRITE : EFFECT_MODULE_ACCESS,
-        origin.kind == EFFECT_MODULE_UNKNOWN ? UINT32_MAX : origin.identity};
+    const bool unknown = origin.kind == EFFECT_MODULE_UNKNOWN;
+    /* What the code may write is only known for a binding, so for a field all that it uses counts. */
+    return (EffectModuleTarget){.kind = unknown ? EFFECT_MODULE_SLOT : origin.kind,
+        .property = view == 1 && origin.kind != EFFECT_MODULE_FIELD ? EFFECT_MODULE_WRITE : EFFECT_MODULE_ACCESS,
+        .identity = unknown ? UINT32_MAX : origin.identity};
 }
+/* Whether ORIGIN names storage that code of another function can reach. */
+static bool effect_module_shared_origin(const EffectCheckedRoots *roots, EffectCheckFunction row, EffectModuleMember origin) {
+    return origin.kind == EFFECT_MODULE_SLOT || origin.kind == EFFECT_MODULE_FIELD || origin.kind == EFFECT_MODULE_VARIABLE ||
+        (origin.kind == EFFECT_MODULE_CAPTURE && origin.identity < row.parameters && roots->node[row.first + origin.identity].cell);
+}
+#define EFFECT_MODULE_NO_CONFLICT (XirModuleBorrowConflict){.slot = UINT32_MAX, .field = XIR_CLASS_FIELD_NONE, \
+    .variable = UINT32_MAX, .callee = UINT32_MAX, .loan = UINT32_MAX, \
+    .access_function = UINT32_MAX, .access_instruction = UINT32_MAX}
 
 XR_FUNC XrXirStatus xir_effects_view_origin(const XrXirCompileContext *context,
     const XrXirEffects *effects, const XrXirModule *module, uint32_t function, uint32_t value,
@@ -565,7 +661,7 @@ XR_FUNC XrXirStatus xir_effects_view_origin(const XrXirCompileContext *context,
     for (uint32_t m = roots->node[row.first + value].module_sets[EFFECT_MODULE_ORIGIN]; m != UINT32_MAX;
         m = roots->module_member[m].next) {
         EffectModuleMember origin = roots->module_member[m];
-        /* A captured variable is a binding. No call checks a captured view. */
+        /* A captured variable is a binding. What a captured view borrows from is not known here. */
         if (origin.kind == EFFECT_MODULE_UNKNOWN || origin.kind == EFFECT_MODULE_CALLBACK ||
             (origin.kind == EFFECT_MODULE_CAPTURE && (origin.identity >= row.parameters ||
                 !roots->node[row.first + origin.identity].cell))) output->known = false;
@@ -583,8 +679,7 @@ XR_FUNC XrXirStatus xir_effects_view_call(const XrXirCompileContext *context,
     if (!output || !module || !effects || !effects->checked_roots || function >= module->function_count ||
         !xir_effects_context_matches(context, effects, module->function_count) ||
         instruction >= module->functions[function].instruction_count) return XR_XIR_BAD_STRUCTURE;
-    *output = (XirModuleBorrowConflict){.slot = UINT32_MAX, .field = XIR_CLASS_FIELD_NONE,
-        .callee = UINT32_MAX, .access_function = UINT32_MAX, .access_instruction = UINT32_MAX};
+    *output = EFFECT_MODULE_NO_CONFLICT;
     const EffectCheckedRoots *roots = effects->checked_roots;
     const XrXirFunction *body = &module->functions[function];
     EffectCheckFunction row = roots->function[function];
@@ -593,21 +688,22 @@ XR_FUNC XrXirStatus xir_effects_view_call(const XrXirCompileContext *context,
     XrXirOp op = body->instructions[instruction].op;
     bool defaulted = op == XR_XIR_CALL_DEFAULT || op == XR_XIR_INVOKE_DEFAULT;
     if (!view || !roots->module_access) return defaulted ? XR_XIR_UNRESOLVED : XR_XIR_OK;
+    EffectModuleQuery query = {.context = context, .roots = roots, .module = module, .function = function};
     for (uint32_t m = roots->node[row.first + value].module_sets[EFFECT_MODULE_ORIGIN]; m != UINT32_MAX;
         m = roots->module_member[m].next) {
         EffectModuleMember origin = roots->module_member[m];
-        if (defaulted && origin.kind != EFFECT_MODULE_SLOT && origin.kind != EFFECT_MODULE_FIELD)
-            return XR_XIR_UNRESOLVED;
-        if ((origin.kind == EFFECT_MODULE_SLOT || origin.kind == EFFECT_MODULE_FIELD) &&
-            effect_module_borrow_conflict(roots, module->types, &body->instructions[instruction], function,
-                instruction, UINT32_MAX, effect_module_view_target(origin, view), output)) {
+        const bool shared = effect_module_shared_origin(roots, row, origin);
+        if (defaulted && !shared) return XR_XIR_UNRESOLVED;
+        if (shared && effect_module_borrow_conflict(&query, &body->instructions[instruction], instruction, UINT32_MAX,
+                effect_module_view_target(origin, view), output)) {
             output->view = view;
+            output->loan = value;
             output->named = value >= body->parameter_count &&
                 body->instructions[value - body->parameter_count].op == XR_XIR_PLACE_LOAN;
             return XR_XIR_OK;
         }
     }
-    return XR_XIR_OK;
+    return query.status;
 }
 
 XR_FUNC XrXirStatus xir_effects_module_borrow_site(const XrXirCompileContext *context,
@@ -616,8 +712,7 @@ XR_FUNC XrXirStatus xir_effects_module_borrow_site(const XrXirCompileContext *co
     if (!output || !module || !effects || !effects->checked_roots || function >= module->function_count ||
         !xir_effects_context_matches(context, effects, module->function_count) ||
         instruction >= module->functions[function].instruction_count) return XR_XIR_BAD_STRUCTURE;
-    XirModuleBorrowConflict conflict = {.slot = UINT32_MAX, .field = XIR_CLASS_FIELD_NONE,
-        .callee = UINT32_MAX, .access_function = UINT32_MAX, .access_instruction = UINT32_MAX};
+    XirModuleBorrowConflict conflict = EFFECT_MODULE_NO_CONFLICT;
     const EffectCheckedRoots *roots = effects->checked_roots;
     const XrXirFunction *body = &module->functions[function];
     const XrXirInstruction *op = &body->instructions[instruction];
@@ -628,6 +723,7 @@ XR_FUNC XrXirStatus xir_effects_module_borrow_site(const XrXirCompileContext *co
     if (op->args[0] > body->operand_count || op->args[1] > body->operand_count - op->args[0])
         return XR_XIR_BAD_STRUCTURE;
     EffectCheckFunction row = roots->function[function];
+    EffectModuleQuery query = {.context = context, .roots = roots, .module = module, .function = function};
     for (uint32_t a = 0; a < op->args[1]; ++a) {
         uint32_t operand = body->operands[op->args[0] + a];
         if (operand >= row.values) return XR_XIR_BAD_STRUCTURE;
@@ -636,12 +732,12 @@ XR_FUNC XrXirStatus xir_effects_module_borrow_site(const XrXirCompileContext *co
             for (uint32_t m = roots->node[row.first + operand].module_sets[EFFECT_MODULE_ORIGIN]; m != UINT32_MAX;
                 m = roots->module_member[m].next) {
                 EffectModuleMember origin = roots->module_member[m];
-                if (origin.kind != EFFECT_MODULE_SLOT && origin.kind != EFFECT_MODULE_FIELD &&
-                    origin.kind != EFFECT_MODULE_UNKNOWN) continue;
                 bool unknown = origin.kind == EFFECT_MODULE_UNKNOWN;
+                if (!unknown && !effect_module_shared_origin(roots, row, origin)) continue;
                 EffectModuleTarget target = effect_module_view_target(origin, view);
-                if (effect_module_borrow_conflict(roots, module->types, op, function, instruction, a, target, &conflict)) {
+                if (effect_module_borrow_conflict(&query, op, instruction, a, target, &conflict)) {
                     conflict.view = view;
+                    conflict.loan = operand;
                     conflict.unknown_owner = unknown;
                     goto done;
                 }
@@ -649,24 +745,25 @@ XR_FUNC XrXirStatus xir_effects_module_borrow_site(const XrXirCompileContext *co
             continue;
         }
         if (!effect_module_loan_operand(module->types, body, operand)) continue;
+        conflict.loan = operand;
         /* A reference to a whole binding has the origin of the binding. */
         uint32_t lent = row.first + xr_xir_borrowed_binding(body, operand);
         for (uint32_t m = roots->node[lent].module_sets[EFFECT_MODULE_ORIGIN]; m != UINT32_MAX;) {
             EffectModuleMember origin = roots->module_member[m];
             m = origin.next;
-            if (origin.kind != EFFECT_MODULE_SLOT) continue;
-            EffectModuleTarget target = {EFFECT_MODULE_SLOT, EFFECT_MODULE_ACCESS, origin.identity};
-            if (effect_module_borrow_conflict(roots, module->types, op, function, instruction, a, target, &conflict)) goto done;
+            if (origin.kind == EFFECT_MODULE_FIELD || !effect_module_shared_origin(roots, row, origin)) continue;
+            EffectModuleTarget target = {.kind = origin.kind, .property = EFFECT_MODULE_ACCESS, .identity = origin.identity};
+            if (effect_module_borrow_conflict(&query, op, instruction, a, target, &conflict)) goto done;
         }
         uint32_t field = XIR_CLASS_FIELD_NONE;
         if (xir_class_field_root(module->types, body, operand, &field)) {
-            EffectModuleTarget target = {EFFECT_MODULE_FIELD, EFFECT_MODULE_ACCESS, field};
-            if (effect_module_borrow_conflict(roots, module->types, op, function, instruction, a, target, &conflict)) goto done;
+            EffectModuleTarget target = {.kind = EFFECT_MODULE_FIELD, .property = EFFECT_MODULE_ACCESS, .identity = field};
+            if (effect_module_borrow_conflict(&query, op, instruction, a, target, &conflict)) goto done;
         }
     }
 done:
     *output = conflict;
-    return XR_XIR_OK;
+    return query.status;
 }
 
 static XrXirStatus effect_module_borrows_verify(const XrXirCompileContext *context,
@@ -684,7 +781,7 @@ static XrXirStatus effect_module_borrows_verify(const XrXirCompileContext *conte
                     XR_XIR_DIAGNOSTIC_FIELD_BORROW,0};
                 return XR_XIR_BAD_TYPE;
             }
-            if (conflict.slot == UINT32_MAX && !conflict.unknown_owner) continue;
+            if (!xir_module_borrow_conflicts(&conflict)) continue;
             *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, i,
                 conflict.unknown ? XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN : XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS,0};
             return XR_XIR_BAD_TYPE;

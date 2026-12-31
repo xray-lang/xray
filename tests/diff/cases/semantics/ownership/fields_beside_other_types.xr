@@ -1,0 +1,38 @@
+// A field of an object can be lent to a call that also receives other values.
+// Only a type that leads to an object of its class gets in the way.
+interface Grows { grow() }
+class Counter implements Grows {
+    items: Array<i64> = [1]
+    grow() { this.items.push(1) }
+}
+class Row {
+    items: Array<i64>
+    init(items: Array<i64>) { this.items = copy items }
+    total() -> i64 { return sum(this.items) }
+    each() { this.items.forEach((x: i64) => { print(x) }) }
+    twice() -> Array<i64> { const k = 2; return this.items.map((x: i64) => x * k) }
+}
+class Stack<T: Copyable> {
+    items: Array<T>
+    init() { this.items = [] }
+    push(value: move T) { this.items.push(move value) }
+    size() -> i64 { return amount(this.items, this.items[0]) }
+}
+fn sum(list: Array<i64>) -> i64 {
+    var t = 0
+    for (x in list) { t += x }
+    return t
+}
+fn amount<T: Copyable>(list: Array<T>, first: T) -> i64 { return len(list) }
+fn keep<T>(list: Array<i64>, x: T) -> i64 { return len(list) }
+fn step<T: Grows>(list: Array<i64>, x: T) -> i64 { x.grow(); return len(list) }
+
+const row = Row([1, 2])
+print(row.total(), row.twice())
+row.each()
+print(keep(row.items, row))
+const stack = Stack<Row>()
+stack.push(row)
+print(stack.size(), stack.items[0].total())
+const counter = Counter()
+print(step(row.items, counter), len(counter.items))

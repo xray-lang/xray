@@ -20,7 +20,11 @@ xray 的求值顺序**完全确定**：语言不存在未指定（unspecified）
 
 **E1（总则）**：表达式按**从左到右、深度优先**求值。子表达式在其父表达式使用其值之前完成求值，包含全部副作用。
 
-**E2（函数调用）**：`callee(a1, …, an)` 依次求值被调表达式 `callee`（成员调用时为 receiver）→ `a1` → … → `an`，随后进入调用。借用在全部实参求值完成之后、进入被调函数之前建立。缺省参数在调用点按声明顺序求值，且排在全部显式实参之后。
+**E2（函数调用）**：`callee(a1, …, an)` 依次求值被调表达式 `callee`（成员调用时为 receiver）→ `a1` → … → `an`，随后进入调用。缺省参数在调用点按声明顺序求值，且排在全部显式实参之后。
+
+数字、字符串、函数值和 class 引用在轮到它们时取出。容器，以及含容器的 struct、enum、tuple，传给只读形参时不复制，从原位置借用：借用从求值该实参（或只读 receiver）起，到调用返回为止。这期间后面的实参、被调函数和它会运行的代码都不得改动该位置（`E0382`）。需要改动之前的值，就先存进 `const`。`ref` 实参的位置在轮到它时求出，借用在全部实参求值完成之后、进入被调函数之前建立（§2.14.4）。
+
+其他只读容器的运算同样借用它们：比较的两个操作数，下标和 `copy` 切片的来源，展开 `...` 的来源，都借用到该运算得出结果为止。存进变量、字段或新容器的值自成一份，之后的改动不影响它。
 
 **E3（二元运算符）**：左操作数完全求值（含副作用）先于右操作数开始求值。唯一例外是短路运算符（E4）。
 
@@ -28,11 +32,29 @@ xray 的求值顺序**完全确定**：语言不存在未指定（unspecified）
 
 **E5（赋值）**：`place = rhs` 依次求值 place 的位置子表达式（receiver 或数组表达式 → 索引表达式）→ `rhs` → 执行存储。位置子表达式先于右值，与 C# / Java 一致，与 Rust 相反。赋值是语句，不产生值（§3.4）。
 
-**Array 的值 receiver 与可写 receiver**：读取 `a[index]` 或只读 `a.get(index)` 时，先取得 receiver 的逻辑值快照，再求值 index，最后针对该快照检查边界并复制元素。index 中的调用即使改绑 a，也不改变此次读取的快照。`ref` 方法和下标赋值则先绑定根 place 一次，不提前读取其 Array 值或建立独占访问；全部实参或 index/RHS 求值完成后，才对该 binding 的**当前值**建立独占访问。若实参或 RHS 改绑同一根变量，修改作用于新值，并按新长度检查边界。
+**容器的只读 receiver 与可写 receiver**：`a[index]`、`a.get(index)` 和其他只读方法按 E2 借用 `a`，所以 index、其余实参和回调都不得改动 `a`。`ref` 方法和下标赋值先绑定根 place 一次，不提前读取容器的值，也不建立独占访问；全部实参或 index、RHS 求值完成后，才对该 binding 的**当前值**建立独占访问。若实参或 RHS 改绑同一根变量，修改作用于新值，并按新长度检查边界。因此 `a[i] = f()` 和 `a.push(f())` 里的 `f` 可以改动 `a`；`a.push(a[0])` 也合法，元素在修改之前已经取出。
 
-只有具名 place 的 index 不含调用、写入或挂起，并且可证明中间没有 owner 变化时，才可消去读取 receiver 的物理快照。此许可不豁免资源错误：必须证明被省略的分配/retain 不可能失败，或在原 receiver 求值位置保留等效失败检查；不得删除、延后 OOM/持有计数失败，也不得改变它与 index 错误的先后顺序。仅证明“无副作用”不够。保存 Array 值仍须保留逻辑副本；元素结果仍是独立拥有的 T。
+<!-- xr-source:example eval-order-lent-argument -->
+```xray @id=eval-order-lent-argument @error=E0382
+fn total(list: Array<i64>, extra: i64) -> i64 {
+    return list[0] + extra
+}
 
-首个执行子集可仅将字面量或普通 i64 名称作为 GET-place 的 index，证明其求值无调用、写入、挂起、分配或运行时 fault。实现可在一个同步 helper 内临时 retain receiver、检查边界并复制元素、drop receiver，不把该临时 owner 留到 activation 退出；index 与这次 retain 的调序仍须满足上述无失败证明。此实现保留 retain 失败，又使后续 `a.push(a[0])` 不受已完成读取的数组临时别名影响；不要求立即实现零 retain 优化。
+fn grow(list: ref Array<i64>) -> i64 {
+    list.push(1)
+    return len(list)
+}
+
+fn main() {
+    var list = [1, 2]
+    const before = list
+    print(total(before, grow(ref list)))    // 可以：读的是 before
+    print(total(list, grow(ref list)))      // error: list 正借给 total
+}
+
+main()
+```
+<!-- /xr-source -->
 
 **E6（复合赋值）**：`place op= rhs` 等价于 `place = place op rhs`，**但 place 的每个子表达式只求值一次**。求值顺序为：place 子表达式 → 读取 place → `rhs` → 计算 → 写回 place。`x++` / `x--` 等价于 `x += 1` / `x -= 1`，遵循同一规则。复合赋值的目标可以是变量、成员或元素（见 §3.4）；`++` / `--` 只作用于变量。
 
@@ -490,12 +512,12 @@ for (i in 0..n+1) { print(i) }   // 端点先算：0..(n+1)
 - **函数和方法的 rest 参数声明**：`fn f(...args: i64)`，方法写 `f(...args: i64)`
 - **函数调用展开**：`f(...args)` 接受静态 arity 已知的 Tuple；真实 rest 调用还允许一个最后的 `Array<T>` 展开，见下。
 - 静态 Tuple 调用展开按书写顺序单次求值并保存源 tuple，再将字段放入声明的逻辑参数位置；它不是运行期可变参数调用。展开后的总 arity、普通泛型推导、期望类型转换及尾部默认参数都由原调用声明检查，默认参数在所有显式实参之后执行。空 tuple/Unit 展开贡献零个实参但保留求值效果。展开字段是普通 READ 值，不能替代 `ref` 实参或凭存储实现获得借用权限；同一调用中另写的 `ref` 仍须指向真实具名 place，所有实参求值完成后才开始该调用的借用。挂起和错误沿普通调用规则，不重复求值已保存的展开源，也不撤销此前副作用。
-- 动态 Array 展开只填真实 rest 尾部，不能补固定参数，也不能用于普通末尾 Array 参数或固定元数调用。至多一个，且必须是最后一个实参；普通 rest 实参可在它之前。展开源必须为精确 `Array<T>`，不接受 Slice、MutSlice 或整体 `Array<U>` 隐式转换。先按书写位置保存源的拥有式逻辑快照；后续实参的修改不改变快照。静态 Tuple 字段仍按对应位置转换，rest 元素按 T 检查，最终只发布完整拥有式 Array。分配、挂起、抛错和失败清理沿普通规则，不重求值或回滚此前副作用。
-- 原生 Array 的值参数方法沿同一展开与转换规则；接收者先于参数求值。查询方法保存接收者的逻辑值快照，修改方法先绑定真实可写 place，参数完成后再使用该根的当前值；参数中的重绑、挂起或错误不改变这两种接收者合同。展开不增加方法的可写权限，`concat` 的每个参数仍须满足同一精确 `Array<T>`。
+- 动态 Array 展开只填真实 rest 尾部，不能补固定参数，也不能用于普通末尾 Array 参数或固定元数调用。至多一个，且必须是最后一个实参；普通 rest 实参可在它之前。展开源必须为精确 `Array<T>`，不接受 Slice、MutSlice 或整体 `Array<U>` 隐式转换。源从求值起借用到 rest 数组构造完（§3.0 E2）。静态 Tuple 字段仍按对应位置转换，rest 元素按 T 检查，最终只发布完整拥有式 Array。分配、挂起、抛错和失败清理沿普通规则，不重求值或回滚此前副作用。
+- 原生 Array 的值参数方法沿同一展开与转换规则；接收者先于参数求值。查询方法从求值接收者起借用它，参数不得改动它（§3.0 E2）；修改方法先绑定真实可写 place，参数完成后再使用该根的当前值，参数可以重绑它。展开不增加方法的可写权限，`concat` 的每个参数仍须满足同一精确 `Array<T>`。
 - **tuple 字面量展开**：`(head, ...tail)`，展开源必须是静态 arity 已知的 tuple。
 - tuple 展开在其书写位置单次求值，按源 tuple 的静态字段顺序接入结果；普通元素和每个展开字段仍按其结果位置执行既有上下文类型检查与转换。嵌套的 tuple 字面量展开可以消费外层对应位置的上下文，不能靠运行期值决定字段数。`()` 展开零个字段，但其求值副作用保留；一个普通 `()` 元素仍占一个 Unit 字段。展开后的总字段数须与期望 tuple 精确匹配；零字段结果为 Unit，单字段结果仍是单元素 tuple。值复制、class/同步身份、挂起、错误及失败清理沿普通规则，不发布部分结果或撤销此前副作用；无约束泛型不能凭实例化实参假设自己是 tuple。
 - **数组字面量展开**：`[...a, x, ...b]`，展开源必须是数组，运行期拼接成新数组（O(n)）。
-- 数组展开沿普通 `Array<T>` 拼接的精确元素类型合同；期望 `Array<T>` 时，展开源须为同一 `Array<T>`，普通元素按既有 `T` 上下文检查，不隐式转换整个 `Array<U>`。没有期望类型时沿既有字面量推导规则确定 `T`。所有普通元素与展开源先在其书写位置各求值一次并保存拥有式值快照，再构造结果；后续表达式的重绑或写入不替换先前快照。挂起、错误和失败清理使用普通调用与所有权规则，失败不发布部分结果且不撤销已完成的副作用。结果与输入可独立修改，嵌套值按值复制，class/同步身份只复制引用；不承诺保留源数组容量。
+- 数组展开沿普通 `Array<T>` 拼接的精确元素类型合同；期望 `Array<T>` 时，展开源须为同一 `Array<T>`，普通元素按既有 `T` 上下文检查，不隐式转换整个 `Array<U>`。没有期望类型时沿既有字面量推导规则确定 `T`。所有普通元素与展开源按书写位置各求值一次，再构造结果。普通元素自成一份，后续表达式的重绑或写入不影响它；展开源借用到结果构造完，后续元素不得改动它（`E0382`，§3.0 E2）。挂起、错误和失败清理使用普通调用与所有权规则，失败不发布部分结果且不撤销已完成的副作用。结果与输入可独立修改，嵌套值按值复制，class/同步身份只复制引用；不承诺保留源数组容量。
 - **Map 展开**：`{...base, "x": 1}` 按书写顺序覆盖；**struct 展开**：`T{...src, field: value}` 按固定目标字段检查，显式字段优先。具体规则见 §3.10。
 
 <!-- xr-source:example expr-spread-collections -->
@@ -651,26 +673,21 @@ fn read(text: string, i: i64) {
 <!-- /xr-source -->
 
 - `Array<T>` 索引的类型为 `i64`，合法范围为 `0 <= i < len(array)`。读取产生 T 的逻辑副本；写入要求可写 place，右侧按 T 检查及转换。负索引及等于长度的索引均进入 `E0430` panic 通道，不是业务 throw。
-- 下标写入遵循 E5：根 place 和下标各求值一次，再完成右侧求值；随后建立独占访问、按该 binding 的当前数组检查边界、分离共享存储并提交。RHS 改绑根变量时，写入新数组；不能提前按旧长度拒绝。不得跨右侧求值保存裸元素地址。失败不修改提交前的数组或其他逻辑副本；已经发生的右侧副作用（包括改绑）保留。读取则遵循 §3.0 的 receiver 快照规则，针对快照在读取元素前检查边界。
+- 下标写入遵循 E5：根 place 和下标各求值一次，再完成右侧求值；随后建立独占访问、按该 binding 的当前数组检查边界、分离共享存储并提交。RHS 改绑根变量时，写入新数组；不能提前按旧长度拒绝。不得跨右侧求值保存裸元素地址。失败不修改提交前的数组或其他逻辑副本；已经发生的右侧副作用（包括改绑）保留。读取时从求值 receiver 起借用数组，直到取出元素（§3.0 E2）。
 - `Map` 索引：键类型；找不到键 → `E0431`。
 - `string` 整数索引：编译错误；使用 `runes().nth(i)` 或 `bytes()[i]` 显式选择单位。
 - 用户类型：不能定义下标；以方法提供元素访问。
 
-<!-- xr-source:example array-read-receiver-snapshot -->
-```xray @id=array-read-receiver-snapshot @run
+<!-- xr-source:example array-read-borrows-its-array -->
+```xray @id=array-read-borrows-its-array @error=E0382
 var a: Array<string> = ["old"]
 fn replaceForIndex() -> i64 {
-    print("index")
     a = ["new"]
     return 0
 }
-print(a[replaceForIndex()])  // 依次输出 index、old
-print(a[0])                 // new
-```
-```output
-index
-old
-new
+const before = a
+print(before[replaceForIndex()])  // old
+print(a[replaceForIndex()])       // error: E0382
 ```
 <!-- /xr-source -->
 
@@ -728,7 +745,7 @@ var whole: Slice<i64> = arr[:]     // 全长视图（不是拷贝）
 <!-- /xr-source -->
 
 - 半开区间 `[start, end)`。
-- Array 切片支持负索引：负数先按 `len(array) + index` 从末尾计数，再夹到合法范围。省略的 start 为 0，省略的 end 为来源长度；两端均夹到 `[0, len]`，若 start 大于 end 则结果为空。普通借用先选定来源位置，再按 start、end 的顺序各求值一次，边界成功后借用该位置的当前值。`copy` 范围先读取来源的逻辑快照，再按同序求边界；边界副作用改绑原位置不会改变这个快照。此数值归一化规则针对 Array，不推广到既有借用视图的子切片。
+- Array 切片支持负索引：负数先按 `len(array) + index` 从末尾计数，再夹到合法范围。省略的 start 为 0，省略的 end 为来源长度；两端均夹到 `[0, len]`，若 start 大于 end 则结果为空。普通借用先选定来源位置，再按 start、end 的顺序各求值一次，边界成功后借用该位置的当前值。`copy` 范围从求值来源起借用它，再按同序求边界；边界不得改动来源（`E0382`，§3.0 E2）。此数值归一化规则针对 Array，不推广到既有借用视图的子切片。
 - string 不支持 slice operator；使用严格 rune ordinal 的 `s.slice(start, end)`。
 - 目标类型为 `Slice<T>` 的切片是**共享只读借用视图**，不复制元素；不能通过它写入，其存活期间 owner 也不能修改。可写视图必须使用 §2.4.2 明确准入的 `MutSlice<T>` 独占借用，不能由 `Slice<T>` 默默获得写权限。包括 `arr[:]` 在内的形式都不是逻辑副本；需要独立数据时写 `copy arr[1:4]`。
 - 切片是一次借用：owner 在视图存活期间受 §2.4.2 的借用规则约束，视图本身不得逃逸出 owner 的作用域。完整规则见 §2.4.2。
@@ -940,7 +957,11 @@ This is a requirement rather than a conservative preference. Differential testin
 
 **E1 (general rule)**: expressions are evaluated **left to right, depth first**. A subexpression is fully evaluated, side effects included, before its parent expression uses its value.
 
-**E2 (calls)**: `callee(a1, …, an)` evaluates the callee expression (the receiver for a method call) → `a1` → … → `an`, and then enters the call. Borrows are established after every argument has been evaluated and before the callee is entered. Default arguments are evaluated at the call site in declaration order, after all explicit arguments.
+**E2 (calls)**: `callee(a1, …, an)` evaluates the callee expression (the receiver for a method call) → `a1` → … → `an`, and then enters the call. Default arguments are evaluated at the call site in declaration order, after all explicit arguments.
+
+Numbers, strings, function values and class references are taken when their turn comes. A container, and a struct, enum or tuple that has one, is not copied for a parameter that only reads: the call borrows it where it is, from the evaluation of that argument (or of a receiver that is only read) until the call returns. Meanwhile neither the later arguments nor the callee nor any code that it runs may change that place (`E0382`). To keep the value from before a change, store it in a `const` first. The place of a `ref` argument is found when its turn comes, and its borrow starts after every argument has been evaluated and before the callee is entered (§2.14.4).
+
+Other operations that only read containers borrow them in the same way until their result is there: the operands of a comparison, the source of an index or of a `copy` range, and the source of a spread `...`. A value stored in a variable, a field or a new container is a value of its own, which later changes do not affect.
 
 **E3 (binary operators)**: the left operand is fully evaluated, side effects included, before evaluation of the right operand begins. The short-circuit operators (E4) are the only exception.
 
@@ -948,11 +969,29 @@ This is a requirement rather than a conservative preference. Differential testin
 
 **E5 (assignment)**: `place = rhs` evaluates the place's location subexpressions (receiver, or array expression → index expression) → `rhs` → the store. Place before value, as in C# and Java, and unlike Rust. An assignment is a statement and gives no value (§3.4).
 
-**Array value and writable receivers**: reading `a[index]` or read-only `a.get(index)` first takes a logical value snapshot of the receiver, then evaluates index, then checks bounds against that snapshot and copies the element. A call inside index may rebind a without changing this read's snapshot. A `ref` method or index assignment instead binds the root place once, without reading its Array value or establishing exclusive access yet. After every argument, or index and RHS, has been evaluated, exclusive access is established to the binding's **current value**. If an argument or the RHS rebinds the same root, mutation applies to the new value and bounds use its new length.
+**Receivers that read a container and receivers that change one**: `a[index]`, `a.get(index)` and the other reading methods borrow `a` as E2 says, so neither index nor the other arguments nor a callback may change `a`. A `ref` method or index assignment instead binds the root place once, without reading the container or establishing exclusive access yet. After every argument, or index and RHS, has been evaluated, exclusive access is established to the binding's **current value**. If an argument or the RHS rebinds the same root, mutation applies to the new value and bounds use its new length. So the `f` of `a[i] = f()` and of `a.push(f())` may change `a`, and `a.push(a[0])` is valid, because the element is taken before the change.
 
-A physical receiver snapshot may be eliminated only for a named place whose index contains no call, write or suspension, with proof that the owner cannot change in between. This permission does not waive resource errors: the omitted allocation/retain must be proven unable to fail, or equivalent failure checks must remain at the original receiver-evaluation point. OOM/retention failures may not be removed, delayed or reordered relative to index errors. Absence of side effects alone is insufficient. Saving an Array still preserves a logical copy; an element result still independently owns T.
+<!-- xr-source:example eval-order-lent-argument -->
+```xray @id=eval-order-lent-argument @error=E0382
+fn total(list: Array<i64>, extra: i64) -> i64 {
+    return list[0] + extra
+}
 
-The initial execution subset may restrict a GET-place index to a literal or ordinary i64 name whose evaluation is proven free of calls, writes, suspension, allocation and runtime faults. One synchronous helper can transiently retain the receiver, check bounds and copy the element, then drop the receiver, without keeping that temporary owner until activation exit. Reordering index evaluation with this retain still requires the stated no-failure proof. This preserves retention failures while preventing a completed read's temporary Array alias from forcing COW in `a.push(a[0])`; zero-retain optimization is not required initially.
+fn grow(list: ref Array<i64>) -> i64 {
+    list.push(1)
+    return len(list)
+}
+
+fn main() {
+    var list = [1, 2]
+    const before = list
+    print(total(before, grow(ref list)))    // fine: it reads before
+    print(total(list, grow(ref list)))      // error: total still borrows list
+}
+
+main()
+```
+<!-- /xr-source -->
 
 **E6 (compound assignment)**: `place op= rhs` is equivalent to `place = place op rhs`, **except that each subexpression of the place is evaluated exactly once**. The order is: place subexpressions → read the place → `rhs` → compute → write the place back. `x++` / `x--` are equivalent to `x += 1` / `x -= 1` and follow the same rule. The target of a compound assignment is a variable, a member or an element (see §3.4); `++` / `--` take only a variable.
 
@@ -1410,12 +1449,12 @@ Allowed in the following positions only:
 - **Rest parameter declaration of a function or method**: `fn f(...args: i64)`, or `f(...args: i64)` for a method
 - **Function call spread**: `f(...args)` accepts a Tuple with statically known arity. An authentic rest call also permits one final `Array<T>` spread, as below.
 - For static Tuple call spread, evaluate and retain each source tuple once in written order, then place its fields at the declaration's logical parameter positions. This is not runtime varargs. The original call declaration checks expanded total arity, ordinary generic inference, contextual conversions and trailing defaults; defaults execute after every explicit argument. An empty tuple/Unit spread contributes zero arguments while retaining evaluation effects. Expanded fields are ordinary READ values: they cannot replace `ref` arguments or acquire borrowing permission from a storage representation. Separately written `ref` arguments still require authentic named places, and the call's borrow starts after every argument has completed. Suspension and errors follow ordinary call rules without reevaluating retained spreads or rolling back prior effects.
-- A dynamic Array spread fills only an authentic rest tail, never fixed parameters, an ordinary trailing Array parameter or a fixed-arity call. Permit at most one, as the final argument, after any ordinary rest arguments. Its source must be the exact `Array<T>`, without Slice, MutSlice or a whole `Array<U>` conversion. Retain an owned logical snapshot at its written position; later argument mutations do not change that snapshot. Static Tuple fields use positional conversions, rest elements use T, and only a complete owned Array is published. Ordinary allocation, suspension, errors and failed cleanup apply without reevaluation or rollback of completed effects.
-- Native Array methods with value operands follow the same spread and conversion rules. Evaluate the receiver before its arguments. Queries retain its logical value snapshot; mutation first binds an authentic writable place, then uses that root's current value after the arguments complete. Argument rebinding, suspension and errors preserve these receiver contracts. Spread grants no additional write permission, and each `concat` operand still requires the same exact `Array<T>`.
+- A dynamic Array spread fills only an authentic rest tail, never fixed parameters, an ordinary trailing Array parameter or a fixed-arity call. Permit at most one, as the final argument, after any ordinary rest arguments. Its source must be the exact `Array<T>`, without Slice, MutSlice or a whole `Array<U>` conversion. The source is borrowed from its evaluation until the rest array is complete (§3.0 E2). Static Tuple fields use positional conversions, rest elements use T, and only a complete owned Array is published. Ordinary allocation, suspension, errors and failed cleanup apply without reevaluation or rollback of completed effects.
+- Native Array methods with value operands follow the same spread and conversion rules. Evaluate the receiver before its arguments. A query borrows the receiver from its evaluation on, and the arguments may not change it (§3.0 E2). A mutation first binds an authentic writable place, then uses that root's current value after the arguments complete, so the arguments may rebind it. Spread grants no additional write permission, and each `concat` operand still requires the same exact `Array<T>`.
 - **Tuple literal spread**: `(head, ...tail)`; the spread source must be a tuple whose arity is statically known.
 - Evaluate a tuple spread once at its written position and append its statically ordered fields. Ordinary entries and expanded fields use the existing contextual type checks and conversions at their result positions. Nested tuple literal spreads may consume the corresponding outer positional context; runtime values never determine arity. Spreading `()` contributes zero fields while retaining its evaluation effects; an ordinary `()` entry still contributes one Unit field. The expanded total arity must exactly match an expected tuple; zero fields produce Unit, while one field remains a unary tuple. Ordinary value copying, class/synchronization identity, suspension, errors and failed cleanup apply without publishing a partial result or rolling back prior effects. An unconstrained generic cannot assume it is a tuple from a later instantiation.
 - **Array literal spread**: `[...a, x, ...b]`; the spread source must be an array. The result is a new array built by runtime concatenation (O(n)).
-- Array spread uses the exact element-type contract of ordinary `Array<T>` concatenation. Under an expected `Array<T>`, a spread source must be that same `Array<T>`; ordinary elements use the existing `T` context, without an implicit conversion of a whole `Array<U>`. Without an expected type, existing literal inference determines `T`. Evaluate every ordinary element and spread source once at its written position and retain owned value snapshots before constructing the result. Later rebinding or mutation does not replace earlier snapshots. Suspension, errors and failed cleanup use ordinary call and ownership rules; failure publishes no partial result and does not roll back completed effects. Inputs and the result can be modified independently, nested values copy by value, and class/synchronization identities copy references only. Source array capacity is not preserved by contract.
+- Array spread uses the exact element-type contract of ordinary `Array<T>` concatenation. Under an expected `Array<T>`, a spread source must be that same `Array<T>`; ordinary elements use the existing `T` context, without an implicit conversion of a whole `Array<U>`. Without an expected type, existing literal inference determines `T`. Evaluate every ordinary element and spread source once at its written position, then construct the result. An ordinary element is a value of its own, which later rebinding or mutation does not affect. A spread source is borrowed until the result is complete, and later elements may not change it (`E0382`, §3.0 E2). Suspension, errors and failed cleanup use ordinary call and ownership rules; failure publishes no partial result and does not roll back completed effects. Inputs and the result can be modified independently, nested values copy by value, and class/synchronization identities copy references only. Source array capacity is not preserved by contract.
 - **Map spread**: `{...base, "x": 1}` overwrites in written order. **Struct spread**: `T{...src, field: value}` checks a fixed nominal target and gives explicit fields priority. See §3.10.
 
 <!-- xr-source:example expr-spread-collections -->
@@ -1571,26 +1610,21 @@ fn read(text: string, i: i64) {
 <!-- /xr-source -->
 
 - An `Array<T>` index has type `i64`, with valid range `0 <= i < len(array)`. Reading produces a logical copy of T. Writing requires a writable place and checks/converts the right-hand value against T. Negative indices and indices equal to the length enter the `E0430` panic channel, not a business throw.
-- Index assignment follows E5: evaluate the root place and index once, then finish the right-hand side. Only then establish exclusive access, check bounds against the binding's current array, detach shared storage and commit. If the RHS rebinds the root, the new array is written; the old length cannot cause an early rejection. A raw element address cannot survive right-hand evaluation. Failure preserves the pre-commit array and other logical copies; earlier RHS effects, including rebinding, remain. Reads follow the receiver-snapshot rule in §3.0 and check the snapshot's bounds before copying the element.
+- Index assignment follows E5: evaluate the root place and index once, then finish the right-hand side. Only then establish exclusive access, check bounds against the binding's current array, detach shared storage and commit. If the RHS rebinds the root, the new array is written; the old length cannot cause an early rejection. A raw element address cannot survive right-hand evaluation. Failure preserves the pre-commit array and other logical copies; earlier RHS effects, including rebinding, remain. A read borrows the array from the evaluation of the receiver until the element is taken (§3.0 E2).
 - `Map` indexing: key type; missing key → `E0431`.
 - Integer indexing a `string` is a compile error; use `runes().nth(i)` or `bytes()[i]` to select the unit explicitly.
 - User types: cannot define indexing; element access is provided through methods.
 
-<!-- xr-source:example array-read-receiver-snapshot -->
-```xray @id=array-read-receiver-snapshot @run
+<!-- xr-source:example array-read-borrows-its-array -->
+```xray @id=array-read-borrows-its-array @error=E0382
 var a: Array<string> = ["old"]
 fn replaceForIndex() -> i64 {
-    print("index")
     a = ["new"]
     return 0
 }
-print(a[replaceForIndex()])  // Prints index, then old
-print(a[0])                 // new
-```
-```output
-index
-old
-new
+const before = a
+print(before[replaceForIndex()])  // old
+print(a[replaceForIndex()])       // error: E0382
 ```
 <!-- /xr-source -->
 
@@ -1648,7 +1682,7 @@ var whole: Slice<i64> = arr[:]     // full-length view (not a copy)
 <!-- /xr-source -->
 
 - Half-open interval `[start, end)`.
-- Array slicing supports negative indices: a negative index is converted using `len(array) + index` and then clamped to the valid range. Omitted start is 0 and omitted end is the source length; both endpoints clamp to `[0, len]`, and start greater than end produces an empty result. An ordinary borrow selects the source position, evaluates start and end once in order, then borrows that position's current value. A `copy` range first reads a logical snapshot and then evaluates the bounds in the same order; rebinding the original position does not change that snapshot. This normalization is specific to Array and does not extend the existing subrange behavior of borrowed views.
+- Array slicing supports negative indices: a negative index is converted using `len(array) + index` and then clamped to the valid range. Omitted start is 0 and omitted end is the source length; both endpoints clamp to `[0, len]`, and start greater than end produces an empty result. An ordinary borrow selects the source position, evaluates start and end once in order, then borrows that position's current value. A `copy` range borrows the source from its evaluation on and then evaluates the bounds in the same order; the bounds may not change the source (`E0382`, §3.0 E2). This normalization is specific to Array and does not extend the existing subrange behavior of borrowed views.
 - Strings do not support the slice operator; use strict rune-ordinal `s.slice(start, end)`.
 - A slice targeting `Slice<T>` is a **shared read-only borrowed view**; no elements are copied. Neither writing through it nor mutating its owner is allowed while it is live. A writable view requires the explicitly admitted exclusive `MutSlice<T>` borrow in §2.4.2; a `Slice<T>` never silently gains write permission. Every form, including `arr[:]`, is a view rather than a logical copy. Use `copy arr[1:4]` when you need independent data.
 - A slice expression is a borrow: while the view is live the owner is constrained by the borrow rules in §2.4.2, and the view itself must not escape the owner's scope. See §2.4.2 for the full rules.

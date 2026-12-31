@@ -97,8 +97,8 @@ static bool lower_text_capture_kept(const Lower *c, const XrXirFunction *f, uint
             (op->op == XR_XIR_CALL && op->immediate >= 0 && (uint64_t)op->immediate < c->source->function_count &&
              lower_core_builtin(c, (uint32_t)op->immediate))) continue;
         bool table = xr_xir_op_uses_operand_table(op->op);
-        uint32_t count = xir_instruction_operand_count(f, op, c->source);
-        for (uint32_t a = 0; a < count; ++a)
+        uint32_t count = xir_instruction_operand_count(f, op, c->source), phi = op->op == XR_XIR_PHI;
+        for (uint32_t a = phi; a < count; a += 1 + phi)
             if ((table ? f->operands[op->args[0] + a] : op->args[a]) == captured) return false;
     }
     return false;

@@ -1,0 +1,13 @@
+// A function may hold an object while a field of the object is lent to it.
+class Node {
+    next: Array<i64> = []
+    n: i64 = 0
+}
+fn add<T>(list: ref Array<i64>, value: move T) -> T { list.push(1); var kept = move value; list.push(2); return kept }
+fn build() -> i64 {
+    var node = Node()
+    const same = add(ref node.next, node)
+    return len(same.next)
+}
+print(comptime build())
+print(build())

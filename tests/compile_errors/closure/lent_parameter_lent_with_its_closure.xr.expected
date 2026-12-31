@@ -1,2 +1,2 @@
 --> 9:5 E0382
-this ref argument conflicts with a closure that captures the same variable
+the ref to the variable `n` conflicts with the call of `both`, which uses it

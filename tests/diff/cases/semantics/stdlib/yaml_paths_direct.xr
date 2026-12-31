@@ -80,8 +80,9 @@ fn editing(before: Value) {
     changed(ref doc, ["users", "name"], yaml.value(1))
     changed(ref doc, [], yaml.value(1))
 
-    // A value can hold the document that it is put into.
-    try! doc.write(["copy"], doc)
+    // A document can hold a copy of itself.
+    const whole = doc
+    try! doc.write(["copy"], whole)
     print(doc.read<i64>("copy", "server", "ports", 1), doc.hasPath("copy", "copy"))
     removed(ref doc, ["copy"])
 

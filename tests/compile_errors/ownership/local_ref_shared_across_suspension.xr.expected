@@ -1,2 +1,2 @@
---> 6:5
-borrow of shared storage may not cross a call or await that can suspend
+--> 6:5 E0382
+this may wait while the module variable `data` is still borrowed, and another task could change it meanwhile; end the borrow first

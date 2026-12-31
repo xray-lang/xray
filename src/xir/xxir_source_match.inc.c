@@ -183,6 +183,7 @@ static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedTyp
     SourceMatchExprForm match = source_match_expr_form(ctx, node); SourceValue receiver;
     SourceMatchPlan plan;
     if (!expression(ctx,match.expr,&receiver) || !source_match_prepare(ctx,node,receiver.type,&plan)) return false;
+    source_recipe_hold(ctx,receiver.id);
     uint32_t count=plan.count;SourceMatchArm *patterns=plan.arms;bool exhaustive=plan.exhaustive;
     SourceValue *inputs=source_recipe_storage(ctx,count*2,sizeof(*inputs)); uint32_t *jumps=source_recipe_storage(ctx,count,sizeof(*jumps));
     if (!inputs || !jumps) return false;

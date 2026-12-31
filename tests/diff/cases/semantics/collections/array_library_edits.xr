@@ -63,13 +63,15 @@ fn places() -> () {
     print(packet.body, packet.names, before.body, before.names)
     packet.body.fill(5, 1, 2)
     packet.body.resize(6, 8)
-    print(packet.body, packet.body.pop() ?? -1)
+    const body = packet.body
+    print(body, packet.body.pop() ?? -1)
     packet.names.clear()
     print(packet.names, before.names)
     const bag = Bag()
     bag.items.sort()
     bag.items.unshift("0")
-    print(bag.items, bag.items.reverse())
+    const items = bag.items
+    print(items, bag.items.reverse())
     var grid = [[3, 2, 1], [6, 5]]
     grid[0].sort()
     grid[1].unshift(1)

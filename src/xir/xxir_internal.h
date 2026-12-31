@@ -33,15 +33,21 @@ XR_FUNC XrXirStatus xir_compile_local_errors_verify(const XrXirCompileContext *c
     const XrXirModule *module,XrXirDiagnostic *diagnostic);
 XR_FUNC XrXirStatus xir_effects_local_errors_verify_input(const XrXirCompileContext *context,
     XirEffectInput input,const XrXirEffects *effects,XrXirDiagnostic *diagnostic);
-/* slot names a lent module binding, field a lent class field (both UINT32_MAX
- * when the call conflicts with neither). view is 1 when the binding is lent as
+/* slot names a lent module binding, field a lent class field and variable a lent
+ * variable of the function that a closure uses too (UINT32_MAX for each that the
+ * call does not conflict with). view is 1 when the binding is lent as
  * a Slice, 2 as a MutSlice, 0 to a call by ref. A named place has the view that
- * its loan is, and says that the name was given `ref`. */
+ * its loan is, and says that the name was given `ref`. loan is the value that
+ * is lent. */
 typedef struct XirModuleBorrowConflict {
-    uint32_t slot, field, callee, access_function, access_instruction;
+    uint32_t slot, field, variable, callee, loan, access_function, access_instruction;
     uint8_t view;
     bool named, unknown, unknown_owner;
 } XirModuleBorrowConflict;
+static inline bool xir_module_borrow_conflicts(const XirModuleBorrowConflict *conflict) {
+    return conflict->slot != UINT32_MAX || conflict->field != UINT32_MAX || conflict->variable != UINT32_MAX ||
+        conflict->unknown_owner;
+}
 XR_FUNC XrXirStatus xir_effects_module_borrow_site(const XrXirCompileContext *, const XrXirEffects *,
     const XrXirModule *, uint32_t, uint32_t, XirModuleBorrowConflict *);
 /* What a view borrows from. known is false when a part of the answer is

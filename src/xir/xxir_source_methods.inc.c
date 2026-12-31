@@ -292,7 +292,8 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
     const XrXirTypeNode *type = xr_xir_type_node(&ctx->types,receiver_type);
     SourceDirectRequest direct = {.function=method->index,
         .prefix={type->nominal.arguments,type->nominal.argument_count},.receiver=&receiver,
-        .reference_receiver=reference_receiver};
+        .reference_receiver=reference_receiver,
+        .read_receiver=!reference_receiver && source_is_member(ctx, call.callee) ? source_member_access_form(ctx, call.callee).object : NULL};
     SourceDirectArguments prepared = {0};
     if (!source_direct_arguments(ctx,node,&direct,&prepared)) return false;
     if (!borrows_receiver && !source_direct_method_view(ctx, method)) return false;

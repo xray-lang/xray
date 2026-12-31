@@ -1,0 +1,8 @@
+--> 13:5 E0382
+this may wait while the variable `list` is still borrowed, and a closure that uses it too could change it meanwhile; end the borrow first
+
+--> 21:5 E0382
+this may wait while the variable `list` is still borrowed, and a closure that uses it too could change it meanwhile; end the borrow first
+
+--> 28:5 E0382
+this may wait while the class field `S.items` is still borrowed, and another task could change it meanwhile; end the borrow first

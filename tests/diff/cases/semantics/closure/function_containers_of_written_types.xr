@@ -31,7 +31,10 @@ struct Plan { acts: Array<Act> }
 class Queue {
     acts: Array<Act>
     init(acts: Array<Act>) { this.acts = copy acts }
-    run() -> i64 { return sum(this.acts) }
+    run() -> i64 {
+        const acts = this.acts
+        return sum(acts)
+    }
 }
 
 const single = one

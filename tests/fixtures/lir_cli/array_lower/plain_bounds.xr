@@ -2,7 +2,7 @@
 // at a non-negative constant, grows by one and is compared below the same
 // Array's length on the way to the read. A call between the comparison and
 // the read keeps that proof, since the parameter cannot change while it is
-// live: a callee that shrinks the module binding it came from shrinks a copy.
+// live: a callee that shrinks the variable it was copied from leaves it alone.
 // Every other index keeps its check.
 var shared: Array<i64> = [1, 2, 3, 4, 5, 6]
 
@@ -56,7 +56,8 @@ fn main() {
     print(scan(data, offset(100)))
     print(indexed([3, 5, 7]))
     print(unproven([1, 2, 3, 4], 2))
-    print(reread(shared))
+    const kept = shared
+    print(reread(kept))
     print(len(shared))
 }
 main()

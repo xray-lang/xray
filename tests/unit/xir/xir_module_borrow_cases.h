@@ -279,7 +279,8 @@ static void module_borrow_sparse_growth(void) {
     CHECK(roots->module_index_capacity>=512 && roots->module_members==count*2);
     for (uint32_t s=0;s<count;++s) {
         XirModuleBorrowConflict conflict={0};
-        CHECK(effect_module_conflict_set(roots,module.types,roots->function[0].root,EFFECT_MODULE_ACCESS,0,
+        CHECK(effect_module_conflict_set(&(EffectModuleQuery){.context=&effect_context,.roots=roots,.module=&module},
+            roots->function[0].root,EFFECT_MODULE_ACCESS,
             (EffectModuleTarget){EFFECT_MODULE_SLOT,EFFECT_MODULE_ACCESS,s},&conflict));
         CHECK(conflict.slot==s && conflict.access_instruction==s);
     }
@@ -321,7 +322,8 @@ static void module_borrow_recursive_writes(void) {
         for (uint32_t f = 1; f <= 2; ++f) for (uint32_t s = 0; s < 2; ++s) {
             CHECK(roots->node[roots->function[f].root].access_denied == EFFECT_ACCESS_SLOT);
             XirModuleBorrowConflict conflict = {0};
-            CHECK(effect_module_conflict_set(roots, &fixture.types, roots->function[f].root, EFFECT_MODULE_WRITE, f,
+            const EffectModuleQuery query = {.context=&effect_context, .roots=roots, .module=&fixture.module, .function=f};
+            CHECK(effect_module_conflict_set(&query, roots->function[f].root, EFFECT_MODULE_WRITE,
                 (EffectModuleTarget){EFFECT_MODULE_SLOT, EFFECT_MODULE_WRITE, s}, &conflict));
             CHECK(conflict.slot == s && conflict.access_function == s + 1 && conflict.access_instruction == 2);
         }
@@ -348,7 +350,9 @@ static void module_borrow_owner_cases(void) {
     XrXirTypes types=fixture.types;XrXirTypeNode nodes[2];
     memcpy(nodes,fixture.nodes,sizeof(nodes));types.nodes=nodes;
     memset(&fixture,0xCE,sizeof(fixture));
-    CHECK(effect_module_conflict_set(roots,&types,roots->function[1].root,EFFECT_MODULE_ACCESS,1,
+    const XrXirModule kept={.types=&types};
+    CHECK(effect_module_conflict_set(&(EffectModuleQuery){.context=&effect_context,.roots=roots,.module=&kept,.function=1},
+        roots->function[1].root,EFFECT_MODULE_ACCESS,
         (EffectModuleTarget){EFFECT_MODULE_SLOT,EFFECT_MODULE_ACCESS,0},&conflict));
     effect_checked_roots_free(roots);
     effect_mark_check(baseline);

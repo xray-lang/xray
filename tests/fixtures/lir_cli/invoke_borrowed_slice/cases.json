@@ -23,7 +23,7 @@
     "stderr": "[Uncaught Panic] E0446: try! failed: Refusal.Empty\n"
   },
   "write_conflict": {
-    "source_error": ":12:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
+    "source_error": ":12:5: error: E0382: this use conflicts with `live`, which still borrows the same data"
   },
   "transitive_write": {
     "source_error": ":14:5: error: E0382: the Slice of the module variable `bytes` conflicts with the call of `relay`, which changes it in `mutate`"

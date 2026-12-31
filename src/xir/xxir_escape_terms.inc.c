@@ -230,6 +230,11 @@ static XrXirStatus restriction_capture(void *context, const XirStorageCapture *c
             capture->identity.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT ||
             capture->contents != capture->identity.value) return XR_XIR_BAD_STRUCTURE;
     } else if (capture->kind != XIR_STORAGE_CAPTURE_CELL) return XR_XIR_BAD_STRUCTURE;
+    /* A variable that lends nothing restricts no closure, whatever was written to it. */
+    if (capture->kind == XIR_STORAGE_CAPTURE_CELL && capture->identity.function < owner->module->function_count &&
+        capture->identity.value < owner->functions[capture->identity.function].physical_values &&
+        xir_type_lends_nothing(owner->module->types, xr_xir_contents(owner->module->types,
+            owner->nodes[owner->offsets[capture->identity.function] + capture->identity.value].type))) return XR_XIR_OK;
     if (solver->carrier_count == solver->carrier_capacity) {
         XirRestrictionCarrier *grown = xir_compile_array_grow(owner->memory, solver->carriers,
             solver->carrier_count, sizeof(*grown), &solver->carrier_capacity, &owner->status);

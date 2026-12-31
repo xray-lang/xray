@@ -1,10 +1,11 @@
-// The closure reaches the variable by its own name.
+// While another name has the variable with `ref`, no closure that uses it may run.
 fn work() {
     var total = 0
     const add = (x: i64) => { total += x }
     var target = ref total
     target = 5
     add(1)
+    target += 1
 }
 
 work()

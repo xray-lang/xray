@@ -10,17 +10,7 @@
 #include "xxir_view_root_graph.inc.c"
 static XrXirStatus view_root_emit(ViewRootQuery *q,ViewOriginPair site,ViewOriginPair context,
     XrXirViewRootKind kind) {
-    ViewRootCheck *c=q->check;uint32_t ignored=0;
-    if (q->capture) {
-        if (context.first || kind==XR_XIR_VIEW_ROOT_OBJECT || kind==XR_XIR_VIEW_ROOT_ABSENT ||
-            kind==XR_XIR_VIEW_ROOT_UNRESOLVED) return XR_XIR_BAD_VALUE;
-        return view_root_intern(c,&c->captured,site,&ignored);
-    }
-    bool captured=false;XrXirStatus status=view_root_find(c,site,&captured);
-    if (status!=XR_XIR_OK || captured) {
-        if (captured && kind==XR_XIR_VIEW_ROOT_CELL) c->location.reason=XR_XIR_DIAGNOSTIC_CAPTURED_VIEW;
-        return captured ? XR_XIR_BAD_VALUE : status;
-    }
+    ViewRootCheck *c=q->check;XrXirStatus status=XR_XIR_OK;
     if (!c->visitor) return XR_XIR_OK;
     uint32_t paths=0,selections=0;
     for (uint32_t p=context.first>>1;p;p=q->paths.pairs[p-1u].second) {
@@ -84,7 +74,7 @@ static XrXirStatus view_root_parameter(ViewRootQuery *q,ViewOriginPair site,View
     if (!cell && !object && !view_flags_at(c->module->types,c->flags,selected_type)) return XR_XIR_BAD_TYPE;
     XrXirStatus status=view_root_emit(q,site,context,cell ? XR_XIR_VIEW_ROOT_PARAMETER :
         object ? XR_XIR_VIEW_ROOT_OBJECT : XR_XIR_VIEW_ROOT_BORROWED_PARAMETER);
-    if (c->symbolic_parameters && !q->capture) return status;
+    if (c->symbolic_parameters) return status;
     for (uint32_t e=c->heads[c->offsets[site.first]+site.second];e!=UINT32_MAX && status==XR_XIR_OK;e=c->edges[e].next) {
 
         ViewRootEdge edge=c->edges[e];status=view_root_push(q,edge.function,edge.value,context.first,context.second);
@@ -215,36 +205,25 @@ static XrXirStatus view_root_drain(ViewRootQuery *q,XrXirStatus status) {
     view_root_set_drop(c,&q->sites);view_root_set_drop(c,&q->tasks);view_root_set_drop(c,&q->contexts);
     view_root_set_drop(c,&q->paths);view_root_set_drop(c,&q->selections);return status;
 }
-static XrXirStatus view_root_query(ViewRootCheck *c,uint32_t f,uint32_t value,bool capture,XrCompileRequestControl *control) {
-    ViewRootQuery q={.check=c,.capture=capture,.control=control};
+static XrXirStatus view_root_query(ViewRootCheck *c,uint32_t f,uint32_t value,XrCompileRequestControl *control) {
+    ViewRootQuery q={.check=c,.control=control};
     return view_root_drain(&q,view_root_push(&q,f,value,0,0));
 }
-static XrXirStatus view_root_walk(ViewRootCheck *c,bool captures,XrCompileRequestControl *control) {
+static XrXirStatus view_root_walk(ViewRootCheck *c,XrCompileRequestControl *control) {
     for (uint32_t f=0;f<c->module->function_count;++f) {
         const XrXirFunction *body=&c->module->functions[f];
         for (uint32_t b=0;b<body->block_count;++b) for (uint32_t i=body->blocks[b].first;i<body->blocks[b].first+body->blocks[b].count;++i) {
 
             const XrXirInstruction *op=&body->instructions[i];c->location=(XrXirDiagnostic){XR_XIR_OK,f,b,i,XR_XIR_DIAGNOSTIC_NONE,0};
-            if (captures) {
-                if (op->op!=XR_XIR_FUNCTION_REF) continue;
-                for (uint32_t p=0;p<op->args[1];++p) {
-
-                    uint32_t value=body->operands[op->args[0]+p];
-                    if (!xr_xir_type_is_cell(c->module->types,xr_xir_operand_type(body,value))) continue;
-                    uint32_t ignored;XrXirStatus status=view_root_intern(c,&c->captured,(ViewOriginPair){(uint32_t)op->immediate,p},&ignored);
-                    if (status==XR_XIR_OK) status=view_root_query(c,f,value,true,control);
-                    if (status!=XR_XIR_OK) return status;
-                }
-            } else if (op->op==XR_XIR_RANGE_BORROW || op->op==XR_XIR_PLACE_LOAN) {
-                XrXirStatus status=view_root_query(c,f,body->parameter_count+i,false,control);if (status!=XR_XIR_OK) return status;
-            }
+            if (op->op!=XR_XIR_RANGE_BORROW && op->op!=XR_XIR_PLACE_LOAN) continue;
+            XrXirStatus status=view_root_query(c,f,body->parameter_count+i,control);if (status!=XR_XIR_OK) return status;
         }
     }
     return XR_XIR_OK;
 }
 struct XirViewRootResolver { ViewRootCheck check; uint8_t *flags; bool busy; };
 /* Only the enclosing module boundary can lend its pointer-inclusive flags.
- * The graph, capture replay and concrete roots always come from this input. */
+ * The graph and the concrete roots always come from this input. */
 static XrXirStatus view_roots_check(const XrXirCompileContext *context,XirEffectInput input,
     const uint8_t *flags,XrXirViewRootVisitor visitor,void *user,XrXirDiagnostic *diagnostic,
     XirViewRootResolver *prepared) {
@@ -279,13 +258,11 @@ static XrXirStatus view_roots_check(const XrXirCompileContext *context,XirEffect
     ViewRootCheck c={.context=context,.module=module,.construction=construction,.flags=flags,.visitor=visitor,.user=user,
         .location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0}};
     status=view_root_graph(&c,input.control);
-    if (status==XR_XIR_OK) status=view_root_walk(&c,true,input.control);
-    if (status==XR_XIR_OK) status=view_root_walk(&c,false,input.control);
+    if (status==XR_XIR_OK) status=view_root_walk(&c,input.control);
     if (diagnostic && status!=XR_XIR_OK) {*diagnostic=c.location;diagnostic->status=status;}
-    view_root_set_drop(&c,&c.captured);
     if (status==XR_XIR_OK && prepared) {
-        /* Only transfer the owned immutable graph. Symbolic replay rebuilds
-         * its own capture set and starts with a fresh diagnostic location. */
+        /* Only transfer the owned immutable graph. Symbolic replay starts
+         * with a fresh diagnostic location. */
         prepared->check=c;prepared->flags=owned;
         return XR_XIR_OK;
     }

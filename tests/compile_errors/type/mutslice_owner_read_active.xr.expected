@@ -1,2 +1,2 @@
 --> 4:5 E0382
-this use conflicts with a view, a reference or a capture that is still in use
+this use conflicts with `window`, which still borrows the same data

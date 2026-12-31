@@ -1,0 +1,55 @@
+// Strings, numbers and references to objects are taken when their turn comes,
+// so a later argument may change the place that they came from.
+class Box {
+    n: i64
+    init(n: i64) { this.n = n }
+    swap(other: ref Box) -> i64 { other = Box(9); return this.n }
+}
+struct Pair { left: i64; name: string; list: Array<i64> }
+fn change(n: ref i64) -> i64 { n += 10; return n }
+fn rename(s: ref string) -> string { s += "!"; return s }
+fn replace(b: ref Box) -> i64 { b = Box(5); return b.n }
+fn both(a: i64, b: ref i64) -> i64 { b += 1; return a }
+fn objects(a: Box, b: ref Box) -> i64 { b = Box(7); return a.n }
+
+fn numbers() {
+    var n = 1
+    print(n, change(ref n), n)
+    print(both(n, ref n), n)
+}
+fn strings() {
+    var s = "a"
+    print(s, rename(ref s), s)
+}
+fn references() {
+    var b = Box(1)
+    print(b.n, replace(ref b), b.n)
+    print(objects(b, ref b), b.n)
+    print(b.swap(ref b), b.n)
+}
+fn parts() {
+    var pair = Pair{left: 1, name: "p", list: [1, 2]}
+    print(pair.left, change(ref pair.left), pair.left)
+    print(pair.name, rename(ref pair.name), pair.name)
+    print(pair.list[1], change(ref pair.list[1]), pair.list)
+    print(both(pair.left, ref pair.left), pair.left)
+}
+fn named() {
+    var list = [1, 2]
+    const before = list
+    list.push(change(ref list[0]))
+    print(before, list)
+}
+// The members of a tuple literal are its own, also where a comparison never builds the tuple.
+fn literals() {
+    var list = [1]
+    print((list, change(ref list[0])) == ([1], 11), list)
+    const kept = (list, change(ref list[0]))
+    print(kept == ([11], 21), list)
+}
+numbers()
+strings()
+references()
+parts()
+named()
+literals()

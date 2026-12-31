@@ -1,0 +1,28 @@
+// A variable that a closure uses too may not stay lent while the function waits
+// or yields.
+fn grow(list: ref Array<i64>) { list.push(1); Task.yieldNow(); list.push(2) }
+fn byName() {
+    var list = [1]
+    const more = fn() { list.push(100) }
+    const items = ref list
+    Task.yieldNow()
+    print(len(items))
+    more()
+}
+fn byArgument() {
+    var list = [1]
+    const more = fn() { list.push(100) }
+    grow(ref list)
+    more()
+}
+fn byGenerator() {
+    var list = [1]
+    const more = fn() { list.push(100) }
+    fn steps() -> Iterator<i64> {
+        const items = ref list
+        yield 1
+        print(len(items))
+    }
+    for (s in steps()) { more(); print(s) }
+}
+byName(); byArgument(); byGenerator()

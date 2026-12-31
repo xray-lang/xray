@@ -1,4 +1,4 @@
-// The callee writes a different field of a possibly identical object: disjoint.
+// The callee only writes another field, but its parameter leads to the lent one.
 class Holder {
     left: i64
     right: i64

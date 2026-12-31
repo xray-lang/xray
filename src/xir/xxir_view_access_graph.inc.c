@@ -6,6 +6,7 @@
  *
  * xxir_view_access_graph.inc.c - Owned scope observations and repeatable blocks
  */
+#include "xxir_type_reach.h"
 #include "xxir_view_access_internal.h"
 #include "xxir_view_may_owned_internal.h"
 #include "xxir_view_liveness_internal.h"
@@ -26,7 +27,7 @@ typedef struct ViewAccessOrigin {
 typedef struct ViewAccessCache {
     ViewAccessOrigin *origins;
     uint32_t raw_index;
-    bool ready,bound,other_use;
+    bool ready;
 } ViewAccessCache;
 typedef struct ViewAccess {
     XirViewRootResolver *resolver;
@@ -38,7 +39,8 @@ typedef struct ViewAccess {
     uint8_t *seen,*repeated;
     uint64_t function_bytes,initial_reservation;
     uint64_t *raw_live,raw_bytes;
-    uint32_t raw_words,map_progress;
+    uint32_t raw_words;
+    XirTypeReach *reach;
 } ViewAccess;
 static void *view_access_allocate(ViewAccess *a,uint64_t bytes,XrXirStatus *status) {
     ViewRootCheck *c=&a->resolver->check;

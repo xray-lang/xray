@@ -245,6 +245,7 @@ static bool source_for_in(SourceContext *ctx, SourceNode *node) {
         if (!source_range_ends(ctx,syntax.collection,XR_XIR_UNIT,&first,&bound)) return false;
     } else {
         if (!source_iteration_receiver(ctx,node,&array)) return false;
+        source_recipe_hold(ctx,array.id);
         const XrXirTypeNode *iter=xr_xir_type_node(&ctx->types,array.type);
         if(iter && iter->kind==XR_XIR_TYPE_ITERATOR) return source_iterator_loop(ctx,node,array,false);
         if(iter && iter->kind==XR_XIR_TYPE_RECEIVER) return source_receiver_loop(ctx,node,array);

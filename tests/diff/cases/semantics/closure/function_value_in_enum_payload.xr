@@ -65,7 +65,8 @@ fn inFields() {
     const box = Box(make(3))
     print(box.last == null)
     box.next(make(6))
-    print(run(box.step, 5))
+    const step = box.step
+    print(run(step, 5))
     const last = box.last
     if (last != null) { print(run(last, 5)) }
     const pair = (make(2), 4)

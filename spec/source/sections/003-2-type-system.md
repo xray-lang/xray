@@ -369,7 +369,7 @@ var c: Array<string> = []         // 显式空数组
 
 owner 必须是可证明存活的具名局部 place、参数或 receiver 字段路径，以及由它们经字段、下标或 `!` 到达的位置，不能借用临时值。嵌套投影保护所属根及必要路径。两个下标或键不证明两个元素不同，因此一个元素被借用时，同一数组的其他元素也不能修改。
 
-路径经过 class 对象时，借用从离数组最近的对象起算，并在存活期间保活该对象；读取该对象所经过的绑定、元素或字段此后可以改变。冲突在编译期按字段判断：经任何可能是同一对象的路径访问被借用的字段都被拒绝（`E0382`），被调用的代码可能访问该字段也算访问。不同字段互不冲突。运行时不比较两个对象是否相同。
+路径经过 class 对象时，借用从离数组最近的对象起算，并在存活期间保活该对象；读取该对象所经过的绑定、元素或字段此后可以改变。冲突在编译期判断：当前函数经任何可能是同一对象的路径访问被借用的字段都被拒绝（`E0382`），访问不同字段互不冲突。被调用的代码按类型判断：它收到的值、使用的模块变量或函数值持有的对象，类型上能到达该字段所属 class 的对象，就算可能改动它。`open` class 可能在别的文件里扩展，总算能到达；发布后不变的字段和由锁保护的字段不会冲突。运行时不比较两个对象是否相同。
 
 `MutSlice<T>` 赋值转移借用，普通调用暂时重借用。`MutSlice<T>` 到 `Slice<T>` 是共享重借用；派生的只读视图存活期间，原可写视图不能写入。子切片也必须遵守同一借用权限。
 
@@ -404,7 +404,7 @@ main()
 2. `MutSlice<T>` 存活期间不得经 owner 或其他路径读取、写入或复制 `o`。只有当前独占视图及合法重借用可访问该存储。
 3. 重新绑定、销毁、消费或其他使借用失效的操作被拒绝（`E0382`）。操作效应必须反映 COW 分离与重定位；不得把 Array 元素替换一概标为地址稳定。
 4. 视图仅可用于局部、参数、返回及 tuple / Optional 包装；包装继承全部借用限制。视图不得进入普通集合、用户聚合、模块存储或 `go` 等跨执行边界，不得借 `as` 擦除限制（`E0383`）。
-5. 被普通闭包以共享 cell 捕获的变量不能产生视图。捕获视图的闭包可以立即调用；跨参数传递要求显式、已冻结的借用调用合同，保证不保存、不返回且调用结束前完成。被调方实现推断不能代替该公开合同，也不因闭包字面量写在实参位置就认定不逃逸。
+5. 被普通闭包以共享 cell 捕获的变量可以产生视图；视图存活期间不得运行会改动该变量的闭包（`E0382`）。捕获视图的闭包可以立即调用；跨参数传递要求显式、已冻结的借用调用合同，保证不保存、不返回且调用结束前完成。被调方实现推断不能代替该公开合同，也不因闭包字面量写在实参位置就认定不逃逸。
 6. 根在当前帧内的借用可以跨挂起，但须始终保活 owner 并维持访问权限；帧地址稳定不能代替这些证明。根不在当前帧时（class 字段、模块变量、被闭包以共享 cell 捕获的变量，以及经它们到达的元素与字段），借用存活期间不得经过可能挂起的调用或 `await`，也不得把这类位置的 `ref` 或视图传给可能挂起的函数。生成器首版不得保存借用参数。
 
 完整类型及操作族的当前实现资格见 §17。
@@ -1263,15 +1263,15 @@ main()
 
 #### 2.14.4 place 借用与捕获
 
-`ref` 参数和 `var` 名字的 `ref` 初值（§5.1.4）是独占可写 place 借用；`const` 名字的 `ref` 初值是只读共享借用。调用先按 E2 求值 receiver 和全部实参，再在进入被调方前建立借用；存活期间不得通过其他路径冲突访问借出的 place。借出模块级 `var` 或其一部分时，被调方以及它会调用、创建、派发或迭代的函数，和它收到并可能调用的函数值，都不得按名字读写该绑定；无法确定调用会执行的全部代码时同样拒绝。赋值仍按 E5 求值位置子表达式、索引、右值，再存储，不因 COW 实现更改顺序。
+`ref` 参数和 `var` 名字的 `ref` 初值（§5.1.4）是独占可写 place 借用；`const` 名字的 `ref` 初值是只读共享借用。调用先按 E2 求值 receiver 和全部实参，再在进入被调方前建立 `ref` 借用；存活期间不得通过其他路径冲突访问借出的 place。只读形参借用容器的规则相同，只是从求值该实参起就算。借出模块级 `var`、被闭包捕获的变量或其一部分时，被调方以及它会调用、创建、派发或迭代的函数，和它收到并可能调用的函数值，都不得按名字读写该绑定；无法确定调用会执行的全部代码时同样拒绝。赋值仍按 E5 求值位置子表达式、索引、右值，再存储，不因 COW 实现更改顺序。
 
-同一次调用的全部 `ref` 实参与 `ref` receiver 必须两两不重叠。同根路径在同一层分叉到不同 struct 或 class 字段时不相交，路径相等或一条是另一条前缀时重叠。下标不能证明不相交，包括不同的常量下标：只在下标处不同的同根路径视为重叠，数组交换使用 `swap(i, j)`；下标之后又分叉到不同字段的路径不相交，例如 `items[0].a` 与 `items[1].b`。不同根经 class 字段到达同一对象时，在运行时检查实际对象身份，发生重叠则 panic。同一 class 对象的不同字段仍不相交。其余不同根视为不相交。
+同一次调用的全部 `ref` 实参与 `ref` receiver 必须两两不重叠。同根路径在同一层分叉到不同 struct 或 class 字段时不相交，路径相等或一条是另一条前缀时重叠。下标不能证明不相交，包括不同的常量下标：只在下标处不同的同根路径视为重叠，数组交换使用 `swap(i, j)`；下标之后又分叉到不同字段的路径不相交，例如 `items[0].a` 与 `items[1].b`。不同根经 class 字段到达同一个 class 的同一个字段时，编译期不能证明它们是不同对象，按重叠拒绝；不同字段不相交。其余不同根视为不相交。同一次调用里，只读形参从原位置借用的值也不得与 `ref` 实参重叠，例如 `f(box, ref box)`、`JSON.set(root, path, root)`；先把要读的值存进 `const`。
 
-`for (ref …)` 在整个循环期间独占借用容器，循环体不得经其他路径访问容器或改变其长度。普通 `for-in` 保持快照语义。重叠及冲突访问使用 `E0382`，完整路径检查、运行时别名检查与引用迭代的实现资格见 §17。
+`for (ref …)` 在整个循环期间独占借用容器，循环体不得经其他路径访问容器或改变其长度。普通 `for-in` 保持快照语义。重叠及冲突访问使用 `E0382`，引用迭代的实现资格见 §17。
 
-`Slice` 共享借用与 `MutSlice` 独占借用遵循 §2.4.2；class 字段借用还须保活对象，并在编译期按字段判断冲突。底层 backing 共享不能成为取消这些规则的理由。反过来，普通 Array 逻辑副本不因共享 backing 自动成为借用。
+`Slice` 共享借用与 `MutSlice` 独占借用遵循 §2.4.2；class 字段借用还须保活对象，并在编译期判断冲突。底层 backing 共享不能成为取消这些规则的理由。反过来，普通 Array 逻辑副本不因共享 backing 自动成为借用。
 
-普通闭包的外层 `var` 捕获共享 cell，`const` 与可复制非视图的普通 READ 参数按值捕获；逃逸闭包不能使用借来的容器和借来的大值（§2.14.3）。共享 cell 的身份不能伪装成不可逃逸的临时 loan；其存储和释放责任必须显式保留。被共享 cell 捕获的变量不能产生视图。视图捕获与借用回调的准入遵循 §2.4.2 的显式合同，不能从被调方实现或实参语法形状猜测。
+普通闭包的外层 `var` 捕获共享 cell，`const` 与可复制非视图的普通 READ 参数按值捕获；逃逸闭包不能使用借来的容器和借来的大值（§2.14.3）。共享 cell 的身份不能伪装成不可逃逸的临时 loan；其存储和释放责任必须显式保留。被共享 cell 捕获的变量可以借出，但借用存活期间不得运行会使用它的闭包，也不得经过可能挂起的操作（§2.4.2）。视图捕获与借用回调的准入遵循 §2.4.2 的显式合同，不能从被调方实现或实参语法形状猜测。
 
 #### 2.14.5 消费与尚未准入的表面
 
@@ -1743,7 +1743,7 @@ Slicing uses an explicit target view type. `array[start:end]` and `fixedArray[st
 
 An owner must be a named local place, parameter, or receiver field path with a proven lifetime, or a place reached from one through fields, indexes, or `!`; a temporary cannot be borrowed. Nested projections protect their root and the necessary access path. Two indexes or keys do not prove that two elements differ, so while one element is borrowed the other elements of the same array cannot be modified either.
 
-When the path passes through a class object, the borrow starts at the object nearest to the array and retains that object while it is live. The binding, element, or field that the object was read from may change afterwards. Conflicts are decided at compile time and by field: an access to the borrowed field through any path that may reach the same object is rejected (`E0382`), and a call counts as an access when the called code may use that field. Different fields never conflict. The program does not compare objects at run time.
+When the path passes through a class object, the borrow starts at the object nearest to the array and retains that object while it is live. The binding, element, or field that the object was read from may change afterwards. Conflicts are decided at compile time: an access of the current function to the borrowed field through any path that may reach the same object is rejected (`E0382`), while accesses to different fields never conflict. Called code is judged by types: when a value that it receives, a module variable that it uses or an object that a function value holds has a type that can lead to an object of the class with that field, the call counts as a possible change. An `open` class may be extended in another file and therefore always counts; a field that never changes after publication and a field that a lock guards never conflict. The program does not compare objects at run time.
 
 Assignment of a `MutSlice<T>` transfers its borrow; ordinary calls temporarily reborrow it. Conversion from `MutSlice<T>` to `Slice<T>` is a shared reborrow. The original writable view cannot write while the derived read-only view is live. Subslices obey the same borrow permissions.
 
@@ -1778,7 +1778,7 @@ Let view `v` borrow owner `o`. Borrow liveness ends at last use, not at the end 
 2. While a `MutSlice<T>` is live, `o` must not be read, written, or copied through the owner or another path. Only the exclusive view and its valid reborrows may access that storage.
 3. Rebinding, destruction, consumption, or other invalidation of a live borrow is rejected (`E0382`). Operation effects must account for COW detachment and relocation; Array element replacement is not unconditionally address-stable.
 4. Views are allowed only in locals, parameters, returns, and tuple / Optional wrappers. Wrappers inherit every borrow restriction. Views cannot enter ordinary collections, user aggregates, module storage, or execution boundaries such as `go`, and `as` cannot erase these restrictions (`E0383`).
-5. A variable captured by an ordinary closure through a shared cell cannot produce a view. A closure capturing a view may be called immediately. Passing it as a parameter requires an explicit, frozen borrowing-call contract that prevents saving or returning it and guarantees completion before the call ends. Inference from the callee body cannot replace that public contract; a closure literal in argument position does not by itself prove no escape.
+5. A variable captured by an ordinary closure through a shared cell can produce a view; no closure that changes the variable may run while the view is live (`E0382`). A closure capturing a view may be called immediately. Passing it as a parameter requires an explicit, frozen borrowing-call contract that prevents saving or returning it and guarantees completion before the call ends. Inference from the callee body cannot replace that public contract; a closure literal in argument position does not by itself prove no escape.
 6. A borrow whose root is in the current frame may survive suspension only while the owner remains alive and access permissions hold; frame address stability is not such a proof. When the root is not in the current frame (a class field, a module variable, a variable captured by a shared cell, or an element or field reached through one), the borrow may not stay live across a call or `await` that may suspend, and such a place may not be passed by `ref` or as a view to a function that may suspend. Generators initially must not save borrowed parameters.
 
 Current implementation qualification of complete type and operation families is specified in §17.
@@ -2653,15 +2653,15 @@ A copy must acquire independently releasable result ownership; failure must not 
 
 #### 2.14.4 Place borrows and captures
 
-A `ref` parameter, and a `var` name declared with `ref` (§5.1.4), is an exclusive writable place borrow; a `const` name declared with `ref` is a shared read-only one. E2 evaluates the receiver and all arguments before establishing the borrow and entering the callee. Conflicting access through another path is forbidden while it is live. When a call lends a module-level `var` or part of it, neither the callee nor any function it calls, creates, dispatches to or iterates, nor any function value it receives and may invoke, may read or write that binding by name; a call whose executed code cannot be fully determined is rejected as well. Assignment still follows E5: location subexpressions, index, right-hand side, then storage. COW implementation does not change that order.
+A `ref` parameter, and a `var` name declared with `ref` (§5.1.4), is an exclusive writable place borrow; a `const` name declared with `ref` is a shared read-only one. E2 evaluates the receiver and all arguments before establishing the `ref` borrow and entering the callee. Conflicting access through another path is forbidden while it is live. The same rules hold for a container that a reading parameter borrows, from the evaluation of that argument on. When a call lends a module-level `var`, a variable that a closure captures, or part of one, neither the callee nor any function it calls, creates, dispatches to or iterates, nor any function value it receives and may invoke, may read or write that binding by name; a call whose executed code cannot be fully determined is rejected as well. Assignment still follows E5: location subexpressions, index, right-hand side, then storage. COW implementation does not change that order.
 
-Every `ref` argument and `ref` receiver in one call must be pairwise non-overlapping. Same-root paths diverging into different struct or class fields at the same level are disjoint. Equal paths and prefix paths overlap. An index never proves disjointness, even between different constants: same-root paths that differ only at indices overlap, so array exchange uses `swap(i, j)`; paths that split into different fields after an index are disjoint, such as `items[0].a` and `items[1].b`. Different roots reaching the same object through class fields require a runtime identity check, with overlap causing a panic. Different fields of the same class object remain disjoint. Other different roots are disjoint.
+Every `ref` argument and `ref` receiver in one call must be pairwise non-overlapping. Same-root paths diverging into different struct or class fields at the same level are disjoint. Equal paths and prefix paths overlap. An index never proves disjointness, even between different constants: same-root paths that differ only at indices overlap, so array exchange uses `swap(i, j)`; paths that split into different fields after an index are disjoint, such as `items[0].a` and `items[1].b`. Different roots that reach the same field of one class are rejected as overlapping, because nothing proves at compile time that the objects differ; different fields are disjoint. Other different roots are disjoint. A value that a reading parameter of the same call borrows where it is may not overlap a `ref` argument either, as in `f(box, ref box)` or `JSON.set(root, path, root)`; store what is read in a `const` first.
 
-`for (ref …)` exclusively borrows its container for the entire loop. The body cannot access the container through another path or change its length. Ordinary `for-in` preserves snapshot semantics. Overlap and conflicting access use `E0382`. Qualification of complete path checks, runtime alias checks and reference iteration is specified in §17.
+`for (ref …)` exclusively borrows its container for the entire loop. The body cannot access the container through another path or change its length. Ordinary `for-in` preserves snapshot semantics. Overlap and conflicting access use `E0382`. Qualification of reference iteration is specified in §17.
 
-Shared `Slice` and exclusive `MutSlice` borrows follow §2.4.2. Class-field borrows additionally retain the object, and their conflicts are decided by field at compile time. Sharing a backing store cannot remove these rules. Conversely, ordinary Array logical copies do not become borrows merely because they share backing storage.
+Shared `Slice` and exclusive `MutSlice` borrows follow §2.4.2. Class-field borrows additionally retain the object, and their conflicts are decided at compile time. Sharing a backing store cannot remove these rules. Conversely, ordinary Array logical copies do not become borrows merely because they share backing storage.
 
-Ordinary closures capture outer `var` bindings through shared cells; `const` and ordinary READ parameters of copyable non-view types are captured by value, and an escaping closure cannot use a borrowed container or a large borrowed value (§2.14.3). Shared-cell identity must not be disguised as a temporary non-escaping loan; its storage and release responsibilities remain explicit. Variables captured through shared cells cannot produce views. View captures and borrowing callbacks require the explicit contracts in §2.4.2, not guesses from a callee body or argument syntax.
+Ordinary closures capture outer `var` bindings through shared cells; `const` and ordinary READ parameters of copyable non-view types are captured by value, and an escaping closure cannot use a borrowed container or a large borrowed value (§2.14.3). Shared-cell identity must not be disguised as a temporary non-escaping loan; its storage and release responsibilities remain explicit. A variable captured through a shared cell can be lent, but while the borrow is live no closure that uses it may run and nothing may suspend (§2.4.2). View captures and borrowing callbacks require the explicit contracts in §2.4.2, not guesses from a callee body or argument syntax.
 
 #### 2.14.5 Consumption and unadmitted surfaces
 

@@ -17,6 +17,7 @@
 #include "../types/xty_pool.h"
 #include "xxir_view_types_internal.h"
 #include "xxir_lifetime.h"
+#include "xxir_stored_types.h"
 #include "../types/xty_interface.h"
 #include "../types/xty_receive_control.h"
 #include "../shared/xerror_codes.h"

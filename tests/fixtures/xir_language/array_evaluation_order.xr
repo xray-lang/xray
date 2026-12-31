@@ -10,11 +10,13 @@ fn initial() -> i64 {
     return 10
 }
 fn main() {
-    print(values.reduce(callback(), initial()))
+    const before = values
+    print(before.reduce(callback(), initial()))
     print(values[0])
     print(len(values))
     var snapshot = [1, 2, 3]
-    var mapped = snapshot.map(fn(x: i64) -> i64 {
+    const start = snapshot
+    var mapped = start.map(fn(x: i64) -> i64 {
         snapshot.push(9)
         return x * 10
     })

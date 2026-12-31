@@ -1,5 +1,6 @@
-// A captured variable can be lent to a callee that waits, throws or is
-// cancelled. The closure sees afterwards what the callee stored until then.
+// A captured variable can be lent to a callee that changes it or throws. The
+// closure sees afterwards what the callee stored until then. While a callee
+// waits, only a variable that no closure uses can stay lent.
 import time
 
 enum Fault { Plain }
@@ -11,13 +12,11 @@ struct Row {
 
 fn note(row: ref Row, text: string) {
     row.name += text
-    time.sleep(1)
     row.ids.push(len(row.ids))
 }
 
 fn add(ids: ref Array<i64>, limit: i64) throws(Fault) {
     ids.push(1)
-    time.sleep(1)
     if (len(ids) > limit) { throw Fault.Plain }
     ids.push(2)
 }
@@ -25,14 +24,12 @@ fn add(ids: ref Array<i64>, limit: i64) throws(Fault) {
 fn exchange(row: ref Row, ids: ref Array<i64>) {
     const kept = copy row.ids
     row.ids = copy ids
-    time.sleep(1)
     ids = kept
 }
 
 fn five() -> i64 { return 5 }
 
 fn replace(f: ref fn() -> i64) {
-    time.sleep(1)
     f = five
 }
 
@@ -91,8 +88,7 @@ fn hold(row: ref Row) {
 
 fn leaves() {
     var row = Row{name: "c", ids: []}
-    const show = fn() { print("leaving", row.name, row.ids) }
-    defer { show() }
+    defer { print("leaving", row.name, row.ids) }
     hold(ref row)
     row.name += "never"
 }

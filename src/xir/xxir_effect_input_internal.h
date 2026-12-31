@@ -27,9 +27,14 @@ typedef struct XirEffectInput {
 XR_FUNC bool xir_module_slot_root(const XrXirModule *module, const XrXirFunction *body, uint32_t value,
     uint32_t *slot);
 
+/* The binding or the parameter that the place or the view VALUE is a part of,
+ * and UINT32_MAX when it is a part of an object or of a value. */
+XR_FUNC uint32_t xir_storage_root(const XrXirTypes *types, const XrXirFunction *body, uint32_t value);
+
 /* Packed identities of class fields stay below ANY; ANY stands for every field
  * and NONE for no field at all. */
 #define XIR_CLASS_FIELD_ANY (UINT32_MAX - 1u)
+#define XIR_CLASS_FIELD_BITS 12u
 #define XIR_CLASS_FIELD_NONE UINT32_MAX
 /* One field has one identity, whichever class of its hierarchy reaches it. */
 XR_FUNC uint32_t xir_class_field_identity(const XrXirTypes *types, XrXirType container, uint32_t ordinal);

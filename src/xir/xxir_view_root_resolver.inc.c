@@ -26,7 +26,7 @@ static XrXirStatus view_root_symbolic_slot(ViewRootQuery *q,uint32_t slot,ViewOr
 }
 static void view_root_resolver_drop(XirViewRootResolver *resolver) {
     XR_CHECK(!resolver->busy,"root replay storage is released outside its borrowed callback");
-    ViewRootCheck *c=&resolver->check;view_root_set_drop(c,&c->captured);
+    ViewRootCheck *c=&resolver->check;
     xr_compile_resources_free(c->meta);xr_compile_resources_free(c->edges);
     xir_compile_class_method_index_free(&c->class_methods);
     xr_compile_resources_free(resolver->flags);
@@ -81,7 +81,6 @@ static XrXirStatus view_root_resolver_create(const XrXirCompileContext *context,
         status=xir_compile_view_static_flags_new(context,module->types,&r->flags);r->check.flags=r->flags;
         if (status==XR_XIR_OK) status=view_root_graph(&r->check,input.control);
     }
-    if (status==XR_XIR_OK) status=view_root_walk(&r->check,true,input.control);
     if (status==XR_XIR_OK) {*output=r;return XR_XIR_OK;}
     if (diagnostic) {*diagnostic=r->check.location;diagnostic->status=status;}
     xir_compile_view_root_resolver_free(r);return status;

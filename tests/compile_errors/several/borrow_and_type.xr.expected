@@ -1,5 +1,5 @@
 --> 5:5 E0382
-this use conflicts with a view, a reference or a capture that is still in use
+this use conflicts with `part`, which still borrows the same data
 
 --> 8:28 E0352
-this value has another type than this place needs
+this value has another type than this place needs: `bool` instead of `i64`

@@ -1,2 +1,2 @@
---> 5:9 E0382
-a closure uses this variable too
+--> 7:5 E0382
+the ref to the variable `total` conflicts with the call of the closure at line 4, which uses it

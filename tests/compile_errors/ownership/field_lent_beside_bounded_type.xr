@@ -1,0 +1,27 @@
+// An interface lets a generic function call a method of an object that only the
+// caller knows, so the type that the caller gives counts.
+interface Grows { grow() }
+class G implements Grows {
+    items: Array<i64> = [1]
+    grow() { this.items.push(1) }
+}
+struct K implements Grows {
+    g: G
+    grow() { this.g.grow() }
+}
+class Keeper<T: Grows> {
+    x: T
+    init(x: move T) { this.x = move x }
+    first(list: Array<i64>) -> i64 { this.x.grow(); return list[0] }
+}
+fn run(f: fn()) { f() }
+fn direct<T: Grows>(x: T, list: Array<i64>) -> i64 { x.grow(); return len(list) }
+fn asValue<T: Grows>(x: T, list: Array<i64>) -> i64 { run(x.grow); return len(list) }
+fn elements<T: Grows>(xs: Array<T>, list: Array<i64>) -> i64 { for (x in xs) { x.grow() }; return len(list) }
+fn ofObject() { const g = G(); print(direct(g, g.items)) }
+fn ofValue() { const g = G(); print(asValue(g, g.items)) }
+fn ofStruct() { const g = G(); print(direct(K{g: g}, g.items)) }
+fn ofArray() { const g = G(); print(elements([g], g.items)) }
+fn ofView() { const g = G(); const v: Slice<i64> = g.items[:]; print(direct(g, [1])); print(len(v)) }
+fn ofClass() { const g = G(); const keeper = Keeper<G>(g); print(keeper.first(g.items)) }
+ofObject(); ofValue(); ofStruct(); ofArray(); ofView(); ofClass()

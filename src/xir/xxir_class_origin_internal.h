@@ -37,4 +37,6 @@ XR_FUNC void xr_xir_class_publication_commit(XrXirClassPublication *publication)
 XR_FUNC void xr_xir_class_publication_drop(XrXirClassPublication *publication);
 /* This is an actual storage fact, never an execution permission. */
 XR_FUNC bool xr_xir_class_module_storage(const XrXirValue *value);
+/* Whether a part of the object is lent, so that nothing else reads it now. */
+XR_FUNC bool xr_xir_class_lent(const XrXirValue *value);
 #endif

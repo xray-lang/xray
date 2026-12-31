@@ -16,5 +16,6 @@ print(["a", "β", "中"].join())
 print(Array<string>().join(","))
 print(["alone"].join("!"))
 var values = ["x", "y"]
-print(values.join(replace(ref values)))
+const before = values
+print(before.join(replace(ref values)))
 print(values.join())

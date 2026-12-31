@@ -162,8 +162,12 @@ static bool source_tuple_comparison(SourceContext *ctx, SourceNode *node, const 
         const uint32_t slot = tree->arguments[call->first_argument + side].parameter - 1;
         if (tuple.count < 0 || (uint32_t)tuple.count != count || !tuple.elements || slot > 1)
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "tuple comparison lost its members");
-        for (uint32_t i = 0; i < count; ++i)
-            if (!expression(ctx, tuple.elements[i], &pairs[2 * i + slot])) return false;
+        for (uint32_t i = 0; i < count; ++i) {
+            SourceValue *member = &pairs[2 * i + slot];
+            if (!expression(ctx, tuple.elements[i], member)) return false;
+            /* The tuple would have a version of its own. */
+            if (xr_xir_type_move_only(&ctx->types, member->type) == XR_XIR_UNIT) source_recipe_hold(ctx, member->id);
+        }
     }
     SourceFunction *body = &ctx->bodies[ctx->function];
     if (!body->block_count && !begin_block(ctx)) return false;

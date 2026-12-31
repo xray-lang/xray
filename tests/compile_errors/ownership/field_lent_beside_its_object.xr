@@ -1,0 +1,31 @@
+// A call that reads a field of an object in place may not receive anything
+// that leads to a field of that kind: an object, a closure or a method value.
+class S {
+    items: Array<i64>
+    scale: i64
+    init(items: Array<i64>) { this.items = copy items; this.scale = 3 }
+    scaled() -> Array<i64> { return this.items.map((x: i64) => x * this.scale) }
+    grow() { this.items.push(1) }
+}
+class Sub extends S { init(items: Array<i64>) { super(items) } }
+class Holder { sub: Sub; init(sub: Sub) { this.sub = sub } }
+class Node {
+    children: Array<Node>
+    init() { this.children = [] }
+}
+fn count(list: Array<Node>) -> i64 {
+    var t = 0
+    for (n in list) { t += 1 + count(n.children) }
+    return t
+}
+fn through(list: Array<i64>, h: Holder) -> i64 { h.sub.items = []; return len(list) }
+fn given<T>(list: Array<i64>, x: T, f: fn(T)) -> i64 { f(x); return len(list) }
+fn run(list: Array<i64>, f: fn()) -> i64 { f(); return len(list) }
+fn mutate(s: S) { s.items = [] }
+fn holder() { const sub = Sub([1, 2]); const h = Holder(sub); print(through(sub.items, h)) }
+fn typed() { const s = S([1, 2]); print(given(s.items, s, mutate)) }
+fn closure() { const s = S([1, 2]); print(run(s.items, fn() { s.items = [] })) }
+fn method() { const s = S([1, 2]); print(run(s.items, s.grow)) }
+print(S([1, 2]).scaled())
+print(count(Node().children))
+holder(); typed(); closure(); method()

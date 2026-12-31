@@ -14,5 +14,6 @@ const resized=target.resize(...grow())
 const filled=target.fill(...fill())
 const shifted=target.shift(...empty(5))
 const reversed=target.reverse(...empty(6))
-const snapshot=target.entries(...readReset())
+const last=target
+const snapshot=last.entries(...readReset())
 print(trace,removed!,len(old),old[0],len(resized),resized[2],len(filled),filled[3],shifted!,len(reversed),len(snapshot),target[0])

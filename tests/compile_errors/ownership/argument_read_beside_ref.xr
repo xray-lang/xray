@@ -1,0 +1,29 @@
+// One call may not read a value in its place and change the same place.
+struct Box {
+    n: i64
+    show(other: ref Box) -> i64 { other.n = 7; return this.n }
+}
+struct Pair { left: Box; right: Box }
+fn both(a: Box, b: ref Box) -> i64 { b.n = 7; return a.n }
+fn list(xs: Array<i64>, ys: ref Array<i64>) -> i64 { ys.push(1); return len(xs) }
+fn sameVariable() {
+    var box = Box{n: 0}
+    print(both(box, ref box))
+}
+fn sameReceiver() {
+    var box = Box{n: 0}
+    print(box.show(ref box))
+}
+fn partOfIt() {
+    var pair = Pair{left: Box{n: 0}, right: Box{n: 1}}
+    print(both(pair.left, ref pair.left))
+}
+fn elements() {
+    var boxes = [Box{n: 0}, Box{n: 1}]
+    print(both(boxes[0], ref boxes[1]))
+}
+fn containers() {
+    var xs = [1]
+    print(list(xs, ref xs))
+}
+sameVariable(); sameReceiver(); partOfIt(); elements(); containers()

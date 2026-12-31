@@ -1,0 +1,17 @@
+--> 21:32 E0382
+the call of `direct` may change the class field `G.items` while its value is still being read here; keep the value in a `const` first
+
+--> 22:31 E0382
+the call of `asValue` may change the class field `G.items` while its value is still being read here; keep the value in a `const` first
+
+--> 23:32 E0382
+the call of `direct` may change the class field `G.items` while its value is still being read here; keep the value in a `const` first
+
+--> 24:31 E0382
+the call of `elements` may change the class field `G.items` while its value is still being read here; keep the value in a `const` first
+
+--> 25:64 E0382
+the Slice of the class field `G.items` conflicts with the call of `direct`, which may change that field of the same object
+
+--> 26:60 E0382
+the call of `first` may change the class field `G.items` while its value is still being read here; keep the value in a `const` first

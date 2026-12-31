@@ -189,7 +189,6 @@ typedef enum XrXirDiagnosticReason {
     XR_XIR_DIAGNOSTIC_TASK_SENDABLE, XR_XIR_DIAGNOSTIC_TASK_CELL_CAPTURE,
     XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS, XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN,
     XR_XIR_DIAGNOSTIC_FIELD_BORROW, XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY,
-    XR_XIR_DIAGNOSTIC_CAPTURED_VIEW,
     XR_XIR_DIAGNOSTIC_CALLBACK_LOAN_UNRESOLVED,
     XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND,
     XR_XIR_DIAGNOSTIC_THREAD_SUSPEND,
@@ -199,7 +198,8 @@ typedef enum XrXirDiagnosticReason {
     XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE, XR_XIR_DIAGNOSTIC_MOVE_TWICE,
     XR_XIR_DIAGNOSTIC_MOVE_CAPTURED, XR_XIR_DIAGNOSTIC_MOVE_LENT,
     XR_XIR_DIAGNOSTIC_VIEW_MULTIPLE_SOURCES, XR_XIR_DIAGNOSTIC_VIEW_NO_SOURCE,
-    XR_XIR_DIAGNOSTIC_POINTER_SOURCE, XR_XIR_DIAGNOSTIC_MOVE_VIEW_PARAMETER
+    XR_XIR_DIAGNOSTIC_POINTER_SOURCE, XR_XIR_DIAGNOSTIC_MOVE_VIEW_PARAMETER,
+    XR_XIR_DIAGNOSTIC_LOAN_IN_USE
 } XrXirDiagnosticReason;
 
 typedef struct XrXirDiagnostic {
@@ -209,7 +209,8 @@ typedef struct XrXirDiagnostic {
     uint32_t instruction;
     XrXirDiagnosticReason reason;
     /* A second instruction of the same function the reason names, such as
-     * the move a later use follows, plus one; zero when there is none. */
+     * the move a later use follows, or the value that is lent there, plus one;
+     * zero when there is none. */
     uint32_t related;
 } XrXirDiagnostic;
 

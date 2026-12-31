@@ -1,0 +1,12 @@
+// However deep a value holds a container, a later argument may not change it.
+struct D<T> { v: T }
+fn wrap<T>(v: move T) -> D<T> { return D<T>{v: move v} }
+fn grow(d: ref Array<i64>) -> i64 { for (i in 0..100) { d.push(i) }; return 1 }
+fn deep(d: D<D<D<D<D<D<D<D<D<D<D<D<D<D<D<D<D<D<Array<i64>>>>>>>>>>>>>>>>>>>, n: i64) -> i64 {
+    return len(d.v.v.v.v.v.v.v.v.v.v.v.v.v.v.v.v.v.v)
+}
+fn change() {
+    var d = wrap(wrap(wrap(wrap(wrap(wrap(wrap(wrap(wrap(wrap(wrap(wrap(wrap(wrap(wrap(wrap(wrap(wrap([1]))))))))))))))))))
+    print(deep(d, grow(ref d.v.v.v.v.v.v.v.v.v.v.v.v.v.v.v.v.v.v)))
+}
+change()

@@ -16,7 +16,8 @@ main fn empty() {
 main fn referenceAnswer() -> i64 {
     trace = 0
     source = [3, 7]
-    const saved = source.get(...index())
+    const before = source
+    const saved = before.get(...index())
     const maybe: (Array<i64>,)? = ([13],)
     if (maybe == null) {
         return 0

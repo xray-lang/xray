@@ -1,0 +1,2 @@
+--> 3:28 E0382
+this call changes a value and reads it too; keep what it reads in a `const` first

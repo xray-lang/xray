@@ -8,13 +8,13 @@ class Node {
     }
 }
 
-fn replace(next: ref Node?) {
-    next = Node(0, null)
+fn replace(node: Node) {
+    node.next = Node(0, null)
 }
 
 fn answer() -> i64 {
     const b = Node(42, null)
-    replace(ref b.next)
+    replace(b)
     return b.value
 }
 

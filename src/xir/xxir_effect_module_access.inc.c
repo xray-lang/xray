@@ -16,8 +16,7 @@
  */
 enum {
     EFFECT_MODULE_ACCESS, EFFECT_MODULE_ORIGIN, EFFECT_MODULE_WRITE,
-    EFFECT_MODULE_TRANSFER_ACCESS = 1, EFFECT_MODULE_TRANSFER_ORIGIN = 2,
-    EFFECT_MODULE_TRANSFER_CAPTURE = 4, EFFECT_MODULE_TRANSFER_EXECUTE = 8
+    EFFECT_MODULE_TRANSFER_ACCESS = 1, EFFECT_MODULE_TRANSFER_ORIGIN = 2, EFFECT_MODULE_TRANSFER_EXECUTE = 4
 };
 
 static bool effect_module_view_type(const XrXirTypes *types, XrXirType type) {
@@ -56,6 +55,8 @@ static bool effect_module_add(EffectCheckBuild *build, uint32_t node, uint8_t pr
     uint8_t kind, uint32_t identity, uint32_t function, uint32_t instruction) {
     EffectCheckedRoots *roots = build->roots;
     if (build->status != XR_XIR_OK) return false;
+    /* What a closure holds came from the function that runs it, so only the closure itself says it. */
+    if (kind == EFFECT_MODULE_OBJECT && node == roots->function[roots->node[node].function].root) return false;
     uint32_t hash = effect_module_hash(node, identity, kind, property);
     uint32_t mask = roots->module_index_capacity ? roots->module_index_capacity - 1 : 0;
     uint32_t at = hash & mask;
@@ -159,8 +160,8 @@ XR_FUNC uint32_t xir_class_field_identity(const XrXirTypes *types, XrXirType con
         declaration = parent - 1;
         parent = above;
     }
-    if (declaration >= (1u << 20) - 1u || ordinal >= (1u << 12)) return XIR_CLASS_FIELD_ANY;
-    return declaration << 12 | ordinal;
+    if (declaration >= (1u << (32u - XIR_CLASS_FIELD_BITS)) - 1u || ordinal >= (1u << XIR_CLASS_FIELD_BITS)) return XIR_CLASS_FIELD_ANY;
+    return declaration << XIR_CLASS_FIELD_BITS | ordinal;
 }
 
 XR_FUNC bool xir_class_field_access(const XrXirTypes *types, const XrXirFunction *body,
@@ -186,17 +187,17 @@ static bool effect_module_first_operand(const XrXirFunction *body, const XrXirIn
     return true;
 }
 
-/* The class keeps every two uses of a guarded field apart, so a loan of one
- * conflicts with no call. */
-static bool effect_module_field_guarded(const XrXirTypes *types, const XrXirFunction *body, const XrXirInstruction *op) {
+/* No call changes a field that keeps its value, and the class keeps every two
+ * uses of a guarded field apart, so a loan of one of these conflicts with none. */
+static bool effect_module_field_settled(const XrXirTypes *types, const XrXirFunction *body, const XrXirInstruction *op) {
     const XrXirTypeNode *node = xr_xir_type_node(types, xr_xir_place_type(types, body, op->args[0]));
     const XrXirNominalTable *table = types->nominals;
     if (!node || node->kind != XR_XIR_TYPE_NOMINAL || !table || node->nominal.declaration >= table->count) return false;
     const XrXirNominalDeclaration *d = table->declarations ? &table->declarations[node->nominal.declaration] : NULL;
     const XrXirNominalIdentity *identity = d || !table->identities ? NULL : &table->identities[node->nominal.declaration];
-    if (d) return op->immediate < d->field_count && xr_xir_field_guarded(d->flags, d->fields[op->immediate].flags);
-    return identity && op->immediate < identity->field_count &&
-        xr_xir_field_guarded(identity->flags, identity->fields[op->immediate].flags);
+    if (op->immediate < 0 || op->immediate >= (d ? d->field_count : identity ? identity->field_count : 0)) return false;
+    const uint32_t flags = d ? d->fields[op->immediate].flags : identity->fields[op->immediate].flags;
+    return !(flags & XR_XIR_FIELD_MUTABLE) || xr_xir_field_guarded(d ? d->flags : identity->flags, flags);
 }
 
 /* A path crosses at most the class object at its root, so the first class
@@ -208,7 +209,7 @@ XR_FUNC bool xir_class_field_root(const XrXirTypes *types, const XrXirFunction *
             return false;
         const XrXirInstruction *op = &body->instructions[value - body->parameter_count];
         if (xir_class_field_access(types, body, op, field))
-            return op->op == XR_XIR_FIELD_PLACE && !effect_module_field_guarded(types, body, op);
+            return op->op == XR_XIR_FIELD_PLACE && !effect_module_field_settled(types, body, op);
         switch (op->op) {
         case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_UNWRAP_PLACE: case XR_XIR_PLACE_BORROW:
         case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_RANGE_BORROW:
@@ -233,99 +234,87 @@ static bool effect_module_borrow_op(XrXirOp op) {
         op == XR_XIR_INVOKE_INDIRECT || xr_xir_op_is_requirement(op);
 }
 
-static bool effect_module_field_lent(const EffectCheckedRoots *roots, uint32_t field) {
-    uint32_t count = roots->lent_field_count;
-    if (!count) return false;
-    if (field == XIR_CLASS_FIELD_ANY || roots->lent_fields[count - 1] == XIR_CLASS_FIELD_ANY) return true;
-    uint32_t low = 0, high = count;
-    while (low < high) {
-        uint32_t middle = low + (high - low) / 2;
-        if (roots->lent_fields[middle] < field) low = middle + 1;
-        else high = middle;
-    }
-    return low < count && roots->lent_fields[low] == field;
-}
-
-static bool effect_module_lend_field(EffectCheckBuild *build, uint32_t field) {
-    EffectCheckedRoots *roots = build->roots;
-    uint32_t low = 0, high = roots->lent_field_count;
-    while (low < high) {
-        uint32_t middle = low + (high - low) / 2;
-        if (roots->lent_fields[middle] < field) low = middle + 1;
-        else high = middle;
-    }
-    if (low < roots->lent_field_count && roots->lent_fields[low] == field) return true;
-    if (roots->lent_field_count == roots->lent_field_capacity) {
-        uint32_t *fields = xir_compile_array_grow(build->memory, roots->lent_fields,
-            roots->lent_field_count, sizeof(*fields), &roots->lent_field_capacity, &build->status);
-        if (!fields) return false;
-        roots->lent_fields = fields;
-    }
-    memmove(&roots->lent_fields[low + 1], &roots->lent_fields[low],
-        (size_t)(roots->lent_field_count - low) * sizeof(*roots->lent_fields));
-    roots->lent_fields[low] = field;
-    ++roots->lent_field_count;
-    return true;
-}
-
-/* Collects every class field that some call lends by ref or some view borrows
- * from. Only these fields take part in access sets: a field that nobody lends
- * cannot conflict with a loan. */
-static bool effect_module_lent_fields(EffectCheckBuild *build) {
-    const XrXirModule *module = build->module;
-    for (uint32_t f = 0; f < module->function_count; ++f) {
-        const XrXirFunction *body = &module->functions[f];
-        for (uint32_t i = 0; i < body->instruction_count; ++i) {
-            if (!(i % 256) && !effect_check_poll(build)) return false;
-            const XrXirInstruction *op = &body->instructions[i];
-            uint32_t viewed = XIR_CLASS_FIELD_NONE;
-            uint32_t lent = 0;
-            if ((op->op == XR_XIR_RANGE_BORROW || op->op == XR_XIR_PLACE_LOAN) &&
-                effect_module_first_operand(body, op, &lent) &&
-                xir_class_field_root(module->types, body, lent, &viewed) &&
-                !effect_module_lend_field(build, viewed)) return false;
-            if (!effect_module_borrow_op(op->op) || op->args[0] > body->operand_count ||
-                op->args[1] > body->operand_count - op->args[0]) continue;
-            for (uint32_t a = 0; a < op->args[1]; ++a) {
-                uint32_t operand = body->operands[op->args[0] + a], field = XIR_CLASS_FIELD_NONE;
-                if (!effect_module_loan_operand(module->types, body, operand) ||
-                    !xir_class_field_root(module->types, body, operand, &field)) continue;
-                if (!effect_module_lend_field(build, field)) return false;
-            }
+XR_FUNC uint32_t xir_storage_root(const XrXirTypes *types, const XrXirFunction *body, uint32_t value) {
+    for (uint32_t steps = 0; steps <= body->instruction_count; ++steps) {
+        if (value < body->parameter_count || value - body->parameter_count >= body->instruction_count) return value;
+        const XrXirInstruction *op = &body->instructions[value - body->parameter_count];
+        switch (op->op) {
+        case XR_XIR_FIELD_PLACE:
+            if (op->args[0] >= (uint64_t)body->parameter_count + body->instruction_count ||
+                xr_xir_type_is_class(types, xr_xir_place_type(types, body, op->args[0]))) return UINT32_MAX;
+            value = op->args[0];
+            break;
+        case XR_XIR_PLACE_BORROW: case XR_XIR_INDEX_PLACE: case XR_XIR_UNWRAP_PLACE:
+        case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_RANGE_BORROW:
+        case XR_XIR_PLACE_LOAN: case XR_XIR_LOAN_PLACE:
+            if (!effect_module_first_operand(body, op, &value)) return UINT32_MAX;
+            break;
+        default:
+            return xr_xir_place_is_binding(xr_xir_place_op_kind(op->op)) ? value : UINT32_MAX;
         }
     }
-    return true;
+    return UINT32_MAX;
 }
 
 XR_FUNC bool xir_module_slot_root(const XrXirModule *module, const XrXirFunction *body, uint32_t value,
     uint32_t *slot) {
     const XrXirDeclarations *declarations = module ? module->declarations : NULL;
     if (!body || !slot || !declarations || !declarations->slots) return false;
-    for (uint32_t steps = 0; steps <= body->instruction_count; ++steps) {
-        if (value < body->parameter_count || value - body->parameter_count >= body->instruction_count)
+    const uint32_t root = xir_storage_root(module->types, body, value);
+    if (xr_xir_place_kind(body, root) != XR_XIR_PLACE_SLOT) return false;
+    const int64_t index = body->instructions[root - body->parameter_count].immediate;
+    if (index < 0 || (uint64_t)index >= declarations->slot_count || !declarations->slots[index].mutable) return false;
+    *slot = (uint32_t)index;
+    return true;
+}
+
+/* How many of the leading operands of OP are captures of the function that it names. */
+static uint32_t effect_module_captures(const EffectCheckedRoots *roots, const XrXirInstruction *op) {
+    if (op->op != XR_XIR_FUNCTION_REF && op->op != XR_XIR_GENERATOR_NEW && op->op != XR_XIR_CALL && op->op != XR_XIR_INVOKE)
+        return 0;
+    return op->immediate >= 0 && (uint64_t)op->immediate < roots->functions ?
+        roots->function[op->immediate].capture_count : 0;
+}
+
+/* A variable of this function that a closure captures has a term of its own,
+ * and so has a variable of the caller that this function has with `ref`. */
+static bool effect_module_variables(EffectCheckBuild *build, uint32_t f, uint32_t i) {
+    const XrXirFunction *body = &build->module->functions[f];
+    const XrXirInstruction *op = &body->instructions[i];
+    const EffectCheckFunction row = build->roots->function[f];
+    const uint32_t captures = effect_module_captures(build->roots, op);
+    for (uint32_t a = 0; a < captures && a < op->args[1] && op->args[0] + a < body->operand_count; ++a) {
+        const uint32_t binding = xr_xir_borrowed_binding(body, body->operands[op->args[0] + a]);
+        const bool lent = binding >= row.capture_count && binding < body->parameter_count &&
+            xr_xir_type_is_cell(build->module->types, body->parameters[binding]);
+        if ((lent || xr_xir_place_kind(body, binding) == XR_XIR_PLACE_LOCAL) &&
+            !effect_module_seed(build, row.first + binding, EFFECT_MODULE_ORIGIN, EFFECT_MODULE_VARIABLE, binding, i))
             return false;
-        const XrXirInstruction *op = &body->instructions[value - body->parameter_count];
-        switch (op->op) {
-        case XR_XIR_SLOT_PLACE:
-            if (op->immediate < 0 || (uint64_t)op->immediate >= declarations->slot_count ||
-                !declarations->slots[op->immediate].mutable) return false;
-            *slot = (uint32_t)op->immediate;
-            return true;
-        case XR_XIR_FIELD_PLACE:
-            if (op->args[0] >= (uint64_t)body->parameter_count + body->instruction_count ||
-                xr_xir_type_is_class(module->types, xr_xir_place_type(module->types, body, op->args[0]))) return false;
-            value = op->args[0];
-            break;
-        case XR_XIR_PLACE_BORROW: case XR_XIR_INDEX_PLACE: case XR_XIR_UNWRAP_PLACE:
-        case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_RANGE_BORROW:
-        case XR_XIR_PLACE_LOAN: case XR_XIR_LOAN_PLACE:
-            if (!effect_module_first_operand(body, op, &value)) return false;
-            break;
-        default:
-            return false;
-        }
     }
-    return false;
+    return true;
+}
+
+/* Whether a value of TYPE can lead to an object. A function and an Iterator say
+ * by their own terms what they hold. */
+static bool effect_module_object_type(const XrXirTypes *types, XrXirType type) {
+    return !xir_type_plain(type) && type != XR_XIR_JSON_VALUE && type != XR_XIR_BUFFER_STORAGE && type != XR_XIR_NEVER &&
+        !xr_xir_callable_signature(types, type) && !effect_iterator_type(types, type);
+}
+
+/* A function value or an Iterator goes on with what it was given when it was made. */
+static bool effect_module_held_objects(EffectCheckBuild *build, uint32_t f, uint32_t i) {
+    const XrXirFunction *body = &build->module->functions[f];
+    const XrXirInstruction *op = &body->instructions[i];
+    const bool method = op->op == XR_XIR_CLASS_METHOD_REF;
+    if (!method && op->op != XR_XIR_FUNCTION_REF && op->op != XR_XIR_GENERATOR_NEW) return true;
+    const EffectCheckFunction row = build->roots->function[f];
+    for (uint32_t a = 0; a < (method ? 1u : op->args[1]) && (method || op->args[0] + a < body->operand_count); ++a) {
+        const XrXirType type = xr_xir_place_type(build->module->types, body, method ? op->args[0] : body->operands[op->args[0] + a]);
+        if (effect_module_object_type(build->module->types, type) &&
+            !effect_module_seed(build, row.first + row.parameters + i, EFFECT_MODULE_ACCESS, EFFECT_MODULE_OBJECT, (uint32_t) type, i))
+            return false;
+    }
+    return true;
 }
 
 static const uint8_t effect_module_operand_counts[XR_XIR_OP_COUNT] = {
@@ -358,17 +347,11 @@ static bool effect_module_storage_read_only(XrXirOp op) {
     }
 }
 
-static bool effect_module_seed_field(EffectCheckBuild *build, uint32_t node, uint8_t property,
-    uint32_t field, uint32_t instruction) {
-    return !effect_module_field_lent(build->roots, field) ||
-        effect_module_seed(build, node, property, EFFECT_MODULE_FIELD, field, instruction);
-}
-
-/* Seeds the module bindings and class fields a function may write in its own
- * body. A Cell, place or MutSlice handed to a call may be written by the
- * callee, so the caller records that write itself; this covers native callees
- * and forwarded ref parameters without per-parameter summaries. A Slice
- * argument is a read, and so is an object: the callee names what it writes. */
+/* Seeds the module bindings that a function may write in its own body. A Cell,
+ * place or MutSlice handed to a call may be written by the callee, so the
+ * caller records that write itself; this covers native callees and forwarded
+ * ref parameters without per-parameter summaries. A Slice argument is a read,
+ * and so is an object: the callee names what it writes. */
 static bool effect_module_write_seeds(EffectCheckBuild *build, uint32_t f, uint32_t i) {
     const XrXirModule *module = build->module;
     const XrXirFunction *body = &module->functions[f];
@@ -382,11 +365,10 @@ static bool effect_module_write_seeds(EffectCheckBuild *build, uint32_t f, uint3
     uint32_t count = table ? op->args[1] : effect_module_operand_counts[op->op];
     if (table && (op->args[0] > body->operand_count || count > body->operand_count - op->args[0])) return true;
     if (!table && count > sizeof(op->args) / sizeof(op->args[0])) count = sizeof(op->args) / sizeof(op->args[0]);
-    uint32_t root = build->roots->function[f].root, stored = XIR_CLASS_FIELD_NONE;
-    if (op->op == XR_XIR_CLASS_SET && xir_class_field_access(module->types, body, op, &stored) &&
-        !effect_module_seed_field(build, root, EFFECT_MODULE_WRITE, stored, i)) return false;
+    const uint32_t root = build->roots->function[f].root, shared = build->roots->function[f].capture_count;
+    const uint32_t captures = effect_module_captures(build->roots, op);
     for (uint32_t a = 0; a < count; ++a) {
-        uint32_t field = XIR_CLASS_FIELD_NONE;
+        if (op->op == XR_XIR_PHI && !(a % 2)) continue; /* The block that the next value comes from. */
         uint32_t operand = table ? body->operands[op->args[0] + a] : op->args[a], slot = UINT32_MAX;
         if (call) {
             const XrXirTypeNode *type = xr_xir_type_node(module->types, xr_xir_operand_type(body, operand));
@@ -394,8 +376,10 @@ static bool effect_module_write_seeds(EffectCheckBuild *build, uint32_t f, uint3
         }
         if (xir_module_slot_root(module, body, operand, &slot) &&
             !effect_module_seed(build, root, EFFECT_MODULE_WRITE, EFFECT_MODULE_SLOT, slot, i)) return false;
-        if (xir_class_field_root(module->types, body, operand, &field) &&
-            !effect_module_seed_field(build, root, EFFECT_MODULE_WRITE, field, i)) return false;
+        /* A closure of this closure says itself what it does with the variable. */
+        const uint32_t variable = shared && a >= captures ? xir_storage_root(module->types, body, operand) : UINT32_MAX;
+        if (variable < shared && xr_xir_type_is_cell(module->types, body->parameters[variable]) &&
+            !effect_module_seed(build, root, EFFECT_MODULE_WRITE, EFFECT_MODULE_CAPTURE, variable, i)) return false;
     }
     return true;
 }
@@ -470,6 +454,7 @@ static bool effect_module_apply(EffectCheckBuild *build, uint32_t output, Effect
         for (uint32_t m = roots->node[call.target].module_sets[property]; m != UINT32_MAX;) {
             EffectModuleMember member = roots->module_member[m];
             m = member.next;
+            if (member.kind == EFFECT_MODULE_VARIABLE) continue;
             if (member.kind == EFFECT_MODULE_CALLBACK || member.kind == EFFECT_MODULE_CAPTURE ||
                 member.kind == EFFECT_MODULE_PARAMETER) {
                 uint32_t parameter = member.identity;
@@ -506,8 +491,8 @@ static bool effect_module_evaluate(EffectCheckBuild *build, uint32_t id, bool in
         changed |= effect_module_add(build, id, seed.property, seed.kind, seed.identity,
             function.declaration, seed.instruction);
     }
-    /* Formal terms and unknown bounds are fixed within a closure. Capture
-     * bindings and call edges can still gain origins on a later visit. */
+    /* Formal terms and unknown bounds are fixed within a closure. Call edges
+     * can still gain origins on a later visit. */
     bool parameter = id >= function.first && id - function.first < function.parameters;
     bool capture = !erased && parameter && id - function.first < function.capture_count && node.cell;
     if (initial && erased) {
@@ -515,7 +500,7 @@ static bool effect_module_evaluate(EffectCheckBuild *build, uint32_t id, bool in
             changed |= effect_module_add_unknown(build, id, function.declaration, UINT32_MAX);
     } else if (initial && parameter) {
         uint32_t p = id - function.first;
-        if (node.callable_input) {
+        if (node.callable_input || effect_iterator_type(effect_check_types_read(build), node.type)) {
             changed |= effect_module_add(build, id, EFFECT_MODULE_ACCESS, EFFECT_MODULE_CALLBACK,
                 p, function.declaration, UINT32_MAX);
             changed |= effect_module_add(build, id, EFFECT_MODULE_WRITE, EFFECT_MODULE_CALLBACK,
@@ -529,11 +514,6 @@ static bool effect_module_evaluate(EffectCheckBuild *build, uint32_t id, bool in
         effect_module_unknown(roots, effect_check_types_read(build), id)) {
         changed |= effect_module_add_unknown(build, id, function.declaration, UINT32_MAX);
     }
-    if (capture) {
-        for (uint32_t b = node.bindings; b != UINT32_MAX; b = roots->binding[b].next)
-            changed |= effect_module_merge(build, id, EFFECT_MODULE_ORIGIN,
-                roots->binding[b].source, EFFECT_MODULE_ORIGIN);
-    }
     if (initial && id >= function.first + function.parameters && node.aliases == UINT32_MAX &&
         node.calls == UINT32_MAX && (id < function.first + function.values || id == function.result) &&
         effect_module_view_type(effect_check_types_read(build), node.type))
@@ -545,10 +525,6 @@ static bool effect_module_evaluate(EffectCheckBuild *build, uint32_t id, bool in
             changed |= effect_module_merge_run(build, id, alias.source);
         if (alias.module_transfer & EFFECT_MODULE_TRANSFER_ORIGIN)
             changed |= effect_module_merge(build, id, EFFECT_MODULE_ORIGIN, alias.source, EFFECT_MODULE_ORIGIN);
-        if (alias.module_transfer & EFFECT_MODULE_TRANSFER_CAPTURE) {
-            changed |= effect_module_merge(build, id, EFFECT_MODULE_ACCESS, alias.source, EFFECT_MODULE_ORIGIN);
-            changed |= effect_module_merge(build, id, EFFECT_MODULE_WRITE, alias.source, EFFECT_MODULE_ORIGIN);
-        }
         if (alias.module_transfer & EFFECT_MODULE_TRANSFER_EXECUTE)
             changed |= effect_module_execute(build, id, alias.source, alias.instruction);
     }
@@ -557,6 +533,10 @@ static bool effect_module_evaluate(EffectCheckBuild *build, uint32_t id, bool in
     if (!erased && effect_module_stored_callable(build, &roots->node[id]))
         changed |= effect_module_add_unknown(build, id, function.declaration, UINT32_MAX);
     if (initial && id == function.root) {
+        for (uint32_t p = 0; p < function.capture_count; ++p)
+            if (roots->node[function.first + p].cell)
+                changed |= effect_module_add(build, id, EFFECT_MODULE_ACCESS, EFFECT_MODULE_CAPTURE, p,
+                    function.declaration, UINT32_MAX);
         for (uint32_t p = 0; p < function.pending_count; ++p) {
             EffectCheckPending pending = roots->pending[function.pending_first + p];
             if (effect_check_pending_bound(&pending)) continue;
@@ -591,11 +571,14 @@ static bool effect_module_instruction(EffectCheckBuild *build, uint32_t f, uint3
             return false;
         }
         uint32_t slot = (uint32_t)op->immediate;
-        if (!declarations->slots[slot].mutable) return true;
+        if (!declarations->slots[slot].mutable)
+            return !effect_module_object_type(build->module->types, declarations->slots[slot].type) ||
+                effect_module_seed(build, function.root, EFFECT_MODULE_ACCESS, EFFECT_MODULE_CONSTANT, slot, i);
         if (!effect_module_seed(build, function.root, EFFECT_MODULE_ACCESS, EFFECT_MODULE_SLOT, slot, i) ||
             !effect_module_seed(build, value, EFFECT_MODULE_ORIGIN, EFFECT_MODULE_SLOT, slot, i)) return false;
     }
-    if (!effect_module_write_seeds(build, f, i)) return false;
+    if (!effect_module_variables(build, f, i) || !effect_module_held_objects(build, f, i) ||
+        !effect_module_write_seeds(build, f, i)) return false;
     if (op->op == XR_XIR_RANGE_BORROW || op->op == XR_XIR_PLACE_LOAN) {
         uint32_t lent = 0;
         if (!effect_module_first_operand(&build->module->functions[f], op, &lent)) {
@@ -610,16 +593,12 @@ static bool effect_module_instruction(EffectCheckBuild *build, uint32_t f, uint3
         uint32_t source = effect_check_value(build, f, op->args[0]);
         if (!effect_module_origin_link(build, function.result, source)) return false;
     }
-    uint32_t field = XIR_CLASS_FIELD_NONE;
-    bool lent = roots->lent_field_count &&
-        xir_class_field_access(build->module->types, &build->module->functions[f], op, &field) &&
-        effect_module_field_lent(roots, field);
-    if (lent && !effect_module_seed(build, function.root, EFFECT_MODULE_ACCESS, EFFECT_MODULE_FIELD, field, i))
-        return false;
     /* The object has the storage of its field, wherever the object came from. */
-    bool stored = lent && op->op == XR_XIR_FIELD_PLACE;
-    if (stored && !effect_module_seed(build, value, EFFECT_MODULE_ORIGIN, EFFECT_MODULE_FIELD, field, i))
-        return false;
+    uint32_t field = XIR_CLASS_FIELD_NONE;
+    const bool stored = op->op == XR_XIR_FIELD_PLACE &&
+        xir_class_field_access(build->module->types, &build->module->functions[f], op, &field);
+    if (stored && !effect_module_field_settled(build->module->types, &build->module->functions[f], op) &&
+        !effect_module_seed(build, value, EFFECT_MODULE_ORIGIN, EFFECT_MODULE_FIELD, field, i)) return false;
     if (xr_xir_op_is_projection(op->op) || op->op == XR_XIR_OBJECT_PLACE ||
         op->op == XR_XIR_PLACE_TAKE || op->op == XR_XIR_PLACE_READ) {
         uint32_t source = effect_check_value(build, f, op->args[0]);

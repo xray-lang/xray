@@ -4,7 +4,8 @@ fn mutate_and_read(target: ref Array<i64>, snapshot: Array<i64>) {
 }
 
 var values: Array<i64> = [0]
-mutate_and_read(ref values, values)
+const before = values
+mutate_and_read(ref values, before)
 
 print(len(values))
 print(values[1])

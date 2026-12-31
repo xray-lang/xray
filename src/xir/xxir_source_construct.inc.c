@@ -657,152 +657,48 @@ static XrXirStatus source_suspend_has_parameter(void *context, const XirSuspendC
     return XR_XIR_OK;
 }
 
-/* Names a packed class field identity (declaring class << 12 | ordinal). */
-static bool source_field_name(const XrXirModule *module, uint32_t field, XrXirLiteral *owner,
-    XrXirLiteral *name) {
-    const XrXirNominalTable *table = module->types ? module->types->nominals : NULL;
-    uint32_t declaration = field >> 12, ordinal = field & 0xfffu;
-    if (!table || declaration >= table->count) return false;
-    if (table->declarations) {
-        const XrXirNominalDeclaration *d = &table->declarations[declaration];
-        if (ordinal >= d->field_count || !d->fields) return false;
-        *owner = d->name;
-        *name = d->fields[ordinal].name;
-        return true;
+/* The source name of the variable VALUE, from the lexical bindings visible at
+ * INSTRUCTION; NULL when none names it. */
+static const char *source_variable_name(SourceContext *ctx, uint32_t function, uint32_t instruction, uint32_t value) {
+    const SourceFunction *body = &ctx->bodies[function];
+    if (!body->debug_points || instruction >= ctx->functions[function].instruction_count) return NULL;
+    uint32_t binding = body->debug_points[instruction].environment;
+    const char *name = NULL;
+    /* A name given `ref` stands for the same binding as the name around it that owns it. */
+    for (uint32_t depth = 0; binding && binding <= body->debug_binding_count && depth < body->debug_binding_count; ++depth) {
+        const XrXirSourceDebugBinding *entry = &body->debug_bindings[binding - 1];
+        if (entry->value == value && entry->declaration && entry->declaration <= ctx->query.declaration_count)
+            name = ctx->query.declarations[entry->declaration - 1].name;
+        binding = entry->parent;
     }
-    const XrXirNominalIdentity *d = table->identities ? &table->identities[declaration] : NULL;
-    if (!d || ordinal >= d->field_count || !d->fields) return false;
-    *owner = d->name;
-    *name = d->fields[ordinal].name;
-    return true;
+    return name;
 }
 
-/* The conflict of a call with what it borrows, or with the view that LOCATION
- * relates, which stays in use across the call. */
-static XrXirStatus source_borrow_conflict(SourceContext *ctx, const XrXirModule *module,
-    const XrXirEffects *effects, const XrXirDiagnostic *location, XirModuleBorrowConflict *conflict) {
-    return location->related ?
-        xir_effects_view_call(&ctx->compile, effects, module, location->function, location->instruction,
-            location->related - 1u, conflict) :
-        xir_effects_module_borrow_site(&ctx->compile, effects, module, location->function, location->instruction, conflict);
-}
-
-/* What the program calls the loan that a call conflicts with. */
-static const char *source_conflict_loan(const XirModuleBorrowConflict *conflict) {
-    return conflict->named || !conflict->view ? "ref to" : conflict->view == 1 ? "Slice of" : "MutSlice of";
-}
-
-static void source_field_borrow_explain(SourceContext *ctx, const XrXirModule *module,
-    const XrXirEffects *effects, const XrXirDiagnostic *location) {
-    XirModuleBorrowConflict conflict = {0};
-    XrXirStatus status = source_borrow_conflict(ctx, module, effects, location, &conflict);
-    if (status != XR_XIR_OK || conflict.field == UINT32_MAX) {
-        source_fail(ctx, NULL, status != XR_XIR_OK ? status : XR_XIR_BAD_STRUCTURE,
-            "invalid class field access cause");
-        return;
-    }
-    XrXirLiteral owner = {0}, field = {0};
-    char subject[160];
-    if (source_field_name(module, conflict.field, &owner, &field))
-        status = source_format(ctx, subject, sizeof(subject), "class field `%.*s.%.*s`",
-            (int)owner.length, (const char *)owner.bytes, (int)field.length, (const char *)field.bytes) == XR_DIAG_OK ?
-            XR_XIR_OK : XR_XIR_BUDGET;
-    else
-        status = source_format(ctx, subject, sizeof(subject), "a class field") == XR_DIAG_OK ? XR_XIR_OK : XR_XIR_BUDGET;
-    const SourceFunctionLabel callee = source_function_label(ctx, conflict.callee);
-    const SourceFunctionLabel access = source_function_label(ctx, conflict.access_function);
-    const bool inside = conflict.access_function < module->function_count && conflict.access_function != conflict.callee;
-    char message[512];
-    const char *loan = source_conflict_loan(&conflict);
-    const char *use = conflict.view == 1 ? "change" : "use";
-    if (status == XR_XIR_OK && conflict.unknown)
-        status = source_format(ctx, message, sizeof(message),
-            "E0382: the %s the %s conflicts with the call of %s, which runs code that may %s that field too",
-            loan, subject, callee.text, use) == XR_DIAG_OK ? XR_XIR_BAD_TYPE : XR_XIR_BUDGET;
-    else if (status == XR_XIR_OK)
-        status = source_format(ctx, message, sizeof(message),
-            "E0382: the %s the %s conflicts with the call of %s, which may %s that field of the same object%s%s",
-            loan, subject, callee.text, use, inside ? " in " : "", inside ? access.text : "") == XR_DIAG_OK ?
-                XR_XIR_BAD_TYPE : XR_XIR_BUDGET;
-    uint32_t f = location->function;
+/* Refuses the body of LOCATION at its instruction. */
+static void source_fail_location(SourceContext *ctx, const XrXirDiagnostic *location, XrXirStatus status,
+    const char *message) {
+    const uint32_t f = location->function;
     ctx->module = ctx->bodies[f].module;
-    source_fail(ctx, ctx->bodies[f].node, status, status == XR_XIR_BAD_TYPE ? message : "class field access diagnostic exhausted");
-    if (location->instruction < ctx->functions[f].instruction_count && ctx->bodies[f].debug_points) {
-        XrXirSourceRange range = ctx->bodies[f].debug_points[location->instruction].range;
-        if (range.line > 0) {
-            ctx->diagnostic.module = range.module;
-            ctx->diagnostic.line = range.line;
-            ctx->diagnostic.column = range.column;
-        }
-    }
+    source_fail(ctx, ctx->bodies[f].node, status, message);
+    if (location->instruction >= ctx->functions[f].instruction_count || !ctx->bodies[f].debug_points) return;
+    const XrXirSourceRange range = ctx->bodies[f].debug_points[location->instruction].range;
+    if (range.line <= 0) return;
+    ctx->diagnostic.module = range.module;
+    ctx->diagnostic.line = range.line;
+    ctx->diagnostic.column = range.column;
 }
+
+#include "xxir_source_loan_report.inc.c"
 
 /* Diagnostic text is copied before the immutable numeric owner is released. */
 static void source_effect_explain(void *context, const XrXirModule *module,
     const XrXirEffects *effects, const XrXirDiagnostic *location) {
     SourceContext *ctx = context;
-    if (ctx->diagnostic.status == XR_XIR_OK && location->reason == XR_XIR_DIAGNOSTIC_FIELD_BORROW &&
-        location->function < module->function_count) {
-        source_field_borrow_explain(ctx, module, effects, location);
-        return;
-    }
-    if (ctx->diagnostic.status == XR_XIR_OK &&
-        (location->reason == XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS ||
-            location->reason == XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN) &&
-        location->function < module->function_count) {
-        XirModuleBorrowConflict conflict = {0};
-        XrXirStatus status = source_borrow_conflict(ctx, module, effects, location, &conflict);
-        if (status == XR_XIR_OK && conflict.unknown_owner) {
-            uint32_t f = location->function;
-            ctx->module = ctx->bodies[f].module;
-            source_fail(ctx, ctx->bodies[f].node, XR_XIR_BAD_TYPE,
-                conflict.view == 1 ? "E0382: the call may change the module variable that this Slice borrows from" :
-                    "E0382: the call may use the module variable that this MutSlice borrows from");
-            if (location->instruction < ctx->functions[f].instruction_count && ctx->bodies[f].debug_points) {
-                XrXirSourceRange range = ctx->bodies[f].debug_points[location->instruction].range;
-                if (range.line > 0) {
-                    ctx->diagnostic.module = range.module;
-                    ctx->diagnostic.line = range.line;
-                    ctx->diagnostic.column = range.column;
-                }
-            }
-            return;
-        }
-        if (status != XR_XIR_OK || conflict.slot >= ctx->slot_count) {
-            source_fail(ctx, NULL, status != XR_XIR_OK ? status : XR_XIR_BAD_STRUCTURE,
-                "invalid module binding access cause");
-            return;
-        }
-        const XrXirSlotFact *slot = &ctx->slot_facts[conflict.slot];
-        char message[512];
-        const SourceFunctionLabel callee = source_function_label(ctx, conflict.callee);
-        const SourceFunctionLabel access = source_function_label(ctx, conflict.access_function);
-        const bool inside = conflict.access_function < module->function_count && conflict.access_function != conflict.callee;
-        const char *loan = source_conflict_loan(&conflict);
-        const bool write = conflict.view == 1;
-        if (conflict.unknown)
-            status = source_format(ctx, message, sizeof(message),
-                "E0382: the %s the module variable `%.*s` conflicts with the call of %s, which may %s it too",
-                loan, (int)slot->name_length, slot->name, callee.text, write ? "change" : "use") == XR_DIAG_OK ?
-                XR_XIR_BAD_TYPE : XR_XIR_BUDGET;
-        else
-            status = source_format(ctx, message, sizeof(message),
-                "E0382: the %s the module variable `%.*s` conflicts with the call of %s, which %s it%s%s",
-                loan, (int)slot->name_length, slot->name, callee.text, write ? "changes" : "uses",
-                inside ? " in " : "", inside ? access.text : "") == XR_DIAG_OK ?
-                    XR_XIR_BAD_TYPE : XR_XIR_BUDGET;
-        uint32_t f = location->function;
-        ctx->module = ctx->bodies[f].module;
-        source_fail(ctx, ctx->bodies[f].node, status, status == XR_XIR_BAD_TYPE ? message : "module access diagnostic exhausted");
-        if (!conflict.view && status == XR_XIR_BAD_TYPE) source_mistake_ref_call(ctx, conflict.callee);
-        if (location->instruction < ctx->functions[f].instruction_count && ctx->bodies[f].debug_points) {
-            XrXirSourceRange range = ctx->bodies[f].debug_points[location->instruction].range;
-            if (range.line > 0) {
-                ctx->diagnostic.module = range.module;
-                ctx->diagnostic.line = range.line;
-                ctx->diagnostic.column = range.column;
-            }
-        }
+    if (ctx->diagnostic.status == XR_XIR_OK && location->function < module->function_count &&
+        (location->reason == XR_XIR_DIAGNOSTIC_FIELD_BORROW ||
+            location->reason == XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS ||
+            location->reason == XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN)) {
+        source_borrow_explain(ctx, module, effects, location);
         return;
     }
     const bool cleanup = location->reason == XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND;
@@ -849,22 +745,11 @@ static void source_effect_explain(void *context, const XrXirModule *module,
 
 #include "xxir_source_wait_report.inc.c"
 #include "xxir_source_escape.inc.c"
-/* The source name of the variable that an instruction moves, from the lexical
- * bindings visible there; NULL when none names it. */
+/* The source name of the variable that an instruction moves. */
 static const char *source_moved_name(SourceContext *ctx, uint32_t function, uint32_t instruction) {
-    const SourceFunction *body = &ctx->bodies[function];
     const XrXirInstruction *op = &ctx->functions[function].instructions[instruction];
-    if ((op->op != XR_XIR_PLACE_TAKE && op->op != XR_XIR_VALUE_TAKE) || !body->debug_points) return NULL;
-    uint32_t binding = body->debug_points[instruction].environment;
-    const char *name = NULL;
-    /* A name given `ref` stands for the same binding as the name around it that owns it. */
-    for (uint32_t depth = 0; binding && binding <= body->debug_binding_count && depth < body->debug_binding_count; ++depth) {
-        const XrXirSourceDebugBinding *entry = &body->debug_bindings[binding - 1];
-        if (entry->value == op->args[0] && entry->declaration && entry->declaration <= ctx->query.declaration_count)
-            name = ctx->query.declarations[entry->declaration - 1].name;
-        binding = entry->parent;
-    }
-    return name;
+    return op->op == XR_XIR_PLACE_TAKE || op->op == XR_XIR_VALUE_TAKE ?
+        source_variable_name(ctx, function, instruction, op->args[0]) : NULL;
 }
 
 /* A move-flow cause. The diagnostic names the variable when the moving
@@ -954,6 +839,9 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
     const char *moved = location.reason == XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE ||
         location.reason == XR_XIR_DIAGNOSTIC_MOVE_CAPTURED || location.reason == XR_XIR_DIAGNOSTIC_MOVE_LENT ?
         source_move_cause(ctx, location, related, sizeof(related)) : NULL;
+    char borrowed[512];
+    const char *lent = location.reason == XR_XIR_DIAGNOSTIC_LOAN_IN_USE || location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ?
+        source_loan_cause(ctx, &location, borrowed, sizeof(borrowed)) : NULL;
     SourceNode *site = NULL;
     if (location.function < ctx->function_count) {
         site = ctx->bodies[location.function].node;
@@ -997,8 +885,9 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "E0382: the ref to a module variable conflicts with a call that uses it too" :
         location.reason == XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN ?
         "E0382: the ref to a module variable conflicts with a call that may use it too" :
+        lent ? lent :
         location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ?
-        "borrow of shared storage may not cross a call or await that can suspend" :
+        "E0382: this may wait while shared data is borrowed, and another task could change it meanwhile" :
         location.reason == XR_XIR_DIAGNOSTIC_VIEW_UNAVAILABLE ?
         "this mutable view may already have been given away on a path that leads here" :
         location.reason == XR_XIR_DIAGNOSTIC_VIEW_MULTIPLE_SOURCES ?
@@ -1012,10 +901,6 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         location.reason == XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY ?
         "this view type is not supported here yet: parameters, results and local views accept only "
         "Slice<i64>, Slice<u8>, Ptr<u8> and MutPtr<u8>, and local views also MutSlice<i64> and MutSlice<u8>" :
-        location.reason == XR_XIR_DIAGNOSTIC_CAPTURED_VIEW && source_check_operation(ctx, location) == XR_XIR_PLACE_LOAN ?
-        "E0382: a closure uses this variable too, so no other name can be given `ref` to it yet; use its own name here" :
-        location.reason == XR_XIR_DIAGNOSTIC_CAPTURED_VIEW ?
-        "borrowing the elements of a captured array is not supported yet" :
         location.reason == XR_XIR_DIAGNOSTIC_FIELD_BORROW ?
         "E0382: the view or ref of a class field conflicts with a call that may use the same field" :
         source_check_cause(ctx, location, status);
@@ -1188,7 +1073,7 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
         source_applied_fields_all(ctx) && source_class_carriers(ctx) && source_local_errors_finish(ctx) &&
         source_class_implicit_stages_check(ctx,first_implicit_stage,last_implicit_stage) &&
         source_parameter_names_finish(ctx) && source_typed_body_finish(ctx) && source_slots_finish(ctx) &&
-        source_effect_prepare(ctx) && source_construction_ready(ctx) && source_semantic_prepare(ctx) && source_view_prepare(ctx) && source_borrow_calls(ctx)) {
+        source_effect_prepare(ctx) && source_construction_ready(ctx) && source_semantic_prepare(ctx) && source_view_prepare(ctx)) {
         source_release_retired_arrays(ctx);
         if (!source_quiescent_storage(ctx)){xr_xir_typed_body_end(ctx->typed_body);return;}
         XrXirDeclarations declarations;

@@ -36,8 +36,9 @@ typedef XrXirStatus (*XrXirViewRootVisitor)(void *user,const XrXirCompileContext
     const XrXirViewRootEvent *event);
 /* Requires ordinary type, structure and SSA admission of the immutable module.
  * Replays actual producers, known call bindings and ordinary Cell captures.
- * Cell roots that may be shared captures fail closed. Object identity and
- * unknown call suffixes remain explicit; they grant no disjointness or access.
+ * The effects of a call say what its code does to a shared variable. Object
+ * identity and unknown call suffixes remain explicit; they grant no
+ * disjointness or access.
  * FIELD selectors are field ordinals. INDEX selectors are SSA values in their
  * named function, including exact Map keys. Selection uses tuple ordinals and
  * UINT32_MAX for Optional. Arrays expire on return from the visitor; discard
@@ -53,8 +54,7 @@ typedef struct XirViewRootRequest {
 } XirViewRootRequest;
 /* The module generation and compile context outlive this borrowed owner.
  * The module has complete ordinary type, structure and SSA admission.
- * Parameter roots stay symbolic in their function; actual shared captures
- * are still independently replayed. Module Cell loads follow every actual
+ * Parameter roots stay symbolic in their function. Module Cell loads follow every actual
  * initializer producer, including grouped initialization. No saved
  * observation, source bit or caller-supplied root grants access permission. */
 XR_FUNC XrXirStatus xir_compile_view_root_resolver_new(const XrXirCompileContext *context,XirEffectInput input,XirViewRootResolver **output,XrXirDiagnostic *diagnostic);

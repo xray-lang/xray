@@ -9,5 +9,6 @@ const old=xs
 xs.clear(...empty())
 var target:Array<i64>=[1]
 fn index()->(i64,){target=[9];return (0,)}
-const before=target.get(...index())
+const start=target
+const before=start.get(...index())
 print(trace,found,len(xs),len(old),before,target.get(0))

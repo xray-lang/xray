@@ -271,7 +271,8 @@ export class BufWriter {
     flush() throws(Failure) {
         if (this._failure != null) { throw this._failure! }
         if (len(this._buffer) == 0) { return }
-        this._send(this._buffer)
+        const ready = this._buffer
+        this._send(ready)
         this._buffer.clear()
     }
 

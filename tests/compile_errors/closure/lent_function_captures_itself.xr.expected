@@ -1,2 +1,2 @@
---> 8:9 E0382
-ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call
+--> 10:9 E0382
+the ref to the variable `f` conflicts with the call of `put`, which may use it too

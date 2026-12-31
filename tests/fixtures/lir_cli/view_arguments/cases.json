@@ -6,10 +6,10 @@
     "stdout": "4\n"
   },
   "array_field_same": {
-    "stdout": "4\n"
+    "source_error": ":16:5: error: E0382: the Slice of the class field `H.buf` conflicts with the call of `code`, which may change that field of the same object"
   },
   "array_field_same_changed": {
-    "source_error": ":14:5: error: E0382: the Slice of the class field `H.buf` conflicts with the call of `code`, which may change that field of the same object in `q`"
+    "source_error": ":14:5: error: E0382: the Slice of the class field `H.buf` conflicts with the call of `code`, which may change that field of the same object"
   },
   "callable_field": {
     "stdout": "4\n"
@@ -27,7 +27,7 @@
     "stdout": "4\n"
   },
   "descendant_field_same": {
-    "source_error": ":23:5: error: E0382: the Slice of the class field `D.buf` conflicts with the call of `code`, which may change that field of the same object in `touch`"
+    "source_error": ":23:5: error: E0382: the Slice of the class field `D.buf` conflicts with the call of `code`, which may change that field of the same object"
   },
   "scalar_object": {
     "stdout": "8\n"

@@ -1,0 +1,2 @@
+--> 10:5 E0382
+this may change the variable `d` while its value is still being read here; keep the value in a `const` first

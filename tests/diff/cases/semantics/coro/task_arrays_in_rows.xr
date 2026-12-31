@@ -67,7 +67,8 @@ fn in_other_values() {
 
     const board = Board([Batch{name: "m", tasks: [go number(2)]}])
     board.batches.push(Batch{name: "n", tasks: [go number(3)]})
-    print(len(board.batches), sum(board.batches[0].tasks), sum(board.batches[1].tasks))
+    const batches = board.batches
+    print(len(batches), sum(batches[0].tasks), sum(batches[1].tasks))
 }
 
 fn other_handles() {

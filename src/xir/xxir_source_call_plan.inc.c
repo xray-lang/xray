@@ -22,19 +22,24 @@ typedef struct SourceCallSyntax {
     struct SourceCallExpansion *expanded;
     SourceNode *reference_receiver;
     SourceArgumentLabel *arg_labels;
+    SourceNode *read_receiver; /* The syntax of a receiver that the call only reads, and its type. */
+    XrXirType read_receiver_type;
 } SourceCallSyntax;
 static bool source_call_syntax(SourceContext *ctx,SourceNode *node,SourceCallSyntax *output) {
     *output=(SourceCallSyntax){0};
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (source_is_call(ctx, node)) {
         SourceCallExprForm call = source_call_expr_form(ctx, node);
-        *output=(SourceCallSyntax){call.arguments,call.arg_accesses,call.arg_count,call.type_args,call.type_arg_count,NULL,NULL,call.arg_labels};
+        *output=(SourceCallSyntax){.arguments=call.arguments,.arg_accesses=call.arg_accesses,.arg_count=call.arg_count,
+            .type_args=call.type_args,.type_arg_count=call.type_arg_count,.arg_labels=call.arg_labels};
     } else if (source_is_construction(ctx, node) && !source_new_expr_form(ctx, node).is_type_namespace) {
         SourceNewExprForm call = source_new_expr_form(ctx, node);
-        *output=(SourceCallSyntax){call.arguments,call.arg_accesses,call.arg_count,call.type_args,call.type_arg_count,NULL,NULL,call.arg_labels};
+        *output=(SourceCallSyntax){.arguments=call.arguments,.arg_accesses=call.arg_accesses,.arg_count=call.arg_count,
+            .type_args=call.type_args,.type_arg_count=call.type_arg_count,.arg_labels=call.arg_labels};
     } else if(source_is_super_call(ctx, node)) {
         SourceSuperCallForm call = source_super_call_form(ctx, node);
-        *output=(SourceCallSyntax){call.arguments,call.arg_accesses,call.arg_count,NULL,0,NULL,NULL,call.arg_labels};
+        *output=(SourceCallSyntax){.arguments=call.arguments,.arg_accesses=call.arg_accesses,.arg_count=call.arg_count,
+            .arg_labels=call.arg_labels};
     } else return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"direct call requires its authentic syntax");
     if (output->arg_count<0 || output->arg_count>65536 || output->type_arg_count<0 ||
         output->type_arg_count>65536 || (output->arg_count && !output->arguments) ||
@@ -288,6 +293,20 @@ static bool source_call_references(SourceContext *ctx,const SourceCallPlan *plan
     }
     return true;
 }
+/* What a call reads in its place may not overlap a place that it lends. */
+static bool source_call_reads_apart(SourceContext *ctx,const SourceCallPlan *plan,
+    const SourceCallSyntax *call,const bool *references) {
+    const uint32_t count=(uint32_t)call->arg_count;
+    for (uint32_t a=0;a<=count;++a) {
+        SourceNode *lent=a<count ? references[a] ? source_call_argument_syntax(call,a) : NULL : call->reference_receiver;
+        if (!lent) continue;
+        if (!source_reference_unread(ctx,lent,call->read_receiver,call->read_receiver_type)) return false;
+        for (uint32_t b=0;b<count;++b)
+            if (!references[b] && !source_reference_unread(ctx,lent,source_call_argument_syntax(call,b),
+                plan->values[b+plan->value_offset].type)) return false;
+    }
+    return ctx->diagnostic.status==XR_XIR_OK;
+}
 typedef struct SourceCallArgumentCompletion {
     const SourceCallPlan *plan;
     const SourceCallSyntax *call;
@@ -411,6 +430,7 @@ static bool source_call_plan_arguments(SourceContext *ctx, SourceNode *node,
     SourceCallArgumentCompletion completion={plan,call,references,inferred?&solution:NULL};
     for (uint32_t a=0;a<argument_count;++a)
         if (!source_call_complete_argument(ctx,node,&completion,a)) goto done;
+    if (!source_call_reads_apart(ctx,plan,call,references)) goto done;
     if (!source_call_spread_events(ctx,node,call,plan,completion.solution,argument_count)) goto done;
     if (inferred && !source_call_solved(ctx,node,plan,&solution)) goto done;
     ok=source_call_binding_values(ctx,node,plan);

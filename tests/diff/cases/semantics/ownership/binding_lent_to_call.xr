@@ -17,7 +17,8 @@ fn put(m: ref Map<string, i64>, k: string, v: i64) { m[k] = v }
 fn alias() -> i64 {
     var x: Array<i64> = [1, 2]
     x.push(3)
-    const t = both(9, x, ref x)
+    const seen = x
+    const t = both(9, seen, ref x)
     x.push(4)
     return t * 1000 + len(x) * 10 + x[0] / 100
 }

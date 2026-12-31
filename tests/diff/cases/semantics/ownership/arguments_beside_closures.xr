@@ -1,0 +1,61 @@
+// A closure or a function that a call runs does not get in the way of what is
+// lent to the call, as long as it leads somewhere else.
+fn grow(xs: ref Array<i64>, f: fn()) { xs.push(1); f() }
+fn first(xs: Slice<i64>, f: fn()) -> i64 { f(); return xs[0] }
+fn read(xs: Array<i64>, f: fn()) -> i64 { f(); return len(xs) }
+fn both(n: ref i64, change: fn()) { n += 1; change(); n += 1 }
+fn parameters(n: ref i64, m: ref i64, given: fn()) {
+    const add = fn() { n += 10 }
+    both(ref m, add)
+    both(ref m, given)
+    add()
+    both(ref n, fn() { })
+}
+var shared = [1, 2]
+fn addShared() { shared.push(9) }
+
+fn variables() {
+    var list = [1, 2]
+    var other = 0
+    const push = fn() { list.push(9) }
+    const count = fn() -> i64 { return len(list) }
+    const far = fn() { other += 1 }
+    grow(ref list, far)
+    print(first(list[:], far), read(list, far))
+    push()
+    var name = ref list
+    name.push(7)
+    far()
+    name.push(8)
+    print(count(), list, other)
+    const view: Slice<i64> = list[1:3]
+    const n = count()
+    print(view[0], n)
+    push()
+    print(len(list))
+}
+fn moduleVariable() {
+    var other = 0
+    const far = fn() { other += 1 }
+    grow(ref shared, far)
+    var name = ref shared
+    name.push(7)
+    addShared()
+    print(shared, other)
+}
+fn parts() {
+    var a = 1
+    var b = 2
+    var c = 0
+    parameters(ref a, ref b, fn() { c += 1 })
+    print(a, b, c)
+}
+// A closure that chooses between parts of a list only reads it.
+fn choice() {
+    const near = shared.map(x => (len(shared) > 2 ? shared[2] : 1) + (x > 1 ? shared[0] : 0))
+    print(near)
+}
+variables()
+moduleVariable()
+parts()
+choice()

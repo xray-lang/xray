@@ -197,6 +197,7 @@ typedef struct SourceInstructionRecipe {
     uint32_t leave;
     /* One plus the error value that this exit carries to a handler, or zero. */
     uint32_t error;
+    bool held; /* A loop runs over the value, or a match looks at it. */
 } SourceInstructionRecipe;
 typedef struct SourceBlockRecipe {
     XrXirBlock block;
@@ -1263,6 +1264,12 @@ static uint32_t source_recipe_borrowed(const SourceContext *ctx, uint32_t value)
     return op->op == XR_XIR_PLACE_BORROW && xr_xir_place_is_binding(source_recipe_place_kind(ctx, op->args[0])) ?
         op->args[0] : value;
 }
+/* A loop or a match goes on with this value, whatever happens to where it came from. */
+static void source_recipe_hold(SourceContext *ctx, uint32_t value) {
+    const uint32_t parameters = ctx->functions[ctx->function].parameter_count;
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    if (value >= parameters && value - parameters < body->count) body->recipes[value - parameters].held = true;
+}
 static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, SourceValue *result) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     XrXirTypedBodyScope lexical_scope = {0};
@@ -1297,7 +1304,7 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
         ctx->debug_function == ctx->function ? ctx->debug_point
                                              : (XrXirSourceDebugPoint) {.flags = 0},
         lexical_scope.index,
-        body->expression.statement, body->expression.parent_statement, 0, 0};
+        body->expression.statement, body->expression.parent_statement, 0, 0, false};
     body->recipes[body->count].debug.environment=environment;
     if (ctx->debug_function==ctx->function && ctx->debug_entry && (op.op!=XR_XIR_JUMP || ctx->debug_jump_entry)) {
         body->recipes[body->count].debug.flags=XR_XIR_SOURCE_DEBUG_ENTRY;
@@ -1326,7 +1333,6 @@ static bool source_leave(SourceContext *ctx, uint32_t target, uint32_t frontier)
 }
 #include "xxir_source_typed_body.inc.c"
 #include "xxir_source_collection_construct.inc.c"
-#include "xxir_source_borrow_call.inc.c"
 #include "xxir_source_invoke.inc.c"
 static bool source_slot_fact(SourceContext *,uint32_t,const char *,uint32_t,uint32_t);
 #include "xxir_source_binding_cell.inc.c"
@@ -1541,6 +1547,7 @@ static bool source_reference_place(SourceContext *ctx, SourceNode *node, bool re
 static bool source_lent_receiver(SourceContext *ctx, SourceNode *object, SourceValue *receiver);
 static bool source_move_part(SourceContext *ctx, const SourceNode *name, XrXirType type);
 static bool source_reference_disjoint(SourceContext *ctx, SourceNode *earlier, SourceNode *later);
+static bool source_reference_unread(SourceContext *ctx, SourceNode *reference, SourceNode *read, XrXirType type);
 #include "xxir_source_flow.inc.c"
 #include "xxir_source_json_refusal.inc.c"
 static bool source_instantiation_prove(SourceContext *ctx, SourceNode *node,
@@ -3800,6 +3807,9 @@ static bool capture_name(SourceCaptureScan *scan, const char *name, SourceNode *
     if (source->borrowed)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE,
             "E0363: a closure cannot use a name that was given `ref` yet; pass it as an argument, or give the closure a `copy`");
+    if (source_type_holds_pointer(ctx, source->type))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE,
+            "E0383: a closure cannot capture a pointer, because nothing keeps its data alive");
     if (source->construction)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, xr_xir_type_is_class(&ctx->types, source->type) ?
             "a closure in a constructor cannot use `this`, because the instance is not complete yet" :

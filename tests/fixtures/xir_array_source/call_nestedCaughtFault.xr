@@ -18,8 +18,8 @@ fn advance() -> i64 { a.push("tail"); return len(a) }
 fn replace() -> string { a = ["new", "value", "rhs"]; return "changed" }
 fn rebound() -> string { a[2] = replace(); return a[2] }
 fn index() -> i64 { a = ["after"]; return 0 }
-fn snapshot() -> string { a = ["before"]; return a[index()] }
-fn methodSnapshot() -> string { a = ["before"]; return a.get(index()) }
+fn snapshot() -> string { a = ["before"]; const before = a; return before[index()] }
+fn methodSnapshot() -> string { a = ["before"]; const before = a; return before.get(index()) }
 fn shorten() -> string { a = ["only"]; return "rhs" }
 fn reboundFault() { a = ["old", "two"]; a[1] = shorten() }
 fn current() -> string { return a[0] }
@@ -78,7 +78,8 @@ fn getSuspendedIndex() -> i64 {
 fn suspendedSnapshot() -> string {
     trace = 0
     a = ["oldGet"]
-    return a[getSuspendedIndex()]
+    const before = a
+    return before[getSuspendedIndex()]
 }
 fn setSuspendedIndex() -> i64 {
     trace = trace * 10 + 1

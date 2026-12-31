@@ -1,0 +1,14 @@
+--> 10:5 E0382
+the ref to the class field `Box.items` conflicts with the call of the closure at line 8, which may change that field of the same object
+
+--> 17:5 E0382
+the Slice of the class field `Box.items` conflicts with the call of `call`, which may change that field of the same object
+
+--> 24:5 E0382
+the ref to the class field `Box.items` conflicts with the call of a function value, which runs code that may change that field too
+
+--> 31:5 E0382
+the ref to the variable `list` conflicts with the call of a function value, which may change it too
+
+--> 39:5 E0382
+the Slice of the variable `list` conflicts with the call of the closure at line 37, which changes it

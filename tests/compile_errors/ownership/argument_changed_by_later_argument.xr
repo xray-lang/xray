@@ -1,0 +1,41 @@
+// A container that a call only reads stays in its place until the call. What
+// runs in between may not change it.
+struct Row { ids: Array<i64>; n: i64 }
+fn change(xs: ref Array<i64>) -> i64 { xs.push(5); return 0 }
+fn read(xs: Array<i64>, i: i64) -> i64 { return xs[i] }
+fn row(r: Row, i: i64) -> i64 { return r.ids[i] }
+fn ofArgument() {
+    var data = [2]
+    print(read(data, change(ref data)))
+}
+fn ofElement() {
+    var data = [2]
+    print(data[change(ref data)])
+}
+fn ofReceiver() {
+    var data = [2]
+    print(data.contains(change(ref data)))
+}
+fn ofStruct() {
+    var r = Row{ids: [2], n: 1}
+    print(row(r, change(ref r.ids)))
+}
+fn ofPrint() {
+    var data = [2]
+    print(data, change(ref data))
+}
+fn ofClosure() {
+    var data = [2]
+    const grow = fn() -> i64 { data.push(1); return 0 }
+    print(read(data, grow()))
+}
+// A value that cannot be copied is not kept by the tuple either.
+move struct Slot {
+    rows: Array<i64>
+    operator ==(left: Slot, right: Slot) -> bool { return left.rows == right.rows }
+}
+fn ofTuple(other: Slot) {
+    var slot = Slot{rows: [2]}
+    print((slot, change(ref slot.rows)) == (other, 0))
+}
+ofArgument(); ofElement(); ofReceiver(); ofStruct(); ofPrint(); ofClosure(); ofTuple(Slot{rows: [2]})

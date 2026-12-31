@@ -1,0 +1,4 @@
+// The value that is stored may not be read from the tree that changes.
+var tree = try! JSON.parseValue("{\"a\": 1}")
+try! JSON.set(tree, ["a"], tree)
+print(tree)

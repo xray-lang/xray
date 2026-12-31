@@ -84,7 +84,8 @@ static XrXirCtfeStatus ctfe_value_graph_visit(ScalarRun *run,CtfeOwnedState *sta
                 (state->forbidden_class.type && state->forbidden_class.payload==current.payload)) {
                 status=XR_XIR_CTFE_NOT_SUPPORTED;break;
             }
-            descend=count!=0;
+            /* Whoever has the loan of a part writes it, and walks what it writes. */
+            descend=count!=0 && !(state->held && xr_xir_class_lent(&current));
         }
         if (descend && node && node->kind==XR_XIR_TYPE_ARRAY) {
             XrXirValueAdmission admission=ctfe_value_admission(state);int64_t length=0;
@@ -178,7 +179,9 @@ static XrXirCtfeStatus ctfe_value_graph_admit(ScalarRun *run,CtfeOwnedState *sta
  * stores, so using the value again needs no walk. */
 static XrXirCtfeStatus ctfe_value_held(ScalarRun *run,CtfeOwnedState *state,const XrXirValue *value) {
     if (XR_XIR_PARANOID) {
+        state->held=true;
         XrXirCtfeStatus walked=ctfe_value_graph_visit(run,state,value);
+        state->held=false;
         XR_CHECK(walked!=XR_XIR_CTFE_NOT_SUPPORTED && walked!=XR_XIR_CTFE_BAD_ARTIFACT,
             "a value that the evaluation holds was not walked");
         return walked;

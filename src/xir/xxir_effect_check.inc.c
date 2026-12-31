@@ -113,12 +113,17 @@ typedef struct EffectCheckAlias {
     uint8_t module_transfer;
 } EffectCheckAlias;
 
-/* FIELD names a class field by its declaring class and ordinal; see
- * xir_class_field_identity. It joins ACCESS sets only for fields that some call
- * lends by ref or some view borrows from, so the other fields never grow them. */
+/* FIELD names a class field by its declaring class and ordinal, see
+ * xir_class_field_identity, and is only ever an origin: what a call may do to a
+ * field follows from the types that the call can get to. CONSTANT names a
+ * module binding that keeps its value, and OBJECT a type that a closure holds a
+ * value of. Both only matter for what their type leads to.
+ * VARIABLE names a variable that the function shares with its closures by the
+ * value that declares it. CAPTURE is the same variable inside of a closure, by
+ * the ordinal of the capture. Neither means anything in another function. */
 typedef enum EffectModuleTermKind {
     EFFECT_MODULE_SLOT, EFFECT_MODULE_CALLBACK, EFFECT_MODULE_CAPTURE, EFFECT_MODULE_UNKNOWN,
-    EFFECT_MODULE_FIELD, EFFECT_MODULE_PARAMETER
+    EFFECT_MODULE_FIELD, EFFECT_MODULE_PARAMETER, EFFECT_MODULE_VARIABLE, EFFECT_MODULE_CONSTANT, EFFECT_MODULE_OBJECT
 } EffectModuleTermKind;
 
 typedef struct EffectModuleSeed {
@@ -209,8 +214,7 @@ typedef struct EffectCheckedRoots {
     EffectModuleMember *module_member;
     uint32_t *module_index;
     uint32_t module_seeds, module_seed_capacity, module_members, module_member_capacity, module_index_capacity;
-    uint32_t *lent_fields;
-    uint32_t lent_field_count, lent_field_capacity;
+    XirTypeReach **reach; /* The relations of types that the questions about finished effects share. */
     EffectCheckCallbackLoan *callback_loan;
     uint32_t callback_loans, callback_loan_capacity;
     uint32_t *callback_loan_index, callback_loan_index_capacity;
@@ -299,7 +303,8 @@ static void effect_checked_roots_free(EffectCheckedRoots *roots) {
     xr_compile_resources_free(roots->module_seed);
     xr_compile_resources_free(roots->module_member);
     xr_compile_resources_free(roots->module_index);
-    xr_compile_resources_free(roots->lent_fields);
+    if (roots->reach) xir_type_reach_free(*roots->reach);
+    xr_compile_resources_free(roots->reach);
     xr_compile_resources_free(roots->callback_loan);
     xr_compile_resources_free(roots->callback_loan_index);
     if (roots->terms) effect_terms_free(roots->terms);
@@ -365,6 +370,11 @@ static void effect_check_suspend_seed(EffectCheckedRoots *roots, uint32_t node, 
     row->suspend_seed_instruction = instruction;
     row->suspend_cause = (uint8_t)cause;
     effect_check_suspend_cause(row, node, instruction);
+}
+
+static bool effect_iterator_type(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    return node && node->kind == XR_XIR_TYPE_ITERATOR;
 }
 
 static EffectWait effect_type_wait(const XrXirTypes *types, XrXirType type) {
@@ -535,10 +545,10 @@ static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
     build->roots = roots;
     roots->resources = build->memory->resources;
     roots->borrowed_types = build->module->types;
-    roots->module_access = build->module->declarations && build->module->declarations->slot_count != 0;
+    roots->module_access = build->module->declarations != NULL;
     if (!roots->module_access && !effect_check_view_module_access(build, &roots->module_access)) return build->status;
-    if (!effect_module_lent_fields(build)) return build->status;
-    roots->module_access |= roots->lent_field_count != 0;
+    roots->reach = xir_compile_calloc(build->memory, 1, sizeof(*roots->reach), &build->status);
+    if (!roots->reach) return build->status;
     roots->stringable_interface = roots->stringable_integer = roots->stringable_string = UINT32_MAX;
     roots->functions = build->module->function_count;
     roots->templates = roots->function_capacity = roots->functions;
@@ -881,7 +891,7 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     /* A yield hands a value to the consumer, which runs on the same task. */
     if (control.may_suspend && op->op != XR_XIR_GENERATOR_YIELD)
         effect_check_suspend_seed(build->roots, row.root, i, XIR_WAIT_OPERATION);
-    build->iterator_bindings |= effect_iterator_seed(build, f, i, op);
+    if (!effect_iterator_seed(build, f, i, op)) return false;
     if (xr_xir_op_creates_task(op->op)) build->roots->node[row.root].task_creation = true;
     EffectCheckNode *root = &build->roots->node[row.root];
     if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) {
@@ -1171,7 +1181,7 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
 
             build->roots->node[row.contents + p].type = body->parameters[p];
             build->roots->node[row.contents + p].contents_value = true;
-            effect_iterator_parameter_seed(build, f, p, body->parameters[p]);
+            if (!effect_iterator_parameter_seed(build, f, p, body->parameters[p])) return build->status;
             /* A captured variable stands for what it holds, any other
              * parameter for itself. */
             effect_check_parameter_wait(build, row.first + p, body->parameters[p], effect_suspend_bit(p));

@@ -135,10 +135,6 @@ static const char *source_view_use_refused(const SourceContext *ctx,const XrXirD
     const XrXirFunction *body=ctx->functions+diagnostic->function;
     if (diagnostic->instruction>=body->instruction_count) return NULL;
     const XrXirInstruction *op=body->instructions+diagnostic->instruction;
-    if (op->op==XR_XIR_FUNCTION_REF && xr_xir_operand_table_range_valid(body,op))
-        for (uint32_t a=0;a<op->args[1];++a)
-            if (source_type_holds_pointer(ctx,xr_xir_operand_type(body,body->operands[op->args[0]+a])))
-                return "E0383: a closure cannot capture a pointer, because nothing keeps its data alive";
     if (op->op!=XR_XIR_LOCAL_NEW && op->op!=XR_XIR_PLACE_WRITE) return NULL;
     const XrXirType stored=xr_xir_operand_type(body,op->args[op->op==XR_XIR_PLACE_WRITE]);
     uint32_t flags=0;
@@ -146,6 +142,7 @@ static const char *source_view_use_refused(const SourceContext *ctx,const XrXirD
         (xr_xir_compile_view_type_flags(&ctx->compile,&ctx->types,stored,&flags)==XR_XIR_OK && flags) ?
         "E0383: a variable that holds a view or a pointer cannot be assigned again" : NULL;
 }
+static const char *source_loan_cause(SourceContext *ctx, const XrXirDiagnostic *location, char *text, size_t size);
 /* A loan that is still used forbids what the instruction does to its owner. */
 static XrXirStatus source_view_failure(SourceContext *ctx,const XrXirDiagnostic *diagnostic,XrXirStatus status) {
     SourceNode *site=NULL;XrXirSourceRange range={0};
@@ -158,7 +155,11 @@ static XrXirStatus source_view_failure(SourceContext *ctx,const XrXirDiagnostic 
         if (body->debug_points && diagnostic->instruction<ctx->functions[diagnostic->function].instruction_count)
             range=body->debug_points[diagnostic->instruction].range;
     }
+    char borrowed[512];
+    const char *lent=!refused && status==XR_XIR_BAD_VALUE && diagnostic->reason==XR_XIR_DIAGNOSTIC_LOAN_IN_USE ?
+        source_loan_cause(ctx,diagnostic,borrowed,sizeof(borrowed)) : NULL;
     source_fail(ctx,site,status,status==XR_XIR_BUDGET ? "the program is too large to check" :
+        lent ? lent :
         diagnostic->reason==XR_XIR_DIAGNOSTIC_CALLBACK_LOAN_UNRESOLVED && status==XR_XIR_UNRESOLVED ?
         "a callback that takes a Slice must be known to only read it" :
         status==XR_XIR_BAD_STRUCTURE ? "internal compiler error: the loans of this function cannot be read" :

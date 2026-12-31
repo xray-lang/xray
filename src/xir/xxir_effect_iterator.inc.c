@@ -13,9 +13,13 @@
  *   immutable UTF-8 in place and carries none. A generator carries its body's
  *   effect over its creation call. Every other producer is opaque.
  */
-static bool effect_iterator_type(const XrXirTypes *types, XrXirType type) {
-    const XrXirTypeNode *node = xr_xir_type_node(types, type);
-    return node && node->kind == XR_XIR_TYPE_ITERATOR;
+/* Nothing says which generator, if any, made the Iterator that NODE stands
+ * for, so a step of it may wait and may use any variable. */
+static bool effect_iterator_opaque_seed(EffectCheckBuild *build, uint32_t node, uint32_t instruction) {
+    effect_check_suspend_seed(build->roots, node, instruction, XIR_WAIT_ITERATOR);
+    return !build->roots->module_access ||
+        (effect_module_seed(build, node, EFFECT_MODULE_ACCESS, EFFECT_MODULE_UNKNOWN, 0, instruction) &&
+            effect_module_seed(build, node, EFFECT_MODULE_WRITE, EFFECT_MODULE_UNKNOWN, 0, instruction));
 }
 
 /* INSTRUCTION uses the Iterator that ALIAS leads to. */
@@ -25,39 +29,37 @@ static void effect_iterator_receiver(EffectCheckAlias *alias, XrXirOp op, uint32
     alias->instruction = instruction;
 }
 
-static void effect_iterator_parameter_seed(EffectCheckBuild *build, uint32_t f, uint32_t p, XrXirType type) {
+static bool effect_iterator_parameter_seed(EffectCheckBuild *build, uint32_t f, uint32_t p, XrXirType type) {
     const XrXirTypes *types = build->module->types;
     EffectCheckFunction row = build->roots->function[f];
     if (effect_iterator_type(types, type))
         effect_check_suspend_seed(build->roots, row.first + p, UINT32_MAX, XIR_WAIT_ITERATOR);
     else if (effect_iterator_type(types, xr_xir_contents(types, type)))
-        effect_check_suspend_seed(build->roots, row.contents + p, UINT32_MAX, XIR_WAIT_ITERATOR);
+        return effect_iterator_opaque_seed(build, row.contents + p, UINT32_MAX);
+    return true;
 }
 
-/* Returns whether the instruction makes a variable whose contents are known
- * only while every later use of it stays an ordinary read or write. */
+/* The contents of a variable are known only while every later use of it stays
+ * an ordinary read or write. */
 static bool effect_iterator_seed(EffectCheckBuild *build, uint32_t f, uint32_t i, const XrXirInstruction *op) {
     const XrXirTypes *types = build->module->types;
     const XrXirFunction *body = &build->module->functions[f];
     EffectCheckFunction row = build->roots->function[f];
     uint32_t value = row.parameters + i;
-    if (!effect_iterator_type(types, xr_xir_contents(types, op->type)) || xr_xir_op_borrows_binding(body, op)) return false;
+    if (!effect_iterator_type(types, xr_xir_contents(types, op->type)) || xr_xir_op_borrows_binding(body, op)) return true;
     XrXirPlaceKind place = xr_xir_place_op_kind(op->op);
-    if (place == XR_XIR_PLACE_LOCAL) return true;
-    if (place != XR_XIR_PLACE_NONE || !effect_iterator_type(types, op->type)) {
-        effect_check_suspend_seed(build->roots, row.contents + value, i, XIR_WAIT_ITERATOR);
-        return false;
-    }
+    if (place == XR_XIR_PLACE_LOCAL) return build->iterator_bindings = true;
+    if (place != XR_XIR_PLACE_NONE || !effect_iterator_type(types, op->type))
+        return effect_iterator_opaque_seed(build, row.contents + value, i);
     switch (op->op) {
     case XR_XIR_PLACE_READ: case XR_XIR_PLACE_TAKE:
         if (xr_xir_op_reads_constant(build->module->declarations, body, op)) break;
-        return false;
+        return true;
     case XR_XIR_STRING_RUNES: case XR_XIR_GENERATOR_NEW:
-    case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_VALUE_TAKE: case XR_XIR_PHI: return false;
+    case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_VALUE_TAKE: case XR_XIR_PHI: return true;
     default: break;
     }
-    effect_check_suspend_seed(build->roots, row.first + value, i, XIR_WAIT_ITERATOR);
-    return false;
+    return effect_iterator_opaque_seed(build, row.first + value, i);
 }
 
 /* A capture, a ref argument or a part of a path can replace the Iterator
@@ -90,8 +92,8 @@ static bool effect_iterator_escape_seed(EffectCheckBuild *build, uint32_t f) {
             if (operands[a] >= row.values) continue;
             uint32_t binding = xr_xir_borrowed_binding(body, operands[a]);
             if (xr_xir_place_kind(body, binding) == XR_XIR_PLACE_LOCAL &&
-                effect_iterator_type(types, xr_xir_contents(types, xr_xir_operand_type(body, binding))))
-                effect_check_suspend_seed(build->roots, row.contents + binding, i, XIR_WAIT_ITERATOR);
+                effect_iterator_type(types, xr_xir_contents(types, xr_xir_operand_type(body, binding))) &&
+                !effect_iterator_opaque_seed(build, row.contents + binding, i)) return false;
         }
     }
     return true;

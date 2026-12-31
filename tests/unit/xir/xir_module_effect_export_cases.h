@@ -104,7 +104,8 @@ static void module_export_retirement(void) {
     CHECK(xir_effects_module_export_view(NULL, &untouched) == XR_XIR_BAD_STRUCTURE && untouched.term_count == 42);
     EffectCheckedRoots *roots = artifact->checked_effects->checked_roots;
     XirModuleBorrowConflict conflict = {0};
-    CHECK(effect_module_conflict_set(roots, artifact->module.types, roots->function[1].root, EFFECT_MODULE_ACCESS, 1,
+    const EffectModuleQuery query = {.context=&artifact->context, .roots=roots, .module=&artifact->module, .function=1};
+    CHECK(effect_module_conflict_set(&query, roots->function[1].root, EFFECT_MODULE_ACCESS,
         (EffectModuleTarget){EFFECT_MODULE_SLOT,EFFECT_MODULE_ACCESS,1}, &conflict));
     CHECK(conflict.slot == 1 && conflict.access_function == 1);
     uint32_t member = roots->node[roots->function[1].root].module_sets[EFFECT_MODULE_ACCESS];
@@ -277,7 +278,7 @@ static void module_export_unused_slice(void) {
     CHECK(xr_xir_compile_check_v2(&effect_context, &module, construction, &artifact, NULL) == XR_XIR_OK);
     XirModuleEffectExport *owned = NULL; XirModuleEffectExportView view;
     CHECK(xir_effects_module_export_copy(artifact, &owned) == XR_XIR_OK);
-    CHECK(xir_effects_module_export_view(owned, &view) == XR_XIR_OK && !view.module_access_complete && !view.term_count);
+    CHECK(xir_effects_module_export_view(owned, &view) == XR_XIR_OK && view.module_access_complete && !view.term_count);
     xr_xir_compile_artifact_free(artifact); xr_xir_compile_construction_free(construction);
     xir_effects_module_export_free(owned); effect_mark_check(baseline);
 }

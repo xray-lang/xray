@@ -1,34 +1,110 @@
 {
-  "active_view_write": {"source_error": ":4:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"},
-  "array_push_borrowed_receiver": {"source_error": ":4:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"},
-  "class_array_new_loan_payload": {"source_error": ":6:29: error: E0326: Array literal elements have different types: Entry and Slice<i64>\n{source}:6:22: note: the first element is Entry; without a declared Array type, every element must be Entry\n{source}:6:21: note: for a fixed number of elements, use a tuple: (entry, borrowed)"},
-  "invalid_arity": {"source_error": ":2:18: error: `bytes` takes no arguments"},
-  "byte_view_module_slot_escape": {"source_error": ":3:16: error: E0383: cannot store Slice view in module-level binding"},
-  "byte_view_ref_conflict": {"source_error": ":6:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"},
-  "byte_view_copy_live_write": {"source_error": ":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"},
-  "byte_view_temporary_call": {"source_error": ":4:20: error: E0384: store the string in a variable before borrowing its bytes"},
-  "byte_view_temporary_literal": {"source_error": ":3:16: error: E0384: store the string in a variable before borrowing its bytes"},
-  "byte_view_temporary_nested_len": {"source_error": ":3:24: error: E0384: store the string in a variable before borrowing its bytes"},
-  "byte_view_write": {"source_error": ":3:5: error: E0353: only a MutSlice can be written through an index"},
-  "byte_view_wrong_element": {"source_error": ":2:34: error: E0352: this value has another type than this place needs: `Slice<u8>` instead of `Slice<i64>`"},
-  "byte_view_generic_overflow": {"source_error": ":3:31: error: E0352: this number does not fit the type it must have here"},
-  "byte_length": {"stdout": "0\n9\n4\n9\n8\n5\n", "c_count": {"(int64_t)value->length": 4, "xrt_array_slice_": 0, "xrt_window_": 0, "xrt_string_bytes_bind": 0}},
-  "byte_view_generic_inference": {"stdout": "ok\n"},
-  "other_method": {"stdout": "9\n2\n"},
-  "array_view": {"stdout": "10\n"},
-  "byte_view_encoding": {"stdout": "true\nfalse\ntrue\nfalse\nfalse\n", "c_count": {"xrt_string_bytes_bind(": 2, "xrt_window_range_bind(": 1}},
-  "byte_view_module_origin": {"stdout": "true\n"},
-  "byte_view_lifetime": {"stdout": "65\n3\n0\n195\n169\n66\n0\n8\n"},
-  "byte_view_after_array_owner": {"stdout": "é!\nshort\n"},
-  "class_array_push_after_view": {"stdout": "false\ntrue\nokay\n"},
-  "class_array_new_live_view": {"stdout": "3\n9\n5\n9\n"},
-  "class_array_new_after_view": {"stdout": "5\n1\n"},
-  "class_array_push_unproven_alias": {"stdout": "0\n"},
-  "class_array_new_unproven_alias": {"stdout": "0\n1\n"},
-  "class_array_new_mixed_alias": {"stdout": "5\n2\n"},
-  "byte_view_utf8": {"stdout": "é\ntrue\n"},
-  "byte_view_nul_local_and_inline": {"stdout": "true\ntrue\n"},
-  "byte_view_copy": {"stdout": "3\n90\n169\n0\n195\n195\n0\n255\n30\n77\n"},
-  "byte_view_bounds": {"exit": 1, "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 2)\n"},
-  "byte_view_after_array_owner_bounds": {"exit": 1, "stderr": "[Uncaught Panic] E0430: array index out of range: 3 (length 3)\n"}
+  "active_view_write": {
+    "source_error": ":4:5: error: E0382: this use conflicts with `all`, which still borrows the same data"
+  },
+  "array_push_borrowed_receiver": {
+    "source_error": ":4:5: error: E0382: this use conflicts with `borrowed`, which still borrows the same data"
+  },
+  "class_array_new_loan_payload": {
+    "source_error": ":6:29: error: E0326: Array literal elements have different types: Entry and Slice<i64>\n{source}:6:22: note: the first element is Entry; without a declared Array type, every element must be Entry\n{source}:6:21: note: for a fixed number of elements, use a tuple: (entry, borrowed)"
+  },
+  "invalid_arity": {
+    "source_error": ":2:18: error: `bytes` takes no arguments"
+  },
+  "byte_view_module_slot_escape": {
+    "source_error": ":3:16: error: E0383: cannot store Slice view in module-level binding"
+  },
+  "byte_view_ref_conflict": {
+    "source_error": ":6:5: error: E0382: this use conflicts with `bytes`, which still borrows the same data"
+  },
+  "byte_view_copy_live_write": {
+    "source_error": ":5:5: error: E0382: this use conflicts with `view`, which still borrows the same data"
+  },
+  "byte_view_temporary_call": {
+    "source_error": ":4:20: error: E0384: store the string in a variable before borrowing its bytes"
+  },
+  "byte_view_temporary_literal": {
+    "source_error": ":3:16: error: E0384: store the string in a variable before borrowing its bytes"
+  },
+  "byte_view_temporary_nested_len": {
+    "source_error": ":3:24: error: E0384: store the string in a variable before borrowing its bytes"
+  },
+  "byte_view_write": {
+    "source_error": ":3:5: error: E0353: only a MutSlice can be written through an index"
+  },
+  "byte_view_wrong_element": {
+    "source_error": ":2:34: error: E0352: this value has another type than this place needs: `Slice<u8>` instead of `Slice<i64>`"
+  },
+  "byte_view_generic_overflow": {
+    "source_error": ":3:31: error: E0352: this number does not fit the type it must have here"
+  },
+  "byte_length": {
+    "stdout": "0\n9\n4\n9\n8\n5\n",
+    "c_count": {
+      "(int64_t)value->length": 4,
+      "xrt_array_slice_": 0,
+      "xrt_window_": 0,
+      "xrt_string_bytes_bind": 0
+    }
+  },
+  "byte_view_generic_inference": {
+    "stdout": "ok\n"
+  },
+  "other_method": {
+    "stdout": "9\n2\n"
+  },
+  "array_view": {
+    "stdout": "10\n"
+  },
+  "byte_view_encoding": {
+    "stdout": "true\nfalse\ntrue\nfalse\nfalse\n",
+    "c_count": {
+      "xrt_string_bytes_bind(": 2,
+      "xrt_window_range_bind(": 1
+    }
+  },
+  "byte_view_module_origin": {
+    "stdout": "true\n"
+  },
+  "byte_view_lifetime": {
+    "stdout": "65\n3\n0\n195\n169\n66\n0\n8\n"
+  },
+  "byte_view_after_array_owner": {
+    "stdout": "é!\nshort\n"
+  },
+  "class_array_push_after_view": {
+    "stdout": "false\ntrue\nokay\n"
+  },
+  "class_array_new_live_view": {
+    "stdout": "3\n9\n5\n9\n"
+  },
+  "class_array_new_after_view": {
+    "stdout": "5\n1\n"
+  },
+  "class_array_push_unproven_alias": {
+    "stdout": "0\n"
+  },
+  "class_array_new_unproven_alias": {
+    "stdout": "0\n1\n"
+  },
+  "class_array_new_mixed_alias": {
+    "stdout": "5\n2\n"
+  },
+  "byte_view_utf8": {
+    "stdout": "é\ntrue\n"
+  },
+  "byte_view_nul_local_and_inline": {
+    "stdout": "true\ntrue\n"
+  },
+  "byte_view_copy": {
+    "stdout": "3\n90\n169\n0\n195\n195\n0\n255\n30\n77\n"
+  },
+  "byte_view_bounds": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 2)\n"
+  },
+  "byte_view_after_array_owner_bounds": {
+    "exit": 1,
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 3 (length 3)\n"
+  }
 }

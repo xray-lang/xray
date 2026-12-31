@@ -104,7 +104,8 @@ fn objects() {
     page.places = page.row.places
     print(text(page.token), len(page.history), text(page.history[0]), text(page.history[1]))
     print(page.grid[1][0], len(page.places), text(page.row.token))
-    show(page.row)
+    const shown = page.row
+    show(shown)
 }
 
 fn describe(part: Part) -> string {

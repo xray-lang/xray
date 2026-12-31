@@ -1,0 +1,31 @@
+// A step of a generator runs code of its body, and that code may wait, so it counts
+// like any other wait.
+class S {
+    items: Array<i64>
+    init(items: Array<i64>) { this.items = copy items }
+}
+fn steps<T>(x: T, f: escaping fn(T)) -> Iterator<i64> { yield 1; f(x); yield 2 }
+fn viewOfVariable() {
+    var list = [1, 2]
+    const grow = fn() -> Iterator<i64> { list.push(9); yield 1; list.push(3); yield 2 }
+    const it = grow()
+    const view: Slice<i64> = list[0:1]
+    for (x in it) { print(x) }
+    print(view[0])
+}
+fn refOfVariable() {
+    var list = [1, 2]
+    const grow = fn() -> Iterator<i64> { list.push(9); yield 1 }
+    const it = grow()
+    var items = ref list
+    print(it.next())
+    items.push(1)
+}
+fn viewOfField() {
+    const s = S([1, 2])
+    const it = steps(s, (o: S) => { o.items = [] })
+    const view: Slice<i64> = s.items[:]
+    print(it.next())
+    print(len(view))
+}
+viewOfVariable(); refOfVariable(); viewOfField()

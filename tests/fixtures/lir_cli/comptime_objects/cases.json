@@ -2,6 +2,9 @@
   "generic_call": {
     "stdout": "3 a 2.5 k\n"
   },
+  "lent_field": {
+    "stdout": "2\n2\n"
+  },
   "module_const": {
     "stdout": "wide true 66 -14 中 wide false 66 -14 中\nwide true 66 -14 中\n"
   },
