@@ -13,17 +13,9 @@
 static bool lower_grouped_operands(XrXirOp op) {
     return xr_xir_op_uses_operand_table(op);
 }
+/* The values that OP reads. A reference to a whole binding reads none. */
 static uint32_t lower_operand_count(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
-    static const uint8_t arity[] = {0,
-#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) operands,
-#include "../xir/xxir_ops.def"
-#undef XR_XIR_OP
-    };
-    if (op->op == XR_XIR_BORROW_END || xr_xir_op_borrows_binding(f, op)) return 0;
-    /* An optional without a payload names no value; its operand is a filler. */
-    if (op->op == XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(c->source->types, op->type)) return 0;
-    return lower_grouped_operands(op->op) ? op->args[1] :
-        xr_xir_op_answers(op->op) ? xr_xir_answer_operands(c->source, f, op->op) : arity[op->op];
+    return xr_xir_op_borrows_binding(f, op) ? 0 : xir_instruction_operand_count(f, op, c->source);
 }
 /* A reference to a whole binding names the binding. */
 static uint32_t lower_operand_at(const XrXirFunction *f, const XrXirInstruction *op, uint32_t a) {
