@@ -14,6 +14,22 @@ BINARY = None
 HELLO = 'print("hello")\n'
 PANIC = "fn quotient(a: i64, b: i64) -> i64 { return a / b }\nprint(quotient(1, 0))\n"
 REFUSED = "const text: String = 1\n"
+# The task looks for its cancellation later than the runtime expects of a step.
+LATE = """import time
+
+fn compute(started: Sender<i64>) {
+    const start = time.monotonic()
+    _ = started.trySend(1)
+    while (time.monotonic() - start < 400) {}
+}
+
+const (tx, rx) = Channel<i64>(1)
+var task = go compute(tx)
+_ = rx.recv()
+task.cancel()
+_ = task.awaitResult()
+print("done")
+"""
 
 
 class Programs(unittest.TestCase):
@@ -64,6 +80,12 @@ class Programs(unittest.TestCase):
         for name in ("checks", "lowers"):
             self.assertIn(f"FAIL group/{name}: ", stderr)
         self.assertNotIn("group/right", stderr)
+
+    def test_the_advice_about_a_late_cancellation_is_no_output(self):
+        self.write({"late": {"stdout": "done\n"}}, late=LATE)
+        said = subprocess.run([BINARY, "run", self.folder / "late.xr"], capture_output=True)
+        self.assertRegex(said.stderr, runner.CANCEL_ADVICE)
+        self.assertEqual(self.run_all()[::2], (0, ""))
 
     def test_the_error_of_a_refused_program_is_exact(self):
         self.write({"refused": {"source_error": ""}}, refused=REFUSED)

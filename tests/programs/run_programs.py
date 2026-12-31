@@ -313,8 +313,7 @@ class Suite:
         stdout, stderr = result.stdout, stdlib_site(probe.own_places(result.stderr) if probe else result.stderr)
         if spec.get("record_times"):
             stdout, stderr = RECORD_TIME.sub(b"TIME", stdout), RECORD_TIME.sub(b"TIME", stderr)
-        if draw:
-            stderr = CANCEL_ADVICE.sub(b"", stderr)
+        stderr = CANCEL_ADVICE.sub(b"", stderr)
         got = ("timeout" if result.timed_out else result.returncode, stdout, stderr)
         errors = fixture_stderr(in_folder(case.text("stderr"), source),
                                 case.source if probe else source)
