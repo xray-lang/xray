@@ -21,7 +21,7 @@
  *
  * RELATED MODULES:
  *   - xchecks.h: assertion macros (includes this header)
- *   - include/xray.h: public API (uses XRAY_API)
+ *   - include/xray_export.h: defines XRAY_API for the public headers
  */
 
 #ifndef XDEFS_H

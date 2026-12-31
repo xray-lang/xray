@@ -13,7 +13,7 @@
  */
 
 #include "xcli_help.h"
-#include "xray.h"
+#include "xray_version.h"
 #include "xray_build_identity.h"
 #include "../../base/xchecks.h"
 #include <stdio.h>

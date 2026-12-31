@@ -1,9 +1,5 @@
 /*
- * xray_value_abi.h - canonical hosted XrValue binary layout
- *
- * This header is the single definition consumed by the VM, hosted AOT, the
- * public runtime API, and hosted native fragments.  Tag namespaces may
- * add backend-private values, but they may not redefine this carrier layout.
+ * xray_value_abi.h - the one definition of the XrValue layout
  */
 
 #ifndef XRAY_VALUE_ABI_H
@@ -11,8 +7,6 @@
 
 #include <stddef.h>
 #include <stdint.h>
-
-#define XR_HOSTED_OBJECT_ABI_VERSION UINT32_C(1)
 
 /* The pointer payload is the address of the canonical XrObjHeader itself.
  * This bit is required when a value has crossed a type-erased owner boundary
