@@ -1463,7 +1463,7 @@ set(_native_link_header "#ifndef XRAY_NATIVE_LINK_PATHS_H\n#define XRAY_NATIVE_L
 string(APPEND _native_link_header "#define XRT_NATIVE_CRT ${_native_crt}\n#define XRT_NATIVE_ASAN $<OR:$<BOOL:${ENABLE_ASAN}>,$<BOOL:${ENABLE_SANITIZERS}>>\n#define XRT_NATIVE_UBSAN $<OR:$<BOOL:${ENABLE_UBSAN}>,$<BOOL:${ENABLE_SANITIZERS}>>\n")
 file(TO_CMAKE_PATH "${CMAKE_C_COMPILER}" _native_build_compiler)
 string(APPEND _native_link_header "#define XRT_NATIVE_BUILD_COMPILER \"${_native_build_compiler}\"\n")
-string(APPEND _native_link_header "#define XRT_NATIVE_BUILD_EXECUTABLE \"$<TARGET_FILE:xray>\"\n")
+string(APPEND _native_link_header "#define XRT_NATIVE_BUILD_DIRECTORY \"$<TARGET_FILE_DIR:xray>\"\n")
 string(APPEND _native_link_header "static const char *const xrt_native_development_libraries[] = {\n")
 string(APPEND _native_link_header "    \"${_native_link_archive}\",\n")
 install(FILES "${_native_link_archive}" DESTINATION lib/xray/native COMPONENT XrayRuntime)

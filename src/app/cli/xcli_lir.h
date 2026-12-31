@@ -40,6 +40,8 @@ XR_FUNC int xr_cli_lir_publish(XrCompileResources *resources, const char *path,
 typedef struct XrCliNativeOptions {
     const char *compiler, *provider;
     bool verbose;
+    /* The C compiler does not optimize. Building the tests spends most time there. */
+    bool unoptimized;
     const XrLirModule *module;
     const struct XrNativePackagePlan *package;
 } XrCliNativeOptions;

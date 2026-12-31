@@ -162,7 +162,7 @@ class MatrixTests(unittest.TestCase):
             (build / "CMakeCache.txt").write_text(
                 f"CMAKE_HOME_DIRECTORY:INTERNAL={build}\nCMAKE_C_COMPILER:FILEPATH={compiler}\n"
                 "ENABLE_ASAN:BOOL=ON\nENABLE_UBSAN:BOOL=ON\nXR_XIR_PARANOID:BOOL=ON\n", encoding="utf-8")
-            names = (f"#define XRT_NATIVE_BUILD_EXECUTABLE {json.dumps(str(cli))}\n"
+            names = (f"#define XRT_NATIVE_BUILD_DIRECTORY {json.dumps(str(cli.parent))}\n"
                      f"#define XRT_NATIVE_BUILD_COMPILER {json.dumps(str(compiler))}\n"
                      "#define XRT_NATIVE_LIBRARY_COUNT 2\ntask362_observer\n"
                      "#define XRT_NATIVE_ASAN 1\n#define XRT_NATIVE_UBSAN 1\n")

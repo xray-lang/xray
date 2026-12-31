@@ -96,11 +96,12 @@ static bool native_copy(XrCompileResources *resources, const char *text, char **
     return true;
 }
 
-static bool native_development_executable(const XrOsIoPolicy *policy, const char *executable) {
+/* The inputs of a build tree belong to the programs in its own directory. */
+static bool native_development_directory(const XrOsIoPolicy *policy, const char *directory) {
 #if XR_OS_WINDOWS
     wchar_t *actual = NULL, *built = NULL;
-    bool same = xr_win_utf8_path_owned(policy, executable, &actual) == XR_OS_IO_OK &&
-        xr_win_utf8_path_owned(policy, XRT_NATIVE_BUILD_EXECUTABLE, &built) == XR_OS_IO_OK;
+    bool same = xr_win_utf8_path_owned(policy, directory, &actual) == XR_OS_IO_OK &&
+        xr_win_utf8_path_owned(policy, XRT_NATIVE_BUILD_DIRECTORY, &built) == XR_OS_IO_OK;
     if (same) {
         /* Short Windows locators preserve their input separator spelling. */
         for (wchar_t *p = actual; *p; ++p)
@@ -111,14 +112,14 @@ static bool native_development_executable(const XrOsIoPolicy *policy, const char
     }
 #else
     char *actual = NULL, *built = NULL;
-    bool same = xr_realpath_owned(policy, executable, &actual) == XR_OS_IO_OK &&
-        xr_realpath_owned(policy, XRT_NATIVE_BUILD_EXECUTABLE, &built) == XR_OS_IO_OK &&
+    bool same = xr_realpath_owned(policy, directory, &actual) == XR_OS_IO_OK &&
+        xr_realpath_owned(policy, XRT_NATIVE_BUILD_DIRECTORY, &built) == XR_OS_IO_OK &&
         !strcmp(actual, built);
 #endif
     xr_compile_resources_free(built);
     xr_compile_resources_free(actual);
     if (!same)
-        fprintf(stderr, "native runtime development path does not match executable %s\n", executable);
+        fprintf(stderr, "native runtime development path does not match directory %s\n", directory);
     return same;
 }
 
@@ -132,7 +133,7 @@ static bool native_inputs_open(XrCompileResources *resources, NativeInputs *inpu
     XrFsStat stat = {0};
     XrOsIoStatus found = okay ? xr_os_io_stat(&policy, root, &stat) : XR_OS_IO_IO;
     if (okay && found == XR_OS_IO_NOT_FOUND) {
-        okay = native_development_executable(&policy, executable) &&
+        okay = native_development_directory(&policy, directory) &&
             native_copy(resources, XRT_SOURCE_INCLUDE_DIR, &inputs->include);
         for (size_t i = 0; okay && i < XRT_NATIVE_LIBRARY_COUNT; ++i)
             okay = native_copy(resources, xrt_native_development_libraries[i], &inputs->libraries[i]);
@@ -267,13 +268,14 @@ static bool native_package_link_aliases(NativeCommand *command, const char *path
 #endif
 
 static bool native_compile(NativeCommand *command, const XtcHostToolchainView *host,
-    const NativeInputs *inputs, const char *source, const char *object) {
+    const NativeInputs *inputs, const char *source, const char *object, bool unoptimized) {
 #if XR_OS_WINDOWS
     const char *crt[] = {"/MT", "/MTd", "/MD", "/MDd"};
 #if XRT_NATIVE_ASAN || XRT_NATIVE_UBSAN
     const char *optimization = "/Od";
+    (void)unoptimized;
 #else
-    const char *optimization = "/O2";
+    const char *optimization = unoptimized ? "/Od" : "/O2";
 #endif
     bool okay = native_arg(command, "/nologo") && native_arg(command, "/std:c11") &&
         native_arg(command, "/utf-8") && native_arg(command, "/W4") && native_arg(command, "/WX") &&
@@ -303,10 +305,11 @@ static bool native_compile(NativeCommand *command, const XtcHostToolchainView *h
     /* Optimizing large instrumented translation units can dominate the build.
      * The sanitizer configuration prioritizes build time and diagnostics. */
     const char *optimization = "-O0";
+    (void)unoptimized;
 #else
     /* GCC vectorizes a loop of unknown trip count only above -O2; Clang
      * already does at -O2, where -O3 changes little. */
-    const char *optimization = "-O3";
+    const char *optimization = unoptimized ? "-O0" : "-O3";
 #endif
     bool okay = native_arg(command, "-std=c11") && native_arg(command, "-Wall") &&
         native_arg(command, "-Wextra") && native_arg(command, "-Werror") &&
@@ -633,10 +636,10 @@ XR_FUNC int xr_cli_lir_native(XrCompileResources *resources, const XrCliNativeOp
     else
 #endif
     native_command_init(&command, resources, host, paths->input);
-    if (!native_compile(&command, host, &inputs, c_path, object_path)) goto cleanup;
+    if (!native_compile(&command, host, &inputs, c_path, object_path, options->unoptimized)) goto cleanup;
     if (package_path) {
         native_command_init(&command, resources, host, paths->input);
-        if (!native_compile(&command, host, &inputs, package_path, package_object)) goto cleanup;
+        if (!native_compile(&command, host, &inputs, package_path, package_object, options->unoptimized)) goto cleanup;
     }
     const char *link_object = package_object, *link_aliases = package_aliases;
 #if XR_CLI_NATIVE_VM_PE

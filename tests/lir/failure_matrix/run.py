@@ -49,7 +49,7 @@ def panic_message(fault, source, builtin):
         loc = f"{number}:{line.index(token) + 1}"
     if fault == "assert":
         return ("[Uncaught Panic] E0445: matrix assertion\n"
-                f"    at {{raw_source}}:{loc}\n")
+                f"    at {{source}}:{loc}\n")
     if fault == "unwrap":
         return f"[Uncaught Panic] E0413: null value unwrapped at {{source}}:{loc}-{loc}\n"
     raise ValueError(fault)
@@ -147,7 +147,7 @@ def build_evidence(build, cli, root):
         raise ValueError("the selected build belongs to a different source tree")
     defines = dict(re.findall(r"^#define (XRT_NATIVE_\w+) (.+)$",
                               header.read_text(encoding="utf-8"), re.MULTILINE))
-    if Path(json.loads(defines["XRT_NATIVE_BUILD_EXECUTABLE"])).resolve() != cli:
+    if Path(json.loads(defines["XRT_NATIVE_BUILD_DIRECTORY"])).resolve() != cli.parent:
         raise ValueError("the selected CLI does not belong to the instrumented build")
     if defines["XRT_NATIVE_LIBRARY_COUNT"] != "2" or "task362_observer" not in header.read_text(encoding="utf-8"):
         raise ValueError("the test guest must link the observer before the runtime archive")

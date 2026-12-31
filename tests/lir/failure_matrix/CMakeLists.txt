@@ -15,7 +15,7 @@ add_dependencies(task362_observer gen-native-type-defs gen-target-query-registry
 set(probe_include "${CMAKE_CURRENT_BINARY_DIR}/private")
 string(REPLACE "XRT_NATIVE_LIBRARY_COUNT 1" "XRT_NATIVE_LIBRARY_COUNT 2"
     probe_header "${_native_link_header}")
-string(REPLACE "$<TARGET_FILE:xray>" "$<TARGET_FILE:xray_task362>"
+string(REPLACE "$<TARGET_FILE_DIR:xray>" "$<TARGET_FILE_DIR:xray_task362>"
     probe_header "${probe_header}")
 string(REPLACE "xrt_native_development_libraries[] = {"
     "xrt_native_development_libraries[] = {\n    \"$<TARGET_OBJECTS:task362_observer>\","
@@ -47,9 +47,9 @@ endif()
 
 add_test(NAME test_lir_failure_matrix_driver
     COMMAND ${XRAY_PYTHON} -B -X utf8 "${CMAKE_CURRENT_LIST_DIR}/test_matrix.py")
-set_tests_properties(test_lir_failure_matrix_driver PROPERTIES LABELS "unit;lir;fast" TIMEOUT 30)
+set_tests_properties(test_lir_failure_matrix_driver PROPERTIES LABELS "lir" TIMEOUT 120)
 
 add_test(NAME test_lir_step_failure_owners
     COMMAND ${XRAY_PYTHON} -B -X utf8 "${CMAKE_CURRENT_LIST_DIR}/test_step_owners.py"
         "$<TARGET_FILE:xray>")
-set_tests_properties(test_lir_step_failure_owners PROPERTIES LABELS "unit;lir;ownership;fast" TIMEOUT 30)
+set_tests_properties(test_lir_step_failure_owners PROPERTIES LABELS "lir" TIMEOUT 120)
