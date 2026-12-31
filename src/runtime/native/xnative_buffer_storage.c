@@ -12,7 +12,6 @@
 #include "xnative_status.h"
 #include "base/xmax_align.h"
 #include "shared/xnative_declaration.h"
-#include "shared/xr_sync_core.h"
 #include "base/xsigned_rc.h"
 #include "base/xchecks.h"
 #include "os/os_thread.h"
@@ -601,9 +600,4 @@ XRAY_API void xrt_mem_buffer_resize(const XrtManagedHeader *storage, int64_t siz
 XRAY_API void xrt_mem_move(const XrtManagedHeader *destination, const XrtManagedHeader *source, int64_t count,
     uint32_t source_id) {
     buffer_settle(xrt_buffer_pointer_copy(destination, source, count, true), NULL, source_id);
-}
-
-XRAY_API void xrt_mem_fence(int64_t ordering, uint32_t source_id) {
-    (void)source_id;
-    xr_sync_core_fence(ordering);
 }

@@ -182,12 +182,6 @@
   "mem_cache_maintenance_shared_core": {
     "lowering_error": "{stdlib}/mem/mem.xr: function without a scalar body is not supported by LIR lowering yet"
   },
-  "mem_fence_shared_core": {
-    "stdout": "7\n42\n41\nfenced\n"
-  },
-  "mem_fence_unit_binding": {
-    "stdout": "()\nunit-bound\n"
-  },
   "mem_layout_introspection": {
     "source_error": ":10:15: error: this form of struct declaration is not supported\n{source}:27:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:28:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:29:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:30:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:31:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:32:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:33:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:34:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:35:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:36:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:37:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:38:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:39:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:40:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:41:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:42:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:44:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:45:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:46:11: error: E0503: the module exports nothing with the name `offsetOf`\n{source}:47:11: error: E0503: the module exports nothing with the name `offsetOf`\n{source}:48:11: error: E0503: the module exports nothing with the name `offsetOf`\n{source}:49:11: error: E0503: the module exports nothing with the name `offsetOf`\n{source}:57:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:58:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:59:11: error: E0503: the module exports nothing with the name `sizeOf`\n{source}:60:11: error: E0503: the module exports nothing with the name `alignOf`\n{source}:61:11: error: E0503: the module exports nothing with the name `offsetOf`\n{source}:62:11: error: E0503: the module exports nothing with the name `offsetOf`\n{source}:63:11: error: E0503: the module exports nothing with the name `offsetOf`"
   },
@@ -328,8 +322,8 @@
   "sync_cache_padded": {
     "stdout": "42\nhot\n"
   },
-  "sync_fence_alias": {
-    "stdout": "1\nnamespace-ok\nnamed-ok\n42\nok\n"
+  "sync_fence": {
+    "stdout": "1\nevery order\n42\n()\n"
   },
   "sync_mutex_callback_captures": {
     "stdout": "8 abc\n9 abcd\n4\n"

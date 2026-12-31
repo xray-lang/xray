@@ -200,3 +200,8 @@ XRAY_API bool xrt_native_atomic_compare_exchange(XrtManagedHeader *owner, XrtVal
     return atomic_compare_exchange_strong_explicit(&((NativeAtomicCell *)owner)->bits,expected,desired,
         xr_atomic_success_order(order),xr_atomic_failure_order(order));
 }
+XRAY_API void xrt_sync_fence(int64_t order, uint32_t source_id) {
+    (void)source_id;
+    XRT_PROVEN(order >= 0 && order <= XR_ORDER_SEQ_CST, "the library passes the place of an Ordering");
+    atomic_thread_fence(xr_atomic_success_order((uint32_t)order));
+}

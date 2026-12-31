@@ -238,7 +238,7 @@ export class EventCount implements Sendable {
         return this.isClosed() || this.epoch() != lastEpoch
     }
 
-    wait(lastEpoch: i64, workerHint: i64 = -1) -> i64 {
+    wait(lastEpoch: i64) -> i64 {
         for (var spins = 0; spins < 64; spins++) {
             if (this._isOver(lastEpoch)) { return this.epoch() }
         }
@@ -522,9 +522,9 @@ export class Condvar implements Sendable {
     broadcast() { this._signals.advance() }
 }
 
-// fence — standalone memory fence in Ordering-enum form. The enum's backing
-// value maps directly onto the runtime's memory-order ladder.
-import mem
-export fn fence(order: Ordering) {
-    mem.fence(order.ordinal)
-}
+@native("xrt_sync_fence")
+fn __fence(order: i64)
+
+// Orders the memory accesses around it like an atomic operation with this
+// order, without a value of its own.
+export fn fence(order: Ordering) { __fence(order.ordinal) }

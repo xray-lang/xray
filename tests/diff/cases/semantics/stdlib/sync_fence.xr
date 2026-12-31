@@ -1,0 +1,23 @@
+// A fence changes no value of one task: every order leaves the program around
+// it as it is, under the module name and as an imported name.
+import sync
+import { fence } from sync
+
+var a = 1
+sync.fence(Ordering.SeqCst)
+print(a)
+
+sync.fence(Ordering.Relaxed)
+sync.fence(Ordering.Acquire)
+sync.fence(Ordering.Release)
+sync.fence(Ordering.AcquireRelease)
+print("every order")
+
+fence(Ordering.SeqCst)
+var data = 42
+fence(Ordering.Release)
+fence(Ordering.Acquire)
+print(data)
+
+const nothing = fence(Ordering.SeqCst)
+print(nothing)

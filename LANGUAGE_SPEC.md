@@ -7511,7 +7511,7 @@ The data-race-freedom guarantee of the safe subset and its explicit escape hatch
 
 #### 10.11.1 Safety Boundary and C Callbacks
 
-Raw memory access and the address validity, alignment and aliasing of `Ptr<T>` / `MutPtr<T>` remain the responsibility of the `unsafe` author. `mem.volatileLoad`, `volatileStore`, `fence` and `pageAlloc` grant no ownership or synchronization guarantee.
+Raw memory access and the address validity, alignment and aliasing of `Ptr<T>` / `MutPtr<T>` remain the responsibility of the `unsafe` author. `mem.volatileLoad`, `volatileStore` and `pageAlloc` grant no ownership or synchronization guarantee.
 
 `sys.Thread` bodies and `CFn` callbacks may execute on arbitrary OS threads. Reachable Xray values obey the same Sendable and publication rules, completing promotion under §16.9.4 before another thread accesses them. External concurrent raw-pointer access remains the caller's responsibility. An external callback cannot assume a current coroutine, worker or scheduler. The safety boundaries and implementation qualification of these interfaces are specified in §16.9.5 and §17.
 
@@ -8712,8 +8712,8 @@ Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` 
 |--|--|
 | `log` | `debug` / `info` / `warn` / `error`, `enabled(level)`; the context keys `log.level` (default `LogLevel.Info`), `log.format` (default `LogFormat.Text`), `log.sink` (default `log.Sink.stderr()`, with `Sink.stdout()` and `Sink.file(path)`) and `log.fields` (default none), set by `provide` for a block and the tasks that start in it (§10.13); each record is written synchronously as one line with its time in UTC, and the module has no global setting to change; `Logger(fields)` binds fields only and takes the rest where a record is written; `with(fields)` of a `Logger` or `Fields` gives a new value with more fields. A name that occurs again has the later value: first `log.fields`, then the `Logger`, then the call |
 | `runtime` | `liveBytes()` `liveObjects()` `liveHandles()` `sharedBytes()` |
-| `mem` | `Buffer(size, align = 0)` owns bytes that start at zero, bytes added by `resize(size)` are zero too, and a negative `size` panics; `pageAlloc()` / `pageFree()`; `copy()` / `move()` / `set()` / `compare()` are `unsafe fn`, because the caller guarantees that `count` bytes are valid; `volatileLoad()` / `volatileStore()`; `fence()` |
-| `sync` | coroutine-domain synchronization: `lock` / `tryLock` / `snapshot` / `exchange` of `Mutex<T>`, `read` / `write` / `tryRead` / `tryWrite` / `snapshot` / `exchange` of `RwLock<T>`, `Once` `Barrier` `Condvar` `CachePadded` `fence()`, with explicit `import sync`, with the rules of locks specified in §10.9 |
+| `mem` | `Buffer(size, align = 0)` owns bytes that start at zero, bytes added by `resize(size)` are zero too, and a negative `size` panics; `pageAlloc()` / `pageFree()`; `copy()` / `move()` / `set()` / `compare()` are `unsafe fn`, because the caller guarantees that `count` bytes are valid; `volatileLoad()` / `volatileStore()` |
+| `sync` | coroutine-domain synchronization: `lock` / `tryLock` / `snapshot` / `exchange` of `Mutex<T>`, `read` / `write` / `tryRead` / `tryWrite` / `snapshot` / `exchange` of `RwLock<T>`, `Once` `Barrier` `Condvar` `CachePadded`, and the standalone memory fence `fence(order: Ordering)`, with explicit `import sync`, with the rules of locks specified in §10.9 |
 | `sys` | low-level OS/thread surface: compiler-defined `sys.Thread.spawn(body)`, plus `ThreadLocal`, `OsMutex`, `OsRwLock`, `OsCondvar`, `OsBarrier`, `OsOnce`, `Dylib`, `threadYield()`, `pinToCpu()`, and `onSignal()`; child processes and pipes belong to `os`; use `os.cpuCount()` for host CPU topology and `time.sleep(ms)` for coroutine-friendly delays |
 
 ### 15.10 Parallelism
@@ -9024,7 +9024,7 @@ These rules grant no additional raw-pointer permission. The safety boundary in �
 
 - Any raw memory access inside an `unsafe` block, including one made through an `unsafe fn` or a foreign function
 - The writable raw pointer from `Array.mutPtr()` (as an **argument** a pointer crosses a coroutine boundary without passing through value-publication checking)
-- `mem.volatileLoad` / `volatileStore` / `fence` / `pageAlloc`
+- `mem.volatileLoad` / `volatileStore` / `pageAlloc`
 - The body of a `sys.Thread`
 - The body of a `CFn` C callback (which may be invoked on any thread)
 

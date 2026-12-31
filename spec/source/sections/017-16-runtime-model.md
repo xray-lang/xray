@@ -170,7 +170,7 @@ child.wait()
 
 - `unsafe` 块内的一切原始内存访问，包括经 `unsafe fn` 和外部函数进行的访问
 - `Array.mutPtr()` 产生的可写原始指针（指针作为**实参**跨协程边界时不经过值发布检查）
-- `mem.volatileLoad` / `volatileStore` / `fence` / `pageAlloc`
+- `mem.volatileLoad` / `volatileStore` / `pageAlloc`
 - `sys.Thread` 的线程体
 - `CFn` C 回调体（可在任意线程被调用）
 
@@ -350,7 +350,7 @@ These rules grant no additional raw-pointer permission. The safety boundary in �
 
 - Any raw memory access inside an `unsafe` block, including one made through an `unsafe fn` or a foreign function
 - The writable raw pointer from `Array.mutPtr()` (as an **argument** a pointer crosses a coroutine boundary without passing through value-publication checking)
-- `mem.volatileLoad` / `volatileStore` / `fence` / `pageAlloc`
+- `mem.volatileLoad` / `volatileStore` / `pageAlloc`
 - The body of a `sys.Thread`
 - The body of a `CFn` C callback (which may be invoked on any thread)
 

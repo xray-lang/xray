@@ -625,7 +625,7 @@ for (i in 0..1000) {
 
 #### 10.11.1 安全边界与 C 回调
 
-裸内存访问、`Ptr<T>` / `MutPtr<T>` 的地址有效性、对齐和别名正确性仍由 `unsafe` 使用者负责。`mem.volatileLoad`、`volatileStore`、`fence` 和 `pageAlloc` 不授予所有权或同步保证。
+裸内存访问、`Ptr<T>` / `MutPtr<T>` 的地址有效性、对齐和别名正确性仍由 `unsafe` 使用者负责。`mem.volatileLoad`、`volatileStore` 和 `pageAlloc` 不授予所有权或同步保证。
 
 `sys.Thread` 体与 `CFn` 回调可能运行在任意 OS 线程。可达 Xray 值遵循相同的 Sendable 与发布规则，在其他线程访问前完成 §16.9.4 的提升。裸指针的外部并发访问仍由调用方负责。外部回调不能假定存在当前协程、worker 或调度器。上述接口的安全边界与实现资格见 §16.9.5 和 §17。
 
@@ -1353,7 +1353,7 @@ The data-race-freedom guarantee of the safe subset and its explicit escape hatch
 
 #### 10.11.1 Safety Boundary and C Callbacks
 
-Raw memory access and the address validity, alignment and aliasing of `Ptr<T>` / `MutPtr<T>` remain the responsibility of the `unsafe` author. `mem.volatileLoad`, `volatileStore`, `fence` and `pageAlloc` grant no ownership or synchronization guarantee.
+Raw memory access and the address validity, alignment and aliasing of `Ptr<T>` / `MutPtr<T>` remain the responsibility of the `unsafe` author. `mem.volatileLoad`, `volatileStore` and `pageAlloc` grant no ownership or synchronization guarantee.
 
 `sys.Thread` bodies and `CFn` callbacks may execute on arbitrary OS threads. Reachable Xray values obey the same Sendable and publication rules, completing promotion under §16.9.4 before another thread accesses them. External concurrent raw-pointer access remains the caller's responsibility. An external callback cannot assume a current coroutine, worker or scheduler. The safety boundaries and implementation qualification of these interfaces are specified in §16.9.5 and §17.
 

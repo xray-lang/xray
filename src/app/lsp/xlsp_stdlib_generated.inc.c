@@ -417,7 +417,6 @@ static const XlspSymbolInfo g_xlsp_stdlib_math_symbols[] = {
 
 // mem module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_mem_symbols[] = {
-    {"fence", XLSP_SYM_FUNCTION, "fn(ordering: i64): ()", "", NULL, 0},
     {"prefetch", XLSP_SYM_FUNCTION, "fn(ptr: Ptr<u8>, rw: i64): ()", "", NULL, 0},
     {"cacheFlush", XLSP_SYM_FUNCTION, "fn(ptr: Ptr<u8>, n: i64): ()", "", NULL, 0},
     {"cacheInvalidate", XLSP_SYM_FUNCTION, "fn(ptr: Ptr<u8>, n: i64): ()", "", NULL, 0},
@@ -438,7 +437,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_mem_symbols[] = {
     {"PROT_EXEC", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
     {"Buffer", XLSP_SYM_CLASS, "type Buffer", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_MEM_SYMBOL_COUNT 20
+#define GEN_XLSP_STDLIB_MEM_SYMBOL_COUNT 19
 
 // net module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_net_symbols[] = {
@@ -566,7 +565,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_runtime_symbols[] = {
 
 // sync module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_sync_symbols[] = {
-    {"fence", XLSP_SYM_FUNCTION, "fn(order: Ordering): ()", "standalone memory fence in Ordering-enum form. The enum's backing", NULL, 0},
+    {"fence", XLSP_SYM_FUNCTION, "fn(order: Ordering): ()", "", NULL, 0},
     {"Semaphore", XLSP_SYM_CLASS, "type Semaphore", "Class type", NULL, 0},
     {"CountdownLatch", XLSP_SYM_CLASS, "type CountdownLatch", "Class type", NULL, 0},
     {"EventCount", XLSP_SYM_CLASS, "type EventCount", "Class type", NULL, 0},

@@ -25,7 +25,7 @@
   "instance_growth": {
     "stdout": "1\n1\n1\n1\n1\n1\n1\n1\n"
   },
-  "mem_fence_orders": {
+  "fence_orders": {
     "stdout": "349\ntrue\n"
   },
   "module_readonly_capture": {

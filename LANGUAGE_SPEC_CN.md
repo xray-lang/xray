@@ -7464,7 +7464,7 @@ for (i in 0..1000) {
 
 #### 10.11.1 安全边界与 C 回调
 
-裸内存访问、`Ptr<T>` / `MutPtr<T>` 的地址有效性、对齐和别名正确性仍由 `unsafe` 使用者负责。`mem.volatileLoad`、`volatileStore`、`fence` 和 `pageAlloc` 不授予所有权或同步保证。
+裸内存访问、`Ptr<T>` / `MutPtr<T>` 的地址有效性、对齐和别名正确性仍由 `unsafe` 使用者负责。`mem.volatileLoad`、`volatileStore` 和 `pageAlloc` 不授予所有权或同步保证。
 
 `sys.Thread` 体与 `CFn` 回调可能运行在任意 OS 线程。可达 Xray 值遵循相同的 Sendable 与发布规则，在其他线程访问前完成 §16.9.4 的提升。裸指针的外部并发访问仍由调用方负责。外部回调不能假定存在当前协程、worker 或调度器。上述接口的安全边界与实现资格见 §16.9.5 和 §17。
 
@@ -8667,8 +8667,8 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 |--|--|
 | `log` | `debug` / `info` / `warn` / `error`、`enabled(level)`；上下文键 `log.level`（默认 `LogLevel.Info`）、`log.format`（默认 `LogFormat.Text`）、`log.sink`（默认 `log.Sink.stderr()`，另有 `Sink.stdout()` 与 `Sink.file(path)`）、`log.fields`（默认没有字段），用 `provide` 为一个块和其中启动的任务设定，见 §10.13；一条记录同步写成一行，带 UTC 时间，模块没有可改的全局设置；`Logger(fields)` 只绑定字段，其余取写记录处的设置；`Logger` 与 `Fields` 的 `with(fields)` 得到字段更多的新值。同名字段后写的生效，次序是 `log.fields`、`Logger`、这次调用 |
 | `runtime` | `liveBytes()` `liveObjects()` `liveHandles()` `sharedBytes()` |
-| `mem` | `Buffer(size, align = 0)` 拥有一段从零开始的字节，`resize(size)` 新增的部分同样为零，`size` 为负时 panic；`pageAlloc()` / `pageFree()`；`unsafe fn` 形式的 `copy()` / `move()` / `set()` / `compare()`，`count` 个字节的有效性由调用者保证；`volatileLoad()` / `volatileStore()`；`fence()` |
-| `sync` | 协程域同步：`Mutex<T>` 的 `lock` / `tryLock` / `snapshot` / `exchange`，`RwLock<T>` 的 `read` / `write` / `tryRead` / `tryWrite` / `snapshot` / `exchange`，`Once` `Barrier` `Condvar` `CachePadded` `fence()` 等，需显式 `import sync`；锁的规则见 §10.9 |
+| `mem` | `Buffer(size, align = 0)` 拥有一段从零开始的字节，`resize(size)` 新增的部分同样为零，`size` 为负时 panic；`pageAlloc()` / `pageFree()`；`unsafe fn` 形式的 `copy()` / `move()` / `set()` / `compare()`，`count` 个字节的有效性由调用者保证；`volatileLoad()` / `volatileStore()` |
+| `sync` | 协程域同步：`Mutex<T>` 的 `lock` / `tryLock` / `snapshot` / `exchange`，`RwLock<T>` 的 `read` / `write` / `tryRead` / `tryWrite` / `snapshot` / `exchange`，`Once` `Barrier` `Condvar` `CachePadded` 等，`fence(order: Ordering)` 是单独的内存屏障；需显式 `import sync`；锁的规则见 §10.9 |
 | `sys` | OS / 线程底层接口：编译器定义的 `sys.Thread.spawn(body)`，以及 `ThreadLocal`、`OsMutex` `OsRwLock` `OsCondvar` `OsBarrier` `OsOnce`、`Dylib`、`threadYield()`、`pinToCpu()`、`onSignal()`；子进程和管道在 `os` 中；主机 CPU 拓扑统一使用 `os.cpuCount()`，协程友好延时统一使用 `time.sleep(ms)` |
 
 ### 15.10 并行
@@ -8979,7 +8979,7 @@ child.wait()
 
 - `unsafe` 块内的一切原始内存访问，包括经 `unsafe fn` 和外部函数进行的访问
 - `Array.mutPtr()` 产生的可写原始指针（指针作为**实参**跨协程边界时不经过值发布检查）
-- `mem.volatileLoad` / `volatileStore` / `fence` / `pageAlloc`
+- `mem.volatileLoad` / `volatileStore` / `pageAlloc`
 - `sys.Thread` 的线程体
 - `CFn` C 回调体（可在任意线程被调用）
 

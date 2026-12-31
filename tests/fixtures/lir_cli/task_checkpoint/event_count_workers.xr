@@ -6,7 +6,7 @@ const racing = EventCount(-7)
 
 fn waitFor(ready: Sender<i64>, prior: i64) -> i64 {
     _ = ready.send(1)
-    return event.wait(prior, 0)
+    return event.wait(prior)
 }
 
 fn verifyWaiters() {

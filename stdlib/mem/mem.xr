@@ -50,8 +50,6 @@ fn __bufferAsBytes(storage: __BufferStorage) -> Slice<u8> from storage
 fn __bufferSliceMutBegin(ptr: MutPtr<u8>, size: i64, owner: ref Buffer) -> MutSlice<u8> from owner
 @native("xrt_mem_move")
 fn __move(dst: MutPtr<u8>, src: Ptr<u8>, count: i64)
-@native("xrt_mem_fence")
-fn __fence(ordering: i64)
 @native("xrt_mem_prefetch", unimplemented)
 fn __prefetch(ptr: Ptr<u8>, rw: i64)
 @native("xrt_mem_cache_flush", unimplemented)
@@ -103,12 +101,6 @@ export class Buffer implements Lengthable {
         assert(size >= 0, "Buffer size must not be negative")
         __bufferResize(this._storage, size)
     }
-}
-
-// Memory ordering fence. `ordering` mirrors the Ordering enum ordinals
-// (0 Relaxed .. 4 SeqCst).
-export fn fence(ordering: i64) {
-    __fence(ordering >= 0 && ordering <= 4 ? ordering : 4)
 }
 
 // Prefetch a cache line at ptr; rw != 0 signals write intent. A pure

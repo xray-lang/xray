@@ -1,17 +1,17 @@
-import mem
+import { fence } from sync
 
 const ready = Atomic<bool>(false)
 const payload = Atomic<i64>(0)
 
 fn observe() -> i64 {
     while (!ready.load(Ordering.Relaxed)) {}
-    mem.fence(1)
+    fence(Ordering.Acquire)
     return payload.load(Ordering.Relaxed)
 }
 
 fn send(value: i64) {
     payload.store(value, Ordering.Relaxed)
-    mem.fence(2)
+    fence(Ordering.Release)
     ready.store(true, Ordering.Relaxed)
 }
 
@@ -19,6 +19,4 @@ const reader = go observe()
 send(349)
 print(await reader)
 
-mem.fence(-1)
-mem.fence(5)
 print(ready.load(Ordering.Relaxed))
