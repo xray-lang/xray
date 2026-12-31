@@ -7,12 +7,6 @@
  * xxir_view_normalize.inc.c - Explicit conditional owner cleanup over real CFGs
  */
 #include "xxir_view_normalize_internal.h"
-static const uint8_t view_normalize_terminals[XR_XIR_OP_COUNT]={
-    0,
-#define XR_XIR_OP(name,stages,result,operands,edges,terminal) terminal,
-#include "xxir_ops.def"
-#undef XR_XIR_OP
-};
 typedef struct ViewDropPlan { uint32_t count; uint32_t *values; } ViewDropPlan;
 typedef struct XirViewNormalizationPlan {
     ViewDropPlan **before,**after;
@@ -98,7 +92,7 @@ static XrXirStatus view_normalize_visit(void *user,const XrXirCompileContext *co
     if (i==n->marker) status=view_normalize_group(context,n,event,plan->before+i,true,UINT32_MAX);
     bool selector=op->op==XR_XIR_ERROR_NARROW || op->op==XR_XIR_INVOKE_RESULT ||
         op->op==XR_XIR_INVOKE_ERROR || op->op==XR_XIR_INVOKE_DISCARD;
-    if (status==XR_XIR_OK && !view_normalize_terminals[op->op] && op->op!=XR_XIR_PHI && !selector)
+    if (status==XR_XIR_OK && !xr_xir_op_shapes[op->op].terminal && op->op!=XR_XIR_PHI && !selector)
         status=view_normalize_group(context,n,event,plan->after+i,false,f->parameter_count+i);
     return status;
 }

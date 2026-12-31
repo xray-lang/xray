@@ -466,7 +466,7 @@ static uint32_t view_access_operands(const ViewAccess *a,const XrXirInstruction 
     if (op->op==XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(a->resolver->check.module->types,op->type)) return 0;
     if (xr_xir_op_stores_contents(op->op))
         return xr_xir_stored_contents_operands(a->resolver->check.module->types,a->body,op);
-    return xr_xir_op_uses_operand_table(op->op)?op->args[1]:view_access_rules[op->op].operands;
+    return xr_xir_op_uses_operand_table(op->op)?op->args[1]:xr_xir_op_shapes[op->op].operands;
 }
 /* Only complete data edges are transparent here. Behavior and foreign handles
  * may hide captures; zero view flags never classify those payloads as plain. */

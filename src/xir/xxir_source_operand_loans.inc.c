@@ -214,7 +214,7 @@ static uint32_t source_operand_behind(const SourceReleases *r, uint32_t b, uint3
     const XrXirBlock *block = &r->body->blocks[b].block;
     const XrXirInstruction *op = &r->body->recipes[use].instruction;
     if (use + 1 < block->first + block->count) return use + 1;
-    return source_recipe_roles[op->op].edges ? source_release_entry(r, op->targets[0]) : SOURCE_RELEASE_NONE;
+    return xr_xir_op_shapes[op->op].edges ? source_release_entry(r, op->targets[0]) : SOURCE_RELEASE_NONE;
 }
 
 /* Note which reads the expressions of the function hand to their operations, and

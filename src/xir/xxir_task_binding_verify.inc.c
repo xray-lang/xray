@@ -87,7 +87,7 @@ static XrXirStatus task_exit_block(const XrXirFunction *function,uint32_t b,Task
         waits|=xr_xir_instruction_may_cancel(&function->instructions[i]);
     }
     if (status==XR_XIR_OK && block->unwind && !waits) status=XR_XIR_BAD_STRUCTURE;
-    for (uint32_t e=0;status==XR_XIR_OK && e<op_rules[end->op].edges;++e) {
+    for (uint32_t e=0;status==XR_XIR_OK && e<xr_xir_op_shapes[end->op].edges;++e) {
         TaskExitState next=state;
         if (end->op==XR_XIR_SCOPE_JOIN && e) next.unwinding=false;
         status=task_exit_reach(walk,end->targets[e],next);

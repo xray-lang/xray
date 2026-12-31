@@ -180,7 +180,7 @@ static uint32_t view_live_operands(const ViewLive *a,const XrXirInstruction *op)
     if (op->op==XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(a->module->types,op->type)) return 0;
     if (xr_xir_op_answers(op->op)) return xr_xir_answer_operands(a->module,a->function,op->op);
     if (xr_xir_op_stores_contents(op->op)) return xr_xir_stored_contents_operands(a->module->types,a->function,op);
-    return xr_xir_op_uses_operand_table(op->op) ? op->args[1] : affine_rules[op->op].operands;
+    return xr_xir_op_uses_operand_table(op->op) ? op->args[1] : xr_xir_op_shapes[op->op].operands;
 }
 static XrXirStatus view_live_instruction(ViewLive *a,uint32_t i) {
     const XrXirInstruction *op=&a->function->instructions[i];a->location.instruction=i;
@@ -213,7 +213,7 @@ static XrXirStatus view_live_output(ViewLive *a,uint32_t b) {
     const XrXirInstruction *term=&a->function->instructions[block->first+block->count-1u];
 
     XrXirStatus cleared=view_live_row(a,a->current,NULL,false);if (cleared!=XR_XIR_OK) return cleared;
-    for (uint32_t e=0;e<affine_rules[term->op].edges;++e) {
+    for (uint32_t e=0;e<xr_xir_op_shapes[term->op].edges;++e) {
         uint32_t target=term->targets[e];
         XrXirStatus status=view_live_edge(a,b,target);
         if (status==XR_XIR_OK) status=view_live_row(a,a->current,a->edge,true);
@@ -282,7 +282,7 @@ static XrXirStatus view_live_visit(ViewLive *a) {
             status=view_live_emit(a,&event);if (status!=XR_XIR_OK) return status;
         }
         const XrXirInstruction *term=&f->instructions[block->first+block->count-1u];
-        for (uint32_t e=0;e<affine_rules[term->op].edges;++e) {
+        for (uint32_t e=0;e<xr_xir_op_shapes[term->op].edges;++e) {
             uint32_t target=term->targets[e];
             status=view_live_edge(a,b,target);if (status!=XR_XIR_OK) return status;
             a->location.instruction=block->first+block->count-1u;

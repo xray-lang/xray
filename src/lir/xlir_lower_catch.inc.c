@@ -144,11 +144,6 @@ static void lower_catch_value_uses(const Lower *c, const XrXirFunction *f, Lower
 }
 
 static bool lower_catch_reachable(Lower *c,const XrXirFunction *f,LowerCatchPlan *plan,uint8_t *active) {
-    static const uint8_t edges[] = {0,
-#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) edges,
-#include "../xir/xxir_ops.def"
-#undef XR_XIR_OP
-    };
     uint32_t *queue=lower_alloc(c,f->block_count,sizeof(*queue));
     if (!queue) return false;
     active[0]=1;
@@ -160,7 +155,7 @@ static bool lower_catch_reachable(Lower *c,const XrXirFunction *f,LowerCatchPlan
         if (!term) { good=false; break; }
         bool exact=term->op==XR_XIR_INVOKE || term->op==XR_XIR_TASK_AWAIT || term->op==XR_XIR_TASK_AWAIT_RESULT ||
             term->op==XR_XIR_SCOPE_JOIN || lower_iterator_pull(term->op);
-        uint32_t ordinary=exact ? lower_edge_count(c,f,term) : edges[term->op];
+        uint32_t ordinary=exact ? lower_edge_count(c,f,term) : xr_xir_op_shapes[term->op].edges;
         for (uint32_t e=0; e<ordinary; ++e) {
             uint32_t next=term->targets[e];
             if (!active[next]) {
@@ -397,11 +392,6 @@ static bool lower_catch_selector(const Lower *c,const XrXirFunction *f,
  * code can separate the rejecting test from the rethrow. */
 static bool lower_catch_remaining(Lower *c,const XrXirFunction *f,LowerCatchPlan *plan,uint32_t root,
     uint32_t value,XrXirType member) {
-    static const uint8_t edges[] = {0,
-#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) edges,
-#include "../xir/xxir_ops.def"
-#undef XR_XIR_OP
-    };
     uint8_t *outside=NULL;
     uint32_t *stack=NULL;
     bool good=true;
@@ -418,7 +408,7 @@ static bool lower_catch_remaining(Lower *c,const XrXirFunction *f,LowerCatchPlan
             while (depth) {
                 const XrXirBlock *at=&f->blocks[stack[--depth]];
                 const XrXirInstruction *term=&f->instructions[at->first+at->count-1];
-                for (uint32_t e=0;e<edges[term->op];++e) {
+                for (uint32_t e=0;e<xr_xir_op_shapes[term->op].edges;++e) {
                     uint32_t next=term->targets[e];
                     if (next>=f->block_count || next==root || outside[next]) continue;
                     outside[next]=1;
@@ -443,18 +433,13 @@ static bool lower_catch_remaining(Lower *c,const XrXirFunction *f,LowerCatchPlan
  * members left, for the same tested value, only when the test is its sole
  * predecessor. A throw on that edge can project a single remaining member. */
 static bool lower_catch_last_members(Lower *c,const XrXirFunction *f,LowerCatchPlan *plan) {
-    static const uint8_t edges[] = {0,
-#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) edges,
-#include "../xir/xxir_ops.def"
-#undef XR_XIR_OP
-    };
     uint64_t *left=lower_alloc(c,f->block_count,sizeof(*left));
     uint32_t *tested=lower_alloc(c,f->block_count,sizeof(*tested));
     uint32_t *entries=lower_alloc(c,f->block_count,sizeof(*entries));
     bool good=left && tested && entries;
     for (uint32_t b=0;good && b<f->block_count;++b) {
         const XrXirInstruction *term=&f->instructions[f->blocks[b].first+f->blocks[b].count-1];
-        for (uint32_t e=0;e<edges[term->op];++e) if (term->targets[e]<f->block_count) ++entries[term->targets[e]];
+        for (uint32_t e=0;e<xr_xir_op_shapes[term->op].edges;++e) if (term->targets[e]<f->block_count) ++entries[term->targets[e]];
     }
     for (uint32_t b=0;good && b<f->block_count;++b) {
         const XrXirInstruction *term=&f->instructions[f->blocks[b].first+f->blocks[b].count-1];

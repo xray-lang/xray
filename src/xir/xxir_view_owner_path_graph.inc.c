@@ -29,7 +29,7 @@ static XrXirStatus owner_path_choices(ViewOwnerPath *p) {
                 return XR_XIR_BAD_STRUCTURE;
             const XrXirBlock *block=f->blocks+choice.predecessor;
             const XrXirInstruction *term=f->instructions+block->first+block->count-1u;bool edge=false;
-            for (uint32_t e=0;e<affine_rules[term->op].edges;++e) {
+            for (uint32_t e=0;e<xr_xir_op_shapes[term->op].edges;++e) {
                 edge|=term->targets[e]==choice.block;
             }
             if (!edge) return XR_XIR_BAD_STRUCTURE;

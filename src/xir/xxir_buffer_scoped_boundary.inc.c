@@ -14,11 +14,6 @@
 #include "xxir_native_callable.h"
 #include "xxir_operand_roles.h"
 #include "../types/xty_receive_control.h"
-static const uint8_t buffer_scoped_operands[XR_XIR_OP_COUNT]={0,
-#define XR_XIR_OP(name,stages,result,operands,edges,terminal) operands,
-#include "xxir_ops.def"
-#undef XR_XIR_OP
-};
 static bool buffer_scoped_body(const XrXirFunction *body) {
     return body && (!body->instruction_count || body->instructions) &&
         (!body->operand_count || body->operands) && (!body->block_count || body->blocks) &&
@@ -82,7 +77,7 @@ static uint32_t buffer_scoped_use_count(const XrXirModule *module,const XrXirFun
     if(xr_xir_op_answers(op->op))return xr_xir_answer_operands(module,body,op->op);
     if(op->op==XR_XIR_NULLABLE_SOME&&xr_xir_nullable_is_unit(module->types,op->type))return 0;
     if(xr_xir_op_stores_contents(op->op))return xr_xir_stored_contents_operands(module->types,body,op);
-    return xr_xir_op_uses_operand_table(op->op)?op->args[1]:buffer_scoped_operands[op->op];
+    return xr_xir_op_uses_operand_table(op->op)?op->args[1]:xr_xir_op_shapes[op->op].operands;
 }
 static bool buffer_scoped_callback_shape(const XrXirModule *module,uint32_t function) {
     const XrXirFunction *body=&module->functions[function];

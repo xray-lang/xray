@@ -317,13 +317,6 @@ static bool effect_module_held_objects(EffectCheckBuild *build, uint32_t f, uint
     return true;
 }
 
-static const uint8_t effect_module_operand_counts[XR_XIR_OP_COUNT] = {
-    0,
-#define XR_XIR_OP(name, stages, result, operands, edges, terminal) operands,
-#include "xxir_ops.def"
-#undef XR_XIR_OP
-};
-
 /* Instructions that only read the storage their operands denote, and the
  * projections whose result stands for that storage further on. Every other
  * instruction given module storage is taken to write it. */
@@ -362,7 +355,7 @@ static bool effect_module_write_seeds(EffectCheckBuild *build, uint32_t f, uint3
     if (op->op >= XR_XIR_OP_COUNT || (effect_module_storage_read_only(op->op) && !detaches)) return true;
     if (op->op == XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(module->types, op->type)) return true;
     bool table = xr_xir_op_uses_operand_table(op->op), call = effect_module_borrow_op(op->op);
-    uint32_t count = table ? op->args[1] : effect_module_operand_counts[op->op];
+    uint32_t count = table ? op->args[1] : xr_xir_op_shapes[op->op].operands;
     if (table && (op->args[0] > body->operand_count || count > body->operand_count - op->args[0])) return true;
     if (!table && count > sizeof(op->args) / sizeof(op->args[0])) count = sizeof(op->args) / sizeof(op->args[0]);
     const uint32_t root = build->roots->function[f].root, shared = build->roots->function[f].capture_count;

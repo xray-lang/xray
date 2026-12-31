@@ -15,14 +15,6 @@ XR_FUNC bool xir_function_lends_places(const XrXirFunction *function) {
     return false;
 }
 
-/* How many arguments of an operation name values. */
-static const uint8_t value_counts[XR_XIR_OP_COUNT] = {
-    0,
-#define XR_XIR_OP(name, stages, result, operands, edges, terminal) operands,
-#include "xxir_ops.def"
-#undef XR_XIR_OP
-};
-
 static bool is_loan(const XrXirFunction *function, uint32_t value) {
     return value >= function->parameter_count &&
         function->instructions[value - function->parameter_count].op == XR_XIR_PLACE_LOAN;
@@ -55,7 +47,7 @@ XR_FUNC void xir_function_settle_loans(XrXirFunction *function) {
             op->args[1] = end - first;
             op->args[0] = op->args[1] ? first : 0;
         } else if (op->op != XR_XIR_LOAN_PLACE) {
-            for (uint32_t p = 0; p < value_counts[op->op]; ++p) op->args[p] = settled_value(function, op->args[p]);
+            for (uint32_t p = 0; p < xr_xir_op_shapes[op->op].operands; ++p) op->args[p] = settled_value(function, op->args[p]);
         }
     }
     function->operand_count = end;

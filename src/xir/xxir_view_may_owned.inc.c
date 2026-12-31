@@ -87,7 +87,7 @@ static XrXirStatus view_may_transfer(ViewMayOwner *m,uint32_t b,bool emit,bool *
 static XrXirStatus view_may_edges(ViewMayOwner *m,uint32_t b,bool emit,bool *changed) {
     AffineCheck *a=&m->affine;const XrXirBlock *block=a->function->blocks+b;
     uint32_t last=block->first+block->count-1u;const XrXirInstruction *term=a->function->instructions+last;
-    for (uint32_t e=0;e<affine_rules[term->op].edges;++e) {
+    for (uint32_t e=0;e<xr_xir_op_shapes[term->op].edges;++e) {
         uint32_t target=term->targets[e];
         XrXirStatus status=affine_copy(a,a->edge,a->current);
         if (status==XR_XIR_OK) status=affine_phi_edge(a,b,target,false);

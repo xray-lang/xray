@@ -138,7 +138,7 @@ static XrXirStatus view_access_root_flow_block(ViewAccess *a,ViewAccessRootFlow 
         if (i==q->value) state=2u;
     }
     const XrXirInstruction *term=a->body->instructions+body->first+body->count-1u;
-    for (uint32_t edge=0;edge<view_access_rules[term->op].edges;++edge) {
+    for (uint32_t edge=0;edge<xr_xir_op_shapes[term->op].edges;++edge) {
         XrXirStatus status=view_access_root_flow_push(a,q,term->targets[edge],state);
         if (status!=XR_XIR_OK) return status;
     }
@@ -240,7 +240,7 @@ static XrXirStatus view_access_root_phi_edges(ViewAccessRootPhi *q,const ViewAcc
         const XrXirBlock *source=a->body->blocks+pred;
         uint32_t edge=source->first+source->count-1u;
         const XrXirInstruction *term=a->body->instructions+edge;bool normal=false;
-        for (uint32_t e=0;e<view_access_rules[term->op].edges;++e) normal|=term->targets[e]==block;
+        for (uint32_t e=0;e<xr_xir_op_shapes[term->op].edges;++e) normal|=term->targets[e]==block;
         if (!normal) {q->unknown=true;return XR_XIR_OK;}
         XrXirStatus status=view_access_root_phi_push(q,a->body->operands[op->args[0]+p+1u],edge);
         if (status!=XR_XIR_OK) return status;

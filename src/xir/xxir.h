@@ -38,6 +38,14 @@ typedef enum XrXirOp {
     XR_XIR_OP_COUNT
 } XrXirOp;
 
+/* What the table of the operations says of one: the stages that may hold it, how
+ * many of its arguments name values and how many of its targets name blocks. */
+typedef struct XrXirOpShape {
+    uint8_t stages, operands, edges;
+    bool terminal;
+} XrXirOpShape;
+XR_DATA const XrXirOpShape xr_xir_op_shapes[XR_XIR_OP_COUNT];
+
 /* SSA value transport within one function. The receiving analysis owns the
  * array; synchronous consumers retain only ordinal dependencies. */
 typedef struct XrXirValueFlow { uint32_t source, target; } XrXirValueFlow;

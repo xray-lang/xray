@@ -18,17 +18,12 @@ static uint32_t lower_optional_error_predecessor(const Lower *c,uint32_t block) 
 }
 
 static void lower_count_operand_uses(const Lower *c,const XrXirFunction *f,uint8_t *uses) {
-    static const uint8_t arity[] = {0,
-#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) operands,
-#include "../xir/xxir_ops.def"
-#undef XR_XIR_OP
-    };
     for (uint32_t i=0; i<f->instruction_count; ++i) {
         const XrXirInstruction *op=&f->instructions[i];
         if (xr_xir_op_uses_owner_slots(op->op) || op->op==XR_XIR_RELEASE) continue;
         bool table=xr_xir_op_uses_operand_table(op->op);
         const uint32_t *args=op->args;
-        uint32_t count=arity[op->op];
+        uint32_t count=xr_xir_op_shapes[op->op].operands;
         if (table) {
             count=op->args[1];
             args=count ? f->operands+op->args[0] : NULL;

@@ -339,7 +339,7 @@ static bool source_cleanup_copy_instruction(SourceCleanupExpansion *x,
     SourceFunction *body = x->body;
     SourceInstructionRecipe recipe = body->recipes[index];
     XrXirInstruction *op = &recipe.instruction;
-    SourceRecipeRole role = source_recipe_roles[op->op];
+    const XrXirOpShape role = xr_xir_op_shapes[op->op];
     if (xr_xir_op_uses_operand_table(op->op)) {
         uint32_t first = op->args[0], count = op->args[1];
         if (!source_operand_reserve(ctx, count)) return false;
@@ -351,7 +351,7 @@ static bool source_cleanup_copy_instruction(SourceCleanupExpansion *x,
                 source_cleanup_block(shift, id) : source_cleanup_value(shift, id);
         }
     } else {
-        for (uint32_t a = 0; a < role.values; ++a) op->args[a] = source_cleanup_value(shift, op->args[a]);
+        for (uint32_t a = 0; a < role.operands; ++a) op->args[a] = source_cleanup_value(shift, op->args[a]);
     }
     for (uint32_t e = 0; e < role.edges; ++e) op->targets[e] = source_cleanup_block(shift, op->targets[e]);
     if (op->op == XR_XIR_INVOKE_RESULT || op->op == XR_XIR_INVOKE_ERROR || op->op == XR_XIR_INVOKE_DISCARD)

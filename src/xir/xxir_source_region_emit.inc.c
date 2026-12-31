@@ -14,13 +14,6 @@
 static bool source_hir_default_projection(SourceContext *,SourceValue,XrXirTypedBodyProjection *);
 static bool begin_block(SourceContext *);
 static bool source_recipe_append(SourceContext *,XrXirInstruction,SourceValue *);
-typedef struct SourceRecipeRole { uint8_t values, edges; } SourceRecipeRole;
-static const SourceRecipeRole source_recipe_roles[XR_XIR_OP_COUNT]={
-    {0,0},
-#define XR_XIR_OP(name,stages,rule,values,edges,terminal) {values,edges},
-#include "xxir_ops.def"
-#undef XR_XIR_OP
-};
 static bool source_region_id(const uint32_t *map,uint32_t count,uint32_t id,uint32_t *out) {
     if (id>=count || map[id]==UINT32_MAX) return false;
     *out=map[id]; return true;
@@ -279,7 +272,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
                 .args={value},.immediate=here->perhaps};
         }
         if (op.op<=XR_XIR_INVALID || op.op>=XR_XIR_OP_COUNT) goto invalid;
-        SourceRecipeRole role=source_recipe_roles[op.op];
+        const XrXirOpShape role=xr_xir_op_shapes[op.op];
         if (xr_xir_op_uses_operand_table(op.op)) {
             if (op.args[0]>body->operand_count || op.args[1]>body->operand_count-op.args[0] ||
                 op.args[1]>live_operands-operand_end) goto invalid;

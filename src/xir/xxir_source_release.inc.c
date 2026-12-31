@@ -158,7 +158,7 @@ static uint32_t source_recipe_value_count(SourceContext *ctx, const XrXirInstruc
                 xr_xir_contents(&ctx->types, type) : XR_XIR_NEVER, op->op);
         }
     }
-    return source_recipe_roles[op->op].values;
+    return xr_xir_op_shapes[op->op].operands;
 }
 
 /* The operation reads a value out of a place that keeps it. */
@@ -315,7 +315,7 @@ static XrXirOwnerKind source_release_kind(const SourceReleases *r, XrXirType typ
 static bool source_release_defines(const SourceReleases *r, uint32_t recipe) {
     XrXirOp op = r->body->recipes[recipe].instruction.op;
     /* The value of a checked call arrives with the marker of its normal edge. */
-    return !source_recipe_roles[op].edges && (xr_xir_place_op_kind(op) == XR_XIR_PLACE_NONE || xr_xir_op_is_binding(op)) &&
+    return !xr_xir_op_shapes[op].edges && (xr_xir_place_op_kind(op) == XR_XIR_PLACE_NONE || xr_xir_op_is_binding(op)) &&
         op != XR_XIR_CONST_STRING && op != XR_XIR_SCOPE_BEGIN;
 }
 
@@ -687,7 +687,7 @@ static bool source_release_local(SourceReleases *r, uint32_t b) {
 static void source_release_behind(const SourceReleases *r, uint32_t b) {
     const SourceBlockRecipe *block = &r->body->blocks[b];
     const XrXirInstruction *last = &r->body->recipes[block->block.first + block->block.count - 1].instruction;
-    uint32_t edges = source_recipe_roles[last->op].edges;
+    uint32_t edges = xr_xir_op_shapes[last->op].edges;
     memset(r->need, 0, r->words * sizeof(*r->need));
     memset(r->joined, 0, r->words * sizeof(*r->joined));
     for (uint32_t e = 0; e < edges + (block->block.unwind != 0); ++e) {
@@ -815,7 +815,7 @@ static bool source_release_block(SourceReleases *r, uint32_t b, bool record) {
 static bool source_release_meet(SourceReleases *r, uint32_t b) {
     const SourceBlockRecipe *block = &r->body->blocks[b];
     const XrXirInstruction *last = &r->body->recipes[block->block.first + block->block.count - 1].instruction;
-    uint32_t edges = source_recipe_roles[last->op].edges;
+    uint32_t edges = xr_xir_op_shapes[last->op].edges;
     bool changed = false;
     for (uint32_t e = 0; e < edges + (block->block.unwind != 0); ++e) {
         uint32_t target = e < edges ? last->targets[e] : block->block.unwind - 1;

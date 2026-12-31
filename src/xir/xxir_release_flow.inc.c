@@ -57,7 +57,7 @@ static bool release_walk(ReleaseFlow *flow, uint32_t b) {
         release_step(flow, i);
     }
     const XrXirInstruction *last = &flow->function->instructions[block->first + block->count - 1];
-    for (uint32_t e = 0; e < op_rules[last->op].edges; ++e) changed |= release_reaches(flow, last->targets[e]);
+    for (uint32_t e = 0; e < xr_xir_op_shapes[last->op].edges; ++e) changed |= release_reaches(flow, last->targets[e]);
     return changed;
 }
 static XrXirStatus release_uses(ReleaseFlow *flow, uint32_t b, VerifyContext *context) {
@@ -83,7 +83,7 @@ static XrXirStatus release_uses(ReleaseFlow *flow, uint32_t b, VerifyContext *co
             flow->states[op->args[0]] = RELEASE_GONE;
     }
     const XrXirInstruction *last = &function->instructions[block->first + block->count - 1];
-    for (uint32_t e = 0; e < op_rules[last->op].edges; ++e)
+    for (uint32_t e = 0; e < xr_xir_op_shapes[last->op].edges; ++e)
         for (uint32_t i = function->blocks[last->targets[e]].first; function->instructions[i].op == XR_XIR_PHI; ++i) {
             uint32_t first = function->instructions[i].args[0], end = first + function->instructions[i].args[1];
             for (uint32_t a = first; a < end; a += 2)

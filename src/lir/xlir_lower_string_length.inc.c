@@ -43,14 +43,9 @@ typedef struct LowerXirReads {
 } LowerXirReads;
 
 static LowerXirReads lower_xir_reads(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
-    static const uint8_t arity[] = {0,
-#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) operands,
-#include "../xir/xxir_ops.def"
-#undef XR_XIR_OP
-    };
     bool group = xr_xir_op_uses_operand_table(op->op);
     LowerXirReads reads = {.args = group ? f->operands + op->args[0] : op->args,
-        .count = group ? op->args[1] : arity[op->op], .first = op->op == XR_XIR_PHI ? 1u : 0u};
+        .count = group ? op->args[1] : xr_xir_op_shapes[op->op].operands, .first = op->op == XR_XIR_PHI ? 1u : 0u};
     reads.step = reads.first + 1;
     if (xr_xir_op_answers(op->op)) reads.count = xr_xir_answer_operands(c->source, f, op->op);
     if (xr_xir_op_stores_contents(op->op)) {

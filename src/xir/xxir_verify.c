@@ -55,18 +55,9 @@
 typedef enum ResultRule {
     RULE_UNIT, RULE_BOOL, RULE_I64, RULE_INTEGER, RULE_NUMBER, RULE_FLOAT, RULE_SCALAR, RULE_VALUE, RULE_OWNED, RULE_STRING, RULE_RUNE, RULE_CALL, RULE_ATOMIC, RULE_ARRAY, RULE_NOMINAL
 } ResultRule;
-typedef struct OpRule {
-    uint8_t stages;
-    ResultRule result;
-    uint8_t operands;
-    uint8_t edges;
-    bool terminal;
-} OpRule;
-
-static const OpRule op_rules[XR_XIR_OP_COUNT] = {
-    {0, RULE_UNIT, 0, 0, false},
-#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) \
-    {stages, RULE_##rule, operands, edges, terminal != 0},
+static const uint8_t op_results[XR_XIR_OP_COUNT] = {
+    RULE_UNIT,
+#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) RULE_##rule,
 #include "xxir_ops.def"
 #undef XR_XIR_OP
 };
@@ -122,7 +113,7 @@ static uint32_t operand_count_metadata(const XrXirTypes *types,XrXirType result,
         return xr_xir_contents_operands(op->op == XR_XIR_LOCAL_NEW ? op->type : written,op->op);
     if (xr_xir_op_uses_operand_table(op->op)) return op->args[1];
     if (op->op==XR_XIR_GENERATOR_YIELD) return xr_xir_iterator_element(types,result)!=XR_XIR_UNIT;
-    return op->op == XR_XIR_RETURN ? (!generator && result != XR_XIR_UNIT) : op_rules[op->op].operands;
+    return op->op == XR_XIR_RETURN ? (!generator && result != XR_XIR_UNIT) : xr_xir_op_shapes[op->op].operands;
 }
 static uint32_t operand_count(const XrXirFunction *function,const XrXirInstruction *op,
     const XrXirModule *module) {
@@ -375,8 +366,9 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
 
     if (op->op == XR_XIR_INDEX_CHECK && (op->immediate || op->targets[0] || op->targets[1] ||
         op->type_arguments[0] || op->type_arguments[1])) return XR_XIR_BAD_STRUCTURE;
-    const OpRule *rule = &op_rules[op->op];
-    if (!(rule->stages & stage))
+    const XrXirOpShape *shape = &xr_xir_op_shapes[op->op];
+    const ResultRule rule = (ResultRule)op_results[op->op];
+    if (!(shape->stages & stage))
         return XR_XIR_BAD_STAGE;
     XrXirStatus declared = declaration_instruction(function, op, module,construction);
     if (declared != XR_XIR_OK) return declared;
@@ -456,38 +448,38 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         if (!signature || signature->parameter_count != op->args[1] || signature->result != op->type)
             return XR_XIR_BAD_TYPE;
     }
-    const bool any=(rule->result==RULE_NUMBER || rule->result==RULE_INTEGER) && xr_xir_type_is_parameter(op->type);
+    const bool any=(rule==RULE_NUMBER || rule==RULE_INTEGER) && xr_xir_type_is_parameter(op->type);
     if (any) {
         XrXirStatus status=integer_type(context,op->type);
         if (status!=XR_XIR_OK) return status;
     }
-    if ((rule->result == RULE_UNIT && op->type != XR_XIR_UNIT) ||
-        (rule->result == RULE_BOOL && op->type != XR_XIR_BOOL) ||
-        (rule->result == RULE_I64 && op->type != XR_XIR_I64) ||
-        (rule->result == RULE_NUMBER && !any && !xr_xir_type_is_number(op->type)) ||
-        (rule->result == RULE_FLOAT && !xr_xir_float_bits(op->type)) ||
-        (rule->result == RULE_INTEGER && !any && !xr_xir_type_is_integer(op->type)) ||
-        (rule->result == RULE_OWNED && (!xr_xir_type_is_owned(module->types, op->type) || !xr_xir_type_in_context(module, caller_id, op->type))) ||
-        (rule->result == RULE_STRING && op->type != XR_XIR_STRING) ||
-        (rule->result == RULE_RUNE && op->type != XR_XIR_RUNE) ||
-        (rule->result == RULE_ATOMIC && !xr_xir_type_is_atomic(module->types, op->type)) ||
-        (rule->result == RULE_ARRAY && (!xr_xir_type_is_array(module->types, op->type) ||
+    if ((rule == RULE_UNIT && op->type != XR_XIR_UNIT) ||
+        (rule == RULE_BOOL && op->type != XR_XIR_BOOL) ||
+        (rule == RULE_I64 && op->type != XR_XIR_I64) ||
+        (rule == RULE_NUMBER && !any && !xr_xir_type_is_number(op->type)) ||
+        (rule == RULE_FLOAT && !xr_xir_float_bits(op->type)) ||
+        (rule == RULE_INTEGER && !any && !xr_xir_type_is_integer(op->type)) ||
+        (rule == RULE_OWNED && (!xr_xir_type_is_owned(module->types, op->type) || !xr_xir_type_in_context(module, caller_id, op->type))) ||
+        (rule == RULE_STRING && op->type != XR_XIR_STRING) ||
+        (rule == RULE_RUNE && op->type != XR_XIR_RUNE) ||
+        (rule == RULE_ATOMIC && !xr_xir_type_is_atomic(module->types, op->type)) ||
+        (rule == RULE_ARRAY && (!xr_xir_type_is_array(module->types, op->type) ||
             !xr_xir_type_in_context(module, caller_id, op->type))) ||
-        (rule->result == RULE_NOMINAL && !xr_xir_type_is_nominal(module->types, op->type)) ||
-        (rule->result == RULE_VALUE && !((op->op == XR_XIR_SLOT_PLACE || op->op == XR_XIR_TUPLE_FIELD || xr_xir_op_reads_binding(function, op) ||
+        (rule == RULE_NOMINAL && !xr_xir_type_is_nominal(module->types, op->type)) ||
+        (rule == RULE_VALUE && !((op->op == XR_XIR_SLOT_PLACE || op->op == XR_XIR_TUPLE_FIELD || xr_xir_op_reads_binding(function, op) ||
              op->op == XR_XIR_LOCAL_NEW || op->op == XR_XIR_LOCAL_UNINIT || op->op == XR_XIR_ENUM_GET || op->op==XR_XIR_CHANNEL_RECV_OR || op->op==XR_XIR_NULLABLE_UNWRAP || op->op==XR_XIR_THREAD_JOIN) && op->type == XR_XIR_UNIT) &&
             !xr_xir_type_in_context(module, caller_id, op->type)) ||
-        (rule->result == RULE_SCALAR && !scalar(op->type)))
+        (rule == RULE_SCALAR && !scalar(op->type)))
         return XR_XIR_BAD_TYPE;
     uint32_t operands = operand_count(function, op, module);
     for (uint32_t i = range || op->op == XR_XIR_ENUM_GET || op->op == XR_XIR_INVOKE_DEFAULT ? 2 : operands; i < 2; ++i)
         if (op->args[i])
             return XR_XIR_BAD_STRUCTURE;
-    for (uint32_t i = 0; i < rule->edges; ++i)
+    for (uint32_t i = 0; i < shape->edges; ++i)
         if (!op->targets[i] || op->targets[i] >= function->block_count)
             return XR_XIR_BAD_STRUCTURE;
     for (uint32_t i = op->op == XR_XIR_CALL_DEFAULT ? 2 :
-            xr_xir_op_is_spawn(op->op) ? 1 : rule->edges; i < 2; ++i)
+            xr_xir_op_is_spawn(op->op) ? 1 : shape->edges; i < 2; ++i)
         if (op->targets[i])
             return XR_XIR_BAD_STRUCTURE;
     if (!xr_xir_op_uses_type_arguments(op->op) &&
@@ -700,7 +692,7 @@ static XrXirStatus function_shape(const XrXirFunction *function, XrXirStage stag
             }
             if (op->op == XR_XIR_PHI && (!b || (i != block->first && function->instructions[i - 1].op != XR_XIR_PHI)))
                 return XR_XIR_BAD_STRUCTURE;
-            if (op_rules[op->op].terminal != (i == end - 1))
+            if (xr_xir_op_shapes[op->op].terminal != (i == end - 1))
                 return XR_XIR_BAD_STRUCTURE;
         }
     }
@@ -763,7 +755,7 @@ static XrXirStatus graph_connect(Graph *graph, const XrXirFunction *function) {
         for (uint32_t i = block->first; i < block->first + block->count; ++i)
             graph->owner[i] = b;
         const XrXirInstruction *op = terminator(function, b);
-        for (uint32_t i = 0; i < op_rules[op->op].edges; ++i) {
+        for (uint32_t i = 0; i < xr_xir_op_shapes[op->op].edges; ++i) {
             uint32_t target = op->targets[i];
             graph->predecessor[edge] = b;
             graph->next[edge] = graph->head[target];
@@ -891,7 +883,7 @@ static XrXirStatus value_use(const XrXirFunction *function, const Graph *graph,
     if (definition >= function->instruction_count ||
         (function->instructions[definition].type == XR_XIR_UNIT &&
             !xr_xir_place_is_binding(xr_xir_place_op_kind(function->instructions[definition].op))) ||
-        op_rules[function->instructions[definition].op].terminal)
+        xr_xir_op_shapes[function->instructions[definition].op].terminal)
         return XR_XIR_BAD_VALUE;
     if (function->instructions[definition].type != expected)
         return XR_XIR_BAD_TYPE;
@@ -933,7 +925,7 @@ static XrXirStatus phi_uses(const Graph *graph, const XrXirFunction *function, u
         previous = from;
         const XrXirInstruction *end = terminator(function, from);
         bool connected = false;
-        for (uint32_t e = 0; e < op_rules[end->op].edges; ++e)
+        for (uint32_t e = 0; e < xr_xir_op_shapes[end->op].edges; ++e)
             if (end->targets[e] == block) connected = true;
         if (!connected) return XR_XIR_BAD_STRUCTURE;
         XrXirStatus status = local_operand(function, op, value, 0);

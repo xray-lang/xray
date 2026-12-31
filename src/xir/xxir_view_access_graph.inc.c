@@ -11,13 +11,6 @@
 #include "xxir_view_may_owned_internal.h"
 #include "xxir_view_liveness_internal.h"
 #include "xxir_view_owner_path_internal.h"
-typedef struct ViewAccessRule { uint8_t operands,edges; } ViewAccessRule;
-static const ViewAccessRule view_access_rules[XR_XIR_OP_COUNT]={
-    {0,0},
-#define XR_XIR_OP(name,stages,result,operands,edges,terminal) {operands,edges},
-#include "xxir_ops.def"
-#undef XR_XIR_OP
-};
 typedef struct ViewAccessOrigin {
     struct ViewAccessOrigin *next;
     XrXirViewLoanOrigin event;

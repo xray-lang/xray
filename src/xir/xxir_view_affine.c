@@ -21,13 +21,6 @@
 #include "../types/xty_receive_control.h"
 #include "../base/xchecks.h"
 
-typedef struct AffineRule { uint8_t operands,edges; } AffineRule;
-static const AffineRule affine_rules[XR_XIR_OP_COUNT]={
-    {0,0},
-#define XR_XIR_OP(name,stages,result,operands,edges,terminal) {operands,edges},
-#include "xxir_ops.def"
-#undef XR_XIR_OP
-};
 typedef struct AffineCheck {
     const XrXirCompileContext *context;
     const XrXirModule *module;
@@ -134,7 +127,7 @@ static uint32_t affine_operands(const AffineCheck *a,const XrXirInstruction *op)
     if (op->op==XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(a->module->types,op->type)) return 0;
     if (xr_xir_op_answers(op->op)) return xr_xir_answer_operands(a->module,a->function,op->op);
     if (xr_xir_op_stores_contents(op->op)) return xr_xir_stored_contents_operands(a->module->types,a->function,op);
-    return xr_xir_op_uses_operand_table(op->op) ? op->args[1] : affine_rules[op->op].operands;
+    return xr_xir_op_uses_operand_table(op->op) ? op->args[1] : xr_xir_op_shapes[op->op].operands;
 }
 static XrXirStatus affine_use(AffineCheck *a,uint32_t value,bool consume,bool borrow,bool check) {
 
@@ -275,7 +268,7 @@ static XrXirStatus affine_phi_edge(AffineCheck *a,uint32_t from,uint32_t target,
 static XrXirStatus affine_edges(AffineCheck *a,uint32_t b,bool check,bool *changed) {
     const XrXirBlock *block=&a->function->blocks[b];
     const XrXirInstruction *term=&a->function->instructions[block->first+block->count-1];
-    for (uint32_t e=0;e<affine_rules[term->op].edges;++e) {
+    for (uint32_t e=0;e<xr_xir_op_shapes[term->op].edges;++e) {
         uint32_t target=term->targets[e];
         XrXirStatus status=affine_copy(a,a->edge,a->current);if (status!=XR_XIR_OK) return status;
         status=affine_phi_edge(a,b,target,check);if (status!=XR_XIR_OK) return status;

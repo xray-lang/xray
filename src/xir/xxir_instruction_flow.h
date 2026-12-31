@@ -90,15 +90,10 @@ static inline bool xr_xir_instruction_unwinds(const XrXirFunction *function, con
  * order; the unwind tree follows them. Returns how many there are. */
 static inline uint32_t xr_xir_block_successors(const XrXirFunction *function, uint32_t block,
     uint32_t output[3]) {
-    static const uint8_t edges[XR_XIR_OP_COUNT] = {0,
-#define XR_XIR_OP(name, stages, rule, operands, successors, terminal) successors,
-#include "xxir_ops.def"
-#undef XR_XIR_OP
-    };
     const XrXirBlock *source = &function->blocks[block];
     const XrXirInstruction *end = &function->instructions[source->first + source->count - 1];
     uint32_t count = 0;
-    for (; count < edges[end->op]; ++count) output[count] = end->targets[count];
+    for (; count < xr_xir_op_shapes[end->op].edges; ++count) output[count] = end->targets[count];
     if (source->unwind) output[count++] = source->unwind - 1;
     return count;
 }
@@ -107,12 +102,6 @@ static inline uint32_t xr_xir_block_successors(const XrXirFunction *function, ui
  * Admission and consumer-specific reachability remain separate obligations. */
 static inline XrXirStatus xr_xir_instruction_flow_point(const XirInstructionFlowPoint *point,
     uint32_t kinds, XirInstructionFlowVisitor visit, void *context) {
-    static const struct { uint8_t edges; bool terminal; } rules[XR_XIR_OP_COUNT] = {
-        {0, false},
-#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) {edges, terminal != 0},
-#include "xxir_ops.def"
-#undef XR_XIR_OP
-    };
     if (!point || !point->function || !point->op) return XR_XIR_BAD_STRUCTURE;
     const XrXirFunction *function = point->function;
     const XrXirInstruction *op = point->op;
@@ -124,12 +113,12 @@ static inline XrXirStatus xr_xir_instruction_flow_point(const XirInstructionFlow
     if (instruction < source->first || instruction - source->first >= source->count ||
         !op->op || (uint32_t)op->op >= XR_XIR_OP_COUNT) return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status = XR_XIR_OK;
-    if ((kinds & XIR_INSTRUCTION_FLOW_NEXT) && !rules[op->op].terminal) {
+    if ((kinds & XIR_INSTRUCTION_FLOW_NEXT) && !xr_xir_op_shapes[op->op].terminal) {
         XirInstructionFlowEdge edge = {instruction, instruction + 1, block, 0, XIR_INSTRUCTION_FLOW_NEXT};
         status = visit(context, &edge);
     }
     for (uint32_t e = 0; status == XR_XIR_OK && (kinds & XIR_INSTRUCTION_FLOW_TARGET) &&
-        e < rules[op->op].edges; ++e) {
+        e < xr_xir_op_shapes[op->op].edges; ++e) {
         uint32_t target = op->targets[e];
         if (target >= function->block_count || function->blocks[target].first > function->instruction_count)
             return XR_XIR_BAD_STRUCTURE;
